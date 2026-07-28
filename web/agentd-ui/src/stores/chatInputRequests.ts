@@ -12,6 +12,11 @@ import {
   responsePartsForMessage,
   upsertResponseInputRequest,
 } from "@/lib/chat/responseParts";
+import { notifyDesktopApprovalRequested } from "@/lib/desktopNotifications";
+
+// Runs replay their event log on every resume, so the same request arrives more
+// than once. Notify on first sight only.
+const notifiedInputRequestIds = new Set<string>();
 
 export function normalizeInputRequestChoices(
   choices: unknown,
@@ -118,6 +123,7 @@ export function handleInputRequestEvent(
       ),
     };
   };
+  notifyNewInputRequest(state, sessionId, request);
   if (targetMessageId) {
     state.updateMessage(sessionId, targetMessageId, update);
     return;
@@ -163,6 +169,24 @@ export function handleInputRequestCancelledEvent(
           : "Request cancelled",
     }),
   );
+}
+
+function notifyNewInputRequest(
+  state: ChatStoreState,
+  sessionId: string,
+  request: ChatInputRequest,
+) {
+  if (notifiedInputRequestIds.has(request.id)) return;
+  notifiedInputRequestIds.add(request.id);
+  const session = state.sessions.value.find(
+    (candidate) => candidate.id === sessionId,
+  );
+  void notifyDesktopApprovalRequested({
+    sessionID: sessionId,
+    sessionName: session?.name,
+    command: request.question,
+    sessionInactive: state.activeSessionId.value !== sessionId,
+  });
 }
 
 function inputRequestTargetMessageId(

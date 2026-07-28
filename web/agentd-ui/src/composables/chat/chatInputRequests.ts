@@ -47,27 +47,6 @@ export function useChatInputRequests({
     return request.status === "pending" || request.status === "error";
   }
 
-  function inputRequestStatusLabel(request: ChatInputRequest) {
-    switch (request.status) {
-      case "answered":
-        return "Response submitted";
-      case "cancelled":
-        return "Request cancelled";
-      case "error":
-        return "Response required";
-      default:
-        return "Response required";
-    }
-  }
-
-  function inputRequestCardClasses(request: ChatInputRequest) {
-    return {
-      "input-request-card--answered": request.status === "answered",
-      "input-request-card--cancelled": request.status === "cancelled",
-      "input-request-card--error": request.status === "error",
-    };
-  }
-
   function inputRequestSelection(
     message: ChatMessage,
     request: ChatInputRequest,
@@ -151,17 +130,6 @@ export function useChatInputRequests({
     return false;
   }
 
-  function inputRequestAnswerSummary(request: ChatInputRequest) {
-    const labels = (request.choiceIds || [])
-      .map(
-        (id) => request.choices.find((choice) => choice.id === id)?.label || id,
-      )
-      .filter(Boolean);
-    const parts = [...labels];
-    if (request.answer) parts.push(request.answer);
-    return parts.join(", ") || "Response submitted";
-  }
-
   async function submitInputRequest(
     message: ChatMessage,
     request: ChatInputRequest,
@@ -213,8 +181,6 @@ export function useChatInputRequests({
     inputRequestKey,
     inputRequestFieldName,
     isInputRequestRespondable,
-    inputRequestStatusLabel,
-    inputRequestCardClasses,
     inputRequestChoiceSelected,
     toggleInputRequestChoice,
     inputRequestDraft,
@@ -222,7 +188,6 @@ export function useChatInputRequests({
     isInputRequestSubmitting,
     inputRequestLocalError,
     canSubmitInputRequest,
-    inputRequestAnswerSummary,
     submitInputRequest,
   };
 }

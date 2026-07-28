@@ -11,6 +11,10 @@
         <ChatHeaderPanel :model="headerPanel" />
         <ChatTimelinePanel :model="timelinePanel" />
         <ChatTranscript :model="transcript" />
+        <ChatApprovalDock
+          :pending="transcript.pendingInputRequests"
+          :model="transcript"
+        />
         <ChatComposerPanel :model="composerPanel" />
         <ContextInspectorDrawer
           :open="contextInspector.open.value"
@@ -35,6 +39,7 @@
 <script setup lang="ts">
 import "highlight.js/styles/github-dark-dimmed.css";
 import "@/components/chat/chat.css";
+import ChatApprovalDock from "@/components/chat/ChatApprovalDock.vue";
 import ChatComposerPanel from "@/components/chat/ChatComposerPanel.vue";
 import ContextInspectorDrawer from "@/components/chat/ContextInspectorDrawer.vue";
 import ChatHeaderPanel from "@/components/chat/ChatHeaderPanel.vue";

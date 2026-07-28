@@ -119,7 +119,7 @@ func AwaitEvent[T any](ctx context.Context, eventName string, timeout time.Durat
 	if eventName == "" {
 		return zero, fmt.Errorf("event name required")
 	}
-	key := "event:" + eventName
+	key := EventCheckpointKey(eventName)
 	if raw, found, err := tc.Store.GetCheckpoint(ctx, tc.Task.ID, key); err != nil {
 		return zero, err
 	} else if found {
@@ -249,6 +249,13 @@ func RecordEventOnce(ctx context.Context, eventKey string, name string, payload 
 		return Event{}, fmt.Errorf("durable event record requires task context")
 	}
 	return tc.Store.AppendTaskEventOnce(ctx, tc.Task.ID, eventKey, name, payload)
+}
+
+// EventCheckpointKey is the checkpoint key under which an AwaitEvent response
+// is stored. Callers that need to know whether an awaited event already
+// arrived can look this key up directly.
+func EventCheckpointKey(eventName string) string {
+	return "event:" + strings.TrimSpace(eventName)
 }
 
 func waitID(taskID string, kind WaitKind, key string) string {

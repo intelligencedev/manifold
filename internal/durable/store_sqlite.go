@@ -530,7 +530,7 @@ WHERE w.kind = 'event' AND w.status = 'waiting' AND w.event_name = ? AND t.user_
 INSERT INTO durable_checkpoints(task_id, step_key, result, created_at, updated_at)
 VALUES(?, ?, ?, ?, ?)
 ON CONFLICT(task_id, step_key) DO NOTHING
-`, w.taskID, "event:"+name, string(payloadBytes), time.Now().UTC(), time.Now().UTC()); err != nil {
+`, w.taskID, EventCheckpointKey(name), string(payloadBytes), time.Now().UTC(), time.Now().UTC()); err != nil {
 			return Event{}, err
 		}
 	}
@@ -699,7 +699,23 @@ func (s *SQLiteStore) MarkTaskWaiting(ctx context.Context, taskID, runID string)
 	}
 	defer func() { _ = tx.Rollback() }()
 	now := time.Now().UTC()
-	if _, err := tx.ExecContext(ctx, `UPDATE durable_tasks SET status = 'waiting', updated_at = ? WHERE id = ?`, now, taskID); err != nil {
+	var woken int
+	if err := tx.QueryRowContext(ctx, `
+SELECT COUNT(*)
+FROM durable_waits w
+JOIN durable_runs r ON r.id = ? AND r.task_id = w.task_id
+WHERE w.task_id = ? AND w.status = 'fired' AND w.fired_at IS NOT NULL AND w.fired_at >= r.started_at`, runID, taskID).Scan(&woken); err != nil {
+		return err
+	}
+	if woken > 0 {
+		// A wake-up landed while this run was still executing. The waker could
+		// not requeue the task (it was still "running"), so parking it now
+		// would strand it. Requeue instead and let the next attempt consume the
+		// checkpointed answer.
+		if _, err := tx.ExecContext(ctx, `UPDATE durable_tasks SET status = 'queued', available_at = ?, updated_at = ? WHERE id = ?`, now, now, taskID); err != nil {
+			return err
+		}
+	} else if _, err := tx.ExecContext(ctx, `UPDATE durable_tasks SET status = 'waiting', updated_at = ? WHERE id = ?`, now, taskID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE durable_runs SET status = 'waiting', completed_at = ? WHERE id = ? AND task_id = ?`, now, runID, taskID); err != nil {
@@ -924,10 +940,20 @@ func (s *SQLiteStore) CreateWait(ctx context.Context, wait Wait) (Wait, error) {
 	if err := s.Init(ctx); err != nil {
 		return Wait{}, err
 	}
+	// Re-arm a wait left behind by a cancelled attempt. The caller only reaches
+	// CreateWait when no answer has been checkpointed, so a cancelled wait is
+	// stale -- leaving it cancelled means the retried attempt registers a wait
+	// that EmitEvent (which only matches 'waiting') can never wake, stranding
+	// the run for good. A 'fired' wait is left alone so timeout detection in
+	// AwaitEvent still works.
 	row := s.db.QueryRowContext(ctx, `
 INSERT INTO durable_waits(id, task_id, run_id, kind, event_name, child_task_id, wake_at, status, created_at)
 VALUES(?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?)
-ON CONFLICT(id) DO UPDATE SET id = durable_waits.id
+ON CONFLICT(id) DO UPDATE SET
+	status = CASE WHEN durable_waits.status = 'cancelled' THEN excluded.status ELSE durable_waits.status END,
+	fired_at = CASE WHEN durable_waits.status = 'cancelled' THEN NULL ELSE durable_waits.fired_at END,
+	run_id = CASE WHEN durable_waits.status = 'cancelled' THEN excluded.run_id ELSE durable_waits.run_id END,
+	wake_at = CASE WHEN durable_waits.status = 'cancelled' THEN excluded.wake_at ELSE durable_waits.wake_at END
 RETURNING id, task_id, COALESCE(run_id,''), kind, event_name, child_task_id, wake_at, status, created_at, fired_at
 `, wait.ID, wait.TaskID, wait.RunID, string(wait.Kind), wait.EventName, wait.ChildTaskID, wait.WakeAt, nonEmpty(wait.Status, "waiting"), time.Now().UTC())
 	return scanWait(row)

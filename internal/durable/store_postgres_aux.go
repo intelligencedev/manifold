@@ -55,7 +55,11 @@ func (s *PostgresStore) CreateWait(ctx context.Context, wait Wait) (Wait, error)
 	row := s.pool.QueryRow(ctx, `
 INSERT INTO durable_waits (id, task_id, run_id, kind, event_name, child_task_id, wake_at, status)
 VALUES ($1,$2,NULLIF($3,''),$4,$5,$6,$7,$8)
-ON CONFLICT (id) DO UPDATE SET id = durable_waits.id
+ON CONFLICT (id) DO UPDATE SET
+	status = CASE WHEN durable_waits.status = 'cancelled' THEN EXCLUDED.status ELSE durable_waits.status END,
+	fired_at = CASE WHEN durable_waits.status = 'cancelled' THEN NULL ELSE durable_waits.fired_at END,
+	run_id = CASE WHEN durable_waits.status = 'cancelled' THEN EXCLUDED.run_id ELSE durable_waits.run_id END,
+	wake_at = CASE WHEN durable_waits.status = 'cancelled' THEN EXCLUDED.wake_at ELSE durable_waits.wake_at END
 RETURNING id, task_id, COALESCE(run_id,''), kind, event_name, child_task_id, wake_at, status, created_at, fired_at
 `, wait.ID, wait.TaskID, wait.RunID, string(wait.Kind), wait.EventName, wait.ChildTaskID, wait.WakeAt, nonEmpty(wait.Status, "waiting"))
 	return scanWait(row)

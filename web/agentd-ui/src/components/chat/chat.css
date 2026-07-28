@@ -1142,180 +1142,6 @@
   max-height: 18rem;
 }
 
-.input-request-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.input-request-card {
-  border-radius: 0.42rem;
-  border: 1px solid rgb(var(--color-warning) / 0.55);
-  background: rgb(var(--color-warning) / 0.1);
-  padding: 0.85rem;
-  box-shadow: 0 16px 32px -28px rgb(0 0 0 / 0.75);
-}
-
-.input-request-card--answered {
-  border-color: rgb(var(--color-success) / 0.45);
-  background: rgb(var(--color-success) / 0.09);
-}
-
-.input-request-card--cancelled,
-.input-request-card--error {
-  border-color: rgb(var(--color-danger) / 0.45);
-}
-
-.input-request-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.input-request-kicker {
-  color: rgb(var(--color-warning));
-  font-size: 0.64rem;
-  font-weight: 850;
-  letter-spacing: 0;
-  line-height: 1.2;
-  text-transform: uppercase;
-}
-
-.input-request-agent {
-  margin-top: 0.16rem;
-  color: rgb(var(--color-subtle-foreground));
-  font-size: 0.66rem;
-  line-height: 1.25;
-}
-
-.input-request-live-dot {
-  width: 0.55rem;
-  height: 0.55rem;
-  margin-top: 0.2rem;
-  flex: 0 0 auto;
-  border-radius: 999px;
-  background: rgb(var(--color-warning));
-  box-shadow: 0 0 0 4px rgb(var(--color-warning) / 0.16);
-  animation: activityPulse 1.2s ease-in-out infinite;
-}
-
-.input-request-question {
-  margin-top: 0.7rem;
-  color: rgb(var(--color-foreground));
-  font-size: 0.92rem;
-  font-weight: 700;
-  line-height: 1.45;
-}
-
-.input-request-reason {
-  margin-top: 0.35rem;
-  color: rgb(var(--color-subtle-foreground));
-  font-size: 0.78rem;
-  line-height: 1.45;
-}
-
-.input-request-choices {
-  display: grid;
-  gap: 0.5rem;
-  margin-top: 0.34rem;
-}
-
-.input-request-choice {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.55rem;
-  border-radius: 0.42rem;
-  border: 1px solid rgb(var(--color-border) / 0.58);
-  background: rgb(var(--color-surface) / 0.68);
-  padding: 0.55rem 0.65rem;
-  color: rgb(var(--color-foreground));
-  font-size: 0.8rem;
-  line-height: 1.35;
-}
-
-.input-request-choice input {
-  margin-top: 0.18rem;
-  accent-color: rgb(var(--color-accent));
-}
-
-.input-request-choice-label {
-  display: block;
-  font-weight: 700;
-}
-
-.input-request-choice-description {
-  display: block;
-  margin-top: 0.12rem;
-  color: rgb(var(--color-subtle-foreground));
-  font-size: 0.66rem;
-}
-
-.input-request-textarea {
-  margin-top: 0.34rem;
-  width: 100%;
-  resize: vertical;
-  border-radius: 0.42rem;
-  border: 1px solid rgb(var(--color-border) / 0.7);
-  background: rgb(var(--color-surface) / 0.78);
-  color: rgb(var(--color-foreground));
-  font-size: 0.76rem;
-  line-height: 1.45;
-  outline: none;
-  padding: 0.65rem;
-}
-
-.input-request-textarea:focus {
-  border-color: rgb(var(--color-border) / 0.7);
-}
-
-.input-request-error {
-  margin-top: 0.34rem;
-  color: rgb(var(--color-danger));
-  font-size: 0.74rem;
-  font-weight: 650;
-}
-
-.input-request-answer {
-  display: flex;
-  gap: 0.45rem;
-  margin-top: 0.65rem;
-  color: rgb(var(--color-subtle-foreground));
-  font-size: 0.78rem;
-}
-
-.input-request-answer-label {
-  color: rgb(var(--color-success));
-  font-weight: 800;
-}
-
-.input-request-answer-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.input-request-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 0.34rem;
-}
-
-.input-request-submit {
-  border-radius: 999px;
-  border: 1px solid rgb(var(--color-accent) / 0.55);
-  background: rgb(var(--color-accent));
-  color: rgb(var(--color-accent-foreground));
-  font-size: 0.78rem;
-  font-weight: 800;
-  line-height: 1;
-  padding: 0.58rem 0.9rem;
-}
-
-.input-request-submit:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
 .activity-detail-empty {
   padding: 0.75rem;
   border: 1px dashed rgb(var(--color-border) / 0.65);
@@ -2016,4 +1842,215 @@
 .chat-markdown table {
   display: block;
   overflow-x: auto; /* allow scroll within table if necessary */
+}
+
+/* --- Docked approval prompt ---------------------------------------------
+   Pinned between the transcript and the composer so a blocked run is visible
+   wherever the transcript is scrolled, and sits next to the input it locks. */
+.approval-dock {
+  flex: 0 0 auto;
+  margin: 0 1rem 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgb(var(--color-warning) / 0.6);
+  background: rgb(var(--color-surface) / 0.97);
+  box-shadow: 0 18px 40px -24px rgb(0 0 0 / 0.85);
+  backdrop-filter: blur(12px);
+  padding: 0.85rem 0.95rem;
+}
+
+@media (min-width: 1280px) {
+  .approval-dock {
+    margin-inline: 1.25rem;
+  }
+}
+
+.approval-dock-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.approval-dock-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: rgb(var(--color-warning));
+  box-shadow: 0 0 0 4px rgb(var(--color-warning) / 0.16);
+  animation: activityPulse 1.2s ease-in-out infinite;
+}
+
+.approval-dock-kicker {
+  color: rgb(var(--color-warning));
+  font-size: 0.64rem;
+  font-weight: 850;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.approval-dock-queue {
+  border-radius: 0.3rem;
+  border: 1px solid rgb(var(--color-warning) / 0.4);
+  padding: 0.05rem 0.35rem;
+  color: rgb(var(--color-warning));
+  font-family: var(--font-mono, monospace);
+  font-size: 0.62rem;
+}
+
+.approval-dock-agent {
+  margin-left: auto;
+  color: rgb(var(--color-subtle-foreground));
+  font-size: 0.66rem;
+}
+
+.approval-dock-question {
+  margin-top: 0.55rem;
+  color: rgb(var(--color-foreground));
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.approval-dock-reason {
+  margin-top: 0.25rem;
+  color: rgb(var(--color-subtle-foreground));
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.approval-dock-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.approval-dock-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  border-radius: 0.4rem;
+  border: 1px solid rgb(var(--color-border) / 0.58);
+  background: rgb(var(--color-surface-muted) / 0.6);
+  padding: 0.5rem 0.6rem;
+  color: rgb(var(--color-foreground));
+  font-size: 0.78rem;
+  line-height: 1.3;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.approval-dock-choice:hover {
+  border-color: rgb(var(--color-warning) / 0.5);
+}
+
+.approval-dock-choice--selected {
+  border-color: rgb(var(--color-warning) / 0.85);
+  background: rgb(var(--color-warning) / 0.12);
+}
+
+.approval-dock-choice input {
+  margin-top: 0.16rem;
+  accent-color: rgb(var(--color-warning));
+}
+
+.approval-dock-choice-label {
+  display: block;
+  font-weight: 700;
+}
+
+.approval-dock-choice-description {
+  display: block;
+  margin-top: 0.1rem;
+  color: rgb(var(--color-subtle-foreground));
+  font-size: 0.65rem;
+}
+
+.approval-dock-key {
+  display: inline-block;
+  min-width: 1.05rem;
+  margin-right: 0.2rem;
+  border-radius: 0.2rem;
+  border: 1px solid rgb(var(--color-border) / 0.8);
+  background: rgb(var(--color-surface) / 0.9);
+  padding: 0 0.2rem;
+  color: rgb(var(--color-subtle-foreground));
+  font-family: var(--font-mono, monospace);
+  font-size: 0.6rem;
+  text-align: center;
+}
+
+.approval-dock-textarea {
+  margin-top: 0.5rem;
+  width: 100%;
+  resize: vertical;
+  border-radius: 0.4rem;
+  border: 1px solid rgb(var(--color-border) / 0.7);
+  background: rgb(var(--color-surface) / 0.78);
+  color: rgb(var(--color-foreground));
+  font-size: 0.76rem;
+  line-height: 1.4;
+  outline: none;
+  padding: 0.5rem 0.6rem;
+}
+
+.approval-dock-error {
+  margin-top: 0.45rem;
+  color: rgb(var(--color-danger));
+  font-size: 0.72rem;
+}
+
+.approval-dock-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.approval-dock-hint {
+  color: rgb(var(--color-faint-foreground));
+  font-size: 0.65rem;
+}
+
+.approval-dock-submit {
+  border-radius: 0.4rem;
+  border: 1px solid rgb(var(--color-warning) / 0.7);
+  background: rgb(var(--color-warning) / 0.18);
+  padding: 0.4rem 0.95rem;
+  color: rgb(var(--color-foreground));
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.approval-dock-submit:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.approval-dock-enter-active,
+.approval-dock-leave-active {
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease;
+}
+
+.approval-dock-enter-from,
+.approval-dock-leave-to {
+  opacity: 0;
+  transform: translateY(0.5rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .approval-dock-dot {
+    animation: none;
+  }
+  .approval-dock-enter-active,
+  .approval-dock-leave-active {
+    transition: none;
+  }
 }

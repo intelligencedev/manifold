@@ -33,12 +33,27 @@ func newDurableChatEventWriter(ctx context.Context, taskID, sessionID string) *d
 	if tc, ok := durable.FromContext(ctx); ok && tc.Store != nil {
 		events, _, _, err := tc.Store.ListTaskEvents(ctx, tc.Task.UserID, tc.Task.ID, 0)
 		if err == nil {
+			requestFingerprints := map[string]string{}
 			for _, event := range events {
 				if event.Sequence > writer.nextKey {
 					writer.nextKey = event.Sequence
 				}
-				if eventPayload, ok := durableChatEventPayload(event); ok && eventPayload["type"] != "delta" {
-					writer.prior[durableChatEventFingerprint(eventPayload)] = struct{}{}
+				eventPayload, ok := durableChatEventPayload(event)
+				if !ok || eventPayload["type"] == "delta" {
+					continue
+				}
+				fingerprint := durableChatEventFingerprint(eventPayload)
+				writer.prior[fingerprint] = struct{}{}
+				switch durableChatPayloadString(eventPayload, "type") {
+				case "input_request":
+					requestFingerprints[durableChatPayloadString(eventPayload, "request_id")] = fingerprint
+				case "input_request_cancelled":
+					// The prompt was closed out while the run was down. Drop it
+					// from the replay filter so a retried run asks again
+					// instead of leaving the card cancelled and unanswerable.
+					if prior, ok := requestFingerprints[durableChatPayloadString(eventPayload, "request_id")]; ok {
+						delete(writer.prior, prior)
+					}
 				}
 			}
 		}

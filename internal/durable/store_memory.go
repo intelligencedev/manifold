@@ -241,7 +241,7 @@ func (s *MemoryStore) EmitEvent(_ context.Context, userID int64, queue string, n
 		task.UpdatedAt = time.Now().UTC()
 		s.tasks[task.ID] = task
 		raw, _ := json.Marshal(payload)
-		s.checkpoints[checkpointKey(task.ID, "event:"+name)] = raw
+		s.checkpoints[checkpointKey(task.ID, EventCheckpointKey(name))] = raw
 	}
 	return cloneEvent(ev), nil
 }
@@ -364,16 +364,40 @@ func (s *MemoryStore) MarkTaskWaiting(_ context.Context, taskID, runID string) e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
+	run := s.runs[runID]
 	task := s.tasks[taskID]
-	task.Status = TaskStatusWaiting
+	if s.wakeFiredDuringRunLocked(taskID, run) {
+		// A wake-up landed while this run was still executing. The waker could
+		// not requeue the task (it was still "running"), so parking it now
+		// would strand it. Requeue instead and let the next attempt consume the
+		// checkpointed answer.
+		task.Status = TaskStatusQueued
+		task.AvailableAt = now
+	} else {
+		task.Status = TaskStatusWaiting
+	}
 	task.UpdatedAt = now
 	s.tasks[taskID] = task
-	run := s.runs[runID]
 	run.Status = RunStatusWaiting
 	completed := now
 	run.CompletedAt = &completed
 	s.runs[runID] = run
 	return nil
+}
+
+func (s *MemoryStore) wakeFiredDuringRunLocked(taskID string, run Run) bool {
+	if run.ID == "" || run.TaskID != taskID {
+		return false
+	}
+	for _, wait := range s.waits {
+		if wait.TaskID != taskID || wait.Status != "fired" || wait.FiredAt == nil {
+			continue
+		}
+		if !wait.FiredAt.Before(run.StartedAt) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *MemoryStore) CancelTask(_ context.Context, userID int64, taskID string) error {
@@ -548,6 +572,16 @@ func (s *MemoryStore) CreateWait(_ context.Context, wait Wait) (Wait, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if existing, ok := s.waits[wait.ID]; ok {
+		// Re-arm a wait left behind by a cancelled attempt; see the SQLite
+		// implementation for why a cancelled wait is stale here.
+		if existing.Status != "cancelled" {
+			return existing, nil
+		}
+		existing.Status = nonEmpty(wait.Status, "waiting")
+		existing.FiredAt = nil
+		existing.RunID = wait.RunID
+		existing.WakeAt = wait.WakeAt
+		s.waits[wait.ID] = existing
 		return existing, nil
 	}
 	wait.CreatedAt = time.Now().UTC()

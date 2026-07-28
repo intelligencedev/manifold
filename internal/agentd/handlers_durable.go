@@ -108,13 +108,21 @@ func (a *app) cancelDurableTask(ctx context.Context, userID int64, taskID string
 	if a == nil {
 		return durable.ErrNotFound
 	}
-	if a.durableWorker != nil {
-		return a.durableWorker.CancelTask(ctx, userID, taskID)
+	cancel := func() error { return durable.ErrNotFound }
+	switch {
+	case a.durableWorker != nil:
+		cancel = func() error { return a.durableWorker.CancelTask(ctx, userID, taskID) }
+	case a.durableClient != nil:
+		cancel = func() error { return a.durableClient.Cancel(ctx, userID, taskID) }
 	}
-	if a.durableClient != nil {
-		return a.durableClient.Cancel(ctx, userID, taskID)
+	if err := cancel(); err != nil {
+		return err
 	}
-	return durable.ErrNotFound
+	// A suspended run has no goroutine left to notice the cancellation, so its
+	// outstanding approval prompts have to be closed out here. Non-chat tasks
+	// have no such prompts and this is a no-op for them.
+	a.cancelOpenDurableChatInputRequests(ctx, userID, taskID, "Run cancelled")
+	return nil
 }
 
 func (a *app) durableEventsHandler() http.HandlerFunc {
@@ -219,6 +227,14 @@ func durableTaskStatusTerminal(status durable.TaskStatus) bool {
 func writeDurableSSE(w http.ResponseWriter, fl http.Flusher, payload any) {
 	b, _ := json.Marshal(payload)
 	_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
+	fl.Flush()
+}
+
+// writeDurableSSEComment emits an SSE comment frame. Comments carry no event
+// payload, so clients ignore them, but they flush response headers and keep an
+// otherwise idle connection alive.
+func writeDurableSSEComment(w http.ResponseWriter, fl http.Flusher, note string) {
+	_, _ = w.Write([]byte(": " + note + "\n\n"))
 	fl.Flush()
 }
 

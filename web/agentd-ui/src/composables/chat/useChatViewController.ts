@@ -298,12 +298,19 @@ export function useChatViewController() {
     return `${base}. ${ttsStore.statusLabel}`;
   });
 
-  const hasPendingInputRequest = computed(() =>
-    activeMessages.value.some((message) =>
-      (message.inputRequests || []).some((request) =>
-        inputRequests.isInputRequestRespondable(request),
-      ),
+  // Every unanswered request across the conversation, oldest first. Parallel
+  // tool calls can block on several at once, so the dock works through them as
+  // a queue rather than stacking cards.
+  const pendingInputRequests = computed(() =>
+    activeMessages.value.flatMap((message) =>
+      (message.inputRequests || [])
+        .filter((request) => inputRequests.isInputRequestRespondable(request))
+        .map((request) => ({ message, request })),
     ),
+  );
+
+  const hasPendingInputRequest = computed(
+    () => pendingInputRequests.value.length > 0,
   );
 
   // --- Response timers ---
@@ -817,8 +824,7 @@ export function useChatViewController() {
     expandMemoryContext,
     collapseMemoryContext,
     memoryContextPillMeta,
-    inputRequestCardClasses: inputRequests.inputRequestCardClasses,
-    inputRequestStatusLabel: inputRequests.inputRequestStatusLabel,
+    pendingInputRequests: pendingInputRequests.value,
     submitInputRequest: inputRequests.submitInputRequest,
     inputRequestChoiceSelected: inputRequests.inputRequestChoiceSelected,
     toggleInputRequestChoice: inputRequests.toggleInputRequestChoice,
@@ -830,7 +836,6 @@ export function useChatViewController() {
     setInputRequestDraft: inputRequests.setInputRequestDraft,
     isInputRequestRespondable: inputRequests.isInputRequestRespondable,
     canSubmitInputRequest: inputRequests.canSubmitInputRequest,
-    inputRequestAnswerSummary: inputRequests.inputRequestAnswerSummary,
     openImageModal: modalsState.openImageModal,
     canResumeDurableRun: composerActions.canResumeDurableRun,
     resumeDurableRun: composerActions.resumeDurableRun,

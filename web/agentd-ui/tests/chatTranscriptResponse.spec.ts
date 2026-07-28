@@ -164,7 +164,7 @@ describe("ChatTranscript response activity", () => {
     expect(toolCall.text()).toContain("3 matches");
   });
 
-  it("renders approval requests inline as soon as they join the response", () => {
+  it("keeps approval requests out of the transcript so the dock owns them", () => {
     const message = {
       id: "assistant-approval",
       role: "assistant" as const,
@@ -209,8 +209,6 @@ describe("ChatTranscript response activity", () => {
           shouldShowResponseTimer: () => false,
           agentNameFor: () => "Orchestrator",
           renderMarkdownOrHtml: (content: string) => `<p>${content}</p>`,
-          inputRequestCardClasses: () => ({}),
-          inputRequestStatusLabel: () => "Response required",
           submitInputRequest: vi.fn(),
           inputRequestChoiceSelected: () => false,
           toggleInputRequestChoice: vi.fn(),
@@ -221,7 +219,6 @@ describe("ChatTranscript response activity", () => {
           setInputRequestDraft: vi.fn(),
           isInputRequestRespondable: () => true,
           canSubmitInputRequest: () => false,
-          inputRequestAnswerSummary: () => "",
           canResumeDurableRun: () => false,
           copiedMessageId: null,
           copyMessage: vi.fn(),
@@ -234,11 +231,10 @@ describe("ChatTranscript response activity", () => {
       },
     });
 
-    const parts = wrapper.findAll(".response-text-part, .input-request-card");
-    expect(parts).toHaveLength(3);
+    const parts = wrapper.findAll(".response-text-part");
+    expect(parts).toHaveLength(2);
     expect(parts[0].text()).toBe("Before approval.");
-    expect(parts[1].text()).toContain("Allow the command?");
-    expect(parts[2].text()).toBe("After approval.");
-    expect(wrapper.findAll(".input-request-card")).toHaveLength(1);
+    expect(parts[1].text()).toBe("After approval.");
+    expect(wrapper.text()).not.toContain("Allow the command?");
   });
 });

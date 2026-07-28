@@ -9,9 +9,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
 	"manifold/internal/durable"
 	"manifold/internal/fleet"
 )
+
+// chatRunEventsKeepalive bounds how long a chat run event stream may sit
+// silent before it emits an SSE comment. Overridden in tests.
+var chatRunEventsKeepalive = 15 * time.Second
 
 func (a *app) chatRunsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -196,12 +202,21 @@ func (a *app) serveChatRunEvents(w http.ResponseWriter, r *http.Request, userID 
 			return
 		}
 		seq := after
+		// Open the stream before the first event so the client's fetch resolves
+		// immediately. A run can take tens of seconds to emit anything, and a
+		// run parked on an approval prompt emits nothing at all.
+		writeDurableSSEComment(w, fl, "open")
 		ticker := time.NewTicker(500 * time.Millisecond)
 		defer ticker.Stop()
+		lastWrite := time.Now()
 		for {
 			events, status, found, err := a.durableClient.ListEvents(r.Context(), userID, runID, seq)
 			if err != nil {
-				writeDurableSSE(w, fl, map[string]any{"type": "error", "data": err.Error(), "run_id": runID})
+				// A store or context failure is a transport problem, not a run
+				// failure. Emitting a chat "error" event here would tell the
+				// client the run itself died and make it abandon the stream, so
+				// just close and let it reconnect.
+				log.Warn().Err(err).Str("run_id", runID).Msg("chat_run_events_list_failed")
 				return
 			}
 			if !found {
@@ -213,9 +228,17 @@ func (a *app) serveChatRunEvents(w http.ResponseWriter, r *http.Request, userID 
 					seq = event.Sequence
 				}
 				writeDurableSSE(w, fl, durableChatStreamPayload(runID, event))
+				lastWrite = time.Now()
 			}
 			if durableTaskStatusTerminal(status) {
 				return
+			}
+			// Keep the connection warm while the run is idle -- most notably
+			// while it waits for an approval answer, which produces no events
+			// for as long as the user takes to respond.
+			if time.Since(lastWrite) >= chatRunEventsKeepalive {
+				writeDurableSSEComment(w, fl, "keepalive")
+				lastWrite = time.Now()
 			}
 			select {
 			case <-r.Context().Done():

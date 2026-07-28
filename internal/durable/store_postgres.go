@@ -513,7 +513,7 @@ WHERE w.kind='event' AND w.status='waiting' AND w.event_name=$1 AND t.user_id=$2
 INSERT INTO durable_checkpoints (task_id, step_key, result, updated_at)
 VALUES ($1,$2,$3::jsonb,NOW())
 ON CONFLICT (task_id, step_key) DO NOTHING
-`, w.taskID, "event:"+name, payloadBytes); err != nil {
+`, w.taskID, EventCheckpointKey(name), payloadBytes); err != nil {
 			return Event{}, err
 		}
 	}
@@ -664,7 +664,23 @@ func (s *PostgresStore) MarkTaskWaiting(ctx context.Context, taskID, runID strin
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `UPDATE durable_tasks SET status='waiting', updated_at=NOW() WHERE id=$1`, taskID); err != nil {
+	var woken int
+	if err := tx.QueryRow(ctx, `
+SELECT COUNT(*)
+FROM durable_waits w
+JOIN durable_runs r ON r.id=$1 AND r.task_id=w.task_id
+WHERE w.task_id=$2 AND w.status='fired' AND w.fired_at IS NOT NULL AND w.fired_at >= r.started_at`, runID, taskID).Scan(&woken); err != nil {
+		return err
+	}
+	if woken > 0 {
+		// A wake-up landed while this run was still executing. The waker could
+		// not requeue the task (it was still "running"), so parking it now
+		// would strand it. Requeue instead and let the next attempt consume the
+		// checkpointed answer.
+		if _, err := tx.Exec(ctx, `UPDATE durable_tasks SET status='queued', available_at=NOW(), updated_at=NOW() WHERE id=$1`, taskID); err != nil {
+			return err
+		}
+	} else if _, err := tx.Exec(ctx, `UPDATE durable_tasks SET status='waiting', updated_at=NOW() WHERE id=$1`, taskID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE durable_runs SET status='waiting', completed_at=NOW() WHERE id=$1 AND task_id=$2`, runID, taskID); err != nil {

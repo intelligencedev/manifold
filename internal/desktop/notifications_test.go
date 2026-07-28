@@ -231,3 +231,49 @@ func TestDesktopNotificationsOpenResponseActivatesChat(t *testing.T) {
 		t.Fatalf("untrusted response activated = %t, route = %q", activated, route)
 	}
 }
+
+func TestDesktopNotificationsSendApprovalRequested(t *testing.T) {
+	t.Parallel()
+	notifications := newTestDesktopNotifications()
+	notifications.now = func() time.Time { return time.Unix(0, 42) }
+	var sent runtime.NotificationOptions
+	notifications.native.send = func(_ context.Context, options runtime.NotificationOptions) error {
+		sent = options
+		return nil
+	}
+	if err := notifications.Startup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	delivered, err := notifications.SendApprovalRequested(
+		"session-one",
+		"  Architecture\n review  ",
+		strings.Repeat("curl ", 200),
+	)
+	if err != nil || !delivered {
+		t.Fatalf("SendApprovalRequested() = %t, %v", delivered, err)
+	}
+	if sent.ID == "" || sent.Title != "Approval needed" || sent.Subtitle != "Architecture review" {
+		t.Fatalf("notification = %#v", sent)
+	}
+	if len([]rune(sent.Body)) > 320 || !strings.HasSuffix(sent.Body, "…") {
+		t.Fatalf("notification body was not truncated: %q", sent.Body)
+	}
+	if sent.Data["route"] != "/chat" || sent.Data["sessionId"] != "session-one" {
+		t.Fatalf("notification data = %#v", sent.Data)
+	}
+}
+
+func TestDesktopNotificationsSendApprovalRequestedRejectsBadSession(t *testing.T) {
+	t.Parallel()
+	notifications := newTestDesktopNotifications()
+	if err := notifications.Startup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := notifications.SendApprovalRequested("", "Session", "curl"); err == nil {
+		t.Fatal("SendApprovalRequested() with empty session ID = nil error")
+	}
+	if _, err := notifications.SendApprovalRequested("bad\x00id", "Session", "curl"); err == nil {
+		t.Fatal("SendApprovalRequested() with control characters = nil error")
+	}
+}

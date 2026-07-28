@@ -20,6 +20,11 @@ export interface DesktopNotificationsBinding {
     sessionName: string,
     body: string,
   ): Promise<boolean>;
+  SendApprovalRequested?(
+    sessionID: string,
+    sessionName: string,
+    command: string,
+  ): Promise<boolean>;
 }
 
 interface DesktopNotificationsWindow {
@@ -41,6 +46,14 @@ interface CompletedRunNotification {
   sessionID: string;
   sessionName?: string;
   body?: string;
+}
+
+interface ApprovalRequestNotification {
+  sessionID: string;
+  sessionName?: string;
+  command?: string;
+  /** True when the user is looking at some other session. */
+  sessionInactive?: boolean;
 }
 
 function currentHost(): "web" | "desktop" {
@@ -120,6 +133,47 @@ export function desktopWindowIsBackgrounded(
   return (
     targetDocument.visibilityState !== "visible" || !targetDocument.hasFocus()
   );
+}
+
+/**
+ * Notifies that a command is blocked awaiting approval. Unlike a completed run
+ * this also fires while the window is focused if the request belongs to a
+ * session the user is not currently looking at -- an unanswered approval stalls
+ * that run indefinitely, and a session badge alone is easy to miss.
+ */
+export async function notifyDesktopApprovalRequested(
+  request: ApprovalRequestNotification,
+  options: DesktopNotificationOptions = {},
+): Promise<boolean> {
+  const host = options.host ?? currentHost();
+  const binding = nativeDesktopNotificationsBinding(options.candidate);
+  if (
+    host !== "desktop" ||
+    !binding?.SendApprovalRequested ||
+    !desktopNotificationsEnabled(storageFor(options.storage))
+  ) {
+    return false;
+  }
+  const targetDocument = options.document ?? document;
+  if (
+    !desktopWindowIsBackgrounded(targetDocument) &&
+    !request.sessionInactive
+  ) {
+    return false;
+  }
+
+  try {
+    return await binding.SendApprovalRequested(
+      request.sessionID,
+      (request.sessionName?.trim() || "Chat").slice(0, 200),
+      (
+        request.command?.trim() || "A command is waiting for your approval."
+      ).slice(0, 2000),
+    );
+  } catch (error) {
+    console.warn("desktop approval notification failed", error);
+    return false;
+  }
 }
 
 export async function notifyDesktopRunCompleted(

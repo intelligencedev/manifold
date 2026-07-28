@@ -344,6 +344,9 @@
               class="whitespace-pre-wrap rounded-4 border border-border bg-surface-muted/60 p-3 text-xs text-subtle-foreground"
               >{{ message.toolArgs }}</pre
             >
+            <!-- Approval prompts are not rendered here. They live in the
+                 docked approval bar above the composer so they stay visible
+                 wherever the transcript is scrolled. -->
             <template
               v-for="part in responsePartsForMessage(message)"
               :key="part.id"
@@ -353,12 +356,6 @@
                 class="chat-markdown response-text-part"
                 v-html="model.renderMarkdownOrHtml(part.content)"
               ></div>
-              <ChatInputRequestCard
-                v-else-if="inputRequestForPart(message, part.requestId)"
-                :message="message"
-                :request="inputRequestForPart(message, part.requestId)!"
-                :model="model"
-              />
             </template>
             <div v-if="message.attachments?.length" class="space-y-2">
               <div
@@ -512,7 +509,6 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import ChatInputRequestCard from "@/components/chat/ChatInputRequestCard.vue";
 import ContextInspectorButton from "@/components/chat/ContextInspectorButton.vue";
 import SolarCopyIcon from "@/components/icons/SolarCopy.vue";
 import SolarListArrowDownIcon from "@/components/icons/Expand.vue";
@@ -523,8 +519,6 @@ import {
   responsePartsForMessage,
   toolCallGroupsForMessage,
 } from "@/lib/chat/responseParts";
-import type { ChatMessage } from "@/types/chat";
-
 const props = defineProps<{
   model: ChatTranscriptModel;
 }>();
@@ -533,8 +527,4 @@ const messagesPaneEl = computed({
   get: () => null,
   set: (value) => props.model.setMessagesPaneRef(value as Element | null),
 });
-
-function inputRequestForPart(message: ChatMessage, requestId: string) {
-  return message.inputRequests?.find((request) => request.id === requestId);
-}
 </script>

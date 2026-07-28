@@ -177,6 +177,55 @@ func (n *DesktopNotifications) SendRunCompleted(sessionID, sessionName, body str
 	return true, nil
 }
 
+// SendApprovalRequested sends a notification for a command awaiting approval.
+// A blocked run is more urgent than a finished one -- nothing progresses until
+// the user answers -- so this is surfaced even though it interrupts.
+func (n *DesktopNotifications) SendApprovalRequested(sessionID, sessionName, command string) (bool, error) {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return false, fmt.Errorf("desktop: notification session ID is required")
+	}
+	if len(sessionID) > 512 || strings.IndexFunc(sessionID, unicode.IsControl) >= 0 {
+		return false, fmt.Errorf("desktop: notification session ID is invalid")
+	}
+	if len(sessionName) > 4096 || len(command) > 64*1024 {
+		return false, fmt.Errorf("desktop: notification content is too large")
+	}
+	ctx, initialized := n.runtimeContext()
+	if !initialized || !n.native.isAvailable(ctx) {
+		return false, nil
+	}
+	authorized, err := n.native.checkAuthorization(ctx)
+	if err != nil {
+		return false, fmt.Errorf("desktop: check notification authorization: %w", err)
+	}
+	if !authorized {
+		return false, nil
+	}
+
+	sessionName = truncateNotificationText(normalizeNotificationText(sessionName), 80)
+	command = truncateNotificationText(normalizeNotificationText(command), 320)
+	if command == "" {
+		command = "A command is waiting for your approval."
+	}
+	digest := sha256.Sum256([]byte(sessionID))
+	identifier := fmt.Sprintf("chat-run-approval-%s-%d", hex.EncodeToString(digest[:8]), n.now().UnixNano())
+	options := runtime.NotificationOptions{
+		ID:       identifier,
+		Title:    "Approval needed",
+		Subtitle: sessionName,
+		Body:     command,
+		Data: map[string]interface{}{
+			"route":     "/chat",
+			"sessionId": sessionID,
+		},
+	}
+	if err := n.native.send(ctx, options); err != nil {
+		return false, fmt.Errorf("desktop: send approval notification: %w", err)
+	}
+	return true, nil
+}
+
 func (n *DesktopNotifications) runtimeContext() (context.Context, bool) {
 	n.mu.RLock()
 	defer n.mu.RUnlock()

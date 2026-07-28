@@ -5,6 +5,11 @@ import type {
   ChatResponseToolPart,
 } from "@/types/chat";
 
+export interface ChatResponseToolGroup {
+  id: string;
+  tools: ChatResponseToolPart[];
+}
+
 export function appendResponseText(
   parts: ChatResponsePart[] | undefined,
   content: string,
@@ -129,6 +134,17 @@ export function responsePartsForMessage(message: ChatMessage) {
     parts = upsertResponseInputRequest(parts, request.id);
   }
   return parts;
+}
+
+export function toolCallGroupsForMessage(
+  message: ChatMessage,
+): ChatResponseToolGroup[] {
+  const tools = responsePartsForMessage(message).filter(
+    (part): part is ChatResponseToolPart => part.type === "tool",
+  );
+  if (!tools.length) return [];
+
+  return [{ id: tools[0].id, tools }];
 }
 
 function responseText(parts: ChatResponsePart[]) {

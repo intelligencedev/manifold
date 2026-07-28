@@ -857,25 +857,39 @@
   margin-top: 0.75rem;
 }
 
-.inline-tool-call + .response-text-part,
-.response-text-part + .inline-tool-call {
+.tool-call-groups {
+  width: 100%;
+}
+
+.tool-call-groups + .memory-context-wrapper,
+.tool-call-groups + .response-text-part {
   margin-top: 0.35rem;
 }
 
-.inline-tool-call {
+.tool-call-group,
+.tool-call {
   width: 100%;
-  overflow: hidden;
 }
 
-.inline-tool-call-header {
+.tool-call-summary {
   display: flex;
   align-items: center;
   gap: 0.45rem;
   min-width: 0;
   padding: 0.08rem 0;
+  color: rgb(var(--color-subtle-foreground));
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 650;
+  list-style: none;
 }
 
-.inline-tool-call-icon {
+.tool-call-summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool-call-status-dot {
   width: 0.45rem;
   height: 0.45rem;
   flex: 0 0 auto;
@@ -883,20 +897,46 @@
   background: rgb(var(--color-success));
 }
 
-.inline-tool-call--running .inline-tool-call-icon {
+.tool-call--running .tool-call-status-dot,
+.tool-call-status-dot--running {
   background: rgb(var(--color-accent));
   animation: activityPulse 1.2s ease-in-out infinite;
 }
 
-.inline-tool-call-title {
-  min-width: 0;
-  overflow: hidden;
+.tool-call-group-list {
+  display: grid;
+  gap: 0.18rem;
+  margin: 0.2rem 0 0.15rem 0.9rem;
+  padding-left: 0.65rem;
+  border-left: 1px solid rgb(var(--color-border));
+}
+
+.tool-call-detail {
+  display: grid;
+  gap: 0.28rem;
+  margin: 0.2rem 0 0.35rem 0.9rem;
+  padding-left: 0.65rem;
+  border-left: 1px solid rgb(var(--color-border));
+}
+
+.tool-call-detail-label {
+  color: rgb(var(--color-faint-foreground));
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tool-call-detail pre {
+  max-height: 15rem;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
   color: rgb(var(--color-subtle-foreground));
   font-family: var(--font-mono);
   font-size: 0.68rem;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.45;
 }
 
 .parallel-activity-redirect {

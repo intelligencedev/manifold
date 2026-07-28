@@ -173,6 +173,96 @@
             </div>
 
             <div
+              v-if="toolCallGroupsForMessage(message).length"
+              class="tool-call-groups"
+            >
+              <template
+                v-for="group in toolCallGroupsForMessage(message)"
+                :key="group.id"
+              >
+                <details v-if="group.tools.length > 1" class="tool-call-group">
+                  <summary class="tool-call-summary">
+                    <span
+                      class="tool-call-status-dot"
+                      :class="{
+                        'tool-call-status-dot--running': group.tools.some(
+                          (tool) => tool.status === 'running',
+                        ),
+                      }"
+                      aria-hidden="true"
+                    ></span>
+                    {{ group.tools.length }} tools used
+                  </summary>
+                  <div class="tool-call-group-list">
+                    <details
+                      v-for="tool in group.tools"
+                      :key="tool.id"
+                      class="tool-call"
+                      :class="{
+                        'tool-call--running': tool.status === 'running',
+                      }"
+                    >
+                      <summary
+                        class="tool-call-summary"
+                        :aria-label="`Tool call: ${tool.title}`"
+                      >
+                        <span
+                          class="tool-call-status-dot"
+                          aria-hidden="true"
+                        ></span>
+                        {{ tool.title }}
+                      </summary>
+                      <div class="tool-call-detail">
+                        <span class="tool-call-detail-label">Tool call</span>
+                        <pre>{{ tool.args || "No arguments provided." }}</pre>
+                        <span class="tool-call-detail-label"
+                          >Tool response</span
+                        >
+                        <pre>{{
+                          tool.result ||
+                          (tool.status === "running"
+                            ? "Running…"
+                            : "No response returned.")
+                        }}</pre>
+                      </div>
+                    </details>
+                  </div>
+                </details>
+                <details
+                  v-else
+                  class="tool-call"
+                  :class="{
+                    'tool-call--running': group.tools[0].status === 'running',
+                  }"
+                >
+                  <summary
+                    class="tool-call-summary"
+                    :aria-label="`Tool call: ${group.tools[0].title}`"
+                  >
+                    <span
+                      class="tool-call-status-dot"
+                      aria-hidden="true"
+                    ></span>
+                    {{ group.tools[0].title }}
+                  </summary>
+                  <div class="tool-call-detail">
+                    <span class="tool-call-detail-label">Tool call</span>
+                    <pre>{{
+                      group.tools[0].args || "No arguments provided."
+                    }}</pre>
+                    <span class="tool-call-detail-label">Tool response</span>
+                    <pre>{{
+                      group.tools[0].result ||
+                      (group.tools[0].status === "running"
+                        ? "Running…"
+                        : "No response returned.")
+                    }}</pre>
+                  </div>
+                </details>
+              </template>
+            </div>
+
+            <div
               v-if="model.hasMemoryContext(message)"
               class="direct-activity-wrapper memory-context-wrapper"
             >
@@ -263,19 +353,6 @@
                 class="chat-markdown response-text-part"
                 v-html="model.renderMarkdownOrHtml(part.content)"
               ></div>
-              <div
-                v-else-if="part.type === 'tool'"
-                class="inline-tool-call"
-                :class="{
-                  'inline-tool-call--running': part.status === 'running',
-                }"
-                :aria-label="`Tool call: ${part.title}`"
-              >
-                <div class="inline-tool-call-header">
-                  <span class="inline-tool-call-icon" aria-hidden="true"></span>
-                  <span class="inline-tool-call-title">{{ part.title }}</span>
-                </div>
-              </div>
               <ChatInputRequestCard
                 v-else-if="inputRequestForPart(message, part.requestId)"
                 :message="message"
@@ -442,7 +519,10 @@ import SolarListArrowDownIcon from "@/components/icons/Expand.vue";
 import SolarRefreshIcon from "@/components/icons/SolarRefresh.vue";
 import SolarTrashIcon from "@/components/icons/SolarTrash.vue";
 import type { ChatTranscriptModel } from "@/composables/chat/useChatViewController";
-import { responsePartsForMessage } from "@/lib/chat/responseParts";
+import {
+  responsePartsForMessage,
+  toolCallGroupsForMessage,
+} from "@/lib/chat/responseParts";
 import type { ChatMessage } from "@/types/chat";
 
 const props = defineProps<{

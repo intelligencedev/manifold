@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toolCallGroupsForMessage } from "@/lib/chat/responseParts";
 import { createChatStoreState } from "@/stores/chatStoreState";
 import { handleStreamEvent } from "@/stores/chatStreamEvents";
 
@@ -202,6 +203,40 @@ describe("streamed response parts", () => {
           },
         ],
       }),
+    ]);
+  });
+
+  it("groups every tool call in a response for the transcript tool summary", () => {
+    const groups = toolCallGroupsForMessage({
+      id: assistantId,
+      role: "assistant",
+      content: "",
+      createdAt: "2026-07-20T00:00:00.000Z",
+      responseParts: [
+        {
+          id: "tool-1",
+          type: "tool",
+          title: "Search repository",
+          status: "done",
+        },
+        {
+          id: "tool-2",
+          type: "tool",
+          title: "Read file",
+          status: "done",
+        },
+        { id: "text-2", type: "text", content: "I found it." },
+        {
+          id: "tool-3",
+          type: "tool",
+          title: "Run tests",
+          status: "done",
+        },
+      ],
+    });
+
+    expect(groups.map((group) => group.tools.map((tool) => tool.id))).toEqual([
+      ["tool-1", "tool-2", "tool-3"],
     ]);
   });
 });

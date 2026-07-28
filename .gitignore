@@ -1,0 +1,109 @@
+# Golang best practices for .gitignore
+# Binaries for programs and plugins
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Output of the go coverage tool
+*.coverprofile
+
+# Dependency directories (remove the comment below if you use Go modules)
+vendor/
+
+# Go workspace file
+*.code-workspace
+
+# IDE/editor configs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
+
+# Build directories
+bin/
+build/
+tmp/
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Go module files (if you want to ignore them, but usually you keep these)
+# go.mod
+# go.sum
+
+# Test cache
+*.testcache
+
+# Coverage reports
+coverage.out
+
+# SonarQube / SonarScanner
+.scannerwork/
+
+# Developer tooling local overrides
+develop/**/.env
+develop/**/.env.*
+
+# Misc
+*.tmp
+*.bak
+*.wav
+
+# Ignore by default all hidden files except .gitignore
+.*
+!.gitignore
+!.golangci.yml
+!.github/
+!.github/**
+# Tracked only because it predates the blanket rule above. Without this, removing
+# and re-adding it silently drops the frontend lint config, which is the gate
+# that keeps native dialogs (broken in the desktop WKWebView) out of the UI.
+!web/agentd-ui/.eslintrc.cjs
+
+# Ignore specific files or folders
+dist/
+config.yaml
+models/
+web/agentd-ui/node_modules/
+web/agentd-ui/dist/
+web/agentd-ui/.vite/
+web/agentd-ui/coverage/
+web/agentd-ui/playwright-report/
+# Playwright writes traces, screenshots, and videos here on failure.
+web/agentd-ui/test-results/
+# TypeScript incremental build caches are machine-local and churn on every build.
+*.tsbuildinfo
+internal/webui/dist/
+!internal/webui/dist/index.html
+playground-artifacts
+.github/chatmodes/ManifoldAgent.chatmode.md
+/agentd
+/manifold
+/agent
+/openapi
+/plans
+docker-compose.matrixfold.yml
+docs/backend-rewrite.md
+mcp.yaml
+*.sqlite3
+data/code_intelligence.sqlite3-shm
+data/code_intelligence.sqlite3-wal
+docs/manifold_codeqa_implementation_plan_v1.md
+docs/manifold_agent_shared_memory_plan.md
+docs/shared_belief_memory_implementation_plan.md
+docs/shared-belief-memory-for-agentic-systems.md
+docs/forge_plan.md
+docs/warpp-v2.md
+config.yaml.localmem
+docs/manifold-windows-sandbox-plan.md
+docs/superpowers/plans/2026-07-04-manifold-chat-cockpit-redesign.md
+docs/evolving-memory-retrieval-fix-plan.md
+docs/superpowers/specs/2026-07-09-llm-provider-defaults-design.md
+docs/superpowers/plans/2026-07-17-windows-native-sandbox.md

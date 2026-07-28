@@ -1,0 +1,104 @@
+import type { Config } from "tailwindcss";
+
+export default {
+  content: ["index.html", "./src/**/*.{vue,js,ts,jsx,tsx}"],
+  theme: {
+    borderWidth: {
+      DEFAULT: "1px",
+      0: "0",
+      1: "1px",
+      2: "2px",
+    },
+    extend: {
+      colors: {
+        background: "rgb(var(--color-background) / <alpha-value>)",
+        surface: "rgb(var(--color-surface) / <alpha-value>)",
+        "surface-muted": "rgb(var(--color-surface-muted) / <alpha-value>)",
+        border: "rgb(var(--color-border) / <alpha-value>)",
+        input: "rgb(var(--color-input) / <alpha-value>)",
+        ring: "rgb(var(--color-ring) / <alpha-value>)",
+        foreground: "rgb(var(--color-foreground) / <alpha-value>)",
+        "muted-foreground":
+          "rgb(var(--color-muted-foreground) / <alpha-value>)",
+        "subtle-foreground":
+          "rgb(var(--color-subtle-foreground) / <alpha-value>)",
+        "faint-foreground":
+          "rgb(var(--color-faint-foreground) / <alpha-value>)",
+        muted: "rgb(var(--color-muted) / <alpha-value>)",
+        accent: "rgb(var(--color-accent) / <alpha-value>)",
+        "accent-foreground":
+          "rgb(var(--color-accent-foreground) / <alpha-value>)",
+        live: "rgb(var(--color-live) / <alpha-value>)",
+        destructive: "rgb(var(--color-destructive) / <alpha-value>)",
+        "destructive-foreground":
+          "rgb(var(--color-destructive-foreground) / <alpha-value>)",
+        success: "rgb(var(--color-success) / <alpha-value>)",
+        "success-foreground":
+          "rgb(var(--color-success-foreground) / <alpha-value>)",
+        info: "rgb(var(--color-info) / <alpha-value>)",
+        "info-foreground": "rgb(var(--color-info-foreground) / <alpha-value>)",
+        warning: "rgb(var(--color-warning) / <alpha-value>)",
+        "warning-foreground":
+          "rgb(var(--color-warning-foreground) / <alpha-value>)",
+        danger: "rgb(var(--color-danger) / <alpha-value>)",
+        "danger-foreground":
+          "rgb(var(--color-danger-foreground) / <alpha-value>)",
+      },
+      fontFamily: {
+        display: ['"Inter"', "system-ui", "-apple-system", "sans-serif"],
+        editorial: ['"Instrument Serif"', "Georgia", "serif"],
+        sans: ['"Inter"', "system-ui", "-apple-system", "sans-serif"],
+        mono: [
+          '"IBM Plex Mono"',
+          "ui-monospace",
+          "SFMono-Regular",
+          "monospace",
+        ],
+      },
+      borderColor: {
+        DEFAULT: "rgb(var(--color-border) / <alpha-value>)",
+      },
+      ringColor: {
+        DEFAULT: "rgb(var(--color-ring) / <alpha-value>)",
+      },
+      borderRadius: {
+        2: "2px",
+        3: "5px",
+        4: "8px",
+        5: "10px",
+        6: "10px",
+        sm: "2px",
+        md: "5px",
+        lg: "8px",
+      },
+      boxShadow: {
+        0: "none",
+        1: "0 1px 0 rgba(0,0,0,0.05)",
+        2: "0 2px 4px rgba(0,0,0,0.06)",
+        3: "0 8px 24px rgba(0,0,0,0.10)",
+        outline: "0 0 0 3px rgb(var(--color-ring))",
+      },
+      transitionTimingFunction: {
+        "ease-out-custom": "cubic-bezier(.16,.84,.44,1)",
+        "ease-in-custom": "cubic-bezier(.3,0,.8,.15)",
+      },
+      animation: {
+        "cursor-blink": "cursorBlink 0.8s steps(2, start) infinite",
+      },
+      keyframes: {
+        cursorBlink: {
+          "0%, 100%": { opacity: "1" },
+          "50%": { opacity: "0" },
+        },
+      },
+    },
+  },
+  plugins: [
+    function ({ addUtilities }: any) {
+      addUtilities({
+        ".etched-light": { boxShadow: "inset 0 1px 0 rgba(0,0,0,0.04)" },
+        ".etched-dark": { boxShadow: "inset 0 1px 0 rgba(255,255,255,0.03)" },
+      });
+    },
+  ],
+} satisfies Config;

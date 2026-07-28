@@ -1,0 +1,138 @@
+import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ProjectSummary } from "@/api/client";
+import { useProjectsStore } from "@/stores/projects";
+
+const apiMocks = vi.hoisted(() => ({
+  listProjects: vi.fn(),
+  setActiveProject: vi.fn(async () => {}),
+  unmountProject: vi.fn(async () => {}),
+}));
+
+vi.mock("@/api/client", () => ({
+  listProjects: apiMocks.listProjects,
+  setActiveProject: apiMocks.setActiveProject,
+  unmountProject: apiMocks.unmountProject,
+  createProject: vi.fn(),
+  listProjectTree: vi.fn(async () => []),
+  deletePath: vi.fn(),
+  createDir: vi.fn(),
+  moveProjectPath: vi.fn(),
+  fetchProjectFileText: vi.fn(),
+  saveProjectFileText: vi.fn(),
+  getUserPreferences: vi.fn(async () => null),
+}));
+
+describe("projects store registration", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    apiMocks.listProjects.mockReset();
+    apiMocks.setActiveProject.mockClear();
+    apiMocks.unmountProject.mockClear();
+  });
+
+  it("keeps a newly registered mount visible across a forced refresh race", async () => {
+    const mounted: ProjectSummary = {
+      id: "mounted-1",
+      name: "Code",
+      createdAt: "2026-07-21T00:00:00Z",
+      updatedAt: "2026-07-21T00:00:00Z",
+      sizeBytes: 0,
+      files: 0,
+      mounted: true,
+      rootPath: "/tmp/code",
+    };
+    let resolveStale!: (projects: ProjectSummary[]) => void;
+    apiMocks.listProjects
+      .mockImplementationOnce(
+        () =>
+          new Promise<ProjectSummary[]>((resolve) => {
+            resolveStale = resolve;
+          }),
+      )
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([mounted]);
+
+    const store = useProjectsStore();
+    const staleRefresh = store.refresh({ includeUsage: false });
+    store.registerProject(mounted);
+    await store.setCurrent(mounted.id);
+
+    expect(store.projects).toEqual([mounted]);
+    expect(store.currentProjectId).toBe(mounted.id);
+
+    const forcedRefresh = store.refresh({ includeUsage: true, force: true });
+    resolveStale([]);
+    await Promise.all([staleRefresh, forcedRefresh]);
+
+    expect(store.projects).toEqual([mounted]);
+    expect(store.currentProjectId).toBe(mounted.id);
+    expect(apiMocks.listProjects).toHaveBeenCalledTimes(2);
+
+    await store.refresh({ includeUsage: false, force: true });
+    expect(store.projects).toEqual([mounted]);
+    expect(store.currentProjectId).toBe(mounted.id);
+    expect(apiMocks.listProjects).toHaveBeenCalledTimes(3);
+  });
+
+  it("removes an unmounted project immediately and ignores a stale catalog response", async () => {
+    const mounted: ProjectSummary = {
+      id: "mounted-1",
+      name: "Code",
+      createdAt: "2026-07-21T00:00:00Z",
+      updatedAt: "2026-07-21T00:00:00Z",
+      sizeBytes: 0,
+      files: 0,
+      mounted: true,
+      rootPath: "/tmp/code",
+    };
+    const fallback: ProjectSummary = {
+      id: "mounted-2",
+      name: "Notes",
+      createdAt: "2026-07-21T00:00:00Z",
+      updatedAt: "2026-07-21T00:00:00Z",
+      sizeBytes: 0,
+      files: 0,
+      mounted: true,
+      rootPath: "/tmp/notes",
+    };
+    let resolveStale!: (projects: ProjectSummary[]) => void;
+    let resolveFresh!: (projects: ProjectSummary[]) => void;
+    apiMocks.listProjects
+      .mockImplementationOnce(
+        () =>
+          new Promise<ProjectSummary[]>((resolve) => {
+            resolveStale = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<ProjectSummary[]>((resolve) => {
+            resolveFresh = resolve;
+          }),
+      );
+
+    const store = useProjectsStore();
+    store.registerProject(fallback);
+    store.registerProject(mounted);
+    await store.setCurrent(mounted.id);
+    const staleRefresh = store.refresh({ includeUsage: false, force: true });
+
+    await store.unmount(mounted.id);
+    expect(apiMocks.unmountProject).toHaveBeenCalledWith(mounted.id);
+    expect(store.projects).toEqual([fallback]);
+    expect(store.currentProjectId).toBe(fallback.id);
+    expect(apiMocks.setActiveProject).toHaveBeenLastCalledWith(fallback.id);
+
+    resolveStale([mounted, fallback]);
+    await staleRefresh;
+    expect(store.projects).toEqual([fallback]);
+
+    resolveFresh([fallback]);
+    await vi.waitFor(() => {
+      expect(apiMocks.listProjects).toHaveBeenCalledTimes(2);
+      expect(store.projects).toEqual([fallback]);
+    });
+  });
+});

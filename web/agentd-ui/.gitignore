@@ -1,0 +1,9 @@
+node_modules
+package-lock.json
+yarn.lock
+.DS_Store
+dist/
+!dist/.gitkeep
+coverage
+playwright-report
+.vite

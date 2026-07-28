@@ -1,0 +1,116 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { mount, flushPromises } from "@vue/test-utils";
+
+const braveServer = {
+  name: "brave",
+  command: "docker",
+  args: ["run", "-i", "--rm", "mcp/brave-search"],
+  env: { BRAVE_MCP_TRANSPORT: "stdio" },
+  envSecretKeys: ["BRAVE_API_KEY"],
+  disabled: false,
+  source: "db" as const,
+  status: "connected" as const,
+  hasToken: false,
+};
+
+vi.mock("@/api/mcp", async () => {
+  const actual = await vi.importActual<typeof import("@/api/mcp")>("@/api/mcp");
+  return {
+    ...actual,
+    listMCPServers: vi.fn(async () => [braveServer]),
+    createMCPServer: vi.fn(async () => ({})),
+    updateMCPServer: vi.fn(async () => ({})),
+    deleteMCPServer: vi.fn(async () => ({})),
+    validateMCPServer: vi.fn(async () => ({ ok: true, toolCount: 2 })),
+  };
+});
+
+import MCPServersPanel from "@/components/settings/MCPServersPanel.vue";
+import {
+  listMCPServers,
+  updateMCPServer,
+  validateMCPServer,
+  SECRET_MASK,
+} from "@/api/mcp";
+
+describe("MCPServersPanel", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("lists configured servers", async () => {
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    expect(listMCPServers).toHaveBeenCalled();
+    expect(wrapper.text()).toContain("brave");
+    expect(wrapper.text()).toContain("docker");
+  });
+
+  it("reports that a secret is configured without revealing a value", async () => {
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    expect(wrapper.text()).toContain("BRAVE_API_KEY");
+  });
+
+  it("omits an untouched secret when saving so the server preserves it", async () => {
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    await wrapper.find('[data-test="edit-brave"]').trigger("click");
+    await wrapper.find('[data-test="save"]').trigger("click");
+    await flushPromises();
+
+    expect(updateMCPServer).toHaveBeenCalledTimes(1);
+    const [name, payload] = vi.mocked(updateMCPServer).mock.calls[0];
+    expect(name).toBe("brave");
+    expect(payload.env).toEqual({ BRAVE_MCP_TRANSPORT: "stdio" });
+    expect(payload.env).not.toHaveProperty("BRAVE_API_KEY");
+    expect(JSON.stringify(payload)).not.toContain(SECRET_MASK);
+  });
+
+  it("surfaces a validation result", async () => {
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    await wrapper.find('[data-test="edit-brave"]').trigger("click");
+    await wrapper.find('[data-test="validate"]').trigger("click");
+    await flushPromises();
+
+    expect(validateMCPServer).toHaveBeenCalled();
+    expect(wrapper.find('[data-test="validation-result"]').text()).toContain(
+      "2 tools",
+    );
+  });
+
+  it("switches to the remote transport form", async () => {
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    await wrapper.find('[data-test="add-server"]').trigger("click");
+    await wrapper.find('[data-test="transport-remote"]').trigger("change");
+    expect(wrapper.find('[data-test="url"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="command"]').exists()).toBe(false);
+  });
+
+  // Switching an existing local server to Remote must not submit its stale
+  // command alongside the new URL.
+  it("clears command when saving a server switched to remote", async () => {
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    await wrapper.find('[data-test="edit-brave"]').trigger("click");
+    await wrapper.find('[data-test="transport-remote"]').trigger("change");
+    await wrapper.find('[data-test="save"]').trigger("click");
+    await flushPromises();
+
+    const [, payload] = vi.mocked(updateMCPServer).mock.calls[0];
+    expect(payload.command).toBe("");
+    expect(payload.args).toEqual([]);
+  });
+
+  it("clears url when saving a local server", async () => {
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    await wrapper.find('[data-test="edit-brave"]').trigger("click");
+    await wrapper.find('[data-test="save"]').trigger("click");
+    await flushPromises();
+
+    const [, payload] = vi.mocked(updateMCPServer).mock.calls[0];
+    expect(payload.url).toBe("");
+    expect(payload.command).toBe("docker");
+  });
+});

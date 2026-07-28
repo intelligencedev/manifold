@@ -1,0 +1,125 @@
+/* Halo — structure from strokes, not glass.
+   No blur, no gradients on surfaces, no stacked shadows. */
+
+:root[data-theme="halo-dark"],
+:root[data-theme="halo-sodium"],
+:root[data-theme="orbital-cobalt"],
+:root[data-theme="desert-night"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="halo-light"],
+:root[data-theme="halo-sodium-light"],
+:root[data-theme="orbital-ceramic"] {
+  color-scheme: light;
+  --bg-rail: 250 250 252;
+  --line-soft: 226 229 234;
+  --line-strong: 196 202 211;
+}
+
+:root[data-theme="halo-light"] {
+  --accent-hi: 90 94 220;
+  --accent-dim: 222 224 255;
+}
+
+:root[data-theme="halo-sodium"],
+:root[data-theme="orbital-cobalt"] {
+  --accent-hi: 91 134 255;
+  --accent-dim: 21 39 82;
+  --bg-rail: 13 19 26;
+  --line-soft: 31 43 53;
+  --line-strong: 62 79 92;
+}
+
+:root[data-theme="halo-sodium-light"],
+:root[data-theme="orbital-ceramic"] {
+  --accent-hi: 63 114 255;
+  --accent-dim: 228 235 255;
+  --bg-rail: 234 240 243;
+  --line-soft: 222 229 233;
+  --line-strong: 187 199 207;
+}
+
+:root[data-theme="desert-night"] {
+  --accent-hi: 240 190 90;
+  --accent-dim: 42 34 14;
+  --bg-rail: 16 18 20;
+  --line-soft: 36 34 30;
+  --line-strong: 58 52 40;
+}
+
+::selection {
+  background: rgb(var(--color-accent) / 0.25);
+  color: rgb(var(--color-foreground));
+}
+
+.halo {
+  background: rgb(var(--color-background));
+}
+
+/* Surfaces */
+.halo-surface {
+  background: rgb(var(--color-surface));
+  border: 1px solid rgb(var(--color-border));
+  border-radius: var(--r-lg);
+}
+
+.halo-surface-2 {
+  background: rgb(var(--color-surface-muted));
+}
+
+.halo-rail {
+  background: rgb(var(--bg-rail));
+}
+
+/* Hairlines */
+.halo-hairline-b {
+  border-bottom: 1px solid rgb(var(--color-border));
+}
+
+.halo-hairline-r {
+  border-right: 1px solid rgb(var(--color-border));
+}
+
+.halo-hairline-l {
+  border-left: 1px solid rgb(var(--color-border));
+}
+
+.halo-hairline-soft {
+  border-color: rgb(var(--line-soft));
+}
+
+/* Focus */
+.halo-focus:focus-visible {
+  outline: 2px solid rgb(var(--color-ring));
+  outline-offset: 2px;
+}
+
+/* Text-entry controls keep their resting surface treatment while focused. */
+:root
+  :is(
+    input:not([type]),
+    input[type="text"],
+    input[type="search"],
+    input[type="email"],
+    input[type="url"],
+    input[type="password"],
+    input[type="number"],
+    input[type="tel"],
+    textarea,
+    select
+  ):not([aria-invalid="true"]):is(:focus, :focus-visible) {
+  border-color: rgb(var(--color-border));
+  box-shadow: none;
+  outline: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .halo-pulse {
+    animation: orbital-live-pulse var(--motion-pulse) ease-in-out infinite;
+  }
+
+  .halo-caret {
+    animation: cursorBlink 0.8s steps(2, start) infinite;
+  }
+}

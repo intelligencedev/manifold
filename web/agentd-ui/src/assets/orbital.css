@@ -1,0 +1,136 @@
+/* Orbital Cobalt — shared typography, interaction, and motion laws. */
+
+:root {
+  --font-editorial: "Instrument Serif", Georgia, serif;
+  --font-text:
+    "Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "SF Mono", Menlo, ui-monospace, monospace;
+  --ease-lamp: cubic-bezier(0.2, 0, 0.2, 1);
+  --motion-interact: 150ms;
+  --motion-transition: 300ms;
+  --motion-warm: 600ms;
+  --motion-pulse: 1.9s;
+  --r-chip: 2px;
+  --r-control: 5px;
+  --r-card: 8px;
+  --r-panel: 10px;
+  --app-sidebar-width: 232px;
+  --app-sidebar-collapsed-width: 54px;
+  --app-toolbar-height: 52px;
+}
+
+::selection {
+  background: rgb(var(--color-accent) / 0.85);
+  color: rgb(var(--color-accent-foreground));
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--color-ring));
+  outline-offset: 2px;
+}
+
+.editorial {
+  font-family: var(--font-editorial);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+.data,
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.data {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.unit {
+  color: rgb(var(--color-subtle-foreground));
+  font-size: 0.6em;
+  font-weight: 400;
+}
+
+.live-pulse {
+  animation: orbital-live-pulse var(--motion-pulse) ease-in-out infinite;
+}
+
+/* Route-level compatibility while views converge on the shared primitives. */
+.native-view {
+  min-width: 0;
+  color: rgb(var(--color-foreground));
+}
+
+.native-view
+  :is(.shadow, .shadow-sm, .shadow-md, .shadow-lg, .shadow-xl, .shadow-inner) {
+  box-shadow: none !important;
+}
+
+.native-view :is(.backdrop-blur, .backdrop-blur-sm, .backdrop-blur-md) {
+  backdrop-filter: none !important;
+}
+
+.native-view :is(input, textarea, select) {
+  border-radius: var(--r-control);
+}
+
+.native-view :is(table, [role="grid"]) {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-host="desktop"] [data-desktop-drag-region] {
+  -webkit-app-region: drag;
+}
+
+[data-host="desktop"] :is(button, a, input, select, textarea) {
+  -webkit-app-region: no-drag;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --line-soft: var(--color-border);
+    --line-strong: var(--color-foreground);
+  }
+
+  :focus-visible {
+    outline-width: 3px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .inspector-pane {
+    display: none;
+  }
+}
+
+@media (max-width: 940px) {
+  .split-view-source {
+    display: none;
+  }
+
+  .split-view-source + section {
+    grid-column: 1 / -1;
+  }
+}
+
+@keyframes orbital-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,358 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DesktopMCPOAuthRuntime } from "@/lib/desktopMCPOAuth";
+
+const mcpMocks = vi.hoisted(() => ({
+  createMCPServer: vi.fn(),
+  deleteMCPServer: vi.fn(),
+  listMCPServers: vi.fn().mockResolvedValue([]),
+  startMCPOAuth: vi.fn(),
+}));
+
+vi.hoisted(() => {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: () => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }),
+  });
+});
+
+vi.mock("@/api/client", () => ({
+  fetchAgentdSettings: vi.fn().mockResolvedValue({
+    serverConfig: { memory: { enabled: true, retrieval: { timeoutMs: 50 } } },
+    configSource: "memory:\n  enabled: true\n",
+  }),
+  updateAgentdSettings: vi.fn(),
+  fetchPromptPreview: vi.fn(),
+}));
+
+vi.mock("@/api/mcp", () => ({
+  ...mcpMocks,
+}));
+
+import SettingsView from "@/views/SettingsView.vue";
+import { fetchAgentdSettings, fetchPromptPreview } from "@/api/client";
+
+afterEach(() => {
+  document.documentElement.removeAttribute("data-host");
+  delete (window as Window & { runtime?: unknown }).runtime;
+  delete (window as Window & { go?: unknown }).go;
+  window.localStorage.clear();
+  vi.clearAllMocks();
+  mcpMocks.listMCPServers.mockResolvedValue([]);
+});
+
+function settingsNavButton(wrapper: ReturnType<typeof mount>, label: string) {
+  const button = wrapper
+    .findAll("aside nav button")
+    .find((candidate) => candidate.text() === label);
+  if (!button) throw new Error(`Missing settings navigation item: ${label}`);
+  return button;
+}
+
+describe("SettingsView", () => {
+  it("keeps runtime execution controls together in the safety section", async () => {
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+
+    await settingsNavButton(wrapper, "Timeouts & Safety").trigger("click");
+
+    expect(wrapper.text()).toContain("Sandbox");
+    expect(wrapper.text()).toContain("Terminal Sessions");
+    expect(wrapper.text()).toContain("Network Domains");
+  });
+
+  it("shows the complete memory stack even when a subsystem is disabled", async () => {
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+
+    await settingsNavButton(wrapper, "Memory").trigger("click");
+
+    expect(wrapper.text()).toContain("Unified memory");
+    expect(wrapper.text()).toContain("Evolving memory");
+    expect(wrapper.text()).toContain("Belief memory");
+    expect(wrapper.text()).toContain("MAGMA memory");
+    expect(wrapper.text()).toContain("Transit memory");
+  });
+
+  it("uses one canonical model and endpoint field for summarization", async () => {
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+
+    await settingsNavButton(wrapper, "Summarization").trigger("click");
+
+    expect(wrapper.findAll("#summary-model")).toHaveLength(1);
+    expect(wrapper.findAll("#summary-url")).toHaveLength(1);
+  });
+
+  it("shows archaeology controls in its dedicated settings view", async () => {
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+
+    await settingsNavButton(wrapper, "Archaeology").trigger("click");
+
+    expect(wrapper.text()).toContain("Decision archaeology");
+    expect(wrapper.text()).toContain("Context archaeology");
+    expect(wrapper.find("pre").exists()).toBe(false);
+  });
+
+  it("uses the system browser and refreshes after desktop MCP OAuth", async () => {
+    document.documentElement.dataset.host = "desktop";
+    mcpMocks.listMCPServers.mockResolvedValue([
+      {
+        id: 42,
+        name: "Remote tools",
+        url: "https://mcp.example/tools",
+        source: "db",
+        hasToken: false,
+      },
+    ]);
+    mcpMocks.startMCPOAuth.mockResolvedValue({
+      redirectUrl: "https://auth.example/authorize?state=one",
+    });
+    let completed: ((...data: unknown[]) => void) | undefined;
+    const browserOpenURL = vi.fn();
+    const nativeDisconnect = vi.fn();
+    const runtime: DesktopMCPOAuthRuntime = {
+      BrowserOpenURL: browserOpenURL,
+      EventsOn: vi.fn((_eventName, callback) => {
+        completed = callback;
+        return nativeDisconnect;
+      }),
+    };
+    (window as Window & { runtime?: unknown }).runtime = runtime;
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await settingsNavButton(wrapper, "MCP Servers").trigger("click");
+
+    const connectButton = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Connect");
+    if (!connectButton) throw new Error("Missing MCP connect button");
+    await connectButton.trigger("click");
+    await flushPromises();
+
+    expect(browserOpenURL).toHaveBeenCalledWith(
+      "https://auth.example/authorize?state=one",
+    );
+    expect(wrapper.text()).toContain("Complete authorization in your browser");
+
+    completed?.(42);
+    await flushPromises();
+    expect(mcpMocks.listMCPServers).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).toContain("MCP authorization complete");
+
+    wrapper.unmount();
+    expect(nativeDisconnect).toHaveBeenCalledOnce();
+  });
+
+  it("requests desktop notification permission only after an explicit click", async () => {
+    document.documentElement.dataset.host = "desktop";
+    const authorizationStatus = vi.fn().mockResolvedValue("not-authorized");
+    const requestAuthorization = vi.fn().mockResolvedValue(true);
+    const sendRunCompleted = vi.fn();
+    (window as Window & { go?: unknown }).go = {
+      desktop: {
+        DesktopNotifications: {
+          AuthorizationStatus: authorizationStatus,
+          RequestAuthorization: requestAuthorization,
+          SendRunCompleted: sendRunCompleted,
+        },
+      },
+    };
+
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+
+    expect(authorizationStatus).toHaveBeenCalledOnce();
+    expect(requestAuthorization).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain("Desktop Notifications");
+    expect(wrapper.text()).toContain("Notifications are off");
+
+    const enableButton = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Enable");
+    if (!enableButton) throw new Error("Missing notification enable button");
+    await enableButton.trigger("click");
+    await flushPromises();
+
+    expect(requestAuthorization).toHaveBeenCalledOnce();
+    expect(wrapper.text()).toContain("Manifold will let you know");
+    expect(
+      window.localStorage.getItem("manifold.desktop.notifications.enabled"),
+    ).toBe("true");
+  });
+  it("shows the built-in prompt text in the override boxes", async () => {
+    // Operators cannot judge whether to override a prompt they cannot read, so
+    // an unset override renders the shipped default rather than an empty box.
+    vi.mocked(fetchAgentdSettings).mockResolvedValueOnce({
+      promptBaseSystem: "",
+      promptMemoryInstructions: "",
+      promptDefaults: {
+        baseSystem: "Rules:\n- Answer directly when no tool is needed.",
+        memoryInstructions: "[memory]\n- Use memory for continuity.\n[/memory]",
+        toolDiscoveryInstructions:
+          "[tool_discovery]\n- Prefer visible tools.\n[/tool_discovery]",
+        toolDiscoveryDirective:
+          "[tool_discovery_directive]\n- Search first.\n[/tool_discovery_directive]",
+        skillDiscoveryInstructions:
+          "[skill_discovery]\n- Prefer loaded skills.\n[/skill_discovery]",
+      },
+    } as never);
+
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await settingsNavButton(wrapper, "Prompts").trigger("click");
+
+    const baseSystem = wrapper.get<HTMLTextAreaElement>("#prompt-base-system");
+    expect(baseSystem.element.value).toBe(
+      "Rules:\n- Answer directly when no tool is needed.",
+    );
+    const memory = wrapper.get<HTMLTextAreaElement>("#prompt-memory");
+    expect(memory.element.value).toContain("[memory]");
+    expect(wrapper.text()).toContain("Built-in default");
+    expect(wrapper.text()).not.toContain("Overridden");
+  });
+
+  it("marks an edited prompt as overridden and restores the default on reset", async () => {
+    vi.mocked(fetchAgentdSettings).mockResolvedValueOnce({
+      promptMemoryInstructions: "",
+      promptDefaults: {
+        baseSystem: "Base rules.",
+        memoryInstructions: "[memory]\n- Built-in.\n[/memory]",
+        toolDiscoveryInstructions:
+          "[tool_discovery]\n- Built-in.\n[/tool_discovery]",
+        toolDiscoveryDirective:
+          "[tool_discovery_directive]\n- Built-in.\n[/tool_discovery_directive]",
+        skillDiscoveryInstructions:
+          "[skill_discovery]\n- Built-in.\n[/skill_discovery]",
+      },
+    } as never);
+
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await settingsNavButton(wrapper, "Prompts").trigger("click");
+
+    const memory = wrapper.get<HTMLTextAreaElement>("#prompt-memory");
+    await memory.setValue("[memory]\n- Remember the deploy target.\n[/memory]");
+    expect(wrapper.text()).toContain("Overridden");
+
+    // Only the edited block offers a live Reset; the rest stay disabled.
+    const resetButtons = wrapper
+      .findAll<HTMLButtonElement>("button")
+      .filter(
+        (button) => button.text() === "Reset" && !button.element.disabled,
+      );
+    expect(resetButtons).toHaveLength(1);
+    await resetButtons[0].trigger("click");
+
+    expect(memory.element.value).toBe("[memory]\n- Built-in.\n[/memory]");
+    expect(wrapper.text()).not.toContain("Overridden");
+  });
+  it("warns when only one half of the tool-discovery pair is overridden", async () => {
+    // Both blocks reach the model on the same request, so a lone override is
+    // how the two start contradicting each other.
+    vi.mocked(fetchAgentdSettings).mockResolvedValueOnce({
+      promptDefaults: {
+        baseSystem: "Base rules.",
+        memoryInstructions: "[memory]\n- Built-in.\n[/memory]",
+        toolDiscoveryInstructions:
+          "[tool_discovery]\n- Built-in.\n[/tool_discovery]",
+        toolDiscoveryDirective:
+          "[tool_discovery_directive]\n- Built-in.\n[/tool_discovery_directive]",
+        skillDiscoveryInstructions:
+          "[skill_discovery]\n- Built-in.\n[/skill_discovery]",
+      },
+    } as never);
+
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await settingsNavButton(wrapper, "Prompts").trigger("click");
+
+    expect(wrapper.find("[data-discovery-mismatch]").exists()).toBe(false);
+
+    await wrapper
+      .get<HTMLTextAreaElement>("#prompt-tool-discovery")
+      .setValue(
+        "[tool_discovery]\n- Only search when stuck.\n[/tool_discovery]",
+      );
+    expect(wrapper.find("[data-discovery-mismatch]").exists()).toBe(true);
+
+    // Overriding the other half clears the warning: they are now edited together.
+    await wrapper
+      .get<HTMLTextAreaElement>("#prompt-tool-discovery-directive")
+      .setValue(
+        "[tool_discovery_directive]\n- Search first.\n[/tool_discovery_directive]",
+      );
+    expect(wrapper.find("[data-discovery-mismatch]").exists()).toBe(false);
+  });
+
+  it("shows the composed prompt and which blocks are live", async () => {
+    vi.mocked(fetchPromptPreview).mockResolvedValueOnce({
+      systemPrompt: "Base rules.\n\n[memory]\n- Built-in.\n[/memory]",
+      userTurnContext:
+        "[tool_discovery_directive]\n- Search first.\n[/tool_discovery_directive]",
+      blocks: [
+        {
+          id: "baseSystem",
+          label: "Base System",
+          placement: "system",
+          included: true,
+          overridden: false,
+        },
+        {
+          id: "memoryInstructions",
+          label: "Memory Instructions",
+          placement: "system",
+          included: true,
+          overridden: true,
+        },
+        {
+          id: "toolDiscoveryInstructions",
+          label: "Tool Discovery Instructions",
+          placement: "system",
+          included: false,
+          overridden: false,
+          note: "Included only while tools and auto-discovery are both on.",
+        },
+      ],
+    });
+
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await settingsNavButton(wrapper, "Prompts").trigger("click");
+
+    expect(wrapper.find("[data-preview-system]").exists()).toBe(false);
+
+    await wrapper.get("[data-prompt-preview-toggle]").trigger("click");
+    await flushPromises();
+
+    expect(fetchPromptPreview).toHaveBeenCalledOnce();
+    expect(wrapper.get("[data-preview-system]").text()).toContain("[memory]");
+    expect(wrapper.get("[data-preview-user]").text()).toContain(
+      "[tool_discovery_directive]",
+    );
+    expect(wrapper.text()).toContain("Memory Instructions");
+  });
+
+  it("reports an empty user turn instead of rendering a blank block", async () => {
+    vi.mocked(fetchPromptPreview).mockResolvedValueOnce({
+      systemPrompt: "Base rules.",
+      userTurnContext: "   ",
+      blocks: [],
+    });
+
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await settingsNavButton(wrapper, "Prompts").trigger("click");
+    await wrapper.get("[data-prompt-preview-toggle]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get("[data-preview-user]").text()).toContain(
+      "nothing appended",
+    );
+  });
+});

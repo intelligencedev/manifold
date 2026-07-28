@@ -1,0 +1,358 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"manifold/internal/durable"
+	"manifold/internal/llm"
+	"manifold/internal/observability"
+)
+
+// Tool is an executable capability the agent can call.
+type Tool interface {
+	Name() string
+	JSONSchema() map[string]any
+	Call(ctx context.Context, raw json.RawMessage) (any, error)
+}
+
+// Registry keeps track of tools and dispatches calls by name.
+type Registry interface {
+	Schemas() []llm.ToolSchema
+	Dispatch(ctx context.Context, name string, raw json.RawMessage) ([]byte, error)
+	Register(t Tool)
+	Unregister(name string)
+}
+
+type dispatchRegistryContextKey struct{}
+type nestedToolDispatcherContextKey struct{}
+
+// NestedToolDispatcher can handle a tool call launched from inside another
+// tool. It returns handled=false when the caller should fall back to normal
+// registry dispatch.
+type NestedToolDispatcher func(ctx context.Context, name string, raw json.RawMessage, toolCallID string) (payload []byte, handled bool)
+
+// ToolTitleResolver can resolve optional human-readable display titles for registered tools.
+type ToolTitleResolver interface {
+	ToolTitle(name string) string
+}
+
+// WithDispatchRegistry records the active registry view for composite tools
+// that dispatch other tools internally.
+func WithDispatchRegistry(ctx context.Context, reg Registry) context.Context {
+	if ctx == nil || reg == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, dispatchRegistryContextKey{}, reg)
+}
+
+// DispatchRegistryFromContext returns the active registry view, if one was
+// attached by a Registry implementation during Dispatch.
+func DispatchRegistryFromContext(ctx context.Context) Registry {
+	if ctx == nil {
+		return nil
+	}
+	reg, _ := ctx.Value(dispatchRegistryContextKey{}).(Registry)
+	return reg
+}
+
+// WithNestedToolDispatcher records a dispatcher used by composite tools that
+// need engine-level handling for nested calls such as agent delegation.
+func WithNestedToolDispatcher(ctx context.Context, dispatcher NestedToolDispatcher) context.Context {
+	if ctx == nil || dispatcher == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, nestedToolDispatcherContextKey{}, dispatcher)
+}
+
+// NestedToolDispatcherFromContext returns the active nested dispatcher, if any.
+func NestedToolDispatcherFromContext(ctx context.Context) NestedToolDispatcher {
+	if ctx == nil {
+		return nil
+	}
+	dispatcher, _ := ctx.Value(nestedToolDispatcherContextKey{}).(NestedToolDispatcher)
+	return dispatcher
+}
+
+type defaultRegistry struct {
+	byName      map[string]Tool
+	order       []string
+	logPayloads bool
+}
+
+// filteredRegistry wraps an existing Registry and exposes only a subset of tools
+// specified by allowList. If allowList is empty, all tools from the wrapped
+// registry are exposed.
+type filteredRegistry struct {
+	base  Registry
+	allow map[string]bool
+}
+
+// NewFilteredRegistry builds a Registry that only exposes tool schemas and
+// allows dispatch for tools listed in allowList. If allowList is empty, the
+// returned registry behaves like the provided base registry.
+func NewFilteredRegistry(base Registry, allowList []string) Registry {
+	allow := make(map[string]bool, len(allowList))
+	for _, n := range allowList {
+		allow[normalizeToolName(n)] = true
+	}
+	return &filteredRegistry{base: base, allow: allow}
+}
+
+func normalizeToolName(name string) string {
+	switch name {
+	case "multi_tool_use.parallel":
+		return "multi_tool_use_parallel"
+	default:
+		return name
+	}
+}
+
+// NewRegistry returns a basic in-memory registry.
+func NewRegistry() Registry { return NewRegistryWithLogging(false) }
+
+// NewRegistryWithLogging allows enabling redacted payload logging for tool args/results.
+func NewRegistryWithLogging(logPayloads bool) Registry {
+	return &defaultRegistry{byName: make(map[string]Tool), order: make([]string, 0, 64), logPayloads: logPayloads}
+}
+
+// ApplyTopLevelPolicy returns the registry view exposed to the orchestrator
+// after applying the top-level enabled flag and optional allow list.
+func ApplyTopLevelPolicy(base Registry, enableTools bool, allowList []string) Registry {
+	if !enableTools {
+		return NewRegistry()
+	}
+	if len(allowList) == 0 {
+		return base
+	}
+	return NewFilteredRegistry(base, append([]string(nil), allowList...))
+}
+
+// SchemaNames returns the currently exposed tool schema names.
+func SchemaNames(reg Registry) []string {
+	if reg == nil {
+		return nil
+	}
+	schemas := reg.Schemas()
+	out := make([]string, 0, len(schemas))
+	for _, schema := range schemas {
+		out = append(out, schema.Name)
+	}
+	return out
+}
+
+// ToolTitle returns a human-readable display title for a tool, if one is available.
+func ToolTitle(reg Registry, name string) string {
+	if reg == nil {
+		return ""
+	}
+	if resolver, ok := reg.(ToolTitleResolver); ok {
+		return resolver.ToolTitle(name)
+	}
+	name = normalizeToolName(name)
+	for _, schema := range reg.Schemas() {
+		if schema.Name == name {
+			return schema.Title
+		}
+	}
+	return ""
+}
+
+func (r *defaultRegistry) Register(t Tool) {
+	name := normalizeToolName(t.Name())
+	if _, exists := r.byName[name]; !exists {
+		r.order = append(r.order, name)
+	}
+	r.byName[name] = t
+}
+
+func (r *defaultRegistry) ToolTitle(name string) string {
+	name = normalizeToolName(name)
+	tool := r.byName[name]
+	if tool == nil {
+		return ""
+	}
+	return strFrom(EnsureToolSchemaTitle(tool.JSONSchema(), name)["title"])
+}
+
+func (r *defaultRegistry) Unregister(name string) {
+	name = normalizeToolName(name)
+	if _, exists := r.byName[name]; exists {
+		delete(r.byName, name)
+		// Rebuild order slice to remove the name
+		newOrder := make([]string, 0, len(r.order)-1)
+		for _, n := range r.order {
+			if n != name {
+				newOrder = append(newOrder, n)
+			}
+		}
+		r.order = newOrder
+	}
+}
+
+func (r *defaultRegistry) Schemas() []llm.ToolSchema {
+	const maxToolSchemas = 1000
+	total := len(r.order)
+	n := total
+	if n > maxToolSchemas {
+		n = maxToolSchemas
+		observability.LoggerWithTrace(context.Background()).Warn().Int("total", total).Int("using", n).Msg("tool_schemas_trimmed_for_model_limit")
+	}
+	out := make([]llm.ToolSchema, 0, n)
+	for i := 0; i < n; i++ {
+		name := r.order[i]
+		t := r.byName[name]
+		schema := t.JSONSchema()
+		schema = EnsureToolSchemaTitle(schema, name)
+		schema = addCommonWarppIO(schema)
+		out = append(out, llm.ToolSchema{
+			Name:        name,
+			Title:       strFrom(schema["title"]),
+			Description: strFrom(schema["description"]),
+			Parameters:  mapFrom(schema["parameters"]),
+		})
+	}
+	return out
+}
+
+func (f *filteredRegistry) Register(t Tool) {
+	f.base.Register(t)
+}
+
+func (f *filteredRegistry) Unregister(name string) {
+	f.base.Unregister(name)
+}
+
+func (f *filteredRegistry) Schemas() []llm.ToolSchema {
+	// If allow map is empty, expose all
+	if len(f.allow) == 0 {
+		return f.base.Schemas()
+	}
+	src := f.base.Schemas()
+	out := make([]llm.ToolSchema, 0, len(src))
+	for _, s := range src {
+		if f.allow[s.Name] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (f *filteredRegistry) ToolTitle(name string) string {
+	name = normalizeToolName(name)
+	if len(f.allow) != 0 && !f.allow[name] {
+		return ""
+	}
+	return ToolTitle(f.base, name)
+}
+
+func (f *filteredRegistry) Dispatch(ctx context.Context, name string, raw json.RawMessage) ([]byte, error) {
+	name = normalizeToolName(name)
+	if len(f.allow) != 0 && !f.allow[name] {
+		observability.LoggerWithTrace(ctx).Error().Str("tool", name).Msg("tool_not_allowed")
+		return []byte(`{"error":"tool not allowed"}`), nil
+	}
+	return f.base.Dispatch(WithDispatchRegistry(ctx, f), name, raw)
+}
+
+func (r *defaultRegistry) Dispatch(ctx context.Context, name string, raw json.RawMessage) ([]byte, error) {
+	name = normalizeToolName(name)
+	t := r.byName[name]
+	if t == nil {
+		observability.LoggerWithTrace(ctx).Error().Str("tool", name).Msg("tool_not_found")
+		return []byte(`{"error":"tool not found"}`), nil
+	}
+	if r.logPayloads {
+		redactedArgs := observability.RedactJSON(raw)
+		event := observability.LoggerWithTrace(ctx).Debug().Str("tool", name)
+		if json.Valid(redactedArgs) {
+			event = event.RawJSON("args", redactedArgs)
+		} else {
+			event = event.Str("args", string(redactedArgs)).Bool("args_json_valid", false)
+		}
+		event.Msg("tool_dispatch")
+	}
+	val, err := t.Call(ctx, raw)
+	if err != nil {
+		if errors.Is(err, durable.ErrSuspended) {
+			return nil, err
+		}
+		b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
+		observability.LoggerWithTrace(ctx).Error().Str("tool", name).Err(err).Msg("tool_error")
+		return b, nil
+	}
+	b, _ := json.Marshal(val)
+	if r.logPayloads {
+		observability.LoggerWithTrace(ctx).Debug().Str("tool", name).RawJSON("payload", observability.RedactJSON(b)).Msg("tool_ok")
+	}
+	return b, nil
+}
+
+func strFrom(v any) string         { s, _ := v.(string); return s }
+func mapFrom(v any) map[string]any { m, _ := v.(map[string]any); return m }
+
+// addCommonWarppIO augments a tool schema so every node can define a WARPP output attribute.
+// It injects optional properties: output_attr, output_from, output_value.
+func addCommonWarppIO(schema map[string]any) map[string]any {
+	if schema == nil {
+		return schema
+	}
+	params, ok := schema["parameters"].(map[string]any)
+	if !ok || params == nil {
+		return schema
+	}
+	props, ok := params["properties"].(map[string]any)
+	if !ok || props == nil {
+		props = map[string]any{}
+		params["properties"] = props
+	}
+	if _, exists := props["output_attr"]; !exists {
+		props["output_attr"] = map[string]any{
+			"type":        "string",
+			"title":       "Output Attribute",
+			"description": "Optional attribute key this node will set for downstream steps.",
+		}
+	}
+	if _, exists := props["output_from"]; !exists {
+		props["output_from"] = map[string]any{
+			"type":        "string",
+			"title":       "Output From",
+			"description": "Source selector: 'payload', 'json.<key>', 'args.<key>', or 'delta.<key>'. Ignored if output_value is set.",
+		}
+	}
+	if _, exists := props["output_value"]; !exists {
+		props["output_value"] = map[string]any{
+			"type":        "string",
+			"title":       "Output Value",
+			"description": "Explicit value to assign to output_attr (supports ${A.key}). Overrides output_from.",
+		}
+	}
+	schema["parameters"] = params
+	return schema
+}
+
+// Context helpers for propagating an llm.Provider to tools dispatched from
+// within a specialist/agent context. Tools may choose to prefer the provider
+// found in context when executing (so they use the same model/baseURL/apiKey
+// as the invoking agent).
+type providerCtxKey struct{}
+
+// WithProvider returns a derived context that carries the given provider.
+func WithProvider(ctx context.Context, p llm.Provider) context.Context {
+	return context.WithValue(ctx, providerCtxKey{}, p)
+}
+
+// ProviderFromContext extracts a provider previously set with WithProvider,
+// or nil if none was set.
+func ProviderFromContext(ctx context.Context) llm.Provider {
+	if ctx == nil {
+		return nil
+	}
+	if v := ctx.Value(providerCtxKey{}); v != nil {
+		if p, ok := v.(llm.Provider); ok {
+			return p
+		}
+	}
+	return nil
+}

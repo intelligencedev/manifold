@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # default Go version for build job; tests use a matrix
+  BUILD_GO_VERSION: 1.26.3
+  SELF_HOSTED_RUNNER_NAME: intelligencedev-manifold-darwin-arm64
+
+jobs:
+  test:
+    name: Test & Lint (Go matrix)
+    runs-on: [self-hosted, Linux, X64, cross-compile, target-darwin-arm64]
+    strategy:
+      matrix:
+        go-version: [1.26.3]
+    steps:
+      - name: Verify self-hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ runner.name }}" != "$SELF_HOSTED_RUNNER_NAME" ]]; then
+            echo "Expected runner '$SELF_HOSTED_RUNNER_NAME', got '${{ runner.name }}'" >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go-version }}
+
+      - name: Ensure modules tidy
+        run: go mod tidy
+
+      - name: Check formatting (gofmt)
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "gofmt found unformatted files:" && echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Install goimports
+        run: go install golang.org/x/tools/cmd/goimports@latest
+
+      - name: Check imports (goimports)
+        run: |
+          bad=$(goimports -l .)
+          if [ -n "$bad" ]; then
+            echo "goimports found files with import issues:" && echo "$bad"
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Install golangci-lint
+        run: |
+          mkdir -p "${{ runner.temp }}/bin"
+          curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "${{ runner.temp }}/bin" v2.12.2
+
+      - name: Run golangci-lint
+        run: ${{ runner.temp }}/bin/golangci-lint run --timeout=5m
+
+      - name: Run tests (race, coverage)
+        run: |
+          go test -race -coverprofile=coverage.out ./...
+
+      - name: Run Forge harness scenarios
+        run: make test-forge-harness
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.go-version }}.out
+          path: coverage.out
+
+  webview:
+    name: WKWebView route coverage
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Enable pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/agentd-ui/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: web/agentd-ui
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        working-directory: web/agentd-ui
+        run: pnpm run lint
+
+      - name: Unit tests
+        working-directory: web/agentd-ui
+        run: pnpm run test:unit -- --run
+
+      # The desktop app ships on WKWebView; Chromium alone cannot see engine
+      # gaps that only reach users there.
+      - name: Install Playwright browsers
+        working-directory: web/agentd-ui
+        run: pnpm exec playwright install --with-deps chromium webkit
+
+      - name: Build frontend
+        working-directory: web/agentd-ui
+        run: pnpm run build
+
+      - name: Route coverage (Chromium + WebKit)
+        working-directory: web/agentd-ui
+        run: pnpm exec playwright test wkwebview-routes
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: web/agentd-ui/playwright-report
+          retention-days: 7

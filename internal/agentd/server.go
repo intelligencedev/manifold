@@ -1,0 +1,340 @@
+package agentd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog/log"
+
+	"manifold/internal/config"
+	"manifold/internal/credentials"
+	"manifold/internal/desktopauth"
+	"manifold/internal/llm"
+	"manifold/internal/observability"
+	"manifold/internal/providerauth"
+	"manifold/internal/secrets"
+)
+
+// ServerOptions controls how a reusable Manifold HTTP server is started.
+type ServerOptions struct {
+	PreferredPort          int
+	OpenBrowser            bool
+	LoopbackOnly           bool
+	RandomPort             bool
+	AccessToken            string
+	PrimaryCredentialStore PrimaryCredentialStore
+	SingleUser             bool
+	MCPOAuthCompleted      func(serverID int64)
+}
+
+// PrimaryCredentialStore persists the active primary-provider credential for
+// desktop hosts without coupling the shared server to a storage implementation.
+type PrimaryCredentialStore interface {
+	Load(provider string) (credential string, found bool, err error)
+	Save(provider, credential string) error
+	LoadCredential(provider string) (credentials.Credential, bool, error)
+	SaveCredential(provider string, cred credentials.Credential) error
+	DeleteCredential(provider string) error
+}
+
+// Server owns a running Manifold HTTP server and its application resources.
+type Server struct {
+	app          *app
+	httpServer   *http.Server
+	listener     net.Listener
+	baseURL      string
+	done         chan error
+	serveStopped chan struct{}
+	cancel       context.CancelFunc
+	shutdownOTel func(context.Context) error
+	shutdownOnce sync.Once
+	shutdownErr  error
+}
+
+// Start initializes Manifold and begins serving its HTTP API. The returned URL
+// reflects the actual bound port, including the free-port fallback.
+func Start(ctx context.Context, opts ServerOptions) (*Server, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("agentd: start context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("agentd: start: %w", err)
+	}
+
+	serverCtx, cancel := context.WithCancel(ctx)
+	a, shutdownOTel, err := initializeServerApp(serverCtx, opts)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+
+	mux := newRouter(a)
+	if err := a.registerFrontend(mux); err != nil {
+		log.Error().Err(err).Msg("frontend registration failed")
+	}
+
+	port := opts.PreferredPort
+	if port <= 0 {
+		port = preferredListenPort
+	}
+	var listener net.Listener
+	var bindAddr string
+	if opts.RandomPort {
+		host := ""
+		if opts.LoopbackOnly {
+			host = "127.0.0.1"
+		}
+		listener, bindAddr, err = listenHTTPOnHostExact(0, host)
+	} else if opts.LoopbackOnly {
+		listener, bindAddr, err = listenHTTPOnHost(port, "127.0.0.1")
+	} else {
+		listener, bindAddr, err = listenHTTP(port)
+	}
+	if err != nil {
+		a.close()
+		shutdownTelemetry(shutdownOTel)
+		cancel()
+		return nil, fmt.Errorf("agentd: bind HTTP listener: %w", err)
+	}
+
+	baseURL := publicBaseURL(bindAddr)
+	a.listenAddr = bindAddr
+	a.publicURL = baseURL
+	server := &Server{
+		app:          a,
+		httpServer:   &http.Server{Handler: desktopAccessHandler(opts.AccessToken, !opts.SingleUser, a.wrapWithMiddleware(mux))},
+		listener:     listener,
+		baseURL:      baseURL,
+		done:         make(chan error, 1),
+		serveStopped: make(chan struct{}),
+		cancel:       cancel,
+		shutdownOTel: shutdownOTel,
+	}
+	server.serve(serverCtx)
+
+	// A protected desktop server cannot safely place its process token in a
+	// browser URL. Pending MCP OAuth flows remain available from the desktop UI,
+	// where the private proxy adds the token before starting the redirect.
+	if len(a.startupMCPOAuthIDs) > 0 && opts.AccessToken == "" {
+		oauthBase := computeBaseOrigin(a.cfg.Auth.RedirectURL)
+		if oauthBase == "" || oauthBase == a.cfg.Auth.RedirectURL {
+			oauthBase = baseURL
+		}
+		go a.launchStartupMCPOAuthPrompts(oauthBase)
+	}
+	if opts.OpenBrowser {
+		go a.openOnboardingBrowser(baseURL)
+	}
+
+	return server, nil
+}
+
+func desktopAccessHandler(token string, allowUserAuthCallback bool, next http.Handler) http.Handler {
+	protected := desktopauth.Middleware(token, next)
+	if token == "" {
+		return protected
+	}
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/api/mcp/oauth/callback":
+			next.ServeHTTP(response, request)
+		case "/auth/callback":
+			if allowUserAuthCallback {
+				next.ServeHTTP(response, request)
+				return
+			}
+			protected.ServeHTTP(response, request)
+		default:
+			protected.ServeHTTP(response, request)
+		}
+	})
+}
+
+// URL returns the localhost URL of the running server.
+func (s *Server) URL() string {
+	if s == nil {
+		return ""
+	}
+	return s.baseURL
+}
+
+// Done reports the terminal HTTP serving error. Graceful shutdown reports nil.
+func (s *Server) Done() <-chan error {
+	if s == nil {
+		return nil
+	}
+	return s.done
+}
+
+// Shutdown gracefully stops HTTP serving and releases application resources.
+// It is safe to call more than once.
+func (s *Server) Shutdown(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	if ctx == nil {
+		return fmt.Errorf("agentd: shutdown context is nil")
+	}
+
+	s.shutdownOnce.Do(func() {
+		if s.cancel != nil {
+			s.cancel()
+		}
+		if s.httpServer != nil {
+			if err := s.httpServer.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				s.shutdownErr = err
+				_ = s.httpServer.Close()
+			}
+		}
+		if s.app != nil {
+			s.app.close()
+		}
+		if s.shutdownOTel != nil {
+			if err := s.shutdownOTel(ctx); err != nil && s.shutdownErr == nil {
+				s.shutdownErr = err
+			}
+		}
+	})
+	return s.shutdownErr
+}
+
+func (s *Server) serve(ctx context.Context) {
+	go func() {
+		log.Info().Str("addr", s.listener.Addr().String()).Str("url", s.baseURL).Msg("agentd listening")
+		err := s.httpServer.Serve(s.listener)
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+		s.done <- err
+		close(s.done)
+		close(s.serveStopped)
+	}()
+
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-s.serveStopped:
+		}
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := s.Shutdown(shutdownCtx); err != nil {
+			log.Warn().Err(err).Msg("agentd automatic shutdown failed")
+		}
+	}()
+}
+
+func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(context.Context) error, error) {
+	if err := loadEnv(); err != nil {
+		log.Debug().Err(err).Msg("no .env loaded")
+	}
+
+	if home, err := config.EnsureManifoldHome(); err != nil {
+		log.Debug().Err(err).Msg("unable to create ~/.manifold")
+	} else {
+		installBundledSkills(home)
+	}
+
+	if keyPath := config.DefaultSecretsKeyPath(); keyPath != "" {
+		if created, err := secrets.EnsurePersistentKey(keyPath); err != nil {
+			log.Warn().Err(err).Str("path", keyPath).Msg("unable to provision secrets key")
+		} else if created {
+			log.Info().Str("path", keyPath).Msg("generated persistent secrets key")
+		}
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, nil, fmt.Errorf("agentd: load config: %w", err)
+	}
+	if opts.PrimaryCredentialStore != nil {
+		if err := hydratePrimaryCredential(&cfg, opts.PrimaryCredentialStore); err != nil {
+			return nil, nil, fmt.Errorf("agentd: load primary credential: %w", err)
+		}
+	}
+	if opts.SingleUser {
+		// Desktop is local and single-user. Keep a shared/web configuration
+		// intact on disk while disabling account authentication in this process.
+		cfg.Auth.Enabled = false
+	}
+	// Publish configured model metadata before anything budgets context: a model
+	// missing from the built-in table otherwise falls back to a conservative 32k
+	// window, which truncates tool results and can strand agents in retry loops.
+	llm.SetContextWindowOverrides(cfg.Models.ContextWindows, cfg.Models.DefaultContextWindowTokens)
+
+	cfg.LogPath = resolveServerLogPath(cfg.LogPath, opts.SingleUser)
+	observability.InitLogger(cfg.LogPath, cfg.LogLevel)
+
+	shutdownOTel, err := observability.InitOTel(ctx, cfg.Obs)
+	if err != nil {
+		log.Warn().Err(err).Msg("otel init failed, continuing without observability")
+		shutdownOTel = nil
+	} else {
+		observability.EnableOTelLogging(cfg.Obs.ServiceName)
+	}
+
+	var providerAuth *providerauth.Manager
+	if opts.PrimaryCredentialStore != nil {
+		providerAuth = providerauth.NewManager(opts.PrimaryCredentialStore)
+	}
+	a, err := newApp(ctx, &cfg, providerAuth)
+	if err != nil {
+		shutdownTelemetry(shutdownOTel)
+		return nil, nil, fmt.Errorf("agentd: initialize application: %w", err)
+	}
+	a.primaryCredentialStore = opts.PrimaryCredentialStore
+	a.providerAuth = providerAuth
+	a.singleUser = opts.SingleUser
+	a.mcpOAuthCompleted = opts.MCPOAuthCompleted
+	return a, shutdownOTel, nil
+}
+
+// resolveServerLogPath defaults desktop (single-user) servers to the persistent
+// ~/.manifold/logs/manifold.log sink. A Finder-launched app has no readable
+// stderr, so file logging is required to observe backend behavior. Explicit
+// configuration and the standard web server are left unchanged.
+func resolveServerLogPath(configured string, singleUser bool) string {
+	if configured != "" || !singleUser {
+		return configured
+	}
+	return config.DefaultLogPath()
+}
+
+func hydratePrimaryCredential(cfg *config.Config, store PrimaryCredentialStore) error {
+	if cfg == nil || store == nil {
+		return nil
+	}
+	provider := config.NormalizeProvider(cfg.LLMClient.Provider)
+	if provider == "" {
+		provider = "openai"
+	}
+	if credential := cfg.LLMClient.ActiveAPIKey(); credential != "" {
+		if err := store.Save(provider, credential); err != nil {
+			return fmt.Errorf("save %s credential: %w", provider, err)
+		}
+		return nil
+	}
+	credential, found, err := store.Load(provider)
+	if err != nil {
+		return fmt.Errorf("load %s credential: %w", provider, err)
+	}
+	if found {
+		cfg.LLMClient.SetActiveAPIKey(credential)
+	}
+	return nil
+}
+
+func shutdownTelemetry(shutdown func(context.Context) error) {
+	if shutdown == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := shutdown(ctx); err != nil {
+		log.Warn().Err(err).Msg("otel shutdown failed")
+	}
+}

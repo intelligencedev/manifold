@@ -1,0 +1,211 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    font-family:
+      "Inter",
+      system-ui,
+      -apple-system,
+      sans-serif;
+    --radius: 5px;
+    --radius-lg: 8px;
+    --font-display: "Inter", system-ui, -apple-system, sans-serif;
+    --font-text: "Inter", system-ui, -apple-system, sans-serif;
+    --font-mono: "IBM Plex Mono", "SF Mono", Menlo, ui-monospace, monospace;
+    --r-sm: 2px;
+    --r-md: 5px;
+    --r-lg: 8px;
+    --pad: 20px;
+    --bg-rail: 13 19 26;
+    --line-soft: 31 43 53;
+    --line-strong: 62 79 92;
+    --accent-hi: 91 134 255;
+    --accent-dim: 21 39 82;
+    --data: 82 214 163;
+    color-scheme: dark;
+    --color-background: 9 13 18;
+    --color-surface: 18 26 34;
+    --color-surface-muted: 24 35 45;
+    --color-border: 39 53 66;
+    --color-input: 24 35 45;
+    --color-ring: 118 160 255;
+    --color-foreground: 244 247 248;
+    --color-muted-foreground: 165 178 186;
+    --color-subtle-foreground: 111 127 137;
+    --color-faint-foreground: 79 94 104;
+    --color-muted: 13 19 26;
+    --color-accent: 63 114 255;
+    --color-accent-foreground: 255 255 255;
+    --color-live: 82 214 163;
+    --color-destructive: 223 102 114;
+    --color-destructive-foreground: 9 13 18;
+    --color-success: 63 182 127;
+    --color-success-foreground: 9 13 18;
+    --color-info: 86 180 216;
+    --color-info-foreground: 9 13 18;
+    --color-warning: 226 180 88;
+    --color-warning-foreground: 9 13 18;
+    --color-danger: 223 102 114;
+    --color-danger-foreground: 9 13 18;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+
+  html,
+  body,
+  #app {
+    min-height: 100%;
+    background: rgb(var(--color-background));
+  }
+
+  button {
+    transition:
+      background-color 180ms ease,
+      border-color 180ms ease,
+      color 180ms ease,
+      opacity 180ms ease;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  code,
+  pre {
+    font-family: var(--font-mono);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-feature-settings: "tnum" 1;
+  }
+
+  /* Global scrollbar styling (thin, accent-colored, no visible rail) */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--color-subtle-foreground) / 0.55) transparent;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  .halo::-webkit-scrollbar,
+  .halo *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background-color: transparent;
+  }
+  html::-webkit-scrollbar-track,
+  body::-webkit-scrollbar-track,
+  .halo::-webkit-scrollbar-track,
+  .halo *::-webkit-scrollbar-track {
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+  html::-webkit-scrollbar-track-piece,
+  body::-webkit-scrollbar-track-piece,
+  .halo::-webkit-scrollbar-track-piece,
+  .halo *::-webkit-scrollbar-track-piece {
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+  html::-webkit-scrollbar-thumb,
+  body::-webkit-scrollbar-thumb,
+  .halo::-webkit-scrollbar-thumb,
+  .halo *::-webkit-scrollbar-thumb {
+    background-color: rgb(var(--color-subtle-foreground) / 0.55) !important;
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    box-shadow: none !important;
+  }
+  html::-webkit-scrollbar-thumb:hover,
+  body::-webkit-scrollbar-thumb:hover,
+  .halo::-webkit-scrollbar-thumb:hover,
+  .halo *::-webkit-scrollbar-thumb:hover {
+    background-color: rgb(var(--color-accent) / 0.75) !important;
+  }
+  html::-webkit-scrollbar-corner,
+  body::-webkit-scrollbar-corner,
+  .halo::-webkit-scrollbar-corner,
+  .halo *::-webkit-scrollbar-corner {
+    background-color: transparent !important;
+  }
+}
+
+@layer utilities {
+  /* .halo-rail and .halo-surface are defined (flat, stroke-based) in
+     assets/halo.css, which loads unlayered and always wins the cascade.
+     Legacy gradient/glass variants were removed from here to avoid
+     dead, misleading duplicate rules. */
+
+  .halo-hairline-r {
+    border-right: 1px solid rgb(var(--color-border) / 0.68);
+  }
+
+  .halo-focus:focus-visible {
+    outline: 2px solid rgb(var(--color-ring));
+    outline-offset: 2px;
+  }
+
+  .halo-pulse {
+    animation: orbital-live-pulse var(--motion-pulse) ease-in-out infinite;
+  }
+
+  @keyframes orbital-live-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .halo-pulse {
+      animation: none;
+    }
+  }
+  .focus-ring:focus-visible {
+    outline: 2px solid rgb(var(--color-ring));
+    outline-offset: 2px;
+  }
+
+  .scrollbar-inset {
+    scrollbar-gutter: stable;
+  }
+
+  .scrollbar-inset::-webkit-scrollbar-track,
+  .scrollbar-inset::-webkit-scrollbar-track-piece {
+    margin: 4px;
+    background-color: transparent !important;
+    box-shadow: none !important;
+    border-radius: 9999px;
+  }
+  .scrollbar-inset::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  .etched-light {
+    border-top: 1px solid rgb(var(--color-border));
+  }
+  .etched-dark {
+    border-top: 1px solid rgb(var(--color-border));
+  }
+  .surface-noise {
+    background-color: rgba(0, 0, 0, 0.02);
+  }
+}

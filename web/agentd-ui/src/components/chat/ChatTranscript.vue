@@ -6,7 +6,7 @@
     @click="model.handleMarkdownClick"
   >
     <div
-      class="chat-content-column min-h-full space-y-3 px-4 py-3 pb-2 xl:px-5"
+      class="chat-content-column h-full space-y-3 px-4 py-3 pb-2 xl:px-5"
     >
       <div
         v-if="model.hasOlderMessages || model.olderMessagesLoading"

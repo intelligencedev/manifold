@@ -1,11 +1,13 @@
 import {
   answerChatInputRequest as apiAnswerChatInputRequest,
+  updateChatSessionCommandPolicyAllowAll as apiUpdateSessionCommandPolicyAllowAll,
   type ChatStreamEvent,
 } from "@/api/chat";
-import type {
-  ChatInputRequest,
-  ChatInputRequestChoice,
-  ChatMessage,
+import {
+  allowAllSessionChoiceID,
+  type ChatInputRequest,
+  type ChatInputRequestChoice,
+  type ChatMessage,
 } from "@/types/chat";
 import type { ChatStoreState } from "@/stores/chatStoreState";
 import {
@@ -239,6 +241,30 @@ export function updateInputRequest(
   });
 }
 
+/**
+ * Answering an approval with "allow all in this session" grants the same
+ * session-wide command policy as the composer's lock toggle, but the agent only
+ * applies it once the suspended run resumes and processes the answer. Write it
+ * through the same endpoint the lock uses so the setting lands immediately and
+ * both surfaces agree; the run's own later write is idempotent.
+ *
+ * If the write fails the answer still stands, so fall back to reflecting it
+ * locally rather than leaving the lock looking untouched.
+ */
+async function syncSessionAllowAllFromApproval(
+  state: ChatStoreState,
+  sessionId: string,
+) {
+  try {
+    state.upsertSessionMeta(
+      await apiUpdateSessionCommandPolicyAllowAll(sessionId, true),
+    );
+  } catch (error) {
+    console.warn("failed to persist session command policy allow-all", error);
+    state.upsertSessionMeta({ id: sessionId, commandPolicyAllowAll: true });
+  }
+}
+
 export async function submitInputRequest(
   state: ChatStoreState,
   sessionId: string,
@@ -269,6 +295,9 @@ export async function submitInputRequest(
       answeredAt: new Date().toISOString(),
       error: undefined,
     }));
+    if (cleanChoiceIds.includes(allowAllSessionChoiceID)) {
+      await syncSessionAllowAllFromApproval(state, sessionId);
+    }
   } catch (error) {
     updateInputRequest(state, sessionId, messageId, requestId, (request) => ({
       ...request,

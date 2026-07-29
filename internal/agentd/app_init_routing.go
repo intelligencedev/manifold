@@ -3,7 +3,6 @@ package agentd
 import (
 	"context"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -70,7 +69,6 @@ func registerSharedMCPServers(ctx context.Context, cfg *config.Config, mgr datab
 	mcpMgr := mcpclient.NewManager()
 	ctxInit, cancelInit := context.WithTimeout(ctx, 30*time.Second)
 	defer cancelInit()
-	_ = mcpMgr.RegisterFromConfig(ctxInit, baseToolRegistry, cfg.MCP)
 	if mgr.MCP == nil {
 		return mcpMgr
 	}
@@ -79,13 +77,11 @@ func registerSharedMCPServers(ctx context.Context, cfg *config.Config, mgr datab
 		log.Warn().Err(err).Msg("failed to load mcp servers from db")
 		return mcpMgr
 	}
-	registerPersistedMCPServers(ctxInit, cfg, mcpMgr, baseToolRegistry, servers)
+	registerPersistedMCPServers(ctxInit, mcpMgr, baseToolRegistry, servers)
 	return mcpMgr
 }
 
-func registerPersistedMCPServers(ctx context.Context, cfg *config.Config, mcpMgr *mcpclient.Manager, baseToolRegistry tools.Registry, servers []persistence.MCPServer) {
-	requiresPerUserMCP := cfg.Auth.Enabled && hasPathDependentMCPServers(cfg)
-	pathDependentNames := pathDependentMCPNames(cfg)
+func registerPersistedMCPServers(ctx context.Context, mcpMgr *mcpclient.Manager, baseToolRegistry tools.Registry, servers []persistence.MCPServer) {
 	for _, s := range servers {
 		if s.Disabled || s.URL != "" {
 			if s.URL != "" {
@@ -93,87 +89,8 @@ func registerPersistedMCPServers(ctx context.Context, cfg *config.Config, mcpMgr
 			}
 			continue
 		}
-		cfgSrv := convertToConfig(s)
-		if requiresPerUserMCP && shouldSkipPersistedMCPServer(s.Name, cfgSrv, pathDependentNames) {
-			continue
-		}
-		_ = mcpMgr.RegisterOne(ctx, baseToolRegistry, cfgSrv)
+		_ = mcpMgr.RegisterOne(ctx, baseToolRegistry, convertToConfig(s))
 	}
-}
-
-func hasPathDependentMCPServers(cfg *config.Config) bool {
-	for _, srv := range cfg.MCP.Servers {
-		if srv.PathDependent {
-			return true
-		}
-	}
-	return false
-}
-
-func pathDependentMCPNames(cfg *config.Config) map[string]bool {
-	names := map[string]bool{}
-	for _, s := range cfg.MCP.Servers {
-		if s.PathDependent {
-			names[s.Name] = true
-		}
-	}
-	return names
-}
-
-func shouldSkipPersistedMCPServer(name string, cfgSrv config.MCPServerConfig, pathDependentNames map[string]bool) bool {
-	if pathDependentNames[name] {
-		log.Debug().Str("server", name).Msg("skipping_path_dependent_mcp_server_from_db")
-		return true
-	}
-	if mcpServerHasProjectPlaceholder(cfgSrv) {
-		log.Debug().Str("server", name).Msg("skipping_placeholder_mcp_server_from_db")
-		return true
-	}
-	return false
-}
-
-func mcpServerHasProjectPlaceholder(cfgSrv config.MCPServerConfig) bool {
-	for _, arg := range cfgSrv.Args {
-		if strings.Contains(arg, "{{PROJECT_DIR}}") {
-			return true
-		}
-	}
-	if strings.Contains(cfgSrv.Workdir, "{{PROJECT_DIR}}") {
-		return true
-	}
-	for _, value := range cfgSrv.Env {
-		if strings.Contains(value, "{{PROJECT_DIR}}") {
-			return true
-		}
-	}
-	for _, defaults := range cfgSrv.ToolDefaults {
-		for _, value := range defaults {
-			if stringContainsProjectPlaceholder(value) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func stringContainsProjectPlaceholder(value any) bool {
-	switch v := value.(type) {
-	case string:
-		return strings.Contains(v, "{{PROJECT_DIR}}")
-	case []any:
-		for _, item := range v {
-			if stringContainsProjectPlaceholder(item) {
-				return true
-			}
-		}
-	case map[string]any:
-		for _, item := range v {
-			if stringContainsProjectPlaceholder(item) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func initMCPPool(ctx context.Context, cfg *config.Config, mgr databases.Manager, wsMgr workspaces.WorkspaceManager, baseToolRegistry tools.Registry) *mcpclient.MCPServerPool {

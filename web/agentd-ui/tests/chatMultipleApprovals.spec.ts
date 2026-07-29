@@ -30,14 +30,18 @@ function fakeState(messages: ChatMessage[]) {
   } as never;
 }
 
-function pendingRequest(id: string, question: string): ChatInputRequest {
+function pendingRequest(
+  id: string,
+  question: string,
+  choices: ChatInputRequest["choices"] = [
+    { id: "approve_once", label: "Approve once" },
+    { id: "deny", label: "Deny" },
+  ],
+): ChatInputRequest {
   return {
     id,
     question,
-    choices: [
-      { id: "approve_once", label: "Approve once" },
-      { id: "deny", label: "Deny" },
-    ],
+    choices,
     allowFreeText: true,
     multiple: false,
     status: "pending",
@@ -103,6 +107,28 @@ describe("approval dock", () => {
     expect(
       responsePartsForMessage(updated).filter((p) => p.type === "input_request"),
     ).toHaveLength(2);
+  });
+
+  it("flags allow-all-session as dangerous and nothing else", () => {
+    const request = pendingRequest("req-a", "Approve: curl", [
+      { id: "approve_once", label: "Approve once" },
+      { id: "always_allow", label: "Always allow" },
+      { id: "allow_all_session", label: "Allow all in this session" },
+      { id: "deny", label: "Deny" },
+    ]);
+    const wrapper = mountDock([{ message: assistant, request }]);
+
+    // Stacking is a CSS concern (verified visually / in chat.css); this pins
+    // the DOM structure the vertical-stack rule targets.
+    expect(wrapper.get(".approval-dock-choices").element.tagName).toBe("DIV");
+    const choices = wrapper.findAll(".approval-dock-choice");
+    expect(choices).toHaveLength(4);
+
+    const dangerous = choices.filter((choice) =>
+      choice.classes("approval-dock-choice--danger"),
+    );
+    expect(dangerous).toHaveLength(1);
+    expect(dangerous[0].text()).toContain("Allow all in this session");
   });
 
   it("shows one request at a time with a queue count", () => {

@@ -2,7 +2,7 @@
   <Transition name="approval-dock">
     <section
       v-if="current"
-      class="approval-dock"
+      class="chat-content-column approval-dock"
       role="alertdialog"
       aria-live="assertive"
       :aria-label="`Approval required: ${current.request.question}`"
@@ -35,6 +35,7 @@
             class="approval-dock-choice"
             :class="{
               'approval-dock-choice--selected': isSelected(choice.id),
+              'approval-dock-choice--danger': isDangerousChoice(choice.id),
             }"
           >
             <input
@@ -101,7 +102,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import type { ChatTranscriptModel } from "@/composables/chat/useChatViewController";
-import type { ChatInputRequest, ChatMessage } from "@/types/chat";
+import {
+  allowAllSessionChoiceID,
+  type ChatInputRequest,
+  type ChatMessage,
+} from "@/types/chat";
 
 const props = defineProps<{
   pending: { message: ChatMessage; request: ChatInputRequest }[];
@@ -143,6 +148,13 @@ const errorText = computed(() => {
     ""
   );
 });
+
+// "Allow all in this session" stops the model from asking again for the rest
+// of the session, not just this command, so it reads as routine next to
+// "Approve once" unless it's visually called out.
+function isDangerousChoice(choiceId: string) {
+  return choiceId === allowAllSessionChoiceID;
+}
 
 function isSelected(choiceId: string) {
   if (!current.value) return false;

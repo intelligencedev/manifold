@@ -275,7 +275,6 @@ build-manifold-beta: build-manifold
 build-desktop: frontend | $(DIST)
 	@echo "Building Wails desktop host -> $(DIST)/manifold-desktop"
 	CGO_LDFLAGS="$(DESKTOP_CGO_LDFLAGS)" go build -tags "$(FORGE_BUILD_TAGS),desktop,production" -ldflags "-w -s" -o $(DIST)/manifold-desktop ./cmd/manifold-desktop
-	cp mcp.yaml $(DIST)/mcp.yaml
 	@echo "Wails desktop host build complete"
 
 build-desktop-app: frontend | $(DIST)
@@ -286,7 +285,6 @@ build-desktop-app: frontend | $(DIST)
 	cp $(DESKTOP_PROJECT_DIR)/packaging/darwin/Info.plist $(DESKTOP_PROJECT_DIR)/build/darwin/Info.plist
 	cd $(DESKTOP_PROJECT_DIR) && CGO_LDFLAGS="$(DESKTOP_CGO_LDFLAGS)" $(WAILS) build -s -m -nosyncgomod -skipbindings -platform "$(DESKTOP_PLATFORM)" -tags "$(FORGE_BUILD_TAGS)" -trimpath
 	cp -R $(DESKTOP_PROJECT_DIR)/build/bin/Manifold.app $(DIST)/Manifold.app
-	cp mcp.yaml $(DIST)/Manifold.app/Contents/Resources/mcp.yaml
 	codesign --force --deep --sign - $(DIST)/Manifold.app
 	@echo "Wails macOS application package complete"
 

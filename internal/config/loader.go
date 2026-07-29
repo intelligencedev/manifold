@@ -115,13 +115,9 @@ func mergeLegacyOpenRouterConfig(current *OpenAIConfig, legacy OpenAIConfig) {
 }
 
 func loadExternalConfigs(cfg *Config) error {
-	if err := loadSpecialistsFile(cfg); err != nil {
-		return err
-	}
-	if err := loadMCPFile(cfg); err != nil {
-		return err
-	}
-	return nil
+	// MCP servers are configured in the Settings UI and stored in the encrypted
+	// database; there is no external MCP config file to load.
+	return loadSpecialistsFile(cfg)
 }
 
 func loadSpecialistsFile(cfg *Config) error {
@@ -158,35 +154,6 @@ func loadSpecialistsFile(cfg *Config) error {
 	}
 
 	return fmt.Errorf("%s: could not parse specialists configuration", path)
-}
-
-func loadMCPFile(cfg *Config) error {
-	path, found, err := findOptionalConfigFile(os.Getenv("MCP_CONFIG"), "mcp.yaml", "mcp.yml")
-	if err != nil || !found {
-		return err
-	}
-
-	data, err := readExpandedYAML(path)
-	if err != nil {
-		return err
-	}
-
-	var wrapped struct {
-		Servers []MCPServerConfig `yaml:"servers"`
-		MCP     MCPConfig         `yaml:"mcp"`
-	}
-	if err := yaml.Unmarshal(data, &wrapped); err != nil {
-		return fmt.Errorf("%s: could not parse MCP configuration: %w", path, err)
-	}
-
-	if len(wrapped.Servers) > 0 {
-		cfg.MCP.Servers = wrapped.Servers
-		return nil
-	}
-	if len(wrapped.MCP.Servers) > 0 {
-		cfg.MCP = wrapped.MCP
-	}
-	return nil
 }
 
 func readExpandedYAML(path string) ([]byte, error) {

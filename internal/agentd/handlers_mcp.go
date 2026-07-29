@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	oauthex "github.com/modelcontextprotocol/go-sdk/oauthex"
-	"github.com/rs/zerolog/log"
 	"golang.org/x/oauth2"
 
 	"manifold/internal/agentd/mcpapi"
@@ -333,43 +332,6 @@ func (a *app) refreshAndConvertToConfig(ctx context.Context, s persistence.MCPSe
 	return convertToConfig(refreshed), needsAuth, nil
 }
 
-// seedConfigServersToDBIfMissing migrates every MCP server defined in mcp.yaml
-// (local stdio and remote HTTP alike) into the encrypted store exactly once.
-// MCP configuration is UI-first: once a server has a DB record that record is
-// authoritative and later mcp.yaml edits are ignored, so users can manage
-// servers and their secrets entirely from Settings.
-func (a *app) seedConfigServersToDBIfMissing(ctx context.Context, userID int64, existing []persistence.MCPServer) {
-	if a.mcpStore == nil {
-		return
-	}
-	existingByName := make(map[string]bool, len(existing))
-	for _, s := range existing {
-		existingByName[s.Name] = true
-	}
-	for _, cs := range a.cfg.MCP.Servers {
-		if existingByName[cs.Name] {
-			continue // DB record is authoritative once it exists
-		}
-		srv := persistence.MCPServer{
-			Name:             cs.Name,
-			Command:          cs.Command,
-			Args:             cs.Args,
-			Env:              cs.Env,
-			URL:              cs.URL,
-			Headers:          cs.Headers,
-			BearerToken:      cs.BearerToken,
-			Origin:           cs.Origin,
-			ProtocolVersion:  cs.ProtocolVersion,
-			KeepAliveSeconds: cs.KeepAliveSeconds,
-		}
-		if _, err := a.mcpStore.Upsert(ctx, userID, srv); err != nil {
-			log.Warn().Str("server", cs.Name).Err(err).Msg("mcp_server_seed_failed")
-		} else {
-			log.Info().Str("server", cs.Name).Msg("mcp_server_seeded_from_config")
-		}
-	}
-}
-
 // RefreshMCPServersOnStartup refreshes OAuth tokens for all stored MCP servers
 // that have expired tokens, and registers them with the MCP manager. This should
 // be called after the app is initialized to restore OAuth-authenticated remote
@@ -382,16 +344,6 @@ func (a *app) RefreshMCPServersOnStartup(ctx context.Context, userID int64) ([]i
 	servers, err := a.mcpStore.List(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list MCP servers: %w", err)
-	}
-
-	// Seed any config-file remote servers that aren't yet in the DB so they
-	// can participate in the OAuth startup browser-auth prompt.
-	a.seedConfigServersToDBIfMissing(ctx, userID, servers)
-
-	// Re-list after potential seed so new records are included.
-	servers, err = a.mcpStore.List(ctx, userID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to re-list MCP servers after seed: %w", err)
 	}
 	pendingAuthIDs := make([]int64, 0)
 	toolRegistryChanged := false

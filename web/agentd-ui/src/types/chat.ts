@@ -22,6 +22,14 @@ export interface ChatInputRequestChoice {
   description?: string;
 }
 
+/**
+ * Choice id the backend uses for "allow all commands in this session"
+ * (commandApprovalChoices in internal/commandexec/policy.go). Answering with it
+ * flips the same session command-policy state as the composer's lock toggle, so
+ * both surfaces have to agree on the id.
+ */
+export const allowAllSessionChoiceID = "allow_all_session";
+
 export interface ChatInputRequest {
   id: string;
   runId?: string;

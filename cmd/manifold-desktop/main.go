@@ -21,11 +21,7 @@ import (
 )
 
 func main() {
-	executable, err := os.Executable()
-	if err != nil {
-		log.Fatalf("resolve desktop executable: %v", err)
-	}
-	if err := configureDesktopRuntime(executable); err != nil {
+	if err := configureDesktopRuntime(); err != nil {
 		log.Fatal(err)
 	}
 
@@ -58,11 +54,6 @@ func main() {
 		accessToken, err = desktopauth.GenerateToken()
 		if err != nil {
 			log.Fatal(err)
-		}
-		if mcpConfigPath := strings.TrimSpace(os.Getenv(mcpConfigEnvironment)); mcpConfigPath != "" {
-			if err := resolveDesktopMCPSecrets(mcpConfigPath, credentialStore); err != nil {
-				log.Printf("resolve desktop MCP secrets: %v", err)
-			}
 		}
 		backend, err = agentd.Start(context.Background(), agentd.ServerOptions{
 			LoopbackOnly:           true,

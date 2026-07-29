@@ -547,61 +547,6 @@ routes:
 	}
 }
 
-func TestLoad_MCPFromSeparateFile(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
-	t.Setenv("ACME_MCP_TOKEN", "mcp-secret")
-
-	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(`workdir: .
-llm_client:
-  provider: openai
-  openai:
-    apiKey: "${OPENAI_API_KEY}"
-`), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(tmpDir, "mcp.yaml"), []byte(`servers:
-  - name: acme
-    url: https://mcp.acme.com/mcp
-    bearerToken: "${ACME_MCP_TOKEN}"
-    headers:
-      X-Client: Manifold
-    http:
-      timeoutSeconds: 30
-  - name: chrome-devtools
-    command: npx
-    args:
-      - chrome-devtools-mcp@latest
-      - --userDataDir={{PROJECT_DIR}}/.manifold/chrome-devtools/profile
-    workdir: "{{PROJECT_DIR}}"
-    toolDefaults:
-      take_screenshot:
-        filePath: ".manifold/screenshots/screenshot-{{TIMESTAMP}}.png"
-    pathDependent: true
-`), 0o644); err != nil {
-		t.Fatalf("write mcp: %v", err)
-	}
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error: %v", err)
-	}
-	if len(cfg.MCP.Servers) != 2 || cfg.MCP.Servers[0].BearerToken != "mcp-secret" {
-		t.Fatalf("unexpected mcp config: %+v", cfg.MCP.Servers)
-	}
-	chrome := cfg.MCP.Servers[1]
-	if chrome.Workdir != "{{PROJECT_DIR}}" || !chrome.PathDependent {
-		t.Fatalf("unexpected chrome mcp config: %+v", chrome)
-	}
-	if len(chrome.Args) != 2 || chrome.Args[1] != "--userDataDir={{PROJECT_DIR}}/.manifold/chrome-devtools/profile" {
-		t.Fatalf("unexpected chrome args: %+v", chrome.Args)
-	}
-	if got := chrome.ToolDefaults["take_screenshot"]["filePath"]; got != ".manifold/screenshots/screenshot-{{TIMESTAMP}}.png" {
-		t.Fatalf("unexpected chrome screenshot default: %#v", got)
-	}
-}
-
 func TestLoad_Defaults(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Chdir(tmpDir)
@@ -1250,7 +1195,7 @@ specialists:
 	}
 }
 
-func TestLoad_SeparateFileOverridesMainConfig(t *testing.T) {
+func TestLoad_SpecialistsFileOverridesMainConfig(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Chdir(tmpDir)
 	t.Setenv("OPENAI_API_KEY", "dummy")
@@ -1263,10 +1208,6 @@ llm_client:
 specialists:
   - name: inline
     model: inline-model
-mcp:
-  servers:
-    - name: inline
-      command: inline-command
 `), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -1276,12 +1217,6 @@ mcp:
 `), 0o644); err != nil {
 		t.Fatalf("write specialists: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(tmpDir, "mcp.yaml"), []byte(`servers:
-  - name: external
-    command: external-command
-`), 0o644); err != nil {
-		t.Fatalf("write mcp: %v", err)
-	}
 
 	cfg, err := Load()
 	if err != nil {
@@ -1289,8 +1224,5 @@ mcp:
 	}
 	if len(cfg.Specialists) != 1 || cfg.Specialists[0].Name != "external" {
 		t.Fatalf("expected external specialists to override inline config, got %+v", cfg.Specialists)
-	}
-	if len(cfg.MCP.Servers) != 1 || cfg.MCP.Servers[0].Name != "external" {
-		t.Fatalf("expected external mcp config to override inline config, got %+v", cfg.MCP.Servers)
 	}
 }

@@ -1849,18 +1849,20 @@
    wherever the transcript is scrolled, and sits next to the input it locks. */
 .approval-dock {
   flex: 0 0 auto;
-  margin: 0 1rem 0.5rem;
+  /* .chat-content-column centers and caps the width to match the transcript
+     and composer; this only adds the outer spacing and the card chrome. */
+  margin-bottom: 0.5rem;
+  padding: 0.85rem 1rem 0.85rem 1.05rem;
   border-radius: 0.5rem;
   border: 1px solid rgb(var(--color-warning) / 0.6);
   background: rgb(var(--color-surface) / 0.97);
   box-shadow: 0 18px 40px -24px rgb(0 0 0 / 0.85);
   backdrop-filter: blur(12px);
-  padding: 0.85rem 0.95rem;
 }
 
-@media (min-width: 1280px) {
+@media (max-width: 640px) {
   .approval-dock {
-    margin-inline: 1.25rem;
+    padding-inline: 0.85rem;
   }
 }
 
@@ -1920,8 +1922,8 @@
 }
 
 .approval-dock-choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: 0.4rem;
   margin-top: 0.6rem;
 }
@@ -1950,6 +1952,31 @@
 .approval-dock-choice--selected {
   border-color: rgb(var(--color-warning) / 0.85);
   background: rgb(var(--color-warning) / 0.12);
+}
+
+/* Widens what the model can do without asking again for the rest of the
+   session -- styled apart from the routine choices so it isn't picked as
+   casually as "Approve once". */
+.approval-dock-choice--danger {
+  border-color: rgb(var(--color-danger) / 0.5);
+  background: rgb(var(--color-danger) / 0.07);
+}
+
+.approval-dock-choice--danger .approval-dock-choice-label {
+  color: rgb(var(--color-danger));
+}
+
+.approval-dock-choice--danger:hover {
+  border-color: rgb(var(--color-danger) / 0.75);
+}
+
+.approval-dock-choice--danger.approval-dock-choice--selected {
+  border-color: rgb(var(--color-danger) / 0.9);
+  background: rgb(var(--color-danger) / 0.14);
+}
+
+.approval-dock-choice--danger input {
+  accent-color: rgb(var(--color-danger));
 }
 
 .approval-dock-choice input {

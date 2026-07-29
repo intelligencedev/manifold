@@ -3,6 +3,7 @@ import { config } from "@vue/test-utils";
 import { VueQueryPlugin, QueryClient } from "@tanstack/vue-query";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { afterEach, beforeEach } from "vitest";
 
 const pinia = createPinia();
 setActivePinia(pinia);
@@ -71,6 +72,18 @@ if (
 }
 
 void router.push("/");
+
+beforeEach(() => {
+  if (!document.getElementById("chat-session-panel-host")) {
+    const host = document.createElement("div");
+    host.id = "chat-session-panel-host";
+    document.body.append(host);
+  }
+});
+
+afterEach(() => {
+  document.getElementById("chat-session-panel-host")?.remove();
+});
 
 config.global.plugins = [
   ...(config.global.plugins ?? []),

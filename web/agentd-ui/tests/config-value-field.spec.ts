@@ -27,7 +27,9 @@ describe("ConfigValueField LLM clients", () => {
       provider.findAll("option").map((option) => option.attributes("value")),
     ).toEqual([
       "openai",
+      "openai-account",
       "anthropic",
+      "anthropic-account",
       "google",
       "openrouter",
       "llamacpp",

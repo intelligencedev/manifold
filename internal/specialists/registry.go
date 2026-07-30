@@ -35,6 +35,7 @@ type Agent struct {
 	ImageGeneration            bool
 	VideoGeneration            bool
 	AutoDiscover               bool
+	AllowTools                 []string
 	ReasoningEffort            string // optional: "low"|"medium"|"high"
 	ExtraParams                map[string]any
 	Harness                    *config.HarnessConfig
@@ -288,10 +289,9 @@ func (r *Registry) rebuildLocked() {
 		if prov == nil || model == "" {
 			continue
 		}
-		resolvedAutoDiscover := r.autoDiscover
-		if sc.AutoDiscover != nil {
-			resolvedAutoDiscover = *sc.AutoDiscover
-		}
+		// Tool search is enabled whenever this agent has tool access. The old
+		// AutoDiscover setting is retained only for config compatibility.
+		resolvedAutoDiscover := sc.EnableTools
 		resolvedRequestInfo := r.requestInfoEnabled
 		if sc.RequestInfoEnabled != nil {
 			resolvedRequestInfo = *sc.RequestInfoEnabled
@@ -314,6 +314,7 @@ func (r *Registry) rebuildLocked() {
 		specialistSystem := prompts.DefaultSystemPrompt(r.workdir, sc.System, r.promptOverrides)
 		if sc.EnableTools && resolvedAutoDiscover {
 			specialistSystem = prompts.EnsureToolDiscoveryInstructions(specialistSystem, r.promptOverrides)
+			specialistSystem = tools.AppendDiscoveryCatalog(specialistSystem, r.toolsReg, sc.AllowTools)
 		}
 		if sc.EnableTools && resolvedRequestInfo {
 			specialistSystem = prompts.EnsureRequestInfoInstructions(specialistSystem)
@@ -330,6 +331,7 @@ func (r *Registry) rebuildLocked() {
 			ImageGeneration:            sc.ImageGeneration,
 			VideoGeneration:            sc.VideoGeneration,
 			AutoDiscover:               resolvedAutoDiscover,
+			AllowTools:                 append([]string(nil), sc.AllowTools...),
 			ReasoningEffort:            strings.TrimSpace(sc.ReasoningEffort),
 			ExtraParams:                sc.ExtraParams,
 			Harness:                    cloneHarnessConfig(sc.Harness),

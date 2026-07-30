@@ -377,7 +377,7 @@ func (a *app) applyOrchestratorUpdate(ctx context.Context, sp persist.Specialist
 		Description:                sp.Description,
 		EnableTools:                a.cfg.EnableTools,
 		RequestInfoEnabled:         boolPtr(config.RequestInfoEnabled(a.cfg.RequestInfoEnabled)),
-		AutoDiscover:               boolPtr(a.cfg.AutoDiscover),
+		AutoDiscover:               boolPtr(a.cfg.EnableTools),
 		Paused:                     false,
 		AllowTools:                 append([]string(nil), a.cfg.ToolAllowList...),
 		System:                     a.orchestratorSystemPrompt(),
@@ -411,7 +411,7 @@ func (a *app) applyOrchestratorUpdate(ctx context.Context, sp persist.Specialist
 		a.specRegistry.ReplaceFromConfigs(a.cfg.LLMClient, specialists.ConfigsFromStore(list), a.httpClient, a.baseToolRegistry)
 		a.specRegistry.SetPromptOverrides(promptInstructionOverrides(a.cfg))
 		a.specRegistry.SetRequestInfoEnabled(config.RequestInfoEnabled(a.cfg.RequestInfoEnabled))
-		a.specRegistry.SetToolDiscovery(a.toolIndex, a.cfg.AutoDiscover, a.cfg.MaxDiscoveredTools)
+		a.specRegistry.SetToolDiscovery(a.toolIndex, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
 	}
 	a.refreshEngineSystemPrompt()
 	names := make([]string, 0, len(a.toolRegistry.Schemas()))
@@ -441,7 +441,7 @@ func (a *app) orchestratorModel(provider string, override string) string {
 }
 
 func (a *app) refreshOrchestratorToolRegistry() {
-	if a.cfg.AutoDiscover && a.cfg.EnableTools && a.toolIndex != nil {
+	if a.cfg.EnableTools && a.toolIndex != nil {
 		a.toolRegistry = tooldiscovery.NewDiscoverableRegistry(a.baseToolRegistry, a.toolIndex, a.cfg.ToolAllowList, a.cfg.MaxDiscoveredTools)
 	} else {
 		a.toolRegistry = tools.ApplyTopLevelPolicy(a.baseToolRegistry, a.cfg.EnableTools, a.cfg.ToolAllowList)

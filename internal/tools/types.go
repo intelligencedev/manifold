@@ -38,6 +38,35 @@ type ToolTitleResolver interface {
 	ToolTitle(name string) string
 }
 
+// ToolOrigin identifies where a tool implementation came from. Origins let
+// prompt construction keep remote MCP tools discoverable without inlining
+// their full schemas.
+type ToolOrigin string
+
+const ToolOriginMCP ToolOrigin = "mcp"
+
+// ToolOriginProvider is implemented by tools that need a non-default origin.
+type ToolOriginProvider interface {
+	ToolOrigin() ToolOrigin
+}
+
+// ToolOriginResolver resolves a tool's origin from a registry.
+type ToolOriginResolver interface {
+	ToolOrigin(name string) ToolOrigin
+}
+
+// Origin returns a tool's origin, or the empty value for built-in and
+// workflow tools.
+func Origin(reg Registry, name string) ToolOrigin {
+	if reg == nil {
+		return ""
+	}
+	if resolver, ok := reg.(ToolOriginResolver); ok {
+		return resolver.ToolOrigin(name)
+	}
+	return ""
+}
+
 // WithDispatchRegistry records the active registry view for composite tools
 // that dispatch other tools internally.
 func WithDispatchRegistry(ctx context.Context, reg Registry) context.Context {
@@ -77,6 +106,7 @@ func NestedToolDispatcherFromContext(ctx context.Context) NestedToolDispatcher {
 
 type defaultRegistry struct {
 	byName      map[string]Tool
+	origins     map[string]ToolOrigin
 	order       []string
 	logPayloads bool
 }
@@ -114,7 +144,7 @@ func NewRegistry() Registry { return NewRegistryWithLogging(false) }
 
 // NewRegistryWithLogging allows enabling redacted payload logging for tool args/results.
 func NewRegistryWithLogging(logPayloads bool) Registry {
-	return &defaultRegistry{byName: make(map[string]Tool), order: make([]string, 0, 64), logPayloads: logPayloads}
+	return &defaultRegistry{byName: make(map[string]Tool), origins: make(map[string]ToolOrigin), order: make([]string, 0, 64), logPayloads: logPayloads}
 }
 
 // ApplyTopLevelPolicy returns the registry view exposed to the orchestrator
@@ -165,6 +195,15 @@ func (r *defaultRegistry) Register(t Tool) {
 		r.order = append(r.order, name)
 	}
 	r.byName[name] = t
+	if provider, ok := t.(ToolOriginProvider); ok {
+		r.origins[name] = provider.ToolOrigin()
+	} else {
+		delete(r.origins, name)
+	}
+}
+
+func (r *defaultRegistry) ToolOrigin(name string) ToolOrigin {
+	return r.origins[normalizeToolName(name)]
 }
 
 func (r *defaultRegistry) ToolTitle(name string) string {
@@ -180,6 +219,7 @@ func (r *defaultRegistry) Unregister(name string) {
 	name = normalizeToolName(name)
 	if _, exists := r.byName[name]; exists {
 		delete(r.byName, name)
+		delete(r.origins, name)
 		// Rebuild order slice to remove the name
 		newOrder := make([]string, 0, len(r.order)-1)
 		for _, n := range r.order {
@@ -245,6 +285,14 @@ func (f *filteredRegistry) ToolTitle(name string) string {
 		return ""
 	}
 	return ToolTitle(f.base, name)
+}
+
+func (f *filteredRegistry) ToolOrigin(name string) ToolOrigin {
+	name = normalizeToolName(name)
+	if len(f.allow) != 0 && !f.allow[name] {
+		return ""
+	}
+	return Origin(f.base, name)
 }
 
 func (f *filteredRegistry) Dispatch(ctx context.Context, name string, raw json.RawMessage) ([]byte, error) {

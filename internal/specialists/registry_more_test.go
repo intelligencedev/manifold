@@ -206,6 +206,8 @@ type specialistToolSearchTestTool struct {
 
 func (t *specialistToolSearchTestTool) Name() string { return t.name }
 
+func (t *specialistToolSearchTestTool) ToolOrigin() tools.ToolOrigin { return tools.ToolOriginMCP }
+
 func (t *specialistToolSearchTestTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.name,

@@ -20,12 +20,8 @@ func sanitizeImageGenerationBuild(build chatEngineBuildResult) chatEngineBuildRe
 	return chatpkg.SanitizeImageGenerationBuild(build)
 }
 
-func (a *app) resolveAutoDiscover(autoDiscover *bool) bool {
-	resolved := a.cfg.AutoDiscover
-	if autoDiscover != nil {
-		resolved = *autoDiscover
-	}
-	return resolved
+func (a *app) resolveAutoDiscover(_ *bool, enableTools bool) bool {
+	return enableTools
 }
 
 func (a *app) resolveRequestInfoEnabled(requestInfoEnabled *bool) bool {
@@ -61,7 +57,7 @@ func (a *app) chatSummaryContextSize(configured int, model string) int {
 }
 
 func (a *app) chatToolRegistry(enableTools bool, allowTools []string, autoDiscover, requestInfoEnabled *bool) tools.Registry {
-	resolvedAutoDiscover := a.resolveAutoDiscover(autoDiscover)
+	resolvedAutoDiscover := a.resolveAutoDiscover(autoDiscover, enableTools)
 	resolvedRequestInfo := a.resolveRequestInfoEnabled(requestInfoEnabled)
 	var reg tools.Registry
 	if resolvedAutoDiscover && enableTools && a.toolIndex != nil {

@@ -34,7 +34,7 @@ func (a *app) propagateToolDiscoveryIndexToSpecialists() {
 		return
 	}
 	if a.specRegistry != nil {
-		a.specRegistry.SetToolDiscovery(a.toolIndex, a.cfg.AutoDiscover, a.cfg.MaxDiscoveredTools)
+		a.specRegistry.SetToolDiscovery(a.toolIndex, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
 	}
 
 	a.specRegMu.RLock()
@@ -47,6 +47,6 @@ func (a *app) propagateToolDiscoveryIndexToSpecialists() {
 	a.specRegMu.RUnlock()
 
 	for _, reg := range regs {
-		reg.SetToolDiscovery(a.toolIndex, a.cfg.AutoDiscover, a.cfg.MaxDiscoveredTools)
+		reg.SetToolDiscovery(a.toolIndex, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
 	}
 }

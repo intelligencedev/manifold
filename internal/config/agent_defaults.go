@@ -20,6 +20,14 @@ var defaultAgentToolAllowList = []string{
 	"describe_image",
 	"ask_agent",
 	"request_info",
+	"transit_create",
+	"transit_get",
+	"transit_update",
+	"transit_delete",
+	"transit_search",
+	"transit_discover",
+	"transit_list_keys",
+	"transit_list_recent",
 }
 
 // DefaultAgentToolAllowList returns a copy of the default bootstrap allow-list

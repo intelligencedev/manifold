@@ -549,6 +549,11 @@ func applyAuthAndTransitDefaults(cfg *Config) {
 	if strings.TrimSpace(cfg.Auth.RedirectURL) == "" {
 		cfg.Auth.RedirectURL = "http://localhost:32180/auth/callback"
 	}
+	// Transit is a core internal tool set, so it is available without an
+	// explicit config entry.
+	if !cfg.Transit.Enabled {
+		cfg.Transit.Enabled = true
+	}
 	if cfg.Transit.DefaultSearchLimit <= 0 {
 		cfg.Transit.DefaultSearchLimit = 10
 	}

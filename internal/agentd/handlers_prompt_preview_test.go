@@ -62,7 +62,6 @@ func TestComposePromptPreview_ReflectsGatesAndOverrides(t *testing.T) {
 	t.Parallel()
 
 	a := previewApp(func(cfg *config.Config) {
-		cfg.AutoDiscover = false
 		cfg.Memory.Enabled = false
 		cfg.PromptOverrides.BaseSystem = "Custom base rules."
 	})
@@ -79,8 +78,8 @@ func TestComposePromptPreview_ReflectsGatesAndOverrides(t *testing.T) {
 	if blocks["memoryInstructions"].Included {
 		t.Fatalf("memory block reported as included while memory is off")
 	}
-	if blocks["toolDiscoveryInstructions"].Included || blocks["toolDiscoveryDirective"].Included {
-		t.Fatalf("discovery blocks reported as included while auto-discovery is off")
+	if !blocks["toolDiscoveryInstructions"].Included || !blocks["toolDiscoveryDirective"].Included {
+		t.Fatalf("discovery blocks should be included whenever tools are enabled")
 	}
 	if blocks["memoryInstructions"].Note == "" {
 		t.Fatalf("excluded memory block should explain its gate")
@@ -88,9 +87,9 @@ func TestComposePromptPreview_ReflectsGatesAndOverrides(t *testing.T) {
 	if blocks["baseSystem"].Note != "" {
 		t.Fatalf("included block should not carry a gate note: %q", blocks["baseSystem"].Note)
 	}
-	// The directive is a user-turn block; with discovery off it must be empty.
-	if strings.TrimSpace(preview.UserTurnContext) != "" {
-		t.Fatalf("user turn context should be empty with discovery off: %q", preview.UserTurnContext)
+	// The directive is a user-turn block whenever tools are enabled.
+	if strings.TrimSpace(preview.UserTurnContext) == "" {
+		t.Fatal("user turn context should include discovery guidance when tools are enabled")
 	}
 	if !strings.Contains(preview.SystemPrompt, "Custom base rules.") {
 		t.Fatalf("override text missing from the composed preview")
@@ -112,7 +111,7 @@ func TestComposePromptPreview_DiscoveryBlocksShareOneGate(t *testing.T) {
 	}{
 		{"both on", true, true, true},
 		{"tools off", false, true, false},
-		{"discovery off", true, false, false},
+		{"legacy discovery flag off", true, false, true},
 		{"both off", false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

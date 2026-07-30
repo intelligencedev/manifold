@@ -626,32 +626,9 @@
             <PanelGroup
               v-if="draft.toolPolicy !== 'none'"
               title="Behavior"
-              helper="Control how this specialist discovers tools and interacts with users."
+              helper="Control how this specialist interacts with users. Tool search is available whenever tools are enabled."
             >
               <div class="flex flex-col gap-3">
-                <label
-                  class="flex items-center justify-between gap-3 rounded border border-border/60 bg-surface-muted/20 px-3 py-2"
-                >
-                  <span class="min-w-0">
-                    <span class="block text-sm font-medium text-foreground">
-                      Auto-discovery
-                    </span>
-                    <span class="block text-xs text-subtle-foreground">
-                      Expose tool_search for missing capabilities.
-                    </span>
-                  </span>
-                  <input
-                    id="sp-auto-discover"
-                    v-model="draft.autoDiscover"
-                    type="checkbox"
-                    class="peer sr-only"
-                  />
-                  <span
-                    aria-hidden="true"
-                    class="relative h-6 w-11 shrink-0 rounded-full border border-border/70 bg-surface-muted transition-colors after:absolute after:left-0.5 after:top-1/2 after:h-5 after:w-5 after:-translate-y-1/2 after:rounded-full after:bg-foreground after:transition-transform peer-checked:border-accent peer-checked:bg-accent peer-checked:after:translate-x-5"
-                  ></span>
-                </label>
-
                 <label
                   class="flex items-center justify-between gap-3 rounded border border-border/60 bg-surface-muted/20 px-3 py-2"
                 >
@@ -692,7 +669,9 @@
                   </p>
                 </div>
 
-                <div>
+                <div
+                  class="sticky top-0 z-10 -mx-1 border-b border-border/60 bg-surface px-1 pb-3 pt-1 shadow-sm"
+                >
                   <label
                     for="sp-tools-search"
                     class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
@@ -1288,7 +1267,6 @@ const draft = reactive({
   customBaseURL: "",
   system: "",
   toolPolicy: "none" as ToolPolicy,
-  autoDiscover: false,
   requestInfoEnabled: true,
   harnessEnabled: false,
   harnessMode: "guarded_chat" as HarnessMode,
@@ -1809,7 +1787,7 @@ function normalizeComparable(sp: Specialist): SpecialistComparable {
     requestInfoEnabled: sp.requestInfoEnabled !== false,
     imageGeneration: !!sp.imageGeneration,
     videoGeneration: !!sp.videoGeneration,
-    autoDiscover: sp.autoDiscover === true,
+    autoDiscover: !!sp.enableTools,
     paused: !!sp.paused,
     allowTools,
     system: sp.system || "",
@@ -1835,7 +1813,7 @@ function normalizePayload(sp: Specialist): Specialist {
     requestInfoEnabled: sp.requestInfoEnabled !== false,
     imageGeneration: !!sp.imageGeneration,
     videoGeneration: !!sp.videoGeneration,
-    autoDiscover: sp.autoDiscover === true,
+    autoDiscover: !!sp.enableTools,
     paused: !!sp.paused,
     // API responses redact secrets to [REDACTED]; never treat that placeholder as a real key.
     apiKey: sp.apiKey && sp.apiKey !== "[REDACTED]" ? sp.apiKey : undefined,
@@ -1973,7 +1951,7 @@ function buildPayloadFromDraft(): Specialist {
     requestInfoEnabled: !!draft.requestInfoEnabled,
     imageGeneration: !!draft.imageGeneration,
     videoGeneration: !!draft.videoGeneration,
-    autoDiscover: !!draft.autoDiscover,
+    autoDiscover: enableTools,
     paused: !!draft.paused,
     allowTools: allow,
     system: draft.system,
@@ -2578,7 +2556,6 @@ function initFromInitial(sp: Specialist, clearFeedback = true) {
     allowTools.value = [];
   }
 
-  draft.autoDiscover = normalized.autoDiscover === true;
   draft.requestInfoEnabled = normalized.requestInfoEnabled !== false;
 
   selectedTeams.value = Array.isArray(normalized.teams)

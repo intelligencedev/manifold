@@ -39,28 +39,26 @@ func (d Deps) ensureMCPWorkspaceSession(ctx context.Context, owner int64, projec
 	}
 }
 
-func (d Deps) orchestratorToolConfig(ctx context.Context, owner int64) (bool, bool, bool) {
+func (d Deps) orchestratorToolConfig(ctx context.Context, owner int64) (bool, []string, bool, bool) {
 	if d.Cfg == nil {
-		return false, false, false
+		return false, nil, false, false
 	}
 	enableTools := d.Cfg.EnableTools
-	autoDiscover := d.Cfg.AutoDiscover
+	allowTools := append([]string(nil), d.Cfg.ToolAllowList...)
 	requestInfo := config.RequestInfoEnabled(d.Cfg.RequestInfoEnabled)
 	if !d.Cfg.Auth.Enabled || owner == 0 || d.SpecStore == nil {
-		return enableTools, autoDiscover, requestInfo
+		return enableTools, allowTools, enableTools, requestInfo
 	}
 	sp, ok, err := d.SpecStore.GetByName(ctx, owner, specialists.OrchestratorName)
 	if err != nil || !ok {
-		return enableTools, autoDiscover, requestInfo
+		return enableTools, allowTools, enableTools, requestInfo
 	}
 	enableTools = sp.EnableTools
-	if sp.AutoDiscover != nil {
-		autoDiscover = *sp.AutoDiscover
-	}
+	allowTools = append([]string(nil), sp.AllowTools...)
 	if sp.RequestInfoEnabled != nil {
 		requestInfo = *sp.RequestInfoEnabled
 	}
-	return enableTools, autoDiscover, requestInfo
+	return enableTools, allowTools, enableTools, requestInfo
 }
 
 func (d Deps) newTeamDelegator(eng *agent.Engine, teamReg *specialists.Registry, em *memory.EvolvingMemory) *agenttools.Delegator {
@@ -119,6 +117,6 @@ func (d Deps) buildTeamRegistry(ctx context.Context, owner int64, team persist.S
 	reg.SetMaxSteps(d.maxSteps())
 	reg.SetPromptOverrides(promptInstructionOverrides(d.Cfg))
 	reg.SetRequestInfoEnabled(config.RequestInfoEnabled(d.Cfg.RequestInfoEnabled))
-	reg.SetToolDiscovery(d.ToolIndex, d.Cfg.AutoDiscover, d.Cfg.MaxDiscoveredTools)
+	reg.SetToolDiscovery(d.ToolIndex, true, d.Cfg.MaxDiscoveredTools)
 	return reg, nil
 }

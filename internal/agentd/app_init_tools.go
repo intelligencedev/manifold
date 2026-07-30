@@ -223,7 +223,9 @@ func registerRAGTools(toolRegistry tools.Registry, mgr databases.Manager, ragOpt
 }
 
 func initTransitService(cfg *config.Config, mgr databases.Manager, runtimeRAGService *ragservice.Service, toolRegistry tools.Registry) *transitdomain.Service {
-	if !cfg.Transit.Enabled || mgr.Transit == nil {
+	// Transit is a core internal tool set. Register it whenever the database
+	// manager provides its store; it must not be gated on optional YAML config.
+	if cfg == nil || mgr.Transit == nil {
 		return nil
 	}
 	var transitMagma transitdomain.MagmaSink

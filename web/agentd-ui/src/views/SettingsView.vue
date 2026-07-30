@@ -3034,7 +3034,6 @@ const runtimeConfigGroups: ConfigGroup[] = [
       "enableTools",
       "requestInfoEnabled",
       "allowTools",
-      "autoDiscover",
       "maxDiscoveredTools",
       "agentRunTimeoutSeconds",
       "streamRunTimeoutSeconds",

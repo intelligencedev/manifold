@@ -37,9 +37,17 @@ func NewDiscoverableRegistry(base tools.Registry, index *ToolIndex, bootstrapNam
 		promoted:      make(map[string]bool),
 	}
 	if index != nil {
-		for _, name := range bootstrapNames {
-			if result, ok := index.Lookup(name); ok {
-				reg.active[result.Name] = true
+		if len(bootstrapNames) == 0 {
+			for _, schema := range base.Schemas() {
+				if tools.Origin(base, schema.Name) != tools.ToolOriginMCP {
+					reg.active[schema.Name] = true
+				}
+			}
+		} else {
+			for _, name := range bootstrapNames {
+				if result, ok := index.Lookup(name); ok {
+					reg.active[result.Name] = true
+				}
 			}
 		}
 	}
@@ -90,6 +98,13 @@ func (r *DiscoverableRegistry) ToolTitle(name string) string {
 		return ""
 	}
 	return tools.ToolTitle(r.base, name)
+}
+
+func (r *DiscoverableRegistry) ToolOrigin(name string) tools.ToolOrigin {
+	if name == r.searchTool.Name() {
+		return ""
+	}
+	return tools.Origin(r.base, name)
 }
 
 func (r *DiscoverableRegistry) Dispatch(ctx context.Context, name string, raw json.RawMessage) ([]byte, error) {

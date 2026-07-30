@@ -72,6 +72,16 @@ func (r *overlayRegistry) ToolTitle(name string) string {
 	return ToolTitle(r.base, name)
 }
 
+func (r *overlayRegistry) ToolOrigin(name string) ToolOrigin {
+	if extra := r.extra[name]; extra != nil {
+		if provider, ok := extra.(ToolOriginProvider); ok {
+			return provider.ToolOrigin()
+		}
+		return ""
+	}
+	return Origin(r.base, name)
+}
+
 func (r *overlayRegistry) Dispatch(ctx context.Context, name string, raw json.RawMessage) ([]byte, error) {
 	ctx = WithDispatchRegistry(ctx, r)
 	if extra := r.extra[name]; extra != nil {

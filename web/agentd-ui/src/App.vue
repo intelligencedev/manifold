@@ -23,6 +23,7 @@
         @toggle-sidebar="toggleSidebar"
       >
         <template #actions>
+          <Scratchpad />
           <AccountButton
             v-if="appHost !== 'desktop'"
             :username="user?.name || user?.email"
@@ -41,6 +42,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import AccountButton from "@/components/AccountButton.vue";
+import Scratchpad from "@/components/Scratchpad.vue";
 import AppShell from "@/components/ui/AppShell.vue";
 import AppSidebar from "@/components/ui/AppSidebar.vue";
 import AppToolbar from "@/components/ui/AppToolbar.vue";

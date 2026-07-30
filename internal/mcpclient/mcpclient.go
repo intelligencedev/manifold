@@ -187,6 +187,8 @@ type mcpTool struct {
 	defaults map[string]any
 }
 
+func (t *mcpTool) ToolOrigin() tools.ToolOrigin { return tools.ToolOriginMCP }
+
 func (t *mcpTool) Name() string {
 	return sanitizeName(t.server + "_" + t.tool.Name)
 }

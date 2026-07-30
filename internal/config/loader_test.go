@@ -54,6 +54,9 @@ func TestApplyAuthAndTransitDefaultsSetsLocalRedirectURL(t *testing.T) {
 	if cfg.Auth.Enabled {
 		t.Fatal("expected auth to remain disabled by default")
 	}
+	if !cfg.Transit.Enabled {
+		t.Fatal("expected transit to be enabled by default")
+	}
 }
 
 func TestLoad_FromYAML(t *testing.T) {

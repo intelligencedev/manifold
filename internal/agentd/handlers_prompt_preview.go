@@ -6,6 +6,7 @@ import (
 
 	"manifold/internal/agentd/chat"
 	"manifold/internal/config"
+	"manifold/internal/tools"
 )
 
 // promptPreviewBlock describes one instruction block's contribution to a run, so
@@ -55,7 +56,7 @@ func (a *app) composePromptPreview() promptPreview {
 	overrides := a.cfg.PromptOverrides
 	memoryEnabled := a.cfg.Memory.Enabled
 	enableTools := a.cfg.EnableTools
-	autoDiscover := a.cfg.AutoDiscover
+	autoDiscover := enableTools
 	requestInfo := config.RequestInfoEnabled(a.cfg.RequestInfoEnabled)
 
 	layers := chat.PromptLayers{
@@ -66,8 +67,12 @@ func (a *app) composePromptPreview() promptPreview {
 	}
 	discoveryActive := enableTools && autoDiscover
 
+	systemPrompt := chat.ComposeSystemPrompt(a.cfg, a.composeSystemPrompt(), layers)
+	if discoveryActive {
+		systemPrompt = tools.AppendDiscoveryCatalog(systemPrompt, a.baseToolRegistry, a.cfg.ToolAllowList)
+	}
 	preview := promptPreview{
-		SystemPrompt:    chat.ComposeSystemPrompt(a.cfg, a.composeSystemPrompt(), layers),
+		SystemPrompt:    systemPrompt,
 		UserTurnContext: chat.ComposeUserPromptContext(a.cfg, "", layers),
 	}
 
@@ -93,7 +98,7 @@ func (a *app) composePromptPreview() promptPreview {
 			Placement:  "system",
 			Included:   discoveryActive,
 			Overridden: overridden(overrides.ToolDiscoveryInstructions),
-			Note:       gateNote(discoveryActive, "Included only while tools and auto-discovery are both on."),
+			Note:       gateNote(discoveryActive, "Included whenever tools are enabled."),
 		},
 		{
 			ID:         "toolDiscoveryDirective",
@@ -101,7 +106,7 @@ func (a *app) composePromptPreview() promptPreview {
 			Placement:  "user",
 			Included:   discoveryActive,
 			Overridden: overridden(overrides.ToolDiscoveryDirective),
-			Note:       gateNote(discoveryActive, "Included only while tools and auto-discovery are both on."),
+			Note:       gateNote(discoveryActive, "Included whenever tools are enabled."),
 		},
 		{
 			ID:         "skillDiscoveryInstructions",

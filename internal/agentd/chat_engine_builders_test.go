@@ -500,7 +500,7 @@ func TestRefreshToolDiscoveryIndexMakesDynamicMCPToolSearchable(t *testing.T) {
 	}
 
 	const dynamicTool = "oauth_mcp_lookup"
-	app.baseToolRegistry.Register(staticTool{name: dynamicTool, description: "Lookup remote OAuth MCP resources"})
+	app.baseToolRegistry.Register(mcpStaticTool{staticTool: staticTool{name: dynamicTool, description: "Lookup remote OAuth MCP resources"}})
 	if _, ok := app.toolIndex.Lookup(dynamicTool); ok {
 		t.Fatalf("expected initial tool index to be stale before refresh")
 	}
@@ -573,7 +573,7 @@ func TestBuildOrchestratorChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *te
 	}
 }
 
-func TestBuildOrchestratorChatEngineUsesInlineSkillsAndSkillReadWhenAutoDiscoverDisabled(t *testing.T) {
+func TestBuildOrchestratorChatEngineUsesSkillSearchWhenLegacyAutoDiscoverIsDisabled(t *testing.T) {
 	t.Parallel()
 
 	app := newChatEngineBuilderTestApp(t)
@@ -585,11 +585,11 @@ func TestBuildOrchestratorChatEngineUsesInlineSkillsAndSkillReadWhenAutoDiscover
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
-	if !strings.Contains(result.Engine.UserPromptContext, "## Skills") {
-		t.Fatalf("expected inline skills, got %q", result.Engine.UserPromptContext)
+	if strings.Contains(result.Engine.UserPromptContext, "## Skills") {
+		t.Fatalf("expected deferred skills, got %q", result.Engine.UserPromptContext)
 	}
-	if containsTool(result.Engine.Tools, "skill_search") {
-		t.Fatalf("did not expect skill_search tool, got %v", tools.SchemaNames(result.Engine.Tools))
+	if !containsTool(result.Engine.Tools, "skill_search") {
+		t.Fatalf("expected skill_search tool, got %v", tools.SchemaNames(result.Engine.Tools))
 	}
 	if !containsTool(result.Engine.Tools, "skill_read") {
 		t.Fatalf("expected skill_read tool, got %v", tools.SchemaNames(result.Engine.Tools))
@@ -793,6 +793,10 @@ type staticTool struct {
 	name        string
 	description string
 }
+
+type mcpStaticTool struct{ staticTool }
+
+func (mcpStaticTool) ToolOrigin() tools.ToolOrigin { return tools.ToolOriginMCP }
 
 func (t staticTool) Name() string { return t.name }
 

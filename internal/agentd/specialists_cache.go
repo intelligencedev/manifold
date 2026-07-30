@@ -38,7 +38,7 @@ func (a *app) specialistsRegistryForUser(ctx context.Context, userID int64) (*sp
 	reg.SetMaxSteps(a.cfg.MaxSteps)
 	reg.SetPromptOverrides(promptInstructionOverrides(a.cfg))
 	reg.SetRequestInfoEnabled(config.RequestInfoEnabled(a.cfg.RequestInfoEnabled))
-	reg.SetToolDiscovery(a.toolIndex, a.cfg.AutoDiscover, a.cfg.MaxDiscoveredTools)
+	reg.SetToolDiscovery(a.toolIndex, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
 
 	a.specRegMu.Lock()
 	if a.userSpecRegs == nil {
@@ -62,7 +62,7 @@ func (a *app) invalidateSpecialistsCache(ctx context.Context, userID int64) {
 			a.specRegistry.SetMaxSteps(a.cfg.MaxSteps)
 			a.specRegistry.SetPromptOverrides(promptInstructionOverrides(a.cfg))
 			a.specRegistry.SetRequestInfoEnabled(config.RequestInfoEnabled(a.cfg.RequestInfoEnabled))
-			a.specRegistry.SetToolDiscovery(a.toolIndex, a.cfg.AutoDiscover, a.cfg.MaxDiscoveredTools)
+			a.specRegistry.SetToolDiscovery(a.toolIndex, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
 			a.specRegMu.Lock()
 			if a.userSpecRegs == nil {
 				a.userSpecRegs = map[int64]*specialists.Registry{}

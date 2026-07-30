@@ -63,7 +63,7 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 	if override := strings.TrimSpace(req.SystemPromptOverride); override != "" && d.ComposeSystemPromptForUserWithOverride != nil {
 		eng.System = d.ComposeSystemPromptForUserWithOverride(ctx, req.Owner, override)
 	}
-	enableTools, autoDiscover, requestInfo := d.orchestratorToolConfig(ctx, req.Owner)
+	enableTools, allowTools, autoDiscover, requestInfo := d.orchestratorToolConfig(ctx, req.Owner)
 	layers := PromptLayers{
 		Memory:       req.MemorySettings.EvolvingMemoryEnabled,
 		EnableTools:  enableTools,
@@ -71,6 +71,9 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 		RequestInfo:  requestInfo,
 	}
 	eng.System = ComposeSystemPrompt(d.Cfg, eng.System, layers)
+	if enableTools {
+		eng.System = tools.AppendDiscoveryCatalog(eng.System, d.BaseToolRegistry, allowTools)
+	}
 	var skillsContext string
 	eng.Tools, eng.System, skillsContext = applySkillsMode(d, eng.Tools, eng.System, d.projectDir(ctx, req.CheckedOutWorkspace), enableTools, autoDiscover)
 	eng.Tools = withInputRequestTool(eng.Tools, enableTools && requestInfo)
@@ -106,7 +109,8 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 		toolReg = tools.NewRegistry()
 	}
 	systemPrompt := sp.System
-	if override := strings.TrimSpace(req.SystemPromptOverride); override != "" {
+	override := strings.TrimSpace(req.SystemPromptOverride)
+	if override != "" {
 		systemPrompt = prompts.DefaultSystemPrompt(d.Cfg.Workdir, override, promptInstructionOverrides(d.Cfg))
 	}
 	layers := PromptLayers{
@@ -116,6 +120,9 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 		RequestInfo:  sp.RequestInfoEnabled,
 	}
 	systemPrompt = ComposeSystemPrompt(d.Cfg, systemPrompt, layers)
+	if sp.EnableTools && override != "" {
+		systemPrompt = tools.AppendDiscoveryCatalog(systemPrompt, d.BaseToolRegistry, sp.AllowTools)
+	}
 	var skillsContext string
 	toolReg, systemPrompt, skillsContext = applySkillsMode(d, toolReg, systemPrompt, d.projectDir(ctx, nil), sp.EnableTools, sp.AutoDiscover)
 	harnessCfg := harnessOverrideConfig(d, d.Cfg.Harness, sp.Harness)

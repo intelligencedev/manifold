@@ -1,10 +1,12 @@
 package filetool
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,7 +18,6 @@ import (
 const (
 	defaultMaxReadBytes  = config.DefaultOutputTruncateBytes
 	defaultMaxWriteBytes = 1 * 1024 * 1024
-	defaultMaxPatchBytes = 1 * 1024 * 1024
 	maxReadBytes         = 4 * 1024 * 1024
 )
 
@@ -27,32 +28,37 @@ type readTool struct {
 }
 
 type readArgs struct {
-	Path     string   `json:"path"`
-	Paths    []string `json:"paths"`
-	MaxBytes int      `json:"max_bytes"`
+	Path        string   `json:"path"`
+	Paths       []string `json:"paths"`
+	OffsetBytes int64    `json:"offset_bytes"`
+	MaxBytes    int      `json:"max_bytes"`
 }
 
 type readFileEntry struct {
-	Path      string `json:"path"`
-	OK        bool   `json:"ok"`
-	Content   string `json:"content,omitempty"`
-	Encoding  string `json:"encoding,omitempty"`
-	Bytes     int64  `json:"bytes,omitempty"`
-	BytesRead int    `json:"bytes_read,omitempty"`
-	Truncated bool   `json:"truncated,omitempty"`
-	Error     string `json:"error,omitempty"`
+	Path       string `json:"path"`
+	OK         bool   `json:"ok"`
+	Content    string `json:"content,omitempty"`
+	Encoding   string `json:"encoding,omitempty"`
+	Bytes      int64  `json:"bytes,omitempty"`
+	Offset     int64  `json:"offset_bytes,omitempty"`
+	NextOffset int64  `json:"next_offset_bytes,omitempty"`
+	BytesRead  int    `json:"bytes_read,omitempty"`
+	Truncated  bool   `json:"truncated,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 type readResult struct {
-	OK        bool            `json:"ok"`
-	Error     string          `json:"error,omitempty"`
-	Path      string          `json:"path,omitempty"`
-	Content   string          `json:"content,omitempty"`
-	Encoding  string          `json:"encoding,omitempty"`
-	Bytes     int64           `json:"bytes,omitempty"`
-	BytesRead int             `json:"bytes_read,omitempty"`
-	Truncated bool            `json:"truncated,omitempty"`
-	Files     []readFileEntry `json:"files,omitempty"`
+	OK         bool            `json:"ok"`
+	Error      string          `json:"error,omitempty"`
+	Path       string          `json:"path,omitempty"`
+	Content    string          `json:"content,omitempty"`
+	Encoding   string          `json:"encoding,omitempty"`
+	Bytes      int64           `json:"bytes,omitempty"`
+	Offset     int64           `json:"offset_bytes,omitempty"`
+	NextOffset int64           `json:"next_offset_bytes,omitempty"`
+	BytesRead  int             `json:"bytes_read,omitempty"`
+	Truncated  bool            `json:"truncated,omitempty"`
+	Files      []readFileEntry `json:"files,omitempty"`
 }
 
 func NewReadTool(allowedRoots []string, defaultMaxBytes int) *readTool {
@@ -78,9 +84,10 @@ func (t *readTool) JSONSchema() map[string]any {
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":      map[string]any{"type": "string", "description": "Single file path relative to the project root."},
-				"paths":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Multiple file paths relative to the project root."},
-				"max_bytes": map[string]any{"type": "integer", "minimum": 1, "maximum": maxReadBytes, "description": "Maximum bytes to read per file (defaults to output truncation limit)."},
+				"path":         map[string]any{"type": "string", "description": "Single file path relative to the project root."},
+				"paths":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Multiple file paths relative to the project root."},
+				"offset_bytes": map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based byte offset to begin reading. Use next_offset_bytes from a prior response to page through a large file."},
+				"max_bytes":    map[string]any{"type": "integer", "minimum": 1, "maximum": maxReadBytes, "description": "Maximum bytes to read per file (defaults to output truncation limit)."},
 			},
 		},
 	}
@@ -95,6 +102,9 @@ func (t *readTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	if len(paths) == 0 {
 		return readResult{OK: false, Error: "missing path(s)"}, nil
 	}
+	if args.OffsetBytes < 0 {
+		return readResult{OK: false, Error: "offset_bytes must not be negative"}, nil
+	}
 
 	base, err := t.guard.baseDir(ctx)
 	if err != nil {
@@ -106,7 +116,7 @@ func (t *readTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	results := make([]readFileEntry, 0, len(paths))
 	anyOK := false
 	for _, p := range paths {
-		entry := readOneFile(base, p, maxBytes)
+		entry := readOneFile(base, p, args.OffsetBytes, maxBytes)
 		results = append(results, entry)
 		anyOK = anyOK || entry.OK
 	}
@@ -114,14 +124,16 @@ func (t *readTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	if len(paths) == 1 && args.Path != "" && len(args.Paths) == 0 {
 		entry := results[0]
 		return readResult{
-			OK:        entry.OK,
-			Error:     entry.Error,
-			Path:      entry.Path,
-			Content:   entry.Content,
-			Encoding:  entry.Encoding,
-			Bytes:     entry.Bytes,
-			BytesRead: entry.BytesRead,
-			Truncated: entry.Truncated,
+			OK:         entry.OK,
+			Error:      entry.Error,
+			Path:       entry.Path,
+			Content:    entry.Content,
+			Encoding:   entry.Encoding,
+			Bytes:      entry.Bytes,
+			Offset:     entry.Offset,
+			NextOffset: entry.NextOffset,
+			BytesRead:  entry.BytesRead,
+			Truncated:  entry.Truncated,
 		}, nil
 	}
 
@@ -156,7 +168,7 @@ func (t *readTool) effectiveMaxBytes(requested int) int {
 	return maxBytes
 }
 
-func readOneFile(base, path string, maxBytes int) readFileEntry {
+func readOneFile(base, path string, offset int64, maxBytes int) readFileEntry {
 	entry := readFileEntry{Path: cleanInputPath(path)}
 	rel, full, err := resolvePath(base, path)
 	if err != nil {
@@ -176,7 +188,7 @@ func readOneFile(base, path string, maxBytes int) readFileEntry {
 		entry.Error = "path is a directory"
 		return entry
 	}
-	data, truncated, err := readLimited(full, maxBytes)
+	data, truncated, err := readLimitedAt(full, offset, maxBytes)
 	if err != nil {
 		entry.Error = err.Error()
 		return entry
@@ -187,6 +199,8 @@ func readOneFile(base, path string, maxBytes int) readFileEntry {
 	entry.Content = content
 	entry.Encoding = encoding
 	entry.Bytes = info.Size()
+	entry.Offset = offset
+	entry.NextOffset = offset + int64(len(data))
 	entry.BytesRead = len(data)
 	entry.Truncated = truncated
 	return entry
@@ -317,9 +331,6 @@ type patchResult struct {
 }
 
 func NewPatchTool(allowedRoots []string, maxFileBytes int64) *patchTool {
-	if maxFileBytes <= 0 {
-		maxFileBytes = defaultMaxPatchBytes
-	}
 	return &patchTool{
 		guard:        newRootGuard(allowedRoots),
 		maxFileBytes: maxFileBytes,
@@ -331,7 +342,7 @@ func (t *patchTool) Name() string { return "file_patch" }
 func (t *patchTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Replace a specific line range in a single file without modifying other lines.",
+		"description": "Replace a specific line range in a single text file without modifying other lines. Handles large files without loading them entirely into memory.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -378,40 +389,19 @@ func (t *patchTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 	if t.maxFileBytes > 0 && info.Size() > t.maxFileBytes {
 		return patchResult{OK: false, Error: fmt.Sprintf("file exceeds size limit (%d > %d bytes)", info.Size(), t.maxFileBytes)}, nil
 	}
-	data, err := os.ReadFile(full)
+	span, err := locateLineRange(full, args.StartLine, args.EndLine)
 	if err != nil {
 		return patchResult{OK: false, Error: err.Error()}, nil
 	}
-	if !isText(data) {
-		return patchResult{OK: false, Error: "file is not valid UTF-8 text"}, nil
-	}
-
-	lines, trailing, newline := splitLines(data)
-	if len(lines) == 0 {
+	if span.lineCount == 0 {
 		return patchResult{OK: false, Error: "file is empty"}, nil
 	}
-	lineCount := len(lines)
-	if args.StartLine > lineCount || args.EndLine > lineCount {
-		return patchResult{OK: false, Error: fmt.Sprintf("line range exceeds file length (%d)", lineCount)}, nil
+	if args.StartLine > span.lineCount || args.EndLine > span.lineCount {
+		return patchResult{OK: false, Error: fmt.Sprintf("line range exceeds file length (%d)", span.lineCount)}, nil
 	}
 
-	replacement := splitReplacementLines(args.Content, newline)
-	startIdx := args.StartLine - 1
-	endIdx := args.EndLine - 1
-
-	updated := make([]string, 0, lineCount-(endIdx-startIdx+1)+len(replacement))
-	updated = append(updated, lines[:startIdx]...)
-	updated = append(updated, replacement...)
-	if endIdx+1 < len(lines) {
-		updated = append(updated, lines[endIdx+1:]...)
-	}
-
-	out := strings.Join(updated, newline)
-	if trailing && len(updated) > 0 {
-		out += newline
-	}
-
-	if err := writeFileAtomic(full, []byte(out), info.Mode().Perm()); err != nil {
+	replacement := replacementForRange(args.Content, span, args.StartLine, args.EndLine)
+	if err := replaceFileRange(full, span.startOffset, span.endOffset, replacement, info.Mode().Perm()); err != nil {
 		return patchResult{OK: false, Error: fmt.Sprintf("write file: %v", err)}, nil
 	}
 
@@ -420,9 +410,116 @@ func (t *patchTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 		Path:         filepath.ToSlash(rel),
 		StartLine:    args.StartLine,
 		EndLine:      args.EndLine,
-		LineCount:    lineCount,
-		NewLineCount: len(updated),
+		LineCount:    span.lineCount,
+		NewLineCount: span.lineCount - (args.EndLine - args.StartLine + 1) + replacementLineCount(args.Content),
 	}, nil
+}
+
+type lineRange struct {
+	startOffset int64
+	endOffset   int64
+	lineCount   int
+	newline     string
+	trailing    bool
+}
+
+func locateLineRange(path string, startLine, endLine int) (lineRange, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return lineRange{}, err
+	}
+	defer f.Close()
+
+	r := bufio.NewReader(f)
+	span := lineRange{newline: "\n"}
+	var offset int64
+	for {
+		lineStart := offset
+		line, readErr := r.ReadString('\n')
+		if len(line) > 0 {
+			if !isText([]byte(line)) {
+				return lineRange{}, errors.New("file is not valid UTF-8 text")
+			}
+			span.lineCount++
+			offset += int64(len(line))
+			if strings.HasSuffix(line, "\r\n") {
+				span.newline = "\r\n"
+			}
+			span.trailing = strings.HasSuffix(line, "\n")
+			if span.lineCount == startLine {
+				span.startOffset = lineStart
+			}
+			if span.lineCount == endLine {
+				span.endOffset = offset
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			return span, nil
+		}
+		if readErr != nil {
+			return lineRange{}, readErr
+		}
+	}
+}
+
+func replacementForRange(content string, span lineRange, startLine, endLine int) string {
+	replacement := strings.Join(splitReplacementLines(content, span.newline), span.newline)
+	if replacement != "" && (endLine < span.lineCount || span.trailing) {
+		replacement += span.newline
+	}
+	return replacement
+}
+
+func replacementLineCount(content string) int {
+	if content == "" {
+		return 0
+	}
+	lines := strings.Split(content, "\n")
+	if strings.HasSuffix(content, "\n") {
+		lines = lines[:len(lines)-1]
+	}
+	return len(lines)
+}
+
+func replaceFileRange(path string, startOffset, endOffset int64, replacement string, perm fs.FileMode) error {
+	src, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".manifold-write-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+
+	if _, err := io.CopyN(tmp, src, startOffset); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := io.WriteString(tmp, replacement); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := src.Seek(endOffset, io.SeekStart); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := io.Copy(tmp, src); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
 }
 
 type deleteTool struct {
@@ -506,25 +603,6 @@ func (t *deleteTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 		Deleted: true,
 		WasDir:  wasDir,
 	}, nil
-}
-
-func splitLines(data []byte) ([]string, bool, string) {
-	rawContent := string(data)
-	newline := "\n"
-	if strings.Contains(rawContent, "\r\n") {
-		newline = "\r\n"
-	}
-	trailing := len(data) > 0 && data[len(data)-1] == '\n'
-	raw := strings.Split(rawContent, "\n")
-	if trailing && len(raw) > 0 && raw[len(raw)-1] == "" {
-		raw = raw[:len(raw)-1]
-	}
-	if newline == "\r\n" {
-		for i, line := range raw {
-			raw[i] = strings.TrimSuffix(line, "\r")
-		}
-	}
-	return raw, trailing, newline
 }
 
 func splitReplacementLines(content, newline string) []string {

@@ -13,7 +13,7 @@
       <div
         class="scrollbar-inset min-h-0 min-w-0 w-1/2 overflow-auto border-r border-border/60 pl-1 pr-6"
       >
-        <div class="mb-4 flex items-center justify-between gap-3">
+        <div class="mb-3 flex items-center justify-between gap-3">
           <h2 class="text-base font-semibold">Specialists & Teams</h2>
           <div class="flex items-center gap-2">
             <button
@@ -31,53 +31,123 @@
           </div>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Specialists and teams"
-          class="mb-4 flex items-center gap-2"
-        >
-          <button
-            role="tab"
-            :aria-selected="activeListTab === 'specialists' ? 'true' : 'false'"
-            :tabindex="activeListTab === 'specialists' ? 0 : -1"
-            type="button"
-            class="rounded-md border px-3 py-1.5 text-xs font-semibold transition"
-            :class="
-              activeListTab === 'specialists'
-                ? 'border-border/80 bg-surface-muted/60 text-foreground'
-                : 'border-border/50 text-subtle-foreground hover:border-border'
-            "
-            @click="activeListTab = 'specialists'"
+        <div class="mb-3 flex flex-wrap items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="Specialists and teams"
+            class="inline-flex shrink-0 rounded-md border border-border/60 bg-surface-muted/20 p-0.5"
           >
-            Specialists
-            <span class="ml-1 text-[11px] text-subtle-foreground">{{
-              filteredSpecialists.length
-            }}</span>
-          </button>
-          <button
-            role="tab"
-            :aria-selected="activeListTab === 'teams' ? 'true' : 'false'"
-            :tabindex="activeListTab === 'teams' ? 0 : -1"
-            type="button"
-            class="rounded-md border px-3 py-1.5 text-xs font-semibold transition"
-            :class="
-              activeListTab === 'teams'
-                ? 'border-border/80 bg-surface-muted/60 text-foreground'
-                : 'border-border/50 text-subtle-foreground hover:border-border'
-            "
-            @click="activeListTab = 'teams'"
-          >
-            Teams
-            <span class="ml-1 text-[11px] text-subtle-foreground">{{
-              teams.length
-            }}</span>
-          </button>
+            <button
+              role="tab"
+              :aria-selected="
+                activeListTab === 'specialists' ? 'true' : 'false'
+              "
+              :tabindex="activeListTab === 'specialists' ? 0 : -1"
+              type="button"
+              class="rounded px-2.5 py-1 text-xs font-semibold transition"
+              :class="
+                activeListTab === 'specialists'
+                  ? 'bg-surface-muted text-foreground shadow-sm'
+                  : 'text-subtle-foreground hover:text-foreground'
+              "
+              @click="activeListTab = 'specialists'"
+            >
+              Specialists
+              <span class="ml-1 text-[11px] text-subtle-foreground">{{
+                filteredSpecialists.length
+              }}</span>
+            </button>
+            <button
+              role="tab"
+              :aria-selected="activeListTab === 'teams' ? 'true' : 'false'"
+              :tabindex="activeListTab === 'teams' ? 0 : -1"
+              type="button"
+              class="rounded px-2.5 py-1 text-xs font-semibold transition"
+              :class="
+                activeListTab === 'teams'
+                  ? 'bg-surface-muted text-foreground shadow-sm'
+                  : 'text-subtle-foreground hover:text-foreground'
+              "
+              @click="activeListTab = 'teams'"
+            >
+              Teams
+              <span class="ml-1 text-[11px] text-subtle-foreground">{{
+                teams.length
+              }}</span>
+            </button>
+          </div>
+
           <input
             v-model="searchQuery"
             type="text"
-            placeholder="Search…"
-            class="w-40 rounded-md border border-border/60 bg-surface-muted/30 px-3 py-1.5 text-xs text-foreground placeholder:text-faint-foreground outline-none transition focus:border-accent/60 focus:ring-1 focus:ring-accent/40"
+            placeholder="Search specialists…"
+            class="min-w-40 flex-1 rounded-md border border-border/60 bg-surface-muted/30 px-3 py-1.5 text-xs text-foreground placeholder:text-faint-foreground outline-none transition focus:border-accent/60 focus:ring-1 focus:ring-accent/40"
           />
+
+          <div
+            v-show="activeListTab === 'specialists'"
+            class="inline-flex shrink-0 rounded-md border border-border/60 bg-surface-muted/20 p-0.5"
+            aria-label="Filter specialists by status"
+          >
+            <button
+              type="button"
+              class="rounded px-2.5 py-1 text-xs font-semibold transition"
+              :class="
+                statusFilter === 'all'
+                  ? 'bg-surface-muted text-foreground shadow-sm'
+                  : 'text-subtle-foreground hover:text-foreground'
+              "
+              @click="statusFilter = 'all'"
+            >
+              All
+            </button>
+            <button
+              type="button"
+              class="rounded px-2.5 py-1 text-xs font-semibold transition"
+              :class="
+                statusFilter === 'active'
+                  ? 'bg-surface-muted text-foreground shadow-sm'
+                  : 'text-subtle-foreground hover:text-foreground'
+              "
+              @click="statusFilter = 'active'"
+            >
+              Active
+            </button>
+            <button
+              type="button"
+              class="rounded px-2.5 py-1 text-xs font-semibold transition"
+              :class="
+                statusFilter === 'paused'
+                  ? 'bg-surface-muted text-foreground shadow-sm'
+                  : 'text-subtle-foreground hover:text-foreground'
+              "
+              @click="statusFilter = 'paused'"
+            >
+              Paused
+            </button>
+          </div>
+
+          <label
+            v-show="activeListTab === 'specialists'"
+            class="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border/60 bg-surface-muted/20 py-0.5 pl-2 pr-1 text-xs text-subtle-foreground"
+          >
+            <span>Team</span>
+            <select
+              v-model="teamFilter"
+              class="max-w-32 bg-transparent py-0.5 text-xs font-semibold text-foreground outline-none"
+              aria-label="Filter specialists by team"
+            >
+              <option value="all">All teams</option>
+              <option value="unassigned">Unassigned</option>
+              <option
+                v-for="t in teams"
+                :key="`filter-${t.name}`"
+                :value="t.name"
+              >
+                {{ t.name }}
+              </option>
+            </select>
+          </label>
         </div>
 
         <div v-show="activeListTab === 'teams'" role="tabpanel" class="mb-6">
@@ -167,47 +237,6 @@
         </div>
 
         <div v-show="activeListTab === 'specialists'" role="tabpanel">
-          <div class="mb-3 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              class="rounded-md border px-3 py-1 text-xs font-semibold transition"
-              :class="
-                teamFilter === 'all'
-                  ? 'border-border/80 bg-surface-muted/60 text-foreground'
-                  : 'border-border/50 text-subtle-foreground hover:border-border'
-              "
-              @click="teamFilter = 'all'"
-            >
-              All
-            </button>
-            <button
-              type="button"
-              class="rounded-md border px-3 py-1 text-xs font-semibold transition"
-              :class="
-                teamFilter === 'unassigned'
-                  ? 'border-border/80 bg-surface-muted/60 text-foreground'
-                  : 'border-border/50 text-subtle-foreground hover:border-border'
-              "
-              @click="teamFilter = 'unassigned'"
-            >
-              Unassigned
-            </button>
-            <button
-              v-for="t in teams"
-              :key="`filter-${t.name}`"
-              type="button"
-              class="rounded-md border px-3 py-1 text-xs font-semibold transition"
-              :class="
-                teamFilter === t.name
-                  ? 'border-border/80 bg-surface-muted/60 text-foreground'
-                  : 'border-border/50 text-subtle-foreground hover:border-border'
-              "
-              @click="teamFilter = t.name"
-            >
-              {{ t.name }}
-            </button>
-          </div>
-
           <div
             v-if="loading"
             class="rounded-lg border border-border/60 bg-surface-muted/20 p-4 text-sm text-faint-foreground"
@@ -518,11 +547,18 @@ const filteredSpecialists = computed<Specialist[]>(() => {
     list = list.filter((sp) => sp.name.toLowerCase().includes(query));
   }
   const filter = teamFilter.value;
-  if (filter === "all") return list;
   if (filter === "unassigned") {
-    return list.filter((sp) => !sp.teams || sp.teams.length === 0);
+    list = list.filter((sp) => !sp.teams || sp.teams.length === 0);
+  } else if (filter !== "all") {
+    list = list.filter((sp) => sp.teams?.includes(filter));
   }
-  return list.filter((sp) => sp.teams?.includes(filter));
+  const status = statusFilter.value;
+  if (status === "active") {
+    list = list.filter((sp) => !sp.paused);
+  } else if (status === "paused") {
+    list = list.filter((sp) => !!sp.paused);
+  }
+  return list;
 });
 
 const providerOptions = computed(() => {
@@ -556,6 +592,7 @@ const specialistsByName = computed(() => {
 
 const activeListTab = ref<"specialists" | "teams">("specialists");
 const teamFilter = ref<"all" | "unassigned" | string>("all");
+const statusFilter = ref<"all" | "active" | "paused">("all");
 const searchQuery = ref("");
 
 const editingType = ref<"specialist" | "team" | null>(null);

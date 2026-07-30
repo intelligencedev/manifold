@@ -122,15 +122,21 @@ func resolvePath(base, input string) (string, string, error) {
 	return rel, full, nil
 }
 
-func readLimited(path string, maxBytes int) ([]byte, bool, error) {
+func readLimitedAt(path string, offset int64, maxBytes int) ([]byte, bool, error) {
 	if maxBytes <= 0 {
 		return nil, false, fmt.Errorf("invalid max_bytes")
+	}
+	if offset < 0 {
+		return nil, false, fmt.Errorf("invalid offset_bytes")
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, false, err
 	}
 	defer f.Close()
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return nil, false, err
+	}
 	limit := int64(maxBytes) + 1
 	lr := &io.LimitedReader{R: f, N: limit}
 	data, err := io.ReadAll(lr)

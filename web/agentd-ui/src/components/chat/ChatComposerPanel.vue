@@ -15,6 +15,41 @@
       </p>
       <div class="halo-surface chat-prompt-input relative p-1.5">
         <div
+          v-if="model.slashMenuOpen"
+          class="absolute bottom-full left-3 z-20 mb-1.5 w-80 overflow-hidden rounded-4 border border-border bg-surface ring-1 ring-border/50"
+        >
+          <div class="max-h-60 overflow-y-auto py-1">
+            <button
+              v-for="(cand, i) in model.slashCandidates"
+              :key="cand.id"
+              type="button"
+              class="flex w-full items-start justify-between gap-2 px-3 py-2 text-left text-xs transition"
+              :class="
+                i === model.slashActiveIndex
+                  ? 'bg-surface-muted/60 text-foreground'
+                  : 'text-subtle-foreground hover:bg-surface-muted/40 hover:text-foreground'
+              "
+              @mousedown.prevent="model.selectSlashCandidate(cand)"
+            >
+              <span class="min-w-0">
+                <span class="block truncate font-medium">/{{ cand.name }}</span>
+                <span class="mt-0.5 block text-[10px] text-faint-foreground">
+                  {{ cand.description }}
+                </span>
+              </span>
+              <span class="shrink-0 text-[10px] text-faint-foreground">Command</span>
+            </button>
+
+            <div
+              v-if="!model.slashCandidates.length"
+              class="px-3 py-2 text-xs text-faint-foreground"
+            >
+              No matching commands
+            </div>
+          </div>
+        </div>
+
+        <div
           v-if="model.mentionMenuOpen"
           class="absolute bottom-full left-3 z-20 mb-1.5 w-72 overflow-hidden rounded-4 border border-border bg-surface ring-1 ring-border/50"
         >
@@ -88,7 +123,7 @@
                 )
               "
               @keyup="model.handleComposerKeyup"
-              @click="model.updateMentionState"
+              @click="model.updateMentionState(); model.updateSlashState()"
             ></textarea>
           </div>
 
@@ -279,6 +314,15 @@
       </p>
       <p v-if="model.attachmentError" class="px-1 text-[11px] text-danger">
         {{ model.attachmentError }}
+      </p>
+      <p v-if="model.slashCommandError" class="px-1 text-[11px] text-danger">
+        {{ model.slashCommandError }}
+      </p>
+      <p
+        v-if="model.slashCommandStatus && !model.slashCommandError"
+        class="px-1 text-[11px] text-subtle-foreground"
+      >
+        {{ model.slashCommandStatus }}
       </p>
       <p v-if="model.transcriptionError" class="px-1 text-[11px] text-danger">
         {{ model.transcriptionError }}

@@ -3,6 +3,16 @@ import type { ComponentPublicInstance } from "vue";
 import type { Ref } from "vue";
 import type { ChatAttachment, ChatMessage } from "@/types/chat";
 import { resolveLeadingChatMention } from "@/utils/chatMentions";
+import {
+  listChatSlashCommands,
+  resolveCompletedSlashCommand,
+  type ChatSlashCommand,
+} from "@/utils/chatSlashCommands";
+import {
+  compactChatSession,
+  type ChatCompactResult,
+} from "@/api/chat";
+import type { SummaryEvent } from "@/types/chat";
 import { writeClipboardText } from "@/lib/desktopClipboard";
 import type { useChatResponseTimers } from "./useChatResponseTimers";
 import type { useChatTargeting } from "./chatTargeting";
@@ -29,6 +39,7 @@ type ChatStoreActions = {
     runId: string,
   ) => Promise<void>;
   deleteMessage: (sessionId: string, messageId: string) => Promise<void>;
+  setSummaryEvent: (sessionId: string, event: SummaryEvent | null) => void;
 };
 
 type TargetingReturn = ReturnType<typeof useChatTargeting>;
@@ -86,6 +97,19 @@ export function useChatComposer({
   const filesByAttachment: Map<string, File> = new Map();
   const copiedMessageId = ref<string | null>(null);
   const copiedThoughtSummaries = ref(false);
+  const slashQuery = ref("");
+  const slashTokenStart = ref<number | null>(null);
+  const slashTokenEnd = ref<number | null>(null);
+  const slashActiveIndex = ref(0);
+  const slashCommandPending = ref(false);
+  const slashCommandError = ref("");
+  const slashCommandStatus = ref("");
+
+  const slashCandidates = computed(() => listChatSlashCommands(slashQuery.value));
+  const slashMenuOpen = computed(() => {
+    if (!activeSessionId.value) return false;
+    return slashTokenStart.value != null && slashTokenEnd.value != null;
+  });
 
   const imageAttachments = computed(() =>
     pendingAttachments.value.filter((a) => a.kind === "image"),
@@ -188,6 +212,164 @@ export function useChatComposer({
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }
 
+  function closeSlashMenu() {
+    slashQuery.value = "";
+    slashTokenStart.value = null;
+    slashTokenEnd.value = null;
+    slashActiveIndex.value = 0;
+  }
+
+  function updateSlashState() {
+    const el = composer.value;
+    if (!el) return;
+    // Prefer @ mention menu when it is active.
+    if (targeting.mentionMenuOpen.value) {
+      closeSlashMenu();
+      return;
+    }
+
+    const value = draft.value || "";
+    const cursor =
+      typeof el.selectionStart === "number" ? el.selectionStart : value.length;
+    const before = value.slice(0, cursor);
+    const lastBoundary = Math.max(
+      before.lastIndexOf(" "),
+      before.lastIndexOf("\n"),
+      before.lastIndexOf("\t"),
+    );
+    const tokenStart = lastBoundary + 1;
+    const token = before.slice(tokenStart);
+    if (!token.startsWith("/")) {
+      closeSlashMenu();
+      return;
+    }
+    // Only trigger when slash starts the token (like Claude Code / Codex).
+    const query = before.slice(tokenStart + 1);
+    if (/\s/.test(query)) {
+      closeSlashMenu();
+      return;
+    }
+    const previousStart = slashTokenStart.value;
+    const previousQuery = slashQuery.value;
+    slashTokenStart.value = tokenStart;
+    slashTokenEnd.value = cursor;
+    slashQuery.value = query;
+    if (previousStart !== tokenStart || previousQuery !== query) {
+      slashActiveIndex.value = 0;
+    }
+  }
+
+  function selectSlashCandidate(command: ChatSlashCommand) {
+    const start = slashTokenStart.value;
+    const end = slashTokenEnd.value;
+    if (start == null || end == null) return;
+    const value = draft.value || "";
+    const before = value.slice(0, start);
+    const after = value.slice(end);
+    const insert = `/${command.name}`;
+    draft.value = `${before}${insert}${after}`;
+    closeSlashMenu();
+    nextTick(() => {
+      const el = composer.value;
+      if (!el) return;
+      el.focus();
+      const position = (before + insert).length;
+      el.setSelectionRange(position, position);
+      autoSizeComposer();
+    });
+    void executeSlashCommand(command);
+  }
+
+  function summaryEventFromCompact(
+    result: ChatCompactResult,
+  ): SummaryEvent | null {
+    if (!result.triggered && !result.nothingToCompact) return null;
+    return {
+      inputTokens: result.estimatedTokens || 0,
+      tokenBudget: result.tokenBudget || 0,
+      contextWindow: result.contextWindowTokens,
+      reserveTokens: result.reserveBufferTokens,
+      messageCount: result.messageCount || 0,
+      summarizedCount: result.summarizedCount || 0,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  async function executeSlashCommand(command: ChatSlashCommand) {
+    if (command.id === "compact") {
+      await runCompactCommand();
+    }
+  }
+
+  async function runCompactCommand() {
+    if (slashCommandPending.value) return;
+    const sessionId = activeSessionId.value;
+    if (!sessionId) {
+      slashCommandError.value = "No active conversation.";
+      return;
+    }
+    if (!projectSelected.value) {
+      slashCommandError.value = "Select a project before compacting.";
+      return;
+    }
+    if (isStreaming.value) {
+      slashCommandError.value = "Wait for the current response to finish.";
+      return;
+    }
+
+    slashCommandPending.value = true;
+    slashCommandError.value = "";
+    slashCommandStatus.value = "Compacting conversation memory…";
+    const previousDraft = draft.value;
+    draft.value = "";
+    nextTick(() => autoSizeComposer());
+    closeSlashMenu();
+
+    try {
+      const routingSpecialist =
+        (selectedSpecialist.value || "orchestrator").trim() || "orchestrator";
+      const teamName = (selectedTeam.value || "").trim();
+      const result = await compactChatSession(sessionId, {
+        specialist:
+          routingSpecialist.toLowerCase() === "orchestrator"
+            ? undefined
+            : routingSpecialist,
+        team: teamName || undefined,
+      });
+      const summaryEvt = summaryEventFromCompact(result);
+      if (summaryEvt) {
+        chat.setSummaryEvent(sessionId, summaryEvt);
+      }
+      if (result.nothingToCompact) {
+        slashCommandStatus.value =
+          "Nothing new to compact — memory is already up to date.";
+      } else if (result.triggered) {
+        const modeLabel =
+          result.mode === "native+plain"
+            ? "native compaction + plain summary"
+            : "plain summary";
+        slashCommandStatus.value = `Compacted ${result.summarizedCount} messages (${modeLabel}).`;
+      } else {
+        slashCommandStatus.value = "Compact finished.";
+      }
+      setTimeout(() => {
+        if (slashCommandStatus.value.startsWith("Compact")) {
+          slashCommandStatus.value = "";
+        }
+      }, 8000);
+    } catch (error) {
+      draft.value = previousDraft;
+      nextTick(() => autoSizeComposer());
+      const message =
+        error instanceof Error ? error.message : "Failed to compact memory.";
+      slashCommandError.value = message;
+      slashCommandStatus.value = "";
+      console.warn("Failed to run /compact:", error);
+    } finally {
+      slashCommandPending.value = false;
+    }
+  }
+
   function handleComposerKeydown(event: KeyboardEvent) {
     if (targeting.mentionMenuOpen.value) {
       if (event.key === "Escape") {
@@ -233,6 +415,47 @@ export function useChatComposer({
       }
     }
 
+    if (slashMenuOpen.value) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeSlashMenu();
+        return;
+      }
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        if (slashCandidates.value.length) {
+          slashActiveIndex.value =
+            (slashActiveIndex.value + 1) % slashCandidates.value.length;
+        }
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        if (slashCandidates.value.length) {
+          slashActiveIndex.value =
+            (slashActiveIndex.value -
+              1 +
+              slashCandidates.value.length) %
+            slashCandidates.value.length;
+        }
+        return;
+      }
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        const cand = slashCandidates.value[slashActiveIndex.value];
+        if (cand) selectSlashCandidate(cand);
+        return;
+      }
+      if (event.key === "Tab") {
+        const cand = slashCandidates.value[slashActiveIndex.value];
+        if (cand) {
+          event.preventDefault();
+          selectSlashCandidate(cand);
+        }
+        return;
+      }
+    }
+
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       sendCurrentPrompt();
@@ -243,14 +466,21 @@ export function useChatComposer({
     if (typeof nextDraft === "string") draft.value = nextDraft;
     autoSizeComposer();
     targeting.updateMentionState();
+    updateSlashState();
   }
 
   function handleComposerKeyup() {
     targeting.updateMentionState();
+    updateSlashState();
   }
 
   async function sendCurrentPrompt() {
     if (hasPendingInputRequest.value) return;
+    const command = resolveCompletedSlashCommand(draft.value);
+    if (command) {
+      await executeSlashCommand(command);
+      return;
+    }
     await sendPrompt(draft.value);
   }
 
@@ -522,6 +752,15 @@ export function useChatComposer({
     handleComposerKeydown,
     handleComposerInput,
     handleComposerKeyup,
+    slashMenuOpen,
+    slashCandidates,
+    slashActiveIndex,
+    selectSlashCandidate,
+    updateSlashState,
+    closeSlashMenu,
+    slashCommandPending,
+    slashCommandError,
+    slashCommandStatus,
     sendCurrentPrompt,
     sendPrompt,
     stopStreaming,

@@ -26,6 +26,7 @@ func (a *app) chatSessionDetailHandler() http.HandlerFunc {
 		LLMRequests: a.handleChatLLMRequests,
 		Runs:        a.handleChatSessionRuns,
 		Title:       a.handleChatTitle,
+		Compact:     a.handleChatCompact,
 		Session:     a.handleChatSession,
 	})
 }
@@ -59,7 +60,7 @@ func setChatDetailCORSHeaders(w http.ResponseWriter, r *http.Request, subresourc
 		setChatCORSHeaders(w, r, "GET, DELETE, OPTIONS")
 	case "activities", "llm-requests":
 		setChatCORSHeaders(w, r, "GET, OPTIONS")
-	case "title":
+	case "title", "compact":
 		setChatCORSHeaders(w, r, "POST, OPTIONS")
 	case "runs":
 		setChatCORSHeaders(w, r, "GET, OPTIONS")

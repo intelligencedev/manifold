@@ -18,6 +18,7 @@ type DetailHandlerDeps struct {
 	LLMRequests func(http.ResponseWriter, *http.Request, *int64, string, string)
 	Runs        func(http.ResponseWriter, *http.Request, *int64, string)
 	Title       func(http.ResponseWriter, *http.Request, *int64, string)
+	Compact     func(http.ResponseWriter, *http.Request, *int64, string)
 	Session     func(http.ResponseWriter, *http.Request, *auth.User, *int64, string)
 }
 
@@ -55,6 +56,12 @@ func DetailHandler(deps DetailHandlerDeps) http.HandlerFunc {
 			deps.Runs(w, r, userID, id)
 		case "title":
 			deps.Title(w, r, userID, id)
+		case "compact":
+			if deps.Compact == nil {
+				http.Error(w, "chat compact unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			deps.Compact(w, r, userID, id)
 		default:
 			deps.Session(w, r, currentUser, userID, id)
 		}

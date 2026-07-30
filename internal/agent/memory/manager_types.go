@@ -55,6 +55,24 @@ type SummaryResult struct {
 	SummarizedCount int
 }
 
+// CompactSessionResult is the outcome of a manual /compact request.
+// Mode is "native+plain" when Responses-API compaction ran alongside the plain
+// text summary path, or "plain" when only the summary model was used.
+type CompactSessionResult struct {
+	Triggered               bool   `json:"triggered"`
+	Mode                    string `json:"mode"`
+	CompactionSupported     bool   `json:"compactionSupported"`
+	NothingToCompact        bool   `json:"nothingToCompact,omitempty"`
+	MessageCount            int    `json:"messageCount"`
+	PreviousSummarizedCount int    `json:"previousSummarizedCount"`
+	SummarizedCount         int    `json:"summarizedCount"`
+	EstimatedTokens         int    `json:"estimatedTokens,omitempty"`
+	TokenBudget             int    `json:"tokenBudget,omitempty"`
+	ContextWindowTokens     int    `json:"contextWindowTokens,omitempty"`
+	ReserveBufferTokens     int    `json:"reserveBufferTokens,omitempty"`
+	SummaryPreview          string `json:"summaryPreview,omitempty"`
+}
+
 // SummaryPolicy describes the resolved budgeting inputs for a single target
 // dispatch. The target context window tracks the active orchestrator/
 // specialist/team model, while the plain-text summary context window tracks the

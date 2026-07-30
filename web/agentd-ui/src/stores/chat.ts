@@ -68,6 +68,7 @@ export const useChatStore = defineStore("chat", () => {
     regenerateAssistant: streamActions.regenerateAssistant,
     resumeDurableRun: streamActions.resumeDurableRun,
     clearSummaryEvent: state.clearSummaryEvent,
+    setSummaryEvent: state.setSummaryEvent,
     clearThoughtSummaries: state.clearThoughtSummaries,
   };
 });

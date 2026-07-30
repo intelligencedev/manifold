@@ -179,7 +179,7 @@ func buildRAGOptions(ctx context.Context, cfg *config.Config, httpClient *http.C
 		emb = embedder.NewClient(cfg.Embedding, cfg.Databases.Vector.Dimensions)
 	}
 	if shouldCheckEmbeddingReachability(cfg) {
-		if err := emb.Ping(ctx); err != nil {
+		if err := retryRemoteStartupCheck(ctx, "embedding", emb.Ping); err != nil {
 			return nil, fmt.Errorf("embedding service reachability check failed: %w", err)
 		}
 	} else {
@@ -208,7 +208,7 @@ func buildRAGOptions(ctx context.Context, cfg *config.Config, httpClient *http.C
 	ragOpts = append(ragOpts, ragservice.WithEmbedder(emb))
 	if cfg.Reranking.Enabled {
 		rr := ragreranker.NewClient(cfg.Reranking)
-		if err := rr.Ping(ctx); err != nil {
+		if err := retryRemoteStartupCheck(ctx, "reranking", rr.Ping); err != nil {
 			return nil, err
 		}
 		ragOpts = append(ragOpts, ragservice.WithReranker(rr))

@@ -111,6 +111,14 @@ function createThoughtSummaryActions(refs: ChatStoreRefs) {
     }
   }
 
+  function setSummaryEvent(sessionId: string, event: SummaryEvent | null) {
+    if (!sessionId) return;
+    refs.summaryEventBySession.value = {
+      ...refs.summaryEventBySession.value,
+      [sessionId]: event,
+    };
+  }
+
   function clearThoughtSummaries(sessionId?: string) {
     const id = sessionId || refs.activeSessionId.value;
     if (!id) return;
@@ -129,6 +137,7 @@ function createThoughtSummaryActions(refs: ChatStoreRefs) {
 
   return {
     clearSummaryEvent,
+    setSummaryEvent,
     clearThoughtSummaries,
     resetThoughtSummaries,
     appendThoughtSummary: (sessionId: string, summary: string) =>

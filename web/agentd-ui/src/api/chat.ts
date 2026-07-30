@@ -118,6 +118,43 @@ export async function deleteChatSession(id: string): Promise<void> {
   await apiClient.delete(`/chat/sessions/${encodeURIComponent(id)}`);
 }
 
+export interface ChatCompactResult {
+  triggered: boolean;
+  mode: string;
+  compactionSupported: boolean;
+  nothingToCompact?: boolean;
+  messageCount: number;
+  previousSummarizedCount: number;
+  summarizedCount: number;
+  estimatedTokens?: number;
+  tokenBudget?: number;
+  contextWindowTokens?: number;
+  reserveBufferTokens?: number;
+  summaryPreview?: string;
+}
+
+export type CompactChatSessionOptions = {
+  specialist?: string;
+  team?: string;
+};
+
+export async function compactChatSession(
+  sessionId: string,
+  options: CompactChatSessionOptions = {},
+): Promise<ChatCompactResult> {
+  const params: Record<string, string> = {};
+  const specialist = (options.specialist || "").trim();
+  const team = (options.team || "").trim();
+  if (specialist) params.specialist = specialist;
+  if (team) params.team = team;
+  const { data } = await apiClient.post<ChatCompactResult>(
+    `/chat/sessions/${encodeURIComponent(sessionId)}/compact`,
+    {},
+    { params: Object.keys(params).length ? params : undefined },
+  );
+  return data;
+}
+
 export type FetchChatMessagesOptions = {
   limit?: number;
   before?: string;

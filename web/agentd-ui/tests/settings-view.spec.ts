@@ -319,6 +319,9 @@ describe("SettingsView", () => {
           note: "Included only while tools and auto-discovery are both on.",
         },
       ],
+      systemPromptChars: 44,
+      userTurnContextChars: 62,
+      discoverableTools: 0,
     });
 
     const wrapper = mount(SettingsView);
@@ -338,11 +341,67 @@ describe("SettingsView", () => {
     expect(wrapper.text()).toContain("Memory Instructions");
   });
 
+  // The catalog is generated from the live registry, so the preview is the
+  // only place an operator can see how many names the prompt is publishing for
+  // tool_search. Loaded tools never appear: their definitions travel in the
+  // request's tool array.
+  it("reports the composed prompt's cost and the searchable-name catalog", async () => {
+    vi.mocked(fetchPromptPreview).mockResolvedValueOnce({
+      systemPrompt:
+        "Base rules.\n\n[available_tools]\nmcp_a, mcp_b\n[/available_tools]",
+      userTurnContext: "[tool_discovery_directive]\n- Search first.",
+      blocks: [
+        {
+          id: "toolCatalog",
+          label: "Available Tools",
+          placement: "system",
+          included: true,
+          overridden: false,
+          note: "2 tool name(s) published for tool_search.",
+        },
+        {
+          id: "toolDiscoveryDirective",
+          label: "Tool Discovery Directive",
+          placement: "user",
+          included: true,
+          overridden: false,
+        },
+      ],
+      systemPromptChars: 12480,
+      userTurnContextChars: 41,
+      discoverableTools: 2,
+    });
+
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await settingsNavButton(wrapper, "Prompts").trigger("click");
+    await wrapper.get("[data-prompt-preview-toggle]").trigger("click");
+    await flushPromises();
+
+    const cost = wrapper.get("[data-preview-cost]").text();
+    expect(cost).toContain("12,480");
+    expect(cost).toContain("2 tool(s) searchable by name");
+
+    expect(wrapper.get("[data-preview-system]").text()).toContain(
+      "[available_tools]",
+    );
+    expect(wrapper.get("[data-preview-user]").text()).not.toContain(
+      "[available_tools]",
+    );
+
+    // Blocks are grouped by where they land, not listed flat.
+    expect(wrapper.text()).toContain("Available Tools");
+    expect(wrapper.text()).toContain("Each user turn");
+  });
+
   it("reports an empty user turn instead of rendering a blank block", async () => {
     vi.mocked(fetchPromptPreview).mockResolvedValueOnce({
       systemPrompt: "Base rules.",
       userTurnContext: "   ",
       blocks: [],
+      systemPromptChars: 11,
+      userTurnContextChars: 0,
+      discoverableTools: 0,
     });
 
     const wrapper = mount(SettingsView);

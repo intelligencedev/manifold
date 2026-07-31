@@ -1,12 +1,15 @@
 package agentd
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"manifold/internal/agent/prompts"
 	"manifold/internal/agentd/chat"
 	"manifold/internal/config"
+	"manifold/internal/tools"
 )
 
 func previewApp(mutate func(*config.Config)) *app {
@@ -45,9 +48,18 @@ func TestComposePromptPreview_MatchesWhatARunReceives(t *testing.T) {
 	t.Parallel()
 
 	// The preview is only trustworthy if it goes through the same composition
-	// the engine builders use.
+	// the engine builders use. The registry matters here: the tool catalog is
+	// the largest and most volatile part of the prompt, and it used to be
+	// appended separately at each build site.
 	a := previewApp(nil)
-	layers := chat.PromptLayers{Memory: true, EnableTools: true, AutoDiscover: true, RequestInfo: true}
+	a.baseToolRegistry = previewToolRegistry()
+	layers := chat.PromptLayers{
+		Memory:       true,
+		EnableTools:  true,
+		AutoDiscover: true,
+		RequestInfo:  true,
+		ToolCatalog:  a.baseToolRegistry,
+	}
 
 	preview := a.composePromptPreview()
 	if want := chat.ComposeSystemPrompt(a.cfg, a.composeSystemPrompt(), layers); preview.SystemPrompt != want {
@@ -96,6 +108,106 @@ func TestComposePromptPreview_ReflectsGatesAndOverrides(t *testing.T) {
 	}
 	if strings.Contains(preview.SystemPrompt, "[memory]") {
 		t.Fatalf("memory block present while memory is disabled")
+	}
+}
+
+// previewTool is a minimal registry entry; only its name and origin reach the
+// published catalog.
+type previewTool struct {
+	name   string
+	origin tools.ToolOrigin
+}
+
+func (t previewTool) Name() string { return t.name }
+
+func (t previewTool) JSONSchema() map[string]any {
+	return map[string]any{"description": "preview tool", "parameters": map[string]any{"type": "object"}}
+}
+
+func (t previewTool) Call(context.Context, json.RawMessage) (any, error) { return nil, nil }
+
+func (t previewTool) ToolOrigin() tools.ToolOrigin { return t.origin }
+
+func previewToolRegistry() tools.Registry {
+	reg := tools.NewRegistry()
+	reg.Register(previewTool{name: "local_tool"})
+	reg.Register(previewTool{name: "mcp_remote", origin: tools.ToolOriginMCP})
+	return reg
+}
+
+// The catalog is the one block generated from live state rather than configured
+// text, so the preview is an operator's only view of it.
+func TestComposePromptPreview_ReportsThePublishedCatalog(t *testing.T) {
+	t.Parallel()
+
+	a := previewApp(nil)
+	a.baseToolRegistry = previewToolRegistry()
+	preview := a.composePromptPreview()
+
+	if preview.DiscoverableTools != 1 {
+		t.Fatalf("want 1 discoverable tool, got %d", preview.DiscoverableTools)
+	}
+	if got := tools.DiscoveryCatalogNames(preview.SystemPrompt); len(got) != 1 || got[0] != "mcp_remote" {
+		t.Fatalf("want mcp_remote by name only, got %v", got)
+	}
+	// Loaded tools travel in the request's tool array, never the prompt.
+	if strings.Contains(preview.SystemPrompt, "local_tool") {
+		t.Fatalf("loaded tool leaked into the prompt:\n%s", preview.SystemPrompt)
+	}
+	if preview.SystemPromptChars != len(preview.SystemPrompt) {
+		t.Fatalf("reported size %d does not match the prompt", preview.SystemPromptChars)
+	}
+
+	blocks := map[string]promptPreviewBlock{}
+	for _, block := range preview.Blocks {
+		blocks[block.ID] = block
+	}
+	catalog, ok := blocks["toolCatalog"]
+	if !ok {
+		t.Fatal("preview does not report the tool catalog as a block")
+	}
+	if !catalog.Included || catalog.Note == "" {
+		t.Fatalf("catalog block should be included and explained, got %+v", catalog)
+	}
+	if catalog.Placement != "system" {
+		t.Fatalf("catalog belongs in the system prompt, got placement %q", catalog.Placement)
+	}
+	// The catalog must be the prompt's suffix so the stable prefix caches
+	// independently of it.
+	if _, suffix := tools.SplitAtDiscoveryCatalog(preview.SystemPrompt); !strings.HasSuffix(strings.TrimSpace(preview.SystemPrompt), strings.TrimSpace(suffix)) || suffix == "" {
+		t.Fatalf("catalog is not the prompt suffix:\n%s", preview.SystemPrompt)
+	}
+}
+
+// The per-turn directive is the only block that rides on the user turn. The
+// catalog is a standing reference and belongs in the cached prefix.
+func TestComposePromptPreview_KeepsTheCatalogOutOfTheUserTurn(t *testing.T) {
+	t.Parallel()
+
+	a := previewApp(nil)
+	a.baseToolRegistry = previewToolRegistry()
+	preview := a.composePromptPreview()
+
+	if got := tools.DiscoveryCatalogNames(preview.UserTurnContext); got != nil {
+		t.Fatalf("name list leaked into the user turn: %v", got)
+	}
+	if !strings.Contains(preview.UserTurnContext, "[tool_discovery_directive]") {
+		t.Fatalf("user turn should carry the per-turn directive:\n%s", preview.UserTurnContext)
+	}
+}
+
+func TestComposePromptPreview_OmitsCatalogWhenToolsAreOff(t *testing.T) {
+	t.Parallel()
+
+	a := previewApp(func(cfg *config.Config) { cfg.EnableTools = false })
+	a.baseToolRegistry = previewToolRegistry()
+	preview := a.composePromptPreview()
+
+	if preview.DiscoverableTools != 0 {
+		t.Fatalf("tools are off, so nothing should be published, got %d", preview.DiscoverableTools)
+	}
+	if strings.Contains(preview.SystemPrompt, "mcp_remote") {
+		t.Fatalf("catalog published while tools are off:\n%s", preview.SystemPrompt)
 	}
 }
 

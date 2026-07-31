@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"manifold/internal/config"
+	"manifold/internal/defaultprompt"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/playground"
 	"manifold/internal/playground/registry"
@@ -86,8 +87,8 @@ func TestSeedOnboardingPromptIsIdempotentAndAssignsOrchestrator(t *testing.T) {
 		t.Fatalf("prompts = %d, want 1", len(store.prompts))
 	}
 	promptID, versionID := defaultPromptIDs(42)
-	if len(store.versions[promptID]) != 1 || store.versions[promptID][0].Semver != "1.0" {
-		t.Fatalf("versions = %#v, want one 1.0 version", store.versions[promptID])
+	if len(store.versions[promptID]) != 1 || store.versions[promptID][0].Semver != defaultprompt.Version {
+		t.Fatalf("versions = %#v, want one %s version", store.versions[promptID], defaultprompt.Version)
 	}
 	sp, ok, err := a.specStore.GetByName(ctx, 42, specialists.OrchestratorName)
 	if err != nil || !ok {

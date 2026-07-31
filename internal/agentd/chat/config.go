@@ -44,6 +44,14 @@ type PromptLayers struct {
 	EnableTools  bool
 	AutoDiscover bool
 	RequestInfo  bool
+
+	// ToolCatalog and AllowTools publish the names an agent can still reach
+	// through tool_search. They are layers rather than a separate call at each
+	// build site because the catalog is the largest and most volatile part of
+	// the prompt: appending it anywhere else is how a run and the settings
+	// preview end up disagreeing about what the model receives.
+	ToolCatalog tools.Registry
+	AllowTools  []string
 }
 
 // ComposeSystemPrompt layers the optional instruction blocks onto a base system
@@ -51,15 +59,36 @@ type PromptLayers struct {
 // calls this too, so what an operator inspects cannot drift from what a run
 // actually receives.
 //
+// The catalog goes last, after the instruction blocks. It is the agent's tool
+// reference, and it belongs in the cached prefix: the loaded tools it defines in
+// full are fixed for the life of the process, and the names it lists for the
+// rest are cheap. What the prefix must never carry is anything that changes
+// per turn, which is what ComposeUserPromptContext is for.
+//
 // The skill-discovery block is not included here: it depends on a checked-out
 // project and is applied by applySkillsMode after this layering.
 func ComposeSystemPrompt(cfg *config.Config, base string, layers PromptLayers) string {
 	systemPrompt := ensureMemoryInstructions(cfg, base, layers.Memory)
 	systemPrompt = ensureDiscoveryInstructions(cfg, systemPrompt, layers.EnableTools, layers.AutoDiscover)
-	return ensureRequestInfoInstructions(systemPrompt, layers.EnableTools, layers.RequestInfo)
+	systemPrompt = ensureRequestInfoInstructions(systemPrompt, layers.EnableTools, layers.RequestInfo)
+	return ensureToolCatalog(systemPrompt, layers)
 }
 
-// ComposeUserPromptContext appends the per-turn blocks to the user-turn context.
+// ensureToolCatalog gates the catalog on the same switch as the [tool_discovery]
+// block. Publishing names the model was never told how to load, or telling it
+// how to load names it was never given, are both half-configurations.
+func ensureToolCatalog(systemPrompt string, layers PromptLayers) string {
+	if !layers.EnableTools || !layers.AutoDiscover || layers.ToolCatalog == nil {
+		return systemPrompt
+	}
+	return tools.AppendDiscoveryCatalog(systemPrompt, layers.ToolCatalog, layers.AllowTools)
+}
+
+// ComposeUserPromptContext appends the per-turn blocks to the user-turn context,
+// which the engine folds into the live user message under [RUNTIME CONTEXT].
+// Only the discovery directive belongs here: it is the per-turn procedure, and
+// instructions adjacent to the live request are followed far more reliably than
+// the same text buried in a long preamble.
 func ComposeUserPromptContext(cfg *config.Config, base string, layers PromptLayers) string {
 	return userPromptContextWithDiscovery(cfg, base, layers.EnableTools, layers.AutoDiscover)
 }
@@ -85,34 +114,52 @@ func ensureMemoryInstructions(cfg *config.Config, systemPrompt string, enabled b
 	return systemPrompt
 }
 
-func applySkillsMode(deps Deps, toolReg tools.Registry, systemPrompt, projectDir string, enableTools, autoDiscover bool) (tools.Registry, string, string) {
+// applySkillsMode wires progressive skill disclosure. The [available_skills]
+// metadata block is the ambient trigger surface — a skill fires when the model
+// recognizes the task in its one-line description, so it must always be
+// visible, and it goes in the system prompt where it is cached rather than in
+// the user turn where it was re-sent at full price on every message. It is
+// inserted before [available_tools]: the skill set is stable for the session
+// while the MCP tool population is not, and the cache splitter keeps stable
+// content in the prefix segment.
+//
+// Everything deeper is on demand: skill_read(skill_id) opens SKILL.md, and a
+// skill's references and scripts load only when SKILL.md points at them.
+// skill_search remains for enumeration, not as a prerequisite for knowing that
+// skills exist.
+func applySkillsMode(deps Deps, toolReg tools.Registry, systemPrompt, projectDir string, enableTools, autoDiscover bool) (tools.Registry, string) {
 	if strings.TrimSpace(projectDir) == "" {
-		return toolReg, systemPrompt, ""
-	}
-	if !enableTools {
-		return toolReg, systemPrompt, prompts.RenderSkillsForProject(projectDir)
+		return toolReg, systemPrompt
 	}
 	cached, err := prompts.CachedSkillsForProject(projectDir)
 	if err != nil || cached == nil || len(cached.Skills) == 0 {
-		return toolReg, systemPrompt, ""
+		return toolReg, systemPrompt
+	}
+	withSkillTools := enableTools && deps.NewSkillReadTool != nil
+
+	// Both the instructions and the metadata belong to the stable prefix, so
+	// they are layered onto it and the volatile tool catalog is re-appended
+	// after them.
+	prefix, toolCatalog := tools.SplitAtDiscoveryCatalog(systemPrompt)
+	if withSkillTools {
+		prefix = prompts.EnsureSkillDiscoveryInstructions(prefix, promptInstructionOverrides(deps.Cfg))
+	}
+	systemPrompt = combinePromptSections(prefix, cached.RenderedPrompt, toolCatalog)
+
+	if !withSkillTools {
+		return toolReg, systemPrompt
 	}
 	if toolReg == nil {
 		toolReg = tools.NewRegistry()
 	}
-	if !autoDiscover {
-		if deps.NewSkillReadTool == nil {
-			return toolReg, systemPrompt, cached.RenderedPrompt
-		}
-		return tools.NewOverlayRegistry(toolReg, deps.NewSkillReadTool(projectDir)), systemPrompt, cached.RenderedPrompt
+	skillTools := []tools.Tool{deps.NewSkillReadTool(projectDir)}
+	if autoDiscover && deps.NewSkillSearchTool != nil {
+		skillTools = append(skillTools, deps.NewSkillSearchTool(projectDir))
 	}
-	if deps.NewSkillReadTool == nil || deps.NewSkillSearchTool == nil {
-		return toolReg, systemPrompt, cached.RenderedPrompt
-	}
-	systemPrompt = prompts.EnsureSkillDiscoveryInstructions(systemPrompt, promptInstructionOverrides(deps.Cfg))
-	return tools.NewOverlayRegistry(toolReg, deps.NewSkillReadTool(projectDir), deps.NewSkillSearchTool(projectDir)), systemPrompt, ""
+	return tools.NewOverlayRegistry(toolReg, skillTools...), systemPrompt
 }
 
-func combineUserPromptContext(parts ...string) string {
+func combinePromptSections(parts ...string) string {
 	sections := make([]string, 0, len(parts))
 	for _, part := range parts {
 		if trimmed := strings.TrimSpace(part); trimmed != "" {

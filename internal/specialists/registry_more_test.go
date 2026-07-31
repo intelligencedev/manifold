@@ -401,7 +401,7 @@ func TestSetWorkdirRebuildsSpecialistSystemPrompt(t *testing.T) {
 	if strings.Contains(a.System, "alpha: first") {
 		t.Fatalf("did not expect rebuilt system prompt to include specialist metadata, got %q", a.System)
 	}
-	if !strings.Contains(a.System, "locked working directory") {
+	if !strings.Contains(a.System, "working directory is locked to") {
 		t.Fatalf("expected rebuilt prompt to include default workdir guidance, got %q", a.System)
 	}
 }

@@ -520,7 +520,7 @@ func TestRefreshToolDiscoveryIndexMakesDynamicMCPToolSearchable(t *testing.T) {
 	assertToolSearchPromotes(t, specialist.Engine.Tools, dynamicTool)
 }
 
-func TestBuildOrchestratorChatEngineFallsBackToInlineSkillsWhenToolsDisabled(t *testing.T) {
+func TestBuildOrchestratorChatEngineKeepsSkillMetadataAmbientWhenToolsDisabled(t *testing.T) {
 	t.Parallel()
 
 	app := newChatEngineBuilderTestApp(t)
@@ -531,17 +531,27 @@ func TestBuildOrchestratorChatEngineFallsBackToInlineSkillsWhenToolsDisabled(t *
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
-	if !strings.Contains(result.Engine.UserPromptContext, "## Skills") {
-		t.Fatalf("expected inline skills in user prompt context when tools are disabled, got %q", result.Engine.UserPromptContext)
+	// The metadata is the trigger surface and rides the cached system prompt in
+	// every mode; the user turn no longer re-pays for it on each message.
+	if !strings.Contains(result.Engine.System, "[available_skills]") {
+		t.Fatalf("expected skill catalog in system prompt, got %q", result.Engine.System)
 	}
-	if strings.Contains(result.Engine.System, "## Skills") {
-		t.Fatalf("did not expect inline skills in system prompt, got %q", result.Engine.System)
+	if !strings.Contains(result.Engine.System, "deploy-runbook") {
+		t.Fatalf("expected skill entry in system prompt, got %q", result.Engine.System)
 	}
+	if strings.Contains(result.Engine.UserPromptContext, "deploy-runbook") {
+		t.Fatalf("skills metadata should not ride the user turn, got %q", result.Engine.UserPromptContext)
+	}
+	// Without tools there is no read path, so no skill tools and no discovery
+	// instructions that would reference them.
 	if containsTool(result.Engine.Tools, "skill_search") {
 		t.Fatalf("did not expect skill_search tool, got %v", tools.SchemaNames(result.Engine.Tools))
 	}
 	if containsTool(result.Engine.Tools, "skill_read") {
 		t.Fatalf("did not expect skill_read tool, got %v", tools.SchemaNames(result.Engine.Tools))
+	}
+	if strings.Contains(result.Engine.System, "[skill_discovery]") {
+		t.Fatalf("discovery instructions reference tools that are not available, got %q", result.Engine.System)
 	}
 }
 
@@ -559,11 +569,22 @@ func TestBuildOrchestratorChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *te
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
-	if strings.Contains(result.Engine.System, "## Skills") {
-		t.Fatalf("expected deferred skills in orchestrator prompt, got %q", result.Engine.System)
+	// Discovery mode used to hide the metadata entirely behind skill_search —
+	// but a skill triggers when the model recognizes the task in its
+	// description, and it cannot recognize what it cannot see.
+	if !strings.Contains(result.Engine.System, "[available_skills]") {
+		t.Fatalf("expected ambient skill catalog in system prompt, got %q", result.Engine.System)
+	}
+	if !strings.Contains(result.Engine.System, "incident-response") {
+		t.Fatalf("expected skill entry in system prompt, got %q", result.Engine.System)
 	}
 	if !strings.Contains(result.Engine.System, "[skill_discovery]") {
 		t.Fatalf("expected skill discovery instructions, got %q", result.Engine.System)
+	}
+	// The skill catalog is session-stable; the MCP tool catalog is not. The
+	// stable block must come first or the cache splitter loses it.
+	if skillsIdx, toolsIdx := strings.Index(result.Engine.System, "[available_skills]"), strings.Index(result.Engine.System, "[/available_tools]"); toolsIdx >= 0 && skillsIdx > toolsIdx {
+		t.Fatalf("skill catalog landed after the volatile tool catalog:\n%s", result.Engine.System)
 	}
 	if !containsTool(result.Engine.Tools, "skill_search") {
 		t.Fatalf("expected skill_search tool, got %v", tools.SchemaNames(result.Engine.Tools))

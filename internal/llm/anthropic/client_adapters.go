@@ -11,6 +11,7 @@ import (
 
 	"manifold/internal/config"
 	"manifold/internal/llm"
+	"manifold/internal/tools"
 )
 
 func (c *Client) pickModel(model string) string {
@@ -139,8 +140,24 @@ func adaptMessagesWithOAuth(msgs []llm.Message, cacheCfg config.AnthropicPromptC
 		role := strings.ToLower(strings.TrimSpace(m.Role))
 		switch role {
 		case "system":
-			if strings.TrimSpace(m.Content) != "" {
+			if strings.TrimSpace(m.Content) == "" {
+				continue
+			}
+			if !cacheSystem {
 				system = append(system, anthropic.TextBlockParam{Text: m.Content})
+				continue
+			}
+			// The composed system prompt ends with the [available_tools]
+			// catalog, the one section derived from live registry state.
+			// Splitting it into its own block lets the cache breakpoints below
+			// cache the stable instructions independently, so an MCP server
+			// connecting only re-writes the small catalog segment.
+			prefix, catalog := tools.SplitAtDiscoveryCatalog(m.Content)
+			if strings.TrimSpace(prefix) != "" {
+				system = append(system, anthropic.TextBlockParam{Text: prefix})
+			}
+			if catalog != "" {
+				system = append(system, anthropic.TextBlockParam{Text: catalog})
 			}
 		case "user":
 			blocks := []anthropic.ContentBlockParamUnion{}
@@ -191,6 +208,14 @@ func adaptMessagesWithOAuth(msgs []llm.Message, cacheCfg config.AnthropicPromptC
 	}
 	if cacheSystem && len(system) > 0 {
 		system[len(system)-1].CacheControl = cacheControl
+		// When the catalog was split into its own trailing block, the stable
+		// instructions ahead of it get a breakpoint of their own. A catalog
+		// change then invalidates only the catalog segment; the instruction
+		// prefix keeps hitting. Budget: tools + two system blocks + one message
+		// breakpoint stays within Anthropic's limit of four.
+		if len(system) > 1 && strings.HasPrefix(system[len(system)-1].Text, tools.DiscoveryCatalogMarker) {
+			system[len(system)-2].CacheControl = cacheControl
+		}
 	}
 	if cacheMessages && lastMessageText != nil {
 		lastMessageText.CacheControl = cacheControl

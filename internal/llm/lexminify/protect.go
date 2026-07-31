@@ -24,7 +24,22 @@ var (
 	rePath = regexp.MustCompile(`(?:\./|\.\./|/)[A-Za-z0-9._/\-]+|[A-Za-z]:\\[A-Za-z0-9._\\\-]+`)
 	// Common section markers — write protective copy so transforms don't mangle them.
 	reMarker = regexp.MustCompile(`\[(?:RUNTIME CONTEXT|CURRENT REQUEST|CONVERSATION HISTORY|LEXMINIFY NOTICE)\]`)
+	// Lowercase prompt-block delimiters ([memory], [/tool_discovery], ...). They
+	// only delimit anything while they read back exactly; L4 clipping turned
+	// [available_tools] into [avail_tools] and L5 into [avl_tls].
+	reSectionMarker = regexp.MustCompile(`\[/?[a-z][a-z0-9_]*\]`)
+	// The published tool and skill catalogs are lists of exact names and ids,
+	// not prose. An abbreviated name is one the model cannot load, call, or
+	// skill_read, so the whole block is off limits rather than just its
+	// identifiers.
+	reToolCatalog  = regexp.MustCompile(`(?s)\[available_tools\].*?\[/available_tools\]`)
+	reSkillCatalog = regexp.MustCompile(`(?s)\[available_skills\].*?\[/available_skills\]`)
+	// Snake_case identifiers anywhere else: tool names, skill ids, config keys.
+	// Prompts name tools inline (call tool_search, then skill_read), and those
+	// mentions have to survive too.
+	reIdentifier = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9]*(?:_+[A-Za-z0-9]+)+\b`)
 )
+
 func findProtectedSpans(s string) []span {
 	if s == "" {
 		return nil
@@ -45,6 +60,10 @@ func findProtectedSpans(s string) []span {
 	addAll(reUUID)
 	addAll(rePath)
 	addAll(reMarker)
+	addAll(reSectionMarker)
+	addAll(reToolCatalog)
+	addAll(reSkillCatalog)
+	addAll(reIdentifier)
 	// Numbers / units outside of already covered regions.
 	for _, loc := range reNumberUnit.FindAllStringIndex(s, -1) {
 		spans = append(spans, span{start: loc[0], end: loc[1]})

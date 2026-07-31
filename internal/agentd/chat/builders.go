@@ -69,19 +69,13 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 		EnableTools:  enableTools,
 		AutoDiscover: autoDiscover,
 		RequestInfo:  requestInfo,
+		ToolCatalog:  d.BaseToolRegistry,
+		AllowTools:   allowTools,
 	}
 	eng.System = ComposeSystemPrompt(d.Cfg, eng.System, layers)
-	if enableTools {
-		eng.System = tools.AppendDiscoveryCatalog(eng.System, d.BaseToolRegistry, allowTools)
-	}
-	var skillsContext string
-	eng.Tools, eng.System, skillsContext = applySkillsMode(d, eng.Tools, eng.System, d.projectDir(ctx, req.CheckedOutWorkspace), enableTools, autoDiscover)
+	eng.Tools, eng.System = applySkillsMode(d, eng.Tools, eng.System, d.projectDir(ctx, req.CheckedOutWorkspace), enableTools, autoDiscover)
 	eng.Tools = withInputRequestTool(eng.Tools, enableTools && requestInfo)
-	eng.UserPromptContext = ComposeUserPromptContext(
-		d.Cfg,
-		combineUserPromptContext(eng.UserPromptContext, skillsContext),
-		layers,
-	)
+	eng.UserPromptContext = ComposeUserPromptContext(d.Cfg, eng.UserPromptContext, layers)
 	return BuildResult{Engine: eng, ModelLabel: eng.Model}
 }
 
@@ -113,29 +107,26 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 	if override != "" {
 		systemPrompt = prompts.DefaultSystemPrompt(d.Cfg.Workdir, override, promptInstructionOverrides(d.Cfg))
 	}
+	// A stored specialist prompt already carries its catalog from the registry;
+	// a per-request override replaces that prompt and needs a fresh one. Passing
+	// the registry in both cases is safe because appending is idempotent.
 	layers := PromptLayers{
 		Memory:       req.MemorySettings.EvolvingMemoryEnabled,
 		EnableTools:  sp.EnableTools,
 		AutoDiscover: sp.AutoDiscover,
 		RequestInfo:  sp.RequestInfoEnabled,
+		ToolCatalog:  d.BaseToolRegistry,
+		AllowTools:   sp.AllowTools,
 	}
 	systemPrompt = ComposeSystemPrompt(d.Cfg, systemPrompt, layers)
-	if sp.EnableTools && override != "" {
-		systemPrompt = tools.AppendDiscoveryCatalog(systemPrompt, d.BaseToolRegistry, sp.AllowTools)
-	}
-	var skillsContext string
-	toolReg, systemPrompt, skillsContext = applySkillsMode(d, toolReg, systemPrompt, d.projectDir(ctx, nil), sp.EnableTools, sp.AutoDiscover)
+	toolReg, systemPrompt = applySkillsMode(d, toolReg, systemPrompt, d.projectDir(ctx, nil), sp.EnableTools, sp.AutoDiscover)
 	harnessCfg := harnessOverrideConfig(d, d.Cfg.Harness, sp.Harness)
 	eng := &agent.Engine{
-		LLM:      prov,
-		Tools:    toolReg,
-		MaxSteps: d.maxSteps(),
-		System:   systemPrompt,
-		UserPromptContext: ComposeUserPromptContext(
-			d.Cfg,
-			combineUserPromptContext(sp.UserPromptContext, skillsContext),
-			layers,
-		),
+		LLM:                          prov,
+		Tools:                        toolReg,
+		MaxSteps:                     d.maxSteps(),
+		System:                       systemPrompt,
+		UserPromptContext:            ComposeUserPromptContext(d.Cfg, sp.UserPromptContext, layers),
 		Model:                        sp.Model,
 		ContextWindowTokens:          summaryContextSize(d, sp.SummaryContextWindowTokens, sp.Model),
 		LexMinifyLevel:               lexMinifyLevel(d.Cfg),
@@ -214,21 +205,18 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 		EnableTools:  sp.EnableTools,
 		AutoDiscover: sp.AutoDiscover,
 		RequestInfo:  sp.RequestInfoEnabled,
+		ToolCatalog:  d.BaseToolRegistry,
+		AllowTools:   sp.AllowTools,
 	}
 	systemPrompt := ComposeSystemPrompt(d.Cfg, sp.System, layers)
-	var skillsContext string
-	toolReg, systemPrompt, skillsContext = applySkillsMode(d, toolReg, systemPrompt, d.projectDir(ctx, nil), sp.EnableTools, sp.AutoDiscover)
+	toolReg, systemPrompt = applySkillsMode(d, toolReg, systemPrompt, d.projectDir(ctx, nil), sp.EnableTools, sp.AutoDiscover)
 	harnessCfg := harnessOverrideConfig(d, d.Cfg.Harness, sp.Harness)
 	eng := &agent.Engine{
-		LLM:      userLLM,
-		Tools:    toolReg,
-		MaxSteps: d.maxSteps(),
-		System:   systemPrompt,
-		UserPromptContext: ComposeUserPromptContext(
-			d.Cfg,
-			combineUserPromptContext(teamReg.UserPromptContext(), skillsContext),
-			layers,
-		),
+		LLM:                          userLLM,
+		Tools:                        toolReg,
+		MaxSteps:                     d.maxSteps(),
+		System:                       systemPrompt,
+		UserPromptContext:            ComposeUserPromptContext(d.Cfg, teamReg.UserPromptContext(), layers),
 		Model:                        currentModel,
 		ContextWindowTokens:          summaryContextSize(d, sp.SummaryContextWindowTokens, currentModel),
 		LexMinifyLevel:               lexMinifyLevel(d.Cfg),

@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -29,6 +30,17 @@ type promptPreview struct {
 	// UserTurnContext is the block appended to each user turn.
 	UserTurnContext string               `json:"userTurnContext"`
 	Blocks          []promptPreviewBlock `json:"blocks"`
+	// SystemPromptChars and UserTurnContextChars let the settings view show what
+	// the composition costs. Every turn pays for the system prompt once and the
+	// user-turn context once per message, and the tool catalog inside the former
+	// grows with each connected MCP server, so the size is the number an
+	// operator actually needs when deciding what to trim.
+	SystemPromptChars    int `json:"systemPromptChars"`
+	UserTurnContextChars int `json:"userTurnContextChars"`
+	// DiscoverableTools counts the tools published by name for tool_search.
+	// Loaded tools do not appear in the prompt at all: their full definitions
+	// travel in the request's tool array.
+	DiscoverableTools int `json:"discoverableTools"`
 }
 
 // promptPreviewHandler renders the composed orchestrator prompt. Operators edit
@@ -64,16 +76,20 @@ func (a *app) composePromptPreview() promptPreview {
 		EnableTools:  enableTools,
 		AutoDiscover: autoDiscover,
 		RequestInfo:  requestInfo,
+		ToolCatalog:  a.baseToolRegistry,
+		AllowTools:   a.cfg.ToolAllowList,
 	}
 	discoveryActive := enableTools && autoDiscover
 
 	systemPrompt := chat.ComposeSystemPrompt(a.cfg, a.composeSystemPrompt(), layers)
-	if discoveryActive {
-		systemPrompt = tools.AppendDiscoveryCatalog(systemPrompt, a.baseToolRegistry, a.cfg.ToolAllowList)
-	}
+	userTurnContext := chat.ComposeUserPromptContext(a.cfg, "", layers)
+	discoverable := len(tools.DiscoveryCatalogNames(systemPrompt))
 	preview := promptPreview{
-		SystemPrompt:    systemPrompt,
-		UserTurnContext: chat.ComposeUserPromptContext(a.cfg, "", layers),
+		SystemPrompt:         systemPrompt,
+		UserTurnContext:      userTurnContext,
+		SystemPromptChars:    len(systemPrompt),
+		UserTurnContextChars: len(strings.TrimSpace(userTurnContext)),
+		DiscoverableTools:    discoverable,
 	}
 
 	preview.Blocks = []promptPreviewBlock{
@@ -117,14 +133,45 @@ func (a *app) composePromptPreview() promptPreview {
 			Note:       "Added per run when a checked-out project contains skills, so it is not shown in this preview.",
 		},
 		{
+			ID:        "skillCatalog",
+			Label:     "Available Skills",
+			Placement: "system",
+			Included:  false,
+			Note: "Generated per run from the checked-out project's SKILL.md files: name, one-line description, and " +
+				"skill_id per skill — the descriptions are what trigger a skill, and skill_read loads the body on " +
+				"demand. Placed before [available_tools] so the session-stable catalog stays in the cached prefix. " +
+				"Not overridable and not shown in this preview.",
+		},
+		{
 			ID:        "requestInfo",
 			Label:     "Request Info",
 			Placement: "system",
 			Included:  enableTools && requestInfo,
 			Note:      strings.TrimSpace(gateNote(enableTools && requestInfo, "Included only while tools and request_info are both on.") + " Not overridable."),
 		},
+		{
+			ID:        "toolCatalog",
+			Label:     "Available Tools",
+			Placement: "system",
+			Included:  discoveryActive && discoverable > 0,
+			Note:      toolCatalogNote(discoveryActive, discoverable),
+		},
 	}
 	return preview
+}
+
+// toolCatalogNote explains the catalog rather than gating it, because it is the
+// one block whose contents an operator cannot see in any override box: it is
+// generated from the live registry, not from configured text.
+func toolCatalogNote(discoveryActive bool, discoverable int) string {
+	const suffix = " Kept at the end of the prompt in its own cache segment, so a changing tool population never invalidates the instructions before it. Generated from the tool registry, not overridable."
+	if !discoveryActive {
+		return "Names of the tools reachable through tool_search. Included whenever tools are enabled." + suffix
+	}
+	if discoverable == 0 {
+		return "Every registered tool is already loaded, so there is nothing left to publish for tool_search." + suffix
+	}
+	return fmt.Sprintf("%d tool name(s) published for tool_search, which returns each one's description and schema on demand.", discoverable) + suffix
 }
 
 func overridden(value string) bool {

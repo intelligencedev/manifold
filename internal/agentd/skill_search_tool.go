@@ -137,7 +137,7 @@ func (t *skillReadTool) JSONSchema() map[string]any {
 			"type":     "object",
 			"required": []string{"skill_id"},
 			"properties": map[string]any{
-				"skill_id":  map[string]any{"type": "string", "description": "The skill_id returned by skill_search or listed in the Skills prompt."},
+				"skill_id":  map[string]any{"type": "string", "description": "The skill_id listed in [available_skills] or returned by skill_search."},
 				"path":      map[string]any{"type": "string", "description": "Optional single path under the skill directory. Defaults to SKILL.md."},
 				"paths":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional multiple paths under the skill directory."},
 				"max_bytes": map[string]any{"type": "integer", "minimum": 1, "maximum": maxSkillReadBytes, "description": "Maximum bytes to read per file."},

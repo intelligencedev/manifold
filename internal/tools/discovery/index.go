@@ -15,9 +15,16 @@ const (
 )
 
 type ToolSearchResult struct {
-	Name              string  `json:"name"`
-	Description       string  `json:"description"`
-	ParametersSummary string  `json:"parameters_summary,omitempty"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// Parameters is the tool's complete JSON schema. A search result is the
+	// only place a discoverable tool's schema is ever delivered — the system
+	// prompt lists those tools by name alone — so it has to be the real schema
+	// rather than a summary, or the model cannot construct a valid call.
+	Parameters map[string]any `json:"schema,omitempty"`
+	// ParametersSummary is flattened parameter text used to build the search
+	// index. It is not returned to the model; Parameters is.
+	ParametersSummary string  `json:"-"`
 	Score             float64 `json:"score"`
 }
 
@@ -73,6 +80,7 @@ func NewToolIndex(schemas []llm.ToolSchema) *ToolIndex {
 			result: ToolSearchResult{
 				Name:              schema.Name,
 				Description:       strings.TrimSpace(schema.Description),
+				Parameters:        schema.Parameters,
 				ParametersSummary: paramSummary,
 			},
 			length:   length,

@@ -371,6 +371,14 @@ export interface PromptPreview {
   systemPrompt: string;
   userTurnContext: string;
   blocks: PromptPreviewBlock[];
+  systemPromptChars: number;
+  userTurnContextChars: number;
+  /**
+   * Tools published by name only, whose description and schema tool_search
+   * returns on demand. Loaded tools never appear in the prompt: their full
+   * definitions travel in the request's tool array.
+   */
+  discoverableTools: number;
 }
 
 export async function fetchPromptPreview(): Promise<PromptPreview> {

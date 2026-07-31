@@ -836,10 +836,26 @@
               {{ promptPreviewError }}
             </p>
             <template v-else-if="promptPreview">
-              <div class="space-y-1">
+              <!-- Grouped by destination: blocks land in one of two places, and
+                   which one decides how reliably the model follows them. A flat
+                   chip row hid that distinction. -->
+              <div
+                v-for="group in promptPreviewGroups"
+                :key="group.placement"
+                class="space-y-1"
+              >
+                <div class="flex flex-wrap items-baseline gap-2">
+                  <span
+                    class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                    >{{ group.title }}</span
+                  >
+                  <span class="text-[11px] text-subtle-foreground">{{
+                    group.subtitle
+                  }}</span>
+                </div>
                 <div class="flex flex-wrap gap-2">
                   <span
-                    v-for="block in promptPreview.blocks"
+                    v-for="block in group.blocks"
                     :key="block.id"
                     class="rounded border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em]"
                     :class="
@@ -855,29 +871,62 @@
                     >
                   </span>
                 </div>
-                <p class="text-xs text-subtle-foreground">
-                  Struck-through blocks are not part of the current composition.
-                  Hover a block for why.
-                </p>
               </div>
+              <p class="text-xs text-subtle-foreground">
+                Struck-through blocks are not part of the current composition.
+                Hover a block for why.
+              </p>
 
               <div class="space-y-1">
-                <span
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >System prompt</span
+                <div
+                  class="flex flex-wrap items-baseline justify-between gap-2"
                 >
+                  <span
+                    class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                    >System prompt</span
+                  >
+                  <span
+                    data-preview-cost
+                    class="text-[11px] text-subtle-foreground"
+                  >
+                    {{ formatChars(promptPreview.systemPromptChars) }} chars,
+                    sent once per request ·
+                    {{ promptPreview.discoverableTools }} tool(s) searchable by
+                    name
+                  </span>
+                </div>
                 <pre
                   data-preview-system
                   class="max-h-96 overflow-auto rounded border border-border/70 bg-surface-muted/60 px-3 py-2 font-mono text-xs whitespace-pre-wrap"
                   >{{ promptPreview.systemPrompt }}</pre
                 >
+                <p class="text-xs text-subtle-foreground">
+                  Loaded tools never appear here — their full definitions travel
+                  in the request's tool array, and repeating them would double
+                  the cost. The prompt carries only [available_tools], the names
+                  reachable through tool_search, which returns each one's
+                  description and schema on demand. That block sits last, in its
+                  own cache segment, so a changing tool population never
+                  invalidates the instructions before it.
+                </p>
               </div>
 
               <div class="space-y-1">
-                <span
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Appended to each user turn</span
+                <div
+                  class="flex flex-wrap items-baseline justify-between gap-2"
                 >
+                  <span
+                    class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                    >Appended to each user turn</span
+                  >
+                  <span
+                    data-preview-user-cost
+                    class="text-[11px] text-subtle-foreground"
+                  >
+                    {{ formatChars(promptPreview.userTurnContextChars) }} chars,
+                    sent once per message
+                  </span>
+                </div>
                 <pre
                   data-preview-user
                   class="max-h-64 overflow-auto rounded border border-border/70 bg-surface-muted/60 px-3 py-2 font-mono text-xs whitespace-pre-wrap"
@@ -886,6 +935,12 @@
                     "(nothing appended with the current settings)"
                   }}</pre
                 >
+                <p class="text-xs text-subtle-foreground">
+                  Only the per-turn procedure rides here, next to the live
+                  request, where instructions are followed more reliably than
+                  the same text buried in a long preamble. Standing rules and
+                  the tool catalog stay in the cached prefix above.
+                </p>
               </div>
             </template>
           </div>
@@ -2567,7 +2622,7 @@ const promptOverrideGroups: Array<{
     id: "tool-discovery",
     title: "Tool discovery",
     description:
-      "These two ship as a pair — both are active whenever tools and auto-discovery are on. The system block explains how tool_search works; the directive rides on each user turn, where instructions next to the live request are followed more reliably. Edit them together.",
+      "These two ship as a pair — both are active whenever tools are enabled. The system block explains how tool_search works and points at the generated [available_tools] list of searchable tool names; loaded tools need no mention because their full definitions travel in the request's tool array. The directive rides on each user turn, where instructions next to the live request are followed more reliably. Edit them together, and keep referring to [available_tools] if you rewrite the system half.",
     editors: [
       {
         key: "promptToolDiscoveryInstructions",
@@ -2663,6 +2718,37 @@ async function togglePromptPreview() {
   if (promptPreviewOpen.value && !promptPreview.value) {
     await loadPromptPreview();
   }
+}
+
+// Blocks reach the model in one of two places, and the placement is the reason
+// the pair exists rather than an implementation detail: a rule next to the live
+// request is followed more reliably than the same rule in a long preamble.
+const promptPreviewPlacements = [
+  {
+    placement: "system",
+    title: "System prompt",
+    subtitle: "Standing rules, sent once per request.",
+  },
+  {
+    placement: "user",
+    title: "Each user turn",
+    subtitle: "Per-turn procedure, sent alongside every message.",
+  },
+] as const;
+
+const promptPreviewGroups = computed(() =>
+  promptPreviewPlacements
+    .map((group) => ({
+      ...group,
+      blocks: (promptPreview.value?.blocks ?? []).filter(
+        (block) => block.placement === group.placement,
+      ),
+    }))
+    .filter((group) => group.blocks.length > 0),
+);
+
+function formatChars(count: number): string {
+  return new Intl.NumberFormat().format(count ?? 0);
 }
 
 function normalizeAgentdSettings(

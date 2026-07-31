@@ -53,13 +53,17 @@ func TestToolDiscoveryGuidanceIsCompleteAndUnduplicated(t *testing.T) {
 
 	// Every rule the pair is responsible for, regardless of which block owns it.
 	for name, probe := range map[string]string{
-		"prefer already-visible tools":     "prefer the tools already visible",
-		"do not re-confirm a visible tool": "do not use tool_search to rediscover or confirm",
-		"search by capability":             "search by capability description",
-		"loaded tools persist for the run": "become available for subsequent steps",
-		"enumerate needed capabilities":    "identify the capabilities this request needs",
-		"search before giving up":          "call tool_search first",
-		"do not refuse before searching":   "do not answer from memory, refuse",
+		"loaded tools are callable now":     "call those directly",
+		"loaded tools carry full schemas":   "each with its full schema",
+		"unloaded tools need a search":      "not loaded and are not callable yet",
+		"do not re-search a loaded tool":    "never call tool_search for a tool that is already in your tool list",
+		"search by capability":              "pass a capability description",
+		"exact names come from the catalog": "[available_tools]",
+		"search returns the schema":         "returns each match's description and schema",
+		"loaded tools persist for the run":  "stays callable for the rest of the run",
+		"enumerate needed capabilities":     "name the capabilities this request needs",
+		"search before giving up":           "call tool_search first",
+		"do not refuse before searching":    "do not answer from memory, refuse",
 	} {
 		if !strings.Contains(combined, probe) {
 			t.Fatalf("discovery guidance lost the %q rule (probe %q missing from both blocks)", name, probe)
@@ -70,11 +74,21 @@ func TestToolDiscoveryGuidanceIsCompleteAndUnduplicated(t *testing.T) {
 	// procedure only. A rule in both is the drift hazard this split exists to
 	// avoid.
 	for name, probe := range map[string]string{
-		"prefer already-visible tools":     "prefer",
-		"loaded tools persist for the run": "subsequent steps",
+		"loaded tools persist for the run": "rest of the run",
+		"the catalog holds unloaded tools": "[available_tools]",
 	} {
 		if strings.Contains(strings.ToLower(directive), probe) {
 			t.Fatalf("standing rule %q leaked into the per-turn directive; it already lives in the system block", name)
+		}
+	}
+
+	// The converse: the per-turn procedure belongs to the directive alone.
+	for name, probe := range map[string]string{
+		"do not refuse before searching": "answer from memory",
+		"enumerate needed capabilities":  "capabilities this request needs",
+	} {
+		if strings.Contains(strings.ToLower(system), probe) {
+			t.Fatalf("per-turn rule %q leaked into the system block; it already lives in the directive", name)
 		}
 	}
 }

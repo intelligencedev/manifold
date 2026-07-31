@@ -1,18 +1,50 @@
 package tools
 
 import (
-	"encoding/json"
+	"sort"
 	"strings"
 )
 
-// AppendDiscoveryCatalog adds the tool catalog an agent needs when deferred
-// tool discovery is active. Selected tools carry their complete definition;
-// every remaining discoverable tool is represented by its name alone.
+// DiscoveryCatalogMarker opens the block AppendDiscoveryCatalog writes. It is
+// exported so instruction text, the Anthropic cache splitter, the settings
+// preview, and the context minifier can all name the same section.
+const DiscoveryCatalogMarker = "[available_tools]"
+
+// discoveryCatalogClose closes the block, and is what presence checks key on.
+// The [tool_discovery] instructions refer to the section by its opening marker,
+// so only the closing form is unique to an actually emitted catalog.
+const discoveryCatalogClose = "[/available_tools]"
+
+// discoveryCatalogPreface tells the model what the bare name list is for.
+// Without it the block reads as an unexplained blob of identifiers.
+const discoveryCatalogPreface = "Tools that exist but are not loaded, and so are not callable yet. Pass an exact name to tool_search to load one: it returns that tool's description and schema and makes it callable for the rest of the run."
+
+// AppendDiscoveryCatalog publishes, by name alone, the tools an agent can reach
+// through tool_search but that are not in its tool list, so the model treats a
+// missing capability as one call away rather than unavailable.
 //
-// An empty selected list is the "allow any" policy. In that mode all local
-// and workflow tools are selected, while MCP tools stay discoverable by name.
+// Names only, deliberately. Loaded tools already carry their complete
+// definitions in the request's tool array, so inlining anything for them is
+// duplication; and for unloaded tools, tool_search returns the description and
+// schema at the moment they are actually needed. The name list is the entire
+// residue that belongs in the prompt.
+//
+// The block sits at the end of the system prompt. It is the only part derived
+// from live registry state, so everything before it stays byte-identical when
+// the MCP population changes; the Anthropic adapter additionally gives the
+// stable prefix its own cache breakpoint at this marker so a catalog change
+// never invalidates it, and providers with implicit prefix caching get the
+// same protection from the ordering alone.
+//
+// Which tools count as loaded mirrors discovery.DiscoverableRegistry's
+// bootstrap set: the named tools when selected is non-empty, otherwise every
+// local and workflow tool, leaving MCP tools discoverable. Names are sorted so
+// registration order cannot churn the block.
+//
+// Appending is idempotent: a prompt that already carries a catalog is returned
+// unchanged.
 func AppendDiscoveryCatalog(systemPrompt string, registry Registry, selected []string) string {
-	if registry == nil {
+	if registry == nil || strings.Contains(systemPrompt, discoveryCatalogClose) {
 		return systemPrompt
 	}
 
@@ -22,37 +54,67 @@ func AppendDiscoveryCatalog(systemPrompt string, registry Registry, selected []s
 	}
 	allowAny := len(selectedNames) == 0
 
-	details := make([]string, 0)
-	names := make([]string, 0)
+	undiscovered := make([]string, 0)
 	for _, schema := range registry.Schemas() {
-		if strings.TrimSpace(schema.Name) == "" {
+		name := strings.TrimSpace(schema.Name)
+		if name == "" {
 			continue
 		}
-		isSelected := selectedNames[schema.Name] || (allowAny && Origin(registry, schema.Name) != ToolOriginMCP)
-		if !isSelected {
-			names = append(names, schema.Name)
+		if selectedNames[name] || (allowAny && Origin(registry, name) != ToolOriginMCP) {
 			continue
 		}
-		parameters, err := json.Marshal(schema.Parameters)
-		if err != nil {
-			parameters = []byte("{}")
-		}
-		details = append(details, "name: "+schema.Name+"\ndescription: "+schema.Description+"\nschema: "+string(parameters))
+		undiscovered = append(undiscovered, name)
 	}
-
-	parts := make([]string, 0, 2)
-	if len(details) > 0 {
-		parts = append(parts, strings.Join(details, "\n\n"))
-	}
-	if len(names) > 0 {
-		parts = append(parts, strings.Join(names, ", "))
-	}
-	if len(parts) == 0 {
+	if len(undiscovered) == 0 {
 		return systemPrompt
 	}
+	sort.Strings(undiscovered)
+
+	catalog := DiscoveryCatalogMarker + "\n" +
+		discoveryCatalogPreface + "\n" +
+		strings.Join(undiscovered, ", ") + "\n" +
+		discoveryCatalogClose
+
 	base := strings.TrimSpace(systemPrompt)
 	if base == "" {
-		return strings.Join(parts, "\n\n")
+		return catalog
 	}
-	return base + "\n\n" + strings.Join(parts, "\n\n")
+	return base + "\n\n" + catalog
+}
+
+// DiscoveryCatalogNames reads the published names back out of a composed
+// prompt, returning nil when no catalog is present. It lives beside the writer
+// so the settings preview reports what the model was actually handed instead of
+// recomputing the set and risking a different answer.
+func DiscoveryCatalogNames(prompt string) []string {
+	head, _, found := strings.Cut(prompt, discoveryCatalogClose)
+	if !found {
+		return nil
+	}
+	// The writer puts every name on the single line before the close marker.
+	lines := strings.Split(strings.TrimRight(head, "\n"), "\n")
+	names := make([]string, 0)
+	for _, name := range strings.Split(lines[len(lines)-1], ",") {
+		if trimmed := strings.TrimSpace(name); trimmed != "" {
+			names = append(names, trimmed)
+		}
+	}
+	return names
+}
+
+// SplitAtDiscoveryCatalog cuts a system prompt into its stable prefix and the
+// catalog suffix, so providers with explicit cache breakpoints can cache the
+// two independently. The suffix is empty when no catalog was emitted. The split
+// keys on the opening marker of a real catalog block (an instruction block that
+// merely mentions the marker never carries the closing form), so the prefix is
+// everything composed before the catalog was appended.
+func SplitAtDiscoveryCatalog(systemPrompt string) (prefix, catalog string) {
+	if !strings.Contains(systemPrompt, discoveryCatalogClose) {
+		return systemPrompt, ""
+	}
+	idx := strings.LastIndex(systemPrompt, DiscoveryCatalogMarker)
+	if idx < 0 {
+		return systemPrompt, ""
+	}
+	return strings.TrimRight(systemPrompt[:idx], "\n"), systemPrompt[idx:]
 }

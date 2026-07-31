@@ -25,12 +25,15 @@ type searchToolInput struct {
 	Names []string `json:"names"`
 }
 
+// searchToolResult carries the full definition of a discovered tool. The system
+// prompt publishes discoverable tools by name only, so this result is where the
+// model first sees the description and schema it needs to build a call.
 type searchToolResult struct {
-	Name              string  `json:"name"`
-	Description       string  `json:"description"`
-	ParametersSummary string  `json:"parameters_summary,omitempty"`
-	Score             float64 `json:"score,omitempty"`
-	Loaded            bool    `json:"loaded"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Schema      map[string]any `json:"schema,omitempty"`
+	Score       float64        `json:"score,omitempty"`
+	Loaded      bool           `json:"loaded"`
 }
 
 func NewSearchTool(index *ToolIndex, registry promoter) tools.Tool {
@@ -42,7 +45,7 @@ func (t *searchTool) Name() string { return "tool_search" }
 func (t *searchTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Search for tools by capability description or exact name. Matching tools become available for later steps in the same run.",
+		"description": "Search for tools by capability description or exact name. Returns each match's name, description, and full JSON schema, and makes it callable for the rest of the run.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -94,11 +97,11 @@ func (t *searchTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 	for _, name := range names {
 		result := resultsByName[name]
 		out = append(out, searchToolResult{
-			Name:              result.Name,
-			Description:       result.Description,
-			ParametersSummary: result.ParametersSummary,
-			Score:             result.Score,
-			Loaded:            t.registry.IsActive(name),
+			Name:        result.Name,
+			Description: result.Description,
+			Schema:      result.Parameters,
+			Score:       result.Score,
+			Loaded:      t.registry.IsActive(name),
 		})
 	}
 	return out, nil

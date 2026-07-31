@@ -346,7 +346,7 @@ func (r *Registry) rebuildLocked() {
 	addendum := buildSystemPromptAddendum(agents)
 	if addendum != "" {
 		for _, a := range agents {
-			a.UserPromptContext = addendum
+			a.UserPromptContext = combinePromptSections(addendum, a.UserPromptContext)
 		}
 	}
 	r.agents = agents
@@ -431,7 +431,7 @@ func (r *Registry) AppendToSystemPrompt(base string) string {
 	r.mu.RLock()
 	addition := r.systemPromptAddendum
 	r.mu.RUnlock()
-	return combineSystemPrompts(base, addition)
+	return combinePromptSections(base, addition)
 }
 
 // UserPromptContext returns the registry's specialist catalog as dynamic
@@ -644,7 +644,10 @@ func (a *Agent) mergedExtraParams() map[string]any {
 	return extra
 }
 
-func combineSystemPrompts(base, addition string) string {
+// combinePromptSections joins two prompt sections with a blank line. It serves
+// both the system prompt and the per-turn user context, which is why it is not
+// named for either.
+func combinePromptSections(base, addition string) string {
 	base = strings.TrimSpace(base)
 	addition = strings.TrimSpace(addition)
 	switch {

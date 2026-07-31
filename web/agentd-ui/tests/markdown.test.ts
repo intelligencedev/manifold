@@ -81,6 +81,28 @@ describe("renderMarkdown", () => {
     expect(html).toContain("partial");
   });
 
+  it("keeps streaming table rows stable until the row is complete", () => {
+    const html = renderMarkdown(
+      "| Name | Status |\n| --- | --- |\n| Agent | parti",
+      { streaming: true },
+    );
+
+    expect(html).toContain('class="md-table-scroll"');
+    expect(html).toContain('class="md-streaming-pending"');
+    expect(html).toContain("| Agent | parti");
+    expect(html).not.toContain("<td>parti</td>");
+  });
+
+  it("wraps completed tables in a scroll container", () => {
+    const html = renderMarkdown(
+      "| Name | Status |\n| --- | --- |\n| Agent | Ready |",
+    );
+
+    expect(html).toContain('class="md-table-scroll"');
+    expect(html).toContain("<table>");
+    expect(html).toContain("<td>Ready</td>");
+  });
+
   it("normalizes indented HTML lines so nested markup still renders", () => {
     const html = renderMarkdown(
       `Step 3\n\n<div style="display:flex"><div>a</div></div>\n\n    <!-- Token row -->\n    <div style="display:flex">\n      <div>nested</div>\n    </div>`,

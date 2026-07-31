@@ -5,9 +5,7 @@
     @scroll="model.handleMessagesScroll"
     @click="model.handleMarkdownClick"
   >
-    <div
-      class="chat-content-column h-full space-y-3 px-4 py-3 pb-2 xl:px-5"
-    >
+    <div class="chat-content-column h-full space-y-3 px-4 py-3 pb-2 xl:px-5">
       <div
         v-if="model.hasOlderMessages || model.olderMessagesLoading"
         class="flex justify-center pb-1"
@@ -18,7 +16,9 @@
           :disabled="model.olderMessagesLoading"
           @click="model.loadOlderMessages"
         >
-          {{ model.olderMessagesLoading ? "Loading..." : "Load older messages" }}
+          {{
+            model.olderMessagesLoading ? "Loading..." : "Load older messages"
+          }}
         </button>
       </div>
       <p
@@ -163,6 +163,7 @@
                         v-html="
                           model.renderMarkdownOrHtml(
                             message.activityThoughtSummary || '',
+                            message.streaming,
                           )
                         "
                       ></div>
@@ -300,7 +301,9 @@
                   class="direct-activity memory-context-card"
                 >
                   <div class="direct-activity-header">
-                  <span class="direct-activity-label">Retrieved memories</span>
+                    <span class="direct-activity-label"
+                      >Retrieved memories</span
+                    >
                     <button
                       type="button"
                       class="direct-activity-collapse-btn"
@@ -354,7 +357,9 @@
               <div
                 v-if="part.type === 'text'"
                 class="chat-markdown response-text-part"
-                v-html="model.renderMarkdownOrHtml(part.content)"
+                v-html="
+                  model.renderMarkdownOrHtml(part.content, message.streaming)
+                "
               ></div>
             </template>
             <div v-if="message.attachments?.length" class="space-y-2">

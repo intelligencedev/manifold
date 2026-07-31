@@ -707,11 +707,11 @@ export function useChatViewController() {
       .catch(() => {});
   }
 
-  function renderMarkdownOrHtml(content: string) {
+  function renderMarkdownOrHtml(content: string, streaming = false) {
     return transcriptHelpers.renderMarkdownOrHtml(
       content,
       renderMode.value,
-      renderMarkdown,
+      (value) => renderMarkdown(value, { streaming }),
     );
   }
 

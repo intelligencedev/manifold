@@ -1832,16 +1832,26 @@
 }
 
 /* Ensure images and tables don't overflow horizontally */
-.chat-markdown img,
-.chat-markdown table {
+/* Keep wide tables scrollable without changing the table formatting context. */
+.chat-markdown .md-table-scroll {
   max-width: 100%;
-  width: 100%;
+  overflow-x: auto;
+  margin-bottom: 0.75rem;
 }
 
-/* Markdown tables: wrap cell content when needed */
+.chat-markdown img {
+  max-width: 100%;
+}
+
 .chat-markdown table {
-  display: block;
-  overflow-x: auto; /* allow scroll within table if necessary */
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  border-collapse: collapse;
+}
+
+.chat-markdown .md-streaming-pending {
+  white-space: pre-wrap;
 }
 
 /* --- Docked approval prompt ---------------------------------------------

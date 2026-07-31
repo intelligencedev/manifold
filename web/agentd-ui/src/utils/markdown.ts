@@ -48,6 +48,7 @@ hljs.registerAliases(["yml"], { languageName: "yaml" });
 
 export interface RenderMarkdownOptions {
   mermaid?: boolean;
+  streaming?: boolean;
 }
 
 function wrapHighlighted(value: string, language?: string) {
@@ -99,11 +100,36 @@ const md = new MarkdownIt({
     return wrapHighlighted(escaped);
   },
 });
-
 const defaultFence =
   md.renderer.rules.fence ??
   ((tokens: any[], idx: number, options: any, env: any, self: any) =>
     self.renderToken(tokens, idx, options));
+
+const defaultTableOpen =
+  md.renderer.rules.table_open ??
+  ((tokens: any[], idx: number, options: any, env: any, self: any) =>
+    self.renderToken(tokens, idx, options));
+const defaultTableClose =
+  md.renderer.rules.table_close ??
+  ((tokens: any[], idx: number, options: any, env: any, self: any) =>
+    self.renderToken(tokens, idx, options));
+
+md.renderer.rules.table_open = (
+  tokens: any[],
+  idx: number,
+  options: any,
+  env: any,
+  self: any,
+) =>
+  `<div class="md-table-scroll">${defaultTableOpen(tokens, idx, options, env, self)}`;
+
+md.renderer.rules.table_close = (
+  tokens: any[],
+  idx: number,
+  options: any,
+  env: any,
+  self: any,
+) => `${defaultTableClose(tokens, idx, options, env, self)}</div>`;
 
 function normalizeIndentedHtmlBlocks(value: string): string {
   const lines = value.split("\n");
@@ -145,6 +171,38 @@ md.renderer.rules.fence = (
   return defaultFence(tokens, idx, options, env, self);
 };
 
+const TABLE_SEPARATOR_RE =
+  /^\s*\|?\s*:?-{1,}:?\s*(?:\|\s*:?-{1,}:?\s*)+\|?\s*$/;
+
+function isTableRow(line: string): boolean {
+  return line.includes("|") && !line.trim().startsWith("```");
+}
+
+function splitIncompleteStreamingTableRow(
+  value: string,
+): { stable: string; pending: string } | null {
+  if (value.endsWith("\n")) return null;
+
+  const lineStart = value.lastIndexOf("\n") + 1;
+  const pending = value.slice(lineStart);
+  if (!isTableRow(pending)) return null;
+
+  const stable = value.slice(0, lineStart);
+  const completedLines = stable.split("\n").slice(0, -1);
+  let separatorFound = false;
+
+  for (let index = completedLines.length - 1; index >= 0; index -= 1) {
+    const line = completedLines[index];
+    if (!line.trim()) break;
+    if (TABLE_SEPARATOR_RE.test(line)) {
+      separatorFound = true;
+      break;
+    }
+    if (!isTableRow(line)) return null;
+  }
+
+  return separatorFound ? { stable, pending } : null;
+}
 export function renderMarkdown(
   value: string,
   options: RenderMarkdownOptions = {},
@@ -152,10 +210,18 @@ export function renderMarkdown(
   if (!value) {
     return "";
   }
+  // Keep an unfinished table row out of the table while a response is streaming.
+  // Markdown-it reparses the whole response for every delta; holding back only
+  // the current row prevents the table DOM from repeatedly changing shape.
+  const tableSplit = options.streaming
+    ? splitIncompleteStreamingTableRow(value)
+    : null;
+  const pendingTableRow = tableSplit?.pending ?? "";
+
   // During streaming, the content may include an unclosed fenced code block (```)
   // which prevents proper formatting until the final chunk arrives. To improve
   // UX, temporarily close an unbalanced fence before rendering.
-  let text = normalizeIndentedHtmlBlocks(value);
+  let text = normalizeIndentedHtmlBlocks(tableSplit?.stable ?? value);
   try {
     const re = /(^|\n)```/g;
     let count = 0;
@@ -166,8 +232,10 @@ export function renderMarkdown(
   } catch {
     // no-op: fallback to raw value
   }
-  return DOMPurify.sanitize(
-    md.render(text, { mermaid: options.mermaid === true }),
-    SANITIZE_OPTIONS,
-  );
+
+  const rendered = md.render(text, { mermaid: options.mermaid === true });
+  const pending = pendingTableRow
+    ? `<div class="md-streaming-pending">${md.utils.escapeHtml(pendingTableRow)}</div>`
+    : "";
+  return DOMPurify.sanitize(`${rendered}${pending}`, SANITIZE_OPTIONS);
 }

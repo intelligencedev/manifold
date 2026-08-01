@@ -29,7 +29,8 @@ export type VoiceActivityOptions = {
 /**
  * Lightweight adaptive VAD used for responsive browser-side turn detection.
  * Moonshine remains authoritative for the transcript; this detector only
- * decides when an utterance should be submitted and when to interrupt output.
+ * decides when an utterance should be collected and submitted. Barge-in of
+ * assistant playback is deferred until STT returns non-empty speech.
  */
 export class AdaptiveVoiceActivityDetector {
   private readonly startFrames: number;

@@ -54,7 +54,7 @@ function settingsNavButton(wrapper: ReturnType<typeof mount>, label: string) {
 }
 
 describe("SettingsView", () => {
-  it("keeps runtime execution controls together in the safety section", async () => {
+it("keeps runtime execution controls together in the safety section", async () => {
     const wrapper = mount(SettingsView);
     await flushPromises();
 
@@ -63,8 +63,9 @@ describe("SettingsView", () => {
     expect(wrapper.text()).toContain("Sandbox");
     expect(wrapper.text()).toContain("Terminal Sessions");
     expect(wrapper.text()).toContain("Network Domains");
+    expect(wrapper.text()).toContain("Read Paths");
+    expect(wrapper.find("#sandbox-read-paths").exists()).toBe(true);
   });
-
   it("shows the complete memory stack even when a subsystem is disabled", async () => {
     const wrapper = mount(SettingsView);
     await flushPromises();

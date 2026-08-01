@@ -192,4 +192,61 @@ describe("SupertonicStreamer", () => {
     expect(audioContext.source.start.mock.calls[1][0]).toBeCloseTo(1.12, 5);
     streamer.stop();
   });
+
+  it("lets the current sentence finish on graceful barge-in", async () => {
+    vi.useFakeTimers();
+    const audioContext = new FakeAudioContext();
+    audioContext.createBuffer.mockReturnValue({
+      duration: 1,
+      copyToChannel: vi.fn(),
+    });
+    Object.defineProperty(window, "AudioContext", {
+      configurable: true,
+      value: class {
+        constructor() {
+          return audioContext;
+        }
+      },
+    });
+    engineMock.synthesizeStream.mockImplementation(
+      async (_options, onChunk) => {
+        await onChunk(new Float32Array([0.25]), 44100);
+        return {
+          samples: new Float32Array(0),
+          sampleRate: 44100,
+          durationSec: 1 / 44100,
+        };
+      },
+    );
+    const states: boolean[] = [];
+    const streamer = new SupertonicStreamer({
+      getSettings: () => ({
+        language: "en",
+        voiceId: "M1",
+        totalSteps: 8,
+        speed: 1,
+        customVoices: [],
+      }),
+      isEnabledForSession: () => true,
+      onPlaybackStateChange: (_sessionId, speaking) => states.push(speaking),
+    });
+
+    streamer.begin("session", "message");
+    streamer.pushDelta("session", "message", "Please finish this sentence.");
+    await vi.waitFor(() => expect(audioContext.source.start).toHaveBeenCalled());
+    expect(states).toEqual([true]);
+
+    const graceful = streamer.gracefulStop("session");
+    // Already-scheduled audio must keep playing through barge-in.
+    expect(audioContext.source.stop).not.toHaveBeenCalled();
+
+    audioContext.currentTime = 2.1;
+    audioContext.source.onended?.(new Event("ended"));
+    await vi.advanceTimersByTimeAsync(50);
+    await graceful;
+
+    expect(states).toEqual([true, false]);
+    streamer.stop();
+    vi.useRealTimers();
+  });
 });

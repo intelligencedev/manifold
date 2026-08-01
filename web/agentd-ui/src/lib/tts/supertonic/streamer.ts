@@ -149,6 +149,54 @@ export class SupertonicStreamer {
     }
   }
 
+  /**
+   * Stop generating further speech but let already-scheduled audio finish so
+   * barge-in can complete the current sentence instead of cutting mid-phrase.
+   * Resolves when playback for the session is idle (or after a safety timeout).
+   */
+  gracefulStop(sessionId: string): Promise<void> {
+    const stream = this.streams.get(sessionId);
+    if (stream) {
+      if (stream.flushTimer) clearTimeout(stream.flushTimer);
+      stream.flushTimer = undefined;
+      stream.queue = [];
+      stream.finalized = true;
+      // Abort in-flight synthesis so later sentences are never queued.
+      stream.abort.abort();
+      this.streams.delete(sessionId);
+    }
+
+    const remaining = this.scheduled.filter(
+      (entry) => entry.sessionId === sessionId,
+    );
+    if (!remaining.length) {
+      this.setPlaybackState(sessionId, false);
+      return Promise.resolve();
+    }
+
+    const deadline =
+      remaining.reduce((latest, entry) => Math.max(latest, entry.endAt), 0) +
+      0.08;
+
+    return new Promise((resolve) => {
+      const poll = () => {
+        if (!this.scheduled.some((entry) => entry.sessionId === sessionId)) {
+          resolve();
+          return;
+        }
+        const now = this.audioCtx?.currentTime || 0;
+        if (now >= deadline) {
+          // Safety net so a stuck buffer cannot block the next user turn.
+          this.stop(sessionId);
+          resolve();
+          return;
+        }
+        setTimeout(poll, 40);
+      };
+      poll();
+    });
+  }
+
   async unlockAudio() {
     await this.ensureAudioContext();
   }

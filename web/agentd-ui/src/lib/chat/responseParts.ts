@@ -136,6 +136,16 @@ export function responsePartsForMessage(message: ChatMessage) {
   return parts;
 }
 
+export function responseTextForMessage(message: ChatMessage): string {
+  return responsePartsForMessage(message)
+    .filter(
+      (part): part is Extract<ChatResponsePart, { type: "text" }> =>
+        part.type === "text",
+    )
+    .map((part) => part.content)
+    .join("");
+}
+
 export function toolCallGroupsForMessage(
   message: ChatMessage,
 ): ChatResponseToolGroup[] {

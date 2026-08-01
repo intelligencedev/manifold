@@ -196,6 +196,9 @@ func applyExecSettingsYAML(root map[string]any, settings agentdSettings) {
 	if settings.SandboxFailIfUnavailable != nil {
 		setNestedMapValue(root, []string{"exec", "sandbox", "failIfUnavailable"}, *settings.SandboxFailIfUnavailable)
 	}
+	if settings.SandboxReadPaths != nil {
+		setNestedMapValue(root, []string{"exec", "sandbox", "readPaths"}, settings.SandboxReadPaths)
+	}
 	if settings.SandboxNetworkEnabled != nil {
 		setNestedMapValue(root, []string{"exec", "sandbox", "network", "enabled"}, *settings.SandboxNetworkEnabled)
 	}

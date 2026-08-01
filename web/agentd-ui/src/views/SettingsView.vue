@@ -1446,6 +1446,32 @@
                   "
                 />
               </div>
+              <div class="space-y-1 md:col-span-3">
+                <label
+                  for="sandbox-read-paths"
+                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                  >Read Paths</label
+                >
+                <textarea
+                  id="sandbox-read-paths"
+                  :value="agentdSettings.sandboxReadPaths.join('\n')"
+                  rows="3"
+                  placeholder="/private/etc/ssl&#10;readonly-cache"
+                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                  @input="
+                    agentdSettings.sandboxReadPaths = (
+                      $event.target as HTMLTextAreaElement
+                    ).value
+                      .split('\n')
+                      .map((value) => value.trim())
+                      .filter(Boolean)
+                  "
+                ></textarea>
+                <p class="text-xs text-subtle-foreground">
+                  Extra sandbox-readable paths (one per line). Absolute paths or
+                  paths relative to the workspace.
+                </p>
+              </div>
             </div>
           </div>
           <div class="mt-5 border-t border-border/50 pt-4">
@@ -2373,6 +2399,7 @@ const defaultAgentdSettings: AgentdSettings = {
   blockBinaries: "rm,sudo,chown,chmod,dd,mkfs,mount,umount",
   sandboxEnabled: null,
   sandboxFailIfUnavailable: null,
+  sandboxReadPaths: [],
   sandboxNetworkEnabled: null,
   sandboxNetworkAllowedDomains: [],
   maxCommandSeconds: 30,
@@ -2771,6 +2798,14 @@ function normalizeAgentdSettings(
   for (const key of booleanSettingKeys) {
     merged[key] = toBoolean(input?.[key], defaultAgentdSettings[key]);
   }
+  merged.sandboxReadPaths = normalizeStringList(
+    input?.sandboxReadPaths,
+    defaultAgentdSettings.sandboxReadPaths,
+  );
+  merged.sandboxNetworkAllowedDomains = normalizeStringList(
+    input?.sandboxNetworkAllowedDomains,
+    defaultAgentdSettings.sandboxNetworkAllowedDomains,
+  );
   merged.promptDefaults = {
     ...defaultAgentdSettings.promptDefaults,
     ...(input?.promptDefaults ?? {}),
@@ -2778,6 +2813,11 @@ function normalizeAgentdSettings(
   seedPromptOverrideDefaults(merged);
   merged.summaryTokenBudget = effectiveSummaryTokenBudget(merged);
   return merged;
+}
+
+function normalizeStringList(value: unknown, fallback: string[] = []): string[] {
+  if (!Array.isArray(value)) return [...fallback];
+  return value.map((entry) => String(entry ?? '').trim()).filter(Boolean);
 }
 
 function effectiveSummaryTokenBudget(

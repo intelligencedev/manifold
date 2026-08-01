@@ -16,8 +16,9 @@
           </h1>
           <p class="mt-2 text-sm leading-6 text-muted-foreground">
             Have a continuous, private voice conversation with Manifold. Your
-            turns are committed automatically when you pause, and speaking
-            interrupts the current response.
+            turns are committed automatically when you pause. Real speech takes
+            the next turn after Manifold finishes the current sentence — empty
+            noise does not cut playback off.
           </p>
         </div>
 

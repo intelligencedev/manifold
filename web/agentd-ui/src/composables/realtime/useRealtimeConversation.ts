@@ -250,13 +250,16 @@ export function useRealtimeConversation() {
       return "A private, local voice session using Moonshine STT and Supertonic TTS.";
     }
     if (phase.value === "listening") {
-      return "Speak naturally. You can interrupt Manifold at any time.";
+      return "Speak naturally. Empty noise won't cut Manifold off; real speech takes the next turn after the current sentence.";
     }
     if (phase.value === "calibrating") {
       return "Stay quiet briefly while Manifold measures the ambient sound.";
     }
     if (phase.value === "user-speaking") {
       return "Your turn will be sent automatically when you pause.";
+    }
+    if (phase.value === "assistant-speaking") {
+      return "Listening while Manifold speaks. Confirmed speech finishes the current sentence, then pivots.";
     }
     return "WebGPU is preferred automatically, with CPU fallback when required.";
   });
@@ -538,6 +541,25 @@ export function useRealtimeConversation() {
     }
   }
 
+  /**
+   * Confirmed barge-in: stop generating more assistant output, but let the
+   * current spoken sentence finish before the next user turn is dispatched.
+   */
+  async function interruptAssistantGracefully() {
+    const sessionId = activeSessionId.value;
+    if (!sessionId) return;
+    if (
+      chat.isSessionStreaming(sessionId) &&
+      !latestPendingInputRequest(messages.value)
+    ) {
+      chat.stopStreaming(sessionId, {
+        reason: "Interrupted in realtime",
+        markAsError: false,
+      });
+    }
+    await tts.finishCurrentSentence(sessionId);
+  }
+
   async function openMicrophone() {
     mediaStream = await openAuthorizedMicrophoneStream({
       audio: buildRealtimeAudioConstraints(
@@ -710,7 +732,8 @@ export function useRealtimeConversation() {
       preRoll = [];
       userSpeaking.value = true;
       liveTranscript.value = "";
-      interruptAssistant();
+      // Do not barge in yet. Mic listening / VAD false starts must not cut
+      // assistant playback — only a non-empty transcript may take the turn.
       return;
     }
 
@@ -785,20 +808,39 @@ export function useRealtimeConversation() {
       const text = await transcribeRealtimeAudio(
         encodePCM16WAV(audio, TARGET_SAMPLE_RATE),
       );
+      // Empty / rejected STT must not interrupt an in-progress reply.
       if (!text || !callActive.value) return;
       liveTranscript.value = text;
-      void dispatchTranscript(text).catch((dispatchError) => {
-        error.value = messageForError(
-          dispatchError,
-          "Could not send the transcribed turn.",
-        );
-      });
+      await pivotToUserTurn(text);
+    } catch (dispatchError) {
+      error.value = messageForError(
+        dispatchError,
+        "Could not send the transcribed turn.",
+      );
     } finally {
       transcriptionsInFlight.value = Math.max(
         0,
         transcriptionsInFlight.value - 1,
       );
     }
+  }
+
+  async function pivotToUserTurn(text: string) {
+    const sessionId = activeSessionId.value;
+    if (!sessionId || !callActive.value) return;
+
+    const pending = latestPendingInputRequest(messages.value);
+    const assistantBusy =
+      tts.isSpeakingForSession(sessionId) ||
+      (chat.isSessionStreaming(sessionId) && !pending);
+
+    // Real speech only: finish the current sentence, then hand the turn over.
+    if (assistantBusy) {
+      await interruptAssistantGracefully();
+    }
+
+    if (!callActive.value) return;
+    await dispatchTranscript(text);
   }
 
   async function dispatchTranscript(text: string) {

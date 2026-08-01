@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import ChatTranscript from "@/components/chat/ChatTranscript.vue";
 
 describe("ChatTranscript response activity", () => {
-  it("renders tool calls below sticky activity instead of inline with streamed text", () => {
+  it("renders tool calls below sticky activity and parses split text as one response", () => {
     const message = {
       id: "assistant-1",
       role: "assistant" as const,
@@ -58,9 +58,8 @@ describe("ChatTranscript response activity", () => {
     });
 
     const parts = wrapper.findAll(".response-text-part");
-    expect(parts).toHaveLength(2);
-    expect(parts[0].text()).toBe("Before tool.");
-    expect(parts[1].text()).toBe("After tool.");
+    expect(parts).toHaveLength(1);
+    expect(parts[0].text()).toBe("Before tool.After tool.");
 
     const toolCall = wrapper.find(".tool-call");
     expect(toolCall.exists()).toBe(true);
@@ -232,9 +231,8 @@ describe("ChatTranscript response activity", () => {
     });
 
     const parts = wrapper.findAll(".response-text-part");
-    expect(parts).toHaveLength(2);
-    expect(parts[0].text()).toBe("Before approval.");
-    expect(parts[1].text()).toBe("After approval.");
+    expect(parts).toHaveLength(1);
+    expect(parts[0].text()).toBe("Before approval.After approval.");
     expect(wrapper.text()).not.toContain("Allow the command?");
   });
 });

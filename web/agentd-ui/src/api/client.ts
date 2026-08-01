@@ -318,12 +318,12 @@ export interface AgentdSettings {
   streamRunTimeoutSeconds: number;
   workflowTimeoutSeconds: number;
 
-  blockBinaries: string;
+blockBinaries: string;
   sandboxEnabled: boolean | null;
   sandboxFailIfUnavailable: boolean | null;
+  sandboxReadPaths: string[];
   sandboxNetworkEnabled: boolean | null;
   sandboxNetworkAllowedDomains: string[];
-  maxCommandSeconds: number;
   outputTruncateBytes: number;
   maxTerminalSessions: number;
   maxTerminalRuntimeSeconds: number;

@@ -350,18 +350,16 @@
             <!-- Approval prompts are not rendered here. They live in the
                  docked approval bar above the composer so they stay visible
                  wherever the transcript is scrolled. -->
-            <template
-              v-for="part in responsePartsForMessage(message)"
-              :key="part.id"
-            >
-              <div
-                v-if="part.type === 'text'"
-                class="chat-markdown response-text-part"
-                v-html="
-                  model.renderMarkdownOrHtml(part.content, message.streaming)
-                "
-              ></div>
-            </template>
+            <div
+              v-if="responseTextForMessage(message)"
+              class="chat-markdown response-text-part"
+              v-html="
+                model.renderMarkdownOrHtml(
+                  responseTextForMessage(message),
+                  message.streaming,
+                )
+              "
+            ></div>
             <div v-if="message.attachments?.length" class="space-y-2">
               <div
                 v-if="message.attachments.some((a) => a.kind === 'image')"
@@ -522,6 +520,7 @@ import SolarTrashIcon from "@/components/icons/SolarTrash.vue";
 import type { ChatTranscriptModel } from "@/composables/chat/useChatViewController";
 import {
   responsePartsForMessage,
+  responseTextForMessage,
   toolCallGroupsForMessage,
 } from "@/lib/chat/responseParts";
 const props = defineProps<{

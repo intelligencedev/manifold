@@ -146,6 +146,14 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
     streamer.stop(sessionId);
   }
 
+  /**
+   * Realtime barge-in: drop queued sentences and stop synthesis, but let the
+   * currently scheduled sentence audio finish playing.
+   */
+  function finishCurrentSentence(sessionId: string): Promise<void> {
+    return streamer.gracefulStop(sessionId);
+  }
+
   function importCustomVoice(name: string, style: unknown): string {
     if (!isValidVoiceStylePayload(style)) {
       throw new Error(
@@ -234,6 +242,7 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
     finalizeAssistantSpeech,
     rollbackAssistantSpeech,
     stopSession,
+    finishCurrentSentence,
     resetSettings: () => {
       settings.value = defaultSupertonicTtsSettings();
       persist();

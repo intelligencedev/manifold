@@ -3,6 +3,7 @@ package agentd
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"manifold/internal/agent/prompts"
@@ -93,6 +94,7 @@ func TestApplyAgentdSettings_UsesNormalizedAliases(t *testing.T) {
 		}},
 		SandboxEnabled:               boolPtr(false),
 		SandboxFailIfUnavailable:     boolPtr(true),
+		SandboxReadPaths:             []string{"/private/etc/ssl", "readonly-cache"},
 		SandboxNetworkEnabled:        boolPtr(false),
 		SandboxNetworkAllowedDomains: []string{"example.com"},
 	}
@@ -146,10 +148,13 @@ func TestApplyAgentdSettings_UsesNormalizedAliases(t *testing.T) {
 	if cfg.Exec.Sandbox.Enabled == nil || *cfg.Exec.Sandbox.Enabled {
 		t.Fatalf("expected sandbox enabled=false, got %+v", cfg.Exec.Sandbox.Enabled)
 	}
+	if !reflect.DeepEqual(cfg.Exec.Sandbox.ReadPaths, []string{"/private/etc/ssl", "readonly-cache"}) {
+		t.Fatalf("expected sandbox read paths to apply, got %+v", cfg.Exec.Sandbox.ReadPaths)
+	}
 	if cfg.Exec.Sandbox.Network.Enabled == nil || *cfg.Exec.Sandbox.Network.Enabled || len(cfg.Exec.Sandbox.Network.AllowedDomains) != 1 {
 		t.Fatalf("expected sandbox network settings, got %+v", cfg.Exec.Sandbox.Network)
 	}
-	if got := currentAgentdSettings(cfg); len(got.CommandRules) != 1 || got.CommandRules[0].ID != "allow-go-test" || got.SandboxEnabled == nil || *got.SandboxEnabled {
+	if got := currentAgentdSettings(cfg); len(got.CommandRules) != 1 || got.CommandRules[0].ID != "allow-go-test" || got.SandboxEnabled == nil || *got.SandboxEnabled || !reflect.DeepEqual(got.SandboxReadPaths, []string{"/private/etc/ssl", "readonly-cache"}) {
 		t.Fatalf("expected GET projection to include exec security settings, got %+v", got)
 	}
 }

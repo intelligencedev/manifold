@@ -113,6 +113,7 @@ type agentdSettings struct {
 	CommandRules                 []config.ExecCommandRule `json:"commandRules"`
 	SandboxEnabled               *bool                    `json:"sandboxEnabled,omitempty"`
 	SandboxFailIfUnavailable     *bool                    `json:"sandboxFailIfUnavailable,omitempty"`
+	SandboxReadPaths             []string                 `json:"sandboxReadPaths"`
 	SandboxNetworkEnabled        *bool                    `json:"sandboxNetworkEnabled,omitempty"`
 	SandboxNetworkAllowedDomains []string                 `json:"sandboxNetworkAllowedDomains,omitempty"`
 	MaxCommandSeconds            int                      `json:"maxCommandSeconds"`

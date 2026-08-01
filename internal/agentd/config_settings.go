@@ -105,8 +105,9 @@ func projectRuntimeAgentdSettings(settings *agentdSettings, cfg *config.Config) 
 	settings.CommandRules = append([]config.ExecCommandRule(nil), cfg.Exec.CommandRules...)
 	settings.SandboxEnabled = cfg.Exec.Sandbox.Enabled
 	settings.SandboxFailIfUnavailable = cfg.Exec.Sandbox.FailIfUnavailable
+	settings.SandboxReadPaths = append([]string{}, cfg.Exec.Sandbox.ReadPaths...)
 	settings.SandboxNetworkEnabled = cfg.Exec.Sandbox.Network.Enabled
-	settings.SandboxNetworkAllowedDomains = append([]string(nil), cfg.Exec.Sandbox.Network.AllowedDomains...)
+	settings.SandboxNetworkAllowedDomains = append([]string{}, cfg.Exec.Sandbox.Network.AllowedDomains...)
 	settings.MaxCommandSeconds = cfg.Exec.MaxCommandSeconds
 	settings.OutputTruncateBytes = cfg.OutputTruncateByte
 	settings.MaxTerminalSessions = cfg.Exec.MaxTerminalSessions
@@ -114,7 +115,6 @@ func projectRuntimeAgentdSettings(settings *agentdSettings, cfg *config.Config) 
 	settings.TerminalIdleTTLSeconds = cfg.Exec.TerminalIdleTTLSeconds
 	settings.TerminalOutputBufferBytes = cfg.Exec.TerminalOutputBufferBytes
 }
-
 func projectOpsAgentdSettings(settings *agentdSettings, cfg *config.Config) {
 	settings.OTELServiceName = cfg.Obs.ServiceName
 	settings.ServiceVersion = cfg.Obs.ServiceVersion
@@ -363,6 +363,9 @@ func applyExecSettings(cfg *config.Config, settings agentdSettings) error {
 	}
 	if settings.SandboxFailIfUnavailable != nil {
 		cfg.Exec.Sandbox.FailIfUnavailable = boolPtr(*settings.SandboxFailIfUnavailable)
+	}
+	if settings.SandboxReadPaths != nil {
+		cfg.Exec.Sandbox.ReadPaths = append([]string(nil), settings.SandboxReadPaths...)
 	}
 	if settings.SandboxNetworkEnabled != nil {
 		cfg.Exec.Sandbox.Network.Enabled = boolPtr(*settings.SandboxNetworkEnabled)

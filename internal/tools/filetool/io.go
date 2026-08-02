@@ -3,7 +3,9 @@ package filetool
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +17,66 @@ import (
 
 	"manifold/internal/sandbox"
 )
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func verifyExpectedSHA256(expected string, data []byte) error {
+	return verifyExpectedSHA256Digest(expected, sha256Hex(data))
+}
+
+func verifyExpectedSHA256Digest(expected, actual string) error {
+	expected = strings.TrimSpace(expected)
+	if expected == "" {
+		return nil
+	}
+	decoded, err := hex.DecodeString(expected)
+	if err != nil || len(decoded) != sha256.Size {
+		return errors.New("expected_sha256 must be a 64-character hexadecimal SHA-256 digest")
+	}
+	if !strings.EqualFold(expected, actual) {
+		return fmt.Errorf("file changed since it was read: expected sha256 %s, got %s", expected, actual)
+	}
+	return nil
+}
+
+func fileSHA256AndLineCount(path string) (string, int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+
+	hash := sha256.New()
+	buf := make([]byte, 32*1024)
+	var bytesRead int64
+	var lineCount int
+	var lastByte byte
+	for {
+		n, readErr := f.Read(buf)
+		if n > 0 {
+			chunk := buf[:n]
+			if _, err := hash.Write(chunk); err != nil {
+				return "", 0, err
+			}
+			lineCount += bytes.Count(chunk, []byte{'\n'})
+			bytesRead += int64(n)
+			lastByte = chunk[n-1]
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return "", 0, readErr
+		}
+	}
+	if bytesRead > 0 && lastByte != '\n' {
+		lineCount++
+	}
+	return hex.EncodeToString(hash.Sum(nil)), lineCount, nil
+}
 
 type rootGuard struct {
 	roots []string

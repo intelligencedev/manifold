@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"manifold/internal/filelock"
 	"manifold/internal/observability"
 	"manifold/internal/sandbox"
 )
@@ -87,20 +88,45 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 		}
 	}
 
-	// Resolve per-request base directory from context, defaulting to configured workdir
-	base := sandbox.ResolveBaseDir(ctx, t.Workdir)
-	state := newApplyState(base)
-	touched := make(map[string]struct{})
-
-	for idx, body := range patches {
+	// Resolve per-request base directory from context, defaulting to configured workdir.
+	base, err := filepath.Abs(sandbox.ResolveBaseDir(ctx, t.Workdir))
+	if err != nil {
+		return callResult{OK: false, Error: fmt.Sprintf("resolve project root: %v", err)}, nil
+	}
+	parsedPatches := make([]*Patch, 0, len(patches))
+	paths := make([]string, 0, len(patches))
+	for _, body := range patches {
 		parsed, err := ParsePatch(body)
 		if err != nil {
 			return callResult{OK: false, Error: err.Error()}, nil
 		}
+		for _, h := range parsed.Hunks {
+			path, err := t.normalizePath(base, h.Path)
+			if err != nil {
+				return callResult{OK: false, Error: err.Error()}, nil
+			}
+			paths = append(paths, filepath.Join(base, path))
+			if h.MovePath != "" {
+				movePath, err := t.normalizePath(base, h.MovePath)
+				if err != nil {
+					return callResult{OK: false, Error: err.Error()}, nil
+				}
+				paths = append(paths, filepath.Join(base, movePath))
+			}
+		}
+		parsedPatches = append(parsedPatches, parsed)
+	}
+
+	unlock := filelock.Lock(paths...)
+	defer unlock()
+
+	state := newApplyState(base)
+	touched := make(map[string]struct{})
+	for idx, parsed := range parsedPatches {
 		if len(parsed.Hunks) == 0 {
 			continue
 		}
-		if err := t.applyParsedPatch(ctx, state, parsed, touched); err != nil {
+		if err := t.applyParsedPatch(ctx, base, state, parsed, touched); err != nil {
 			return callResult{OK: false, Error: fmt.Sprintf("patch %d: %v", idx+1, err)}, nil
 		}
 	}
@@ -125,11 +151,11 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	return callResult{OK: true, Files: files, Added: added, Modified: modified, Deleted: deleted, Moves: moves}, nil
 }
 
-func (t *Tool) applyParsedPatch(ctx context.Context, state *applyState, patch *Patch, touched map[string]struct{}) error {
+func (t *Tool) applyParsedPatch(ctx context.Context, base string, state *applyState, patch *Patch, touched map[string]struct{}) error {
 	for _, h := range patch.Hunks {
 		switch h.Kind {
 		case hunkAdd:
-			path, err := t.normalizePath(h.Path)
+			path, err := t.normalizePath(base, h.Path)
 			if err != nil {
 				return err
 			}
@@ -141,7 +167,7 @@ func (t *Tool) applyParsedPatch(ctx context.Context, state *applyState, patch *P
 			}
 			touched[path] = struct{}{}
 		case hunkDelete:
-			path, err := t.normalizePath(h.Path)
+			path, err := t.normalizePath(base, h.Path)
 			if err != nil {
 				return err
 			}
@@ -150,13 +176,13 @@ func (t *Tool) applyParsedPatch(ctx context.Context, state *applyState, patch *P
 			}
 			touched[path] = struct{}{}
 		case hunkUpdate:
-			path, err := t.normalizePath(h.Path)
+			path, err := t.normalizePath(base, h.Path)
 			if err != nil {
 				return err
 			}
 			movePath := ""
 			if h.MovePath != "" {
-				movePath, err = t.normalizePath(h.MovePath)
+				movePath, err = t.normalizePath(base, h.MovePath)
 				if err != nil {
 					return err
 				}
@@ -175,7 +201,7 @@ func (t *Tool) applyParsedPatch(ctx context.Context, state *applyState, patch *P
 	return nil
 }
 
-func (t *Tool) normalizePath(path string) (string, error) {
+func (t *Tool) normalizePath(base, path string) (string, error) {
 	candidate := strings.TrimSpace(path)
 	if candidate == "" {
 		return "", fmt.Errorf("empty path")
@@ -187,18 +213,18 @@ func (t *Tool) normalizePath(path string) (string, error) {
 
 	if filepath.IsAbs(candidate) {
 		abs := filepath.Clean(candidate)
-		rel, err := filepath.Rel(t.Workdir, abs)
+		rel, err := filepath.Rel(base, abs)
 		if err != nil {
 			return "", fmt.Errorf("path %s outside workdir", path)
 		}
-		if strings.HasPrefix(rel, "..") || rel == "." && abs != t.Workdir {
+		if strings.HasPrefix(rel, "..") || rel == "." && abs != base {
 			return "", fmt.Errorf("path %s escapes workdir", path)
 		}
 		candidate = rel
 	}
 
 	cleaned := filepath.Clean(candidate)
-	rel, err := sandbox.SanitizeArg(t.Workdir, cleaned)
+	rel, err := sandbox.SanitizeArg(base, cleaned)
 	if err != nil {
 		return "", err
 	}

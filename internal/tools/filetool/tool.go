@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"manifold/internal/config"
+	"manifold/internal/filelock"
 )
 
 const (
@@ -44,6 +45,8 @@ type readFileEntry struct {
 	NextOffset int64  `json:"next_offset_bytes,omitempty"`
 	BytesRead  int    `json:"bytes_read,omitempty"`
 	Truncated  bool   `json:"truncated,omitempty"`
+	SHA256     string `json:"sha256,omitempty"`
+	LineCount  int    `json:"line_count,omitempty"`
 	Error      string `json:"error,omitempty"`
 }
 
@@ -58,6 +61,8 @@ type readResult struct {
 	NextOffset int64           `json:"next_offset_bytes,omitempty"`
 	BytesRead  int             `json:"bytes_read,omitempty"`
 	Truncated  bool            `json:"truncated,omitempty"`
+	SHA256     string          `json:"sha256,omitempty"`
+	LineCount  int             `json:"line_count,omitempty"`
 	Files      []readFileEntry `json:"files,omitempty"`
 }
 
@@ -80,7 +85,7 @@ func (t *readTool) Name() string { return "file_read" }
 func (t *readTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Read one or more files from the current project workspace. Paths are relative to the project root.",
+		"description": "Read one or more files from the current project workspace. Paths are relative to the project root. Text responses include a SHA-256 digest and total line count; pass the digest as expected_sha256 when editing a file you just read.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -134,6 +139,8 @@ func (t *readTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 			NextOffset: entry.NextOffset,
 			BytesRead:  entry.BytesRead,
 			Truncated:  entry.Truncated,
+			SHA256:     entry.SHA256,
+			LineCount:  entry.LineCount,
 		}, nil
 	}
 
@@ -188,7 +195,14 @@ func readOneFile(base, path string, offset int64, maxBytes int) readFileEntry {
 		entry.Error = "path is a directory"
 		return entry
 	}
+	unlock := filelock.Lock(full)
+	defer unlock()
 	data, truncated, err := readLimitedAt(full, offset, maxBytes)
+	if err != nil {
+		entry.Error = err.Error()
+		return entry
+	}
+	sha256, lineCount, err := fileSHA256AndLineCount(full)
 	if err != nil {
 		entry.Error = err.Error()
 		return entry
@@ -203,6 +217,8 @@ func readOneFile(base, path string, offset int64, maxBytes int) readFileEntry {
 	entry.NextOffset = offset + int64(len(data))
 	entry.BytesRead = len(data)
 	entry.Truncated = truncated
+	entry.SHA256 = sha256
+	entry.LineCount = lineCount
 	return entry
 }
 
@@ -212,9 +228,10 @@ type writeTool struct {
 }
 
 type writeArgs struct {
-	Path     string `json:"path"`
-	Content  string `json:"content"`
-	Encoding string `json:"encoding"`
+	Path           string `json:"path"`
+	Content        string `json:"content"`
+	Encoding       string `json:"encoding"`
+	ExpectedSHA256 string `json:"expected_sha256"`
 }
 
 type writeResult struct {
@@ -223,6 +240,7 @@ type writeResult struct {
 	Path    string `json:"path,omitempty"`
 	Bytes   int    `json:"bytes,omitempty"`
 	Created bool   `json:"created,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
 }
 
 func NewWriteTool(allowedRoots []string, maxBytes int) *writeTool {
@@ -240,13 +258,14 @@ func (t *writeTool) Name() string { return "file_write" }
 func (t *writeTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Create or overwrite a single file in the current project workspace.",
+		"description": "Create a file or intentionally replace an entire file in the current project workspace. For a targeted edit, use file_edit or apply_patch instead.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":     map[string]any{"type": "string", "description": "File path relative to the project root."},
-				"content":  map[string]any{"type": "string", "description": "File contents."},
-				"encoding": map[string]any{"type": "string", "description": "Content encoding: utf-8 (default) or base64."},
+				"path":            map[string]any{"type": "string", "description": "File path relative to the project root."},
+				"content":         map[string]any{"type": "string", "description": "File contents."},
+				"encoding":        map[string]any{"type": "string", "description": "Content encoding: utf-8 (default) or base64."},
+				"expected_sha256": map[string]any{"type": "string", "description": "Optional SHA-256 from file_read. The write fails if an existing file changed after it was read."},
 			},
 			"required": []string{"path", "content"},
 		},
@@ -277,6 +296,8 @@ func (t *writeTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 	if t.maxBytes > 0 && len(data) > t.maxBytes {
 		return writeResult{OK: false, Error: fmt.Sprintf("content exceeds limit (%d > %d bytes)", len(data), t.maxBytes)}, nil
 	}
+	unlock := filelock.Lock(full)
+	defer unlock()
 
 	var perm fs.FileMode = 0o644
 	created := true
@@ -288,9 +309,18 @@ func (t *writeTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 		if info.IsDir() {
 			return writeResult{OK: false, Error: "path is a directory"}, nil
 		}
+		current, err := os.ReadFile(full)
+		if err != nil {
+			return writeResult{OK: false, Error: err.Error()}, nil
+		}
+		if err := verifyExpectedSHA256(args.ExpectedSHA256, current); err != nil {
+			return writeResult{OK: false, Error: err.Error()}, nil
+		}
 		perm = info.Mode().Perm()
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return writeResult{OK: false, Error: err.Error()}, nil
+	} else if strings.TrimSpace(args.ExpectedSHA256) != "" {
+		return writeResult{OK: false, Error: "file changed since it was read: file does not exist"}, nil
 	}
 
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -305,6 +335,7 @@ func (t *writeTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 		Path:    filepath.ToSlash(rel),
 		Bytes:   len(data),
 		Created: created,
+		SHA256:  sha256Hex(data),
 	}, nil
 }
 
@@ -314,10 +345,11 @@ type patchTool struct {
 }
 
 type patchArgs struct {
-	Path      string `json:"path"`
-	StartLine int    `json:"start_line"`
-	EndLine   int    `json:"end_line"`
-	Content   string `json:"content"`
+	Path           string `json:"path"`
+	StartLine      int    `json:"start_line"`
+	EndLine        int    `json:"end_line"`
+	Content        string `json:"content"`
+	ExpectedSHA256 string `json:"expected_sha256"`
 }
 
 type patchResult struct {
@@ -328,6 +360,7 @@ type patchResult struct {
 	EndLine      int    `json:"end_line,omitempty"`
 	LineCount    int    `json:"line_count,omitempty"`
 	NewLineCount int    `json:"new_line_count,omitempty"`
+	SHA256       string `json:"sha256,omitempty"`
 }
 
 func NewPatchTool(allowedRoots []string, maxFileBytes int64) *patchTool {
@@ -342,14 +375,15 @@ func (t *patchTool) Name() string { return "file_patch" }
 func (t *patchTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Replace a specific line range in a single text file without modifying other lines. Handles large files without loading them entirely into memory.",
+		"description": "Legacy line-range editor. Prefer file_edit with a unique old_content block, or apply_patch for contextual multi-file changes. Handles large files without loading them entirely into memory.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":       map[string]any{"type": "string", "description": "File path relative to the project root."},
-				"start_line": map[string]any{"type": "integer", "minimum": 1, "description": "1-based start line (inclusive)."},
-				"end_line":   map[string]any{"type": "integer", "minimum": 1, "description": "1-based end line (inclusive)."},
-				"content":    map[string]any{"type": "string", "description": "Replacement text for the specified line range."},
+				"path":            map[string]any{"type": "string", "description": "File path relative to the project root."},
+				"start_line":      map[string]any{"type": "integer", "minimum": 1, "description": "1-based start line (inclusive)."},
+				"end_line":        map[string]any{"type": "integer", "minimum": 1, "description": "1-based end line (inclusive)."},
+				"content":         map[string]any{"type": "string", "description": "Replacement text for the specified line range."},
+				"expected_sha256": map[string]any{"type": "string", "description": "Optional SHA-256 from file_read. The patch fails if the file changed after it was read."},
 			},
 			"required": []string{"path", "start_line", "end_line", "content"},
 		},
@@ -376,6 +410,8 @@ func (t *patchTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 	if err != nil {
 		return patchResult{OK: false, Error: fmt.Sprintf("invalid path: %v", err)}, nil
 	}
+	unlock := filelock.Lock(full)
+	defer unlock()
 	info, err := os.Lstat(full)
 	if err != nil {
 		return patchResult{OK: false, Error: err.Error()}, nil
@@ -388,6 +424,13 @@ func (t *patchTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 	if t.maxFileBytes > 0 && info.Size() > t.maxFileBytes {
 		return patchResult{OK: false, Error: fmt.Sprintf("file exceeds size limit (%d > %d bytes)", info.Size(), t.maxFileBytes)}, nil
+	}
+	sha256, _, err := fileSHA256AndLineCount(full)
+	if err != nil {
+		return patchResult{OK: false, Error: err.Error()}, nil
+	}
+	if err := verifyExpectedSHA256Digest(args.ExpectedSHA256, sha256); err != nil {
+		return patchResult{OK: false, Error: err.Error()}, nil
 	}
 	span, err := locateLineRange(full, args.StartLine, args.EndLine)
 	if err != nil {
@@ -404,6 +447,10 @@ func (t *patchTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 	if err := replaceFileRange(full, span.startOffset, span.endOffset, replacement, info.Mode().Perm()); err != nil {
 		return patchResult{OK: false, Error: fmt.Sprintf("write file: %v", err)}, nil
 	}
+	updatedSHA256, _, err := fileSHA256AndLineCount(full)
+	if err != nil {
+		return patchResult{OK: false, Error: err.Error()}, nil
+	}
 
 	return patchResult{
 		OK:           true,
@@ -412,6 +459,7 @@ func (t *patchTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 		EndLine:      args.EndLine,
 		LineCount:    span.lineCount,
 		NewLineCount: span.lineCount - (args.EndLine - args.StartLine + 1) + replacementLineCount(args.Content),
+		SHA256:       updatedSHA256,
 	}, nil
 }
 
@@ -577,6 +625,8 @@ func (t *deleteTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 	if err != nil {
 		return deleteResult{OK: false, Error: fmt.Sprintf("invalid path: %v", err)}, nil
 	}
+	unlock := filelock.Lock(full)
+	defer unlock()
 	info, err := os.Lstat(full)
 	if err != nil {
 		return deleteResult{OK: false, Error: err.Error()}, nil

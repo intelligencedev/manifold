@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"manifold/internal/sandbox"
 )
 
 func TestToolCallAppliesPatchEndToEnd(t *testing.T) {
@@ -96,4 +98,24 @@ func TestJSONSchemaParametersCompliant(t *testing.T) {
 		_, exists := params[key]
 		require.Falsef(t, exists, "schema unexpectedly contains %s", key)
 	}
+}
+
+func TestToolCallUsesRequestBaseDirectory(t *testing.T) {
+	t.Parallel()
+
+	configuredWorkdir := t.TempDir()
+	mountedProject := t.TempDir()
+	tool := New(configuredWorkdir)
+	patch := "*** Begin Patch\n*** Add File: from-mounted-project.txt\n+created\n*** End Patch"
+	payload, err := json.Marshal(map[string]any{"patch": patch})
+	require.NoError(t, err)
+
+	_, err = tool.Call(sandbox.WithAuthorizedRoot(context.Background(), mountedProject), payload)
+	require.NoError(t, err)
+
+	data, err := os.ReadFile(filepath.Join(mountedProject, "from-mounted-project.txt"))
+	require.NoError(t, err)
+	require.Equal(t, "created\n", string(data))
+	_, err = os.Stat(filepath.Join(configuredWorkdir, "from-mounted-project.txt"))
+	require.True(t, os.IsNotExist(err))
 }

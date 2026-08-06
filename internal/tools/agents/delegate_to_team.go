@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"manifold/internal/desktopdiscovery"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
 )
@@ -17,8 +18,7 @@ import (
 // DelegateToTeamTool performs a synchronous HTTP call to the local /agent/run endpoint
 // to invoke a team's orchestrator (via ?group=) and returns its output.
 type DelegateToTeamTool struct {
-	httpClient *http.Client
-	baseURL    string // e.g., http://127.0.0.1:32180
+	resolver *desktopdiscovery.Resolver
 	// defaultTimeout is applied when the parent context has no deadline and
 	// the caller did not specify timeout_ms.
 	defaultTimeout time.Duration
@@ -42,14 +42,22 @@ func NewDelegateToTeamTool(httpClient *http.Client, baseURL string, defaultTimeo
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
-	if baseURL == "" {
-		baseURL = "http://127.0.0.1:32180"
-	}
 	var def time.Duration
 	if defaultTimeoutSeconds > 0 {
 		def = time.Duration(defaultTimeoutSeconds) * time.Second
 	}
-	return &DelegateToTeamTool{httpClient: httpClient, baseURL: baseURL, defaultTimeout: def}
+	return &DelegateToTeamTool{resolver: desktopdiscovery.NewResolver(httpClient).WithBaseURL(baseURL), defaultTimeout: def}
+}
+
+// WithAccessToken returns a copy of t whose requests inject the given process-local
+// desktop token. The token is held in memory only and never persisted.
+func (t *DelegateToTeamTool) WithAccessToken(token string) *DelegateToTeamTool {
+	if token == "" {
+		return t
+	}
+	c := *t
+	c.resolver = t.resolver.WithToken(token)
+	return &c
 }
 
 func (t *DelegateToTeamTool) Name() string { return "delegate_to_team" }
@@ -119,7 +127,7 @@ func (t *DelegateToTeamTool) Call(ctx context.Context, raw json.RawMessage) (any
 	}
 
 	scope := resolveDelegatedRunScope(ctx, args.SessionID, args.ProjectID, args.ObjectiveID, args.RoomID)
-	endpoint := agentRunURL(t.baseURL, map[string]string{"group": strings.TrimSpace(args.Team)})
+	endpoint := agentRunURL(t.resolvedBaseURL(), map[string]string{"group": strings.TrimSpace(args.Team)})
 	runCtx, cancel := t.runContext(ctx, args)
 	if cancel != nil {
 		defer cancel()
@@ -159,9 +167,12 @@ func (t *DelegateToTeamTool) runContext(ctx context.Context, args delegateToTeam
 	return ctx, nil
 }
 
+func (t *DelegateToTeamTool) resolvedBaseURL() string {
+	return t.resolver.BaseURL()
+}
+
 func (t *DelegateToTeamTool) client(args delegateToTeamArgs) *http.Client {
-	c := *t.httpClient
-	client := &c
+	client := t.resolver.Client()
 	if args.TimeoutMS > 0 {
 		client.Timeout = time.Duration(args.TimeoutMS) * time.Millisecond
 	} else if t.defaultTimeout > 0 {

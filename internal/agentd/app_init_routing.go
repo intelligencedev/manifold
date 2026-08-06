@@ -28,7 +28,7 @@ type appRouting struct {
 	agentCallTool    *agenttools.AgentCallTool
 }
 
-func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Client, mgr databases.Manager, tooling appTooling) appRouting {
+func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Client, accessToken string, mgr databases.Manager, tooling appTooling) appRouting {
 	wsMgr := workspaces.NewManager(cfg)
 	log.Info().Str("mode", wsMgr.Mode()).Msg("workspace_manager_initialized")
 
@@ -36,7 +36,7 @@ func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	specReg.SetMaxSteps(cfg.MaxSteps)
 	specReg.SetPromptOverrides(promptInstructionOverrides(cfg))
 	specReg.SetRequestInfoEnabled(config.RequestInfoEnabled(cfg.RequestInfoEnabled))
-	agentCallTool := registerSpecialistTools(cfg, httpClient, tooling.registry, specReg, wsMgr)
+	agentCallTool := registerSpecialistTools(cfg, httpClient, accessToken, tooling.registry, specReg, wsMgr)
 
 	mcpMgr := registerSharedMCPServers(ctx, cfg, mgr, tooling.baseRegistry)
 	mcpPool := initMCPPool(ctx, cfg, mgr, wsMgr, tooling.baseRegistry)
@@ -53,15 +53,18 @@ func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	}
 }
 
-func registerSpecialistTools(cfg *config.Config, httpClient *http.Client, toolRegistry tools.Registry, specReg *specialists.Registry, wsMgr workspaces.WorkspaceManager) *agenttools.AgentCallTool {
+func registerSpecialistTools(cfg *config.Config, httpClient *http.Client, accessToken string, toolRegistry tools.Registry, specReg *specialists.Registry, wsMgr workspaces.WorkspaceManager) *agenttools.AgentCallTool {
 	agentCallTool := agenttools.NewAgentCallTool(toolRegistry, specReg, wsMgr)
 	agentCallTool.SetDefaultMaxSteps(cfg.MaxSteps)
 	agentCallTool.SetDefaultTimeoutSeconds(cfg.AgentRunTimeoutSeconds)
 	level, zones, currentMax := cfg.LexMinify.EngineSettings()
 	agentCallTool.SetLexMinify(level, zones, currentMax)
 	toolRegistry.Register(agentCallTool)
-	toolRegistry.Register(agenttools.NewAskAgentTool(httpClient, "http://127.0.0.1:32180", cfg.AgentRunTimeoutSeconds))
-	toolRegistry.Register(agenttools.NewDelegateToTeamTool(httpClient, "http://127.0.0.1:32180", 0))
+
+	askAgent := agenttools.NewAskAgentTool(httpClient, "", cfg.AgentRunTimeoutSeconds)
+	toolRegistry.Register(askAgent.WithAccessToken(accessToken))
+	delegateToTeam := agenttools.NewDelegateToTeamTool(httpClient, "", 0)
+	toolRegistry.Register(delegateToTeam.WithAccessToken(accessToken))
 	return agentCallTool
 }
 

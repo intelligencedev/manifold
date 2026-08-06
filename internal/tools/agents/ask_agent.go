@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"manifold/internal/desktopdiscovery"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
 	"manifold/internal/sandbox"
@@ -18,8 +19,7 @@ import (
 // to invoke another agent (optionally a named specialist) and returns its output.
 // This is a simple RPC-style delegator for local, in-process orchestration.
 type AskAgentTool struct {
-	httpClient *http.Client
-	baseURL    string // e.g., http://127.0.0.1:32180
+	resolver *desktopdiscovery.Resolver
 	// defaultTimeout is applied when the parent context has no deadline and
 	// the caller did not specify timeout_ms. Intended to honor
 	// AGENT_RUN_TIMEOUT_SECONDS for non-stream /agent/run.
@@ -44,14 +44,22 @@ func NewAskAgentTool(httpClient *http.Client, baseURL string, defaultTimeoutSeco
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
-	if baseURL == "" {
-		baseURL = "http://127.0.0.1:32180"
-	}
 	var def time.Duration
 	if defaultTimeoutSeconds > 0 {
 		def = time.Duration(defaultTimeoutSeconds) * time.Second
 	}
-	return &AskAgentTool{httpClient: httpClient, baseURL: baseURL, defaultTimeout: def}
+	return &AskAgentTool{resolver: desktopdiscovery.NewResolver(httpClient).WithBaseURL(baseURL), defaultTimeout: def}
+}
+
+// WithAccessToken returns a copy of t whose requests inject the given process-local
+// desktop token. The token is held in memory only and never persisted.
+func (t *AskAgentTool) WithAccessToken(token string) *AskAgentTool {
+	if token == "" {
+		return t
+	}
+	c := *t
+	c.resolver = t.resolver.WithToken(token)
+	return &c
 }
 
 func (t *AskAgentTool) Name() string { return "ask_agent" }
@@ -115,7 +123,7 @@ func (t *AskAgentTool) Call(ctx context.Context, raw json.RawMessage) (any, erro
 	}
 
 	scope := resolveDelegatedRunScope(ctx, args.SessionID, args.ProjectID, args.ObjectiveID, args.RoomID)
-	endpoint := agentRunURL(t.baseURL, map[string]string{"specialist": args.To})
+	endpoint := agentRunURL(t.resolvedBaseURL(), map[string]string{"specialist": args.To})
 	runCtx, cancel := t.runContext(ctx, args)
 	if cancel != nil {
 		defer cancel()
@@ -158,18 +166,21 @@ func setDelegatedHeaders(ctx context.Context, req *http.Request) {
 	}
 }
 
+func (t *AskAgentTool) resolvedBaseURL() string {
+	return t.resolver.BaseURL()
+}
+
 func (t *AskAgentTool) client(args askAgentArgs, ctx context.Context) *http.Client {
+	client := t.resolver.Client()
 	if args.TimeoutMS > 0 {
-		c := *t.httpClient
-		c.Timeout = time.Duration(args.TimeoutMS) * time.Millisecond
-		return &c
+		client.Timeout = time.Duration(args.TimeoutMS) * time.Millisecond
+		return client
 	}
 	if _, hasDeadline := ctx.Deadline(); !hasDeadline && t.defaultTimeout > 0 {
-		c := *t.httpClient
-		c.Timeout = t.defaultTimeout
-		return &c
+		client.Timeout = t.defaultTimeout
+		return client
 	}
-	return t.httpClient
+	return client
 }
 
 func logAskAgentCall(ctx context.Context, client *http.Client, timeoutMS int, endpoint string) {

@@ -50,6 +50,7 @@ type app struct {
 	primaryCredentialStore  PrimaryCredentialStore
 	providerAuth            *providerauth.Manager
 	singleUser              bool
+	accessToken             string
 	httpClient              *http.Client
 	bornTTS                 bornTTSHolder
 	moonshineSTT            moonshineHolder

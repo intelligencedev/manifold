@@ -281,7 +281,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 	if opts.PrimaryCredentialStore != nil {
 		providerAuth = providerauth.NewManager(opts.PrimaryCredentialStore)
 	}
-	a, err := newApp(ctx, &cfg, providerAuth)
+	a, err := newApp(ctx, &cfg, providerAuth, opts.AccessToken)
 	if err != nil {
 		shutdownTelemetry(shutdownOTel)
 		return nil, nil, fmt.Errorf("agentd: initialize application: %w", err)

@@ -11,12 +11,13 @@ import (
 	"manifold/internal/providerauth"
 )
 
-func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.Manager) (*app, error) {
-	startup, err := buildAppStartup(ctx, cfg, providerAuth)
+func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.Manager, accessToken string) (*app, error) {
+	startup, err := buildAppStartup(ctx, cfg, providerAuth, accessToken)
 	if err != nil {
 		return nil, err
 	}
 	app := newAppShell(startup.shellDeps(cfg))
+	app.accessToken = accessToken
 	app.providerAuth = providerAuth
 	app.specRegistry.SetAuthResolver(providerAuth)
 	if err := app.initPersistentServices(ctx, cfg); err != nil {

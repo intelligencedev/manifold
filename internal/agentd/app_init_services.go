@@ -59,7 +59,7 @@ type appStartupDeps struct {
 	routing         appRouting
 }
 
-func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *providerauth.Manager) (appStartupDeps, error) {
+func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *providerauth.Manager, accessToken string) (appStartupDeps, error) {
 	httpClient := observability.NewHTTPClient(nil)
 	if len(cfg.LLMClient.OpenAI.ExtraHeaders) > 0 {
 		httpClient = observability.WithHeaders(httpClient, cfg.LLMClient.OpenAI.ExtraHeaders)
@@ -86,7 +86,7 @@ func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *prov
 	if err != nil {
 		return appStartupDeps{}, err
 	}
-	routing := initAppRouting(ctx, cfg, httpClient, mgr, tooling)
+	routing := initAppRouting(ctx, cfg, httpClient, accessToken, mgr, tooling)
 	return appStartupDeps{
 		httpClient:      httpClient,
 		llm:             llm,

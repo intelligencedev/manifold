@@ -18,6 +18,7 @@ import (
 	"manifold/internal/credentials"
 	"manifold/internal/desktop"
 	"manifold/internal/desktopauth"
+	"manifold/internal/desktopdiscovery"
 )
 
 func main() {
@@ -69,8 +70,15 @@ func main() {
 			log.Fatal(err)
 		}
 		backendURL = backend.URL()
+		// Publish the live endpoint + token atomically so external agents and
+		// internal self-call tools can authenticate. Overwrites any stale file
+		// from a crashed earlier run.
+		if err := desktopdiscovery.Write(backendURL, accessToken); err != nil {
+			log.Printf("desktop discovery write failed: %v", err)
+		}
 		defer shutdownBackend(backend)
 	}
+	defer desktopdiscovery.Remove()
 
 	handler, err := desktop.NewHandler(desktop.Options{
 		BackendURL:  backendURL,

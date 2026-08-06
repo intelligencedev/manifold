@@ -550,6 +550,7 @@ type SessionMemorySettings = {
   memoryEnabled?: boolean;
   evolvingMemoryEnabled?: boolean;
   beliefMemoryEnabled?: boolean;
+  zeroMemEnabled?: boolean;
 };
 
 async function updateSessionMemorySettings(
@@ -559,11 +560,20 @@ async function updateSessionMemorySettings(
 ) {
   const existing = findSession(state, sessionId);
   const nextMemory = nextMemoryEnabled(existing, settings);
-  if (existing && (existing.memoryEnabled ?? false) === nextMemory) {
+  const nextZeroMem =
+    typeof settings.zeroMemEnabled === "boolean"
+      ? settings.zeroMemEnabled
+      : (existing?.zeroMemEnabled ?? false);
+  if (
+    existing &&
+    (existing.memoryEnabled ?? false) === nextMemory &&
+    (existing.zeroMemEnabled ?? false) === nextZeroMem
+  ) {
     return existing;
   }
   const updated = await apiUpdateChatSessionMemorySettings(sessionId, {
     memoryEnabled: nextMemory,
+    zeroMemEnabled: nextZeroMem,
   });
   return upsertUpdatedSession(state, updated);
 }

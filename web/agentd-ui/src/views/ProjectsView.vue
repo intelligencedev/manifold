@@ -251,7 +251,7 @@ onMounted(() => {
   });
   void store.ensureProjects().then(async () => {
     await store.initFromPreferences();
-    await store.ensureTree(cwd.value);
+    await store.ensureTree(cwd.value, { force: true });
     void store.refresh({ includeUsage: true });
   });
 });
@@ -340,7 +340,7 @@ async function bulkDelete() {
 
 async function openDir(path: string) {
   cwd.value = path || ".";
-  await store.ensureTree(cwd.value);
+  await store.ensureTree(cwd.value, { force: true });
   selectedFile.value = "";
 }
 
@@ -462,7 +462,7 @@ watch(
     editorContent.value = "";
     editorDirty.value = false;
     editorError.value = "";
-    void store.ensureTree(".");
+    void store.ensureTree(".", { force: true });
   },
 );
 

@@ -433,6 +433,8 @@ type patchChatSessionRequest struct {
 	LegacyEvolvingMemoryEnabled *bool   `json:"evolving_memory_enabled"`
 	BeliefMemoryEnabled         *bool   `json:"beliefMemoryEnabled"`
 	LegacyBeliefMemoryEnabled   *bool   `json:"belief_memory_enabled"`
+	ZeroMemEnabled              *bool   `json:"zeroMemEnabled"`
+	LegacyZeroMemEnabled        *bool   `json:"zero_mem_enabled"`
 	CommandPolicyAllowAll       *bool   `json:"commandPolicyAllowAll"`
 	ActiveSpecialist            *string `json:"activeSpecialist"`
 	LegacyActiveSpecialist      *string `json:"active_specialist"`
@@ -441,7 +443,7 @@ type patchChatSessionRequest struct {
 	Pinned                      *bool   `json:"pinned"`
 }
 
-func (b patchChatSessionRequest) normalized() (*string, *bool, *bool, *bool, *bool, *string, *string, *bool) {
+func (b patchChatSessionRequest) normalized() (*string, *bool, *bool, *bool, *bool, *bool, *string, *string, *bool) {
 	projectID := b.ProjectID
 	if projectID == nil {
 		projectID = b.LegacyProjectID
@@ -458,6 +460,10 @@ func (b patchChatSessionRequest) normalized() (*string, *bool, *bool, *bool, *bo
 	if beliefMemoryEnabled == nil {
 		beliefMemoryEnabled = b.LegacyBeliefMemoryEnabled
 	}
+	zeroMemEnabled := b.ZeroMemEnabled
+	if zeroMemEnabled == nil {
+		zeroMemEnabled = b.LegacyZeroMemEnabled
+	}
 	activeSpecialist := b.ActiveSpecialist
 	if activeSpecialist == nil {
 		activeSpecialist = b.LegacyActiveSpecialist
@@ -466,7 +472,7 @@ func (b patchChatSessionRequest) normalized() (*string, *bool, *bool, *bool, *bo
 	if activeTeam == nil {
 		activeTeam = b.LegacyActiveTeam
 	}
-	return projectID, memoryEnabled, evolvingMemoryEnabled, beliefMemoryEnabled, b.CommandPolicyAllowAll, activeSpecialist, activeTeam, b.Pinned
+	return projectID, memoryEnabled, evolvingMemoryEnabled, beliefMemoryEnabled, zeroMemEnabled, b.CommandPolicyAllowAll, activeSpecialist, activeTeam, b.Pinned
 }
 
 func (a *app) patchChatSession(
@@ -482,8 +488,8 @@ func (a *app) patchChatSession(
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	projectID, memoryEnabled, evolvingMemoryEnabled, beliefMemoryEnabled, commandPolicyAllowAll, activeSpecialist, activeTeam, pinned := body.normalized()
-	if body.Name == nil && projectID == nil && memoryEnabled == nil && evolvingMemoryEnabled == nil && beliefMemoryEnabled == nil && commandPolicyAllowAll == nil && activeSpecialist == nil && activeTeam == nil && pinned == nil {
+	projectID, memoryEnabled, evolvingMemoryEnabled, beliefMemoryEnabled, zeroMemEnabled, commandPolicyAllowAll, activeSpecialist, activeTeam, pinned := body.normalized()
+	if body.Name == nil && projectID == nil && memoryEnabled == nil && evolvingMemoryEnabled == nil && beliefMemoryEnabled == nil && zeroMemEnabled == nil && commandPolicyAllowAll == nil && activeSpecialist == nil && activeTeam == nil && pinned == nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
@@ -491,9 +497,9 @@ func (a *app) patchChatSession(
 	if !ok {
 		return
 	}
-	if memoryEnabled != nil || evolvingMemoryEnabled != nil || beliefMemoryEnabled != nil {
+	if memoryEnabled != nil || evolvingMemoryEnabled != nil || beliefMemoryEnabled != nil || zeroMemEnabled != nil {
 		var err error
-		sess, err = a.patchChatSessionMemorySettings(r.Context(), userID, sessionID, sess, memoryEnabled, evolvingMemoryEnabled, beliefMemoryEnabled)
+		sess, err = a.patchChatSessionMemorySettings(r.Context(), userID, sessionID, sess, memoryEnabled, evolvingMemoryEnabled, beliefMemoryEnabled, zeroMemEnabled)
 		if err != nil {
 			writeChatDetailStoreError(w, r, err, sessionID, "set_chat_session_memory_settings")
 			return
@@ -619,6 +625,7 @@ func (a *app) patchChatSessionMemorySettings(
 	memoryEnabled *bool,
 	evolvingMemoryEnabled *bool,
 	beliefMemoryEnabled *bool,
+	zeroMemEnabled *bool,
 ) (persist.ChatSession, error) {
 	if sess.ID == "" {
 		var err error
@@ -639,6 +646,9 @@ func (a *app) patchChatSessionMemorySettings(
 		}
 		nextSettings.MemoryEnabled = nextSettings.EvolvingMemoryEnabled && nextSettings.BeliefMemoryEnabled
 	}
+	if zeroMemEnabled != nil {
+		nextSettings.ZeroMemEnabled = *zeroMemEnabled
+	}
 	nextSettings.EvolvingMemoryEnabled = nextSettings.MemoryEnabled
 	nextSettings.BeliefMemoryEnabled = nextSettings.MemoryEnabled
 	return a.chatStore.SetSessionMemorySettings(
@@ -648,6 +658,7 @@ func (a *app) patchChatSessionMemorySettings(
 		nextSettings.MemoryEnabled,
 		nextSettings.EvolvingMemoryEnabled,
 		nextSettings.BeliefMemoryEnabled,
+		nextSettings.ZeroMemEnabled,
 	)
 }
 

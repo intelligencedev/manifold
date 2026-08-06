@@ -192,7 +192,7 @@ func (s *memChatStore) SetSessionProject(ctx context.Context, userID *int64, id,
 	return s.sessionWithMessageCountLocked(sess), nil
 }
 
-func (s *memChatStore) SetSessionMemorySettings(ctx context.Context, userID *int64, id string, memoryEnabled bool, evolvingMemoryEnabled bool, beliefMemoryEnabled bool) (persistence.ChatSession, error) {
+func (s *memChatStore) SetSessionMemorySettings(ctx context.Context, userID *int64, id string, memoryEnabled bool, evolvingMemoryEnabled bool, beliefMemoryEnabled bool, zeroMemEnabled bool) (persistence.ChatSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, ok := s.sessions[id]
@@ -205,6 +205,7 @@ func (s *memChatStore) SetSessionMemorySettings(ctx context.Context, userID *int
 	sess.MemoryEnabled = memoryEnabled
 	sess.EvolvingMemoryEnabled = memoryEnabled
 	sess.BeliefMemoryEnabled = memoryEnabled
+	sess.ZeroMemEnabled = zeroMemEnabled
 	sess.UpdatedAt = time.Now().UTC()
 	s.sessions[id] = sess
 	return s.sessionWithMessageCountLocked(sess), nil

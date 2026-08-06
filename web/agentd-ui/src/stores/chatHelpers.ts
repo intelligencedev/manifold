@@ -126,6 +126,7 @@ export function normalizeSessionMeta(meta: ChatSessionMeta): ChatSessionMeta {
     memory_enabled?: unknown;
     evolving_memory_enabled?: unknown;
     belief_memory_enabled?: unknown;
+    zero_mem_enabled?: unknown;
     command_policy_allow_all?: unknown;
     active_specialist?: unknown;
     active_team?: unknown;
@@ -153,6 +154,7 @@ export function normalizeSessionMeta(meta: ChatSessionMeta): ChatSessionMeta {
     typeof rawMemoryEnabled === "boolean"
       ? rawMemoryEnabled
       : legacyMemoryEnabled;
+  const rawZeroMemEnabled = wire.zeroMemEnabled ?? wire.zero_mem_enabled;
   const rawCommandPolicyAllowAll =
     wire.commandPolicyAllowAll ?? wire.command_policy_allow_all;
   const rawActiveSpecialist = wire.activeSpecialist ?? wire.active_specialist;
@@ -169,6 +171,7 @@ export function normalizeSessionMeta(meta: ChatSessionMeta): ChatSessionMeta {
     memoryEnabled,
     evolvingMemoryEnabled: memoryEnabled,
     beliefMemoryEnabled: memoryEnabled,
+    zeroMemEnabled: typeof rawZeroMemEnabled === "boolean" ? rawZeroMemEnabled : false,
     commandPolicyAllowAll:
       typeof rawCommandPolicyAllowAll === "boolean"
         ? rawCommandPolicyAllowAll

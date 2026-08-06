@@ -160,7 +160,7 @@ func (a *app) prepareChatMemorySettings(w http.ResponseWriter, r *http.Request, 
 	sessionSettings := chatMemorySettingsFromSession(sess)
 	runSettings, changed := requestedChatMemorySettings(req, sessionSettings)
 	if changed && runSettings != sessionSettings {
-		updated, err := a.chatStore.SetSessionMemorySettings(r.Context(), userID, req.SessionID, runSettings.MemoryEnabled, runSettings.EvolvingMemoryEnabled, runSettings.BeliefMemoryEnabled)
+		updated, err := a.chatStore.SetSessionMemorySettings(r.Context(), userID, req.SessionID, runSettings.MemoryEnabled, runSettings.EvolvingMemoryEnabled, runSettings.BeliefMemoryEnabled, runSettings.ZeroMemEnabled)
 		if err != nil {
 			writeChatStoreError(w, err, "set_chat_session_memory_settings", req.SessionID)
 			return req, false
@@ -170,6 +170,7 @@ func (a *app) prepareChatMemorySettings(w http.ResponseWriter, r *http.Request, 
 	req.MemoryEnabled = boolPtr(runSettings.MemoryEnabled)
 	req.EvolvingMemoryEnabled = boolPtr(runSettings.EvolvingMemoryEnabled)
 	req.BeliefMemoryEnabled = boolPtr(runSettings.BeliefMemoryEnabled)
+	req.ZeroMemEnabled = boolPtr(runSettings.ZeroMemEnabled)
 	return req, true
 }
 
@@ -186,6 +187,10 @@ func requestedChatMemorySettings(req chatRunRequest, settings chatMemoryRunSetti
 			settings.BeliefMemoryEnabled = *req.BeliefMemoryEnabled
 		}
 		settings.MemoryEnabled = settings.EvolvingMemoryEnabled && settings.BeliefMemoryEnabled
+		changed = true
+	}
+	if req.ZeroMemEnabled != nil && settings.ZeroMemEnabled != *req.ZeroMemEnabled {
+		settings.ZeroMemEnabled = *req.ZeroMemEnabled
 		changed = true
 	}
 	settings.EvolvingMemoryEnabled = settings.MemoryEnabled

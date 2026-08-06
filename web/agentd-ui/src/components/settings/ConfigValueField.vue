@@ -147,14 +147,16 @@
       <legend class="px-1 text-sm font-medium text-foreground">
         {{ formattedLabel }}
       </legend>
-      <ConfigValueField
-        v-for="(value, key) in objectValue"
-        :key="key"
-        :label="String(key)"
-        :model-value="value"
-        @update:model-value="updateObject(String(key), $event)"
-      />
-      <div class="flex gap-2 border-t border-border/50 pt-3">
+      <div class="grid gap-3 md:grid-cols-2">
+        <ConfigValueField
+          v-for="(value, key) in objectValue"
+          :key="key"
+          :label="String(key)"
+          :model-value="value"
+          @update:model-value="updateObject(String(key), $event)"
+        />
+      </div>
+      <div class="flex gap-2 border-t border-border/50 pt-3 md:col-span-2">
         <input
           v-model="newKey"
           type="text"

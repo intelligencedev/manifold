@@ -331,13 +331,14 @@
           <p class="text-xs text-subtle-foreground">
             One provider powers chat, summarization, and specialists by default.
           </p>
-          <div class="grid gap-4 grid-cols-2">
+          <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
             <div class="space-y-1">
               <label
                 for="llm-provider"
                 class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >Provider</label
               >
+                Provider
+              </label>
               <select
                 id="llm-provider"
                 v-model="agentdSettings.llmProvider"
@@ -355,8 +356,9 @@
               <label
                 for="llm-model"
                 class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >Model</label
               >
+                Model
+              </label>
               <input
                 id="llm-model"
                 type="text"
@@ -366,28 +368,30 @@
             </div>
             <div class="space-y-1">
               <label
-                for="llm-key"
+                for="llm-base"
                 class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >API Key</label
               >
+                Base URL
+              </label>
               <input
-                id="llm-key"
-                type="password"
-                autocomplete="off"
-                v-model="agentdSettings.llmApiKey"
+                id="llm-base"
+                type="url"
+                v-model="agentdSettings.llmBaseUrl"
                 class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
               />
             </div>
             <div class="space-y-1">
               <label
-                for="llm-base"
+                for="llm-key"
                 class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >Base URL</label
               >
+                API Key
+              </label>
               <input
-                id="llm-base"
-                type="url"
-                v-model="agentdSettings.llmBaseUrl"
+                id="llm-key"
+                type="password"
+                autocomplete="off"
+                v-model="agentdSettings.llmApiKey"
                 class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
               />
             </div>
@@ -400,8 +404,6 @@
           @save="saveConfigGroup"
         />
       </template>
-
-      <!-- Memory -->
       <template v-if="activeSection === 'memory'">
         <fieldset class="space-y-4">
           <legend class="text-sm font-semibold text-foreground">
@@ -463,7 +465,7 @@
               >Enable rolling summaries</label
             >
           </div>
-          <div class="grid gap-4 grid-cols-4">
+          <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
             <div class="space-y-1">
               <label
                 for="summary-provider"
@@ -962,327 +964,236 @@
             <legend class="text-sm font-semibold text-foreground">
               Embedding Provider
             </legend>
-            <div class="grid gap-4 grid-cols-3">
-              <div class="space-y-1 col-span-3">
-                <label
-                  for="embed-base"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Base URL</label
-                >
-                <input
-                  id="embed-base"
-                  type="url"
-                  v-model="agentdSettings.embedBaseUrl"
-                  placeholder="https://api.openai.com"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                />
-              </div>
-              <div class="space-y-1">
-                <label
-                  for="embed-model"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Model</label
-                >
-                <input
-                  id="embed-model"
-                  type="text"
-                  v-model="agentdSettings.embedModel"
-                  placeholder="text-embedding-3-small"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                />
-              </div>
-              <div class="space-y-1">
-                <label
-                  for="embed-path"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Path</label
-                >
-                <input
-                  id="embed-path"
-                  type="text"
-                  v-model="agentdSettings.embedPath"
-                  placeholder="/v1/embeddings"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                />
-              </div>
-              <div class="space-y-1">
-                <label
-                  for="embed-header"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >API Header</label
-                >
-                <input
-                  id="embed-header"
-                  type="text"
-                  v-model="agentdSettings.embedApiHeader"
-                  placeholder="Authorization"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                />
-              </div>
-              <div class="space-y-1 col-span-3">
-                <label
-                  for="embed-key"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >API Key</label
-                >
-                <input
-                  id="embed-key"
-                  type="password"
-                  autocomplete="off"
-                  v-model="agentdSettings.embedApiKey"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div class="space-y-1">
-                <label
-                  for="embed-instruction-mode"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Instruction Mode</label
-                >
-                <DropdownSelect
-                  id="embed-instruction-mode"
-                  v-model="agentdSettings.embedInstructionMode"
-                  :options="embedInstructionModeDropdownOptions"
-                  class="w-full"
-                />
-              </div>
-              <div class="space-y-1">
-                <label
-                  for="embed-instruction-format"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Instruction Format</label
-                >
-                <DropdownSelect
-                  id="embed-instruction-format"
-                  v-model="agentdSettings.embedInstructionFormat"
-                  :options="embedInstructionFormatDropdownOptions"
-                  class="w-full"
-                />
-              </div>
-              <div class="space-y-1 col-span-3">
-                <label
-                  for="embed-default-query-instruction"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Default Query Instruction</label
-                >
-                <textarea
-                  id="embed-default-query-instruction"
-                  v-model="agentdSettings.embedDefaultQueryInstruction"
-                  rows="2"
-                  placeholder="Built-in per-surface default"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                ></textarea>
-              </div>
-              <div class="space-y-1 col-span-3">
-                <label
-                  for="embed-rag-query-instruction"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >RAG Query Instruction</label
-                >
-                <textarea
-                  id="embed-rag-query-instruction"
-                  v-model="agentdSettings.embedRagQueryInstruction"
-                  rows="2"
-                  placeholder="Given a search query, retrieve relevant passages that answer the query."
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                ></textarea>
-              </div>
-              <div class="space-y-1 col-span-3">
-                <label
-                  for="embed-memory-query-instruction"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Evolving Memory Query Instruction</label
-                >
-                <textarea
-                  id="embed-memory-query-instruction"
-                  v-model="agentdSettings.embedEvolvingMemoryQueryInstruction"
-                  rows="2"
-                  placeholder="Given the current task, retrieve past experiences, lessons, and strategies relevant to the current task."
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                ></textarea>
-              </div>
-              <div class="space-y-1 col-span-3">
-                <label
-                  for="embed-transit-query-instruction"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Transit Query Instruction</label
-                >
-                <textarea
-                  id="embed-transit-query-instruction"
-                  v-model="agentdSettings.embedTransitQueryInstruction"
-                  rows="2"
-                  placeholder="Given a search query, retrieve relevant stored shared-memory records."
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                ></textarea>
-              </div>
-
-              <div class="space-y-1 col-span-3">
-                <label
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Additional Headers</label
-                >
-                <div class="space-y-2">
-                  <div
-                    v-for="(v, k) in agentdSettings.embedApiHeaders"
-                    :key="k"
-                    class="flex gap-2"
+            <ProviderEndpointFields
+              id-prefix="embed"
+              :base-url="agentdSettings.embedBaseUrl"
+              :model="agentdSettings.embedModel"
+              :path="agentdSettings.embedPath"
+              :api-header="agentdSettings.embedApiHeader"
+              :api-key="agentdSettings.embedApiKey"
+              base-placeholder="https://api.openai.com"
+              model-placeholder="text-embedding-3-small"
+              path-placeholder="/v1/embeddings"
+              header-placeholder="Authorization"
+              @update:base-url="agentdSettings.embedBaseUrl = $event"
+              @update:model="agentdSettings.embedModel = $event"
+              @update:path="agentdSettings.embedPath = $event"
+              @update:api-header="agentdSettings.embedApiHeader = $event"
+              @update:api-key="agentdSettings.embedApiKey = $event"
+            >
+              <template #extra>
+                <div class="grid gap-4 grid-cols-2">
+                  <div class="space-y-1">
+                    <label
+                      for="embed-instruction-mode"
+                      class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                    >
+                      Instruction Mode
+                    </label>
+                    <DropdownSelect
+                      id="embed-instruction-mode"
+                      v-model="agentdSettings.embedInstructionMode"
+                      :options="embedInstructionModeDropdownOptions"
+                      class="w-full"
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <label
+                      for="embed-instruction-format"
+                      class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                    >
+                      Instruction Format
+                    </label>
+                    <DropdownSelect
+                      id="embed-instruction-format"
+                      v-model="agentdSettings.embedInstructionFormat"
+                      :options="embedInstructionFormatDropdownOptions"
+                      class="w-full"
+                    />
+                  </div>
+                </div>
+                <div class="space-y-1">
+                  <label
+                    for="embed-default-query-instruction"
+                    class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
                   >
-                    <div class="w-48 space-y-1">
-                      <label class="text-xs text-subtle-foreground"
-                        >Header</label
-                      >
+                    Default Query Instruction
+                  </label>
+                  <textarea
+                    id="embed-default-query-instruction"
+                    v-model="agentdSettings.embedDefaultQueryInstruction"
+                    rows="2"
+                    placeholder="Built-in per-surface default"
+                    class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                  ></textarea>
+                </div>
+                <div class="grid gap-4 grid-cols-2">
+                  <div class="space-y-1">
+                    <label
+                      for="embed-rag-query-instruction"
+                      class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                    >
+                      RAG Query Instruction
+                    </label>
+                    <textarea
+                      id="embed-rag-query-instruction"
+                      v-model="agentdSettings.embedRagQueryInstruction"
+                      rows="2"
+                      placeholder="Given a search query, retrieve relevant passages that answer the query."
+                      class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                    ></textarea>
+                  </div>
+                  <div class="space-y-1">
+                    <label
+                      for="embed-memory-query-instruction"
+                      class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                    >
+                      Evolving Memory Query Instruction
+                    </label>
+                    <textarea
+                      id="embed-memory-query-instruction"
+                      v-model="agentdSettings.embedEvolvingMemoryQueryInstruction"
+                      rows="2"
+                      placeholder="Given the current task, retrieve past experiences, lessons, and strategies relevant to the current task."
+                      class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                    ></textarea>
+                  </div>
+                  <div class="space-y-1 col-span-2">
+                    <label
+                      for="embed-transit-query-instruction"
+                      class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                    >
+                      Transit Query Instruction
+                    </label>
+                    <textarea
+                      id="embed-transit-query-instruction"
+                      v-model="agentdSettings.embedTransitQueryInstruction"
+                      rows="2"
+                      placeholder="Given a search query, retrieve relevant stored shared-memory records."
+                      class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                    ></textarea>
+                  </div>
+                </div>
+
+                <div class="space-y-2">
+                  <label
+                    class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                  >
+                    Additional Headers
+                  </label>
+                  <div class="space-y-2">
+                    <div
+                      v-for="(v, k) in agentdSettings.embedApiHeaders"
+                      :key="k"
+                      class="flex gap-2"
+                    >
+                      <div class="w-48 space-y-1">
+                        <label class="text-xs text-subtle-foreground"
+                          >Header</label
+                        >
+                        <input
+                          type="text"
+                          :value="k"
+                          readonly
+                          class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                        />
+                      </div>
+                      <div class="flex-1 space-y-1">
+                        <label class="text-xs text-subtle-foreground"
+                          >Value</label
+                        >
+                        <input
+                          type="text"
+                          v-model="agentdSettings.embedApiHeaders[k]"
+                          class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                        />
+                      </div>
+                      <div class="flex items-end">
+                        <button
+                          type="button"
+                          class="rounded border border-danger/40 px-2 py-1 text-xs text-danger-foreground"
+                          @click="removeEmbedHeader(k)"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="flex gap-2">
                       <input
                         type="text"
-                        :value="k"
-                        readonly
-                        class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                        v-model="newEmbedHeaderKey"
+                        placeholder="Header name (e.g. x-api-key)"
+                        class="w-48 rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
                       />
-                    </div>
-                    <div class="flex-1 space-y-1">
-                      <label class="text-xs text-subtle-foreground"
-                        >Value</label
-                      >
                       <input
                         type="text"
-                        v-model="agentdSettings.embedApiHeaders[k]"
-                        class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                        v-model="newEmbedHeaderValue"
+                        placeholder="Value"
+                        class="flex-1 rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
                       />
-                    </div>
-                    <div class="flex items-end">
                       <button
                         type="button"
-                        class="rounded border border-danger/40 px-2 py-1 text-xs text-danger-foreground"
-                        @click="removeEmbedHeader(k)"
+                        class="rounded bg-accent px-3 py-2 text-xs font-semibold text-accent-foreground"
+                        @click="addEmbedHeader"
                       >
-                        Remove
+                        Add
                       </button>
                     </div>
                   </div>
-
-                  <div class="flex gap-2">
-                    <input
-                      type="text"
-                      v-model="newEmbedHeaderKey"
-                      placeholder="Header name (e.g. x-api-key)"
-                      class="w-48 rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                    />
-                    <input
-                      type="text"
-                      v-model="newEmbedHeaderValue"
-                      placeholder="Value"
-                      class="flex-1 rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                    />
-                    <button
-                      type="button"
-                      class="rounded bg-accent px-3 py-2 text-xs font-semibold text-accent-foreground"
-                      @click="addEmbedHeader"
-                    >
-                      Add
-                    </button>
-                  </div>
                 </div>
-              </div>
-            </div>
+              </template>
+            </ProviderEndpointFields>
           </fieldset>
           <fieldset class="space-y-4">
             <legend class="text-sm font-semibold text-foreground">
               Reranking Provider
             </legend>
-            <div class="grid gap-4 grid-cols-3">
-              <label class="col-span-3 flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  v-model="agentdSettings.rerankEnabled"
-                  class="h-4 w-4 rounded border-border text-accent"
-                />
-                <span>Enabled</span>
-              </label>
-              <div class="space-y-1 col-span-3">
-                <label
-                  for="rerank-base"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Base URL</label
-                >
-                <input
-                  id="rerank-base"
-                  type="url"
-                  v-model="agentdSettings.rerankBaseUrl"
-                  placeholder="http://localhost:8203"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                />
-              </div>
-              <div class="space-y-1">
-                <label
-                  for="rerank-model"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Model</label
-                >
-                <input
-                  id="rerank-model"
-                  type="text"
-                  v-model="agentdSettings.rerankModel"
-                  placeholder="qwen3-reranker-0.6b"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                />
-              </div>
-              <div class="space-y-1">
-                <label
-                  for="rerank-path"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Path</label
-                >
-                <input
-                  id="rerank-path"
-                  type="text"
-                  v-model="agentdSettings.rerankPath"
-                  placeholder="/v1/rerank"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                />
-              </div>
-              <div class="space-y-1">
-                <label
-                  for="rerank-header"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >API Header</label
-                >
-                <input
-                  id="rerank-header"
-                  type="text"
-                  v-model="agentdSettings.rerankApiHeader"
-                  placeholder="Authorization"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                />
-              </div>
-              <div class="space-y-1 col-span-3">
-                <label
-                  for="rerank-key"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >API Key</label
-                >
-                <input
-                  id="rerank-key"
-                  type="password"
-                  autocomplete="off"
-                  v-model="agentdSettings.rerankApiKey"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                />
-              </div>
-              <div class="space-y-1 col-span-3">
-                <label
-                  for="rerank-instruction"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Instruction</label
-                >
-                <textarea
-                  id="rerank-instruction"
-                  v-model="agentdSettings.rerankInstruction"
-                  rows="2"
-                  placeholder="Classify whether the document matches the query topic"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                ></textarea>
-              </div>
-            </div>
+            <ProviderEndpointFields
+              id-prefix="rerank"
+              :base-url="agentdSettings.rerankBaseUrl"
+              :model="agentdSettings.rerankModel"
+              :path="agentdSettings.rerankPath"
+              :api-header="agentdSettings.rerankApiHeader"
+              :api-key="agentdSettings.rerankApiKey"
+              base-placeholder="http://localhost:8203"
+              model-placeholder="qwen3-reranker-0.6b"
+              path-placeholder="/v1/rerank"
+              header-placeholder="Authorization"
+              @update:base-url="agentdSettings.rerankBaseUrl = $event"
+              @update:model="agentdSettings.rerankModel = $event"
+              @update:path="agentdSettings.rerankPath = $event"
+              @update:api-header="agentdSettings.rerankApiHeader = $event"
+              @update:api-key="agentdSettings.rerankApiKey = $event"
+            >
+              <template #toggle>
+                <label class="col-span-3 flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    v-model="agentdSettings.rerankEnabled"
+                    class="h-4 w-4 rounded border-border text-accent"
+                  />
+                  <span>Enabled</span>
+                </label>
+              </template>
+              <template #extra>
+                <div class="space-y-1">
+                  <label
+                    for="rerank-instruction"
+                    class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                  >
+                    Instruction
+                  </label>
+                  <textarea
+                    id="rerank-instruction"
+                    v-model="agentdSettings.rerankInstruction"
+                    rows="2"
+                    placeholder="Classify whether the document matches the query topic"
+                    class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                  ></textarea>
+                </div>
+              </template>
+            </ProviderEndpointFields>
           </fieldset>
         </div>
         <ConfigGroupsForm
@@ -1292,8 +1203,6 @@
           @save="saveConfigGroup"
         />
       </template>
-
-      <!-- Timeouts & Safety -->
       <template v-if="activeSection === 'timeouts'">
         <fieldset class="space-y-4">
           <legend class="text-sm font-semibold text-foreground">
@@ -1348,7 +1257,7 @@
           <legend class="text-sm font-semibold text-foreground">
             Execution Safety
           </legend>
-          <div class="grid gap-4 grid-cols-4">
+          <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
             <div class="space-y-1 col-span-2">
               <label
                 for="block-binaries"
@@ -1548,7 +1457,7 @@
           <legend class="text-sm font-semibold text-foreground">
             Telemetry
           </legend>
-          <div class="grid gap-4 grid-cols-4">
+          <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
             <div class="space-y-1 col-span-2">
               <label
                 for="otel-endpoint"
@@ -1567,7 +1476,7 @@
         </fieldset>
         <fieldset class="space-y-4">
           <legend class="text-sm font-semibold text-foreground">Logging</legend>
-          <div class="grid gap-4 grid-cols-5">
+          <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
             <div class="space-y-1 col-span-2">
               <label
                 for="log-path"
@@ -1729,7 +1638,7 @@
           <legend class="text-sm font-semibold text-foreground">
             Vector Database
           </legend>
-          <div class="grid gap-4 grid-cols-5">
+          <div class="grid gap-4 grid-cols-1 sm:grid-cols-3 xl:grid-cols-5">
             <div class="space-y-1">
               <label
                 for="vector-backend"
@@ -2136,6 +2045,7 @@ import MCPServersPanel from "@/components/settings/MCPServersPanel.vue";
 import ConfigGroupsForm, {
   type ConfigGroup,
 } from "@/components/settings/ConfigGroupsForm.vue";
+import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
 import { useThemeStore } from "@/stores/theme";
 import type { ThemeChoice } from "@/theme/themes";
 import { alertDialog } from "@/lib/dialogs";
@@ -3087,28 +2997,12 @@ const providerConfigGroups: ConfigGroup[] = [
     description:
       "All OpenAI-compatible, Anthropic, Google, caching, headers, and extra-parameter settings.",
   },
-  {
-    key: "summary",
-    title: "Summary provider",
-    description:
-      "The dedicated summary LLM client and full rolling-summary configuration.",
-  },
 ];
 
-const modelServiceConfigGroups: ConfigGroup[] = [
-  {
-    key: "embedding",
-    title: "Embedding service",
-    description:
-      "Endpoint timeout, headers, instructions, and vector-generation settings.",
-  },
-  {
-    key: "reranking",
-    title: "Reranking service",
-    description:
-      "Endpoint timeout, headers, model, and query-instruction settings.",
-  },
-];
+// Embedding and reranking are edited by the flat ProviderEndpointFields
+// editors in the Embeddings section; the nested group editors are removed to
+// avoid two live editors for the same values.
+const modelServiceConfigGroups: ConfigGroup[] = [];
 
 const executionConfigGroups: ConfigGroup[] = [
   {
@@ -3116,26 +3010,20 @@ const executionConfigGroups: ConfigGroup[] = [
     title: "Execution policy",
     description:
       "Command rules, sandbox read paths, terminal capacity, and network policy.",
+    // The timeout / terminal / sandbox values are edited on the flat channel;
+    // only the command-policy keys remain on the disk-only group editor.
+    includeKeys: ["commandRules", "blockBinaries"],
   },
 ];
 
 const observabilityConfigGroups: ConfigGroup[] = [
-  {
-    key: "obs",
-    title: "Observability backends",
-    description:
-      "Local telemetry limits, OTLP export, and ClickHouse reporting configuration.",
-  },
+  // 'obs' nested group removed: flat otelEndpoint / logPath / logLevel /
+  // logPayloads / logRawPrompts are the canonical editors in this section.
 ];
 
-const databaseConfigGroups: ConfigGroup[] = [
-  {
-    key: "databases",
-    title: "Storage backends",
-    description:
-      "SQLite, search, vector, graph, chat, connection, and index configuration.",
-  },
-];
+// 'databases' nested group removed: flat databaseUrl / search*/vector*/graph*
+// DSNs are the canonical editors in this section.
+const databaseConfigGroups: ConfigGroup[] = [];
 
 const archaeologyConfigGroups: ConfigGroup[] = [
   {
@@ -3161,10 +3049,6 @@ const runtimeConfigGroups: ConfigGroup[] = [
       "requestInfoEnabled",
       "allowTools",
       "maxDiscoveredTools",
-      "agentRunTimeoutSeconds",
-      "streamRunTimeoutSeconds",
-      "workflowTimeoutSeconds",
-      "outputTruncateBytes",
     ],
   },
   {
@@ -3172,12 +3056,6 @@ const runtimeConfigGroups: ConfigGroup[] = [
     title: "Projects service",
     description:
       "Per-user project workspace roots, limits, and mount behavior.",
-  },
-  {
-    key: "lexMinify",
-    title: "Lexical minification",
-    description:
-      "Provider-bound algorithmic context densification (disabled by default).",
   },
   {
     key: "harness",

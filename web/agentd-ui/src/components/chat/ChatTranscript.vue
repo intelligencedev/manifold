@@ -5,7 +5,9 @@
     @scroll="model.handleMessagesScroll"
     @click="model.handleMarkdownClick"
   >
-    <div class="chat-content-column h-full space-y-3 px-4 py-3 pb-2 xl:px-5">
+    <div
+      class="chat-content-column min-h-full space-y-3 px-4 py-3 pb-2 xl:px-5"
+    >
       <div
         v-if="model.hasOlderMessages || model.olderMessagesLoading"
         class="flex justify-center pb-1"
@@ -88,6 +90,23 @@
             >
               <span class="halo-pulse h-1.5 w-1.5 rounded-full bg-live"></span>
               Streaming
+            </span>
+            <span
+              v-if="message.streaming && model.activeSummaryEvent"
+              class="context-summary-warning flex items-center gap-1 font-mono text-[11px] font-medium text-warning"
+              :title="`Summarized ${model.activeSummaryEvent.summarizedCount} of ${model.activeSummaryEvent.messageCount} messages (${model.activeSummaryEvent.inputTokens.toLocaleString()} tokens exceeded ${model.activeSummaryEvent.tokenBudget.toLocaleString()} budget)`"
+            >
+              <span aria-hidden="true">⚠</span>
+              Context summarized
+              <button
+                type="button"
+                class="rounded p-0.5 transition hover:bg-warning/20"
+                aria-label="Dismiss context summarized warning"
+                title="Dismiss"
+                @click.stop="model.clearSummaryEvent()"
+              >
+                ×
+              </button>
             </span>
             <span
               v-if="message.error"

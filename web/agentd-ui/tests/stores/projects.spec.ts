@@ -6,6 +6,7 @@ import { useProjectsStore } from "@/stores/projects";
 
 const apiMocks = vi.hoisted(() => ({
   listProjects: vi.fn(),
+  listProjectTree: vi.fn(async () => []),
   setActiveProject: vi.fn(async () => {}),
   unmountProject: vi.fn(async () => {}),
 }));
@@ -15,7 +16,7 @@ vi.mock("@/api/client", () => ({
   setActiveProject: apiMocks.setActiveProject,
   unmountProject: apiMocks.unmountProject,
   createProject: vi.fn(),
-  listProjectTree: vi.fn(async () => []),
+  listProjectTree: apiMocks.listProjectTree,
   deletePath: vi.fn(),
   createDir: vi.fn(),
   moveProjectPath: vi.fn(),
@@ -28,6 +29,8 @@ describe("projects store registration", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     apiMocks.listProjects.mockReset();
+    apiMocks.listProjectTree.mockReset();
+    apiMocks.listProjectTree.mockResolvedValue([]);
     apiMocks.setActiveProject.mockClear();
     apiMocks.unmountProject.mockClear();
   });
@@ -134,5 +137,27 @@ describe("projects store registration", () => {
       expect(apiMocks.listProjects).toHaveBeenCalledTimes(2);
       expect(store.projects).toEqual([fallback]);
     });
+  });
+
+  it("refreshes a cached directory when inspecting it after an external write", async () => {
+    const store = useProjectsStore();
+    await store.setCurrent("mounted-1");
+    apiMocks.listProjectTree.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        name: "agent-created.md",
+        path: "agent-created.md",
+        isDir: false,
+        sizeBytes: 12,
+        modTime: "2026-08-04T00:00:00Z",
+      },
+    ]);
+
+    await store.ensureTree(".");
+    await store.ensureTree(".", { force: true });
+
+    expect(apiMocks.listProjectTree).toHaveBeenCalledTimes(2);
+    expect(store.treeByPath["mounted-1:."]).toEqual([
+      expect.objectContaining({ name: "agent-created.md" }),
+    ]);
   });
 });

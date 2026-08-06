@@ -142,6 +142,29 @@ func TestProjectCatalogIsNotCached(t *testing.T) {
 	}
 }
 
+func TestProjectTreeIsNotCached(t *testing.T) {
+	t.Parallel()
+	app := &app{
+		cfg:             &config.Config{},
+		projectsService: projects.NewService(t.TempDir(), ""),
+	}
+	project, err := app.projectsService.CreateProject(context.Background(), 0, "Project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/projects/"+project.ID+"/tree", nil)
+	response := httptest.NewRecorder()
+
+	app.projectDetailHandler().ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
+	}
+	if cacheControl := response.Header().Get("Cache-Control"); cacheControl != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", cacheControl)
+	}
+}
+
 func TestProjectDeleteAndArchiveEndpointsAreUnavailable(t *testing.T) {
 	t.Parallel()
 	app := &app{

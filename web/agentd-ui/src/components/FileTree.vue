@@ -32,8 +32,8 @@ provide("filetreeDrag", dragging);
 const dropTargetDir = ref<string | null>(null);
 provide("filetreeDropTargetDir", dropTargetDir);
 
-async function ensure(path: string) {
-  await store.ensureTree(path || ".");
+async function ensure(path: string, force = false) {
+  await store.ensureTree(path || ".", { force });
 }
 
 function isExpanded(path: string) {
@@ -46,7 +46,7 @@ async function toggle(path: string) {
     expanded.value.delete(p);
   } else {
     expanded.value.add(p);
-    await ensure(p);
+    await ensure(p, true);
   }
 }
 

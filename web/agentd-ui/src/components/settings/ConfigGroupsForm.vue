@@ -45,6 +45,8 @@ export type ConfigGroup = {
   title: string;
   description: string;
   rootKeys?: string[];
+  /** When set, renders only these keys from the nested object. */
+  includeKeys?: string[];
 };
 
 const props = defineProps<{
@@ -73,7 +75,17 @@ function sourceValue(group: ConfigGroup): unknown {
       group.rootKeys.map((key) => [key, valueFor(key)]),
     );
   }
-  return valueFor(group.key);
+  const value = valueFor(group.key);
+  if (!group.includeKeys || typeof value !== "object" || value === null) {
+    return value;
+  }
+  // Render only the listed nested keys (partial dedupe without a second
+  // full-object editor).
+  return Object.fromEntries(
+    group.includeKeys
+      .map((key) => [key, (value as Record<string, unknown>)[key]])
+      .filter(([, v]) => v !== undefined),
+  );
 }
 
 function valueFor(key: string): unknown {

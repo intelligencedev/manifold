@@ -461,6 +461,7 @@ func (a *app) initChatMemory(cfg *config.Config, mgr databases.Manager, summaryL
 	if a.llmRequestStore == nil {
 		return fmt.Errorf("llm request store not initialized")
 	}
+	a.zeroMemSvc = newZeroMemService(a.chatStore, cfg.Embedding, cfg.Auth.Enabled)
 
 	summaryCtxSize, _ := llmpkg.ContextSize(summaryModel)
 	if cfg.Summary.ContextWindowTokens > 0 {

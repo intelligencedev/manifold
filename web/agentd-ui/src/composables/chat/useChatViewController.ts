@@ -282,6 +282,9 @@ export function useChatViewController() {
         activeSession.value?.beliefMemoryEnabled,
       ),
   );
+  const zeroMemEnabled = computed(() =>
+    Boolean(activeSession.value?.zeroMemEnabled),
+  );
   const ttsStore = useTtsStore();
   const ttsEnabled = computed(() =>
     ttsStore.isEnabledForSession(activeSessionId.value),
@@ -591,6 +594,27 @@ export function useChatViewController() {
     }
   }
 
+  async function setSessionZeroMemSetting(event: Event) {
+    const sessionId = activeSessionId.value;
+    const checked = Boolean((event.target as HTMLInputElement | null)?.checked);
+    if (!sessionId || isStreaming.value) return;
+    memorySettingsSavingBySession.value = {
+      ...memorySettingsSavingBySession.value,
+      [sessionId]: true,
+    };
+    try {
+      await chat.updateSessionMemorySettings(sessionId, {
+        zeroMemEnabled: checked,
+      });
+    } catch (error) {
+      console.warn("Failed to persist chat Zero-Mem settings:", error);
+    } finally {
+      const { [sessionId]: _removed, ...rest } =
+        memorySettingsSavingBySession.value;
+      memorySettingsSavingBySession.value = rest;
+    }
+  }
+
   async function setSessionTtsSetting(event: Event) {
     const sessionId = activeSessionId.value;
     const checked = Boolean((event.target as HTMLInputElement | null)?.checked);
@@ -766,15 +790,15 @@ export function useChatViewController() {
 
   const headerPanel = computed(() => ({
     activeSession: activeSession.value,
-    activeSummaryEvent: activeSummaryEvent.value,
-    clearSummaryEvent: chat.clearSummaryEvent,
     projectOptions: projectOptions.value,
     selectedProjectId: selectedProjectId.value,
     setSelectedProjectId,
     memoryEnabled: memoryEnabled.value,
+    zeroMemEnabled: zeroMemEnabled.value,
     activeMemorySettingsSaving: activeMemorySettingsSaving.value,
     isStreaming: isStreaming.value,
     setSessionMemorySetting,
+    setSessionZeroMemSetting,
     ttsEnabled: ttsEnabled.value,
     ttsBusy: ttsBusy.value,
     ttsStatusTitle: ttsStatusTitle.value,
@@ -793,6 +817,8 @@ export function useChatViewController() {
     olderMessagesLoading: olderMessagesLoading.value,
     olderMessagesError: olderMessagesError.value,
     chatMessages: chatMessages.value,
+    activeSummaryEvent: activeSummaryEvent.value,
+    clearSummaryEvent: chat.clearSummaryEvent,
     loadOlderMessages: scroll.preserveMessagesScrollWhileLoadingOlder,
     setMessagesPaneRef: scroll.setMessagesPaneRef,
     handleMessagesScroll: scroll.handleMessagesScroll,

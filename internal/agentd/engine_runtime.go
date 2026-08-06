@@ -164,12 +164,29 @@ func (a *app) configureUnifiedMemoryRuntime(eng *agent.Engine, em *memory.Evolvi
 		return
 	}
 	settings = normalizeChatMemoryRunSettings(settings)
-	if a.cfg == nil || !settings.MemoryEnabled {
+	if a.cfg == nil || (!settings.MemoryEnabled && !settings.ZeroMemEnabled) {
 		eng.Memory = nil
 		eng.DisableMemory = true
 		return
 	}
 	eng.DisableMemory = false
+	var zeroMemRetriever memory.ZeroMemRetriever
+	if settings.ZeroMemEnabled && a.zeroMemSvc != nil {
+		zeroMemRetriever = a.zeroMemSvc
+	}
+	if !settings.MemoryEnabled {
+		// Zero-Mem-only run: attach the runtime with just the zero-token
+		// evidence lane; the generative lanes stay off.
+		eng.Memory = &memory.Runtime{
+			Config: memory.RuntimeConfig{
+				Enabled:            true,
+				MaxTokensPerPrompt: a.cfg.Memory.Retrieval.MaxTokensPerPrompt,
+				Timeout:            time.Duration(a.cfg.Memory.Retrieval.TimeoutMs) * time.Millisecond,
+			},
+			ZeroMem: zeroMemRetriever,
+		}
+		return
+	}
 	var policyProvider policy.ContextProvider
 	if provider, ok := eng.PolicyEnforcer.(policy.ContextProvider); ok {
 		policyProvider = provider
@@ -189,6 +206,7 @@ func (a *app) configureUnifiedMemoryRuntime(eng *agent.Engine, em *memory.Evolvi
 		Belief:                    eng.BeliefRetriever,
 		PolicyProvider:            policyProvider,
 		Magma:                     magmaRetriever,
+		ZeroMem:                   zeroMemRetriever,
 		BeliefMaxBeliefs:          eng.BeliefMaxBeliefsPerPrompt,
 		BeliefPromptTokenBudget:   eng.BeliefPromptTokenBudget,
 		BeliefMinConfidence:       eng.BeliefRetrievalMinConfidence,

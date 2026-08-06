@@ -3,6 +3,67 @@ import { describe, expect, it, vi } from "vitest";
 import ChatTranscript from "@/components/chat/ChatTranscript.vue";
 
 describe("ChatTranscript response activity", () => {
+  it("shows the context summary warning beside the streaming status", async () => {
+    const clearSummaryEvent = vi.fn();
+    const wrapper = mount(ChatTranscript, {
+      props: {
+        model: {
+          displayUsername: "User",
+          hasOlderMessages: false,
+          olderMessagesLoading: false,
+          olderMessagesError: "",
+          chatMessages: [
+            {
+              id: "assistant-streaming",
+              role: "assistant",
+              content: "Working…",
+              createdAt: "2026-08-05T00:00:00.000Z",
+              streaming: true,
+            },
+          ],
+          activeSummaryEvent: {
+            summarizedCount: 6,
+            messageCount: 10,
+            inputTokens: 12_000,
+            tokenBudget: 10_000,
+          },
+          clearSummaryEvent,
+          loadOlderMessages: vi.fn(),
+          setMessagesPaneRef: vi.fn(),
+          handleMessagesScroll: vi.fn(),
+          handleMarkdownClick: vi.fn(),
+          hasDelegatedActivityForMessage: () => false,
+          shouldShowDirectActivity: () => false,
+          hasMemoryContext: () => false,
+          shouldShowResponseTimer: () => false,
+          agentNameFor: () => "Orchestrator",
+          renderMarkdownOrHtml: (content: string) => `<p>${content}</p>`,
+          canResumeDurableRun: () => false,
+          copiedMessageId: null,
+          copyMessage: vi.fn(),
+          regenerateAssistant: vi.fn(),
+          deleteChatMessage: vi.fn(),
+          isStreaming: true,
+          showScrollToBottom: false,
+          handleScrollToLatest: vi.fn(),
+        } as never,
+      },
+    });
+
+    const streamingStatus = wrapper.find(".text-live");
+    const warning = wrapper.find(".context-summary-warning");
+    expect(streamingStatus.text()).toContain("Streaming");
+    expect(warning.text()).toContain("Context summarized");
+    expect(warning.classes()).toContain("text-warning");
+    expect(
+      streamingStatus.element.compareDocumentPosition(warning.element) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    await warning.find("button").trigger("click");
+    expect(clearSummaryEvent).toHaveBeenCalledOnce();
+  });
+
   it("renders tool calls below sticky activity and parses split text as one response", () => {
     const message = {
       id: "assistant-1",
@@ -74,6 +135,9 @@ describe("ChatTranscript response activity", () => {
     const activity = wrapper.find(".direct-activity-wrapper--sticky");
     const toolCalls = wrapper.find(".tool-call-groups");
     expect(activity.exists()).toBe(true);
+    const contentColumnClasses = wrapper.find(".chat-content-column").classes();
+    expect(contentColumnClasses).toContain("min-h-full");
+    expect(contentColumnClasses).not.toContain("h-full");
     expect(toolCalls.exists()).toBe(true);
     expect(
       activity.element.compareDocumentPosition(toolCalls.element) &

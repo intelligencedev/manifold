@@ -122,6 +122,7 @@ type app struct {
 	fleetBus                *fleet.Bus
 	trustService            *trust.Service
 	constitutionSvc         *constitution.Service
+	zeroMemSvc              *zeroMemService
 	extraPools              []*pgxpool.Pool
 }
 

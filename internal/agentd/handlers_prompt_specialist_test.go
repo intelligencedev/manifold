@@ -124,7 +124,7 @@ func (s *promptHandlerChatStore) SetSessionProject(_ context.Context, _ *int64, 
 	return sess, nil
 }
 
-func (s *promptHandlerChatStore) SetSessionMemorySettings(_ context.Context, _ *int64, id string, memoryEnabled bool, evolvingMemoryEnabled bool, beliefMemoryEnabled bool) (persistence.ChatSession, error) {
+func (s *promptHandlerChatStore) SetSessionMemorySettings(_ context.Context, _ *int64, id string, memoryEnabled bool, evolvingMemoryEnabled bool, beliefMemoryEnabled bool, zeroMemEnabled bool) (persistence.ChatSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, ok := s.sessions[id]
@@ -134,6 +134,7 @@ func (s *promptHandlerChatStore) SetSessionMemorySettings(_ context.Context, _ *
 	sess.MemoryEnabled = memoryEnabled
 	sess.EvolvingMemoryEnabled = evolvingMemoryEnabled
 	sess.BeliefMemoryEnabled = beliefMemoryEnabled
+	sess.ZeroMemEnabled = zeroMemEnabled
 	s.sessions[id] = sess
 	return sess, nil
 }

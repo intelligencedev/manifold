@@ -288,6 +288,7 @@ type ChatSession struct {
 	MemoryEnabled         bool      `json:"memoryEnabled"`
 	EvolvingMemoryEnabled bool      `json:"evolvingMemoryEnabled"`
 	BeliefMemoryEnabled   bool      `json:"beliefMemoryEnabled"`
+	ZeroMemEnabled        bool      `json:"zeroMemEnabled"`
 	CommandPolicyAllowAll bool      `json:"commandPolicyAllowAll"`
 	ActiveSpecialist      string    `json:"activeSpecialist,omitempty"`
 	ActiveTeam            string    `json:"activeTeam,omitempty"`
@@ -361,7 +362,7 @@ type ChatStore interface {
 	CreateSessionKind(ctx context.Context, userID *int64, name string, kind string) (ChatSession, error)
 	RenameSession(ctx context.Context, userID *int64, id, name string) (ChatSession, error)
 	SetSessionProject(ctx context.Context, userID *int64, id, projectID string) (ChatSession, error)
-	SetSessionMemorySettings(ctx context.Context, userID *int64, id string, memoryEnabled bool, evolvingMemoryEnabled bool, beliefMemoryEnabled bool) (ChatSession, error)
+	SetSessionMemorySettings(ctx context.Context, userID *int64, id string, memoryEnabled bool, evolvingMemoryEnabled bool, beliefMemoryEnabled bool, zeroMemEnabled bool) (ChatSession, error)
 	SetSessionActiveTarget(ctx context.Context, userID *int64, id string, activeSpecialist string, activeTeam string) (ChatSession, error)
 	SetSessionPinned(ctx context.Context, userID *int64, id string, pinned bool) (ChatSession, error)
 	DeleteSession(ctx context.Context, userID *int64, id string) error

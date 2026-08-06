@@ -3,6 +3,7 @@ package chat
 import "manifold/internal/agent"
 
 // NormalizeMemoryRunSettings keeps the coordinated memory lanes consistent.
+// ZeroMemEnabled is independent and passes through untouched.
 func NormalizeMemoryRunSettings(settings MemoryRunSettings) MemoryRunSettings {
 	if !settings.MemoryEnabled && settings.EvolvingMemoryEnabled && settings.BeliefMemoryEnabled {
 		settings.MemoryEnabled = true
@@ -12,17 +13,21 @@ func NormalizeMemoryRunSettings(settings MemoryRunSettings) MemoryRunSettings {
 	return settings
 }
 
-// ApplyMemorySettings applies per-run memory policy to an engine.
+// ApplyMemorySettings applies per-run memory policy to an engine. The memory
+// runtime stays attached when the zero-token lane is on, even with the
+// generative lanes off.
 func ApplyMemorySettings(eng *agent.Engine, settings MemoryRunSettings) {
 	if eng == nil {
 		return
 	}
 	settings = NormalizeMemoryRunSettings(settings)
-	eng.DisableMemory = !settings.MemoryEnabled
+	eng.DisableMemory = !settings.MemoryEnabled && !settings.ZeroMemEnabled
 	eng.DisableEvolvingMemory = !settings.EvolvingMemoryEnabled
 	eng.DisableBeliefMemory = !settings.BeliefMemoryEnabled
-	if !settings.MemoryEnabled {
+	if eng.DisableMemory {
 		eng.Memory = nil
+	}
+	if !settings.MemoryEnabled {
 		eng.DisableEvolvingMemory = true
 		eng.DisableBeliefMemory = true
 	}

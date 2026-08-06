@@ -22,11 +22,14 @@ import (
 
 // MemoryRunSettings contains the per-run memory switches used by chat
 // builders. The settings intentionally collapse to one enabled state for the
-// three coordinated memory lanes.
+// three coordinated memory lanes. ZeroMemEnabled is independent: the
+// zero-token evidence lane (arXiv 2607.29377) can run with or without the
+// generative memory lanes.
 type MemoryRunSettings struct {
 	MemoryEnabled         bool
 	EvolvingMemoryEnabled bool
 	BeliefMemoryEnabled   bool
+	ZeroMemEnabled        bool
 }
 
 // BuildRequest describes the target and request-specific options needed to

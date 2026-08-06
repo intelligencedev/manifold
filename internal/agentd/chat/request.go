@@ -25,6 +25,7 @@ type RunRequest struct {
 	MemoryEnabled         *bool  `json:"memory_enabled,omitempty"`
 	EvolvingMemoryEnabled *bool  `json:"evolving_memory_enabled,omitempty"`
 	BeliefMemoryEnabled   *bool  `json:"belief_memory_enabled,omitempty"`
+	ZeroMemEnabled        *bool  `json:"zero_mem_enabled,omitempty"`
 }
 
 // DispatchTarget identifies an optional specialist or team target.
@@ -44,6 +45,7 @@ func (req *RunRequest) UnmarshalJSON(data []byte) error {
 		LegacyMemoryEnabled         *bool  `json:"memory_enabled,omitempty"`
 		LegacyEvolvingMemoryEnabled *bool  `json:"evolving_memory_enabled,omitempty"`
 		LegacyBeliefMemoryEnabled   *bool  `json:"belief_memory_enabled,omitempty"`
+		CamelZeroMemEnabled         *bool  `json:"zeroMemEnabled,omitempty"`
 	}
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
@@ -69,6 +71,9 @@ func (req *RunRequest) UnmarshalJSON(data []byte) error {
 		if req.BeliefMemoryEnabled == nil {
 			req.BeliefMemoryEnabled = decoded.LegacyBeliefMemoryEnabled
 		}
+	}
+	if req.ZeroMemEnabled == nil {
+		req.ZeroMemEnabled = decoded.CamelZeroMemEnabled
 	}
 	return nil
 }

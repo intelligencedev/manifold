@@ -15,6 +15,7 @@ trust levels and lifecycles.
 | Evolving memory | `evolving*.go`, `remem.go` | Stores task episodes as reusable lessons, summaries, strategy cards, embeddings, and feedback. | Recalls prior task experience and operational strategies. |
 | Belief memory | `belief/*.go` | Durable scoped claims with evidence, confidence, lifecycle, promotion, and enforcement metadata. | Surfaces higher-trust facts, preferences, procedures, constraints, and capabilities. |
 | MAGMA graph memory | `magma/*.go` | Agentic event graph over semantic, temporal, causal, and entity views. | Retrieves structured graph context and supports graph observability. |
+| Zero-Mem evidence | `zeromem/*.go` | Zero-token memory operations (arXiv 2607.29377): entity-context graph plus temporal hierarchy over raw chat traces; retrieval, fusion, closure, and calibration make no LLM calls. | Injects verbatim provenance-bearing conversation evidence. Toggled per session from the chat view, independent of the other lanes. |
 
 Transit is adjacent to this package rather than implemented here. It provides
 durable key-value memory for objective state and can be mirrored into MAGMA when

@@ -26,7 +26,7 @@ func hasAccess(userID *int64, owner *int64) bool {
 func (s *pgChatStore) scanSession(row pgx.Row) (persistence.ChatSession, error) {
 	var cs persistence.ChatSession
 	var owner sql.NullInt64
-	if err := row.Scan(&cs.ID, &cs.Name, &cs.Kind, &owner, &cs.CreatedAt, &cs.UpdatedAt, &cs.LastMessagePreview, &cs.MessageCount, &cs.Model, &cs.Summary, &cs.SummarizedCount, &cs.ProjectID, &cs.MemoryEnabled, &cs.EvolvingMemoryEnabled, &cs.BeliefMemoryEnabled, &cs.ActiveSpecialist, &cs.ActiveTeam, &cs.Pinned); err != nil {
+	if err := row.Scan(&cs.ID, &cs.Name, &cs.Kind, &owner, &cs.CreatedAt, &cs.UpdatedAt, &cs.LastMessagePreview, &cs.MessageCount, &cs.Model, &cs.Summary, &cs.SummarizedCount, &cs.ProjectID, &cs.MemoryEnabled, &cs.EvolvingMemoryEnabled, &cs.BeliefMemoryEnabled, &cs.ZeroMemEnabled, &cs.ActiveSpecialist, &cs.ActiveTeam, &cs.Pinned); err != nil {
 		return persistence.ChatSession{}, err
 	}
 	if cs.Kind == "" {
@@ -84,13 +84,13 @@ WITH ins AS (
   INSERT INTO chat_sessions (id, user_id, name, kind)
   VALUES ($1, $2, $3, $4)
   ON CONFLICT (id) DO NOTHING
-  RETURNING id, name, kind, user_id, created_at, updated_at, last_message_preview, 0::int AS message_count, model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, active_specialist, active_team, pinned
+  RETURNING id, name, kind, user_id, created_at, updated_at, last_message_preview, 0::int AS message_count, model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned
 )
-SELECT id, name, kind, user_id, created_at, updated_at, last_message_preview, message_count, model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, active_specialist, active_team, pinned FROM ins
+SELECT id, name, kind, user_id, created_at, updated_at, last_message_preview, message_count, model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned FROM ins
 UNION ALL
 SELECT id, name, kind, user_id, created_at, updated_at, last_message_preview,
 	(SELECT COUNT(*)::int FROM chat_messages m WHERE m.session_id = chat_sessions.id) AS message_count,
-	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, active_specialist, active_team, pinned
+	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned
 FROM chat_sessions WHERE id = $1
 LIMIT 1`, id, uid, name, kind)
 	cs, err := s.scanSession(row)
@@ -112,7 +112,7 @@ func (s *pgChatStore) ListSessionsByKind(ctx context.Context, userID *int64, kin
 	query := `
 	SELECT id, name, kind, user_id, created_at, updated_at, last_message_preview,
 		(SELECT COUNT(*)::int FROM chat_messages m WHERE m.session_id = chat_sessions.id) AS message_count,
-		model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, active_specialist, active_team, pinned
+		model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned
 	FROM chat_sessions
 	WHERE kind = $1`
 	args := []any{kind}
@@ -152,7 +152,7 @@ func (s *pgChatStore) GetSession(ctx context.Context, userID *int64, id string) 
 	query := `
 SELECT id, name, kind, user_id, created_at, updated_at, last_message_preview,
 	(SELECT COUNT(*)::int FROM chat_messages m WHERE m.session_id = chat_sessions.id) AS message_count,
-	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, active_specialist, active_team, pinned
+	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned
 FROM chat_sessions
 WHERE id = $1`
 	args := []any{id}
@@ -204,7 +204,7 @@ func (s *pgChatStore) CreateSessionKind(ctx context.Context, userID *int64, name
 	row := s.pool.QueryRow(ctx, `
 	INSERT INTO chat_sessions (id, user_id, name, kind)
 	VALUES ($1, $2, $3, $4)
-	RETURNING id, name, kind, user_id, created_at, updated_at, last_message_preview, 0::int AS message_count, model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, active_specialist, active_team, pinned`, id, uid, name, kind)
+	RETURNING id, name, kind, user_id, created_at, updated_at, last_message_preview, 0::int AS message_count, model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned`, id, uid, name, kind)
 	return s.scanSession(row)
 }
 
@@ -224,7 +224,7 @@ WHERE id = $1`
 	query += `
 RETURNING id, name, kind, user_id, created_at, updated_at, last_message_preview,
 	(SELECT COUNT(*)::int FROM chat_messages m WHERE m.session_id = chat_sessions.id) AS message_count,
-	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, active_specialist, active_team, pinned`
+	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned`
 	row := s.pool.QueryRow(ctx, query, args...)
 	cs, err := s.scanSession(row)
 	if err == nil {
@@ -260,7 +260,7 @@ WHERE id = $1`
 	query += `
 RETURNING id, name, kind, user_id, created_at, updated_at, last_message_preview,
 	(SELECT COUNT(*)::int FROM chat_messages m WHERE m.session_id = chat_sessions.id) AS message_count,
-	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, active_specialist, active_team, pinned`
+	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned`
 	row := s.pool.QueryRow(ctx, query, args...)
 	cs, err := s.scanSession(row)
 	if err == nil {
@@ -282,20 +282,20 @@ RETURNING id, name, kind, user_id, created_at, updated_at, last_message_preview,
 	return persistence.ChatSession{}, persistence.ErrNotFound
 }
 
-func (s *pgChatStore) SetSessionMemorySettings(ctx context.Context, userID *int64, id string, memoryEnabled bool, evolvingMemoryEnabled bool, beliefMemoryEnabled bool) (persistence.ChatSession, error) {
+func (s *pgChatStore) SetSessionMemorySettings(ctx context.Context, userID *int64, id string, memoryEnabled bool, evolvingMemoryEnabled bool, beliefMemoryEnabled bool, zeroMemEnabled bool) (persistence.ChatSession, error) {
 	query := `
 UPDATE chat_sessions
-SET memory_enabled = $2, evolving_memory_enabled = $3, belief_memory_enabled = $4, updated_at = NOW()
+SET memory_enabled = $2, evolving_memory_enabled = $3, belief_memory_enabled = $4, zero_mem_enabled = $5, updated_at = NOW()
 WHERE id = $1`
-	args := []any{id, memoryEnabled, memoryEnabled, memoryEnabled}
+	args := []any{id, memoryEnabled, memoryEnabled, memoryEnabled, zeroMemEnabled}
 	if userID != nil {
-		query += ` AND user_id = $5`
+		query += ` AND user_id = $6`
 		args = append(args, *userID)
 	}
 	query += `
 RETURNING id, name, kind, user_id, created_at, updated_at, last_message_preview,
 	(SELECT COUNT(*)::int FROM chat_messages m WHERE m.session_id = chat_sessions.id) AS message_count,
-	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, active_specialist, active_team, pinned`
+	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned`
 	row := s.pool.QueryRow(ctx, query, args...)
 	cs, err := s.scanSession(row)
 	if err == nil {
@@ -332,7 +332,7 @@ WHERE id = $1`
 	query += `
 RETURNING id, name, kind, user_id, created_at, updated_at, last_message_preview,
 	(SELECT COUNT(*)::int FROM chat_messages m WHERE m.session_id = chat_sessions.id) AS message_count,
-	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, active_specialist, active_team, pinned`
+	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned`
 	row := s.pool.QueryRow(ctx, query, args...)
 	cs, err := s.scanSession(row)
 	if err == nil {
@@ -367,7 +367,7 @@ WHERE id = $1`
 	query += `
 RETURNING id, name, kind, user_id, created_at, updated_at, last_message_preview,
 	(SELECT COUNT(*)::int FROM chat_messages m WHERE m.session_id = chat_sessions.id) AS message_count,
-	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, active_specialist, active_team, pinned`
+	model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned`
 	row := s.pool.QueryRow(ctx, query, args...)
 	cs, err := s.scanSession(row)
 	if err == nil {

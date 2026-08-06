@@ -263,6 +263,7 @@ func (a *app) handleProjectTree(w http.ResponseWriter, r *http.Request, userID i
 }
 
 func (a *app) writeProjectTree(w http.ResponseWriter, r *http.Request, userID int64, projectID string, path string, logMessage string) {
+	w.Header().Set("Cache-Control", "no-store")
 	entries, err := a.projectsService.ListTree(r.Context(), userID, projectID, path)
 	if err != nil {
 		log.Error().Err(err).Str("project", projectID).Str("path", path).Msg(logMessage)

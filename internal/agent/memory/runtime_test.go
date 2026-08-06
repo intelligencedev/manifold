@@ -37,6 +37,46 @@ func (f fakeMagmaRetriever) RetrieveMagmaContext(context.Context, MagmaRequest) 
 	return f.ctx, nil
 }
 
+type fakeZeroMemRetriever struct {
+	ctx ZeroMemContext
+}
+
+func (f fakeZeroMemRetriever) RetrieveZeroMemEvidence(context.Context, ZeroMemRequest) (ZeroMemContext, error) {
+	return f.ctx, nil
+}
+
+func TestRuntimePrepareContextZeroMemLane(t *testing.T) {
+	t.Parallel()
+
+	runtime := &Runtime{
+		Config: RuntimeConfig{Enabled: true, MaxTokensPerPrompt: 2200, Timeout: time.Second},
+		ZeroMem: fakeZeroMemRetriever{ctx: ZeroMemContext{
+			Text:  "## Retrieved Conversation Evidence (Zero-Mem)\n\n- [main] user: I moved on February 14, 2022.",
+			Items: 1,
+		}},
+	}
+	block, diag, err := runtime.PrepareContext(context.Background(), Request{
+		UserInput: "When did I move?",
+		UserID:    42,
+		SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatalf("PrepareContext() error = %v", err)
+	}
+	if !strings.Contains(block.Text, "Retrieved Conversation Evidence (Zero-Mem)") {
+		t.Fatalf("expected zeromem evidence section, got %q", block.Text)
+	}
+	lane := diag.Lanes["zeromem"]
+	if !lane.Enabled || !lane.Returned || lane.Items != 1 {
+		t.Fatalf("unexpected zeromem lane diagnostics %#v", lane)
+	}
+	for _, other := range []string{"policy", "belief", "magma", "evolving", "decision"} {
+		if diag.Lanes[other].Enabled {
+			t.Fatalf("expected lane %q to stay disabled in zeromem-only runtime", other)
+		}
+	}
+}
+
 func TestRuntimePrepareContextDisabled(t *testing.T) {
 	t.Parallel()
 

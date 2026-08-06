@@ -608,7 +608,7 @@ describe("ChatView", () => {
     await waitFor(() => {
       expect(chatApiMocks.updateChatSessionMemorySettings).toHaveBeenCalledWith(
         "session-1",
-        { memoryEnabled: false },
+        { memoryEnabled: false, zeroMemEnabled: false },
       );
     });
 
@@ -620,6 +620,30 @@ describe("ChatView", () => {
     });
     const args = chatApiMocks.startChatRun.mock.calls.at(-1)?.[0];
     expect(args?.memoryEnabled).toBe(false);
+  });
+
+  it("persists the Zero-Mem toggle independently of the memory toggle", async () => {
+    const { findByLabelText } = renderChatView();
+
+    await findComposer();
+    const projectSelect = (await findByLabelText(
+      "Project",
+    )) as HTMLSelectElement;
+    await waitFor(() => {
+      expect(projectSelect.value).toBe("proj-1");
+    });
+
+    const zeroMemToggle = (await findByLabelText(
+      "Zero-Mem",
+    )) as HTMLInputElement;
+    expect(zeroMemToggle.checked).toBe(false);
+    await fireEvent.click(zeroMemToggle);
+    await waitFor(() => {
+      expect(chatApiMocks.updateChatSessionMemorySettings).toHaveBeenCalledWith(
+        "session-1",
+        { memoryEnabled: true, zeroMemEnabled: true },
+      );
+    });
   });
 
   it("hydrates the prompt placeholder from the persisted active specialist", async () => {

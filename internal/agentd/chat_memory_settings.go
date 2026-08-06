@@ -13,6 +13,7 @@ func defaultChatMemoryRunSettings() chatMemoryRunSettings {
 		MemoryEnabled:         false,
 		EvolvingMemoryEnabled: false,
 		BeliefMemoryEnabled:   false,
+		ZeroMemEnabled:        false,
 	}
 }
 
@@ -25,6 +26,7 @@ func chatMemorySettingsFromSession(sess persist.ChatSession) chatMemoryRunSettin
 		MemoryEnabled:         enabled,
 		EvolvingMemoryEnabled: enabled,
 		BeliefMemoryEnabled:   enabled,
+		ZeroMemEnabled:        sess.ZeroMemEnabled,
 	}
 }
 
@@ -39,6 +41,9 @@ func chatMemorySettingsFromRunRequest(req chatRunRequest) chatMemoryRunSettings 
 	}
 	if req.BeliefMemoryEnabled != nil {
 		settings.BeliefMemoryEnabled = *req.BeliefMemoryEnabled
+	}
+	if req.ZeroMemEnabled != nil {
+		settings.ZeroMemEnabled = *req.ZeroMemEnabled
 	}
 	if !memoryProvided {
 		settings.MemoryEnabled = settings.EvolvingMemoryEnabled && settings.BeliefMemoryEnabled

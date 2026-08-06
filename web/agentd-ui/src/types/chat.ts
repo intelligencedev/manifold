@@ -199,6 +199,7 @@ export interface ChatSessionMeta {
   memoryEnabled?: boolean;
   evolvingMemoryEnabled?: boolean;
   beliefMemoryEnabled?: boolean;
+  zeroMemEnabled?: boolean;
   commandPolicyAllowAll?: boolean;
   activeSpecialist?: string;
   activeTeam?: string;

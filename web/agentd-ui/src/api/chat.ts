@@ -72,6 +72,7 @@ export async function updateChatSessionMemorySettings(
     memoryEnabled?: boolean;
     evolvingMemoryEnabled?: boolean;
     beliefMemoryEnabled?: boolean;
+    zeroMemEnabled?: boolean;
   },
 ): Promise<ChatSessionMeta> {
   const { data } = await apiClient.patch<ChatSessionMeta>(

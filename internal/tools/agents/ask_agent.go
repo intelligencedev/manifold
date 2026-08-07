@@ -67,13 +67,13 @@ func (t *AskAgentTool) Name() string { return "ask_agent" }
 func (t *AskAgentTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Synchronously ask another agent/specialist via the local HTTP API (/agent/run).",
+		"description": "Synchronously ask another agent/specialist via the local HTTP API (/agent/run). Use list_active_specialists to discover valid targets.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"to": map[string]any{
 					"type":        "string",
-					"description": "Optional specialist name to route to (query param ?specialist=).",
+					"description": "Optional specialist name to route to (query param ?specialist=), as reported by list_active_specialists.",
 				},
 				"prompt": map[string]any{
 					"type":        "string",

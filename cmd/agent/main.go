@@ -25,6 +25,7 @@ import (
 	"manifold/internal/tools"
 	"manifold/internal/tools/cli"
 	"manifold/internal/tools/patchtool"
+	"manifold/internal/tools/specialistcatalog"
 	"manifold/internal/tools/textsplitter"
 	"manifold/internal/tools/tts"
 	"manifold/internal/tools/utility"
@@ -239,15 +240,21 @@ type orchestratorRunRequest struct {
 func runOrchestrator(ctx context.Context, req orchestratorRunRequest) error {
 	cfg := req.Config
 	systemPrompt := prompts.DefaultSystemPrompt(cfg.Workdir, cfg.SystemPrompt)
-	systemPrompt = req.Registry.AppendToSystemPrompt(systemPrompt)
+	// Specialists are discovered through the tool surface rather than named in
+	// the prompt, so the CLI orchestrator needs the catalog tool bound to its
+	// registry.
+	toolReg := req.Tools
+	if req.Registry != nil {
+		toolReg = tools.NewOverlayRegistry(toolReg, specialistcatalog.New(req.Registry))
+	}
 	eng := agent.Engine{
 		LLM:                        req.LLM,
-		Tools:                      req.Tools,
+		Tools:                      toolReg,
 		MaxSteps:                   req.MaxSteps,
 		System:                     systemPrompt,
-		LexMinifyLevel:  cfg.LexMinify.EffectiveLevel(),
-		LexMinifyZones:  cfg.LexMinify.Zones,
-		LexMinifyCurrentMax: cfg.LexMinify.CurrentRequestMaxLevel,
+		LexMinifyLevel:             cfg.LexMinify.EffectiveLevel(),
+		LexMinifyZones:             cfg.LexMinify.Zones,
+		LexMinifyCurrentMax:        cfg.LexMinify.CurrentRequestMaxLevel,
 		SummaryEnabled:             cfg.SummaryEnabled,
 		SummaryReserveBufferTokens: cfg.SummaryReserveBufferTokens,
 	}

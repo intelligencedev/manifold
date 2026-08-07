@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"manifold/internal/config"
 	"manifold/internal/tools"
 	tooldiscovery "manifold/internal/tools/discovery"
+	"manifold/internal/tools/specialistcatalog"
 )
 
 type catalogPlacementTool struct {
@@ -62,13 +64,14 @@ func TestSpecialistSystemPromptCarriesTheDiscoverableNames(t *testing.T) {
 	if !strings.Contains(a.System, "[tool_discovery]") {
 		t.Fatalf("specialist system prompt lost the discovery rules: %q", a.System)
 	}
-	// The specialist catalog stays a user-turn concern; only the tool catalog
-	// belongs in the prompt above.
-	if !strings.Contains(a.UserPromptContext, "Available specialists you can invoke:") {
-		t.Fatalf("specialist addendum lost from the user turn: %q", a.UserPromptContext)
+	// The specialist catalog is not prompt text at all: it is reachable only
+	// through list_active_specialists, which the registry overlays onto every
+	// tool-enabled specialist's view.
+	if strings.Contains(a.System, "Available specialists") {
+		t.Fatalf("specialist catalog leaked into the prompt: %q", a.System)
 	}
-	if tools.DiscoveryCatalogNames(a.UserPromptContext) != nil {
-		t.Fatalf("tool catalog leaked into the user turn: %q", a.UserPromptContext)
+	if !slices.Contains(tools.SchemaNames(a.ToolsRegistry()), specialistcatalog.ToolName) {
+		t.Fatalf("specialist missing %s, got %v", specialistcatalog.ToolName, tools.SchemaNames(a.ToolsRegistry()))
 	}
 }
 

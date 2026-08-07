@@ -19,6 +19,7 @@ import (
 	"manifold/internal/tools"
 	tooldiscovery "manifold/internal/tools/discovery"
 	inputrequesttool "manifold/internal/tools/inputrequest"
+	"manifold/internal/tools/specialistcatalog"
 )
 
 // Agent represents a configured specialist bound to a specific endpoint/model.
@@ -27,7 +28,6 @@ type Agent struct {
 	Name                       string
 	Description                string
 	System                     string
-	UserPromptContext          string
 	Model                      string
 	SummaryContextWindowTokens int
 	EnableTools                bool
@@ -56,21 +56,20 @@ const (
 
 // Registry holds addressable specialists by name.
 type Registry struct {
-	mu                   sync.RWMutex
-	agents               map[string]*Agent
-	systemPromptAddendum string
-	workdir              string
-	base                 config.LLMClientConfig
-	configs              []config.SpecialistConfig
-	httpClient           *http.Client
-	authResolver         AuthResolver
-	toolsReg             tools.Registry
-	toolIndex            *tooldiscovery.ToolIndex
-	autoDiscover         bool
-	requestInfoEnabled   bool
-	maxDiscovered        int
-	promptOverrides      prompts.InstructionOverrides
-	maxSteps             int
+	mu                 sync.RWMutex
+	agents             map[string]*Agent
+	workdir            string
+	base               config.LLMClientConfig
+	configs            []config.SpecialistConfig
+	httpClient         *http.Client
+	authResolver       AuthResolver
+	toolsReg           tools.Registry
+	toolIndex          *tooldiscovery.ToolIndex
+	autoDiscover       bool
+	requestInfoEnabled bool
+	maxDiscovered      int
+	promptOverrides    prompts.InstructionOverrides
+	maxSteps           int
 }
 
 // AuthResolver supplies OAuth-aware HTTP clients for account-backed providers.
@@ -306,6 +305,11 @@ func (r *Registry) rebuildLocked() {
 			if resolvedRequestInfo {
 				toolsView = tools.NewOverlayRegistry(toolsView, inputrequesttool.New())
 			}
+			// Peer discovery rides the tool surface, not the prompt. The
+			// overlay sits outside the allow-list filter for the same reason
+			// request_info does: it is a capability of the runtime rather than
+			// a tool an operator opts into per specialist.
+			toolsView = tools.NewOverlayRegistry(toolsView, specialistcatalog.New(r))
 		} else {
 			toolsView = nil
 		}
@@ -343,14 +347,7 @@ func (r *Registry) rebuildLocked() {
 			agents[a.Name] = a
 		}
 	}
-	addendum := buildSystemPromptAddendum(agents)
-	if addendum != "" {
-		for _, a := range agents {
-			a.UserPromptContext = combinePromptSections(addendum, a.UserPromptContext)
-		}
-	}
 	r.agents = agents
-	r.systemPromptAddendum = addendum
 }
 
 func cloneSpecialistConfigs(list []config.SpecialistConfig) []config.SpecialistConfig {
@@ -424,22 +421,29 @@ func (r *Registry) Names() []string {
 	return out
 }
 
-// AppendToSystemPrompt appends the registry's specialist catalog to the provided
-// base system prompt, returning a combined prompt. If the registry has no
-// specialists, base is returned unchanged (after trimming).
-func (r *Registry) AppendToSystemPrompt(base string) string {
-	r.mu.RLock()
-	addition := r.systemPromptAddendum
-	r.mu.RUnlock()
-	return combinePromptSections(base, addition)
-}
-
-// UserPromptContext returns the registry's specialist catalog as dynamic
-// context suitable for prepending to the current user prompt.
-func (r *Registry) UserPromptContext() string {
+// ActiveSpecialists returns the registry's non-paused specialists sorted by
+// name. It backs the list_active_specialists tool, which is how agents discover
+// their delegation targets; the catalog is no longer injected into prompts.
+func (r *Registry) ActiveSpecialists() []specialistcatalog.Specialist {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.systemPromptAddendum
+	out := make([]specialistcatalog.Specialist, 0, len(r.agents))
+	for _, a := range r.agents {
+		if a == nil {
+			continue
+		}
+		name := strings.TrimSpace(a.Name)
+		if name == "" {
+			continue
+		}
+		desc := strings.TrimSpace(a.Description)
+		if desc == "" {
+			desc = "no description provided"
+		}
+		out = append(out, specialistcatalog.Specialist{Name: name, Description: desc})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 func (r *Registry) Get(name string) (*Agent, bool) {
@@ -608,28 +612,7 @@ func (a *Agent) buildMessages(history []llm.Message, user string) []llm.Message 
 	if strings.TrimSpace(user) != "" {
 		msgs = append(msgs, llm.Message{Role: "user", Content: user})
 	}
-	msgs = prependToCurrentUserMessage(msgs, a.UserPromptContext)
 	return msgs
-}
-
-func prependToCurrentUserMessage(msgs []llm.Message, section string) []llm.Message {
-	section = strings.TrimSpace(section)
-	if section == "" {
-		return msgs
-	}
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role != "user" {
-			continue
-		}
-		content := strings.TrimSpace(msgs[i].Content)
-		if content == "" {
-			msgs[i].Content = section
-		} else {
-			msgs[i].Content = section + "\n\n" + msgs[i].Content
-		}
-		return msgs
-	}
-	return append(msgs, llm.Message{Role: "user", Content: section})
 }
 
 func (a *Agent) mergedExtraParams() map[string]any {
@@ -642,55 +625,6 @@ func (a *Agent) mergedExtraParams() map[string]any {
 		extra["reasoning_effort"] = a.ReasoningEffort
 	}
 	return extra
-}
-
-// combinePromptSections joins two prompt sections with a blank line. It serves
-// both the system prompt and the per-turn user context, which is why it is not
-// named for either.
-func combinePromptSections(base, addition string) string {
-	base = strings.TrimSpace(base)
-	addition = strings.TrimSpace(addition)
-	switch {
-	case base == "":
-		return addition
-	case addition == "":
-		return base
-	default:
-		return base + "\n\n" + addition
-	}
-}
-
-func buildSystemPromptAddendum(agents map[string]*Agent) string {
-	if len(agents) == 0 {
-		return ""
-	}
-	list := make([]*Agent, 0, len(agents))
-	for _, a := range agents {
-		if a == nil || strings.TrimSpace(a.Name) == "" {
-			continue
-		}
-		list = append(list, a)
-	}
-	if len(list) == 0 {
-		return ""
-	}
-	sort.Slice(list, func(i, j int) bool { return strings.TrimSpace(list[i].Name) < strings.TrimSpace(list[j].Name) })
-	lines := make([]string, 0, len(list))
-	for _, a := range list {
-		name := strings.TrimSpace(a.Name)
-		if name == "" {
-			continue
-		}
-		desc := strings.TrimSpace(a.Description)
-		if desc == "" {
-			desc = "no description provided"
-		}
-		lines = append(lines, "- "+name+": "+desc)
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	return "Available specialists you can invoke:\n" + strings.Join(lines, "\n")
 }
 
 // headerTransport injects static headers into every request.

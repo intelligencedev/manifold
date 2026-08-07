@@ -289,7 +289,6 @@ func (a *app) initEngine(cfg *config.Config, llm llmpkg.Provider, toolRegistry t
 		MaxSteps:                     cfg.MaxSteps,
 		MaxToolParallelism:           cfg.MaxToolParallelism,
 		System:                       a.composeSystemPrompt(),
-		UserPromptContext:            a.composeUserPromptContext(),
 		Model:                        cfg.LLMClient.OpenAI.Model,
 		ContextWindowTokens:          ctxSize,
 		LexMinifyLevel:               cfg.LexMinify.EffectiveLevel(),

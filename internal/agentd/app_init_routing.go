@@ -15,6 +15,7 @@ import (
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
 	tooldiscovery "manifold/internal/tools/discovery"
+	"manifold/internal/tools/specialistcatalog"
 	"manifold/internal/workspaces"
 )
 
@@ -65,6 +66,10 @@ func registerSpecialistTools(cfg *config.Config, httpClient *http.Client, access
 	toolRegistry.Register(askAgent.WithAccessToken(accessToken))
 	delegateToTeam := agenttools.NewDelegateToTeamTool(httpClient, "", 0)
 	toolRegistry.Register(delegateToTeam.WithAccessToken(accessToken))
+
+	// The server-wide registry is the fallback lister. Per-user and per-team
+	// runs overlay a scoped instance of the same tool, which wins on dispatch.
+	toolRegistry.Register(specialistcatalog.New(specReg))
 	return agentCallTool
 }
 

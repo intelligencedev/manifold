@@ -11,6 +11,7 @@ import (
 	"manifold/internal/llm"
 	"manifold/internal/tools"
 	inputrequesttool "manifold/internal/tools/inputrequest"
+	"manifold/internal/tools/specialistcatalog"
 )
 
 func promptInstructionOverrides(cfg *config.Config) prompts.InstructionOverrides {
@@ -177,6 +178,21 @@ func withInputRequestTool(reg tools.Registry, enabled bool) tools.Registry {
 		reg = tools.NewRegistry()
 	}
 	return tools.NewOverlayRegistry(reg, inputrequesttool.New())
+}
+
+// withSpecialistCatalogTool binds list_active_specialists to the registry that
+// actually scopes this run. The base tool registry carries a server-wide
+// instance; overlaying here is what makes a per-user run list that user's
+// specialists and a team run list only that team's members. Dispatch resolves
+// the overlay first, so the scoped lister wins.
+func withSpecialistCatalogTool(reg tools.Registry, lister specialistcatalog.Lister, enabled bool) tools.Registry {
+	if !enabled || lister == nil {
+		return reg
+	}
+	if reg == nil {
+		reg = tools.NewRegistry()
+	}
+	return tools.NewOverlayRegistry(reg, specialistcatalog.New(lister))
 }
 
 func modelLabel(name, model string) string {

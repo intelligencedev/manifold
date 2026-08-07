@@ -75,6 +75,7 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 	eng.System = ComposeSystemPrompt(d.Cfg, eng.System, layers)
 	eng.Tools, eng.System = applySkillsMode(d, eng.Tools, eng.System, d.projectDir(ctx, req.CheckedOutWorkspace), enableTools, autoDiscover)
 	eng.Tools = withInputRequestTool(eng.Tools, enableTools && requestInfo)
+	eng.Tools = withSpecialistCatalogTool(eng.Tools, d.specialistLister(ctx, req.Owner), enableTools)
 	eng.UserPromptContext = ComposeUserPromptContext(d.Cfg, eng.UserPromptContext, layers)
 	return BuildResult{Engine: eng, ModelLabel: eng.Model}
 }
@@ -107,9 +108,6 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 	if override != "" {
 		systemPrompt = prompts.DefaultSystemPrompt(d.Cfg.Workdir, override, promptInstructionOverrides(d.Cfg))
 	}
-	// A stored specialist prompt already carries its catalog from the registry;
-	// a per-request override replaces that prompt and needs a fresh one. Passing
-	// the registry in both cases is safe because appending is idempotent.
 	layers := PromptLayers{
 		Memory:       req.MemorySettings.EvolvingMemoryEnabled,
 		EnableTools:  sp.EnableTools,
@@ -126,7 +124,7 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 		Tools:                        toolReg,
 		MaxSteps:                     d.maxSteps(),
 		System:                       systemPrompt,
-		UserPromptContext:            ComposeUserPromptContext(d.Cfg, sp.UserPromptContext, layers),
+		UserPromptContext:            ComposeUserPromptContext(d.Cfg, "", layers),
 		Model:                        sp.Model,
 		ContextWindowTokens:          summaryContextSize(d, sp.SummaryContextWindowTokens, sp.Model),
 		LexMinifyLevel:               lexMinifyLevel(d.Cfg),
@@ -210,13 +208,17 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 	}
 	systemPrompt := ComposeSystemPrompt(d.Cfg, sp.System, layers)
 	toolReg, systemPrompt = applySkillsMode(d, toolReg, systemPrompt, d.projectDir(ctx, nil), sp.EnableTools, sp.AutoDiscover)
+	// The orchestrator specialist comes from the user registry, so its tool view
+	// lists every specialist the user owns. A team run must see its members and
+	// nothing else, so re-scope the catalog to teamReg.
+	toolReg = withSpecialistCatalogTool(toolReg, teamReg, sp.EnableTools)
 	harnessCfg := harnessOverrideConfig(d, d.Cfg.Harness, sp.Harness)
 	eng := &agent.Engine{
 		LLM:                          userLLM,
 		Tools:                        toolReg,
 		MaxSteps:                     d.maxSteps(),
 		System:                       systemPrompt,
-		UserPromptContext:            ComposeUserPromptContext(d.Cfg, teamReg.UserPromptContext(), layers),
+		UserPromptContext:            ComposeUserPromptContext(d.Cfg, "", layers),
 		Model:                        currentModel,
 		ContextWindowTokens:          summaryContextSize(d, sp.SummaryContextWindowTokens, currentModel),
 		LexMinifyLevel:               lexMinifyLevel(d.Cfg),

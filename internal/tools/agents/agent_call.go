@@ -79,13 +79,13 @@ func (t *AgentCallTool) Name() string { return "agent_call" }
 func (t *AgentCallTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Invoke a named agent/specialist to run a multi-step reasoning loop (with tools).",
+		"description": "Invoke a named agent/specialist to run a multi-step reasoning loop (with tools). Use list_active_specialists to discover valid agent_name values.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"agent_name": map[string]any{
 					"type":        "string",
-					"description": "Optional specialist/agent name to invoke (see /api/specialists). If empty, uses the default agent.",
+					"description": "Optional specialist/agent name to invoke, as reported by list_active_specialists. If empty, uses the default agent.",
 				},
 				"prompt": map[string]any{
 					"type":        "string",

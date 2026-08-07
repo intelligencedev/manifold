@@ -65,7 +65,6 @@ func (a *app) cloneEngineForUser(ctx context.Context, userID int64, sessionID, p
 
 	if a.cfg.Auth.Enabled && userID != systemUserID {
 		eng.System = a.composeSystemPromptForUser(ctx, userID)
-		eng.UserPromptContext = a.composeUserPromptContextForUser(ctx, userID)
 	}
 
 	em := a.attachSessionEvolvingMemory(eng, userID, sessionID, settings.EvolvingMemoryEnabled)
@@ -94,7 +93,6 @@ func (a *app) applyUserOrchestratorOverlay(ctx context.Context, eng *agent.Engin
 	}
 	if sp.System != "" {
 		eng.System = a.composeSystemPromptForUserWithOverride(ctx, userID, sp.System)
-		eng.UserPromptContext = a.composeUserPromptContextForUser(ctx, userID)
 	}
 }
 

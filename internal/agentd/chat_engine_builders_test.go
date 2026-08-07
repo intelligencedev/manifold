@@ -22,6 +22,7 @@ import (
 	"manifold/internal/testhelpers"
 	"manifold/internal/tools"
 	tooldiscovery "manifold/internal/tools/discovery"
+	"manifold/internal/tools/specialistcatalog"
 	"manifold/internal/workspaces"
 )
 
@@ -179,12 +180,37 @@ func TestBuildTeamChatEngineBuildsDelegatorAndDefaultPrompt(t *testing.T) {
 	if result.Engine.ContextWindowTokens <= 0 {
 		t.Fatalf("expected context window tokens, got %d", result.Engine.ContextWindowTokens)
 	}
-	if !strings.Contains(result.Engine.UserPromptContext, "member-a: worker member") {
-		t.Fatalf("expected worker in team prompt context, got %q", result.Engine.UserPromptContext)
+	if strings.Contains(result.Engine.UserPromptContext, "member-a") {
+		t.Fatalf("did not expect the team roster in the user turn, got %q", result.Engine.UserPromptContext)
 	}
-	if strings.Contains(result.Engine.UserPromptContext, "lead:") {
-		t.Fatalf("did not expect orchestrator in worker prompt context, got %q", result.Engine.UserPromptContext)
+	// The roster is reachable only through the tool, and it is scoped to the
+	// team: members yes, the orchestrator itself no.
+	want := []specialistcatalog.Specialist{{Name: "member-a", Description: "worker member"}}
+	if got := dispatchSpecialistCatalog(t, ctx, result.Engine.Tools); !slices.Equal(got, want) {
+		t.Fatalf("unexpected team roster: %#v", got)
 	}
+}
+
+// dispatchSpecialistCatalog calls list_active_specialists through a registry the
+// way the engine would, so the test exercises overlay precedence rather than the
+// lister it was built from.
+func dispatchSpecialistCatalog(t *testing.T, ctx context.Context, reg tools.Registry) []specialistcatalog.Specialist {
+	t.Helper()
+	raw, err := reg.Dispatch(ctx, specialistcatalog.ToolName, []byte(`{}`))
+	if err != nil {
+		t.Fatalf("dispatch %s: %v", specialistcatalog.ToolName, err)
+	}
+	var payload struct {
+		OK          bool                           `json:"ok"`
+		Specialists []specialistcatalog.Specialist `json:"specialists"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatalf("decode %s payload %s: %v", specialistcatalog.ToolName, raw, err)
+	}
+	if !payload.OK {
+		t.Fatalf("%s reported failure: %s", specialistcatalog.ToolName, raw)
+	}
+	return payload.Specialists
 }
 
 func TestBuildTeamChatEngineUsesSelectedOrchestratorSpecialistConfig(t *testing.T) {
@@ -251,6 +277,35 @@ func TestBuildOrchestratorChatEngineUsesOverride(t *testing.T) {
 	}
 	if got := result.Engine.System; !strings.Contains(got, "override system") {
 		t.Fatalf("expected override in system prompt, got %q", got)
+	}
+}
+
+// The orchestrator learns about specialists by calling the tool, and the tool it
+// gets must be bound to its own user's registry rather than the server-wide one.
+func TestBuildOrchestratorChatEngineScopesTheCatalogToTheCaller(t *testing.T) {
+	t.Parallel()
+
+	app := newChatEngineBuilderTestApp(t)
+	ctx := context.Background()
+
+	if _, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{Name: "mine", Provider: "openai", Model: "gpt-4.1-mini", Description: "owned by 7"}); err != nil {
+		t.Fatalf("upsert specialist: %v", err)
+	}
+	if _, err := app.specStore.Upsert(ctx, 8, persistence.Specialist{Name: "theirs", Provider: "openai", Model: "gpt-4.1-mini", Description: "owned by 8"}); err != nil {
+		t.Fatalf("upsert other specialist: %v", err)
+	}
+	app.invalidateSpecialistsCache(ctx, 7)
+
+	result := app.buildOrchestratorChatEngine(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
+	if result.Err != nil {
+		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
+	}
+	if strings.Contains(result.Engine.System, "owned by") || strings.Contains(result.Engine.UserPromptContext, "owned by") {
+		t.Fatalf("specialist catalog leaked into the prompt: %q / %q", result.Engine.System, result.Engine.UserPromptContext)
+	}
+	want := []specialistcatalog.Specialist{{Name: "mine", Description: "owned by 7"}}
+	if got := dispatchSpecialistCatalog(t, ctx, result.Engine.Tools); !slices.Equal(got, want) {
+		t.Fatalf("expected only user 7's specialists, got %#v", got)
 	}
 }
 

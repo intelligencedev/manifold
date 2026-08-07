@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"manifold/internal/persistence"
 	"manifold/internal/specialists"
 	"manifold/internal/tools"
+	"manifold/internal/tools/specialistcatalog"
 )
 
 type stubSpecialistsStore struct {
@@ -39,7 +41,7 @@ func (s *stubSpecialistsStore) GetForDisplay(ctx context.Context, userID int64, 
 	return s.GetByName(ctx, userID, name)
 }
 
-func TestInvalidateSpecialistsCacheRefreshesSystemPrompt(t *testing.T) {
+func TestInvalidateSpecialistsCacheRefreshesTheCatalog(t *testing.T) {
 	cfg := config.Config{
 		SystemPrompt: "base prompt",
 		Workdir:      ".",
@@ -61,14 +63,17 @@ func TestInvalidateSpecialistsCacheRefreshesSystemPrompt(t *testing.T) {
 
 	app.invalidateSpecialistsCache(context.Background(), systemUserID)
 
-	if got := app.engine.UserPromptContext; !strings.Contains(got, "alpha: desc") {
-		t.Fatalf("expected user prompt context to include specialist, got %q", got)
+	// The catalog is what list_active_specialists reads, and it must never
+	// reach the prompt.
+	want := []specialistcatalog.Specialist{{Name: "alpha", Description: "desc"}}
+	if got := specReg.ActiveSpecialists(); !slices.Equal(got, want) {
+		t.Fatalf("expected the refreshed catalog to list alpha, got %#v", got)
 	}
-	if got := app.engine.UserPromptContext; !strings.Contains(got, "Available specialists you can invoke:") {
-		t.Fatalf("expected user prompt context to include catalog header, got %q", got)
-	}
-	if got := app.engine.System; strings.Contains(got, "alpha: desc") {
+	if got := app.engine.System; strings.Contains(got, "alpha") {
 		t.Fatalf("did not expect specialist catalog in system prompt, got %q", got)
+	}
+	if got := app.engine.UserPromptContext; strings.Contains(got, "alpha") {
+		t.Fatalf("did not expect specialist catalog in the user turn, got %q", got)
 	}
 }
 
@@ -92,16 +97,18 @@ func TestComposeSystemPromptForUserScopesCatalog(t *testing.T) {
 		specStore:        &stubSpecialistsStore{list: []persistence.Specialist{{UserID: 123, Name: "user", Description: "user desc", Model: "m"}}},
 	}
 
-	// Non-system users should see only their catalog in user prompt context.
+	// A non-system user's catalog holds their specialists and not the system
+	// registry's, and no catalog reaches the prompt at all.
 	prompt := app.composeSystemPromptForUser(context.Background(), 123)
-	ctx := app.composeUserPromptContextForUser(context.Background(), 123)
-	if strings.Contains(prompt, "sys: sys desc") || strings.Contains(prompt, "user: user desc") {
+	if strings.Contains(prompt, "sys desc") || strings.Contains(prompt, "user desc") {
 		t.Fatalf("expected system prompt to exclude catalogs, got %q", prompt)
 	}
-	if strings.Contains(ctx, "sys: sys desc") {
-		t.Fatalf("expected non-system context to exclude system catalog, got %q", ctx)
+	userReg, err := app.specialistsRegistryForUser(context.Background(), 123)
+	if err != nil {
+		t.Fatalf("user registry unavailable: %v", err)
 	}
-	if !strings.Contains(ctx, "user: user desc") {
-		t.Fatalf("expected non-system context to include user catalog, got %q", ctx)
+	want := []specialistcatalog.Specialist{{Name: "user", Description: "user desc"}}
+	if got := userReg.ActiveSpecialists(); !slices.Equal(got, want) {
+		t.Fatalf("expected the user-scoped catalog only, got %#v", got)
 	}
 }

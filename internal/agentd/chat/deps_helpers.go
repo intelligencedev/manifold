@@ -14,6 +14,7 @@ import (
 	"manifold/internal/sandbox"
 	"manifold/internal/specialists"
 	agenttools "manifold/internal/tools/agents"
+	"manifold/internal/tools/specialistcatalog"
 	"manifold/internal/workspaces"
 )
 
@@ -84,6 +85,21 @@ func (d Deps) newTeamDelegator(eng *agent.Engine, teamReg *specialists.Registry,
 
 func newDelegator(d Deps, eng *agent.Engine, reg *specialists.Registry, em *memory.EvolvingMemory) *agenttools.Delegator {
 	return d.newTeamDelegator(eng, reg, em)
+}
+
+// specialistLister resolves the owner's specialist registry for the
+// list_active_specialists tool. It returns nil when the registry is
+// unavailable, which leaves the run on the server-wide fallback rather than
+// failing the build.
+func (d Deps) specialistLister(ctx context.Context, owner int64) specialistcatalog.Lister {
+	if d.SpecialistsRegistryForUser == nil {
+		return nil
+	}
+	reg, err := d.SpecialistsRegistryForUser(ctx, owner)
+	if err != nil || reg == nil {
+		return nil
+	}
+	return reg
 }
 
 func (d Deps) buildTeamRegistry(ctx context.Context, owner int64, team persist.SpecialistTeam, excludeName string) (*specialists.Registry, error) {

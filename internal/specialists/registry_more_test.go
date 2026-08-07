@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"manifold/internal/llm"
 	"manifold/internal/tools"
 	tooldiscovery "manifold/internal/tools/discovery"
+	"manifold/internal/tools/specialistcatalog"
 )
 
 func TestNewRegistry_PopulatesAgentFields(t *testing.T) {
@@ -29,14 +31,8 @@ func TestNewRegistry_PopulatesAgentFields(t *testing.T) {
 	if !strings.Contains(a.System, "mysys") {
 		t.Fatalf("system prompt missing base content: %q", a.System)
 	}
-	if !strings.Contains(a.UserPromptContext, "Available specialists you can invoke:") {
-		t.Fatalf("user prompt context missing specialist addendum: %q", a.UserPromptContext)
-	}
-	if !strings.Contains(a.UserPromptContext, "s1: desc") {
-		t.Fatalf("user prompt context missing specialist details: %q", a.UserPromptContext)
-	}
-	if strings.Contains(a.System, "Available specialists you can invoke:") {
-		t.Fatalf("did not expect specialist addendum in system prompt: %q", a.System)
+	if strings.Contains(a.System, "Available specialists") {
+		t.Fatalf("did not expect a specialist catalog in the system prompt: %q", a.System)
 	}
 	if a.Model != "specModel" {
 		t.Fatalf("unexpected model: %q", a.Model)
@@ -352,26 +348,23 @@ func TestImageGenerationSpecialistDoesNotInheritBaseOpenAIExtraParams(t *testing
 	}
 }
 
-func TestRegistry_AppendsSpecialistsToSystemPrompt(t *testing.T) {
+func TestRegistry_ActiveSpecialistsIsSortedAndDescribed(t *testing.T) {
 	base := config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{APIKey: "basekey", Model: "basemodel"}}
 	list := []config.SpecialistConfig{
 		{Name: "beta", Description: "second", Model: "m1"},
 		{Name: "alpha", Description: "first", Model: "m2"},
+		{Name: "gamma", Model: "m3"},
+		{Name: "paused", Description: "hidden", Model: "m4", Paused: true},
 	}
 	r := NewRegistry(base, list, http.DefaultClient, nil)
-	combined := r.AppendToSystemPrompt("base sys")
-	if !strings.Contains(combined, "base sys") {
-		t.Fatalf("combined prompt missing base: %q", combined)
+	got := r.ActiveSpecialists()
+	want := []specialistcatalog.Specialist{
+		{Name: "alpha", Description: "first"},
+		{Name: "beta", Description: "second"},
+		{Name: "gamma", Description: "no description provided"},
 	}
-	if !strings.Contains(combined, "alpha: first") || !strings.Contains(combined, "beta: second") {
-		t.Fatalf("combined prompt missing specialists: %q", combined)
-	}
-	if strings.Index(combined, "alpha") > strings.Index(combined, "beta") {
-		t.Fatalf("expected alphabetical ordering, got %q", combined)
-	}
-	a, _ := r.Get("alpha")
-	if !strings.Contains(a.UserPromptContext, "Available specialists you can invoke:") {
-		t.Fatalf("agent user prompt context missing specialist addendum: %q", a.UserPromptContext)
+	if !slices.Equal(got, want) {
+		t.Fatalf("unexpected catalog: got %#v want %#v", got, want)
 	}
 }
 
@@ -391,12 +384,6 @@ func TestSetWorkdirRebuildsSpecialistSystemPrompt(t *testing.T) {
 	}
 	if !strings.Contains(a.System, "mysys") {
 		t.Fatalf("expected rebuilt system prompt to preserve specialist system, got %q", a.System)
-	}
-	if !strings.Contains(a.UserPromptContext, "Available specialists you can invoke:") {
-		t.Fatalf("expected rebuilt user prompt context to preserve specialist catalog, got %q", a.UserPromptContext)
-	}
-	if !strings.Contains(a.UserPromptContext, "alpha: first") {
-		t.Fatalf("expected rebuilt user prompt context to include specialist metadata, got %q", a.UserPromptContext)
 	}
 	if strings.Contains(a.System, "alpha: first") {
 		t.Fatalf("did not expect rebuilt system prompt to include specialist metadata, got %q", a.System)

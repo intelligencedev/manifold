@@ -35,8 +35,15 @@ const saving = ref(false);
 // can switch to Remote before any URL has been typed.
 const transport = ref<"local" | "remote">("local");
 
-const message = (e: unknown, fallback: string) =>
-  e instanceof Error ? e.message : fallback;
+const message = (e: unknown, fallback: string) => {
+  if (typeof e === "object" && e !== null) {
+    const response = (e as { response?: { data?: unknown } }).response;
+    const data = response?.data;
+    if (typeof data === "string" && data.trim()) return data.trim();
+    if (e instanceof Error && e.message) return e.message;
+  }
+  return fallback;
+};
 
 async function refresh() {
   loading.value = true;
@@ -163,14 +170,35 @@ async function save() {
   }
 }
 
-async function remove(server: MCPServer) {
+async function removeServer(server: MCPServer) {
   error.value = "";
+  if (server.source === "config") {
+    error.value =
+      "This server is defined in config and cannot be deleted from the UI.";
+    return;
+  }
+  // Snapshot a copy so rollback cannot share the live reactive array.
+  const previous = servers.value.slice();
+  const remaining = previous.filter((entry) => entry.name !== server.name);
+  // Optimistic removal: the list must update before the network round-trip.
+  servers.value = remaining;
+  if (editingName.value === server.name) cancel();
   try {
     await deleteMCPServer(server.name);
-    if (editingName.value === server.name) cancel();
-    await refresh();
   } catch (e) {
+    // Only restore when the DELETE itself failed. A successful delete must
+    // not be undone by a later refresh/network glitch (that was leaving a
+    // ghost row until app restart).
+    servers.value = previous;
     error.value = message(e, "Failed to remove MCP server");
+    return;
+  }
+  // Delete is committed. Reload for a consistent view, but never resurrect
+  // the row on a reload failure — keep the optimistic list instead.
+  try {
+    servers.value = await listMCPServers();
+  } catch (e) {
+    error.value = message(e, "Removed, but failed to reload MCP servers");
   }
 }
 
@@ -248,9 +276,14 @@ defineExpose({ refresh });
               type="button"
               class="rounded-sm border border-border px-2 py-1 font-mono text-[11px]"
               :data-test="`remove-${server.name}`"
-              @click="remove(server)"
+              :title="
+                server.source === 'config'
+                  ? 'Defined in config; remove it from the config file instead'
+                  : 'Delete this MCP server'
+              "
+              @click.stop.prevent="removeServer(server)"
             >
-              Remove
+              Delete
             </button>
           </div>
         </div>

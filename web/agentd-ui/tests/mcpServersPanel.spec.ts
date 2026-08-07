@@ -29,6 +29,7 @@ import MCPServersPanel from "@/components/settings/MCPServersPanel.vue";
 import {
   listMCPServers,
   updateMCPServer,
+  deleteMCPServer,
   validateMCPServer,
   SECRET_MASK,
 } from "@/api/mcp";
@@ -112,5 +113,57 @@ describe("MCPServersPanel", () => {
     const [, payload] = vi.mocked(updateMCPServer).mock.calls[0];
     expect(payload.url).toBe("");
     expect(payload.command).toBe("docker");
+  });
+
+  it("deletes a server when Delete is clicked", async () => {
+    vi.mocked(listMCPServers)
+      .mockResolvedValueOnce([braveServer])
+      .mockResolvedValueOnce([]);
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    await wrapper.find('[data-test="remove-brave"]').trigger("click");
+    await flushPromises();
+
+    expect(deleteMCPServer).toHaveBeenCalledWith("brave");
+    expect(listMCPServers).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[data-test="empty"]').exists()).toBe(true);
+  });
+
+  it("restores the row only when DELETE fails", async () => {
+    vi.mocked(listMCPServers).mockResolvedValueOnce([braveServer]);
+    vi.mocked(deleteMCPServer).mockRejectedValueOnce(new Error("boom"));
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    await wrapper.find('[data-test="remove-brave"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="server-brave"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="error"]').text()).toMatch(/boom|Failed to remove/i);
+  });
+
+  it("keeps optimistic removal if reload fails after a successful DELETE", async () => {
+    vi.mocked(listMCPServers)
+      .mockResolvedValueOnce([braveServer])
+      .mockRejectedValueOnce(new Error("list down"));
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    await wrapper.find('[data-test="remove-brave"]').trigger("click");
+    await flushPromises();
+
+    expect(deleteMCPServer).toHaveBeenCalledWith("brave");
+    expect(wrapper.find('[data-test="empty"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="error"]').text()).toMatch(/list down|reload/i);
+  });
+
+  it("refuses to delete a config-backed server and explains why", async () => {
+    const configServer = { ...braveServer, source: "config" as const };
+    vi.mocked(listMCPServers).mockResolvedValueOnce([configServer]);
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    await wrapper.find('[data-test="remove-brave"]').trigger("click");
+    await flushPromises();
+
+    expect(deleteMCPServer).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-test="error"]').text()).toMatch(/config/i);
   });
 });

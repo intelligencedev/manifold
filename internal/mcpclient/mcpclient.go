@@ -166,16 +166,22 @@ func (m *Manager) RegisterOne(ctx context.Context, reg tools.Registry, srv confi
 
 // RemoveOne closes the session for the named server and unregisters its tools.
 func (m *Manager) RemoveOne(name string, reg tools.Registry) {
+	if m == nil {
+		return
+	}
 	if s, ok := m.sessions[name]; ok {
 		_ = s.Close()
 		delete(m.sessions, name)
 	}
 	if names, ok := m.toolNames[name]; ok {
-		for _, tName := range names {
-			reg.Unregister(tName)
+		if reg != nil {
+			for _, tName := range names {
+				reg.Unregister(tName)
+			}
 		}
 		delete(m.toolNames, name)
 	}
+	delete(m.failures, name)
 }
 
 // mcpTool adapts an MCP tool to the local tools.Tool interface.

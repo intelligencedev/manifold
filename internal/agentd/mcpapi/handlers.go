@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -82,6 +83,10 @@ func ServerDetailHandler(deps ServerHandlerDeps) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
+		// Path may still be percent-encoded depending on the client/proxy.
+		if decoded, err := url.PathUnescape(name); err == nil {
+			name = strings.TrimSpace(decoded)
+		}
 		switch r.Method {
 		case http.MethodPut:
 			updateServer(w, r, deps, userID, name)
@@ -114,6 +119,7 @@ func listServers(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps,
 		http.Error(w, "MCP store unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	dbServers, err := deps.Store.List(r.Context(), userID)
 	if err != nil {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
@@ -216,17 +222,55 @@ func deleteServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps
 		http.Error(w, "MCP store unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	_, found, err := deps.Store.GetByName(r.Context(), userID, name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !found {
+		// Config-backed servers appear in the list but have no DB row to delete.
+		if isConfigMCPServer(deps, name) {
+			http.Error(w, "server is defined in config and cannot be deleted from the UI", http.StatusBadRequest)
+			return
+		}
+		http.Error(w, "server not found", http.StatusNotFound)
+		return
+	}
 	if err := deps.Store.Delete(r.Context(), userID, name); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// Persistence already committed. Live unregister/tool-index refresh must
+	// not turn a successful delete into a 5xx — that made clients roll the
+	// row back in the UI while the DB row was already gone.
+	unregisterDeletedServer(deps, name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func unregisterDeletedServer(deps ServerHandlerDeps, name string) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			fmt.Printf("MCP server %s: post-delete cleanup panic: %v\n", name, recovered)
+		}
+	}()
 	if deps.Remove != nil {
 		deps.Remove(name)
 	}
 	if deps.RefreshTools != nil {
 		deps.RefreshTools()
 	}
-	w.WriteHeader(http.StatusNoContent)
+}
+
+func isConfigMCPServer(deps ServerHandlerDeps, name string) bool {
+	if deps.ConfigServers == nil {
+		return false
+	}
+	for _, server := range deps.ConfigServers() {
+		if server.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func registerServer(r *http.Request, deps ServerHandlerDeps, server persistence.MCPServer, update bool) {

@@ -171,3 +171,26 @@ func TestListServersRedactsConfigSourcedSecrets(t *testing.T) {
 	require.Equal(t, []string{"X-Auth-Token"}, servers[0].HeaderSecretKeys)
 	require.Equal(t, "stdio", servers[0].Env["BRAVE_MCP_TRANSPORT"])
 }
+
+// A panic in live unregister must not convert a committed delete into a 5xx —
+// the UI previously rolled the row back when that happened.
+func TestDeleteServerReturns204WhenRemovePanics(t *testing.T) {
+	store := newFakeMCPStore()
+	_, err := store.Upsert(context.Background(), 1, persistence.MCPServer{
+		Name:    "demo",
+		Command: "echo",
+	})
+	require.NoError(t, err)
+
+	deps := testDeps(store)
+	deps.Remove = func(string) { panic("unregister boom") }
+	deps.RefreshTools = func() { panic("refresh boom") }
+
+	recorder := httptest.NewRecorder()
+	ServerDetailHandler(deps)(recorder, httptest.NewRequest(http.MethodDelete, "/api/mcp/servers/demo", nil))
+	require.Equal(t, http.StatusNoContent, recorder.Code)
+
+	_, found, err := store.GetByName(context.Background(), 1, "demo")
+	require.NoError(t, err)
+	require.False(t, found)
+}

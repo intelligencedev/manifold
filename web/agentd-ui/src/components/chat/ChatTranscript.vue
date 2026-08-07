@@ -1,12 +1,12 @@
 <template>
   <div
     ref="messagesPaneEl"
-    class="chat-message-scroll flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain"
+    class="chat-message-scroll flex flex-1 flex-col min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain"
     @scroll="model.handleMessagesScroll"
     @click="model.handleMarkdownClick"
   >
     <div
-      class="chat-content-column min-h-full space-y-3 px-4 py-3 pb-2 xl:px-5"
+      class="chat-content-column flex min-h-full flex-1 flex-col space-y-3 px-4 py-3 pb-2 xl:px-5"
     >
       <div
         v-if="model.hasOlderMessages || model.olderMessagesLoading"
@@ -32,7 +32,7 @@
 
       <div
         v-if="!model.chatMessages.length"
-        class="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground"
+        class="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground"
       >
         <p class="text-xl font-medium text-foreground">
           Hello {{ model.displayUsername }}. Ready to dive in?

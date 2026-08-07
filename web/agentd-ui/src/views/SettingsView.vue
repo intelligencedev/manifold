@@ -45,10 +45,10 @@
     </aside>
 
     <!-- Main content -->
-    <form
-      class="flex-1 overflow-auto pl-6 pr-1 space-y-6"
-      @submit.prevent="saveAgentdSettings"
-    >
+    <!-- Not a <form>: MCP Servers (and other sections) host their own actions.
+         Nesting those controls in a document form made some browsers swallow
+         clicks on action buttons (including Delete) as implicit submits. -->
+    <div class="flex-1 overflow-auto pl-6 pr-1 space-y-6">
       <div class="flex items-center justify-between gap-4 flex-wrap">
         <div class="space-y-1">
           <h2 class="text-xl font-semibold text-foreground">
@@ -79,9 +79,10 @@
             Reload
           </button>
           <button
-            type="submit"
+            type="button"
             class="rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground hover:bg-accent/90 disabled:opacity-60"
             :disabled="agentdSaving"
+            @click="saveAgentdSettings"
           >
             {{ agentdSaving ? "Saving…" : "Save Changes" }}
           </button>
@@ -2002,7 +2003,7 @@
         </div>
         <MCPServersPanel ref="mcpPanel" @connect="connectServer" />
       </template>
-    </form>
+    </div>
   </div>
 </template>
 
@@ -2020,13 +2021,8 @@ import {
   type PromptDefaults,
   type PromptPreview,
 } from "@/api/client";
-import {
-  listMCPServers,
-  createMCPServer,
-  deleteMCPServer,
-  startMCPOAuth,
-} from "@/api/mcp";
-import type { MCPServer, CreateMCPServerRequest } from "@/types/mcp";
+import { startMCPOAuth } from "@/api/mcp";
+import type { MCPServer } from "@/types/mcp";
 import {
   connectDesktopMCPOAuth,
   openDesktopMCPOAuthURL,

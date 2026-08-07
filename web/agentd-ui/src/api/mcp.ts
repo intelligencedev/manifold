@@ -8,9 +8,17 @@ export const createMCPServer = async (data: CreateMCPServerRequest) =>
 export const updateMCPServer = async (
   name: string,
   data: CreateMCPServerRequest,
-) => (await apiClient.put<MCPServer>(`/mcp/servers/${name}`, data)).data;
-export const deleteMCPServer = async (name: string) =>
-  (await apiClient.delete(`/mcp/servers/${name}`)).data;
+) =>
+  (
+    await apiClient.put<MCPServer>(
+      `/mcp/servers/${encodeURIComponent(name)}`,
+      data,
+    )
+  ).data;
+// 204 No Content: do not read response.data (empty body).
+export const deleteMCPServer = async (name: string): Promise<void> => {
+  await apiClient.delete(`/mcp/servers/${encodeURIComponent(name)}`);
+};
 /**
  * Placeholder shown for a secret that exists on the server but whose value is
  * never sent to the client.

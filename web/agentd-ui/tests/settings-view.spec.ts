@@ -100,6 +100,34 @@ it("keeps runtime execution controls together in the safety section", async () =
     expect(wrapper.find("pre").exists()).toBe(false);
   });
 
+  it("deletes an MCP server from the MCP Servers section", async () => {
+    mcpMocks.listMCPServers
+      .mockResolvedValueOnce([
+        {
+          id: 7,
+          name: "brave",
+          command: "docker",
+          source: "db",
+          hasToken: false,
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    mcpMocks.deleteMCPServer.mockResolvedValue(undefined);
+
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await settingsNavButton(wrapper, "MCP Servers").trigger("click");
+    await flushPromises();
+
+    const removeButton = wrapper.find('[data-test="remove-brave"]');
+    expect(removeButton.exists()).toBe(true);
+    await removeButton.trigger("click");
+    await flushPromises();
+
+    expect(mcpMocks.deleteMCPServer).toHaveBeenCalledWith("brave");
+    expect(wrapper.find('[data-test="empty"]').exists()).toBe(true);
+  });
+
   it("uses the system browser and refreshes after desktop MCP OAuth", async () => {
     document.documentElement.dataset.host = "desktop";
     mcpMocks.listMCPServers.mockResolvedValue([

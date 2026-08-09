@@ -108,6 +108,9 @@ func (d Deps) buildTeamRegistry(ctx context.Context, owner int64, team persist.S
 	}
 	baseRegCfg := d.Cfg.LLMClient
 	if orch, ok, _ := d.SpecStore.GetByName(ctx, owner, specialists.OrchestratorName); ok {
+		if d.ResolveSpecialistAPIKey != nil {
+			orch = d.ResolveSpecialistAPIKey(ctx, owner, orch)
+		}
 		baseRegCfg, _ = specialists.ApplyLLMClientOverride(baseRegCfg, orch)
 	}
 	memberSet := make(map[string]struct{}, len(team.Members))
@@ -125,6 +128,9 @@ func (d Deps) buildTeamRegistry(ctx context.Context, owner int64, team persist.S
 	filtered := make([]persist.Specialist, 0, len(list))
 	for _, specialist := range list {
 		if _, ok := memberSet[strings.ToLower(strings.TrimSpace(specialist.Name))]; ok {
+			if d.ResolveSpecialistAPIKey != nil {
+				specialist = d.ResolveSpecialistAPIKey(ctx, owner, specialist)
+			}
 			filtered = append(filtered, specialist)
 		}
 	}

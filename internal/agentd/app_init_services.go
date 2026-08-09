@@ -173,6 +173,7 @@ func newAppShell(deps appShellDeps) *app {
 		terminalManager:    deps.tooling.terminalManager,
 		evolvingSessionTTL: defaultEvolvingSessionTTL,
 		mcpStore:           deps.mgr.MCP,
+		namedSecretsStore:  deps.mgr.NamedSecrets,
 		userPrefsStore:     deps.mgr.UserPreferences,
 		commandPolicyStore: deps.mgr.CommandPolicy,
 		mcpManager:         deps.routing.mcpManager,

@@ -250,21 +250,44 @@
                 </div>
 
                 <div
-                  class="flex items-center justify-between gap-3 rounded border border-border/60 bg-surface-muted/20 px-3 py-2"
+                  class="flex flex-col gap-2 rounded border border-border/60 bg-surface-muted/20 px-3 py-3"
                 >
-                  <div class="min-w-0">
-                    <p class="text-sm font-medium text-foreground">API key</p>
-                    <p class="text-xs text-subtle-foreground">
-                      {{ credentialStatus }}
-                    </p>
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                      <p class="text-sm font-medium text-foreground">
+                        API key secret
+                      </p>
+                      <p class="text-xs text-subtle-foreground">
+                        {{ credentialStatus }}
+                      </p>
+                    </div>
+                    <RouterLink
+                      to="/settings"
+                      class="shrink-0 rounded border border-border/60 bg-surface px-3 py-1 text-xs font-semibold text-subtle-foreground hover:border-border"
+                      @click.prevent="goToSecretsSettings"
+                    >
+                      Manage secrets…
+                    </RouterLink>
                   </div>
-                  <button
-                    type="button"
-                    class="shrink-0 rounded border border-border/60 bg-surface px-3 py-1 text-xs font-semibold text-subtle-foreground hover:border-border"
-                    @click="openCredentialModal"
+                  <DropdownSelect
+                    id="sp-api-key-secret"
+                    v-model="draft.apiKeySecret"
+                    :options="secretDropdownOptions"
+                    size="sm"
+                    class="w-full"
+                    aria-label="Named secret for API key"
+                    :disabled="namedSecretsLoading"
+                  />
+                  <p
+                    v-if="namedSecretsError"
+                    class="text-xs text-danger-foreground"
                   >
-                    Update credential...
-                  </button>
+                    {{ namedSecretsError }}
+                  </p>
+                  <p v-else class="text-xs text-subtle-foreground">
+                    Choose a named secret from Settings → Secrets. Values stay
+                    encrypted at rest and are never shown here.
+                  </p>
                 </div>
 
                 <div
@@ -1099,79 +1122,6 @@
       </div>
     </div>
 
-    <!-- Credential modal -->
-    <div
-      v-if="showCredentialModal"
-      class="fixed inset-0 z-50 flex items-center justify-center px-4 py-8"
-      @keydown="onCredentialKeydown"
-    >
-      <div
-        class="absolute inset-0 bg-surface"
-        @click="closeCredentialModal(false)"
-      ></div>
-      <div
-        ref="credPanel"
-        class="relative z-10 w-full max-w-lg overflow-hidden rounded-md border border-border/70 bg-surface"
-      >
-        <div
-          class="flex items-center justify-between border-b border-border/60 px-5 py-4"
-        >
-          <div>
-            <h3 class="text-base font-semibold text-foreground">
-              Update credential
-            </h3>
-            <p class="text-xs text-subtle-foreground">
-              Enter a new API key. It won’t be shown again.
-            </p>
-          </div>
-          <button
-            ref="credCloseBtn"
-            type="button"
-            class="rounded border border-border/60 bg-surface-muted px-3 py-1 text-xs font-semibold text-subtle-foreground hover:border-border"
-            @click="closeCredentialModal(false)"
-          >
-            Close
-          </button>
-        </div>
-        <div class="px-5 py-4">
-          <label
-            for="sp-api-key"
-            class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-            >API key</label
-          >
-          <input
-            id="sp-api-key"
-            ref="credInput"
-            v-model="credentialDraft"
-            type="password"
-            class="mt-1 w-full rounded border border-border/60 bg-surface-muted/40 px-3 py-2 text-sm text-foreground"
-            autocomplete="new-password"
-          />
-          <p class="mt-2 text-xs text-subtle-foreground">
-            Leave blank to keep the existing credential.
-          </p>
-        </div>
-        <div
-          class="flex items-center justify-end gap-2 border-t border-border/60 px-5 py-3"
-        >
-          <button
-            type="button"
-            class="rounded border border-border/60 bg-surface px-3 py-1 text-xs font-semibold text-subtle-foreground hover:border-border"
-            @click="closeCredentialModal(false)"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            class="rounded border border-border/60 bg-surface-muted px-3 py-1 text-xs font-semibold text-subtle-foreground hover:border-border"
-            @click="closeCredentialModal(true)"
-          >
-            Use API key
-          </button>
-        </div>
-      </div>
-    </div>
-
     <!-- JSON editor modal -->
     <JsonEditorModal
       v-if="showJsonModal"
@@ -1188,6 +1138,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useQueryClient } from "@tanstack/vue-query";
+import { RouterLink, useRouter } from "vue-router";
 import DropdownSelect from "@/components/DropdownSelect.vue";
 import PanelGroup from "@/components/specialists/edit/PanelGroup.vue";
 import CodeEditor from "@/components/specialists/edit/CodeEditor.vue";
@@ -1208,6 +1159,7 @@ import {
   type Prompt,
   type PromptVersion,
 } from "@/api/playground";
+import { listNamedSecrets, type NamedSecret } from "@/api/secrets";
 import { fetchToolCatalog } from "@/api/tools";
 import type { ToolCatalogEntry } from "@/api/tools";
 import { mergeSpecialist } from "@/utils/specialists";
@@ -1236,6 +1188,7 @@ const props = withDefaults(
 const emit = defineEmits<{ saved: [Specialist]; cancel: [] }>();
 
 const qc = useQueryClient();
+const router = useRouter();
 
 const activeTab = ref<TabId>("basics");
 const tabs = [
@@ -1259,6 +1212,7 @@ const draft = reactive({
   description: "",
   provider: "",
   model: "",
+  apiKeySecret: "",
   summaryContextWindowTokens: "",
   imageGeneration: false,
   videoGeneration: false,
@@ -1299,12 +1253,9 @@ const toolsSearch = ref("");
 const teamSearch = ref("");
 const selectedTeams = ref<string[]>([]);
 
-const showCredentialModal = ref(false);
-const credentialDraft = ref("");
-const credPanel = ref<HTMLElement | null>(null);
-const credInput = ref<HTMLInputElement | null>(null);
-const credCloseBtn = ref<HTMLButtonElement | null>(null);
-const credRestoreFocusEl = ref<HTMLElement | null>(null);
+const namedSecrets = ref<NamedSecret[]>([]);
+const namedSecretsLoading = ref(false);
+const namedSecretsError = ref("");
 
 const showJsonModal = ref(false);
 const jsonTarget = ref<JsonTarget>("headers");
@@ -1378,9 +1329,35 @@ const filteredTools = computed(() => {
   });
 });
 
+const secretDropdownOptions = computed(() => {
+  const opts = [
+    { id: "", label: "None (use provider default)", value: "" },
+    ...namedSecrets.value.map((secret) => ({
+      id: secret.name,
+      label: secret.description
+        ? `${secret.name} — ${secret.description}`
+        : secret.name,
+      value: secret.name,
+    })),
+  ];
+  const selected = (draft.apiKeySecret || "").trim();
+  if (selected && !opts.some((opt) => opt.value === selected)) {
+    opts.push({
+      id: selected,
+      label: `${selected} (missing secret)`,
+      value: selected,
+    });
+  }
+  return opts;
+});
+
 const credentialStatus = computed(() => {
-  if (credentialDraft.value.trim()) return "Pending update";
-  if (props.credentialConfigured) return "Configured";
+  const selected = (draft.apiKeySecret || "").trim();
+  if (selected) {
+    const exists = namedSecrets.value.some((s) => s.name === selected);
+    return exists ? `Using secret “${selected}”` : `Missing secret “${selected}”`;
+  }
+  if (props.credentialConfigured) return "Legacy key configured — select a secret";
   return "Not configured";
 });
 
@@ -1568,9 +1545,8 @@ const currentPayload = computed<SpecialistComparable>(() =>
 
 const isDirty = computed(
   () =>
-    credentialDraft.value.trim() !== "" ||
     stableStringify(baselinePayload.value) !==
-      stableStringify(currentPayload.value),
+    stableStringify(currentPayload.value),
 );
 
 function stableStringify(value: any): string {
@@ -1817,6 +1793,7 @@ function normalizePayload(sp: Specialist): Specialist {
     paused: !!sp.paused,
     // API responses redact secrets to [REDACTED]; never treat that placeholder as a real key.
     apiKey: sp.apiKey && sp.apiKey !== "[REDACTED]" ? sp.apiKey : undefined,
+    apiKeySecret: (sp.apiKeySecret || "").trim() || undefined,
     allowTools: Array.isArray(sp.allowTools) ? sp.allowTools : [],
     system: sp.system || "",
     promptId: sp.promptId || "",
@@ -1946,6 +1923,7 @@ function buildPayloadFromDraft(): Specialist {
     provider: (draft.provider || "").trim(),
     model: (draft.model || "").trim(),
     baseURL: (baseURL || "").trim(),
+    apiKeySecret: (draft.apiKeySecret || "").trim(),
     summaryContextWindowTokens: 0,
     enableTools,
     requestInfoEnabled: !!draft.requestInfoEnabled,
@@ -1969,11 +1947,6 @@ function buildPayloadFromDraft(): Specialist {
     if (Number.isFinite(parsed) && Number.isInteger(parsed) && parsed > 0) {
       payload.summaryContextWindowTokens = parsed;
     }
-  }
-
-  const nextKey = credentialDraft.value.trim();
-  if (nextKey) {
-    payload.apiKey = nextKey;
   }
 
   return payload;
@@ -2361,64 +2334,22 @@ function setTeamSelected(name: string, selected: boolean) {
   );
 }
 
-function openCredentialModal() {
-  credRestoreFocusEl.value = document.activeElement as HTMLElement | null;
-  credentialDraft.value = "";
-  showCredentialModal.value = true;
-  nextTick(() => (credInput.value || credCloseBtn.value)?.focus());
+function goToSecretsSettings() {
+  void router.push({ path: "/settings", query: { section: "secrets" } });
 }
 
-function closeCredentialModal(apply: boolean) {
-  if (apply) {
-    // credentialDraft is applied at save time; do not mutate other draft state.
-    // Mark dirty indicator via credentialDraft computed.
-  } else {
-    credentialDraft.value = "";
+async function loadNamedSecrets() {
+  namedSecretsLoading.value = true;
+  namedSecretsError.value = "";
+  try {
+    namedSecrets.value = await listNamedSecrets();
+  } catch (e: any) {
+    namedSecretsError.value =
+      e?.response?.data || e?.message || "Failed to load secrets.";
+    namedSecrets.value = [];
+  } finally {
+    namedSecretsLoading.value = false;
   }
-  showCredentialModal.value = false;
-  nextTick(() => credRestoreFocusEl.value?.focus());
-}
-
-function credFocusables(): HTMLElement[] {
-  const root = credPanel.value;
-  if (!root) return [];
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(
-      'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])',
-    ),
-  ).filter((el) => !el.hasAttribute("disabled") && el.tabIndex !== -1);
-}
-
-function onCredentialKeydown(e: KeyboardEvent) {
-  if (!showCredentialModal.value) return;
-  if (e.key === "Escape") {
-    e.preventDefault();
-    closeCredentialModal(false);
-    return;
-  }
-  if (e.key !== "Tab") return;
-
-  const els = credFocusables();
-  if (!els.length) return;
-  const first = els[0];
-  const last = els[els.length - 1];
-  const active = document.activeElement as HTMLElement | null;
-
-  if (e.shiftKey) {
-    if (active === first || !credContains(active)) {
-      e.preventDefault();
-      last.focus();
-    }
-  } else {
-    if (active === last || !credContains(active)) {
-      e.preventDefault();
-      first.focus();
-    }
-  }
-}
-
-function credContains(el: HTMLElement | null): boolean {
-  return !!(credPanel.value && el && credPanel.value.contains(el));
 }
 
 const jsonModalTitle = computed(() =>
@@ -2518,6 +2449,7 @@ function initFromInitial(sp: Specialist, clearFeedback = true) {
   draft.description = normalized.description || "";
   draft.provider = normalized.provider || props.providerOptions[0] || "";
   draft.model = normalized.model || "";
+  draft.apiKeySecret = (normalized.apiKeySecret || "").trim();
   draft.imageGeneration = !!normalized.imageGeneration;
   draft.videoGeneration = !!normalized.videoGeneration;
   draft.paused = !!normalized.paused;
@@ -2574,9 +2506,6 @@ function initFromInitial(sp: Specialist, clearFeedback = true) {
       : props.providerDefaults?.[draft.provider]?.extraParams || {};
   applyProviderExtraParamDefaults(seedParams);
   initHarnessDraft(normalized.harness);
-
-  // never preload secret into the draft
-  credentialDraft.value = "";
 
   touched.value = new Set();
   submitAttempted.value = false;
@@ -2645,5 +2574,6 @@ onMounted(() => {
     await restorePromptSelection();
   })();
   void loadTools();
+  void loadNamedSecrets();
 });
 </script>

@@ -29,6 +29,7 @@ func (a *app) chatDeps() chatpkg.Deps {
 		ToolIndex:                              a.toolIndex,
 		SpecStore:                              a.specStore,
 		TeamStore:                              a.teamStore,
+		ResolveSpecialistAPIKey:                a.resolveSpecialistAPIKey,
 		MCPPool:                                a.mcpPool,
 		ChatStore:                              a.chatStore,
 		ActivityStore:                          a.activityStore,

@@ -2003,12 +2003,17 @@
         </div>
         <MCPServersPanel ref="mcpPanel" @connect="connectServer" />
       </template>
+
+      <template v-if="activeSection === 'secrets'">
+        <NamedSecretsPanel />
+      </template>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
+import { useRoute } from "vue-router";
 import {
   fetchAgentdSettings,
   fetchProviderOAuthAccounts,
@@ -2038,6 +2043,7 @@ import { availableLanguages } from "@/lib/tts/supertonic/constants";
 import { useTtsStore } from "@/stores/tts";
 import DropdownSelect from "@/components/DropdownSelect.vue";
 import MCPServersPanel from "@/components/settings/MCPServersPanel.vue";
+import NamedSecretsPanel from "@/components/settings/NamedSecretsPanel.vue";
 import ConfigGroupsForm, {
   type ConfigGroup,
 } from "@/components/settings/ConfigGroupsForm.vue";
@@ -2905,10 +2911,12 @@ type SectionKey =
   | "runtime"
   | "integrations"
   | "browserTts"
-  | "mcp";
+  | "mcp"
+  | "secrets";
 const sections: { key: SectionKey; label: string }[] = [
   { key: "general", label: "General" },
   { key: "llm", label: "Primary LLM" },
+  { key: "secrets", label: "Secrets" },
   { key: "memory", label: "Memory" },
   { key: "archaeology", label: "Archaeology" },
   { key: "summarization", label: "Summarization" },
@@ -2924,10 +2932,13 @@ const sections: { key: SectionKey; label: string }[] = [
   { key: "browserTts", label: "Browser TTS" },
   { key: "mcp", label: "MCP Servers" },
 ];
+const route = useRoute();
 const activeSection = ref<SectionKey>("general");
 const sectionDescriptions: Record<SectionKey, string> = {
   general: "Client-local app settings and runtime identifiers.",
   llm: "Primary provider credentials. Propagates to chat, summary, and specialists by default.",
+  secrets:
+    "Named API keys and credentials encrypted at rest. Select them on specialists instead of pasting raw keys.",
   memory:
     "Toggle coordinated agent memory. Embeddings only apply when memory is on.",
   archaeology: "Decision lineage, provenance capture, and retrieval controls.",
@@ -3119,6 +3130,10 @@ onMounted(() => {
     }
   } catch (error) {
     console.warn("Unable to parse stored settings", error);
+  }
+  const sectionQuery = String(route.query.section || "").trim();
+  if (sectionQuery && sections.some((s) => s.key === sectionQuery)) {
+    activeSection.value = sectionQuery as SectionKey;
   }
   loadAgentdSettings();
   void loadProviderAccounts();

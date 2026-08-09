@@ -73,6 +73,7 @@ type Manager struct {
 	LLMRequests        persistence.LLMRequestStore
 	Specialists        persistence.SpecialistsStore
 	SpecialistTeams    persistence.SpecialistTeamsStore
+	NamedSecrets       persistence.NamedSecretsStore
 	EvolvingMemory     memory.EvolvingMemoryStore
 	Playground         *PlaygroundStore
 	Warpp              persistence.WarppWorkflowStore
@@ -100,6 +101,7 @@ func (m Manager) Close() {
 	closeIfPossible(m.LLMRequests)
 	closeIfPossible(m.Specialists)
 	closeIfPossible(m.SpecialistTeams)
+	closeIfPossible(m.NamedSecrets)
 	closeIfPossible(m.EvolvingMemory)
 	closeIfPossible(m.Playground)
 	closeIfPossible(m.Warpp)

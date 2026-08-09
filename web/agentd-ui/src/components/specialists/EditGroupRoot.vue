@@ -237,18 +237,21 @@
             </div>
             <div class="flex flex-col gap-1">
               <label
-                for="team-orch-apikey"
+                for="team-orch-apikey-secret"
                 class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >API Key (optional)</label
+                >API key secret (optional)</label
               >
               <input
-                id="team-orch-apikey"
-                v-model.trim="orchestratorDraft.apiKey"
-                type="password"
+                id="team-orch-apikey-secret"
+                v-model.trim="orchestratorDraft.apiKeySecret"
+                type="text"
                 autocomplete="off"
                 class="w-full rounded border border-border/60 bg-surface-muted/40 px-3 py-2 text-sm"
-                placeholder="Override provider API key"
+                placeholder="Named secret from Settings → Secrets"
               />
+              <p class="text-xs text-subtle-foreground">
+                Prefer a named secret over pasting a raw API key.
+              </p>
             </div>
             <div class="flex flex-col gap-1">
               <label
@@ -428,7 +431,7 @@ const orchestratorDraft = reactive({
   provider: "",
   model: "",
   baseURL: "",
-  apiKey: "",
+  apiKeySecret: "",
   enableTools: false,
   autoDiscover: false,
   requestInfoEnabled: true,
@@ -510,8 +513,8 @@ const isDirty = computed(() => {
   if ((orchestratorDraft.model || "") !== (orch.model || "")) return true;
   if ((orchestratorDraft.baseURL || "") !== (orch.baseURL || "")) return true;
   const baselineKey =
-    !orch.apiKey || orch.apiKey === "[REDACTED]" ? "" : orch.apiKey;
-  if ((orchestratorDraft.apiKey || "") !== baselineKey) return true;
+    orch.apiKeySecret || "";
+  if ((orchestratorDraft.apiKeySecret || "") !== baselineKey) return true;
   if (orchestratorDraft.enableTools !== !!orch.enableTools) return true;
   if (orchestratorDraft.autoDiscover !== (orch.autoDiscover === true))
     return true;
@@ -558,8 +561,7 @@ function initFromInitial(team: SpecialistTeam) {
   orchestratorDraft.provider = orch.provider || defaultProvider.value;
   orchestratorDraft.model = orch.model || "";
   orchestratorDraft.baseURL = orch.baseURL || "";
-  const nextApiKey = orch.apiKey || "";
-  orchestratorDraft.apiKey = nextApiKey === "[REDACTED]" ? "" : nextApiKey;
+  orchestratorDraft.apiKeySecret = orch.apiKeySecret || "";
   orchestratorDraft.enableTools = !!orch.enableTools;
   orchestratorDraft.autoDiscover = orch.autoDiscover === true;
   orchestratorDraft.requestInfoEnabled = orch.requestInfoEnabled !== false;
@@ -609,11 +611,7 @@ function buildPayload(): SpecialistTeam {
     provider: orchestratorDraft.provider || defaultProvider.value,
     model: orchestratorDraft.model || "",
     baseURL: orchestratorDraft.baseURL || "",
-    apiKey: (() => {
-      const next = (orchestratorDraft.apiKey || "").trim();
-      if (!next || next === "[REDACTED]") return "";
-      return next;
-    })(),
+    apiKeySecret: (orchestratorDraft.apiKeySecret || "").trim(),
     enableTools: orchestratorDraft.enableTools,
     autoDiscover: orchestratorDraft.autoDiscover,
     requestInfoEnabled: orchestratorDraft.requestInfoEnabled,

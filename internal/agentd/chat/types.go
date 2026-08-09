@@ -67,7 +67,9 @@ type Deps struct {
 	ToolIndex        *tooldiscovery.ToolIndex
 	SpecStore        persist.SpecialistsStore
 	TeamStore        persist.SpecialistTeamsStore
-	MCPPool          *mcpclient.MCPServerPool
+	// ResolveSpecialistAPIKey fills APIKey from a named secret when configured.
+	ResolveSpecialistAPIKey func(context.Context, int64, persist.Specialist) persist.Specialist
+	MCPPool                 *mcpclient.MCPServerPool
 	ChatStore        persist.ChatStore
 	ActivityStore    persist.SpecialistActivityStore
 	LLMRequestStore  persist.LLMRequestStore

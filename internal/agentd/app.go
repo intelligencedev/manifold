@@ -100,6 +100,7 @@ type app struct {
 	authProvider            auth.Provider
 	specStore               persist.SpecialistsStore
 	teamStore               persist.SpecialistTeamsStore
+	namedSecretsStore       persist.NamedSecretsStore
 	mcpStore                persist.MCPStore
 	userPrefsStore          persist.UserPreferencesStore
 	commandPolicyStore      persist.CommandPolicyStore

@@ -741,7 +741,8 @@ function edit(s: Specialist) {
     apiKey: "",
   };
   editorLockName.value = true;
-  editorCredentialConfigured.value = !!s.apiKey && !s.credentialsUnavailable;
+  editorCredentialConfigured.value =
+    (!!s.apiKeySecret || !!s.apiKey) && !s.credentialsUnavailable;
   editingType.value = "specialist";
   teamEditorInitial.value = null;
   teamEditorLockName.value = false;
@@ -825,7 +826,7 @@ function onSaved(saved: Specialist) {
     apiKey: "", // Never keep the secret in memory
   };
   editorLockName.value = true;
-  editorCredentialConfigured.value = !!saved.apiKey;
+  editorCredentialConfigured.value = !!(saved.apiKeySecret || saved.apiKey);
   editingType.value = "specialist";
   void qc.invalidateQueries({ queryKey: ["specialists"] });
   void qc.invalidateQueries({ queryKey: ["teams"] });

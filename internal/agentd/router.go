@@ -95,6 +95,8 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/specialists/defaults", a.specialistDefaultsHandler())
 	mux.HandleFunc("/api/specialists", a.specialistsHandler())
 	mux.HandleFunc("/api/specialists/", a.specialistDetailHandler())
+	mux.HandleFunc("/api/secrets", a.secretsHandler())
+	mux.HandleFunc("/api/secrets/", a.secretDetailHandler())
 	mux.HandleFunc("/api/teams", a.teamsHandler())
 	mux.HandleFunc("/api/teams/", a.teamDetailHandler())
 

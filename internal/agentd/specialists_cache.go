@@ -22,9 +22,11 @@ func (a *app) specialistsRegistryForUser(ctx context.Context, userID int64) (*sp
 	if err != nil {
 		return nil, err
 	}
+	list = a.resolveSpecialistsAPIKeys(ctx, userID, list)
 	// Derive a per-user base LLM config from the user's orchestrator overlay, if present.
 	base := a.cfg.LLMClient
 	if sp, ok, _ := a.specStore.GetByName(ctx, userID, specialists.OrchestratorName); ok {
+		sp = a.resolveSpecialistAPIKey(ctx, userID, sp)
 		base, _ = specialists.ApplyLLMClientOverride(base, sp)
 	}
 	reg := specialists.NewRegistryFromStore(specialists.StoreRegistryRequest{
@@ -52,6 +54,7 @@ func (a *app) specialistsRegistryForUser(ctx context.Context, userID int64) (*sp
 func (a *app) invalidateSpecialistsCache(ctx context.Context, userID int64) {
 	if userID == systemUserID {
 		if list, err := a.specStore.List(ctx, systemUserID); err == nil {
+			list = a.resolveSpecialistsAPIKeys(ctx, systemUserID, list)
 			specialists.ReplaceFromStore(a.specRegistry, specialists.StoreRegistryRequest{
 				Base:       a.cfg.LLMClient,
 				Defaults:   a.cfg.Specialists,

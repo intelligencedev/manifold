@@ -64,6 +64,7 @@ export interface Specialist {
   provider?: string;
   baseURL: string;
   apiKey?: string;
+  apiKeySecret?: string;
   model: string;
   summaryContextWindowTokens?: number;
   enableTools: boolean;

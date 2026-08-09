@@ -84,6 +84,7 @@ func (a *app) applyUserOrchestratorOverlay(ctx context.Context, eng *agent.Engin
 	if err != nil || !ok {
 		return
 	}
+	sp = a.resolveSpecialistAPIKey(ctx, userID, sp)
 	a.applyUserOrchestratorLLM(eng, sp)
 	eng.Tools = a.chatToolRegistry(sp.EnableTools, sp.AllowTools, sp.AutoDiscover, sp.RequestInfoEnabled)
 	if sp.Harness != nil {

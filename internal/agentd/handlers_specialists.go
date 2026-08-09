@@ -156,8 +156,10 @@ func (a *app) orchestratorSpecialist(ctx context.Context, userID int64) persist.
 		return out
 	}
 	if sp, ok, _ := a.specStore.GetByName(ctx, userID, specialists.OrchestratorName); ok {
+		sp = a.resolveSpecialistAPIKey(ctx, userID, sp)
 		out.ID = sp.ID
 		out.Description = sp.Description
+		out.APIKeySecret = sp.APIKeySecret
 		if strings.TrimSpace(sp.Provider) != "" {
 			out.Provider = strings.TrimSpace(sp.Provider)
 			// Refresh defaults for the saved provider

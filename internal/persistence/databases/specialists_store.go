@@ -73,6 +73,7 @@ func (s *sqliteSpecStore) Init(ctx context.Context) error {
 	description TEXT NOT NULL DEFAULT '',
 	base_url TEXT NOT NULL DEFAULT '',
 	api_key TEXT NOT NULL DEFAULT '',
+	api_key_secret TEXT NOT NULL DEFAULT '',
 	model TEXT NOT NULL DEFAULT '',
 	summary_context_window_tokens INTEGER NOT NULL DEFAULT 0,
 	enable_tools INTEGER NOT NULL DEFAULT 0,
@@ -99,6 +100,10 @@ func (s *sqliteSpecStore) Init(ctx context.Context) error {
 			s.initErr = err
 			return
 		}
+		if err := ensureSQLiteColumn(ctx, s.db, "specialists", "api_key_secret", "TEXT NOT NULL DEFAULT ''"); err != nil {
+			s.initErr = err
+			return
+		}
 		s.initErr = backfillSQLiteSpecialistSecrets(ctx, s.db, codec)
 	})
 	return s.initErr
@@ -108,7 +113,7 @@ func (s *sqliteSpecStore) List(ctx context.Context, userID int64) ([]persistence
 	if err := s.Init(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=? ORDER BY LOWER(name)`, userID)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=? ORDER BY LOWER(name)`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +139,7 @@ func (s *sqliteSpecStore) ListForDisplay(ctx context.Context, userID int64) ([]p
 	if err := s.Init(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=? ORDER BY LOWER(name)`, userID)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=? ORDER BY LOWER(name)`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +159,7 @@ func (s *sqliteSpecStore) GetByName(ctx context.Context, userID int64, name stri
 	if err := s.Init(ctx); err != nil {
 		return persistence.Specialist{}, false, err
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=? AND name=?`, userID, name)
+	row := s.db.QueryRowContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=? AND name=?`, userID, name)
 	sp, err := scanSQLiteSpecialist(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return persistence.Specialist{}, false, nil
@@ -173,7 +178,7 @@ func (s *sqliteSpecStore) GetForDisplay(ctx context.Context, userID int64, name 
 	if err := s.Init(ctx); err != nil {
 		return persistence.Specialist{}, false, err
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=? AND name=?`, userID, name)
+	row := s.db.QueryRowContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=? AND name=?`, userID, name)
 	sp, err := scanSQLiteSpecialist(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return persistence.Specialist{}, false, nil
@@ -214,8 +219,8 @@ func (s *sqliteSpecStore) Upsert(ctx context.Context, userID int64, sp persisten
 	params, _ := json.Marshal(sp.ExtraParams)
 	harness := encodeSpecialistHarness(sp.Harness)
 	row := s.db.QueryRowContext(ctx, `
-INSERT INTO specialists(user_id,name,description,base_url,api_key,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+INSERT INTO specialists(user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(user_id, name) DO UPDATE SET
 	description=excluded.description,
 	base_url=excluded.base_url,
@@ -223,6 +228,7 @@ ON CONFLICT(user_id, name) DO UPDATE SET
 		WHEN NULLIF(TRIM(excluded.api_key), '') IS NULL THEN specialists.api_key
 		ELSE excluded.api_key
 	END,
+	api_key_secret=excluded.api_key_secret,
 	model=excluded.model,
 	summary_context_window_tokens=excluded.summary_context_window_tokens,
 	enable_tools=excluded.enable_tools,
@@ -241,8 +247,8 @@ ON CONFLICT(user_id, name) DO UPDATE SET
 		extra_params=excluded.extra_params,
 		harness=excluded.harness,
 		provider=excluded.provider
-	RETURNING id, api_key`, userID, sp.Name, sp.Description, sp.BaseURL, toStore.APIKey, sp.Model, sp.SummaryContextWindowTokens, sp.EnableTools, nullableBool(sp.RequestInfoEnabled), sp.ImageGeneration, sp.VideoGeneration, nullableBool(sp.AutoDiscover), sp.Paused, string(allow), sp.ReasoningEffort, sp.System, string(headers), string(params), nullableJSON(harness), sp.Provider, preserveUnavailableCredentials)
-	if err := row.Scan(&sp.ID, &sp.APIKey); err != nil {
+	RETURNING id, api_key, api_key_secret`, userID, sp.Name, sp.Description, sp.BaseURL, toStore.APIKey, strings.TrimSpace(sp.APIKeySecret), sp.Model, sp.SummaryContextWindowTokens, sp.EnableTools, nullableBool(sp.RequestInfoEnabled), sp.ImageGeneration, sp.VideoGeneration, nullableBool(sp.AutoDiscover), sp.Paused, string(allow), sp.ReasoningEffort, sp.System, string(headers), string(params), nullableJSON(harness), sp.Provider, preserveUnavailableCredentials)
+	if err := row.Scan(&sp.ID, &sp.APIKey, &sp.APIKeySecret); err != nil {
 		return persistence.Specialist{}, err
 	}
 	sp.UserID = userID
@@ -355,7 +361,7 @@ func scanSQLiteSpecialist(row interface{ Scan(dest ...any) error }) (persistence
 	var allow, headers, params string
 	var harness sql.NullString
 	var requestInfo, autoDiscover sql.NullBool
-	if err := row.Scan(&sp.ID, &sp.UserID, &sp.Name, &sp.Description, &sp.BaseURL, &sp.APIKey, &sp.Model, &sp.SummaryContextWindowTokens, &sp.EnableTools, &requestInfo, &sp.ImageGeneration, &sp.VideoGeneration, &autoDiscover, &sp.Paused, &allow, &sp.ReasoningEffort, &sp.System, &headers, &params, &harness, &sp.Provider); err != nil {
+	if err := row.Scan(&sp.ID, &sp.UserID, &sp.Name, &sp.Description, &sp.BaseURL, &sp.APIKey, &sp.APIKeySecret, &sp.Model, &sp.SummaryContextWindowTokens, &sp.EnableTools, &requestInfo, &sp.ImageGeneration, &sp.VideoGeneration, &autoDiscover, &sp.Paused, &allow, &sp.ReasoningEffort, &sp.System, &headers, &params, &harness, &sp.Provider); err != nil {
 		return persistence.Specialist{}, err
 	}
 	_ = json.Unmarshal([]byte(allow), &sp.AllowTools)
@@ -376,7 +382,7 @@ func scanSQLiteSpecialist(row interface{ Scan(dest ...any) error }) (persistence
 func scanPostgresSpecialist(row interface{ Scan(dest ...any) error }) (persistence.Specialist, error) {
 	var sp persistence.Specialist
 	var allow, headers, params, harness []byte
-	if err := row.Scan(&sp.ID, &sp.UserID, &sp.Name, &sp.Description, &sp.BaseURL, &sp.APIKey, &sp.Model, &sp.SummaryContextWindowTokens, &sp.EnableTools, &sp.RequestInfoEnabled, &sp.ImageGeneration, &sp.VideoGeneration, &sp.AutoDiscover, &sp.Paused, &allow, &sp.ReasoningEffort, &sp.System, &headers, &params, &harness, &sp.Provider); err != nil {
+	if err := row.Scan(&sp.ID, &sp.UserID, &sp.Name, &sp.Description, &sp.BaseURL, &sp.APIKey, &sp.APIKeySecret, &sp.Model, &sp.SummaryContextWindowTokens, &sp.EnableTools, &sp.RequestInfoEnabled, &sp.ImageGeneration, &sp.VideoGeneration, &sp.AutoDiscover, &sp.Paused, &allow, &sp.ReasoningEffort, &sp.System, &headers, &params, &harness, &sp.Provider); err != nil {
 		return persistence.Specialist{}, err
 	}
 	_ = json.Unmarshal(allow, &sp.AllowTools)
@@ -478,6 +484,7 @@ func (s *pgSpecStore) Init(ctx context.Context) error {
 	description TEXT NOT NULL DEFAULT '',
 	base_url TEXT NOT NULL DEFAULT '',
 	api_key TEXT NOT NULL DEFAULT '',
+	api_key_secret TEXT NOT NULL DEFAULT '',
 	model TEXT NOT NULL DEFAULT '',
 	summary_context_window_tokens INT NOT NULL DEFAULT 0,
 	enable_tools BOOLEAN NOT NULL DEFAULT false,
@@ -520,6 +527,9 @@ ALTER TABLE specialists
 	ADD COLUMN IF NOT EXISTS video_generation BOOLEAN NOT NULL DEFAULT false;
 
 ALTER TABLE specialists
+	ADD COLUMN IF NOT EXISTS api_key_secret TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE specialists
 	ADD COLUMN IF NOT EXISTS harness JSONB DEFAULT NULL;
 
 ALTER TABLE specialists
@@ -539,22 +549,17 @@ func (s *pgSpecStore) List(ctx context.Context, userID int64) ([]persistence.Spe
 		return nil, err
 	}
 	s.codec = codec
-	rows, err := s.pool.Query(ctx, `SELECT id,user_id,name,description,base_url,api_key,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=$1 ORDER BY LOWER(name)`, userID)
+	rows, err := s.pool.Query(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=$1 ORDER BY LOWER(name)`, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []persistence.Specialist
 	for rows.Next() {
-		var sp persistence.Specialist
-		var allow, headers, params, harness []byte
-		if err := rows.Scan(&sp.ID, &sp.UserID, &sp.Name, &sp.Description, &sp.BaseURL, &sp.APIKey, &sp.Model, &sp.SummaryContextWindowTokens, &sp.EnableTools, &sp.RequestInfoEnabled, &sp.ImageGeneration, &sp.VideoGeneration, &sp.AutoDiscover, &sp.Paused, &allow, &sp.ReasoningEffort, &sp.System, &headers, &params, &harness, &sp.Provider); err != nil {
+		sp, err := scanPostgresSpecialist(rows)
+		if err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal(allow, &sp.AllowTools)
-		_ = json.Unmarshal(headers, &sp.ExtraHeaders)
-		_ = json.Unmarshal(params, &sp.ExtraParams)
-		sp.Harness = decodeSpecialistHarness(harness)
 		sp, err = decryptSpecialistFromStore(codec, sp)
 		if err != nil {
 			return nil, err
@@ -568,7 +573,7 @@ func (s *pgSpecStore) ListForDisplay(ctx context.Context, userID int64) ([]persi
 	if err := s.Init(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id,user_id,name,description,base_url,api_key,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=$1 ORDER BY LOWER(name)`, userID)
+	rows, err := s.pool.Query(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=$1 ORDER BY LOWER(name)`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -590,16 +595,11 @@ func (s *pgSpecStore) GetByName(ctx context.Context, userID int64, name string) 
 		return persistence.Specialist{}, false, err
 	}
 	s.codec = codec
-	row := s.pool.QueryRow(ctx, `SELECT id,user_id,name,description,base_url,api_key,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=$1 AND name=$2`, userID, name)
-	var sp persistence.Specialist
-	var allow, headers, params, harness []byte
-	if err := row.Scan(&sp.ID, &sp.UserID, &sp.Name, &sp.Description, &sp.BaseURL, &sp.APIKey, &sp.Model, &sp.SummaryContextWindowTokens, &sp.EnableTools, &sp.RequestInfoEnabled, &sp.ImageGeneration, &sp.VideoGeneration, &sp.AutoDiscover, &sp.Paused, &allow, &sp.ReasoningEffort, &sp.System, &headers, &params, &harness, &sp.Provider); err != nil {
+	row := s.pool.QueryRow(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=$1 AND name=$2`, userID, name)
+	sp, err := scanPostgresSpecialist(row)
+	if err != nil {
 		return persistence.Specialist{}, false, nil
 	}
-	_ = json.Unmarshal(allow, &sp.AllowTools)
-	_ = json.Unmarshal(headers, &sp.ExtraHeaders)
-	_ = json.Unmarshal(params, &sp.ExtraParams)
-	sp.Harness = decodeSpecialistHarness(harness)
 	sp, err = decryptSpecialistFromStore(codec, sp)
 	if err != nil {
 		return persistence.Specialist{}, false, err
@@ -611,7 +611,7 @@ func (s *pgSpecStore) GetForDisplay(ctx context.Context, userID int64, name stri
 	if err := s.Init(ctx); err != nil {
 		return persistence.Specialist{}, false, err
 	}
-	row := s.pool.QueryRow(ctx, `SELECT id,user_id,name,description,base_url,api_key,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=$1 AND name=$2`, userID, name)
+	row := s.pool.QueryRow(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM specialists WHERE user_id=$1 AND name=$2`, userID, name)
 	sp, err := scanPostgresSpecialist(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return persistence.Specialist{}, false, nil
@@ -631,6 +631,9 @@ func specialistForDisplay(codec secrets.Codec, sp persistence.Specialist) persis
 		}
 	}
 	if sp.APIKey != "" {
+		sp.APIKey = observability.RedactedValue
+	} else if strings.TrimSpace(sp.APIKeySecret) != "" {
+		// Signal that a credential is configured via named secret without exposing values.
 		sp.APIKey = observability.RedactedValue
 	}
 	sp.ExtraHeaders = redactSpecialistHeadersForDisplay(sp.ExtraHeaders)
@@ -684,20 +687,21 @@ func (s *pgSpecStore) Upsert(ctx context.Context, userID int64, sp persistence.S
 	params, _ := json.Marshal(sp.ExtraParams)
 	harness := encodeSpecialistHarness(sp.Harness)
 	row := s.pool.QueryRow(ctx, `
-INSERT INTO specialists(user_id,name,description,base_url,api_key,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+INSERT INTO specialists(user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
 		ON CONFLICT (user_id, name) DO UPDATE SET description=EXCLUDED.description, base_url=EXCLUDED.base_url,
 		api_key=CASE
 			WHEN NULLIF(BTRIM(EXCLUDED.api_key), '') IS NULL THEN specialists.api_key
 			ELSE EXCLUDED.api_key
 		END,
+		api_key_secret=EXCLUDED.api_key_secret,
 		model=EXCLUDED.model,
 		summary_context_window_tokens=EXCLUDED.summary_context_window_tokens, enable_tools=EXCLUDED.enable_tools, request_info_enabled=EXCLUDED.request_info_enabled, image_generation=EXCLUDED.image_generation, video_generation=EXCLUDED.video_generation, auto_discover=EXCLUDED.auto_discover, paused=EXCLUDED.paused, allow_tools=EXCLUDED.allow_tools,
 		reasoning_effort=EXCLUDED.reasoning_effort, system=EXCLUDED.system,
-		extra_headers=CASE WHEN $21 THEN specialists.extra_headers ELSE EXCLUDED.extra_headers END,
+		extra_headers=CASE WHEN $22 THEN specialists.extra_headers ELSE EXCLUDED.extra_headers END,
 		extra_params=EXCLUDED.extra_params, harness=EXCLUDED.harness, provider=EXCLUDED.provider
-	RETURNING id, api_key;`, userID, sp.Name, sp.Description, sp.BaseURL, toStore.APIKey, sp.Model, sp.SummaryContextWindowTokens, sp.EnableTools, sp.RequestInfoEnabled, sp.ImageGeneration, sp.VideoGeneration, sp.AutoDiscover, sp.Paused, allow, sp.ReasoningEffort, sp.System, headers, params, harness, sp.Provider, preserveUnavailableCredentials)
-	if err := row.Scan(&sp.ID, &sp.APIKey); err != nil {
+	RETURNING id, api_key, api_key_secret;`, userID, sp.Name, sp.Description, sp.BaseURL, toStore.APIKey, strings.TrimSpace(sp.APIKeySecret), sp.Model, sp.SummaryContextWindowTokens, sp.EnableTools, sp.RequestInfoEnabled, sp.ImageGeneration, sp.VideoGeneration, sp.AutoDiscover, sp.Paused, allow, sp.ReasoningEffort, sp.System, headers, params, harness, sp.Provider, preserveUnavailableCredentials)
+	if err := row.Scan(&sp.ID, &sp.APIKey, &sp.APIKeySecret); err != nil {
 		return persistence.Specialist{}, err
 	}
 	sp.UserID = userID

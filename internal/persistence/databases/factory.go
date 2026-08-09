@@ -448,6 +448,7 @@ func initializeConfigDefaultStores(ctx context.Context, m *Manager, cfg config.D
 	if defaultBackend == "sqlite" {
 		m.Specialists = NewSQLiteSpecialistsStoreWithCodec(m.SQLite, codec)
 		m.SpecialistTeams = NewSQLiteSpecialistTeamsStore(m.SQLite)
+		m.NamedSecrets = NewSQLiteNamedSecretsStoreWithCodec(m.SQLite, codec)
 		m.MCP = NewSQLiteMCPStoreWithCodec(m.SQLite, codec)
 		m.Projects = NewSQLiteProjectsStore(m.SQLite)
 		m.UserPreferences = NewSQLiteUserPreferencesStore(m.SQLite)
@@ -457,6 +458,9 @@ func initializeConfigDefaultStores(ctx context.Context, m *Manager, cfg config.D
 			return NewSpecialistsStoreWithCodec(pool, codec)
 		})
 		m.SpecialistTeams = newStoreWithOptionalPool(ctx, cfg.DefaultDSN, NewSpecialistTeamsStore)
+		m.NamedSecrets = newStoreWithOptionalPool(ctx, cfg.DefaultDSN, func(pool *pgxpool.Pool) persistence.NamedSecretsStore {
+			return NewNamedSecretsStoreWithCodec(pool, codec)
+		})
 		m.MCP = newStoreWithOptionalPool(ctx, cfg.DefaultDSN, func(pool *pgxpool.Pool) persistence.MCPStore {
 			return NewMCPStoreWithCodec(pool, codec)
 		})
@@ -468,6 +472,9 @@ func initializeConfigDefaultStores(ctx context.Context, m *Manager, cfg config.D
 		return err
 	}
 	if err := initStore(ctx, "specialist teams store", m.SpecialistTeams); err != nil {
+		return err
+	}
+	if err := initStore(ctx, "named secrets store", m.NamedSecrets); err != nil {
 		return err
 	}
 	if err := initStore(ctx, "mcp store", m.MCP); err != nil {

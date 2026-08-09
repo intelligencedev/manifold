@@ -57,7 +57,7 @@ func (a *app) getSpecialistForUser(ctx context.Context, userID int64, name strin
 }
 
 func specialistForResponse(sp persist.Specialist) persist.Specialist {
-	if sp.APIKey != "" {
+	if sp.APIKey != "" || strings.TrimSpace(sp.APIKeySecret) != "" {
 		sp.APIKey = observability.RedactedValue
 	}
 	sp.ExtraHeaders = redactSpecialistHeaders(sp.ExtraHeaders)
@@ -262,7 +262,7 @@ func (a *app) resolveTeamOrchestratorSpecialist(ctx context.Context, userID int6
 	if sp.Paused {
 		return persist.Specialist{}, httpStatusBadRequest, fmt.Errorf("team orchestrator specialist is paused: %s", name)
 	}
-	return sp, 0, nil
+	return a.resolveSpecialistAPIKey(ctx, userID, sp), 0, nil
 }
 
 func (a *app) ensureSpecialistNotTeamOrchestrator(ctx context.Context, userID int64, specialistName string) error {

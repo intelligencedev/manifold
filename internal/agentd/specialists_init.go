@@ -26,12 +26,21 @@ func (a *app) initSpecialists(ctx context.Context) error {
 		return err
 	}
 	a.teamStore = teamStore
+	namedSecrets := a.mgr.NamedSecrets
+	if namedSecrets == nil {
+		namedSecrets = databases.NewNamedSecretsStore(nil)
+	}
+	if err := namedSecrets.Init(ctx); err != nil {
+		return err
+	}
+	a.namedSecretsStore = namedSecrets
 
 	if err := specialists.SeedStore(ctx, specStore, systemUserID, a.cfg.Specialists); err != nil {
 		log.Warn().Err(err).Msg("seed specialists")
 	}
 
 	if list, err := specStore.List(ctx, systemUserID); err == nil {
+		list = a.resolveSpecialistsAPIKeys(ctx, systemUserID, list)
 		a.specRegistry.ReplaceFromConfigs(a.cfg.LLMClient, specialists.ConfigsFromStore(list), a.httpClient, a.baseToolRegistry)
 		a.specRegistry.SetPromptOverrides(promptInstructionOverrides(a.cfg))
 		a.specRegistry.SetRequestInfoEnabled(config.RequestInfoEnabled(a.cfg.RequestInfoEnabled))

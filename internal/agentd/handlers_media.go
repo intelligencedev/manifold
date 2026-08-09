@@ -448,6 +448,7 @@ func (a *app) resolveOrchestratorVision(ctx context.Context, owner int64, unsupp
 	}
 	if a.specStore != nil {
 		if orch, ok, _ := a.specStore.GetByName(ctx, owner, specialists.OrchestratorName); ok {
+			orch = a.resolveSpecialistAPIKey(ctx, owner, orch)
 			var resolved string
 			llmCfg, resolved = specialists.ApplyLLMClientOverride(llmCfg, orch)
 			if strings.TrimSpace(resolved) != "" {

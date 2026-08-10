@@ -1119,28 +1119,12 @@
                         </button>
                       </div>
                     </div>
-
-                    <div class="flex gap-2">
-                      <input
-                        type="text"
-                        v-model="newEmbedHeaderKey"
-                        placeholder="Header name (e.g. x-api-key)"
-                        class="w-48 rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                      />
-                      <input
-                        type="text"
-                        v-model="newEmbedHeaderValue"
-                        placeholder="Value"
-                        class="flex-1 rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                      />
-                      <button
-                        type="button"
-                        class="rounded bg-accent px-3 py-2 text-xs font-semibold text-accent-foreground"
-                        @click="addEmbedHeader"
-                      >
-                        Add
-                      </button>
-                    </div>
+                    <p
+                      v-if="Object.keys(agentdSettings.embedApiHeaders).length === 0"
+                      class="text-xs text-subtle-foreground"
+                    >
+                      No additional headers configured.
+                    </p>
                   </div>
                 </div>
               </template>
@@ -2349,19 +2333,6 @@ const agentdLoadError = ref("");
 const agentdSaveError = ref("");
 const agentdSuccess = ref("");
 
-// Helpers for embedding headers UI
-const newEmbedHeaderKey = ref("");
-const newEmbedHeaderValue = ref("");
-function addEmbedHeader() {
-  const k = newEmbedHeaderKey.value.trim();
-  if (!k) return;
-  agentdSettings.value.embedApiHeaders = {
-    ...agentdSettings.value.embedApiHeaders,
-    [k]: newEmbedHeaderValue.value,
-  };
-  newEmbedHeaderKey.value = "";
-  newEmbedHeaderValue.value = "";
-}
 function removeEmbedHeader(key: string) {
   const h = { ...agentdSettings.value.embedApiHeaders };
   delete h[key];

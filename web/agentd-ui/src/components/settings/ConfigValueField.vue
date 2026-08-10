@@ -126,21 +126,7 @@
           class="min-w-0 flex-1 rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
           @input="updateArray(index, ($event.target as HTMLInputElement).value)"
         />
-        <button
-          type="button"
-          class="rounded border border-danger/40 px-2 py-1 text-xs text-danger-foreground"
-          @click="removeArrayItem(index)"
-        >
-          Remove
-        </button>
       </div>
-      <button
-        type="button"
-        class="rounded border border-border/60 bg-surface px-2 py-1 text-xs font-semibold text-subtle-foreground hover:border-border"
-        @click="addArrayItem"
-      >
-        Add item
-      </button>
     </fieldset>
 
     <fieldset v-else class="space-y-3 rounded border border-border/50 p-3">
@@ -156,27 +142,12 @@
           @update:model-value="updateObject(String(key), $event)"
         />
       </div>
-      <div class="flex gap-2 border-t border-border/50 pt-3 md:col-span-2">
-        <input
-          v-model="newKey"
-          type="text"
-          placeholder="New setting name"
-          class="min-w-0 flex-1 rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-        />
-        <button
-          type="button"
-          class="rounded border border-border/60 bg-surface px-3 py-2 text-xs font-semibold text-subtle-foreground hover:border-border"
-          @click="addObjectField"
-        >
-          Add
-        </button>
-      </div>
     </fieldset>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import {
   llmProviderBackend,
   llmProviderOptions,
@@ -187,7 +158,6 @@ defineOptions({ name: "ConfigValueField" });
 const props = defineProps<{ label: string; modelValue: unknown }>();
 const emit = defineEmits<{ "update:modelValue": [value: unknown] }>();
 
-const newKey = ref("");
 const model = computed({
   get: () => props.modelValue,
   set: (value: unknown) => emit("update:modelValue", value),
@@ -272,23 +242,8 @@ function updateArray(index: number, value: unknown) {
   model.value = next;
 }
 
-function removeArrayItem(index: number) {
-  model.value = arrayValue.value.filter((_, candidate) => candidate !== index);
-}
-
-function addArrayItem() {
-  model.value = [...arrayValue.value, emptyLike(arrayValue.value[0])];
-}
-
 function updateObject(key: string, value: unknown) {
   model.value = { ...objectValue.value, [key]: value };
-}
-
-function addObjectField() {
-  const key = newKey.value.trim();
-  if (!key || key in objectValue.value) return;
-  updateObject(key, "");
-  newKey.value = "";
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -297,16 +252,5 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function isComplex(value: unknown): boolean {
   return typeof value === "object" && value !== null;
-}
-
-function emptyLike(value: unknown): unknown {
-  if (Array.isArray(value)) return [];
-  if (isObject(value))
-    return Object.fromEntries(
-      Object.entries(value).map(([key, child]) => [key, emptyLike(child)]),
-    );
-  if (typeof value === "boolean") return false;
-  if (typeof value === "number") return 0;
-  return "";
 }
 </script>

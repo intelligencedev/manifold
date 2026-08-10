@@ -123,8 +123,8 @@ func TestGenericTool(t *testing.T) {
 
 func TestManifestsAndResolverCoverAllAdapters(t *testing.T) {
 	adapters := Builtin()
-	if len(adapters) != 9 {
-		t.Fatalf("expected 9 curated adapters, got %d", len(adapters))
+	if len(adapters) != 8 {
+		t.Fatalf("expected 8 curated adapters, got %d", len(adapters))
 	}
 	resolve := Resolver(adapters)
 	for _, a := range adapters {

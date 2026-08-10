@@ -13,7 +13,9 @@ const router = createRouter({
   routes: [{ path: "/", component: { template: "<div />" } }],
 });
 
-const queryClient = new QueryClient();
+// Shared across a spec file, so specs that render the same query keys should
+// clear it between tests to avoid serving one test's data to the next.
+export const queryClient = new QueryClient();
 
 if (!globalThis.ResizeObserver) {
   globalThis.ResizeObserver = class ResizeObserver {

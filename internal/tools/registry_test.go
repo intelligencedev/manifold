@@ -89,7 +89,6 @@ func TestHumanizeToolNameUsesFriendlyInternalTitles(t *testing.T) {
 		"file_write":               "Writing a file to the workspace",
 		"llm_parallel_completions": "Asking several models at once",
 		"magma_lifecycle":          "Tending the MAGMA knowledge graph",
-		"matrix_room_message":      "Sending a message to the Matrix room",
 		"multi_tool_use.parallel":  "Fanning out independent work in parallel",
 		"multi_tool_use_parallel":  "Fanning out independent work in parallel",
 		"pulse_tasks":              "Managing scheduled tasks",

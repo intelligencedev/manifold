@@ -159,7 +159,6 @@ const patchGroupKeys: SettingField[] = [
   { key: "archaeology", configPath: "agentdSettings.serverConfig.archaeology", channel: "patch", section: "archaeology" },
   // Integrations
   { key: "auth", configPath: "agentdSettings.serverConfig.auth", channel: "patch", section: "integrations" },
-  { key: "matrix", configPath: "agentdSettings.serverConfig.matrix", channel: "patch", section: "integrations" },
   { key: "tts", configPath: "agentdSettings.serverConfig.tts", channel: "patch", section: "integrations" },
   { key: "stt", configPath: "agentdSettings.serverConfig.stt", channel: "patch", section: "integrations" },
   { key: "mcp", configPath: "agentdSettings.serverConfig.mcp", channel: "patch", section: "integrations" },

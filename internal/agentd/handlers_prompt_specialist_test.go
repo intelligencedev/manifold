@@ -18,9 +18,7 @@ import (
 	"manifold/internal/durable"
 	"manifold/internal/llm"
 	"manifold/internal/persistence"
-	"manifold/internal/persistence/databases"
 	"manifold/internal/projects"
-	"manifold/internal/sandbox"
 	"manifold/internal/specialists"
 	"manifold/internal/testhelpers"
 	"manifold/internal/tools"
@@ -355,7 +353,7 @@ func TestPromptHandlerSystemPromptOverridesDirectSpecialistPrompt(t *testing.T) 
 		},
 	}
 
-	body := bytes.NewBufferString(`{"prompt":"hello","session_id":"sess-2","system_prompt":"You are the Matrix GPT bot. Reply only as yourself."}`)
+	body := bytes.NewBufferString(`{"prompt":"hello","session_id":"sess-2","system_prompt":"You are the GPT bot. Reply only as yourself."}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/prompt?specialist=gpt_bot", body)
 	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
@@ -368,7 +366,7 @@ func TestPromptHandlerSystemPromptOverridesDirectSpecialistPrompt(t *testing.T) 
 
 	select {
 	case raw := <-requestBodies:
-		if !strings.Contains(raw, "You are the Matrix GPT bot. Reply only as yourself.") {
+		if !strings.Contains(raw, "You are the GPT bot. Reply only as yourself.") {
 			t.Fatalf("expected override prompt in specialist request, got %s", raw)
 		}
 		if strings.Contains(raw, "Respond as the stored specialist prompt.") {
@@ -415,56 +413,6 @@ func TestPromptHandlerUsesSharedDevMockFallback(t *testing.T) {
 	}
 	if got := a.runs.list()[0].Status; got != "completed" {
 		t.Fatalf("expected completed run, got %q", got)
-	}
-}
-
-func TestHandleChatTarget_JSONIncludesQueuedMatrixMessages(t *testing.T) {
-	t.Parallel()
-
-	specialistServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"specialist response","tool_calls":[]}}]}`))
-	}))
-	defer specialistServer.Close()
-
-	a := newSpecialistTestApp(t, specialistServer.URL, []config.SpecialistConfig{{
-		Name:        "weather",
-		Description: "Weather specialist",
-		System:      "Respond as the weather specialist.",
-		Model:       "spec-model",
-	}})
-
-	outbox := sandbox.NewMatrixOutbox()
-	outbox.Add("!room:test", "Pulse update")
-	ctx := sandbox.WithMatrixOutbox(sandbox.WithRoomID(context.Background(), "!room:test"), outbox)
-	req := httptest.NewRequest(http.MethodPost, "/api/prompt?specialist=weather", nil).WithContext(ctx)
-	rr := httptest.NewRecorder()
-
-	handled := a.handleChatTarget(rr, req, chatTargetHandleRequest{
-		Target:         chatDispatchTarget{SpecialistName: "weather"},
-		Prompt:         "forecast please",
-		SessionID:      "sess-json",
-		MemorySettings: defaultChatMemoryRunSettings(),
-	})
-	if !handled {
-		t.Fatalf("expected specialist handler to process request")
-	}
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d: %s", rr.Code, rr.Body.String())
-	}
-
-	var resp struct {
-		Result         string                  `json:"result"`
-		MatrixMessages []sandbox.MatrixMessage `json:"matrix_messages"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if resp.Result != "specialist response" {
-		t.Fatalf("expected specialist response, got %q", resp.Result)
-	}
-	if len(resp.MatrixMessages) != 1 || resp.MatrixMessages[0].RoomID != "!room:test" || resp.MatrixMessages[0].Text != "Pulse update" {
-		t.Fatalf("unexpected matrix messages: %#v", resp.MatrixMessages)
 	}
 }
 
@@ -532,51 +480,6 @@ func TestHandleChatTargetUsesImageAPIForImageGenerationSpecialist(t *testing.T) 
 	}
 }
 
-func TestHandleChatTarget_SSEIncludesQueuedMatrixMessages(t *testing.T) {
-	t.Parallel()
-
-	specialistServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"specialist response\"},\"finish_reason\":null}]}\n\n"))
-		_, _ = w.Write([]byte("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}\n\n"))
-	}))
-	defer specialistServer.Close()
-
-	a := newSpecialistTestApp(t, specialistServer.URL, []config.SpecialistConfig{{
-		Name:        "weather",
-		Description: "Weather specialist",
-		System:      "Respond as the weather specialist.",
-		Model:       "spec-model",
-	}})
-
-	outbox := sandbox.NewMatrixOutbox()
-	outbox.Add("!room:test", "Pulse update")
-	ctx := sandbox.WithMatrixOutbox(sandbox.WithRoomID(context.Background(), "!room:test"), outbox)
-	req := httptest.NewRequest(http.MethodPost, "/api/prompt?specialist=weather", nil).WithContext(ctx)
-	req.Header.Set("Accept", "text/event-stream")
-	rr := httptest.NewRecorder()
-
-	handled := a.handleChatTarget(rr, req, chatTargetHandleRequest{
-		Target:         chatDispatchTarget{SpecialistName: "weather"},
-		Prompt:         "forecast please",
-		SessionID:      "sess-sse",
-		MemorySettings: defaultChatMemoryRunSettings(),
-	})
-	if !handled {
-		t.Fatalf("expected specialist handler to process request")
-	}
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d: %s", rr.Code, rr.Body.String())
-	}
-	body := rr.Body.String()
-	if !strings.Contains(body, "\"type\":\"final\"") {
-		t.Fatalf("expected final SSE event, got %s", body)
-	}
-	if !strings.Contains(body, "\"matrix_messages\":[{") || !strings.Contains(body, "Pulse update") || !strings.Contains(body, "!room:test") {
-		t.Fatalf("expected queued matrix messages in SSE payload, got %s", body)
-	}
-}
-
 func newSpecialistTestApp(t *testing.T, baseURL string, specs []config.SpecialistConfig) *app {
 	t.Helper()
 
@@ -603,19 +506,18 @@ func newSpecialistTestApp(t *testing.T, baseURL string, specs []config.Specialis
 	durableRegistry := durable.NewRegistry()
 
 	a := &app{
-		cfg:                &cfg,
-		llm:                baseProvider,
-		baseToolRegistry:   baseTools,
-		durableStore:       durableStore,
-		durableClient:      durableClient,
-		durableRegistry:    durableRegistry,
-		specRegistry:       specialists.NewRegistry(cfg.LLMClient, specs, http.DefaultClient, baseTools),
-		chatStore:          chatStore,
-		matrixMessageStore: databases.NewMatrixMessageStore(nil),
-		chatMemory:         memory.NewManager(chatStore, baseProvider, memory.Config{}),
-		runs:               newRunStore(),
-		projectsService:    projectsService,
-		workspaceManager:   workspaces.NewManager(&cfg),
+		cfg:              &cfg,
+		llm:              baseProvider,
+		baseToolRegistry: baseTools,
+		durableStore:     durableStore,
+		durableClient:    durableClient,
+		durableRegistry:  durableRegistry,
+		specRegistry:     specialists.NewRegistry(cfg.LLMClient, specs, http.DefaultClient, baseTools),
+		chatStore:        chatStore,
+		chatMemory:       memory.NewManager(chatStore, baseProvider, memory.Config{}),
+		runs:             newRunStore(),
+		projectsService:  projectsService,
+		workspaceManager: workspaces.NewManager(&cfg),
 		engine: &agent.Engine{
 			LLM:   baseProvider,
 			Tools: baseTools,

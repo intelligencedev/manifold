@@ -86,10 +86,6 @@ const router = createRouter({
       component: () => import("@/views/RealtimeView.vue"),
     },
     {
-      path: "/matrix",
-      redirect: "/pulse",
-    },
-    {
       path: "/flow",
       name: "flow",
       meta: {

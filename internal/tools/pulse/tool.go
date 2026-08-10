@@ -44,7 +44,7 @@ func (t *Tool) Name() string { return toolName }
 func (t *Tool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        toolName,
-		"description": "Manage Matrix pulse tasks for the current room. Supports interval schedules, daily local times, and one-off local timestamps. Requires a room-scoped request context.",
+		"description": "Manage scheduled pulse tasks for the current scope. Supports interval schedules, daily local times, and one-off local timestamps. Requires a scope-bound request context.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -54,7 +54,7 @@ func (t *Tool) JSONSchema() map[string]any {
 				},
 				"route_target": map[string]any{
 					"type":        "string",
-					"description": "Optional route target for this room scope. Defaults to the current Matrix route target for this request. Use this to inspect or assign tasks for another route target in the same room.",
+					"description": "Optional route target for this scope. Defaults to the current route target for this request. Use this to inspect or assign tasks for another route target in the same scope.",
 				},
 				"task_id": map[string]any{
 					"type":        "string",

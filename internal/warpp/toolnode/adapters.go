@@ -144,17 +144,6 @@ func builtinAdapters() []Adapter {
 			Args: []ArgMap{{Port: "prompt"}},
 			Outs: []OutMap{{Port: "text", Path: "output"}, {Port: "raw"}},
 		},
-		{
-			NodeType: "tool.matrix_room_message", Tool: "matrix_room_message",
-			Manifest: warpp.Manifest{
-				Type: "tool.matrix_room_message", Title: "Matrix Message", Category: "tool",
-				Description: "Send a message to the configured Matrix room.",
-				Inputs:      []warpp.PortSpec{in("text", "text", true, nil, "Message body.")},
-				Outputs:     []warpp.PortSpec{rawOut},
-			},
-			Args: []ArgMap{{Port: "text"}},
-			Outs: []OutMap{{Port: "raw"}},
-		},
 	}
 }
 

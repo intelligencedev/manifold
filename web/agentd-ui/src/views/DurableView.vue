@@ -11,8 +11,7 @@
           Queue Operations
         </h1>
         <p class="mt-1 max-w-3xl text-sm text-subtle-foreground">
-          Postgres-backed task queues, leases, waits, retries, and checkpointed
-          runs.
+          Task queues, leases, waits, retries, and checkpointed runs.
         </p>
       </div>
       <div class="flex shrink-0 items-center gap-2">

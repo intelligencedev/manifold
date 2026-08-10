@@ -62,12 +62,9 @@ func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.
 	app.seedExampleWarppWorkflow(context.Background())
 	app.syncPublishedWorkflowTools(context.Background())
 
-	if err := app.matrixGateway.Start(ctx); err != nil {
-		return nil, fmt.Errorf("start matrix gateway: %w", err)
-	}
 	app.pulseRuntime = newPulseRuntime(app, startup.mgr.Pulse)
 	if err := app.pulseRuntime.Start(ctx); err != nil {
-		return nil, fmt.Errorf("start matrix pulse runtime: %w", err)
+		return nil, fmt.Errorf("start pulse runtime: %w", err)
 	}
 	app.durableWorker.Start(ctx)
 	app.startDurableTaskJanitor(ctx, defaultDurableTaskJanitorInterval, defaultDurableTaskRetention)

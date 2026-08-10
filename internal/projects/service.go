@@ -21,10 +21,10 @@ import (
 
 const (
 	ProjectKindChat      = "chat"
-	ProjectKindMatrix    = "matrix"
+	ProjectKindPulse     = "pulse"
 	ProjectKindTemporary = "temporary"
 
-	matrixProjectNamePrefix = "Matrix Room "
+	pulseProjectNamePrefix = "Pulse Tasks"
 )
 
 // Project describes a per-user project stored on the filesystem.
@@ -112,8 +112,8 @@ func normalizeProjectKind(name, kind string) string {
 	if kind != "" {
 		return kind
 	}
-	if strings.HasPrefix(strings.TrimSpace(name), matrixProjectNamePrefix) {
-		return ProjectKindMatrix
+	if strings.HasPrefix(strings.TrimSpace(name), pulseProjectNamePrefix) {
+		return ProjectKindPulse
 	}
 	return ProjectKindChat
 }

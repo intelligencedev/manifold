@@ -2,8 +2,6 @@ package sandbox
 
 import (
 	"context"
-	"strings"
-	"sync"
 )
 
 type baseDirCtxKey struct{}
@@ -16,88 +14,9 @@ type projectIDCtxKey struct{}
 type objectiveIDCtxKey struct{}
 type roomIDCtxKey struct{}
 type routeTargetCtxKey struct{}
-type matrixOutboxCtxKey struct{}
-
-// MatrixDispatchFunc delivers a Matrix message immediately when attached to a
-// MatrixOutbox.
-type MatrixDispatchFunc func(context.Context, MatrixMessage) error
 
 // Context key for forwarding auth cookies to internal service calls.
 type authCookieCtxKey struct{}
-
-// MatrixMessage describes a queued outbound Matrix room message.
-type MatrixMessage struct {
-	RoomID string `json:"room_id"`
-	Text   string `json:"text"`
-}
-
-// MatrixOutbox stores Matrix room messages queued during one request.
-type MatrixOutbox struct {
-	mu       sync.Mutex
-	messages []MatrixMessage
-	dispatch MatrixDispatchFunc
-}
-
-// NewMatrixOutbox constructs an empty Matrix outbox.
-func NewMatrixOutbox(options ...func(*MatrixOutbox)) *MatrixOutbox {
-	outbox := &MatrixOutbox{messages: make([]MatrixMessage, 0, 4)}
-	for _, option := range options {
-		if option != nil {
-			option(outbox)
-		}
-	}
-	return outbox
-}
-
-// WithMatrixDispatchHandler attaches an immediate Matrix delivery handler to a
-// MatrixOutbox while preserving the recorded message snapshot.
-func WithMatrixDispatchHandler(handler MatrixDispatchFunc) func(*MatrixOutbox) {
-	return func(outbox *MatrixOutbox) {
-		if outbox == nil {
-			return
-		}
-		outbox.dispatch = handler
-	}
-}
-
-// Add queues a Matrix message when room ID and text are both non-empty.
-func (o *MatrixOutbox) Add(roomID, text string) {
-	_ = o.Dispatch(context.Background(), roomID, text)
-}
-
-// Dispatch records a Matrix message and, when configured, immediately forwards
-// it to the attached Matrix delivery handler.
-func (o *MatrixOutbox) Dispatch(ctx context.Context, roomID, text string) error {
-	if o == nil {
-		return nil
-	}
-	roomID = strings.TrimSpace(roomID)
-	text = strings.TrimSpace(text)
-	if roomID == "" || text == "" {
-		return nil
-	}
-	message := MatrixMessage{RoomID: roomID, Text: text}
-	o.mu.Lock()
-	o.messages = append(o.messages, message)
-	handler := o.dispatch
-	o.mu.Unlock()
-	if handler != nil {
-		return handler(ctx, message)
-	}
-	return nil
-}
-
-// Messages returns a snapshot of queued Matrix messages.
-func (o *MatrixOutbox) Messages() []MatrixMessage {
-	if o == nil {
-		return nil
-	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	out := make([]MatrixMessage, len(o.messages))
-	copy(out, o.messages)
-	return out
-}
 
 // WithBaseDir attaches a per-request/per-run base directory to ctx.
 // Tools that operate on the filesystem should prefer this value over
@@ -161,7 +80,7 @@ func WithObjectiveID(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, objectiveIDCtxKey{}, id)
 }
 
-// WithRoomID attaches a Matrix room identifier to ctx.
+// WithRoomID attaches a pulse scope identifier to ctx.
 func WithRoomID(ctx context.Context, id string) context.Context {
 	if ctx == nil {
 		return context.WithValue(context.Background(), roomIDCtxKey{}, id)
@@ -169,20 +88,12 @@ func WithRoomID(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, roomIDCtxKey{}, id)
 }
 
-// WithRouteTarget attaches a Matrix route target to ctx.
+// WithRouteTarget attaches a route target to ctx.
 func WithRouteTarget(ctx context.Context, id string) context.Context {
 	if ctx == nil {
 		return context.WithValue(context.Background(), routeTargetCtxKey{}, id)
 	}
 	return context.WithValue(ctx, routeTargetCtxKey{}, id)
-}
-
-// WithMatrixOutbox attaches a Matrix outbox to ctx.
-func WithMatrixOutbox(ctx context.Context, outbox *MatrixOutbox) context.Context {
-	if ctx == nil {
-		return context.WithValue(context.Background(), matrixOutboxCtxKey{}, outbox)
-	}
-	return context.WithValue(ctx, matrixOutboxCtxKey{}, outbox)
 }
 
 // SessionIDFromContext returns the session ID previously set with
@@ -251,19 +162,6 @@ func RouteTargetFromContext(ctx context.Context) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// MatrixOutboxFromContext returns the Matrix outbox previously set with WithMatrixOutbox.
-func MatrixOutboxFromContext(ctx context.Context) (*MatrixOutbox, bool) {
-	if ctx == nil {
-		return nil, false
-	}
-	if v := ctx.Value(matrixOutboxCtxKey{}); v != nil {
-		if outbox, ok := v.(*MatrixOutbox); ok && outbox != nil {
-			return outbox, true
-		}
-	}
-	return nil, false
 }
 
 // BaseDirFromContext returns the base directory previously set with

@@ -23,9 +23,7 @@ import (
 	"manifold/internal/httpapi"
 	llmpkg "manifold/internal/llm"
 	llmproviders "manifold/internal/llm/providers"
-	"manifold/internal/matrixgw"
 	"manifold/internal/observability"
-	persist "manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/playground"
 	"manifold/internal/playground/artifacts"
@@ -211,34 +209,6 @@ func (a *app) initPersistentServices(ctx context.Context, cfg *config.Config) er
 	if err := a.constitutionSvc.Init(ctx); err != nil {
 		return fmt.Errorf("init constitution service: %w", err)
 	}
-	return a.initMatrixGateway(cfg)
-}
-
-func (a *app) initMatrixGateway(cfg *config.Config) error {
-	var err error
-	a.matrixGateway, err = matrixgw.New(cfg.Matrix)
-	if err != nil {
-		return fmt.Errorf("init matrix gateway: %w", err)
-	}
-	a.matrixGateway.SetHandler(matrixgw.MessageHandlerFunc(a.handleMatrixMessage))
-	a.matrixGateway.SetOutboundRecorder(func(runCtx context.Context, message matrixgw.OutboundMessage) error {
-		if a.matrixMessageStore == nil {
-			return nil
-		}
-		_, err := a.matrixMessageStore.Append(runCtx, persist.MatrixMessage{
-			RoomID:        message.RoomID,
-			Direction:     "outbound",
-			Target:        message.Target,
-			Body:          message.Body,
-			FormattedBody: message.FormattedBody,
-			MsgType:       message.MsgType,
-			MediaURL:      message.MediaURL,
-			MediaMIME:     message.MediaMIME,
-			MediaSize:     message.MediaSize,
-			CreatedAt:     time.Now().UTC(),
-		}, matrixMessageRetention(cfg.Matrix, message.RoomID))
-		return err
-	})
 	return nil
 }
 
@@ -452,7 +422,6 @@ func (a *app) initChatMemory(cfg *config.Config, mgr databases.Manager, summaryL
 	if a.chatStore == nil {
 		return fmt.Errorf("chat store not initialized")
 	}
-	a.matrixMessageStore = mgr.MatrixMessages
 	a.activityStore = mgr.SpecialistActivity
 	if a.activityStore == nil {
 		return fmt.Errorf("specialist activity store not initialized")

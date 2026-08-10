@@ -248,15 +248,15 @@ func TestMemChatStoreEnsureSessionOwnership(t *testing.T) {
 	}
 }
 
-func TestMemChatStoreListSessionsHidesMatrixKindByDefault(t *testing.T) {
+func TestMemChatStoreListSessionsHidesPulseKindByDefault(t *testing.T) {
 	store := newMemoryChatStore()
 	ctx := context.Background()
 
 	if _, err := store.EnsureSession(ctx, nil, "chat-1", "Chat"); err != nil {
 		t.Fatalf("EnsureSession chat: %v", err)
 	}
-	if _, err := store.EnsureSessionKind(ctx, nil, "matrix-1", "Matrix Room !room:test", persistence.ChatSessionKindMatrix); err != nil {
-		t.Fatalf("EnsureSessionKind matrix: %v", err)
+	if _, err := store.EnsureSessionKind(ctx, nil, "pulse-1", "Pulse Tasks", persistence.ChatSessionKindPulse); err != nil {
+		t.Fatalf("EnsureSessionKind pulse: %v", err)
 	}
 
 	sessions, err := store.ListSessions(ctx, nil)
@@ -264,18 +264,18 @@ func TestMemChatStoreListSessionsHidesMatrixKindByDefault(t *testing.T) {
 		t.Fatalf("ListSessions: %v", err)
 	}
 	if len(sessions) != 1 {
-		t.Fatalf("expected 1 non-matrix session, got %d", len(sessions))
+		t.Fatalf("expected 1 non-pulse session, got %d", len(sessions))
 	}
 	if sessions[0].ID != "chat-1" {
 		t.Fatalf("expected chat session only, got %#v", sessions[0])
 	}
 
-	matrixSessions, err := store.ListSessionsByKind(ctx, nil, persistence.ChatSessionKindMatrix)
+	pulseSessions, err := store.ListSessionsByKind(ctx, nil, persistence.ChatSessionKindPulse)
 	if err != nil {
-		t.Fatalf("ListSessionsByKind matrix: %v", err)
+		t.Fatalf("ListSessionsByKind pulse: %v", err)
 	}
-	if len(matrixSessions) != 1 || matrixSessions[0].ID != "matrix-1" {
-		t.Fatalf("expected matrix session via kind query, got %#v", matrixSessions)
+	if len(pulseSessions) != 1 || pulseSessions[0].ID != "pulse-1" {
+		t.Fatalf("expected pulse session via kind query, got %#v", pulseSessions)
 	}
 }
 

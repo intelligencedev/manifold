@@ -89,7 +89,6 @@ playground-artifacts
 /agent
 /openapi
 /plans
-docker-compose.matrixfold.yml
 docs/backend-rewrite.md
 mcp.yaml
 *.sqlite3

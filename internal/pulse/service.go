@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"manifold/internal/persistence"
-
-	"github.com/google/uuid"
 )
 
 const (
@@ -17,6 +15,9 @@ const (
 	ScheduleDailyTime = "daily_time"
 	ScheduleOnceAt    = "once_at"
 )
+
+// LocalRoomID is the scope every standalone scheduled task belongs to.
+const LocalRoomID = "local"
 
 var ErrInvalidSchedule = errors.New("invalid pulse task schedule")
 
@@ -129,26 +130,24 @@ func (s *Service) EvaluateRoom(now time.Time, room persistence.PulseRoom, tasks 
 func (s *Service) BuildPrompt(now time.Time, plan Plan, pollInterval time.Duration) string {
 	var b strings.Builder
 	b.WriteString("[pulse mode]\n")
-	b.WriteString("You are running an automated pulse for a Matrix room. Work only on the tasks listed below.\n")
+	b.WriteString("You are running scheduled pulse tasks. Work only on the tasks listed below.\n")
 	b.WriteString("Use the pulse_tasks tool when you need to add, modify, disable, enable, or delete tasks.\n")
-	b.WriteString("Use the matrix_room_message tool only when a due task explicitly requires notifying the room.\n")
-	b.WriteString("Your final response is an internal pulse run log and is not automatically posted to Matrix.\n")
+	b.WriteString("Your final response is an internal pulse run log.\n")
 	b.WriteString("Keep that internal log concise and focused on what the run did.\n\n")
 	b.WriteString(fmt.Sprintf("Current time (UTC): %s\n", now.UTC().Format(time.RFC3339)))
 	if pollInterval > 0 {
 		b.WriteString(fmt.Sprintf("Pulse poll interval: %s\n", pollInterval.Round(time.Second)))
 	}
-	b.WriteString(fmt.Sprintf("Room ID: %s\n", plan.Room.RoomID))
 	if strings.TrimSpace(plan.Room.RouteTarget) != "" {
 		b.WriteString(fmt.Sprintf("Route target: %s\n", plan.Room.RouteTarget))
 	}
 	if strings.TrimSpace(plan.Room.ProjectID) != "" {
 		b.WriteString(fmt.Sprintf("Project ID: %s\n", plan.Room.ProjectID))
 	}
-	b.WriteString(fmt.Sprintf("Room enabled: %t\n", plan.Room.Enabled))
+	b.WriteString(fmt.Sprintf("Pulse enabled: %t\n", plan.Room.Enabled))
 	b.WriteString("\n")
 	if len(plan.Tasks) == 0 {
-		b.WriteString("There are currently no pulse tasks configured for this room.\n")
+		b.WriteString("There are currently no pulse tasks configured for this scope.\n")
 		b.WriteString("If you think recurring work should be scheduled, you may create tasks with the pulse_tasks tool.\n")
 		return b.String()
 	}
@@ -187,19 +186,9 @@ func (s *Service) BuildPrompt(now time.Time, plan Plan, pollInterval time.Durati
 	if len(plan.DueTasks) == 0 {
 		b.WriteString("No tasks are due in this poll. Review the schedule, optionally tidy the task list, and return a very short log note.\n")
 	} else {
-		b.WriteString("Execute the tasks marked due now. Use matrix_room_message only when a task requires a room-facing message. You may update the task list if priorities, wording, or intervals should change based on the run.\n")
+		b.WriteString("Execute the tasks marked due now. You may update the task list if priorities, wording, or intervals should change based on the run.\n")
 	}
 	return b.String()
-}
-
-// PulseSessionID returns a deterministic session identifier for pulse runs.
-func PulseSessionID(prefix, roomID string) string {
-	cleanPrefix := strings.TrimSpace(prefix)
-	if cleanPrefix == "" {
-		cleanPrefix = "matrix"
-	}
-	seed := cleanPrefix + ":pulse:" + strings.TrimSpace(roomID)
-	return uuid.NewSHA1(uuid.NameSpaceURL, []byte(seed)).String()
 }
 
 func buildTaskStatus(now time.Time, roomEnabled bool, task persistence.PulseTask) TaskStatus {

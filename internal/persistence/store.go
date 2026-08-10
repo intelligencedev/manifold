@@ -58,7 +58,7 @@ type CommandPolicySessionOverride struct {
 	UpdatedAt        time.Time `json:"updatedAt"`
 }
 
-// PulseRoom stores per-Matrix-room automation settings.
+// PulseRoom stores per-scope automation settings for scheduled agent runs.
 type PulseRoom struct {
 	RoomID               string    `json:"roomId"`
 	RouteTarget          string    `json:"routeTarget,omitempty"`
@@ -75,7 +75,7 @@ type PulseRoom struct {
 	UpdatedAt            time.Time `json:"updatedAt"`
 }
 
-// PulseTask stores a recurring automated task for a Matrix room.
+// PulseTask stores a recurring automated agent run.
 type PulseTask struct {
 	ID                  string    `json:"id"`
 	RoomID              string    `json:"roomId"`
@@ -95,16 +95,6 @@ type PulseTask struct {
 	UpdatedAt           time.Time `json:"updatedAt"`
 }
 
-// ReactiveClaim stores a short-lived room-scoped lease for chat responses.
-type ReactiveClaim struct {
-	RoomID         string    `json:"roomId"`
-	BotID          string    `json:"botId"`
-	ClaimToken     string    `json:"claimToken"`
-	TriggerEventID string    `json:"triggerEventId,omitempty"`
-	ClaimedAt      time.Time `json:"claimedAt"`
-	ExpiresAt      time.Time `json:"expiresAt"`
-}
-
 type RoomPulseCompletion struct {
 	RoomID        string
 	RouteTarget   string
@@ -116,7 +106,7 @@ type RoomPulseCompletion struct {
 	DueTaskIDs    []string
 }
 
-// PulseStore persists room-scoped automation tasks used by the Matrix pulse loop.
+// PulseStore persists scope-scoped automation tasks used by the pulse loop.
 type PulseStore interface {
 	Init(ctx context.Context) error
 	EnsureRoom(ctx context.Context, roomID, routeTarget string) (PulseRoom, error)
@@ -130,45 +120,6 @@ type PulseStore interface {
 	ClaimRoom(ctx context.Context, roomID, routeTarget, token string, leaseUntil time.Time) (bool, error)
 	ClearRoomClaim(ctx context.Context, roomID, routeTarget string) error
 	CompleteRoomPulse(ctx context.Context, completion RoomPulseCompletion) error
-}
-
-type MatrixMessage struct {
-	ID            int64     `json:"id"`
-	RoomID        string    `json:"roomId"`
-	EventID       string    `json:"eventId,omitempty"`
-	Direction     string    `json:"direction"`
-	Sender        string    `json:"sender,omitempty"`
-	Target        string    `json:"target,omitempty"`
-	Body          string    `json:"body"`
-	FormattedBody string    `json:"formattedBody,omitempty"`
-	MsgType       string    `json:"msgType"`
-	MediaURL      string    `json:"mediaUrl,omitempty"`
-	MediaMIME     string    `json:"mediaMime,omitempty"`
-	MediaSize     int64     `json:"mediaSize,omitempty"`
-	CreatedAt     time.Time `json:"createdAt"`
-}
-
-type MatrixRoomStats struct {
-	RoomID         string    `json:"roomId"`
-	MessageCount   int       `json:"messageCount"`
-	LastActivityAt time.Time `json:"lastActivityAt"`
-	LastSender     string    `json:"lastSender,omitempty"`
-}
-
-type MatrixMessageStore interface {
-	Init(ctx context.Context) error
-	Append(ctx context.Context, message MatrixMessage, maxMessages int) (MatrixMessage, error)
-	ListByRoom(ctx context.Context, roomID string, limit int, beforeID int64) ([]MatrixMessage, error)
-	Prune(ctx context.Context, roomID string, maxMessages int) error
-	RoomStats(ctx context.Context, roomID string) (MatrixRoomStats, error)
-}
-
-// ReactiveClaimStore persists short-lived room leases for reactive Matrix replies.
-type ReactiveClaimStore interface {
-	Init(ctx context.Context) error
-	TryClaim(ctx context.Context, roomID, botID, token, triggerEventID string, leaseUntil time.Time) (bool, error)
-	GetActiveClaim(ctx context.Context, roomID string) (ReactiveClaim, error)
-	Release(ctx context.Context, roomID, token string) error
 }
 
 // NamedSecret is a user-managed secret referenced by name (for example an API key).
@@ -294,8 +245,8 @@ type SpecialistTeamsStore interface {
 }
 
 const (
-	ChatSessionKindChat   = "chat"
-	ChatSessionKindMatrix = "matrix"
+	ChatSessionKindChat  = "chat"
+	ChatSessionKindPulse = "pulse"
 )
 
 // ChatSession represents a persisted conversation with metadata for display.

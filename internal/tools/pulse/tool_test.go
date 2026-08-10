@@ -17,7 +17,7 @@ func TestToolUpsertListAndDeleteTask(t *testing.T) {
 
 	store := databases.NewPulseStore(nil)
 	tool := &Tool{store: store, service: pulsecore.NewService()}
-	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "!room:test"), "@manibot:matrix.test")
+	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "manibot")
 
 	upsertRaw, err := json.Marshal(map[string]any{
 		"action":           "upsert_task",
@@ -43,7 +43,7 @@ func TestToolUpsertListAndDeleteTask(t *testing.T) {
 	if createdTask.ID == "" {
 		t.Fatalf("expected task id in response")
 	}
-	if createdTask.RouteTarget != "@manibot:matrix.test" {
+	if createdTask.RouteTarget != "manibot" {
 		t.Fatalf("expected task route target to default from context, got %q", createdTask.RouteTarget)
 	}
 
@@ -79,7 +79,7 @@ func TestToolEnableDisableAndSetInterval(t *testing.T) {
 
 	store := databases.NewPulseStore(nil)
 	tool := &Tool{store: store, service: pulsecore.NewService()}
-	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "!room:test"), "@manibot:matrix.test")
+	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "manibot")
 
 	created := createTestTask(t, tool, ctx)
 
@@ -131,7 +131,7 @@ func TestToolUpsertTaskWithDailyTimeSchedule(t *testing.T) {
 
 	store := databases.NewPulseStore(nil)
 	tool := &Tool{store: store, service: pulsecore.NewService()}
-	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "!room:test"), "bot")
+	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "bot")
 
 	raw, err := json.Marshal(map[string]any{
 		"action":        "upsert_task",
@@ -158,7 +158,7 @@ func TestToolSetScheduleToOnceAt(t *testing.T) {
 
 	store := databases.NewPulseStore(nil)
 	tool := &Tool{store: store, service: pulsecore.NewService()}
-	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "!room:test"), "bot")
+	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "bot")
 	created := createTestTask(t, tool, ctx)
 
 	raw, err := json.Marshal(map[string]any{
@@ -185,7 +185,7 @@ func TestToolRejectsConflictingScheduleFields(t *testing.T) {
 
 	store := databases.NewPulseStore(nil)
 	tool := &Tool{store: store, service: pulsecore.NewService()}
-	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "!room:test"), "bot")
+	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "bot")
 
 	raw, err := json.Marshal(map[string]any{
 		"action":        "upsert_task",
@@ -213,9 +213,9 @@ func TestToolClearClaim(t *testing.T) {
 
 	store := databases.NewPulseStore(nil)
 	tool := &Tool{store: store, service: pulsecore.NewService()}
-	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "!room:test"), "@manibot:matrix.test")
+	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "manibot")
 
-	room, err := store.EnsureRoom(ctx, "!room:test", "@manibot:matrix.test")
+	room, err := store.EnsureRoom(ctx, "local", "manibot")
 	if err != nil {
 		t.Fatalf("ensure room: %v", err)
 	}
@@ -253,7 +253,7 @@ func TestToolConfigureRoomPreservesProjectWhenOmitted(t *testing.T) {
 
 	store := databases.NewPulseStore(nil)
 	tool := &Tool{store: store, service: pulsecore.NewService()}
-	ctx := sandbox.WithProjectID(sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "!room:test"), "@manibot:matrix.test"), "project-123")
+	ctx := sandbox.WithProjectID(sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "manibot"), "project-123")
 
 	setProjectRaw, err := json.Marshal(map[string]any{
 		"action":     "configure_room",
@@ -289,7 +289,7 @@ func TestToolConfigureRoomRejectsMismatchedProject(t *testing.T) {
 
 	store := databases.NewPulseStore(nil)
 	tool := &Tool{store: store, service: pulsecore.NewService()}
-	ctx := sandbox.WithProjectID(sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "!room:test"), "@manibot:matrix.test"), "project-123")
+	ctx := sandbox.WithProjectID(sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "manibot"), "project-123")
 
 	raw, err := json.Marshal(map[string]any{
 		"action":     "configure_room",
@@ -339,11 +339,11 @@ func TestToolCanAssignTaskToAnotherBot(t *testing.T) {
 
 	store := databases.NewPulseStore(nil)
 	tool := &Tool{store: store, service: pulsecore.NewService()}
-	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "!room:test"), "@gpt_bot:matrix.test")
+	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "gpt-bot")
 
 	raw, err := json.Marshal(map[string]any{
 		"action":           "upsert_task",
-		"route_target":     "@manibot:matrix.test",
+		"route_target":     "manibot",
 		"title":            "Review code",
 		"prompt":           "Check the latest patch",
 		"interval_seconds": 300,
@@ -357,11 +357,11 @@ func TestToolCanAssignTaskToAnotherBot(t *testing.T) {
 	}
 	respMap := resp.(map[string]any)
 	task := respMap["task"].(persistence.PulseTask)
-	if task.RouteTarget != "@manibot:matrix.test" {
+	if task.RouteTarget != "manibot" {
 		t.Fatalf("expected delegated route target, got %q", task.RouteTarget)
 	}
 
-	listRaw, err := json.Marshal(map[string]any{"action": "list", "route_target": "@manibot:matrix.test"})
+	listRaw, err := json.Marshal(map[string]any{"action": "list", "route_target": "manibot"})
 	if err != nil {
 		t.Fatalf("marshal list args: %v", err)
 	}

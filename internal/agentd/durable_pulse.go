@@ -127,7 +127,7 @@ func newPulseRunEnvelope(room persistence.PulseRoom, task persistence.PulseTask,
 }
 
 func (a *app) claimPulseRun(ctx context.Context, run pulseRunEnvelope) (bool, error) {
-	lease := defaultMatrixPulseLease
+	lease := defaultPulseLease
 	if a.pulseRuntime.lease > 0 {
 		lease = a.pulseRuntime.lease
 	}
@@ -157,6 +157,11 @@ func (a *app) spawnPulseRunTask(ctx context.Context, run pulseRunEnvelope, room 
 	})
 }
 
+// durableRunActive reports whether a durable task is still in flight.
+func durableRunActive(status durable.TaskStatus) bool {
+	return status == durable.TaskStatusQueued || status == durable.TaskStatusRunning || status == durable.TaskStatusWaiting
+}
+
 func (a *app) pulseRunStillActive(ctx context.Context, taskID string) bool {
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" || a == nil || a.durableStore == nil {
@@ -166,23 +171,31 @@ func (a *app) pulseRunStillActive(ctx context.Context, taskID string) bool {
 	if err != nil || !found {
 		return false
 	}
-	return task.Status == durable.TaskStatusQueued || task.Status == durable.TaskStatusRunning || task.Status == durable.TaskStatusWaiting
+	return durableRunActive(task.Status)
 }
 
-func (a *app) applyMatrixTaskRunState(ctx context.Context, response *matrixTaskResponse, task persistence.PulseTask) {
+// applyPulseTaskRunState reports the durable run backing a pulse task, for
+// both manual and scheduled executions. An active run is only reported while
+// its durable record exists and has not reached a terminal state: a run that
+// finished, crashed, or was pruned is reported as the last run instead, so a
+// lost record cannot pin a task to "queued" forever.
+func (a *app) applyPulseTaskRunState(ctx context.Context, response *pulseTaskResponse, task persistence.PulseTask) {
 	if a == nil || a.durableStore == nil || response == nil {
 		return
 	}
 	if activeRunID := strings.TrimSpace(task.ActiveDurableTaskID); activeRunID != "" {
-		response.ActiveRunID = activeRunID
-		if durableTask, found, err := a.durableStore.GetTask(ctx, systemUserID, activeRunID); err == nil && found {
+		durableTask, found, err := a.durableStore.GetTask(ctx, systemUserID, activeRunID)
+		switch {
+		case err != nil || !found:
+			// Durable record is gone; fall through to the last completed run.
+		case durableRunActive(durableTask.Status):
+			response.ActiveRunID = activeRunID
 			response.ActiveRunStatus = string(durableTask.Status)
 			queuedAt := durableTask.CreatedAt
 			response.ActiveRunQueuedAt = &queuedAt
-			if durableTask.Status == durable.TaskStatusCompleted || durableTask.Status == durable.TaskStatusFailed || durableTask.Status == durable.TaskStatusCancelled {
-				response.LastRunID = activeRunID
-				response.LastRunStatus = string(durableTask.Status)
-			}
+		default:
+			response.LastRunID = activeRunID
+			response.LastRunStatus = string(durableTask.Status)
 		}
 	}
 	if response.LastRunID != "" {
@@ -201,7 +214,7 @@ func pulseRunIdempotencyKey(reason, roomID, routeTarget string, task persistence
 	if reason == pulseRunReasonManual {
 		return "pulse:manual:" + uuid.NewString()
 	}
-	bucket := now.UTC().Truncate(defaultMatrixPulsePollInterval).Unix()
+	bucket := now.UTC().Truncate(defaultPulsePollInterval).Unix()
 	return fmt.Sprintf("pulse:%s:%s:%s:%s:%d", reason, roomID, routeTarget, task.ID, bucket)
 }
 
@@ -246,7 +259,7 @@ func (a *app) runDurablePulseTask(ctx context.Context, params map[string]any) (m
 	prompt := buildSingleTaskPulsePrompt(now, room, task, run.routeTarget)
 
 	recordDurablePulseStarted(ctx, run, task)
-	result, runErr := a.handlePulseRoom(ctx, run.roomID, run.routeTarget, run.projectID, prompt)
+	result, runErr := a.runPulseScope(ctx, run.roomID, run.routeTarget, run.projectID, prompt)
 	recordDurablePulseFinished(ctx, run, result, runErr)
 	if err := a.completeDurablePulseRun(context.WithoutCancel(ctx), tc.Task.ID, run, result, runErr); err != nil {
 		if runErr != nil {
@@ -296,7 +309,7 @@ func buildSingleTaskPulsePrompt(now time.Time, room persistence.PulseRoom, task 
 		plan.Tasks[i].NextRunAt = now
 	}
 	plan.DueTasks = []persistence.PulseTask{task}
-	return service.BuildPrompt(now, plan, defaultMatrixPulsePollInterval)
+	return service.BuildPrompt(now, plan, defaultPulsePollInterval)
 }
 
 func recordDurablePulseStarted(ctx context.Context, run durablePulseRunParams, task persistence.PulseTask) {

@@ -189,7 +189,7 @@ func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurn
 		a.commitWorkspace(req.Context, req.Workspace)
 		return
 	}
-	stream.write(buildChatStreamFinalPayload(result, req.Context, req.Options.IncludeMatrixMessages, req.DurationMs))
+	stream.write(buildChatStreamFinalPayload(result, req.DurationMs))
 	a.runs.updateStatus(req.RunID, "completed", 0)
 	a.publishChatRunEvent(fleet.EventRunFinished, req.RunID, req.Request, req.UserID, result)
 	a.commitWorkspace(req.Context, req.Workspace)

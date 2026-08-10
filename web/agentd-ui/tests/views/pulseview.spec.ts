@@ -1,20 +1,25 @@
-import { render, screen, waitFor, within } from "@testing-library/vue";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { queryClient } from "../setupTests";
 import PulseView from "@/views/PulseView.vue";
-import type { MatrixRoom, MatrixTask } from "@/api/matrix";
+import type { PulseTask } from "@/api/pulse";
 
-const matrixApiMocks = vi.hoisted(() => ({
-  listMatrixRooms: vi.fn(),
-  fetchMatrixRoomMessages: vi.fn(),
-  listMatrixRoomTasks: vi.fn(),
-  createMatrixRoomTask: vi.fn(),
-  updateMatrixRoomTask: vi.fn(),
-  deleteMatrixRoomTask: vi.fn(),
-  setMatrixRoomTaskEnabled: vi.fn(),
-  runMatrixRoomTaskNow: vi.fn(),
+const pulseApiMocks = vi.hoisted(() => ({
+  listPulseTasks: vi.fn(),
+  createPulseTask: vi.fn(),
+  updatePulseTask: vi.fn(),
+  deletePulseTask: vi.fn(),
+  setPulseTaskEnabled: vi.fn(),
+  runPulseTaskNow: vi.fn(),
 }));
 
-vi.mock("@/api/matrix", () => matrixApiMocks);
+vi.mock("@/api/pulse", () => pulseApiMocks);
 
 const RouterLinkStub = {
   props: ["to"],
@@ -25,9 +30,9 @@ const RouterLinkStub = {
 describe("PulseView durable run states", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    matrixApiMocks.listMatrixRooms.mockResolvedValue([roomFixture()]);
-    matrixApiMocks.fetchMatrixRoomMessages.mockResolvedValue([]);
-    matrixApiMocks.listMatrixRoomTasks.mockResolvedValue([
+    queryClient.clear();
+
+    pulseApiMocks.listPulseTasks.mockResolvedValue([
       taskFixture({
         id: "queued",
         title: "Queued task",
@@ -97,6 +102,107 @@ describe("PulseView durable run states", () => {
   });
 });
 
+describe("PulseView running depiction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryClient.clear();
+  });
+
+  it("marks a running card with a progress rail, accent ring, and elapsed time", async () => {
+    pulseApiMocks.listPulseTasks.mockResolvedValue([
+      taskFixture({
+        id: "running",
+        title: "Running task",
+        activeRunId: "durable-running",
+        activeRunStatus: "running",
+        activeRunQueuedAt: new Date(Date.now() - 42_000).toISOString(),
+      }),
+      taskFixture({ id: "idle", title: "Idle task" }),
+    ]);
+
+    renderPulseView();
+    await screen.findByText("Running task");
+
+    const running = taskCard("Running task");
+    expect(running.className).toContain("pulse-card-running");
+    expect(running.querySelector(".pulse-run-track")).not.toBeNull();
+    // tolerate a second of render latency on a slow machine
+    expect(within(running).getByText(/4[123]s/)).toBeInTheDocument();
+    expect(within(running).getByText("in progress")).toBeInTheDocument();
+
+    const idle = taskCard("Idle task");
+    expect(idle.className).not.toContain("pulse-card-running");
+    expect(idle.querySelector(".pulse-run-track")).toBeNull();
+  });
+
+  // Scheduled runs set the same fields as manual ones, so a card must depict a
+  // run it never started itself.
+  it("depicts a scheduled run the user did not trigger", async () => {
+    pulseApiMocks.listPulseTasks.mockResolvedValue([
+      taskFixture({
+        id: "scheduled",
+        title: "Scheduled task",
+        activeRunId: "durable-scheduled",
+        activeRunStatus: "running",
+      }),
+    ]);
+
+    renderPulseView();
+    await screen.findByText("Scheduled task");
+
+    const card = taskCard("Scheduled task");
+    expect(card.className).toContain("pulse-card-running");
+    expect(within(card).getByText("running")).toBeInTheDocument();
+    expect(
+      within(card).getByRole("button", { name: "Running…" }),
+    ).toBeDisabled();
+    expect(pulseApiMocks.runPulseTaskNow).not.toHaveBeenCalled();
+  });
+
+  it("flips the clicked card to running without disabling the other cards", async () => {
+    const idle = taskFixture({ id: "idle", title: "Idle task" });
+    const target = taskFixture({ id: "target", title: "Target task" });
+    const started = {
+      ...target,
+      activeRunId: "durable-target",
+      activeRunStatus: "queued" as const,
+    };
+    // the server reports the queued run on subsequent polls too
+    pulseApiMocks.listPulseTasks.mockResolvedValue([target, idle]);
+    pulseApiMocks.runPulseTaskNow.mockImplementation(async () => {
+      pulseApiMocks.listPulseTasks.mockResolvedValue([started, idle]);
+      return started;
+    });
+
+    renderPulseView();
+    await screen.findByText("Target task");
+
+    await fireEvent.click(
+      within(taskCard("Target task")).getByRole("button", { name: "Run now" }),
+    );
+
+    await waitFor(() => {
+      const card = taskCard("Target task");
+      expect(card.className).toContain("pulse-card-running");
+      expect(
+        within(card).getByRole("button", { name: "Queued…" }),
+      ).toBeDisabled();
+    });
+    expect(pulseApiMocks.runPulseTaskNow).toHaveBeenCalledWith("target");
+
+    // acting on one card must not disable every other card's run button
+    expect(
+      within(taskCard("Idle task")).getByRole("button", { name: "Run now" }),
+    ).toBeEnabled();
+  });
+});
+
+function renderPulseView() {
+  return render(PulseView, {
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  });
+}
+
 function expectCardState(
   title: string,
   state: string,
@@ -131,29 +237,9 @@ function taskCard(title: string) {
   return card as HTMLElement;
 }
 
-function roomFixture(): MatrixRoom {
-  return {
-    roomId: "!pulse:test",
-    defaultTarget: "orchestrator",
-    allowUnmentioned: false,
-    mentions: {},
-    maxConcurrent: 1,
-    messageRetention: 100,
-    sessionId: "session-1",
-    stats: {
-      roomId: "!pulse:test",
-      messageCount: 0,
-    },
-    routes: [],
-    taskCount: 6,
-    enabledTaskCount: 6,
-  };
-}
-
-function taskFixture(overrides: Partial<MatrixTask>): MatrixTask {
+function taskFixture(overrides: Partial<PulseTask>): PulseTask {
   return {
     id: "task",
-    roomId: "!pulse:test",
     routeTarget: "orchestrator",
     title: "Pulse task",
     prompt: "Summarize the current state",
@@ -162,7 +248,6 @@ function taskFixture(overrides: Partial<MatrixTask>): MatrixTask {
     intervalSeconds: 300,
     intervalHuman: "5m",
     enabled: true,
-    roomEnabled: true,
     due: false,
     lastRunAt: "",
     nextRunAt: "2026-06-10T12:05:00Z",

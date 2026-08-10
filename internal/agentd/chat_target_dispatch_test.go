@@ -89,12 +89,6 @@ func TestDescribeChatTargetPrefersTeamOverSpecialist(t *testing.T) {
 	if descriptor.NotFoundMessage != "team not found" {
 		t.Fatalf("unexpected not found message: %q", descriptor.NotFoundMessage)
 	}
-	if descriptor.Stream.IncludeMatrixMessages {
-		t.Fatal("expected team stream matrix messages to remain disabled")
-	}
-	if descriptor.JSON.IncludeMatrixMessages {
-		t.Fatal("expected team JSON matrix messages to remain disabled")
-	}
 	if descriptor.JSON.TimeoutSeconds != 90 {
 		t.Fatalf("expected workflow timeout for team JSON, got %d", descriptor.JSON.TimeoutSeconds)
 	}
@@ -122,9 +116,6 @@ func TestDescribeChatTargetSkipsOrchestratorSpecialistForTeam(t *testing.T) {
 	if descriptor.NotFoundMessage != "team not found" {
 		t.Fatalf("unexpected not found message: %q", descriptor.NotFoundMessage)
 	}
-	if descriptor.JSON.IncludeMatrixMessages {
-		t.Fatal("expected team JSON matrix messages to remain disabled")
-	}
 	if descriptor.JSON.TimeoutSeconds != 90 {
 		t.Fatalf("expected workflow timeout for team JSON, got %d", descriptor.JSON.TimeoutSeconds)
 	}
@@ -143,9 +134,6 @@ func TestAgentRunOrchestratorDescriptorRequestsSummary(t *testing.T) {
 	}
 	if !descriptor.IncludeSummary {
 		t.Fatal("expected agent run orchestrator descriptor to request summary events")
-	}
-	if descriptor.JSON.IncludeMatrixMessages {
-		t.Fatal("expected agent run orchestrator JSON to omit matrix messages")
 	}
 }
 
@@ -236,21 +224,4 @@ func (p *recordingProvider) ChatStream(_ context.Context, msgs []llm.Message, _ 
 	p.lastMessages = append([]llm.Message(nil), msgs...)
 	h.OnDelta(p.resp.Content)
 	return nil
-}
-
-func TestPromptOrchestratorDescriptorIncludesMatrixMessages(t *testing.T) {
-	t.Parallel()
-
-	a := &app{}
-	descriptor := a.promptOrchestratorDescriptor(context.Background(), 7, chatRunRequest{Prompt: "hello", SessionID: "sess-1", SystemPrompt: "override"}, nil)
-	if !descriptor.JSON.IncludeMatrixMessages {
-		t.Fatal("expected prompt orchestrator JSON to include matrix messages")
-	}
-	if descriptor.Stream.StructuredErrors {
-		t.Fatal("expected prompt orchestrator stream errors to remain unstructured")
-	}
-	if descriptor.RunContext == nil {
-		t.Fatal("expected prompt orchestrator run context")
-	}
-	_ = llm.WithUserID(context.Background(), 1)
 }

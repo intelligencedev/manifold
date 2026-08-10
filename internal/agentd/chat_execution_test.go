@@ -12,7 +12,6 @@ import (
 	"manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 	sqlitep "manifold/internal/persistence/sqlite"
-	"manifold/internal/sandbox"
 )
 
 type recordingChatEventWriter struct {
@@ -49,32 +48,11 @@ func TestConfigureCommonStreamCallbacksEmitsDeltaRollback(t *testing.T) {
 	}
 }
 
-func TestBuildChatJSONPayloadIncludesMatrixMessages(t *testing.T) {
-	t.Parallel()
-
-	outbox := sandbox.NewMatrixOutbox()
-	outbox.Add("room-1", "hello")
-	ctx := sandbox.WithMatrixOutbox(context.Background(), outbox)
-
-	payload := buildChatJSONPayload("done", nil, nil, ctx, true)
-
-	if payload["result"] != "done" {
-		t.Fatalf("expected result payload, got %#v", payload["result"])
-	}
-	messages, ok := payload["matrix_messages"].([]sandbox.MatrixMessage)
-	if !ok {
-		t.Fatalf("expected matrix messages in payload, got %#v", payload["matrix_messages"])
-	}
-	if len(messages) != 1 || messages[0].RoomID != "room-1" || messages[0].Text != "hello" {
-		t.Fatalf("unexpected matrix messages: %#v", messages)
-	}
-}
-
 func TestBuildChatJSONPayloadIncludesImages(t *testing.T) {
 	t.Parallel()
 
 	images := []savedImage{{Name: "image-1.png", MIME: "image/png", URL: "/api/projects/p/files?path=images%2Fimage-1.png"}}
-	payload := buildChatJSONPayload("done", images, nil, context.Background(), false)
+	payload := buildChatJSONPayload("done", images, nil)
 
 	got, ok := payload["images"].([]savedImage)
 	if !ok {
@@ -85,27 +63,10 @@ func TestBuildChatJSONPayloadIncludesImages(t *testing.T) {
 	}
 }
 
-func TestBuildChatStreamFinalPayloadOmitsMatrixMessagesWhenDisabled(t *testing.T) {
-	t.Parallel()
-
-	outbox := sandbox.NewMatrixOutbox()
-	outbox.Add("room-1", "hello")
-	ctx := sandbox.WithMatrixOutbox(context.Background(), outbox)
-
-	payload := buildChatStreamFinalPayload("done", ctx, false)
-
-	if payload["type"] != "final" || payload["data"] != "done" {
-		t.Fatalf("unexpected stream payload: %#v", payload)
-	}
-	if _, ok := payload["matrix_messages"]; ok {
-		t.Fatalf("expected matrix messages to be omitted: %#v", payload)
-	}
-}
-
 func TestBuildChatStreamFinalPayloadIncludesDuration(t *testing.T) {
 	t.Parallel()
 
-	payload := buildChatStreamFinalPayload("done", context.Background(), false, 12437)
+	payload := buildChatStreamFinalPayload("done", 12437)
 
 	if payload["durationMs"] != int64(12437) {
 		t.Fatalf("expected durationMs in payload, got %#v", payload)

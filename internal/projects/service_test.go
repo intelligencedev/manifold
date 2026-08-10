@@ -449,7 +449,7 @@ func readSkillsGeneration(t *testing.T, workdir string, userID int64, projectID 
 	return meta.SkillsGeneration
 }
 
-func TestServiceListProjectsHidesMatrixKindByDefault(t *testing.T) {
+func TestServiceListProjectsHidesPulseKindByDefault(t *testing.T) {
 	t.Parallel()
 	tmp := t.TempDir()
 	svc := NewService(tmp, "")
@@ -460,7 +460,7 @@ func TestServiceListProjectsHidesMatrixKindByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateProject error: %v", err)
 	}
-	matrixProject, err := svc.CreateProjectKind(ctx, userID, "Matrix Room !room:test", ProjectKindMatrix)
+	pulseProject, err := svc.CreateProjectKind(ctx, userID, "Pulse Tasks", ProjectKindPulse)
 	if err != nil {
 		t.Fatalf("CreateProjectKind error: %v", err)
 	}
@@ -473,11 +473,11 @@ func TestServiceListProjectsHidesMatrixKindByDefault(t *testing.T) {
 		t.Fatalf("expected only normal project in default list, got %+v", list)
 	}
 
-	matrixList, err := svc.ListProjectsByKind(ctx, userID, ProjectKindMatrix)
+	pulseList, err := svc.ListProjectsByKind(ctx, userID, ProjectKindPulse)
 	if err != nil {
 		t.Fatalf("ListProjectsByKind error: %v", err)
 	}
-	if len(matrixList) != 1 || matrixList[0].ID != matrixProject.ID {
-		t.Fatalf("expected only matrix project in matrix list, got %+v", matrixList)
+	if len(pulseList) != 1 || pulseList[0].ID != pulseProject.ID {
+		t.Fatalf("expected only pulse project in pulse list, got %+v", pulseList)
 	}
 }

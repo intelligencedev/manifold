@@ -492,17 +492,12 @@ func initializeConfigDefaultStores(ctx context.Context, m *Manager, cfg config.D
 func initializeRuntimeDefaultStores(ctx context.Context, m *Manager, cfg config.DBConfig, defaultBackend string) error {
 	if defaultBackend == "sqlite" {
 		m.Pulse = NewSQLitePulseStore(m.SQLite)
-		m.MatrixMessages = NewSQLiteMatrixMessageStore(m.SQLite)
 		m.Transit = NewSQLiteTransitStore(m.SQLite)
 	} else {
 		m.Pulse = newStoreWithOptionalPool(ctx, cfg.DefaultDSN, NewPulseStore)
-		m.MatrixMessages = newStoreWithOptionalPool(ctx, cfg.DefaultDSN, NewMatrixMessageStore)
 		m.Transit = newStoreWithOptionalPool(ctx, cfg.DefaultDSN, NewPostgresTransitStore)
 	}
 	if err := initStore(ctx, "pulse store", m.Pulse); err != nil {
-		return err
-	}
-	if err := initStore(ctx, "matrix message store", m.MatrixMessages); err != nil {
 		return err
 	}
 	return initStore(ctx, "transit store", m.Transit)

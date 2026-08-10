@@ -19,7 +19,7 @@ func TestMemPulseStoreClaimAndComplete(t *testing.T) {
 
 	store := NewPulseStore(nil)
 	ctx := context.Background()
-	room, err := store.EnsureRoom(ctx, "!room:test", "@manibot:matrix.test")
+	room, err := store.EnsureRoom(ctx, "local", "manibot")
 	if err != nil {
 		t.Fatalf("ensure room: %v", err)
 	}
@@ -115,7 +115,7 @@ func exercisePulseStoreDurableTaskRunState(t *testing.T, store persistence.Pulse
 	if err := store.Init(ctx); err != nil {
 		t.Fatalf("init store: %v", err)
 	}
-	room, err := store.EnsureRoom(ctx, "!room:test", "weather")
+	room, err := store.EnsureRoom(ctx, "local", "weather")
 	if err != nil {
 		t.Fatalf("ensure room: %v", err)
 	}
@@ -214,7 +214,7 @@ func TestMemPulseStoreClearRoomClaim(t *testing.T) {
 
 	store := NewPulseStore(nil)
 	ctx := context.Background()
-	room, err := store.EnsureRoom(ctx, "!room:test", "@manibot:matrix.test")
+	room, err := store.EnsureRoom(ctx, "local", "manibot")
 	if err != nil {
 		t.Fatalf("ensure room: %v", err)
 	}
@@ -252,9 +252,9 @@ func TestMemPulseStoreSeparatesBotsInSameRoom(t *testing.T) {
 
 	store := NewPulseStore(nil)
 	ctx := context.Background()
-	roomID := "!room:test"
-	botA := "@manibot:matrix.test"
-	botB := "@gpt_bot:matrix.test"
+	roomID := "local"
+	botA := "manibot"
+	botB := "gpt-bot"
 
 	if _, err := store.EnsureRoom(ctx, roomID, botA); err != nil {
 		t.Fatalf("ensure room botA: %v", err)
@@ -290,10 +290,10 @@ func TestMemPulseStoreListRoomsReturnsAllScopesWhenBotFilterEmpty(t *testing.T) 
 
 	store := NewPulseStore(nil)
 	ctx := context.Background()
-	if _, err := store.EnsureRoom(ctx, "!room:test", "weather"); err != nil {
+	if _, err := store.EnsureRoom(ctx, "local", "weather"); err != nil {
 		t.Fatalf("ensure weather room: %v", err)
 	}
-	if _, err := store.EnsureRoom(ctx, "!room:test", "gpt"); err != nil {
+	if _, err := store.EnsureRoom(ctx, "local", "gpt"); err != nil {
 		t.Fatalf("ensure gpt room: %v", err)
 	}
 

@@ -35,7 +35,7 @@ _Example ComfyUI-generated image using a custom workflow._
 
 ### Pulse - Scheduled Tasks
 
-Schedule tasks for agent specialists to execute in time intervals, daily, or only once at a defined date and time. Send results to various external services. Matrix is natively supported, but Skills or MCP's can extend the channels Manifold has access to.
+Schedule tasks for agent specialists to execute in time intervals, daily, or only once at a defined date and time. Skills or MCP's can extend the channels Manifold has access to for delivering results.
 
 ![pulse](docs/img/pulse.webp)
 
@@ -137,7 +137,6 @@ For the full deployment walkthrough, see:
 
 - [QUICKSTART.md](./QUICKSTART.md)
 - [docs/deployment.md](./docs/deployment.md)
-- [docs/matrix-gateway.md](./docs/matrix-gateway.md)
 - [docs/video-generation.md](./docs/video-generation.md)
 
 ## Developers

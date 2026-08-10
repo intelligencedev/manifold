@@ -83,7 +83,6 @@ type Manager struct {
 	UserPreferences    persistence.UserPreferencesStore
 	CommandPolicy      persistence.CommandPolicyStore
 	Pulse              persistence.PulseStore
-	MatrixMessages     persistence.MatrixMessageStore
 	Transit            transit.Store
 	Belief             belief.Store
 	Decision           decision.Store
@@ -111,7 +110,6 @@ func (m Manager) Close() {
 	closeIfPossible(m.UserPreferences)
 	closeIfPossible(m.CommandPolicy)
 	closeIfPossible(m.Pulse)
-	closeIfPossible(m.MatrixMessages)
 	closeIfPossible(m.Transit)
 	closeIfPossible(m.Belief)
 	closeIfPossible(m.Decision)

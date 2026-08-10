@@ -13,7 +13,7 @@ func TestEvaluateRoomMarksDueTasks(t *testing.T) {
 
 	svc := NewService()
 	now := time.Date(2026, 3, 6, 12, 0, 0, 0, time.UTC)
-	room := persistence.PulseRoom{RoomID: "!room:test", RouteTarget: "@manibot:matrix.test", Enabled: true}
+	room := persistence.PulseRoom{RoomID: "local", RouteTarget: "manibot", Enabled: true}
 	tasks := []persistence.PulseTask{
 		{
 			ID:              "task-due",
@@ -60,7 +60,7 @@ func TestBuildPromptIncludesTaskDetails(t *testing.T) {
 
 	svc := NewService()
 	now := time.Date(2026, 3, 6, 12, 0, 0, 0, time.UTC)
-	room := persistence.PulseRoom{RoomID: "!room:test", RouteTarget: "@manibot:matrix.test", Enabled: true, ProjectID: "project-1"}
+	room := persistence.PulseRoom{RoomID: "local", RouteTarget: "manibot", Enabled: true, ProjectID: "project-1"}
 	tasks := []persistence.PulseTask{{
 		ID:              "task-1",
 		RoomID:          room.RoomID,
@@ -75,14 +75,11 @@ func TestBuildPromptIncludesTaskDetails(t *testing.T) {
 	prompt := svc.BuildPrompt(now, plan, 5*time.Minute)
 	checks := []string{
 		"[pulse mode]",
-		"Room ID: !room:test",
-		"Route target: @manibot:matrix.test",
+		"Route target: manibot",
 		"Project ID: project-1",
-		"route_target: @manibot:matrix.test",
+		"route_target: manibot",
 		"title: Prepare summary",
 		"Collect updates and summarize them",
-		"not automatically posted to Matrix",
-		"Use matrix_room_message only when a task requires a room-facing message",
 	}
 	for _, check := range checks {
 		if !strings.Contains(prompt, check) {
@@ -96,10 +93,10 @@ func TestEvaluateRoomFiltersOtherBotsTasks(t *testing.T) {
 
 	svc := NewService()
 	now := time.Date(2026, 3, 6, 12, 0, 0, 0, time.UTC)
-	room := persistence.PulseRoom{RoomID: "!room:test", RouteTarget: "@gpt_bot:matrix.test", Enabled: true}
+	room := persistence.PulseRoom{RoomID: "local", RouteTarget: "gpt-bot", Enabled: true}
 	tasks := []persistence.PulseTask{
 		{ID: "task-gpt", RoomID: room.RoomID, RouteTarget: room.RouteTarget, Title: "GPT task", Prompt: "Do GPT work", IntervalSeconds: 60, Enabled: true},
-		{ID: "task-other", RoomID: room.RoomID, RouteTarget: "@manibot:matrix.test", Title: "Other task", Prompt: "Do code work", IntervalSeconds: 60, Enabled: true},
+		{ID: "task-other", RoomID: room.RoomID, RouteTarget: "manibot", Title: "Other task", Prompt: "Do code work", IntervalSeconds: 60, Enabled: true},
 	}
 
 	plan := svc.EvaluateRoom(now, room, tasks, room.RouteTarget)
@@ -115,7 +112,7 @@ func TestEvaluateRoomDailyTimeDueOncePerDay(t *testing.T) {
 	t.Parallel()
 
 	svc := NewService()
-	room := persistence.PulseRoom{RoomID: "!room:test", RouteTarget: "bot", Enabled: true}
+	room := persistence.PulseRoom{RoomID: "local", RouteTarget: "bot", Enabled: true}
 	now := time.Date(2026, 5, 11, 9, 5, 0, 0, time.Local)
 	tasks := []persistence.PulseTask{{
 		ID:           "daily",
@@ -149,7 +146,7 @@ func TestEvaluateRoomSpecificSchedulesAreDueImmediatelyWhenNeverRun(t *testing.T
 
 	svc := NewService()
 	now := time.Date(2026, 5, 11, 8, 0, 0, 0, time.Local)
-	room := persistence.PulseRoom{RoomID: "!room:test", RouteTarget: "bot", Enabled: true}
+	room := persistence.PulseRoom{RoomID: "local", RouteTarget: "bot", Enabled: true}
 	tasks := []persistence.PulseTask{
 		{ID: "daily", RoomID: room.RoomID, RouteTarget: room.RouteTarget, Title: "Daily", Prompt: "Daily", ScheduleType: ScheduleDailyTime, SpecificTime: "17:00", Enabled: true},
 		{ID: "once", RoomID: room.RoomID, RouteTarget: room.RouteTarget, Title: "Once", Prompt: "Once", ScheduleType: ScheduleOnceAt, SpecificAt: now.Add(24 * time.Hour), Enabled: true},
@@ -166,7 +163,7 @@ func TestEvaluateRoomOnceAtDoesNotRepeat(t *testing.T) {
 
 	svc := NewService()
 	now := time.Date(2026, 5, 11, 8, 0, 0, 0, time.Local)
-	room := persistence.PulseRoom{RoomID: "!room:test", RouteTarget: "bot", Enabled: true}
+	room := persistence.PulseRoom{RoomID: "local", RouteTarget: "bot", Enabled: true}
 	tasks := []persistence.PulseTask{{
 		ID:           "once",
 		RoomID:       room.RoomID,
@@ -182,19 +179,5 @@ func TestEvaluateRoomOnceAtDoesNotRepeat(t *testing.T) {
 	plan := svc.EvaluateRoom(now, room, tasks, room.RouteTarget)
 	if len(plan.DueTasks) != 0 || plan.Tasks[0].Due {
 		t.Fatalf("expected one-off task not to repeat, got %#v", plan.Tasks)
-	}
-}
-
-func TestPulseSessionIDDeterministic(t *testing.T) {
-	t.Parallel()
-
-	left := PulseSessionID("matrix", "!room:test")
-	right := PulseSessionID("matrix", "!room:test")
-	other := PulseSessionID("matrix", "!other:test")
-	if left != right {
-		t.Fatalf("expected deterministic session id, got %q and %q", left, right)
-	}
-	if left == other {
-		t.Fatalf("expected different room ids to produce different pulse session ids")
 	}
 }

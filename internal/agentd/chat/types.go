@@ -70,17 +70,17 @@ type Deps struct {
 	// ResolveSpecialistAPIKey fills APIKey from a named secret when configured.
 	ResolveSpecialistAPIKey func(context.Context, int64, persist.Specialist) persist.Specialist
 	MCPPool                 *mcpclient.MCPServerPool
-	ChatStore        persist.ChatStore
-	ActivityStore    persist.SpecialistActivityStore
-	LLMRequestStore  persist.LLMRequestStore
-	DurableClient    *durable.Client
-	DurableStore     durable.Store
-	DurableRegistry  *durable.Registry
-	FleetBus         *fleet.Bus
-	WorkspaceManager workspaces.WorkspaceManager
-	Projects         projects.ProjectService
-	ToolRegistry     tools.Registry
-	SpecRegistry     func(owner int64) *specialists.Registry
+	ChatStore               persist.ChatStore
+	ActivityStore           persist.SpecialistActivityStore
+	LLMRequestStore         persist.LLMRequestStore
+	DurableClient           *durable.Client
+	DurableStore            durable.Store
+	DurableRegistry         *durable.Registry
+	FleetBus                *fleet.Bus
+	WorkspaceManager        workspaces.WorkspaceManager
+	Projects                projects.ProjectService
+	ToolRegistry            tools.Registry
+	SpecRegistry            func(owner int64) *specialists.Registry
 
 	CloneEngineForUser                     func(context.Context, int64, string, string, string, ...MemoryRunSettings) *agent.Engine
 	SpecialistsRegistryForUser             func(context.Context, int64) (*specialists.Registry, error)

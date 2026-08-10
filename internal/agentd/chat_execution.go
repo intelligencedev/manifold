@@ -24,25 +24,23 @@ import (
 )
 
 type chatStreamOptions struct {
-	Endpoint              string
-	IncludeMatrixMessages bool
-	KeepAlive             bool
-	EmitThoughtSummary    bool
-	EmitSummaryEvents     bool
-	StructuredErrors      bool
-	InheritImagePrompt    bool
-	TimeoutSeconds        int
-	StoreModel            string
-	InitialSummary        *agentmemory.SummaryResult
-	Tracer                *agentStreamTracer
+	Endpoint           string
+	KeepAlive          bool
+	EmitThoughtSummary bool
+	EmitSummaryEvents  bool
+	StructuredErrors   bool
+	InheritImagePrompt bool
+	TimeoutSeconds     int
+	StoreModel         string
+	InitialSummary     *agentmemory.SummaryResult
+	Tracer             *agentStreamTracer
 }
 
 type chatJSONOptions struct {
-	Endpoint              string
-	IncludeMatrixMessages bool
-	InheritImagePrompt    bool
-	TimeoutSeconds        int
-	StoreModel            string
+	Endpoint           string
+	InheritImagePrompt bool
+	TimeoutSeconds     int
+	StoreModel         string
 }
 
 const defaultImagePromptSize = "1K"
@@ -173,7 +171,7 @@ func (c *chatTurnCollector) resultText(result string) string {
 	return result
 }
 
-func buildChatJSONPayload(result string, images []savedImage, videos []savedVideo, ctx context.Context, includeMatrixMessages bool) map[string]any {
+func buildChatJSONPayload(result string, images []savedImage, videos []savedVideo) map[string]any {
 	payload := map[string]any{"result": result}
 	if len(images) > 0 {
 		payload["images"] = append([]savedImage(nil), images...)
@@ -181,27 +179,13 @@ func buildChatJSONPayload(result string, images []savedImage, videos []savedVide
 	if len(videos) > 0 {
 		payload["videos"] = append([]savedVideo(nil), videos...)
 	}
-	if includeMatrixMessages {
-		if outbox, ok := sandbox.MatrixOutboxFromContext(ctx); ok {
-			if messages := outbox.Messages(); len(messages) > 0 {
-				payload["matrix_messages"] = messages
-			}
-		}
-	}
 	return payload
 }
 
-func buildChatStreamFinalPayload(result string, ctx context.Context, includeMatrixMessages bool, durationMs ...int64) map[string]any {
+func buildChatStreamFinalPayload(result string, durationMs ...int64) map[string]any {
 	payload := map[string]any{"type": "final", "data": result}
 	if len(durationMs) > 0 && durationMs[0] >= 0 {
 		payload["durationMs"] = durationMs[0]
-	}
-	if includeMatrixMessages {
-		if outbox, ok := sandbox.MatrixOutboxFromContext(ctx); ok {
-			if messages := outbox.Messages(); len(messages) > 0 {
-				payload["matrix_messages"] = messages
-			}
-		}
 	}
 	return payload
 }
@@ -641,7 +625,7 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 		return nil, err
 	}
 	result = collector.resultText(result)
-	payload := buildChatJSONPayload(result, collector.savedImages, collector.savedVideos, ctx, opts.IncludeMatrixMessages)
+	payload := buildChatJSONPayload(result, collector.savedImages, collector.savedVideos)
 	if err := storeChatTurnWithHistory(storeCtx, a.chatStore, chatTurnHistoryRecord{
 		UserID:             userID,
 		SessionID:          req.SessionID,

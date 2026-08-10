@@ -101,7 +101,7 @@ func (t *AskAgentTool) JSONSchema() map[string]any {
 				},
 				"room_id": map[string]any{
 					"type":        "string",
-					"description": "Optional Matrix room ID to preserve room-scoped tools like pulse_tasks.",
+					"description": "Optional pulse scope ID to preserve scope-scoped tools like pulse_tasks.",
 				},
 				"timeout_ms": map[string]any{
 					"type":        "integer",

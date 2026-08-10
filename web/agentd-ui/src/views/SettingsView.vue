@@ -3095,12 +3095,6 @@ const integrationConfigGroups: ConfigGroup[] = [
     description: "OIDC, OAuth2, session, cookie, and domain-access settings.",
   },
   {
-    key: "matrix",
-    title: "Matrix gateway",
-    description:
-      "Homeserver, room routing, sync, and message-processing controls.",
-  },
-  {
     key: "tts",
     title: "Text to speech",
     description: "Speech endpoint, model, and voice defaults.",

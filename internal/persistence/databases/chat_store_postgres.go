@@ -116,10 +116,6 @@ UPDATE chat_sessions
 SET evolving_memory_enabled = memory_enabled,
     belief_memory_enabled = memory_enabled;
 
-UPDATE chat_sessions
-SET kind = 'matrix'
-WHERE kind = 'chat' AND name LIKE 'Matrix Room %';
-
 CREATE INDEX IF NOT EXISTS chat_sessions_user_updated_idx ON chat_sessions(user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS chat_sessions_user_pinned_updated_idx ON chat_sessions(user_id, pinned DESC, updated_at DESC);
 CREATE INDEX IF NOT EXISTS chat_sessions_user_created_idx ON chat_sessions(user_id, created_at DESC);

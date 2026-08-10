@@ -230,7 +230,7 @@ func (a *app) completeDurableChatRun(storeCtx context.Context, exec durableChatE
 		a.commitWorkspace(exec.runCtx, exec.prepared.exec.CheckedOutWorkspace)
 		return nil, err
 	}
-	exec.writer.write(buildChatStreamFinalPayload(result, exec.runCtx, exec.prepared.streamOpts.IncludeMatrixMessages, durationMs))
+	exec.writer.write(buildChatStreamFinalPayload(result, durationMs))
 	a.runs.updateStatus(exec.task.ID, "completed", 0)
 	a.publishChatRunEvent(fleet.EventRunFinished, exec.task.ID, req, exec.prepared.exec.UserID, result)
 	a.commitWorkspace(exec.runCtx, exec.prepared.exec.CheckedOutWorkspace)

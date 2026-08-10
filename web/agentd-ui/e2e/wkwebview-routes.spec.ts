@@ -11,7 +11,6 @@ const routes = [
   "/chat",
   "/pulse",
   "/realtime",
-  "/matrix",
   "/flow",
   "/durable",
   "/durable/tasks/example-task",

@@ -1,110 +1,28 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from "vue";
+import { ref, computed, watch, onUnmounted } from "vue";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/vue-query";
 import DropdownSelect from "@/components/DropdownSelect.vue";
 import GlassCard from "@/components/ui/GlassCard.vue";
 import Pill from "@/components/ui/Pill.vue";
 import type { DropdownOption } from "@/types/dropdown";
 import {
-  listMatrixRooms,
-  fetchMatrixRoomMessages,
-  listMatrixRoomTasks,
-  createMatrixRoomTask,
-  updateMatrixRoomTask,
-  deleteMatrixRoomTask,
-  setMatrixRoomTaskEnabled,
-  runMatrixRoomTaskNow,
-  type MatrixRoom,
-  type MatrixTask,
-  type MatrixMessage,
-  type MatrixTaskUpsertInput,
-  type MatrixTaskPatchInput,
-} from "@/api/matrix";
+  listPulseTasks,
+  createPulseTask,
+  updatePulseTask,
+  deletePulseTask,
+  setPulseTaskEnabled,
+  runPulseTaskNow,
+  type PulseTask,
+  type PulseTaskUpsertInput,
+  type PulseTaskPatchInput,
+} from "@/api/pulse";
 import { confirmDialog } from "@/lib/dialogs";
 
 const qc = useQueryClient();
 
-// ── rooms ──────────────────────────────────────────────────────────────────
-const { data: rooms, isPending: roomsLoading } = useQuery({
-  queryKey: ["matrix-rooms"],
-  queryFn: listMatrixRooms,
-  refetchInterval: 10_000,
-});
+type PulseTaskRunStatus = NonNullable<PulseTask["activeRunStatus"]>;
 
-const selectedRoomId = ref<string | null>(null);
-const selectedRoom = computed<MatrixRoom | undefined>(() =>
-  rooms.value?.find((r) => r.roomId === selectedRoomId.value),
-);
-
-function selectRoom(id: string) {
-  selectedRoomId.value = id;
-  activeTab.value = "tasks";
-}
-
-// auto-select first room
-watch(
-  rooms,
-  (list) => {
-    if (!list?.length) {
-      selectedRoomId.value = null;
-      return;
-    }
-    if (
-      !selectedRoomId.value ||
-      !list.some((r) => r.roomId === selectedRoomId.value)
-    ) {
-      selectedRoomId.value = list[0].roomId;
-    }
-  },
-  { immediate: true },
-);
-
-// ── tabs ───────────────────────────────────────────────────────────────────
-const activeTab = ref<"transcript" | "tasks">("tasks");
-
-// ── messages ───────────────────────────────────────────────────────────────
-const transcriptEl = ref<HTMLElement | null>(null);
-
-const { data: messages, isPending: messagesLoading } = useQuery({
-  queryKey: computed(() => ["matrix-messages", selectedRoomId.value]),
-  queryFn: () => fetchMatrixRoomMessages(selectedRoomId.value!, 100),
-  enabled: computed(() => !!selectedRoomId.value),
-  refetchInterval: 5_000,
-});
-
-// API returns newest-first; reverse so DOM is oldest→newest (scroll to bottom = latest)
-const orderedMessages = computed(() => [...(messages.value ?? [])].reverse());
-
-// scroll to bottom whenever the message list changes
-watch(orderedMessages, async () => {
-  await nextTick();
-  if (transcriptEl.value) {
-    transcriptEl.value.scrollTop = transcriptEl.value.scrollHeight;
-  }
-});
-
-function formatTime(iso: string) {
-  return new Date(iso).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString([], {
-    month: "short",
-    day: "numeric",
-  });
-}
-
-function isImage(mime?: string) {
-  return mime?.startsWith("image/");
-}
-
-// ── tasks ──────────────────────────────────────────────────────────────────
-type MatrixTaskRunStatus = NonNullable<MatrixTask["activeRunStatus"]>;
-
-const ACTIVE_PULSE_RUN_STATUSES = new Set<MatrixTaskRunStatus>([
+const ACTIVE_PULSE_RUN_STATUSES = new Set<PulseTaskRunStatus>([
   "queued",
   "running",
   "waiting",
@@ -112,22 +30,62 @@ const ACTIVE_PULSE_RUN_STATUSES = new Set<MatrixTaskRunStatus>([
 
 const fastTaskPolling = ref(false);
 
-function isPulseRunActive(task: MatrixTask) {
+// The API only reports activeRunId while the durable run is genuinely in
+// flight, so any active run — manual or scheduled — means the task is running.
+function isPulseRunActive(task: PulseTask) {
   if (!task.activeRunId) return false;
   if (!task.activeRunStatus) return true;
   return ACTIVE_PULSE_RUN_STATUSES.has(task.activeRunStatus);
 }
 
-function taskStateLabel(task: MatrixTask) {
-  if (!task.enabled) return "disabled";
+function taskStateLabel(task: PulseTask) {
   if (isPulseRunActive(task)) return task.activeRunStatus || "queued";
+  if (!task.enabled) return "disabled";
   if (task.due) return "due";
   if (task.lastRunStatus) return task.lastRunStatus;
   return "waiting";
 }
 
+// ── live elapsed time for in-flight runs ───────────────────────────────────
+const nowMs = ref(Date.now());
+let elapsedTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopElapsedTimer() {
+  if (elapsedTimer) {
+    clearInterval(elapsedTimer);
+    elapsedTimer = null;
+  }
+}
+
+// only tick while something is actually running
+watch(fastTaskPolling, (active) => {
+  if (!active) {
+    stopElapsedTimer();
+    return;
+  }
+  nowMs.value = Date.now();
+  if (!elapsedTimer) {
+    elapsedTimer = setInterval(() => {
+      nowMs.value = Date.now();
+    }, 1000);
+  }
+});
+
+onUnmounted(stopElapsedTimer);
+
+function runElapsedLabel(task: PulseTask) {
+  if (!isPulseRunActive(task) || !task.activeRunQueuedAt) return "";
+  const startedAt = Date.parse(task.activeRunQueuedAt);
+  if (Number.isNaN(startedAt)) return "";
+  const seconds = Math.max(0, Math.round((nowMs.value - startedAt) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
 function taskStateTone(
-  task: MatrixTask,
+  task: PulseTask,
 ): "accent" | "neutral" | "success" | "danger" | "warning" | "info" {
   const state = taskStateLabel(task);
   if (state === "running") return "accent";
@@ -138,23 +96,23 @@ function taskStateTone(
   return "neutral";
 }
 
-function taskRunButtonLabel(task: MatrixTask) {
+function taskRunButtonLabel(task: PulseTask) {
   if (isPulseRunActive(task)) {
     if (task.activeRunStatus === "running") return "Running…";
     if (task.activeRunStatus === "waiting") return "Waiting…";
     return "Queued…";
   }
+  if (runPending.value.has(task.id)) return "Starting…";
   return "Run now";
 }
 
-function taskDurableRunId(task: MatrixTask) {
+function taskDurableRunId(task: PulseTask) {
   return task.activeRunId || task.lastRunId || "";
 }
 
 const { data: tasks, isPending: tasksLoading } = useQuery({
-  queryKey: computed(() => ["matrix-tasks", selectedRoomId.value]),
-  queryFn: () => listMatrixRoomTasks(selectedRoomId.value!),
-  enabled: computed(() => !!selectedRoomId.value),
+  queryKey: ["pulse-tasks"],
+  queryFn: listPulseTasks,
   refetchInterval: computed(() => (fastTaskPolling.value ? 2_000 : 10_000)),
 });
 
@@ -170,7 +128,7 @@ watch(
 const showNewTask = ref(false);
 const editingTaskId = ref<string | null>(null);
 
-const blankDraft = (): MatrixTaskUpsertInput => ({
+const blankDraft = (): PulseTaskUpsertInput => ({
   title: "",
   prompt: "",
   scheduleType: "interval",
@@ -180,10 +138,10 @@ const blankDraft = (): MatrixTaskUpsertInput => ({
   enabled: true,
 });
 
-const draft = ref<MatrixTaskUpsertInput>(blankDraft());
-const editDraft = ref<MatrixTaskPatchInput>({});
+const draft = ref<PulseTaskUpsertInput>(blankDraft());
+const editDraft = ref<PulseTaskPatchInput>({});
 
-function startEditTask(task: MatrixTask) {
+function startEditTask(task: PulseTask) {
   editingTaskId.value = task.id;
   editDraft.value = {
     title: task.title,
@@ -204,16 +162,29 @@ function cancelEdit() {
 }
 
 function invalidateTasks() {
-  qc.invalidateQueries({ queryKey: ["matrix-tasks", selectedRoomId.value] });
-  qc.invalidateQueries({ queryKey: ["matrix-rooms"] });
+  qc.invalidateQueries({ queryKey: ["pulse-tasks"] });
+}
+
+// Per-task pending ids so acting on one card never disables the others.
+const runPending = ref(new Set<string>());
+const togglePending = ref(new Set<string>());
+const deletePending = ref(new Set<string>());
+
+// Paint the server's updated task immediately so the card flips to its running
+// state on click instead of waiting for the next poll.
+function writeTaskToCache(task: PulseTask) {
+  qc.setQueryData<PulseTask[]>(
+    ["pulse-tasks"],
+    (current) =>
+      current?.map((existing) =>
+        existing.id === task.id ? task : existing,
+      ) ?? [task],
+  );
 }
 
 const createMutation = useMutation({
   mutationFn: () =>
-    createMatrixRoomTask(
-      selectedRoomId.value!,
-      taskPayload(draft.value) as MatrixTaskUpsertInput,
-    ),
+    createPulseTask(taskPayload(draft.value) as PulseTaskUpsertInput),
   onSuccess: () => {
     showNewTask.value = false;
     draft.value = blankDraft();
@@ -222,12 +193,8 @@ const createMutation = useMutation({
 });
 
 const patchMutation = useMutation({
-  mutationFn: ({ id, patch }: { id: string; patch: MatrixTaskPatchInput }) =>
-    updateMatrixRoomTask(
-      selectedRoomId.value!,
-      id,
-      taskPayload(patch) as MatrixTaskPatchInput,
-    ),
+  mutationFn: ({ id, patch }: { id: string; patch: PulseTaskPatchInput }) =>
+    updatePulseTask(id, taskPayload(patch) as PulseTaskPatchInput),
   onSuccess: () => {
     cancelEdit();
     invalidateTasks();
@@ -235,25 +202,54 @@ const patchMutation = useMutation({
 });
 
 const deleteMutation = useMutation({
-  mutationFn: (id: string) => deleteMatrixRoomTask(selectedRoomId.value!, id),
-  onSuccess: invalidateTasks,
+  mutationFn: (id: string) => {
+    deletePending.value.add(id);
+    return deletePulseTask(id);
+  },
+  onSettled: (_data, _error, id) => {
+    deletePending.value.delete(id);
+    invalidateTasks();
+  },
 });
 
 const enableMutation = useMutation({
-  mutationFn: (id: string) =>
-    setMatrixRoomTaskEnabled(selectedRoomId.value!, id, true),
-  onSuccess: invalidateTasks,
+  mutationFn: (id: string) => {
+    togglePending.value.add(id);
+    return setPulseTaskEnabled(id, true);
+  },
+  onSuccess: writeTaskToCache,
+  onSettled: (_data, _error, id) => {
+    togglePending.value.delete(id);
+    invalidateTasks();
+  },
 });
 
 const disableMutation = useMutation({
-  mutationFn: (id: string) =>
-    setMatrixRoomTaskEnabled(selectedRoomId.value!, id, false),
-  onSuccess: invalidateTasks,
+  mutationFn: (id: string) => {
+    togglePending.value.add(id);
+    return setPulseTaskEnabled(id, false);
+  },
+  onSuccess: writeTaskToCache,
+  onSettled: (_data, _error, id) => {
+    togglePending.value.delete(id);
+    invalidateTasks();
+  },
 });
 
 const runMutation = useMutation({
-  mutationFn: (id: string) => runMatrixRoomTaskNow(selectedRoomId.value!, id),
-  onSuccess: invalidateTasks,
+  mutationFn: (id: string) => {
+    runPending.value.add(id);
+    return runPulseTaskNow(id);
+  },
+  onSuccess: (task) => {
+    writeTaskToCache(task);
+    // poll fast right away so the card tracks queued → running → done
+    fastTaskPolling.value = true;
+  },
+  onSettled: (_data, _error, id) => {
+    runPending.value.delete(id);
+    invalidateTasks();
+  },
 });
 
 // interval helpers
@@ -298,7 +294,7 @@ function defaultSpecificAt() {
   return toLocalDatetimeInput(new Date(Date.now() + 60 * 60_000).toISOString());
 }
 
-function scheduleLabel(task: MatrixTask) {
+function scheduleLabel(task: PulseTask) {
   return (
     task.scheduleLabel ||
     (task.scheduleType === "interval"
@@ -307,8 +303,8 @@ function scheduleLabel(task: MatrixTask) {
   );
 }
 
-function taskPayload(input: MatrixTaskUpsertInput | MatrixTaskPatchInput) {
-  const payload: MatrixTaskUpsertInput | MatrixTaskPatchInput = {
+function taskPayload(input: PulseTaskUpsertInput | PulseTaskPatchInput) {
+  const payload: PulseTaskUpsertInput | PulseTaskPatchInput = {
     routeTarget: input.routeTarget,
     title: input.title,
     prompt: input.prompt,
@@ -363,659 +359,535 @@ async function doDelete(id: string) {
 </script>
 
 <template>
-  <section class="native-view flex h-full min-h-0 flex-row overflow-hidden">
-    <!-- ── left: room list ─────────────────────────────────────────────── -->
-    <aside
-      class="flex w-64 shrink-0 flex-col border-r border-border/50 overflow-hidden"
-    >
+  <section class="native-view flex h-full min-h-0 flex-col overflow-hidden">
+    <header class="shrink-0 border-b border-border/40 px-6 py-3">
+      <h2 class="text-sm font-semibold text-foreground">Scheduled tasks</h2>
+      <p class="mt-1 text-xs text-subtle-foreground">
+        Agent runs executed automatically on a schedule.
+      </p>
+    </header>
+
+    <div class="scrollbar-inset flex-1 overflow-y-auto px-6 py-4">
+      <!-- error banner -->
       <div
-        class="flex items-center justify-between px-4 py-3 border-b border-border/40"
+        v-if="mutErr"
+        class="mb-4 rounded-md border border-danger/50 bg-danger/10 px-4 py-2 text-xs text-danger-foreground"
       >
-        <span
-          class="text-xs font-semibold uppercase tracking-widest text-subtle-foreground"
-          >Rooms</span
-        >
-        <span class="text-[11px] text-faint-foreground">{{
-          rooms?.length ?? 0
-        }}</span>
+        {{ mutErr }}
       </div>
 
-      <div
-        v-if="roomsLoading"
-        class="flex flex-1 items-center justify-center text-xs text-faint-foreground"
-      >
-        Loading…
-      </div>
-
-      <nav v-else class="scrollbar-inset flex-1 overflow-y-auto py-2">
+      <!-- new task button / form -->
+      <div class="mb-5">
         <button
-          v-for="room in rooms"
-          :key="room.roomId"
+          v-if="!showNewTask"
           type="button"
-          :class="[
-            'w-full text-left px-4 py-3 transition-colors rounded-none border-l-2',
-            selectedRoomId === room.roomId
-              ? 'border-accent bg-accent/8 text-foreground'
-              : 'border-transparent text-subtle-foreground hover:bg-surface-muted/40 hover:text-foreground',
-          ]"
-          @click="selectRoom(room.roomId)"
+          class="rounded-full border border-accent/40 px-4 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/10"
+          @click="
+            showNewTask = true;
+            draft = blankDraft();
+          "
         >
-          <!-- room id truncated -->
-          <p class="truncate text-xs font-semibold">
-            {{ room.roomId.replace(/^!/, "").split(":")[0] }}
-          </p>
-          <p class="truncate text-[11px] text-faint-foreground mt-0.5">
-            {{ room.roomId.split(":")[1] ?? "" }}
-          </p>
-          <div class="mt-1.5 flex items-center gap-2">
-            <Pill tone="neutral" size="sm"
-              >{{ room.stats.messageCount }} msgs</Pill
-            >
-            <Pill v-if="room.enabledTaskCount" tone="accent" size="sm">
-              {{ room.enabledTaskCount }} tasks
-            </Pill>
-          </div>
+          + New task
         </button>
 
-        <p
-          v-if="!rooms?.length"
-          class="px-4 py-6 text-center text-xs text-faint-foreground"
-        >
-          No rooms configured.
-        </p>
-      </nav>
-    </aside>
-
-    <!-- ── right: room detail ──────────────────────────────────────────── -->
-    <div
-      v-if="!selectedRoom"
-      class="flex flex-1 items-center justify-center text-sm text-faint-foreground"
-    >
-      Select a room
-    </div>
-
-    <div v-else class="flex min-w-0 flex-1 flex-col overflow-hidden">
-      <!-- room header -->
-      <header
-        class="flex shrink-0 items-start justify-between gap-6 border-b border-border/40 px-6 py-3"
-      >
-        <div class="min-w-0">
-          <h2 class="truncate text-sm font-semibold text-foreground">
-            {{ selectedRoom.roomId }}
-          </h2>
-          <div class="mt-1 flex flex-wrap items-center gap-2">
-            <Pill tone="neutral" size="sm"
-              >target: {{ selectedRoom.defaultTarget || "—" }}</Pill
-            >
-            <Pill
-              :tone="selectedRoom.allowUnmentioned ? 'success' : 'neutral'"
-              size="sm"
-            >
-              {{
-                selectedRoom.allowUnmentioned ? "all messages" : "mentions only"
-              }}
-            </Pill>
-            <Pill tone="neutral" size="sm"
-              >{{ selectedRoom.stats.messageCount }} messages</Pill
-            >
-            <Pill
-              v-if="selectedRoom.stats.lastActivityAt"
-              tone="neutral"
-              size="sm"
-            >
-              last: {{ formatDate(selectedRoom.stats.lastActivityAt) }}
-            </Pill>
-          </div>
-        </div>
-
-        <!-- tab switcher -->
-        <div
-          class="flex shrink-0 items-center gap-1 rounded-full border border-border/50 bg-surface-muted/30 p-0.5"
-        >
-          <button
-            type="button"
-            class="rounded-full px-3 py-1 text-xs font-semibold transition"
-            :class="
-              activeTab === 'transcript'
-                ? 'bg-surface text-foreground shadow-sm'
-                : 'text-subtle-foreground hover:text-foreground'
-            "
-            @click="activeTab = 'transcript'"
+        <GlassCard v-else :padded="false" class="mb-4 p-4">
+          <p
+            class="mb-3 text-xs font-semibold uppercase tracking-widest text-subtle-foreground"
           >
-            Transcript
-          </button>
-          <button
-            type="button"
-            class="rounded-full px-3 py-1 text-xs font-semibold transition"
-            :class="
-              activeTab === 'tasks'
-                ? 'bg-surface text-foreground shadow-sm'
-                : 'text-subtle-foreground hover:text-foreground'
-            "
-            @click="activeTab = 'tasks'"
-          >
-            Tasks
-            <span
-              v-if="selectedRoom.taskCount"
-              class="ml-1 text-[10px] tabular-nums text-faint-foreground"
-              >{{ selectedRoom.taskCount }}</span
+            New pulse task
+          </p>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label
+              class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
             >
-          </button>
-        </div>
-      </header>
+              Title
+              <input
+                v-model="draft.title"
+                type="text"
+                placeholder="e.g. Daily digest"
+                class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+              />
+            </label>
 
-      <!-- ── transcript tab ──────────────────────────────────────────── -->
-      <div
-        v-show="activeTab === 'transcript'"
-        class="flex min-h-0 flex-1 flex-col overflow-hidden"
-      >
-        <div
-          v-if="messagesLoading"
-          class="flex flex-1 items-center justify-center text-xs text-faint-foreground"
-        >
-          Loading messages…
-        </div>
-
-        <div
-          v-else-if="!messages?.length"
-          class="flex flex-1 items-center justify-center text-xs text-faint-foreground"
-        >
-          No messages yet.
-        </div>
-
-        <div
-          v-else
-          ref="transcriptEl"
-          class="scrollbar-inset flex-1 overflow-y-auto px-6 py-4 space-y-2"
-        >
-          <div
-            v-for="msg in orderedMessages"
-            :key="msg.id"
-            :class="[
-              'flex gap-3',
-              msg.direction === 'outbound' ? 'flex-row-reverse' : 'flex-row',
-            ]"
-          >
-            <!-- avatar dot -->
-            <div
-              :class="[
-                'mt-1 h-2 w-2 shrink-0 rounded-full',
-                msg.direction === 'outbound'
-                  ? 'bg-accent'
-                  : 'bg-subtle-foreground/40',
-              ]"
-            />
-
-            <div
-              :class="[
-                'max-w-[70%] min-w-0',
-                msg.direction === 'outbound' ? 'items-end' : 'items-start',
-                'flex flex-col gap-0.5',
-              ]"
+            <label
+              class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
             >
-              <!-- meta row -->
-              <div
-                :class="[
-                  'flex items-center gap-2 text-[11px] text-faint-foreground',
-                  msg.direction === 'outbound' ? 'flex-row-reverse' : '',
-                ]"
+              Schedule
+              <DropdownSelect
+                v-model="draft.scheduleType"
+                :options="scheduleTypeOptions"
+                size="md"
+                title="Schedule type"
+              />
+            </label>
+
+            <label
+              v-if="draft.scheduleType === 'interval'"
+              class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+            >
+              Interval
+              <DropdownSelect
+                v-model="draft.intervalSeconds"
+                :options="intervalPresetOptions"
+                size="md"
+                title="Interval"
+              />
+            </label>
+
+            <label
+              v-else-if="draft.scheduleType === 'daily_time'"
+              class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+            >
+              Local time
+              <input
+                v-model="draft.specificTime"
+                type="time"
+                class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+              />
+            </label>
+
+            <label
+              v-else
+              class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+            >
+              Local date/time
+              <input
+                v-model="draft.specificAt"
+                type="datetime-local"
+                class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+              />
+            </label>
+
+            <label
+              class="col-span-full flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+            >
+              Prompt
+              <textarea
+                v-model="draft.prompt"
+                rows="3"
+                placeholder="What should the bot say or do on each pulse?"
+                class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40 resize-none"
+              />
+            </label>
+
+            <label
+              class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+            >
+              Route target
+              <span
+                class="font-normal normal-case tracking-normal text-faint-foreground"
+                >(optional)</span
               >
-                <span class="font-medium">{{
-                  msg.sender || (msg.direction === "outbound" ? "bot" : "user")
-                }}</span>
-                <span>{{ formatTime(msg.createdAt) }}</span>
-              </div>
+              <input
+                v-model="draft.routeTarget"
+                type="text"
+                placeholder="specialist slug"
+                class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+              />
+            </label>
 
-              <!-- bubble -->
-              <div
-                :class="[
-                  'rounded-lg px-3 py-2 text-sm leading-relaxed',
-                  msg.direction === 'outbound'
-                    ? 'bg-accent/15 text-foreground border border-accent/20 rounded-tr-sm'
-                    : 'bg-surface-muted/60 text-foreground border border-border/40 rounded-tl-sm',
-                ]"
+            <div class="flex items-center gap-2 self-end">
+              <label
+                class="flex cursor-pointer items-center gap-2 text-xs text-subtle-foreground"
               >
-                <!-- inline image -->
-                <img
-                  v-if="msg.mediaUrl && isImage(msg.mediaMime)"
-                  :src="msg.mediaUrl"
-                  :alt="msg.body || 'image'"
-                  class="mb-1.5 max-h-48 max-w-full rounded-lg object-contain"
+                <input
+                  v-model="draft.enabled"
+                  type="checkbox"
+                  class="h-4 w-4 rounded border-border/60"
                 />
-                <p class="whitespace-pre-wrap break-words">{{ msg.body }}</p>
-              </div>
+                Enabled
+              </label>
             </div>
           </div>
-        </div>
+
+          <div class="mt-4 flex items-center gap-2">
+            <button
+              type="button"
+              :disabled="
+                createMutation.isPending.value || !draft.title || !draft.prompt
+              "
+              class="rounded-lg bg-accent px-4 py-1.5 text-xs font-semibold text-accent-foreground transition hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
+              @click="submitCreate"
+            >
+              {{ createMutation.isPending.value ? "Saving…" : "Create" }}
+            </button>
+            <button
+              type="button"
+              class="rounded-lg border border-border/60 px-4 py-1.5 text-xs font-semibold text-subtle-foreground transition hover:text-foreground"
+              @click="showNewTask = false"
+            >
+              Cancel
+            </button>
+          </div>
+        </GlassCard>
       </div>
 
-      <!-- ── tasks tab ───────────────────────────────────────────────── -->
-      <div
-        v-show="activeTab === 'tasks'"
-        class="scrollbar-inset flex-1 overflow-y-auto px-6 py-4"
-      >
-        <!-- error banner -->
-        <div
-          v-if="mutErr"
-          class="mb-4 rounded-md border border-danger/50 bg-danger/10 px-4 py-2 text-xs text-danger-foreground"
+      <!-- tasks list -->
+      <div v-if="tasksLoading" class="text-xs text-faint-foreground">
+        Loading tasks…
+      </div>
+
+      <p v-else-if="!tasks?.length" class="text-xs text-faint-foreground">
+        No scheduled tasks yet. Create one to run an agent prompt on a schedule.
+      </p>
+
+      <div v-else class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <GlassCard
+          v-for="task in tasks"
+          :key="task.id"
+          :padded="false"
+          :class="[
+            'flex flex-col gap-0 overflow-hidden transition-shadow',
+            isPulseRunActive(task) ? 'pulse-card-running' : '',
+          ]"
         >
-          {{ mutErr }}
-        </div>
-
-        <!-- new task button / form -->
-        <div class="mb-5">
-          <button
-            v-if="!showNewTask"
-            type="button"
-            class="rounded-full border border-accent/40 px-4 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/10"
-            @click="
-              showNewTask = true;
-              draft = blankDraft();
-            "
+          <!-- in-flight runs get an indeterminate progress rail -->
+          <div
+            v-if="isPulseRunActive(task)"
+            class="pulse-run-track"
+            role="progressbar"
+            :aria-label="`${task.title} is ${taskStateLabel(task)}`"
           >
-            + New task
-          </button>
-
-          <GlassCard v-else :padded="false" class="mb-4 p-4">
-            <p
-              class="mb-3 text-xs font-semibold uppercase tracking-widest text-subtle-foreground"
-            >
-              New pulse task
-            </p>
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label
-                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+            <span class="pulse-run-bar" />
+          </div>
+          <!-- edit form -->
+          <template v-if="editingTaskId === task.id">
+            <div class="p-4">
+              <p
+                class="mb-3 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
               >
-                Title
-                <input
-                  v-model="draft.title"
-                  type="text"
-                  placeholder="e.g. Daily digest"
-                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-                />
-              </label>
-
-              <label
-                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-              >
-                Schedule
-                <DropdownSelect
-                  v-model="draft.scheduleType"
-                  :options="scheduleTypeOptions"
-                  size="md"
-                  title="Schedule type"
-                />
-              </label>
-
-              <label
-                v-if="draft.scheduleType === 'interval'"
-                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-              >
-                Interval
-                <DropdownSelect
-                  v-model="draft.intervalSeconds"
-                  :options="intervalPresetOptions"
-                  size="md"
-                  title="Interval"
-                />
-              </label>
-
-              <label
-                v-else-if="draft.scheduleType === 'daily_time'"
-                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-              >
-                Local time
-                <input
-                  v-model="draft.specificTime"
-                  type="time"
-                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-                />
-              </label>
-
-              <label
-                v-else
-                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-              >
-                Local date/time
-                <input
-                  v-model="draft.specificAt"
-                  type="datetime-local"
-                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-                />
-              </label>
-
-              <label
-                class="col-span-full flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-              >
-                Prompt
-                <textarea
-                  v-model="draft.prompt"
-                  rows="3"
-                  placeholder="What should the bot say or do on each pulse?"
-                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40 resize-none"
-                />
-              </label>
-
-              <label
-                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-              >
-                Route target
-                <span
-                  class="font-normal normal-case tracking-normal text-faint-foreground"
-                  >(optional)</span
-                >
-                <input
-                  v-model="draft.routeTarget"
-                  type="text"
-                  placeholder="specialist slug"
-                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-                />
-              </label>
-
-              <div class="flex items-center gap-2 self-end">
+                Edit task
+              </p>
+              <div class="grid grid-cols-1 gap-3">
                 <label
-                  class="flex cursor-pointer items-center gap-2 text-xs text-subtle-foreground"
+                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
                 >
+                  Title
                   <input
-                    v-model="draft.enabled"
-                    type="checkbox"
-                    class="h-4 w-4 rounded border-border/60"
+                    v-model="editDraft.title"
+                    type="text"
+                    class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
                   />
-                  Enabled
+                </label>
+                <label
+                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+                >
+                  Schedule
+                  <DropdownSelect
+                    v-model="editDraft.scheduleType"
+                    :options="scheduleTypeOptions"
+                    size="md"
+                    title="Schedule type"
+                  />
+                </label>
+                <label
+                  v-if="editDraft.scheduleType === 'interval'"
+                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+                >
+                  Interval
+                  <DropdownSelect
+                    v-model="editDraft.intervalSeconds"
+                    :options="intervalPresetOptions"
+                    size="md"
+                    title="Interval"
+                  />
+                </label>
+                <label
+                  v-else-if="editDraft.scheduleType === 'daily_time'"
+                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+                >
+                  Local time
+                  <input
+                    v-model="editDraft.specificTime"
+                    type="time"
+                    class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+                  />
+                </label>
+                <label
+                  v-else
+                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+                >
+                  Local date/time
+                  <input
+                    v-model="editDraft.specificAt"
+                    type="datetime-local"
+                    class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+                  />
+                </label>
+                <label
+                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+                >
+                  Prompt
+                  <textarea
+                    v-model="editDraft.prompt"
+                    rows="3"
+                    class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40 resize-none"
+                  />
+                </label>
+                <label
+                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+                >
+                  Route target
+                  <input
+                    v-model="editDraft.routeTarget"
+                    type="text"
+                    placeholder="specialist slug"
+                    class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+                  />
                 </label>
               </div>
-            </div>
-
-            <div class="mt-4 flex items-center gap-2">
-              <button
-                type="button"
-                :disabled="
-                  createMutation.isPending.value ||
-                  !draft.title ||
-                  !draft.prompt
-                "
-                class="rounded-lg bg-accent px-4 py-1.5 text-xs font-semibold text-accent-foreground transition hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
-                @click="submitCreate"
-              >
-                {{ createMutation.isPending.value ? "Saving…" : "Create" }}
-              </button>
-              <button
-                type="button"
-                class="rounded-lg border border-border/60 px-4 py-1.5 text-xs font-semibold text-subtle-foreground transition hover:text-foreground"
-                @click="showNewTask = false"
-              >
-                Cancel
-              </button>
-            </div>
-          </GlassCard>
-        </div>
-
-        <!-- tasks list -->
-        <div v-if="tasksLoading" class="text-xs text-faint-foreground">
-          Loading tasks…
-        </div>
-
-        <p v-else-if="!tasks?.length" class="text-xs text-faint-foreground">
-          No pulse tasks configured for this room.
-        </p>
-
-        <div v-else class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <GlassCard
-            v-for="task in tasks"
-            :key="task.id"
-            :padded="false"
-            class="flex flex-col gap-0 overflow-hidden"
-          >
-            <!-- edit form -->
-            <template v-if="editingTaskId === task.id">
-              <div class="p-4">
-                <p
-                  class="mb-3 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              <div class="mt-4 flex items-center gap-2">
+                <button
+                  type="button"
+                  :disabled="patchMutation.isPending.value"
+                  class="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground transition hover:bg-accent/90 disabled:opacity-50"
+                  @click="submitPatch(task.id)"
                 >
-                  Edit task
-                </p>
-                <div class="grid grid-cols-1 gap-3">
-                  <label
-                    class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                  >
-                    Title
-                    <input
-                      v-model="editDraft.title"
-                      type="text"
-                      class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-                    />
-                  </label>
-                  <label
-                    class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                  >
-                    Schedule
-                    <DropdownSelect
-                      v-model="editDraft.scheduleType"
-                      :options="scheduleTypeOptions"
-                      size="md"
-                      title="Schedule type"
-                    />
-                  </label>
-                  <label
-                    v-if="editDraft.scheduleType === 'interval'"
-                    class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                  >
-                    Interval
-                    <DropdownSelect
-                      v-model="editDraft.intervalSeconds"
-                      :options="intervalPresetOptions"
-                      size="md"
-                      title="Interval"
-                    />
-                  </label>
-                  <label
-                    v-else-if="editDraft.scheduleType === 'daily_time'"
-                    class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                  >
-                    Local time
-                    <input
-                      v-model="editDraft.specificTime"
-                      type="time"
-                      class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-                    />
-                  </label>
-                  <label
-                    v-else
-                    class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                  >
-                    Local date/time
-                    <input
-                      v-model="editDraft.specificAt"
-                      type="datetime-local"
-                      class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-                    />
-                  </label>
-                  <label
-                    class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                  >
-                    Prompt
-                    <textarea
-                      v-model="editDraft.prompt"
-                      rows="3"
-                      class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40 resize-none"
-                    />
-                  </label>
-                  <label
-                    class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                  >
-                    Route target
-                    <input
-                      v-model="editDraft.routeTarget"
-                      type="text"
-                      placeholder="specialist slug"
-                      class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-                    />
-                  </label>
-                </div>
-                <div class="mt-4 flex items-center gap-2">
-                  <button
-                    type="button"
-                    :disabled="patchMutation.isPending.value"
-                    class="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground transition hover:bg-accent/90 disabled:opacity-50"
-                    @click="submitPatch(task.id)"
-                  >
-                    {{ patchMutation.isPending.value ? "Saving…" : "Save" }}
-                  </button>
-                  <button
-                    type="button"
-                    class="rounded-lg border border-border/60 px-3 py-1.5 text-xs font-semibold text-subtle-foreground transition hover:text-foreground"
-                    @click="cancelEdit"
-                  >
-                    Cancel
-                  </button>
-                </div>
+                  {{ patchMutation.isPending.value ? "Saving…" : "Save" }}
+                </button>
+                <button
+                  type="button"
+                  class="rounded-lg border border-border/60 px-3 py-1.5 text-xs font-semibold text-subtle-foreground transition hover:text-foreground"
+                  @click="cancelEdit"
+                >
+                  Cancel
+                </button>
               </div>
-            </template>
+            </div>
+          </template>
 
-            <!-- card view -->
-            <template v-else>
-              <!-- top: status + title -->
-              <div class="flex items-start gap-3 p-4 pb-2">
-                <div class="mt-0.5 flex flex-col items-center gap-1">
-                  <div
-                    :class="[
-                      'h-2.5 w-2.5 rounded-full',
-                      isPulseRunActive(task)
-                        ? 'animate-pulse bg-accent text-accent'
-                        : task.enabled
-                          ? 'bg-success text-success'
-                          : 'bg-subtle-foreground/30',
-                    ]"
-                    :title="taskStateLabel(task)"
+          <!-- card view -->
+          <template v-else>
+            <!-- top: status + title -->
+            <div class="flex items-start gap-3 p-4 pb-2">
+              <div class="mt-0.5 flex flex-col items-center gap-1">
+                <div
+                  :class="[
+                    'h-2.5 w-2.5 rounded-full',
+                    isPulseRunActive(task)
+                      ? 'animate-pulse bg-accent text-accent'
+                      : task.enabled
+                        ? 'bg-success text-success'
+                        : 'bg-subtle-foreground/30',
+                  ]"
+                  :title="taskStateLabel(task)"
+                />
+              </div>
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-sm font-semibold text-foreground">
+                  {{ task.title }}
+                </p>
+                <p
+                  class="mt-0.5 line-clamp-2 text-[11px] text-subtle-foreground leading-relaxed"
+                >
+                  {{ task.prompt }}
+                </p>
+              </div>
+            </div>
+
+            <!-- metadata row -->
+            <div class="flex flex-wrap items-center gap-1.5 px-4 py-2">
+              <Pill tone="neutral" size="sm">{{ scheduleLabel(task) }}</Pill>
+              <Pill v-if="task.routeTarget" tone="info" size="sm"
+                >→ {{ task.routeTarget }}</Pill
+              >
+              <Pill :tone="taskStateTone(task)" size="sm">
+                <span class="inline-flex items-center gap-1">
+                  <span
+                    v-if="isPulseRunActive(task)"
+                    class="pulse-run-spinner"
+                    aria-hidden="true"
                   />
-                </div>
-                <div class="min-w-0 flex-1">
-                  <p class="truncate text-sm font-semibold text-foreground">
-                    {{ task.title }}
-                  </p>
-                  <p
-                    class="mt-0.5 line-clamp-2 text-[11px] text-subtle-foreground leading-relaxed"
-                  >
-                    {{ task.prompt }}
-                  </p>
-                </div>
-              </div>
-
-              <!-- metadata row -->
-              <div class="flex flex-wrap items-center gap-1.5 px-4 py-2">
-                <Pill tone="neutral" size="sm">{{ scheduleLabel(task) }}</Pill>
-                <Pill v-if="task.routeTarget" tone="info" size="sm"
-                  >→ {{ task.routeTarget }}</Pill
-                >
-                <Pill :tone="taskStateTone(task)" size="sm">
                   {{ taskStateLabel(task) }}
-                </Pill>
-              </div>
+                  <span
+                    v-if="runElapsedLabel(task)"
+                    class="tabular-nums opacity-70"
+                    >· {{ runElapsedLabel(task) }}</span
+                  >
+                </span>
+              </Pill>
+            </div>
 
-              <!-- timing row -->
-              <div
-                class="grid grid-cols-2 gap-x-3 border-t border-border/30 px-4 py-2 text-[11px]"
-              >
-                <div>
-                  <p class="text-faint-foreground">Last run</p>
-                  <p class="font-medium text-subtle-foreground">
-                    {{ task.lastRunHuman || "never" }}
-                  </p>
-                </div>
-                <div>
-                  <p class="text-faint-foreground">Next run</p>
-                  <p class="font-medium text-subtle-foreground">
-                    {{ task.nextRunHuman || "—" }}
-                  </p>
-                </div>
-              </div>
-
-              <!-- last result -->
-              <div
-                v-if="task.lastResultSummary"
-                class="border-t border-border/30 px-4 py-2"
-              >
-                <p
-                  class="line-clamp-2 text-[11px] text-faint-foreground italic"
-                >
-                  {{ task.lastResultSummary }}
+            <!-- timing row -->
+            <div
+              class="grid grid-cols-2 gap-x-3 border-t border-border/30 px-4 py-2 text-[11px]"
+            >
+              <div>
+                <p class="text-faint-foreground">Last run</p>
+                <p class="font-medium text-subtle-foreground">
+                  {{ task.lastRunHuman || "never" }}
                 </p>
               </div>
-
-              <div
-                v-if="taskDurableRunId(task)"
-                class="border-t border-border/30 px-4 py-2"
-              >
-                <RouterLink
-                  :to="{
-                    name: 'durable-task',
-                    params: { taskId: taskDurableRunId(task) },
-                  }"
-                  class="truncate text-[11px] font-semibold text-accent transition hover:text-accent/80"
+              <div>
+                <p class="text-faint-foreground">Next run</p>
+                <p
+                  :class="[
+                    'font-medium',
+                    isPulseRunActive(task)
+                      ? 'text-accent'
+                      : 'text-subtle-foreground',
+                  ]"
                 >
-                  Durable run: {{ taskDurableRunId(task) }}
-                </RouterLink>
+                  {{
+                    isPulseRunActive(task)
+                      ? "in progress"
+                      : task.nextRunHuman || "—"
+                  }}
+                </p>
               </div>
+            </div>
 
-              <!-- action row -->
-              <div
-                class="flex items-center gap-1.5 border-t border-border/30 px-4 py-2.5"
+            <!-- last result -->
+            <div
+              v-if="task.lastResultSummary"
+              class="border-t border-border/30 px-4 py-2"
+            >
+              <p class="line-clamp-2 text-[11px] text-faint-foreground italic">
+                {{ task.lastResultSummary }}
+              </p>
+            </div>
+
+            <div
+              v-if="taskDurableRunId(task)"
+              class="border-t border-border/30 px-4 py-2"
+            >
+              <RouterLink
+                :to="{
+                  name: 'durable-task',
+                  params: { taskId: taskDurableRunId(task) },
+                }"
+                class="truncate text-[11px] font-semibold text-accent transition hover:text-accent/80"
               >
-                <button
-                  v-if="task.enabled"
-                  type="button"
-                  class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-warning/50 hover:text-warning"
-                  :disabled="disableMutation.isPending.value"
-                  @click="disableMutation.mutate(task.id)"
-                >
-                  Disable
-                </button>
-                <button
-                  v-else
-                  type="button"
-                  class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-success/50 hover:text-success"
-                  :disabled="enableMutation.isPending.value"
-                  @click="enableMutation.mutate(task.id)"
-                >
-                  Enable
-                </button>
+                Durable run: {{ taskDurableRunId(task) }}
+              </RouterLink>
+            </div>
 
-                <button
-                  type="button"
-                  class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-accent/50 hover:text-accent"
-                  :disabled="
-                    runMutation.isPending.value ||
-                    isPulseRunActive(task) ||
-                    !task.enabled
-                  "
-                  @click="runMutation.mutate(task.id)"
-                >
-                  {{ taskRunButtonLabel(task) }}
-                </button>
+            <!-- action row -->
+            <div
+              class="flex items-center gap-1.5 border-t border-border/30 px-4 py-2.5"
+            >
+              <button
+                v-if="task.enabled"
+                type="button"
+                class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-warning/50 hover:text-warning disabled:opacity-50"
+                :disabled="togglePending.has(task.id)"
+                @click="disableMutation.mutate(task.id)"
+              >
+                Disable
+              </button>
+              <button
+                v-else
+                type="button"
+                class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-success/50 hover:text-success disabled:opacity-50"
+                :disabled="togglePending.has(task.id)"
+                @click="enableMutation.mutate(task.id)"
+              >
+                Enable
+              </button>
 
-                <div class="flex-1" />
+              <button
+                type="button"
+                class="rounded-md border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-60"
+                :class="
+                  isPulseRunActive(task)
+                    ? 'border-accent/50 text-accent'
+                    : 'border-border/50 text-subtle-foreground hover:border-accent/50 hover:text-accent'
+                "
+                :disabled="
+                  runPending.has(task.id) ||
+                  isPulseRunActive(task) ||
+                  !task.enabled
+                "
+                @click="runMutation.mutate(task.id)"
+              >
+                {{ taskRunButtonLabel(task) }}
+              </button>
 
-                <button
-                  type="button"
-                  class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-border hover:text-foreground"
-                  @click="startEditTask(task)"
-                >
-                  Edit
-                </button>
+              <div class="flex-1" />
 
-                <button
-                  type="button"
-                  class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-danger/50 hover:text-danger"
-                  :disabled="deleteMutation.isPending.value"
-                  @click="doDelete(task.id)"
-                >
-                  Delete
-                </button>
-              </div>
-            </template>
-          </GlassCard>
-        </div>
+              <button
+                type="button"
+                class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-border hover:text-foreground"
+                @click="startEditTask(task)"
+              >
+                Edit
+              </button>
+
+              <button
+                type="button"
+                class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-danger/50 hover:text-danger disabled:opacity-50"
+                :disabled="deletePending.has(task.id)"
+                @click="doDelete(task.id)"
+              >
+                Delete
+              </button>
+            </div>
+          </template>
+        </GlassCard>
       </div>
     </div>
   </section>
 </template>
+
+<style scoped>
+/* A running task reads as running at a glance: accent ring, progress rail,
+   and a spinner beside the live status. */
+.pulse-card-running {
+  box-shadow:
+    0 0 0 1px rgb(var(--color-accent) / 0.45),
+    0 0 24px -8px rgb(var(--color-accent) / 0.5);
+}
+
+.pulse-run-track {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  background: rgb(var(--color-accent) / 0.18);
+}
+
+.pulse-run-bar {
+  position: absolute;
+  inset-block: 0;
+  width: 40%;
+  border-radius: 9999px;
+  background: rgb(var(--color-accent));
+  animation: pulse-run-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse-run-slide {
+  from {
+    left: -40%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+.pulse-run-spinner {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 9999px;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  animation: pulse-run-spin 0.7s linear infinite;
+}
+
+@keyframes pulse-run-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-run-bar {
+    left: 0;
+    width: 100%;
+    opacity: 0.7;
+    animation: none;
+  }
+
+  .pulse-run-spinner {
+    animation: none;
+  }
+}
+</style>

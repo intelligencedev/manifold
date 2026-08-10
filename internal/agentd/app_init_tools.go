@@ -27,7 +27,6 @@ import (
 	"manifold/internal/tools/filetool"
 	"manifold/internal/tools/imagetool"
 	"manifold/internal/tools/llmparallel"
-	matrixroomtool "manifold/internal/tools/matrixroom"
 	"manifold/internal/tools/multitool"
 	"manifold/internal/tools/patchtool"
 	pulsetool "manifold/internal/tools/pulse"
@@ -160,7 +159,6 @@ func registerBaseTools(opts baseToolOptions) {
 	opts.toolRegistry.Register(textsplitter.New())
 	opts.toolRegistry.Register(utility.NewTextboxTool())
 	opts.toolRegistry.Register(utility.NewAgentResponseTool())
-	opts.toolRegistry.Register(matrixroomtool.New())
 	opts.toolRegistry.Register(pulsetool.New(opts.mgr.Pulse))
 	opts.toolRegistry.Register(llmparallel.New(opts.httpClient, opts.cfg.LLMClient.OpenAI.BaseURL, opts.cfg.LLMClient.OpenAI.Model, opts.cfg.LLMClient.OpenAI.APIKey))
 	opts.toolRegistry.Register(multitool.NewParallel(opts.baseToolRegistry, multitool.WithMaxParallel(opts.cfg.MaxToolParallelism)))

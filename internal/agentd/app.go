@@ -17,7 +17,6 @@ import (
 	"manifold/internal/durable"
 	"manifold/internal/fleet"
 	llmpkg "manifold/internal/llm"
-	"manifold/internal/matrixgw"
 	"manifold/internal/mcpclient"
 	persist "manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
@@ -85,7 +84,6 @@ type app struct {
 	engine                  *agent.Engine
 	agentCallTool           *agenttools.AgentCallTool
 	chatStore               persist.ChatStore
-	matrixMessageStore      persist.MatrixMessageStore
 	activityStore           persist.SpecialistActivityStore
 	llmRequestStore         persist.LLMRequestStore
 	chatMemory              *memory.Manager
@@ -119,7 +117,6 @@ type app struct {
 	logMetrics              []logMetricsProvider
 	transitService          *transitdomain.Service
 	ragService              *ragservice.Service
-	matrixGateway           *matrixgw.Service
 	pulseRuntime            *pulseRuntime
 	fleetBus                *fleet.Bus
 	trustService            *trust.Service

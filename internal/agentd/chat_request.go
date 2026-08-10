@@ -36,7 +36,6 @@ func (a *app) prepareChatRunRequest(r *http.Request, userID *int64, req chatRunR
 	}
 	if req.RoomID != "" {
 		ctx = sandbox.WithRoomID(ctx, req.RoomID)
-		ctx = sandbox.WithMatrixOutbox(ctx, sandbox.NewMatrixOutbox())
 	}
 	if req.RouteTarget != "" {
 		ctx = sandbox.WithRouteTarget(ctx, req.RouteTarget)

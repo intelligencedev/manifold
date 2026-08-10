@@ -112,18 +112,16 @@ func (a *app) describeChatTarget(req chatTargetDescribeRequest) (chatTargetDescr
 			NotFoundMessage:      "specialist not found",
 			InternalErrorMessage: "specialist registry unavailable",
 			Stream: chatStreamOptions{
-				Endpoint:              "/agent/run",
-				IncludeMatrixMessages: true,
-				KeepAlive:             true,
-				EmitThoughtSummary:    true,
-				EmitSummaryEvents:     true,
-				StructuredErrors:      true,
-				InheritImagePrompt:    true,
+				Endpoint:           "/agent/run",
+				KeepAlive:          true,
+				EmitThoughtSummary: true,
+				EmitSummaryEvents:  true,
+				StructuredErrors:   true,
+				InheritImagePrompt: true,
 			},
 			JSON: chatJSONOptions{
-				Endpoint:              "/agent/run",
-				IncludeMatrixMessages: true,
-				InheritImagePrompt:    true,
+				Endpoint:           "/agent/run",
+				InheritImagePrompt: true,
 			},
 		}, true
 	}
@@ -236,11 +234,10 @@ func (a *app) promptOrchestratorDescriptor(baseCtx context.Context, owner int64,
 		RunContext:           llm.WithUserID(baseCtx, owner),
 		CheckedOutWorkspace:  checkedOutWorkspace,
 		Stream: chatStreamOptions{
-			Endpoint:              "/api/prompt",
-			IncludeMatrixMessages: true,
-			StructuredErrors:      false,
+			Endpoint:         "/api/prompt",
+			StructuredErrors: false,
 		},
-		JSON: chatJSONOptions{Endpoint: "/api/prompt", IncludeMatrixMessages: true},
+		JSON: chatJSONOptions{Endpoint: "/api/prompt"},
 	}
 }
 

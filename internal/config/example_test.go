@@ -28,8 +28,6 @@ func TestConfigYAMLExampleLoads(t *testing.T) {
 	t.Setenv("CLICKHOUSE_DSN", "")
 	t.Setenv("AUTH_CLIENT_ID", "test-auth-client")
 	t.Setenv("AUTH_CLIENT_SECRET", "test-auth-secret")
-	t.Setenv("MATRIX_USER_ID", "@manifold:example.com")
-	t.Setenv("MATRIX_ACCESS_TOKEN", "test-matrix-token")
 	t.Setenv("APPLE_TEAM_ID", "TEAM123456")
 	t.Setenv("APPLE_KEY_ID", "KEY123456")
 	t.Setenv("APPLE_PRIVATE_KEY_PATH", "")

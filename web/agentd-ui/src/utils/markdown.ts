@@ -203,6 +203,54 @@ function splitIncompleteStreamingTableRow(
 
   return separatorFound ? { stable, pending } : null;
 }
+
+/**
+ * Splits markdown that is currently being streamed into a stable prefix and
+ * a short pending tail. Only the tail changes between deltas, so the DOM
+ * for the stable prefix stays intact instead of being re-created on every
+ * chunk (which is what causes the flicker).
+ *
+ * Returns `null` when the current tail is embedded in an open construct
+ * (fenced code block, inline code, or a markdown link) -- in those cases
+ * removing the tail would corrupt rendering -- so callers must fall back to
+ * rendering the whole value.
+ */
+function splitStreamingTail(
+  value: string,
+): { stable: string; pending: string } | null {
+  if (!value || value.endsWith("\n") || value.endsWith(" ")) return null;
+
+  // Never treat the closing fence of a code block as a pending tail: the
+  // fence line must stay attached to the block it closes.
+  if (/```\s*$/.test(value)) return null;
+
+  const windowsLineEnd = value.indexOf("\r\n");
+  if (windowsLineEnd !== -1 && windowsLineEnd >= value.length - 2) return null;
+
+  const lineStart = value.lastIndexOf("\n") + 1;
+  const pending = value.slice(lineStart).trimEnd();
+  if (!pending) return null;
+  if (lineStart === 0) return null;
+  // Cap the tail so a huge unwrapped last line can't be re-styled and
+  // re-animated on every delta.
+  if (pending.length > 120) return null;
+
+  const pendingOpenBacktickCount = (pending.match(/`/g) || []).length;
+  const pendingOpenParenCount = (pending.match(/\(/g) || []).length;
+  const pendingCloseParenCount = (pending.match(/\)/g) || []).length;
+
+  // Balance the tail alone; an open inline-code span would get restyled and
+  // re-animated on every chunk (visually that's a stutter, not a flicker).
+  if (pendingOpenBacktickCount % 2 !== 0) return null;
+
+  // Unbalanced parentheses usually mean an in-progress link like
+  // `[label](https://examp`; splitting mid-URL would produce a broken
+  // anchor, so render the whole value until the link closes.
+  if (pendingOpenParenCount !== pendingCloseParenCount) return null;
+
+  const stable = value.slice(0, lineStart);
+  return { stable, pending };
+}
 export function renderMarkdown(
   value: string,
   options: RenderMarkdownOptions = {},
@@ -218,10 +266,19 @@ export function renderMarkdown(
     : null;
   const pendingTableRow = tableSplit?.pending ?? "";
 
+  // For non-table streaming text, isolate the current partial tail so the
+  // stable prefix is rendered and cached once. Falls back gracefully
+  // (whole-value render) when the tail is embedded in an open construct.
+  const tailSplit = options.streaming
+    ? splitStreamingTail(pendingTableRow ? value : tableSplit?.stable ?? value)
+    : null;
+  const pendingTail = tailSplit?.pending ?? "";
+  const baseText = tailSplit?.stable ?? value;
+
   // During streaming, the content may include an unclosed fenced code block (```)
   // which prevents proper formatting until the final chunk arrives. To improve
   // UX, temporarily close an unbalanced fence before rendering.
-  let text = normalizeIndentedHtmlBlocks(tableSplit?.stable ?? value);
+  let text = normalizeIndentedHtmlBlocks(baseText);
   try {
     const re = /(^|\n)```/g;
     let count = 0;
@@ -234,8 +291,12 @@ export function renderMarkdown(
   }
 
   const rendered = md.render(text, { mermaid: options.mermaid === true });
-  const pending = pendingTableRow
-    ? `<div class="md-streaming-pending">${md.utils.escapeHtml(pendingTableRow)}</div>`
-    : "";
-  return DOMPurify.sanitize(`${rendered}${pending}`, SANITIZE_OPTIONS);
+
+  const pending =
+    pendingTableRow || pendingTail
+      ? `${rendered}${pendingTail ? "\n" : ""}<div class="md-streaming-pending">${md.utils.escapeHtml(
+          pendingTableRow || pendingTail,
+        )}</div>`
+      : rendered;
+  return DOMPurify.sanitize(pending, SANITIZE_OPTIONS);
 }

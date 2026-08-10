@@ -1850,8 +1850,71 @@
   border-collapse: collapse;
 }
 
+/* --- Streaming tail smoothing -------------------------------------------
+   During streaming, markdown.ts isolates the current partial chunk in a
+   .md-streaming-tail span so the stable prefix keeps its DOM. Only the tail
+   restyles on each delta; a short fade/slide reveal makes the appended text
+   feel typed out instead of flickering in place. The reveal runs once per
+   tail update (the span is re-created by Vue when the v-html output
+   changes), and the animation step default avoids restarting an identical
+   tail while the caret blinks. */
 .chat-markdown .md-streaming-pending {
   white-space: pre-wrap;
+}
+
+.chat-markdown .md-streaming-tail {
+  display: inline;
+  white-space: pre-wrap;
+  animation: md-streaming-tail-reveal 180ms ease-out;
+  /* Keep the animation from restarting with the keyframe step identical to
+     the tail's natural state when the span is re-rendered with no change. */
+  animation-iteration-count: 1;
+}
+
+@keyframes md-streaming-tail-reveal {
+  0% {
+    opacity: 0;
+    filter: blur(1.5px);
+    transform: translateY(1px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+/* Blinking caret shown next to the pending tail while content streams. */
+.chat-markdown .md-streaming-pending::after {
+  content: "";
+  display: inline-block;
+  width: 0.42em;
+  height: 1em;
+  margin-left: 0.22em;
+  border-radius: 1px;
+  background: currentColor;
+  vertical-align: text-bottom;
+  opacity: 0.65;
+  animation: md-streaming-caret 1.1s steps(2, end) infinite;
+}
+
+@keyframes md-streaming-caret {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-markdown .md-streaming-tail {
+    animation: none;
+  }
+  .chat-markdown .md-streaming-pending::after {
+    animation: none;
+  }
 }
 
 /* --- Docked approval prompt ---------------------------------------------

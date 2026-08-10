@@ -372,6 +372,7 @@
             <div
               v-if="responseTextForMessage(message)"
               class="chat-markdown response-text-part"
+              :class="{ 'is-streaming': message.streaming }"
               v-html="
                 model.renderMarkdownOrHtml(
                   responseTextForMessage(message),

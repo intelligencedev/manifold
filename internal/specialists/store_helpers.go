@@ -12,7 +12,9 @@ import (
 )
 
 // OrchestratorName is the reserved specialist name for the main orchestrator.
-const OrchestratorName = "orchestrator"
+// The orchestrator has no registry entry (ConfigsFromStore skips it), so
+// callers resolving it must fall back to the primary llm_client.
+const OrchestratorName = config.OrchestratorSpecialistName
 
 // ConfigsFromStore converts persisted specialists into config entries.
 func ConfigsFromStore(list []persistence.Specialist) []config.SpecialistConfig {

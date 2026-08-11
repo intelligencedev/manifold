@@ -1,32 +1,38 @@
 <template>
-  <div class="space-y-2">
+  <!-- Leaf values render as a single labelled control. Objects render as a flat
+       grid of leaves plus captioned sub-groups, so a config tree reads as one
+       form instead of a stack of bordered boxes repeating the same words. -->
+  <div :class="isScalar || isBoolean ? 'space-y-1' : 'space-y-3'">
     <label
-      v-if="isScalar"
+      v-if="isScalar && !isBoolean"
       :for="fieldID"
-      class="block text-sm font-medium text-foreground"
+      class="field-label"
+      :title="qualifier"
     >
       {{ formattedLabel }}
     </label>
 
     <label
       v-if="isBoolean"
-      class="flex items-center gap-2 text-sm text-foreground"
+      class="flex items-center gap-2 py-1 text-sm text-foreground"
     >
       <input
         :id="fieldID"
         :checked="model === true"
         type="checkbox"
-        class="h-4 w-4"
+        class="h-4 w-4 shrink-0"
         @change="model = ($event.target as HTMLInputElement).checked"
       />
-      <span>{{ formattedLabel }}</span>
+      <span class="min-w-0 truncate" :title="qualifier">{{
+        formattedLabel
+      }}</span>
     </label>
 
     <select
       v-else-if="model === null"
       :id="fieldID"
       :value="'inherit'"
-      class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+      class="field-input"
       @change="updateNullableBoolean"
     >
       <option value="inherit">Inherit default</option>
@@ -39,7 +45,7 @@
       :id="fieldID"
       :value="model"
       type="number"
-      class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+      class="field-input"
       @input="model = Number(($event.target as HTMLInputElement).value)"
     />
 
@@ -48,7 +54,7 @@
       :id="fieldID"
       :value="displayString"
       rows="4"
-      class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+      class="field-input resize-y font-mono text-xs"
       @input="updateString(($event.target as HTMLTextAreaElement).value)"
     ></textarea>
 
@@ -59,29 +65,20 @@
       :type="isSensitive ? 'password' : isURL ? 'url' : 'text'"
       :placeholder="isSensitive && model === '[REDACTED]' ? 'Configured' : ''"
       autocomplete="off"
-      class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+      class="field-input"
       @input="updateString(($event.target as HTMLInputElement).value)"
     />
 
-    <fieldset
-      v-else-if="isLLMClient"
-      class="space-y-4 rounded border border-border/50 p-3"
-    >
-      <legend class="px-1 text-sm font-medium text-foreground">
-        {{ formattedLabel }}
-      </legend>
-      <div class="space-y-1">
-        <label
-          :for="`${fieldID}-provider`"
-          class="block text-sm font-medium text-foreground"
-        >
-          Provider
-        </label>
+    <!-- LLM client: one provider select, then only that provider's fields. -->
+    <div v-else-if="isLLMClient" class="space-y-3">
+      <p v-if="!root" class="field-group-caption">{{ formattedLabel }}</p>
+      <div v-if="!providerOverride" class="space-y-1 sm:max-w-xs">
+        <label :for="`${fieldID}-provider`" class="field-label">Provider</label>
         <select
           :id="`${fieldID}-provider`"
           data-llm-provider
           :value="selectedProvider"
-          class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+          class="field-input"
           @change="updateProvider"
         >
           <option
@@ -93,20 +90,25 @@
           </option>
         </select>
       </div>
+      <p v-else class="text-xs text-subtle-foreground">
+        Showing {{ selectedProviderLabel }} settings, following the provider
+        selected above.
+      </p>
       <ConfigValueField
-        :label="`${selectedProviderLabel} settings`"
+        :label="activeProviderBackend"
         :model-value="activeProviderConfig"
+        :depth="depth + 1"
+        :qualifier="selectedProviderLabel"
+        root
         @update:model-value="updateObject(activeProviderBackend, $event)"
       />
-    </fieldset>
+    </div>
 
-    <fieldset
-      v-else-if="isArray"
-      class="space-y-2 rounded border border-border/50 p-3"
-    >
-      <legend class="px-1 text-sm font-medium text-foreground">
-        {{ formattedLabel }}
-      </legend>
+    <div v-else-if="isArray" class="space-y-2">
+      <p v-if="!root" class="field-group-caption">{{ formattedLabel }}</p>
+      <p v-if="!arrayValue.length" class="text-xs text-faint-foreground">
+        None configured.
+      </p>
       <div
         v-for="(item, index) in arrayValue"
         :key="index"
@@ -114,40 +116,70 @@
       >
         <ConfigValueField
           v-if="isComplex(item)"
-          :label="`${formattedLabel} ${index + 1}`"
+          :label="`${label} ${index + 1}`"
           :model-value="item"
+          :depth="depth + 1"
           class="min-w-0 flex-1"
+          root
           @update:model-value="updateArray(index, $event)"
         />
         <input
           v-else
           :value="String(item ?? '')"
           type="text"
-          class="min-w-0 flex-1 rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+          class="field-input min-w-0 flex-1"
           @input="updateArray(index, ($event.target as HTMLInputElement).value)"
         />
       </div>
-    </fieldset>
+    </div>
 
-    <fieldset v-else class="space-y-3 rounded border border-border/50 p-3">
-      <legend class="px-1 text-sm font-medium text-foreground">
-        {{ formattedLabel }}
-      </legend>
-      <div class="grid gap-3 md:grid-cols-2">
+    <!-- Object: leaves first in a dense grid, then each sub-object as a
+         captioned block. Sub-objects deeper than one level are flattened into
+         the same grid with a qualified label, which is what kept the old
+         editor from turning into boxes inside boxes. -->
+    <div v-else class="space-y-4">
+      <p v-if="!root" class="field-group-caption">{{ formattedLabel }}</p>
+
+      <div v-if="leafEntries.length" class="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
         <ConfigValueField
-          v-for="(value, key) in objectValue"
-          :key="key"
-          :label="String(key)"
-          :model-value="value"
-          @update:model-value="updateObject(String(key), $event)"
+          v-for="entry in leafEntries"
+          :key="entry.key"
+          :label="entry.key"
+          :model-value="entry.value"
+          :depth="depth + 1"
+          :qualifier="entry.qualifier"
+          :class="spanClassFor(entry.value)"
+          @update:model-value="entry.update($event)"
         />
       </div>
-    </fieldset>
+
+      <div
+        v-for="entry in groupEntries"
+        :key="entry.key"
+        class="space-y-3 border-t border-border/40 pt-3"
+      >
+        <p class="field-group-caption">{{ entry.caption }}</p>
+        <ConfigValueField
+          :label="entry.key"
+          :model-value="entry.value"
+          :depth="depth + 1"
+          root
+          @update:model-value="updateObject(entry.key, $event)"
+        />
+      </div>
+
+      <p
+        v-if="!leafEntries.length && !groupEntries.length"
+        class="text-xs text-faint-foreground"
+      >
+        Nothing configured.
+      </p>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import {
   llmProviderBackend,
   llmProviderOptions,
@@ -155,8 +187,36 @@ import {
 
 defineOptions({ name: "ConfigValueField" });
 
-const props = defineProps<{ label: string; modelValue: unknown }>();
+const props = withDefaults(
+  defineProps<{
+    label: string;
+    modelValue: unknown;
+    /** Suppresses the group caption when the container already names it. */
+    root?: boolean;
+    /** Nesting level; past MAX_GROUP_DEPTH sub-objects flatten inline. */
+    depth?: number;
+    /** Parent path shown as a tooltip on flattened fields. */
+    qualifier?: string;
+    /**
+     * Provider owned by an outer control. When set, the LLM-client editor hides
+     * its own provider select and follows this value, so a page never shows two
+     * provider pickers for the same client.
+     */
+    providerOverride?: string;
+  }>(),
+  { root: false, depth: 0, qualifier: "", providerOverride: "" },
+);
 const emit = defineEmits<{ "update:modelValue": [value: unknown] }>();
+
+/** One captioned block deep; anything deeper folds into the parent grid. */
+const MAX_GROUP_DEPTH = 1;
+
+type LeafEntry = {
+  key: string;
+  value: unknown;
+  qualifier: string;
+  update: (value: unknown) => void;
+};
 
 const model = computed({
   get: () => props.modelValue,
@@ -165,12 +225,7 @@ const model = computed({
 const fieldID = computed(
   () => `config-${props.label.replaceAll(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`,
 );
-const formattedLabel = computed(() =>
-  props.label
-    .replaceAll(/([a-z])([A-Z])/g, "$1 $2")
-    .replaceAll(/[_-]/g, " ")
-    .replace(/^./, (letter) => letter.toUpperCase()),
-);
+const formattedLabel = computed(() => formatLabel(props.label));
 const isBoolean = computed(() => typeof model.value === "boolean");
 const isArray = computed(() => Array.isArray(model.value));
 const isLLMClient = computed(() => {
@@ -204,8 +259,65 @@ const arrayValue = computed(() =>
 const objectValue = computed<Record<string, unknown>>(() =>
   isObject(model.value) ? model.value : {},
 );
+
+/**
+ * Scalars of this object, plus — once past MAX_GROUP_DEPTH — the scalars of its
+ * sub-objects hoisted in with a qualified label, so deep config trees stay a
+ * single grid instead of nesting further.
+ */
+const leafEntries = computed<LeafEntry[]>(() => {
+  const entries: LeafEntry[] = [];
+  for (const [key, value] of Object.entries(objectValue.value)) {
+    if (!isGroup(value)) {
+      entries.push({
+        key,
+        value,
+        qualifier: props.qualifier,
+        update: (next) => updateObject(key, next),
+      });
+      continue;
+    }
+    if (props.depth < MAX_GROUP_DEPTH) continue;
+    for (const [childKey, childValue] of Object.entries(
+      value as Record<string, unknown>,
+    )) {
+      if (isGroup(childValue)) continue;
+      entries.push({
+        key: childKey,
+        value: childValue,
+        qualifier: [props.qualifier, formatLabel(key)]
+          .filter(Boolean)
+          .join(" · "),
+        update: (next) =>
+          updateObject(key, {
+            ...(value as Record<string, unknown>),
+            [childKey]: next,
+          }),
+      });
+    }
+  }
+  return entries;
+});
+
+/** Sub-objects rendered as their own captioned block (first level only). */
+const groupEntries = computed(() =>
+  props.depth < MAX_GROUP_DEPTH
+    ? Object.entries(objectValue.value)
+        .filter(([, value]) => isGroup(value))
+        .map(([key, value]) => ({
+          key,
+          value,
+          caption: [props.qualifier, formatLabel(key)]
+            .filter(Boolean)
+            .join(" · "),
+        }))
+    : [],
+);
+
 const selectedProvider = computed(() => {
-  const provider = String(objectValue.value.provider ?? "openai");
+  const provider = String(
+    props.providerOverride || objectValue.value.provider || "openai",
+  );
   return llmProviderOptions.some((option) => option.value === provider)
     ? provider
     : "openai";
@@ -221,6 +333,33 @@ const activeProviderBackend = computed(() =>
 const activeProviderConfig = computed(
   () => objectValue.value[activeProviderBackend.value] ?? {},
 );
+
+// Keep the edited object's provider aligned with the outer control, so saving
+// this group cannot write back the provider it replaced.
+watch(
+  () => [props.providerOverride, isLLMClient.value, objectValue.value.provider],
+  () => {
+    const override = props.providerOverride;
+    if (!override || !isLLMClient.value) return;
+    if (objectValue.value.provider === override) return;
+    updateObject("provider", override);
+  },
+  { immediate: true },
+);
+
+function formatLabel(value: string): string {
+  return value
+    .replaceAll(/([a-z])([A-Z])/g, "$1 $2")
+    .replaceAll(/[_-]/g, " ")
+    .replace(/^./, (letter) => letter.toUpperCase());
+}
+
+/** Long text and nested editors need the full row; scalars share it. */
+function spanClassFor(value: unknown): string {
+  return typeof value === "string" && value.length > 80
+    ? "sm:col-span-2 xl:col-span-3"
+    : "";
+}
 
 function updateString(value: string) {
   if (isSensitive.value && value === "" && model.value === "[REDACTED]") return;
@@ -248,6 +387,11 @@ function updateObject(key: string, value: unknown) {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Objects and arrays get their own block; null/scalars stay inline. */
+function isGroup(value: unknown): boolean {
+  return typeof value === "object" && value !== null;
 }
 
 function isComplex(value: unknown): boolean {

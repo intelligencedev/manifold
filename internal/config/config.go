@@ -1,5 +1,7 @@
 package config
 
+import "strings"
+
 // DefaultOutputTruncateBytes is the default maximum size for captured tool
 // output. 128 KiB preserves useful command and file results without allowing
 // an accidental output flood to dominate a run.
@@ -84,8 +86,13 @@ type Config struct {
 	Databases DBConfig `yaml:"databases" json:"databases"`
 	// EnableTools globally enables/disables tool exposure to the main agent.
 	EnableTools bool `yaml:"enableTools" json:"enableTools"`
-	// RequestInfoEnabled controls whether interactive agents may ask the user
-	// for missing information through request_info. Nil defaults to enabled.
+	// RequestInfoEnabled reports whether interactive agents may ask the user for
+	// missing information through request_info.
+	//
+	// Deprecated as a control: Load always forces this on. request_info is
+	// enabled globally and opted out per specialist via
+	// SpecialistConfig.RequestInfoEnabled. The field remains so existing config
+	// files keep parsing and so callers can read the effective state.
 	RequestInfoEnabled *bool `yaml:"requestInfoEnabled" json:"requestInfoEnabled"`
 	// Top-level allow list of tool names to expose to the main orchestrator agent.
 	// If empty or omitted, all registered tools are exposed.
@@ -171,12 +178,19 @@ type ModelsConfig struct {
 // configs preserve their existing shapes while the Enabled flag controls whether
 // all coordinated memory lanes are active for new runs.
 type MemoryConfig struct {
-	Enabled    bool                   `yaml:"enabled" json:"enabled"`
-	Retrieval  MemoryRetrievalConfig  `yaml:"retrieval" json:"retrieval"`
-	LLMClients MemoryLLMClientsConfig `yaml:"llmClients" json:"llmClients"`
-	Evolving   EvolvingMemoryConfig   `yaml:"evolving" json:"evolving"`
-	Belief     BeliefMemoryConfig     `yaml:"belief" json:"belief"`
-	Magma      MagmaConfig            `yaml:"magma" json:"magma"`
+	Enabled   bool                  `yaml:"enabled" json:"enabled"`
+	Retrieval MemoryRetrievalConfig `yaml:"retrieval" json:"retrieval"`
+	// Specialists assigns a named specialist to each memory LLM job. Empty
+	// falls back to the primary llm_client. The specialist supplies provider,
+	// model, credentials, and (unless overridden below) system instructions.
+	Specialists MemorySpecialistsConfig `yaml:"specialists" json:"specialists"`
+	// Instructions override the assigned specialist's system instructions for
+	// that memory job. Non-empty values always win over specialist.System and
+	// over built-in job defaults.
+	Instructions MemoryInstructionsConfig `yaml:"instructions" json:"instructions"`
+	Evolving     EvolvingMemoryConfig     `yaml:"evolving" json:"evolving"`
+	Belief       BeliefMemoryConfig       `yaml:"belief" json:"belief"`
+	Magma        MagmaConfig              `yaml:"magma" json:"magma"`
 }
 
 type MemoryRetrievalConfig struct {
@@ -185,10 +199,47 @@ type MemoryRetrievalConfig struct {
 	IncludeRecent      bool `yaml:"includeRecent" json:"includeRecent"`
 }
 
-type MemoryLLMClientsConfig struct {
-	Evolving           LLMClientConfig `yaml:"evolving" json:"evolving"`
-	BeliefDistillation LLMClientConfig `yaml:"beliefDistillation" json:"beliefDistillation"`
-	MagmaConsolidation LLMClientConfig `yaml:"magmaConsolidation" json:"magmaConsolidation"`
+// OrchestratorSpecialistName is the reserved name of the main orchestrator
+// agent. It is not a registry-backed specialist: jobs assigned to it use the
+// orchestrator's own llm_client rather than a dedicated specialist runtime.
+const OrchestratorSpecialistName = "orchestrator"
+
+// DefaultMemorySpecialist is the specialist every memory job is assigned when
+// the operator has not picked a dedicated one.
+const DefaultMemorySpecialist = OrchestratorSpecialistName
+
+// MemorySpecialistsConfig maps each memory LLM job to a specialist name.
+// Every field defaults to DefaultMemorySpecialist.
+type MemorySpecialistsConfig struct {
+	Evolving           string `yaml:"evolving" json:"evolving"`
+	BeliefDistillation string `yaml:"beliefDistillation" json:"beliefDistillation"`
+	MagmaConsolidation string `yaml:"magmaConsolidation" json:"magmaConsolidation"`
+}
+
+// IsOrchestratorSpecialist reports whether name refers to the orchestrator.
+func IsOrchestratorSpecialist(name string) bool {
+	return strings.EqualFold(strings.TrimSpace(name), OrchestratorSpecialistName)
+}
+
+// DedicatedMemorySpecialist returns the assigned specialist name only when it
+// names a dedicated specialist. The orchestrator (and an unset value) yields
+// "", meaning the job runs on the primary llm_client.
+func DedicatedMemorySpecialist(name string) string {
+	name = strings.TrimSpace(name)
+	if IsOrchestratorSpecialist(name) {
+		return ""
+	}
+	return name
+}
+
+// MemoryInstructionsConfig holds per-job system instruction overrides.
+// When set, these replace the assigned specialist's configured system text
+// for that job (by design).
+type MemoryInstructionsConfig struct {
+	Evolving                  string `yaml:"evolving" json:"evolving"`
+	BeliefDistillation        string `yaml:"beliefDistillation" json:"beliefDistillation"`
+	MagmaConsolidation        string `yaml:"magmaConsolidation" json:"magmaConsolidation"`
+	MagmaIntentClassification string `yaml:"magmaIntentClassification" json:"magmaIntentClassification"`
 }
 
 // ArchaeologyConfig controls context-archaeology memory features.
@@ -349,7 +400,6 @@ type BeliefMemoryConfig struct {
 	MaxEvidencePerBelief        int                            `yaml:"maxEvidencePerBelief" json:"maxEvidencePerBelief"`
 	DefaultConfidence           float64                        `yaml:"defaultConfidence" json:"defaultConfidence"`
 	PromotionThreshold          float64                        `yaml:"promotionThreshold" json:"promotionThreshold"`
-	LLMClient                   LLMClientConfig                `yaml:"llmClient" json:"llmClient"`
 	Distillation                BeliefMemoryDistillationConfig `yaml:"distillation" json:"distillation"`
 	Retrieval                   BeliefMemoryRetrievalConfig    `yaml:"retrieval" json:"retrieval"`
 	Lifecycle                   BeliefMemoryLifecycleConfig    `yaml:"lifecycle" json:"lifecycle"`

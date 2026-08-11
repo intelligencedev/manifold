@@ -76,25 +76,17 @@ func TestSetupCompleteSeedsAllDependentLLMClients(t *testing.T) {
 		t.Fatalf("code %d body %s", rec.Code, rec.Body.String())
 	}
 
-	clients := map[string]config.LLMClientConfig{
-		"summary":            a.cfg.Summary.LLMClient,
-		"evolving":           a.cfg.Memory.LLMClients.Evolving,
-		"beliefDistillation": a.cfg.Memory.LLMClients.BeliefDistillation,
-		"magmaConsolidation": a.cfg.Memory.LLMClients.MagmaConsolidation,
-		"legacyEvolving":     a.cfg.EvolvingMemory.LLMClient,
-		"legacyBelief":       a.cfg.BeliefMemory.LLMClient,
-		"legacyMagma":        a.cfg.Magma.Consolidation.LLMClient,
+	// Memory no longer seeds dedicated LLM clients; summary still inherits the
+	// primary client so operators can enable it later without re-entering keys.
+	client := a.cfg.Summary.LLMClient
+	if client.Provider != "openrouter" {
+		t.Errorf("summary provider = %q, want openrouter", client.Provider)
 	}
-	for name, client := range clients {
-		if client.Provider != "openrouter" {
-			t.Errorf("%s provider = %q, want openrouter", name, client.Provider)
-		}
-		if client.OpenAI.APIKey != "sk-shared" || client.OpenAI.Model != "anthropic/claude-sonnet-4" {
-			t.Errorf("%s did not inherit credentials/model: %+v", name, client.OpenAI)
-		}
-		if client.OpenAI.API != "responses" || client.OpenAI.BaseURL != "https://openrouter.ai/api/v1" || client.OpenAI.ExtraParams["max_output_tokens"] != 16384 {
-			t.Errorf("%s did not inherit Responses endpoint/params: %+v", name, client.OpenAI)
-		}
+	if client.OpenAI.APIKey != "sk-shared" || client.OpenAI.Model != "anthropic/claude-sonnet-4" {
+		t.Errorf("summary did not inherit credentials/model: %+v", client.OpenAI)
+	}
+	if client.OpenAI.API != "responses" || client.OpenAI.BaseURL != "https://openrouter.ai/api/v1" || client.OpenAI.ExtraParams["max_output_tokens"] != 16384 {
+		t.Errorf("summary did not inherit Responses endpoint/params: %+v", client.OpenAI)
 	}
 	if a.cfg.Summary.Enabled || a.cfg.Memory.Enabled {
 		t.Fatal("onboarding must not enable summary or memory while seeding their clients")
@@ -105,10 +97,13 @@ func TestSetupCompleteSeedsAllDependentLLMClients(t *testing.T) {
 		t.Fatalf("read config: %v", err)
 	}
 	contents := string(raw)
-	for _, expected := range []string{"summary:", "llmClients:", "beliefDistillation:", "magmaConsolidation:"} {
-		if !strings.Contains(contents, expected) {
-			t.Fatalf("expected %q in persisted config:\n%s", expected, contents)
-		}
+	if !strings.Contains(contents, "summary:") {
+		t.Fatalf("expected summary client in persisted config:\n%s", contents)
+	}
+	// Memory jobs bind specialists at runtime; onboarding must not reintroduce
+	// dedicated memory llmClients blocks.
+	if strings.Contains(contents, "llmClients:") {
+		t.Fatalf("did not expect legacy memory llmClients in persisted config:\n%s", contents)
 	}
 }
 

@@ -51,3 +51,58 @@ describe("ConfigValueField LLM clients", () => {
     expect(wrapper.findAll("#config-model")).toHaveLength(1);
   });
 });
+
+describe("ConfigValueField flattening", () => {
+  const nested = {
+    enabled: true,
+    reactor: { confidenceFloor: 0.35, confidenceDropDelta: 0.3 },
+    retrieval: { maxNodes: 10, hops: { defaultHops: 2 } },
+  };
+
+  it("renders nested config without stacked bordered fieldsets", () => {
+    const wrapper = mount(ConfigValueField, {
+      props: { label: "Context archaeology", modelValue: nested, root: true },
+    });
+
+    // The old editor wrapped every object in <fieldset><legend>, which is what
+    // produced boxes inside boxes repeating the same words.
+    expect(wrapper.findAll("fieldset")).toHaveLength(0);
+    expect(wrapper.findAll("legend")).toHaveLength(0);
+  });
+
+  it("does not repeat the group title the container already shows", () => {
+    const wrapper = mount(ConfigValueField, {
+      props: { label: "Context archaeology", modelValue: nested, root: true },
+    });
+
+    expect(wrapper.text()).not.toContain("Context archaeology");
+  });
+
+  it("flattens beyond one nested level instead of nesting further", () => {
+    const wrapper = mount(ConfigValueField, {
+      props: { label: "Context archaeology", modelValue: nested, root: true },
+    });
+
+    // hops lives two levels down; its leaf is hoisted into the retrieval grid.
+    expect(wrapper.find("#config-defaulthops").exists()).toBe(true);
+  });
+
+  it("hides its provider select when an outer control owns the provider", () => {
+    const wrapper = mount(ConfigValueField, {
+      props: {
+        label: "Provider capabilities",
+        modelValue: {
+          provider: "openai",
+          openai: { model: "gpt-5-mini" },
+          anthropic: { model: "claude-sonnet-4-6", maxTokens: 4096 },
+        },
+        root: true,
+        providerOverride: "anthropic",
+      },
+    });
+
+    expect(wrapper.find("select[data-llm-provider]").exists()).toBe(false);
+    // Follows the outer provider rather than the stored one.
+    expect(wrapper.find("#config-maxtokens").exists()).toBe(true);
+  });
+});

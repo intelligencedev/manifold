@@ -38,7 +38,10 @@ func applyHarnessConfigDefaults(cfg *HarnessConfig) {
 func applyBeliefMemoryDefaults(cfg *Config) {
 	beliefs := &cfg.BeliefMemory
 	if beliefs.Distillation.Mode == "" {
-		if hasConfigLLMClientOverride(beliefs.LLMClient) {
+		// Default to LLM distillation only when a dedicated specialist is
+		// assigned. The default orchestrator assignment keeps the lightweight
+		// simple path, so enabling memory does not add LLM calls on its own.
+		if DedicatedMemorySpecialist(cfg.Memory.Specialists.BeliefDistillation) != "" {
 			beliefs.Distillation.Mode = "llm"
 		} else {
 			beliefs.Distillation.Mode = "simple"

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"manifold/internal/llm"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/rag/embedder"
 
@@ -50,6 +51,24 @@ func NewServiceWithConfig(graph databases.GraphDB, vector databases.VectorStore,
 		emb:    emb,
 		queue:  make(chan string, cfg.QueueSize),
 		cfg:    cfg,
+	}
+}
+
+// ConfigureLLM updates the consolidation/intent LLM binding and optional prompt
+// overrides after construction (e.g. once specialists are loaded).
+func (s *Service) ConfigureLLM(provider llm.Provider, model string, prompts PromptConfig) {
+	if s == nil {
+		return
+	}
+	s.cfg.LLM = provider
+	if strings.TrimSpace(model) != "" {
+		s.cfg.Model = strings.TrimSpace(model)
+	}
+	if strings.TrimSpace(prompts.ConsolidationExtraction) != "" {
+		s.cfg.Prompts.ConsolidationExtraction = strings.TrimSpace(prompts.ConsolidationExtraction)
+	}
+	if strings.TrimSpace(prompts.IntentClassification) != "" {
+		s.cfg.Prompts.IntentClassification = strings.TrimSpace(prompts.IntentClassification)
 	}
 }
 

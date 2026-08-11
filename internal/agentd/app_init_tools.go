@@ -187,17 +187,30 @@ func buildRAGOptions(ctx context.Context, cfg *config.Config, httpClient *http.C
 	magmaCfg := cfg.Magma
 	magmaLLM := llm
 	if cfg.Magma.Enabled {
-		provider, model, providerName, err := resolveMagmaMemoryLLM(cfg, llm, httpClient)
+		// Specialist registry may be empty during early tooling bootstrap; callers
+		// that need specialist binding re-resolve after initSpecialists.
+		job, err := resolveMagmaMemoryLLM(cfg, llm, httpClient, nil)
 		if err != nil {
 			return nil, fmt.Errorf("build magma memory llm provider: %w", err)
 		}
-		if provider != nil {
-			magmaLLM = provider
+		if job.Provider != nil {
+			magmaLLM = job.Provider
 		}
-		if model != "" {
-			magmaCfg.Consolidation.Model = model
+		if job.Model != "" {
+			magmaCfg.Consolidation.Model = job.Model
 		}
-		log.Info().Bool("enabled", true).Str("provider", providerName).Str("model", model).Msg("magma_memory_llm_initialized")
+		if instr := strings.TrimSpace(job.SystemPrompt); instr != "" {
+			magmaCfg.Consolidation.Prompts.ConsolidationExtraction = instr
+		}
+		if instr := strings.TrimSpace(cfg.Memory.Instructions.MagmaIntentClassification); instr != "" {
+			magmaCfg.Consolidation.Prompts.IntentClassification = instr
+		}
+		log.Info().
+			Bool("enabled", true).
+			Str("provider", job.ProviderName).
+			Str("model", job.Model).
+			Str("specialist", job.Specialist).
+			Msg("magma_memory_llm_initialized")
 	}
 	ragOpts := []ragservice.Option{
 		ragservice.WithEmbeddingConfig(cfg.Embedding),

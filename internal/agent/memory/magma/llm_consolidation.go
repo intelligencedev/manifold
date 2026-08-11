@@ -101,6 +101,10 @@ func (s *Service) extractWithLLM(ctx context.Context, event EventNode) (llmExtra
 	return extracted, extracted.TemporalAttrs != (TemporalAttrs{}) || len(extracted.Entities) > 0 || len(extracted.CausalEdges) > 0
 }
 
+// DefaultConsolidationSystemPrompt returns the built-in consolidation
+// extraction prompt used when PromptConfig.ConsolidationExtraction is blank.
+func DefaultConsolidationSystemPrompt() string { return magmaConsolidationSystemPrompt }
+
 const magmaConsolidationSystemPrompt = `Extract MAGMA memory structure from the event. Return strict JSON only with optional keys:
 {"temporal":{"date":"YYYY-MM-DD","relative_to":"","offset":""},"entities":[{"name":"","type":"","role":""}],"causal":[{"cause":"","effect":"","confidence":0.0}]}
 Only include grounded facts from the event text.`

@@ -46,15 +46,24 @@ func (a *app) initSpecialists(ctx context.Context) error {
 		a.specRegistry.SetRequestInfoEnabled(config.RequestInfoEnabled(a.cfg.RequestInfoEnabled))
 		a.specRegistry.SetToolDiscovery(a.toolIndex, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
 	}
-	a.refreshEngineSystemPrompt()
 
-	if sp, ok, _ := specStore.GetByName(ctx, systemUserID, specialists.OrchestratorName); ok {
+	return nil
+}
+
+// bindSpecialistsToEngine applies the stored orchestrator overlay to the agent
+// engine. It must run after initAgentRuntime because the overlay mutates the
+// live engine; initSpecialists itself runs earlier so memory jobs can resolve
+// their assigned specialists.
+func (a *app) bindSpecialistsToEngine(ctx context.Context) {
+	a.refreshEngineSystemPrompt()
+	if a.specStore == nil {
+		return
+	}
+	if sp, ok, _ := a.specStore.GetByName(ctx, systemUserID, specialists.OrchestratorName); ok {
 		if err := a.applyOrchestratorUpdate(ctx, sp); err != nil {
 			log.Warn().Err(err).Msg("failed to apply orchestrator overlay")
 		}
 	} else {
 		a.refreshEngineSystemPrompt()
 	}
-
-	return nil
 }

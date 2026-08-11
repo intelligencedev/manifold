@@ -453,6 +453,28 @@ func (r *Registry) Get(name string) (*Agent, bool) {
 	return a, ok
 }
 
+// ConfiguredSystem returns the specialist's raw configured system text (the
+// value from specialist configuration, not the composed DefaultSystemPrompt).
+// Used by memory jobs so memory instruction overrides can replace this text
+// without the full agent runtime prompt envelope.
+func (r *Registry) ConfiguredSystem(name string) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, sc := range r.configs {
+		if strings.TrimSpace(sc.Name) == name {
+			return sc.System, true
+		}
+	}
+	return "", false
+}
+
 // Provider exposes the underlying LLM provider for a specialist.
 func (a *Agent) Provider() llm.Provider { return a.provider }
 

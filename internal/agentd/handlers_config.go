@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -27,6 +28,16 @@ type promptDefaults struct {
 	ToolDiscoveryInstructions  string `json:"toolDiscoveryInstructions"`
 	ToolDiscoveryDirective     string `json:"toolDiscoveryDirective"`
 	SkillDiscoveryInstructions string `json:"skillDiscoveryInstructions"`
+}
+
+// memoryPromptDefaults carries the built-in system prompt behind each memory
+// job, so the settings UI can show the real text instead of an empty textarea.
+// Read-only: it is ignored when settings are applied.
+type memoryPromptDefaults struct {
+	Evolving                  string `json:"evolving"`
+	BeliefDistillation        string `json:"beliefDistillation"`
+	MagmaConsolidation        string `json:"magmaConsolidation"`
+	MagmaIntentClassification string `json:"magmaIntentClassification"`
 }
 
 type agentdSettings struct {
@@ -69,7 +80,10 @@ type agentdSettings struct {
 	SummaryMaxSummaryChunkTokens        int    `json:"summaryMaxSummaryChunkTokens"`
 	SummaryCallTimeoutSeconds           int    `json:"summaryCallTimeoutSeconds"`
 	SummaryTokenBudget                  int    `json:"summaryTokenBudget"`
-	RequestInfoEnabled                  bool   `json:"requestInfoEnabled"`
+	// RequestInfoEnabled reports the effective global state. Read-only: the
+	// global gate is retired (always on) and request_info is disabled per
+	// specialist, so a value sent here is ignored.
+	RequestInfoEnabled bool `json:"requestInfoEnabled"`
 
 	PromptBaseSystem                string `json:"promptBaseSystem"`
 	PromptMemoryInstructions        string `json:"promptMemoryInstructions"`
@@ -82,10 +96,16 @@ type agentdSettings struct {
 	// the UI can show operators what a blank override falls back to. Read-only:
 	// it is ignored when settings are applied.
 	PromptDefaults promptDefaults `json:"promptDefaults"`
+	// MemoryPromptDefaults does the same for the per-job memory system prompts.
+	MemoryPromptDefaults memoryPromptDefaults `json:"memoryPromptDefaults"`
 
-	EmbedBaseURL                        string            `json:"embedBaseUrl"`
-	EmbedModel                          string            `json:"embedModel"`
-	EmbedAPIKey                         string            `json:"embedApiKey"`
+	EmbedBaseURL string `json:"embedBaseUrl"`
+	EmbedModel   string `json:"embedModel"`
+	EmbedAPIKey  string `json:"embedApiKey"`
+	// EmbedAPIKeySecret names the NamedSecret holding the embedding key. It is
+	// the supported way to set the credential; the raw key stays for configs
+	// that predate named secrets.
+	EmbedAPIKeySecret                   string            `json:"embedApiKeySecret"`
 	EmbedAPIHeader                      string            `json:"embedApiHeader"`
 	EmbedAPIHeaders                     map[string]string `json:"embedApiHeaders"`
 	EmbedPath                           string            `json:"embedPath"`
@@ -250,6 +270,9 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("persist encrypted credential: %w", err))
 		return
 	}
+	// Load the newly selected embedding secret into the live config so the
+	// endpoint keeps working without a restart.
+	resolveEmbeddingAPIKey(r.Context(), a.namedSecretsStore, a.cfg)
 	a.refreshLexMinifyRuntime()
 
 	// Rebuild primary LLM when provider credentials changed.
@@ -400,11 +423,28 @@ func persistConfigPatch(patch map[string]any) error {
 		if nested, ok := next.(map[string]any); ok {
 			if existing, ok := root[group].(map[string]any); ok {
 				restoreRedactedConfigValues(nested, existing)
+				// Merge instead of replace: editors that expose only part of a
+				// group (ConfigGroup.includeKeys, or a purpose-built form) would
+				// otherwise drop every key they do not render.
+				root[group] = mergeConfigGroup(existing, nested)
+				continue
 			}
 		}
 		root[group] = next
 	}
 	return writeConfigMap(root)
+}
+
+// mergeConfigGroup overlays patch onto existing, one level deep. Keys carried in
+// the patch win outright (including arrays); keys absent from the patch keep
+// their stored value.
+func mergeConfigGroup(existing, patch map[string]any) map[string]any {
+	merged := make(map[string]any, len(existing)+len(patch))
+	maps.Copy(merged, existing)
+	for key, value := range patch {
+		merged[configRootKey(merged, key)] = value
+	}
+	return merged
 }
 
 func configRootKey(root map[string]any, requested string) string {

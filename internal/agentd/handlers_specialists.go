@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"net/http"
 	"strings"
@@ -353,6 +354,9 @@ func copyAnyMap(in map[string]any) map[string]any {
 }
 
 func (a *app) applyOrchestratorUpdate(ctx context.Context, sp persist.Specialist) error {
+	if a.engine == nil {
+		return errors.New("orchestrator overlay requires an initialized agent engine")
+	}
 	provider := specialists.ApplyOrchestratorConfig(a.cfg, sp)
 
 	llm, err := a.buildProvider(a.cfg.LLMClient)

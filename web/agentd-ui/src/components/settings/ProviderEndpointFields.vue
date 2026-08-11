@@ -65,7 +65,7 @@ const apiKey = computed({
       <div class="space-y-1 col-span-3">
         <label
           :for="fieldID('base')"
-          class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+          class="block truncate whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
         >
           Base URL
         </label>
@@ -80,7 +80,7 @@ const apiKey = computed({
       <div class="space-y-1 col-span-2">
         <label
           :for="fieldID('model')"
-          class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+          class="block truncate whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
         >
           Model
         </label>
@@ -95,7 +95,7 @@ const apiKey = computed({
       <div class="space-y-1 col-span-1">
         <label
           :for="fieldID('path')"
-          class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+          class="block truncate whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
         >
           Path
         </label>
@@ -110,7 +110,7 @@ const apiKey = computed({
       <div class="space-y-1 col-span-3">
         <label
           :for="fieldID('header')"
-          class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+          class="block truncate whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
         >
           API Header
         </label>
@@ -122,20 +122,24 @@ const apiKey = computed({
           class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
         />
       </div>
+      <!-- apiKey slot: sections that store the credential as a named secret
+           replace this input with a secret picker. -->
       <div class="space-y-1 col-span-3">
-        <label
-          :for="fieldID('key')"
-          class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-        >
-          API Key
-        </label>
-        <input
-          :id="fieldID('key')"
-          v-model="apiKey"
-          type="password"
-          autocomplete="off"
-          class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-        />
+        <slot name="apiKey">
+          <label
+            :for="fieldID('key')"
+            class="block truncate whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+          >
+            API Key
+          </label>
+          <input
+            :id="fieldID('key')"
+            v-model="apiKey"
+            type="password"
+            autocomplete="off"
+            class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+          />
+        </slot>
       </div>
     </div>
 

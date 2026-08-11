@@ -254,6 +254,14 @@ export interface PromptDefaults {
   skillDiscoveryInstructions: string;
 }
 
+/** Built-in system prompt behind each memory job. Server-supplied, read-only. */
+export interface MemoryPromptDefaults {
+  evolving: string;
+  beliefDistillation: string;
+  magmaConsolidation: string;
+  magmaIntentClassification: string;
+}
+
 export interface AgentdSettings {
   serverConfig: Record<string, unknown>;
   configSource: string;
@@ -292,10 +300,14 @@ export interface AgentdSettings {
   promptSkillDiscoveryInstructions: string;
   /** Built-in text behind each overridable prompt block. Server-supplied and read-only. */
   promptDefaults: PromptDefaults;
+  /** Built-in system prompt behind each memory job. Server-supplied and read-only. */
+  memoryPromptDefaults: MemoryPromptDefaults;
 
   embedBaseUrl: string;
   embedModel: string;
   embedApiKey: string;
+  /** Name of the NamedSecret holding the embedding key; preferred over embedApiKey. */
+  embedApiKeySecret: string;
   embedApiHeader: string;
   embedApiHeaders: Record<string, string>;
   embedPath: string;

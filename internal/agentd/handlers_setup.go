@@ -142,20 +142,19 @@ func (a *app) applySetupComplete(req setupCompleteRequest) error {
 		a.cfg.Magma.Enabled = *req.MemoryEnabled
 	}
 
-	// Single embedding endpoint: only apply settings when memory is on.
-	if a.cfg.Memory.Enabled {
-		if strings.TrimSpace(req.EmbedAPIKey) != "" {
-			a.cfg.Embedding.APIKey = strings.TrimSpace(req.EmbedAPIKey)
-		} else if provider == "openai" && strings.TrimSpace(a.cfg.LLMClient.OpenAI.APIKey) != "" {
-			// Convenience: mark OpenAI key as embedding key when memory enabled.
-			a.cfg.Embedding.APIKey = a.cfg.LLMClient.OpenAI.APIKey
-		}
-		if strings.TrimSpace(req.EmbedBaseURL) != "" {
-			a.cfg.Embedding.BaseURL = strings.TrimSpace(req.EmbedBaseURL)
-		}
-		if strings.TrimSpace(req.EmbedModel) != "" {
-			a.cfg.Embedding.Model = strings.TrimSpace(req.EmbedModel)
-		}
+	// Single embedding endpoint, applied whether or not memory is on: retrieval,
+	// transit, and other lanes can use embeddings independently of memory.
+	if strings.TrimSpace(req.EmbedAPIKey) != "" {
+		a.cfg.Embedding.APIKey = strings.TrimSpace(req.EmbedAPIKey)
+	} else if provider == "openai" && strings.TrimSpace(a.cfg.LLMClient.OpenAI.APIKey) != "" {
+		// Convenience: reuse the OpenAI key for the OpenAI embedding endpoint.
+		a.cfg.Embedding.APIKey = a.cfg.LLMClient.OpenAI.APIKey
+	}
+	if strings.TrimSpace(req.EmbedBaseURL) != "" {
+		a.cfg.Embedding.BaseURL = strings.TrimSpace(req.EmbedBaseURL)
+	}
+	if strings.TrimSpace(req.EmbedModel) != "" {
+		a.cfg.Embedding.Model = strings.TrimSpace(req.EmbedModel)
 	}
 
 	if err := a.persistPrimaryCredential(); err != nil {
@@ -217,21 +216,14 @@ func applyProviderDefaultExtraParams(cfg *config.Config, provider string) {
 
 // seedDependentLLMClients gives every optional subsystem a complete, usable
 // client configuration during onboarding without enabling that subsystem.
+// Memory jobs no longer carry dedicated LLM clients; they bind specialists
+// (or fall back to the primary client) at runtime.
 func seedDependentLLMClients(cfg *config.Config) {
 	if cfg == nil {
 		return
 	}
 
 	cfg.Summary.LLMClient = cloneSetupLLMClient(cfg.LLMClient)
-	cfg.Memory.LLMClients.Evolving = cloneSetupLLMClient(cfg.LLMClient)
-	cfg.Memory.LLMClients.BeliefDistillation = cloneSetupLLMClient(cfg.LLMClient)
-	cfg.Memory.LLMClients.MagmaConsolidation = cloneSetupLLMClient(cfg.LLMClient)
-	cfg.EvolvingMemory.LLMClient = cloneSetupLLMClient(cfg.LLMClient)
-	cfg.BeliefMemory.LLMClient = cloneSetupLLMClient(cfg.LLMClient)
-	cfg.Magma.Consolidation.LLMClient = cloneSetupLLMClient(cfg.LLMClient)
-	cfg.Memory.Evolving.LLMClient = cloneSetupLLMClient(cfg.LLMClient)
-	cfg.Memory.Belief.LLMClient = cloneSetupLLMClient(cfg.LLMClient)
-	cfg.Memory.Magma.Consolidation.LLMClient = cloneSetupLLMClient(cfg.LLMClient)
 }
 
 func cloneSetupLLMClient(in config.LLMClientConfig) config.LLMClientConfig {
@@ -364,24 +356,29 @@ func persistPrimaryLLMConfig(cfg *config.Config, persistPrimaryAPIKey bool) erro
 	}
 
 	setNestedMapValue(root, []string{"summary", "llm_client"}, cfg.Summary.LLMClient)
-	setNestedMapValue(root, []string{"memory", "llmClients", "evolving"}, cfg.Memory.LLMClients.Evolving)
-	setNestedMapValue(root, []string{"memory", "llmClients", "beliefDistillation"}, cfg.Memory.LLMClients.BeliefDistillation)
-	setNestedMapValue(root, []string{"memory", "llmClients", "magmaConsolidation"}, cfg.Memory.LLMClients.MagmaConsolidation)
+	setNestedMapValue(root, []string{"memory", "specialists"}, cfg.Memory.Specialists)
+	setNestedMapValue(root, []string{"memory", "instructions"}, cfg.Memory.Instructions)
 
 	setNestedMapValue(root, []string{"memory", "enabled"}, cfg.Memory.Enabled)
-	if cfg.Memory.Enabled {
-		if cfg.Embedding.APIKey != "" && (persistPrimaryAPIKey || cfg.Embedding.APIKey != cfg.LLMClient.ActiveAPIKey()) {
-			setNestedMapValue(root, []string{"embedding", "apiKey"}, cfg.Embedding.APIKey)
-		}
-		if cfg.Embedding.BaseURL != "" {
-			setNestedMapValue(root, []string{"embedding", "baseURL"}, cfg.Embedding.BaseURL)
-		}
-		if cfg.Embedding.Model != "" {
-			setNestedMapValue(root, []string{"embedding", "model"}, cfg.Embedding.Model)
-		}
-		if cfg.Embedding.Path != "" {
-			setNestedMapValue(root, []string{"embedding", "path"}, cfg.Embedding.Path)
-		}
+	// The embedding endpoint is persisted regardless of memory: memory is only
+	// one of its consumers, and gating the write silently discarded an endpoint
+	// the operator had already configured.
+	// When a named secret owns the key, cfg.Embedding.APIKey holds the resolved
+	// plaintext; persist only the reference so the secret is never written out.
+	if secret := strings.TrimSpace(cfg.Embedding.APIKeySecret); secret != "" {
+		setNestedMapValue(root, []string{"embedding", "apiKeySecret"}, secret)
+		setNestedMapValue(root, []string{"embedding", "apiKey"}, "")
+	} else if cfg.Embedding.APIKey != "" && (persistPrimaryAPIKey || cfg.Embedding.APIKey != cfg.LLMClient.ActiveAPIKey()) {
+		setNestedMapValue(root, []string{"embedding", "apiKey"}, cfg.Embedding.APIKey)
+	}
+	if cfg.Embedding.BaseURL != "" {
+		setNestedMapValue(root, []string{"embedding", "baseURL"}, cfg.Embedding.BaseURL)
+	}
+	if cfg.Embedding.Model != "" {
+		setNestedMapValue(root, []string{"embedding", "model"}, cfg.Embedding.Model)
+	}
+	if cfg.Embedding.Path != "" {
+		setNestedMapValue(root, []string{"embedding", "path"}, cfg.Embedding.Path)
 	}
 
 	b, err := yaml.Marshal(root)

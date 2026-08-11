@@ -26,9 +26,13 @@
         </button>
       </header>
       <div class="space-y-4 p-4">
+        <!-- root: the header above already names this group, so the editor must
+             not repeat it as a legend over the same fields. -->
         <ConfigValueField
           :label="group.title"
           :model-value="drafts[group.key]"
+          :provider-override="providerOverride"
+          root
           @update:model-value="drafts[group.key] = $event"
         />
       </div>
@@ -53,6 +57,8 @@ const props = defineProps<{
   config: Record<string, unknown>;
   groups: ConfigGroup[];
   saving?: boolean;
+  /** Provider owned by an outer control; hides nested provider pickers. */
+  providerOverride?: string;
 }>();
 
 defineEmits<{ save: [group: string, value: unknown] }>();

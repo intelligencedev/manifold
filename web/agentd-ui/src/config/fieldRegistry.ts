@@ -40,7 +40,8 @@ const focusedFields: SettingField[] = [
   { key: "environment", configPath: "agentdSettings.environment", channel: "focused", section: "general" },
   { key: "serviceVersion", configPath: "agentdSettings.serviceVersion", channel: "focused", section: "general" },
   { key: "otelServiceName", configPath: "agentdSettings.otelServiceName", channel: "focused", section: "general" },
-  { key: "requestInfoEnabled", configPath: "agentdSettings.requestInfoEnabled", channel: "focused", section: "general" },
+  // requestInfoEnabled is intentionally unregistered: it is always on globally
+  // and opted out per specialist, so no settings form edits it.
 
   // Primary LLM
   { key: "llmProvider", configPath: "agentdSettings.llmProvider", channel: "focused", section: "llm" },
@@ -76,6 +77,7 @@ const focusedFields: SettingField[] = [
   { key: "embedPath", configPath: "agentdSettings.embedPath", channel: "focused", section: "embeddings" },
   { key: "embedApiHeader", configPath: "agentdSettings.embedApiHeader", channel: "focused", section: "embeddings" },
   { key: "embedApiKey", configPath: "agentdSettings.embedApiKey", channel: "focused", section: "embeddings" },
+  { key: "embedApiKeySecret", configPath: "agentdSettings.embedApiKeySecret", channel: "focused", section: "embeddings" },
   { key: "embedApiHeaders", configPath: "agentdSettings.embedApiHeaders", channel: "focused", section: "embeddings" },
   { key: "embedInstructionMode", configPath: "agentdSettings.embedInstructionMode", channel: "focused", section: "embeddings" },
   { key: "embedInstructionFormat", configPath: "agentdSettings.embedInstructionFormat", channel: "focused", section: "embeddings" },

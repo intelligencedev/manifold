@@ -80,49 +80,53 @@ type app struct {
 	evolvingSessionTTL      time.Duration
 	rememMaxInnerSteps      int
 	beliefLLM               llmpkg.Provider
-	beliefModel             string
-	engine                  *agent.Engine
-	agentCallTool           *agenttools.AgentCallTool
-	chatStore               persist.ChatStore
-	activityStore           persist.SpecialistActivityStore
-	llmRequestStore         persist.LLMRequestStore
-	chatMemory              *memory.Manager
-	runs                    *runStore
-	inputRequests           *inputRequestBroker
-	playgroundHandler       http.Handler
-	playgroundService       *playground.Service
-	projectsService         projects.ProjectService
-	workspaceManager        workspaces.WorkspaceManager
-	warppToolMu             sync.Mutex
-	authStore               *auth.Store
-	authProvider            auth.Provider
-	specStore               persist.SpecialistsStore
-	teamStore               persist.SpecialistTeamsStore
-	namedSecretsStore       persist.NamedSecretsStore
-	mcpStore                persist.MCPStore
-	userPrefsStore          persist.UserPreferencesStore
-	commandPolicyStore      persist.CommandPolicyStore
-	mcpManager              *mcpclient.Manager
-	mcpPool                 *mcpclient.MCPServerPool
-	startupMCPOAuthIDs      []int64
-	mcpOAuthStateMu         sync.Mutex
-	mcpOAuthStates          map[string]pendingMCPOAuthState
-	mcpOAuthCompleted       func(serverID int64)
-	listenAddr              string
-	publicURL               string
-	tokenMetrics            []tokenMetricsProvider
-	memoryMetrics           []memoryMetricsProvider
-	traceMetrics            []traceMetricsProvider
-	runMetrics              *clickhouseRunMetrics
-	logMetrics              []logMetricsProvider
-	transitService          *transitdomain.Service
-	ragService              *ragservice.Service
-	pulseRuntime            *pulseRuntime
-	fleetBus                *fleet.Bus
-	trustService            *trust.Service
-	constitutionSvc         *constitution.Service
-	zeroMemSvc              *zeroMemService
-	extraPools              []*pgxpool.Pool
+	// beliefSystemPrompt overrides the built-in belief distiller system text when set.
+	beliefSystemPrompt string
+	// evolvingSystemPrompt overrides the built-in ReMem system text when set.
+	evolvingSystemPrompt string
+	beliefModel          string
+	engine               *agent.Engine
+	agentCallTool        *agenttools.AgentCallTool
+	chatStore            persist.ChatStore
+	activityStore        persist.SpecialistActivityStore
+	llmRequestStore      persist.LLMRequestStore
+	chatMemory           *memory.Manager
+	runs                 *runStore
+	inputRequests        *inputRequestBroker
+	playgroundHandler    http.Handler
+	playgroundService    *playground.Service
+	projectsService      projects.ProjectService
+	workspaceManager     workspaces.WorkspaceManager
+	warppToolMu          sync.Mutex
+	authStore            *auth.Store
+	authProvider         auth.Provider
+	specStore            persist.SpecialistsStore
+	teamStore            persist.SpecialistTeamsStore
+	namedSecretsStore    persist.NamedSecretsStore
+	mcpStore             persist.MCPStore
+	userPrefsStore       persist.UserPreferencesStore
+	commandPolicyStore   persist.CommandPolicyStore
+	mcpManager           *mcpclient.Manager
+	mcpPool              *mcpclient.MCPServerPool
+	startupMCPOAuthIDs   []int64
+	mcpOAuthStateMu      sync.Mutex
+	mcpOAuthStates       map[string]pendingMCPOAuthState
+	mcpOAuthCompleted    func(serverID int64)
+	listenAddr           string
+	publicURL            string
+	tokenMetrics         []tokenMetricsProvider
+	memoryMetrics        []memoryMetricsProvider
+	traceMetrics         []traceMetricsProvider
+	runMetrics           *clickhouseRunMetrics
+	logMetrics           []logMetricsProvider
+	transitService       *transitdomain.Service
+	ragService           *ragservice.Service
+	pulseRuntime         *pulseRuntime
+	fleetBus             *fleet.Bus
+	trustService         *trust.Service
+	constitutionSvc      *constitution.Service
+	zeroMemSvc           *zeroMemService
+	extraPools           []*pgxpool.Pool
 }
 
 type tokenMetricsProvider interface {

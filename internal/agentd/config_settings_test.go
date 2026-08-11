@@ -3,9 +3,17 @@ package agentd
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
+	yaml "gopkg.in/yaml.v3"
+
+	"manifold/internal/agent/memory"
+	"manifold/internal/agent/memory/belief"
+	"manifold/internal/agent/memory/magma"
 	"manifold/internal/agent/prompts"
 	"manifold/internal/config"
 )
@@ -31,6 +39,45 @@ func TestAgentdSettings_ServerConfigIsSerializedForTheFrontend(t *testing.T) {
 	}
 	if serverConfig["workdir"] != "/workspace" || serverConfig["maxSteps"] != float64(12) {
 		t.Fatalf("expected complete server config in response, got %#v", serverConfig)
+	}
+}
+
+// The panel pre-fills its instruction textareas from these keys, so the wire
+// names must stay stable and the text must survive writeJSON's redaction.
+func TestAgentdSettings_MemoryPromptDefaultsSurviveSerialization(t *testing.T) {
+	t.Parallel()
+
+	recorder := httptest.NewRecorder()
+	writeJSON(recorder, 200, currentAgentdSettings(&config.Config{}))
+
+	var response struct {
+		MemoryPromptDefaults struct {
+			Evolving                  string `json:"evolving"`
+			BeliefDistillation        string `json:"beliefDistillation"`
+			MagmaConsolidation        string `json:"magmaConsolidation"`
+			MagmaIntentClassification string `json:"magmaIntentClassification"`
+		} `json:"memoryPromptDefaults"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode settings response: %v", err)
+	}
+
+	got := map[string]string{
+		"evolving":                  response.MemoryPromptDefaults.Evolving,
+		"beliefDistillation":        response.MemoryPromptDefaults.BeliefDistillation,
+		"magmaConsolidation":        response.MemoryPromptDefaults.MagmaConsolidation,
+		"magmaIntentClassification": response.MemoryPromptDefaults.MagmaIntentClassification,
+	}
+	for key, value := range got {
+		if strings.TrimSpace(value) == "" {
+			t.Fatalf("memoryPromptDefaults.%s was empty in the JSON response", key)
+		}
+	}
+	if got["evolving"] != memory.DefaultReMemSystemPrompt() {
+		t.Fatal("evolving prompt was altered in transit")
+	}
+	if got["magmaIntentClassification"] != magma.DefaultIntentSystemPrompt() {
+		t.Fatal("magma intent prompt was altered in transit")
 	}
 }
 
@@ -347,5 +394,96 @@ func TestCurrentAgentdSettings_ExposesPromptDefaults(t *testing.T) {
 	// Defaults are informational; the stored overrides stay empty.
 	if settings.PromptBaseSystem != "" {
 		t.Fatalf("unset override leaked default text: %q", settings.PromptBaseSystem)
+	}
+}
+
+func TestCurrentAgentdSettings_ExposesMemoryPromptDefaults(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Config{}
+	cfg.BeliefMemory.Distillation.MaxCandidatesPerEpisode = 7
+	settings := currentAgentdSettings(cfg)
+	defaults := settings.MemoryPromptDefaults
+
+	if defaults.Evolving != memory.DefaultReMemSystemPrompt() {
+		t.Fatal("evolving/ReMem default not exposed to the UI")
+	}
+	if defaults.MagmaConsolidation != magma.DefaultConsolidationSystemPrompt() {
+		t.Fatal("magma consolidation default not exposed to the UI")
+	}
+	if defaults.MagmaIntentClassification != magma.DefaultIntentSystemPrompt() {
+		t.Fatal("magma intent default not exposed to the UI")
+	}
+	// The belief prompt embeds the configured candidate cap, so the text the UI
+	// shows must match what the distiller actually sends.
+	if defaults.BeliefDistillation != belief.DefaultSystemPrompt(7) {
+		t.Fatal("belief default not rendered with the configured candidate cap")
+	}
+	if !strings.Contains(defaults.BeliefDistillation, "at most 7 candidates") {
+		t.Fatalf("belief default did not pick up the configured cap: %q", defaults.BeliefDistillation)
+	}
+	// Defaults are informational; the stored overrides stay empty.
+	if settings.ServerConfig != nil && settings.ServerConfig.Memory.Instructions.Evolving != "" {
+		t.Fatal("unset memory instruction leaked default text into config")
+	}
+}
+
+// A group editor that renders only part of a group (ConfigGroup.includeKeys, or
+// a purpose-built form) must not wipe the keys it does not show.
+func TestPersistConfigPatch_PreservesUnrenderedGroupKeys(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Chdir(tmpDir)
+
+	original := `exec:
+  maxCommandSeconds: 45
+  blockBinaries: []
+  commandRules:
+    - id: default:cat
+      decision: allow
+  sandbox:
+    enabled: true
+    readPaths:
+      - /private/etc/ssl
+`
+	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(original), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	// Patch carries only the two keys the execution-policy editor renders.
+	patch := map[string]any{
+		"exec": map[string]any{
+			"commandRules":  []any{map[string]any{"id": "custom:rg", "decision": "allow"}},
+			"blockBinaries": []any{"curl"},
+		},
+	}
+	if err := persistConfigPatch(patch); err != nil {
+		t.Fatalf("persistConfigPatch() error: %v", err)
+	}
+
+	contents, err := os.ReadFile(filepath.Join(tmpDir, "config.yaml"))
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	var root map[string]any
+	if err := yaml.Unmarshal(contents, &root); err != nil {
+		t.Fatalf("parse config: %v", err)
+	}
+	execCfg, ok := root["exec"].(map[string]any)
+	if !ok {
+		t.Fatalf("exec group missing after patch: %#v", root)
+	}
+	if execCfg["maxCommandSeconds"] != 45 {
+		t.Fatalf("maxCommandSeconds dropped by partial patch: %#v", execCfg["maxCommandSeconds"])
+	}
+	sandbox, ok := execCfg["sandbox"].(map[string]any)
+	if !ok || sandbox["enabled"] != true {
+		t.Fatalf("sandbox settings dropped by partial patch: %#v", execCfg["sandbox"])
+	}
+	rules, ok := execCfg["commandRules"].([]any)
+	if !ok || len(rules) != 1 {
+		t.Fatalf("expected patched command rules, got %#v", execCfg["commandRules"])
+	}
+	if rule, ok := rules[0].(map[string]any); !ok || rule["id"] != "custom:rg" {
+		t.Fatalf("command rules not replaced by the patch: %#v", rules[0])
 	}
 }

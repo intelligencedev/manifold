@@ -423,6 +423,7 @@ func (a *app) newBeliefDistiller() belief.Distiller {
 		return belief.LLMDistiller{Config: belief.LLMDistillerConfig{
 			LLM:                    a.beliefLLM,
 			Model:                  a.beliefModel,
+			SystemPrompt:           a.beliefSystemPrompt,
 			MaxCandidates:          a.cfg.BeliefMemory.Distillation.MaxCandidatesPerEpisode,
 			MinCandidateConfidence: a.cfg.BeliefMemory.Distillation.MinCandidateConfidence,
 			AutoApplyMinConfidence: a.cfg.BeliefMemory.Distillation.AutoApplyMinConfidence,

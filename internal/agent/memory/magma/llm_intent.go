@@ -43,6 +43,10 @@ func (q QueryEngine) classifyIntentWithLLM(ctx context.Context, query string) (I
 	return intent, intent != 0
 }
 
+// DefaultIntentSystemPrompt returns the built-in intent classification prompt
+// used when PromptConfig.IntentClassification is blank.
+func DefaultIntentSystemPrompt() string { return magmaIntentSystemPrompt }
+
 const magmaIntentSystemPrompt = `Classify the memory retrieval query into one or more MAGMA intents. Return strict JSON only:
 {"intents":["temporal"|"entity"|"semantic"|"causal"]}
 Use temporal for before/after/when questions, entity for people/things/relationships, causal for why/cause/effect questions, and semantic for broad topical recall.`

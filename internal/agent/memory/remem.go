@@ -35,6 +35,7 @@ type ReMemController struct {
 	memory        *EvolvingMemory
 	llm           llm.Provider
 	model         string
+	systemPrompt  string
 	maxInnerSteps int // max THINK/REFINE iterations before forcing ACT
 
 	minTraceStepsForStrategy int
@@ -42,9 +43,12 @@ type ReMemController struct {
 
 // ReMemConfig configures the ReMem controller.
 type ReMemConfig struct {
-	Memory        *EvolvingMemory
-	LLM           llm.Provider
-	Model         string
+	Memory *EvolvingMemory
+	LLM    llm.Provider
+	Model  string
+	// SystemPrompt overrides the built-in ReMem system text when non-empty.
+	// Used for memory-system instruction overrides and specialist system text.
+	SystemPrompt  string
 	MaxInnerSteps int // default 5
 
 	// MinTraceStepsForStrategy gates strategy-card generation for trivial tasks.
@@ -67,9 +71,17 @@ func NewReMemController(cfg ReMemConfig) *ReMemController {
 		memory:                   cfg.Memory,
 		llm:                      cfg.LLM,
 		model:                    cfg.Model,
+		systemPrompt:             strings.TrimSpace(cfg.SystemPrompt),
 		maxInnerSteps:            maxInner,
 		minTraceStepsForStrategy: minTraceStepsForStrategy,
 	}
+}
+
+func (rc *ReMemController) effectiveSystemPrompt() string {
+	if rc != nil && strings.TrimSpace(rc.systemPrompt) != "" {
+		return rc.systemPrompt
+	}
+	return reMemSystemPrompt()
 }
 
 // Returns the final action content and any accumulated reasoning trace.
@@ -100,7 +112,7 @@ func (rc *ReMemController) Execute(ctx context.Context, task string, _ []llm.Too
 		// Call LLM. ReMem responses are pure JSON, never tool calls, so we
 		// intentionally pass nil for tool schemas to keep the prompt small.
 		msgs := []llm.Message{
-			{Role: "system", Content: reMemSystemPrompt()},
+			{Role: "system", Content: rc.effectiveSystemPrompt()},
 			{Role: "user", Content: prompt},
 		}
 
@@ -214,7 +226,7 @@ func (rc *ReMemController) forceFinalAct(ctx context.Context, task string, retri
 	prompt := rc.buildPrompt(task, retrieved, trace)
 	prompt += "\n\nYou have used your memory-preparation budget; hand off to the main agent now. Respond with an ACT JSON object."
 	msgs := []llm.Message{
-		{Role: "system", Content: reMemSystemPrompt()},
+		{Role: "system", Content: rc.effectiveSystemPrompt()},
 		{Role: "user", Content: prompt},
 	}
 	// ReMem responses are pure JSON, not tool calls, so no tool schemas are forwarded.
@@ -262,6 +274,11 @@ func (rc *ReMemController) buildPrompt(task string, retrieved []*MemoryEntry, tr
 
 	return prompt.String()
 }
+
+// DefaultReMemSystemPrompt returns the built-in ReMem system prompt. It backs
+// the settings UI so operators can see and edit the text a blank
+// memory.instructions.evolving falls back to.
+func DefaultReMemSystemPrompt() string { return reMemSystemPrompt() }
 
 // reMemSystemPrompt returns the system prompt for ReMem mode.
 func reMemSystemPrompt() string {

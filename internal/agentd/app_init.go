@@ -23,10 +23,19 @@ func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.
 	if err := app.initPersistentServices(ctx, cfg); err != nil {
 		return nil, err
 	}
+	// Specialists must load before memory LLM binding so memory jobs can resolve
+	// assigned specialists for provider/model/system instructions.
+	if err := app.initSpecialists(ctx); err != nil {
+		return nil, err
+	}
+	app.rebindMagmaMemorySpecialist(cfg, startup.llm, startup.httpClient)
 	app.initEvolvingSessionJanitor(ctx, cfg)
 	if err := app.initAgentRuntime(startup.agentRuntimeDeps(ctx, cfg)); err != nil {
 		return nil, err
 	}
+	// The orchestrator overlay mutates the live engine, so it binds only after
+	// the agent runtime exists.
+	app.bindSpecialistsToEngine(ctx)
 
 	if err := app.initChatMemory(cfg, startup.mgr, startup.summaryLLM, startup.summaryModel); err != nil {
 		return nil, err
@@ -37,10 +46,6 @@ func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.
 	app.initProjectServices(cfg)
 
 	if err := app.initAuth(ctx); err != nil {
-		return nil, err
-	}
-
-	if err := app.initSpecialists(ctx); err != nil {
 		return nil, err
 	}
 

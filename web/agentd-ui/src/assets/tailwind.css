@@ -145,6 +145,39 @@
   }
 }
 
+@layer components {
+  /* Shared settings-form primitives. Every settings input should route through
+     these so the Memory panel and the config editors match the hand-written
+     forms in SettingsView instead of rendering unstyled. */
+  .field-label {
+    @apply block font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground;
+  }
+
+  .field-input {
+    /* border-solid is explicit: without a border-style the 1px width computes
+       to 0 and the control renders with no visible edge. */
+    @apply w-full rounded border border-solid border-border/70 bg-surface-muted/60 px-3 py-2 text-sm text-foreground;
+  }
+
+  .field-input:focus {
+    @apply border-accent outline-none ring-2 ring-ring/40;
+  }
+
+  .field-input::placeholder {
+    @apply text-faint-foreground;
+  }
+
+  .field-input:disabled {
+    @apply cursor-not-allowed opacity-60;
+  }
+
+  /* Caption for a nested group of fields: readable without the heavy
+     bordered-fieldset nesting the recursive editor used to emit. */
+  .field-group-caption {
+    @apply font-mono text-[11px] uppercase tracking-[0.12em] text-subtle-foreground;
+  }
+}
+
 @layer utilities {
   /* .halo-rail and .halo-surface are defined (flat, stroke-based) in
      assets/halo.css, which loads unlayered and always wins the cascade.

@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	"manifold/internal/agent/memory"
+	"manifold/internal/agent/memory/belief"
+	"manifold/internal/agent/memory/magma"
 	"manifold/internal/agent/prompts"
 	"manifold/internal/config"
 )
@@ -69,12 +72,20 @@ func projectPromptAgentdSettings(settings *agentdSettings, cfg *config.Config) {
 		ToolDiscoveryDirective:     builtin.ToolDiscoveryDirective,
 		SkillDiscoveryInstructions: builtin.SkillDiscoveryInstructions,
 	}
+	settings.MemoryPromptDefaults = memoryPromptDefaults{
+		Evolving: memory.DefaultReMemSystemPrompt(),
+		// Rendered with the configured cap so the shown text matches what runs.
+		BeliefDistillation:        belief.DefaultSystemPrompt(cfg.BeliefMemory.Distillation.MaxCandidatesPerEpisode),
+		MagmaConsolidation:        magma.DefaultConsolidationSystemPrompt(),
+		MagmaIntentClassification: magma.DefaultIntentSystemPrompt(),
+	}
 }
 
 func projectEmbeddingAgentdSettings(settings *agentdSettings, cfg *config.Config) {
 	settings.EmbedBaseURL = cfg.Embedding.BaseURL
 	settings.EmbedModel = cfg.Embedding.Model
 	settings.EmbedAPIKey = cfg.Embedding.APIKey
+	settings.EmbedAPIKeySecret = cfg.Embedding.APIKeySecret
 	settings.EmbedAPIHeader = cfg.Embedding.APIHeader
 	settings.EmbedAPIHeaders = cfg.Embedding.Headers
 	settings.EmbedPath = cfg.Embedding.Path
@@ -206,7 +217,6 @@ func applyAgentdSettings(cfg *config.Config, settings agentdSettings) error {
 		return err
 	}
 	applySummarySettings(cfg, settings)
-	applyRequestInfoSettings(cfg, settings)
 	applyLexMinifySettings(cfg, settings)
 	applyPromptOverrideSettings(cfg, settings)
 	applyEmbeddingSettings(cfg, settings)
@@ -220,10 +230,6 @@ func applyAgentdSettings(cfg *config.Config, settings agentdSettings) error {
 	applyWebSettings(cfg, settings)
 	applyDatabaseSettings(cfg, settings)
 	return nil
-}
-
-func applyRequestInfoSettings(cfg *config.Config, settings agentdSettings) {
-	cfg.RequestInfoEnabled = boolPtr(settings.RequestInfoEnabled)
 }
 
 func applyPromptOverrideSettings(cfg *config.Config, settings agentdSettings) {
@@ -285,7 +291,12 @@ func applyEmbeddingSettings(cfg *config.Config, settings agentdSettings) {
 	if settings.EmbedModel != "" {
 		cfg.Embedding.Model = settings.EmbedModel
 	}
-	if settings.EmbedAPIKey != "" {
+	// The picker is authoritative, including its "None" option, so an empty
+	// value clears the reference rather than being ignored like a blank text
+	// field. The caller re-resolves the secret so the running config keeps a
+	// usable key; the inline value is only cleared on the persisted side.
+	cfg.Embedding.APIKeySecret = strings.TrimSpace(settings.EmbedAPIKeySecret)
+	if settings.EmbedAPIKey != "" && cfg.Embedding.APIKeySecret == "" {
 		cfg.Embedding.APIKey = settings.EmbedAPIKey
 	}
 	if settings.EmbedAPIHeader != "" {

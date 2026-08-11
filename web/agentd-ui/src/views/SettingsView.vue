@@ -303,24 +303,6 @@
             </div>
           </div>
         </fieldset>
-        <fieldset class="space-y-4">
-          <legend class="text-sm font-semibold text-foreground">
-            Interactive Tools
-          </legend>
-          <p class="text-xs text-subtle-foreground">
-            Defaults for agents that can pause to ask the user for missing
-            information.
-          </p>
-          <label class="inline-flex items-center gap-2">
-            <input
-              id="request-info-enabled"
-              type="checkbox"
-              class="h-4 w-4"
-              v-model="agentdSettings.requestInfoEnabled"
-            />
-            <span class="text-sm text-foreground">Enable request_info</span>
-          </label>
-        </fieldset>
       </template>
 
       <!-- Primary LLM -->
@@ -340,17 +322,20 @@
               >
                 Provider
               </label>
+              <!-- Options come from the shared list: a hard-coded subset here
+                   rendered blank for providers like OpenRouter. -->
               <select
                 id="llm-provider"
                 v-model="agentdSettings.llmProvider"
                 class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
               >
-                <option value="openai">OpenAI / compatible</option>
-                <option value="openai-account">ChatGPT subscription</option>
-                <option value="anthropic">Anthropic</option>
-                <option value="anthropic-account">Claude subscription</option>
-                <option value="google">Google</option>
-                <option value="local">Local</option>
+                <option
+                  v-for="option in llmProviderOptions"
+                  :key="option.value"
+                  :value="option.value"
+                >
+                  {{ option.label }}
+                </option>
               </select>
             </div>
             <div class="space-y-1">
@@ -402,51 +387,24 @@
           :config="agentdSettings.serverConfig"
           :groups="providerConfigGroups"
           :saving="agentdSaving"
+          :provider-override="agentdSettings.llmProvider"
           @save="saveConfigGroup"
         />
       </template>
       <template v-if="activeSection === 'memory'">
-        <fieldset class="space-y-4">
-          <legend class="text-sm font-semibold text-foreground">
-            Agent Memory
-          </legend>
-          <p class="text-xs text-subtle-foreground">
-            Leave memory off until the core chat path works. Enabling memory
-            activates evolving memory, beliefs, and MAGMA.
-          </p>
-          <label class="inline-flex items-center gap-2">
-            <input
-              id="memory-enabled"
-              type="checkbox"
-              class="h-4 w-4"
-              v-model="agentdSettings.memoryEnabled"
-            />
-            <span class="text-sm text-foreground">Enable memory</span>
-          </label>
-          <p
-            v-if="agentdSettings.memoryEnabled"
-            class="text-xs text-subtle-foreground"
-          >
-            Configure the embedding endpoint under the Embeddings section. It is
-            only used while memory is enabled.
-          </p>
-        </fieldset>
-        <fieldset class="space-y-4">
-          <legend class="text-sm font-semibold text-foreground">
-            Memory configuration
-          </legend>
-          <p class="text-xs text-subtle-foreground">
-            Configure each memory subsystem independently. These settings stay
-            visible even when memory is disabled, so the next enablement is
-            predictable.
-          </p>
-          <ConfigGroupsForm
-            :config="agentdSettings.serverConfig"
-            :groups="memoryConfigGroups"
-            :saving="agentdSaving"
-            @save="saveConfigGroup"
-          />
-        </fieldset>
+        <MemorySettingsPanel
+          :settings="agentdSettings"
+          :saving="agentdSaving"
+          @save="saveMemorySettings"
+        />
+        <!-- Archaeology lives here: it is a memory lane, and a separate nav
+             entry hid it from the settings it belongs with. -->
+        <ConfigGroupsForm
+          :config="agentdSettings.serverConfig"
+          :groups="archaeologyConfigGroups"
+          :saving="agentdSaving"
+          @save="saveConfigGroup"
+        />
       </template>
 
       <!-- Summarization -->
@@ -952,15 +910,7 @@
 
       <!-- Embeddings -->
       <template v-if="activeSection === 'embeddings'">
-        <div
-          v-if="!agentdSettings.memoryEnabled"
-          data-memory-gate
-          class="rounded-md border border-border/60 bg-surface-muted/40 p-3 text-sm text-subtle-foreground"
-        >
-          Embeddings apply only when memory is enabled. Turn on Memory first,
-          then configure this single embedding endpoint.
-        </div>
-        <div v-if="agentdSettings.memoryEnabled" class="space-y-6">
+        <div class="space-y-6">
           <fieldset class="space-y-4">
             <legend class="text-sm font-semibold text-foreground">
               Embedding Provider
@@ -982,6 +932,32 @@
               @update:api-header="agentdSettings.embedApiHeader = $event"
               @update:api-key="agentdSettings.embedApiKey = $event"
             >
+              <!-- The credential is chosen from Settings → Secrets rather than
+                   typed here, so it stays encrypted at rest. -->
+              <template #apiKey>
+                <!-- Same label markup as the fields beside it so the control
+                     below lines up. Secrets are managed in Settings → Secrets. -->
+                <label
+                  for="embed-api-key-secret"
+                  class="block truncate whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                >
+                  API Key Secret
+                </label>
+                <!-- flex wrapper: DropdownSelect's root is inline-flex, whose
+                     line box would otherwise sit lower than the plain inputs
+                     beside it. -->
+                <div class="flex">
+                  <DropdownSelect
+                    id="embed-api-key-secret"
+                    v-model="agentdSettings.embedApiKeySecret"
+                    :options="embedSecretOptions"
+                    class="w-full"
+                    aria-label="Named secret for the embedding API key"
+                    :disabled="namedSecretsLoading"
+                  />
+                </div>
+              </template>
+
               <template #extra>
                 <div class="grid gap-4 grid-cols-2">
                   <div class="space-y-1">
@@ -1428,9 +1404,8 @@
             </div>
           </div>
         </fieldset>
-        <ConfigGroupsForm
-          :config="agentdSettings.serverConfig"
-          :groups="executionConfigGroups"
+        <ExecutionPolicyEditor
+          :config="execConfig"
           :saving="agentdSaving"
           @save="saveConfigGroup"
         />
@@ -1736,24 +1711,6 @@
       </template>
 
       <!-- Archaeology -->
-      <template v-if="activeSection === 'archaeology'">
-        <fieldset class="space-y-4">
-          <legend class="text-sm font-semibold text-foreground">
-            Decision archaeology
-          </legend>
-          <p class="text-xs text-subtle-foreground">
-            Configure decision lineage, provenance capture, retrieval, and the
-            guardrails around candidate activation.
-          </p>
-          <ConfigGroupsForm
-            :config="agentdSettings.serverConfig"
-            :groups="archaeologyConfigGroups"
-            :saving="agentdSaving"
-            @save="saveConfigGroup"
-          />
-        </fieldset>
-      </template>
-
       <!-- Runtime & Tools -->
       <template v-if="activeSection === 'runtime'">
         <fieldset class="space-y-4">
@@ -1997,7 +1954,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import {
   fetchAgentdSettings,
   fetchProviderOAuthAccounts,
@@ -2011,6 +1968,7 @@ import {
   type PromptPreview,
 } from "@/api/client";
 import { startMCPOAuth } from "@/api/mcp";
+import { llmProviderOptions } from "@/constants/llmProviders";
 import type { MCPServer } from "@/types/mcp";
 import {
   connectDesktopMCPOAuth,
@@ -2026,11 +1984,14 @@ import {
 import { availableLanguages } from "@/lib/tts/supertonic/constants";
 import { useTtsStore } from "@/stores/tts";
 import DropdownSelect from "@/components/DropdownSelect.vue";
+import { listNamedSecrets, type NamedSecret } from "@/api/secrets";
 import MCPServersPanel from "@/components/settings/MCPServersPanel.vue";
 import NamedSecretsPanel from "@/components/settings/NamedSecretsPanel.vue";
 import ConfigGroupsForm, {
   type ConfigGroup,
 } from "@/components/settings/ConfigGroupsForm.vue";
+import ExecutionPolicyEditor from "@/components/settings/ExecutionPolicyEditor.vue";
+import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
 import { useThemeStore } from "@/stores/theme";
 import type { ThemeChoice } from "@/theme/themes";
@@ -2269,9 +2230,16 @@ const defaultAgentdSettings: AgentdSettings = {
     toolDiscoveryDirective: "",
     skillDiscoveryInstructions: "",
   },
+  memoryPromptDefaults: {
+    evolving: "",
+    beliefDistillation: "",
+    magmaConsolidation: "",
+    magmaIntentClassification: "",
+  },
   embedBaseUrl: "https://api.openai.com",
   embedModel: "text-embedding-3-small",
   embedApiKey: "",
+  embedApiKeySecret: "",
   embedApiHeader: "Authorization",
   embedApiHeaders: {},
   embedPath: "/v1/embeddings",
@@ -2693,6 +2661,10 @@ function normalizeAgentdSettings(
     ...defaultAgentdSettings.promptDefaults,
     ...(input?.promptDefaults ?? {}),
   };
+  merged.memoryPromptDefaults = {
+    ...defaultAgentdSettings.memoryPromptDefaults,
+    ...(input?.memoryPromptDefaults ?? {}),
+  };
   seedPromptOverrideDefaults(merged);
   merged.summaryTokenBudget = effectiveSummaryTokenBudget(merged);
   return merged;
@@ -2758,6 +2730,28 @@ async function saveConfigGroup(group: string, value: unknown) {
   } catch (error: any) {
     agentdSaveError.value =
       error?.response?.data?.error ?? `Unable to save ${group}`;
+  } finally {
+    agentdSaving.value = false;
+  }
+}
+
+async function saveMemorySettings(payload: {
+  memoryEnabled: boolean;
+  configPatch: Record<string, unknown>;
+}) {
+  if (agentdSaving.value) return;
+  agentdSaving.value = true;
+  agentdSaveError.value = "";
+  try {
+    const saved = await updateAgentdSettings({
+      memoryEnabled: payload.memoryEnabled,
+      configPatch: payload.configPatch,
+    } as Partial<AgentdSettings> as AgentdSettings);
+    agentdSettings.value = normalizeAgentdSettings(saved);
+    agentdSuccess.value = "Memory settings saved. Restart required.";
+  } catch (error: any) {
+    agentdSaveError.value =
+      error?.response?.data?.error ?? "Unable to save memory settings";
   } finally {
     agentdSaving.value = false;
   }
@@ -2870,7 +2864,6 @@ type SectionKey =
   | "general"
   | "llm"
   | "memory"
-  | "archaeology"
   | "summarization"
   | "lexminify"
   | "prompts"
@@ -2889,7 +2882,6 @@ const sections: { key: SectionKey; label: string }[] = [
   { key: "llm", label: "Primary LLM" },
   { key: "secrets", label: "Secrets" },
   { key: "memory", label: "Memory" },
-  { key: "archaeology", label: "Archaeology" },
   { key: "summarization", label: "Summarization" },
   { key: "lexminify", label: "Lex Minify" },
   { key: "prompts", label: "Prompts" },
@@ -2903,7 +2895,59 @@ const sections: { key: SectionKey; label: string }[] = [
   { key: "browserTts", label: "Browser TTS" },
   { key: "mcp", label: "MCP Servers" },
 ];
+/** Retired section keys, so existing deep links still land somewhere useful. */
+const SECTION_ALIASES: Record<string, SectionKey> = { archaeology: "memory" };
 const route = useRoute();
+const router = useRouter();
+
+// Named secrets back the embedding credential picker.
+const namedSecrets = ref<NamedSecret[]>([]);
+const namedSecretsLoading = ref(false);
+const namedSecretsError = ref("");
+
+const embedSecretOptions = computed(() => {
+  const options = [
+    { id: "", label: "None (use provider default)", value: "" },
+    ...namedSecrets.value
+      .filter((secret) => secret.name)
+      .map((secret) => ({
+        id: secret.name,
+        label: secret.description
+          ? `${secret.name} — ${secret.description}`
+          : secret.name,
+        value: secret.name,
+      })),
+  ];
+  // Keep a stale reference selectable so saving does not silently drop it.
+  const selected = (agentdSettings.value.embedApiKeySecret || "").trim();
+  if (selected && !options.some((option) => option.value === selected)) {
+    options.push({
+      id: selected,
+      label: `${selected} (missing secret)`,
+      value: selected,
+    });
+  }
+  return options;
+});
+
+async function loadNamedSecrets() {
+  namedSecretsLoading.value = true;
+  namedSecretsError.value = "";
+  try {
+    namedSecrets.value = await listNamedSecrets();
+  } catch (error: any) {
+    namedSecretsError.value =
+      error?.response?.data || error?.message || "Failed to load secrets.";
+    namedSecrets.value = [];
+  } finally {
+    namedSecretsLoading.value = false;
+  }
+}
+
+function goToSecretsSettings() {
+  activeSection.value = "secrets";
+  void router.replace({ path: "/settings", query: { section: "secrets" } });
+}
 const activeSection = ref<SectionKey>("general");
 const sectionDescriptions: Record<SectionKey, string> = {
   general: "Client-local app settings and runtime identifiers.",
@@ -2911,56 +2955,23 @@ const sectionDescriptions: Record<SectionKey, string> = {
   secrets:
     "Named API keys and credentials encrypted at rest. Select them on specialists instead of pasting raw keys.",
   memory:
-    "Toggle coordinated agent memory. Embeddings only apply when memory is on.",
-  archaeology: "Decision lineage, provenance capture, and retrieval controls.",
+    "Assign specialists to memory jobs, override system instructions, tune retrieval, and configure decision archaeology.",
   summarization: "Control conversation summarization cadence and retention.",
   lexminify:
     "Deterministic provider-path context densification. Default fully off.",
   prompts:
     "Override built-in prompt blocks while keeping custom orchestrator and specialist instructions additive.",
-  embeddings: "Single embedding endpoint used when memory is enabled.",
+  embeddings:
+    "Single embedding endpoint. Memory is one consumer; it applies whether or not memory is on.",
   timeouts: "Global execution time limits and shell safety.",
   observability: "Telemetry export and logging verbosity.",
   web: "Search service integration exposed to tools/UI.",
   databases: "Primary, search, vector, and graph database connection settings.",
   runtime: "Harness, tokenization, evaluation, and agent-runtime controls.",
-  integrations: "Authentication, messaging, speech, and MCP configuration.",
+  integrations: "Authentication, messaging, and speech configuration.",
   browserTts: "Client-side Supertonic WebGPU voice for chat replies.",
   mcp: "Manage Model Context Protocol servers and connections.",
 };
-
-const memoryConfigGroups: ConfigGroup[] = [
-  {
-    key: "memory",
-    title: "Unified memory",
-    description:
-      "Master switch, retrieval budget, dedicated clients, and unified subsystem settings.",
-  },
-  {
-    key: "evolvingMemory",
-    title: "Evolving memory",
-    description:
-      "Search-synthesis-evolve behavior, RAG, pruning, and lifecycle tuning.",
-  },
-  {
-    key: "beliefMemory",
-    title: "Belief memory",
-    description:
-      "Distillation, retrieval, evidence, promotion, and enforcement controls.",
-  },
-  {
-    key: "magma",
-    title: "MAGMA memory",
-    description:
-      "Multi-graph consolidation, graph lanes, retrieval, and lifecycle behavior.",
-  },
-  {
-    key: "transit",
-    title: "Transit memory",
-    description:
-      "Shared durable-memory search, listing, batch, and vector-search limits.",
-  },
-];
 
 const providerConfigGroups: ConfigGroup[] = [
   {
@@ -2982,17 +2993,12 @@ const providerConfigGroups: ConfigGroup[] = [
 // avoid two live editors for the same values.
 const modelServiceConfigGroups: ConfigGroup[] = [];
 
-const executionConfigGroups: ConfigGroup[] = [
-  {
-    key: "exec",
-    title: "Execution policy",
-    description:
-      "Command rules, sandbox read paths, terminal capacity, and network policy.",
-    // The timeout / terminal / sandbox values are edited on the flat channel;
-    // only the command-policy keys remain on the disk-only group editor.
-    includeKeys: ["commandRules", "blockBinaries"],
-  },
-];
+// Execution policy is edited by ExecutionPolicyEditor, a purpose-built table.
+// The timeout / terminal / sandbox values are edited on the flat channel above.
+const execConfig = computed(
+  () =>
+    (agentdSettings.value.serverConfig?.exec ?? {}) as Record<string, unknown>,
+);
 
 const observabilityConfigGroups: ConfigGroup[] = [
   // 'obs' nested group removed: flat otelEndpoint / logPath / logLevel /
@@ -3018,13 +3024,15 @@ const runtimeConfigGroups: ConfigGroup[] = [
     title: "Core agent runtime",
     description:
       "Workspace, reasoning limits, tool exposure, discovery, and run-time limits.",
+    // requestInfoEnabled is omitted on purpose: request_info is always on
+    // globally and is opted out per specialist, so editing it here would be a
+    // control that silently does nothing.
     rootKeys: [
       "workdir",
       "systemPrompt",
       "maxSteps",
       "maxToolParallelism",
       "enableTools",
-      "requestInfoEnabled",
       "allowTools",
       "maxDiscoveredTools",
     ],
@@ -3075,12 +3083,9 @@ const integrationConfigGroups: ConfigGroup[] = [
     title: "Speech to text",
     description: "Transcription endpoint and model defaults.",
   },
-  {
-    key: "mcp",
-    title: "MCP configuration",
-    description:
-      "Configured MCP client-server definitions and transport settings.",
-  },
+  // MCP is intentionally absent: Settings > MCP Servers is the editor for
+  // server definitions and transports, and a second raw editor here only
+  // invited conflicting edits.
 ];
 const currentSectionLabel = computed(
   () => sections.find((s) => s.key === activeSection.value)?.label || "",
@@ -3097,11 +3102,13 @@ onMounted(() => {
     console.warn("Unable to parse stored settings", error);
   }
   const sectionQuery = String(route.query.section || "").trim();
-  if (sectionQuery && sections.some((s) => s.key === sectionQuery)) {
-    activeSection.value = sectionQuery as SectionKey;
+  const resolvedSection = SECTION_ALIASES[sectionQuery] ?? sectionQuery;
+  if (resolvedSection && sections.some((s) => s.key === resolvedSection)) {
+    activeSection.value = resolvedSection as SectionKey;
   }
   loadAgentdSettings();
   void loadProviderAccounts();
+  void loadNamedSecrets();
   void loadDesktopNotificationState();
   window.addEventListener("message", handleMessage);
   const runtime = (window as Window & { runtime?: DesktopMCPOAuthRuntime })

@@ -208,15 +208,10 @@ func applyDerivedConfig(cfg *Config) {
 	cfg.LLMClient.Provider = strings.ToLower(strings.TrimSpace(cfg.LLMClient.Provider))
 	cfg.Summary.LLMClient.Provider = strings.ToLower(strings.TrimSpace(cfg.Summary.LLMClient.Provider))
 	cfg.Harness.Mode = strings.ToLower(strings.TrimSpace(cfg.Harness.Mode))
-	cfg.EvolvingMemory.Provider = strings.ToLower(strings.TrimSpace(cfg.EvolvingMemory.Provider))
-	cfg.EvolvingMemory.LLMClient.Provider = strings.ToLower(strings.TrimSpace(cfg.EvolvingMemory.LLMClient.Provider))
-	cfg.BeliefMemory.LLMClient.Provider = strings.ToLower(strings.TrimSpace(cfg.BeliefMemory.LLMClient.Provider))
-	cfg.Magma.Consolidation.LLMClient.Provider = strings.ToLower(strings.TrimSpace(cfg.Magma.Consolidation.LLMClient.Provider))
 	cfg.BeliefMemory.Distillation.Mode = strings.ToLower(strings.TrimSpace(cfg.BeliefMemory.Distillation.Mode))
-	cfg.Memory.LLMClients.Evolving.Provider = strings.ToLower(strings.TrimSpace(cfg.Memory.LLMClients.Evolving.Provider))
-	cfg.Memory.LLMClients.BeliefDistillation.Provider = strings.ToLower(strings.TrimSpace(cfg.Memory.LLMClients.BeliefDistillation.Provider))
-	cfg.Memory.LLMClients.MagmaConsolidation.Provider = strings.ToLower(strings.TrimSpace(cfg.Memory.LLMClients.MagmaConsolidation.Provider))
-	cfg.Memory.Magma.Consolidation.LLMClient.Provider = strings.ToLower(strings.TrimSpace(cfg.Memory.Magma.Consolidation.LLMClient.Provider))
+	cfg.Memory.Specialists.Evolving = strings.TrimSpace(cfg.Memory.Specialists.Evolving)
+	cfg.Memory.Specialists.BeliefDistillation = strings.TrimSpace(cfg.Memory.Specialists.BeliefDistillation)
+	cfg.Memory.Specialists.MagmaConsolidation = strings.TrimSpace(cfg.Memory.Specialists.MagmaConsolidation)
 	cfg.Memory.Belief.Distillation.Mode = strings.ToLower(strings.TrimSpace(cfg.Memory.Belief.Distillation.Mode))
 	cfg.Memory.Magma.Retrieval.IntentClassification = strings.ToLower(strings.TrimSpace(cfg.Memory.Magma.Retrieval.IntentClassification))
 
@@ -270,31 +265,6 @@ func validateConfig(cfg *Config) error {
 func validateConfigProviders(cfg *Config) error {
 	if err := validateProvider("llm_client.provider", cfg.LLMClient.Provider); err != nil {
 		return err
-	}
-	if cfg.EvolvingMemory.Provider != "" {
-		if err := validateProvider("evolvingMemory.provider", cfg.EvolvingMemory.Provider); err != nil {
-			return err
-		}
-	}
-	if cfg.EvolvingMemory.LLMClient.Provider != "" {
-		if err := validateProvider("evolvingMemory.llmClient.provider", cfg.EvolvingMemory.LLMClient.Provider); err != nil {
-			return err
-		}
-	}
-	if cfg.Memory.LLMClients.Evolving.Provider != "" {
-		if err := validateProvider("memory.llmClients.evolving.provider", cfg.Memory.LLMClients.Evolving.Provider); err != nil {
-			return err
-		}
-	}
-	if cfg.Memory.LLMClients.BeliefDistillation.Provider != "" {
-		if err := validateProvider("memory.llmClients.beliefDistillation.provider", cfg.Memory.LLMClients.BeliefDistillation.Provider); err != nil {
-			return err
-		}
-	}
-	if cfg.Memory.LLMClients.MagmaConsolidation.Provider != "" {
-		if err := validateProvider("memory.llmClients.magmaConsolidation.provider", cfg.Memory.LLMClients.MagmaConsolidation.Provider); err != nil {
-			return err
-		}
 	}
 	if cfg.Summary.Enabled {
 		if err := validateProvider("summary.llm_client.provider", cfg.Summary.LLMClient.Provider); err != nil {
@@ -495,11 +465,6 @@ func validateBeliefMemoryConfig(cfg BeliefMemoryConfig) error {
 	case "", "simple", "llm":
 	default:
 		return fmt.Errorf("beliefMemory.distillation.mode must be simple or llm (got %q)", cfg.Distillation.Mode)
-	}
-	if cfg.LLMClient.Provider != "" {
-		if err := validateProvider("beliefMemory.llmClient.provider", cfg.LLMClient.Provider); err != nil {
-			return err
-		}
 	}
 	if cfg.Distillation.MaxCandidatesPerEpisode <= 0 {
 		return fmt.Errorf("beliefMemory.distillation.maxCandidatesPerEpisode must be greater than 0")

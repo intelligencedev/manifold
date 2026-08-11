@@ -278,13 +278,6 @@ imageTool:
   model: llava:latest
 evolvingMemory:
   enabled: true
-  provider: openai
-  llmClient:
-    provider: local
-    openai:
-      baseURL: http://localhost:11434/v1
-      model: qwen-memory
-      api: completions
   maxSize: 1000
   topK: 4
   windowSize: 20
@@ -407,14 +400,16 @@ tokenization:
 	if cfg.ImageTool.BaseURL != "http://localhost:11434/v1" || cfg.ImageTool.Model != "llava:latest" {
 		t.Fatalf("unexpected image tool config: %+v", cfg.ImageTool)
 	}
-	if cfg.EvolvingMemory.LLMClient.Provider != "local" {
-		t.Fatalf("unexpected evolving memory provider: %q", cfg.EvolvingMemory.LLMClient.Provider)
+	if cfg.EvolvingMemory.Model != "gpt-4o-mini" {
+		t.Fatalf("unexpected evolving memory model: %q", cfg.EvolvingMemory.Model)
 	}
 	if !cfg.EnableTools || len(cfg.ToolAllowList) != 2 {
 		t.Fatalf("unexpected tool config: enabled=%v allow=%v", cfg.EnableTools, cfg.ToolAllowList)
 	}
-	if cfg.RequestInfoEnabled == nil || *cfg.RequestInfoEnabled {
-		t.Fatalf("expected requestInfoEnabled false, got %v", cfg.RequestInfoEnabled)
+	// The global request_info gate is retired: the config above sets it false,
+	// but Load forces it on because opting out is a per-specialist decision.
+	if !RequestInfoEnabled(cfg.RequestInfoEnabled) {
+		t.Fatal("expected the global requestInfoEnabled gate to be forced on")
 	}
 	if !cfg.AutoDiscover || cfg.MaxDiscoveredTools != 7 {
 		t.Fatalf("unexpected discovery config: enabled=%v max=%d", cfg.AutoDiscover, cfg.MaxDiscoveredTools)
@@ -762,21 +757,14 @@ memory:
     maxTokensPerPrompt: 1800
     timeoutMs: 500
     includeRecent: true
-  llmClients:
-    evolving:
-      provider: local
-      openai:
-        baseURL: http://localhost:11434/v1
-        model: qwen-memory
-    beliefDistillation:
-      provider: openai
-      openai:
-        model: gpt-5-nano
-    magmaConsolidation:
-      provider: anthropic
-      anthropic:
-        apiKey: "${ANTHROPIC_API_KEY}"
-        model: claude-sonnet-4-6
+  specialists:
+    evolving: mem-evolving
+    beliefDistillation: mem-belief
+    magmaConsolidation: mem-magma
+  instructions:
+    evolving: "Evolving system override"
+    beliefDistillation: "Belief system override"
+    magmaConsolidation: "Magma system override"
   evolving:
     topK: 4
     windowSize: 20
@@ -821,12 +809,87 @@ memory:
 	if cfg.Magma.Retrieval.DefaultHops != 2 || cfg.Magma.Retrieval.DefaultMaxNodes != 10 || cfg.Magma.Retrieval.IntentClassification != "hybrid" {
 		t.Fatalf("unexpected magma alias config: %+v", cfg.Magma.Retrieval)
 	}
-	if cfg.EvolvingMemory.LLMClient.Provider != "local" || cfg.BeliefMemory.LLMClient.OpenAI.Model != "gpt-5-nano" || cfg.Memory.LLMClients.MagmaConsolidation.Provider != "anthropic" {
-		t.Fatalf("unexpected memory LLM clients: evolving=%+v belief=%+v magma=%+v", cfg.EvolvingMemory.LLMClient, cfg.BeliefMemory.LLMClient, cfg.Memory.LLMClients.MagmaConsolidation)
+	if cfg.Memory.Specialists.Evolving != "mem-evolving" || cfg.Memory.Specialists.BeliefDistillation != "mem-belief" || cfg.Memory.Specialists.MagmaConsolidation != "mem-magma" {
+		t.Fatalf("unexpected memory specialists: %+v", cfg.Memory.Specialists)
+	}
+	if cfg.Memory.Instructions.Evolving != "Evolving system override" || cfg.Memory.Instructions.BeliefDistillation != "Belief system override" || cfg.Memory.Instructions.MagmaConsolidation != "Magma system override" {
+		t.Fatalf("unexpected memory instructions: %+v", cfg.Memory.Instructions)
+	}
+	if cfg.Magma.Consolidation.Prompts.ConsolidationExtraction != "Magma system override" {
+		t.Fatalf("expected magma consolidation prompt to mirror instructions, got %q", cfg.Magma.Consolidation.Prompts.ConsolidationExtraction)
 	}
 }
 
-func TestLoad_MagmaConsolidationLLMClientAlias(t *testing.T) {
+func TestLoad_MagmaInstructionPromptAlias(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Chdir(tmpDir)
+
+	configText := `workdir: .
+llm_client:
+  provider: local
+  openai:
+    baseURL: http:/localhost:11434/v1
+    model: main
+    api: completions
+memory:
+  enabled: true
+  instructions:
+    magmaConsolidation: custom magma extraction
+    magmaIntentClassification: custom magma intent
+magma:
+  enabled: true
+  consolidation:
+    model: qwen-magma
+`
+
+	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(configText), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.Magma.Consolidation.Prompts.ConsolidationExtraction != "custom magma extraction" {
+		t.Fatalf("expected magma consolidation prompt alias, got %q", cfg.Magma.Consolidation.Prompts.ConsolidationExtraction)
+	}
+	if cfg.Magma.Consolidation.Prompts.IntentClassification != "custom magma intent" {
+		t.Fatalf("expected magma intent prompt alias, got %q", cfg.Magma.Consolidation.Prompts.IntentClassification)
+	}
+}
+
+// request_info has no global off switch anymore: the Settings > General
+// checkbox is gone, so a stale requestInfoEnabled:false must not leave the tool
+// disabled everywhere with no UI to re-enable it.
+func TestLoad_RequestInfoIsAlwaysEnabledGlobally(t *testing.T) {
+	for _, stored := range []string{"requestInfoEnabled: false", "requestInfoEnabled: true", ""} {
+		tmpDir := t.TempDir()
+		t.Chdir(tmpDir)
+
+		configText := `workdir: .
+llm_client:
+  provider: local
+  openai:
+    baseURL: http://localhost:11434/v1
+    model: main
+    api: completions
+` + stored + "\n"
+
+		if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(configText), 0o644); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error = %v", err)
+		}
+		if !RequestInfoEnabled(cfg.RequestInfoEnabled) {
+			t.Fatalf("global request_info disabled for config %q", stored)
+		}
+	}
+}
+
+func TestLoad_MemorySpecialistsDefaultToOrchestrator(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Chdir(tmpDir)
 
@@ -837,17 +900,12 @@ llm_client:
     baseURL: http://localhost:11434/v1
     model: main
     api: completions
-magma:
+memory:
   enabled: true
-  consolidation:
-    model: qwen-magma
-    llmClient:
-      provider: local
-      openai:
-        baseURL: http://localhost:11434/v1
-        model: qwen-memory
-        api: completions
+  specialists:
+    beliefDistillation: mem-belief
 `
+
 	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(configText), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -856,14 +914,52 @@ magma:
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if cfg.Magma.Consolidation.LLMClient.Provider != "local" {
-		t.Fatalf("expected normalized magma llm provider, got %q", cfg.Magma.Consolidation.LLMClient.Provider)
+	if cfg.Memory.Specialists.Evolving != DefaultMemorySpecialist {
+		t.Fatalf("expected evolving to default to %q, got %q", DefaultMemorySpecialist, cfg.Memory.Specialists.Evolving)
 	}
-	if cfg.Magma.Consolidation.LLMClient.OpenAI.Model != "qwen-memory" {
-		t.Fatalf("expected magma consolidation llm model alias, got %q", cfg.Magma.Consolidation.LLMClient.OpenAI.Model)
+	if cfg.Memory.Specialists.MagmaConsolidation != DefaultMemorySpecialist {
+		t.Fatalf("expected magmaConsolidation to default to %q, got %q", DefaultMemorySpecialist, cfg.Memory.Specialists.MagmaConsolidation)
 	}
-	if cfg.Memory.LLMClients.MagmaConsolidation.OpenAI.BaseURL != "http://localhost:11434/v1" {
-		t.Fatalf("expected unified memory magma llm alias to be populated, got %+v", cfg.Memory.LLMClients.MagmaConsolidation.OpenAI)
+	// An explicit assignment is never overwritten by the default.
+	if cfg.Memory.Specialists.BeliefDistillation != "mem-belief" {
+		t.Fatalf("expected explicit belief specialist to survive, got %q", cfg.Memory.Specialists.BeliefDistillation)
+	}
+	// A dedicated belief specialist still opts into LLM distillation.
+	if cfg.BeliefMemory.Distillation.Mode != "llm" {
+		t.Fatalf("expected llm distillation for dedicated specialist, got %q", cfg.BeliefMemory.Distillation.Mode)
+	}
+}
+
+// The injected orchestrator default must not silently switch belief
+// distillation to the LLM path; only a dedicated specialist does that.
+func TestLoad_DefaultOrchestratorKeepsSimpleBeliefDistillation(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Chdir(tmpDir)
+
+	configText := `workdir: .
+llm_client:
+  provider: local
+  openai:
+    baseURL: http://localhost:11434/v1
+    model: main
+    api: completions
+memory:
+  enabled: true
+`
+
+	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(configText), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.Memory.Specialists.BeliefDistillation != DefaultMemorySpecialist {
+		t.Fatalf("expected belief specialist default %q, got %q", DefaultMemorySpecialist, cfg.Memory.Specialists.BeliefDistillation)
+	}
+	if cfg.BeliefMemory.Distillation.Mode != "simple" {
+		t.Fatalf("expected simple distillation under the default assignment, got %q", cfg.BeliefMemory.Distillation.Mode)
 	}
 }
 

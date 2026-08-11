@@ -15,6 +15,7 @@ import (
 
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
+	"manifold/internal/agent/memory/magma"
 	"manifold/internal/config"
 	"manifold/internal/constitution"
 	"manifold/internal/durable"
@@ -78,6 +79,9 @@ func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *prov
 	if err := initializeCommandPolicy(ctx, cfg, mgr.CommandPolicy); err != nil {
 		return appStartupDeps{}, fmt.Errorf("init command policy: %w", err)
 	}
+	// Must precede initAppTooling: the embedder and RAG service capture the
+	// embedding credential when they are constructed.
+	resolveEmbeddingAPIKey(ctx, mgr.NamedSecrets, cfg)
 	durableClient := durable.NewClient(mgr.Durable)
 	durableRegistry := durable.NewRegistry()
 	tooling, err := initAppTooling(ctx, cfg, httpClient, llm, mgr)
@@ -276,17 +280,63 @@ func (a *app) initEngine(cfg *config.Config, llm llmpkg.Provider, toolRegistry t
 	a.engine.AttachTokenizer(llm, nil)
 }
 
+// rebindMagmaMemorySpecialist applies specialist assignment to the already-built
+// MAGMA service (created during tooling bootstrap before specialists load).
+func (a *app) rebindMagmaMemorySpecialist(cfg *config.Config, mainLLM llmpkg.Provider, httpClient *http.Client) {
+	if a == nil || cfg == nil || !cfg.Magma.Enabled || a.ragService == nil {
+		return
+	}
+	ms := a.ragService.MagmaService()
+	if ms == nil {
+		return
+	}
+	job, err := resolveMagmaMemoryLLM(cfg, mainLLM, httpClient, a.specRegistry)
+	if err != nil {
+		log.Warn().Err(err).Msg("magma_memory_specialist_rebind_failed")
+		return
+	}
+	provider := job.Provider
+	if provider == nil {
+		provider = mainLLM
+	}
+	prompts := magma.PromptConfig{
+		ConsolidationExtraction: job.SystemPrompt,
+		IntentClassification:    strings.TrimSpace(cfg.Memory.Instructions.MagmaIntentClassification),
+	}
+	// Fall back to config-level magma prompts when instructions are empty.
+	if prompts.ConsolidationExtraction == "" {
+		prompts.ConsolidationExtraction = cfg.Magma.Consolidation.Prompts.ConsolidationExtraction
+	}
+	if prompts.IntentClassification == "" {
+		prompts.IntentClassification = cfg.Magma.Consolidation.Prompts.IntentClassification
+	}
+	ms.ConfigureLLM(provider, job.Model, prompts)
+	log.Info().
+		Str("provider", job.ProviderName).
+		Str("model", job.Model).
+		Str("specialist", job.Specialist).
+		Bool("system_override", strings.TrimSpace(job.SystemPrompt) != "").
+		Msg("magma_memory_specialist_rebound")
+}
+
 func (a *app) initBeliefMemory(cfg *config.Config, llm llmpkg.Provider, httpClient *http.Client) error {
 	if !cfg.BeliefMemory.Enabled || !cfg.BeliefMemory.EnableDistillation || cfg.BeliefMemory.Distillation.Mode != "llm" {
 		return nil
 	}
-	beliefLLM, beliefModel, beliefProvider, err := resolveBeliefMemoryLLM(cfg, llm, httpClient)
+	job, err := resolveBeliefMemoryLLM(cfg, llm, httpClient, a.specRegistry)
 	if err != nil {
 		return fmt.Errorf("build belief memory llm provider: %w", err)
 	}
-	a.beliefLLM = beliefLLM
-	a.beliefModel = beliefModel
-	log.Info().Bool("enabled", true).Str("provider", beliefProvider).Str("model", beliefModel).Msg("belief_memory_llm_initialized")
+	a.beliefLLM = job.Provider
+	a.beliefModel = job.Model
+	a.beliefSystemPrompt = job.SystemPrompt
+	log.Info().
+		Bool("enabled", true).
+		Str("provider", job.ProviderName).
+		Str("model", job.Model).
+		Str("specialist", job.Specialist).
+		Bool("system_override", strings.TrimSpace(job.SystemPrompt) != "").
+		Msg("belief_memory_llm_initialized")
 	return nil
 }
 
@@ -314,10 +364,12 @@ func (a *app) initEvolvingMemory(deps evolvingMemoryDeps) error {
 	if !cfg.EvolvingMemory.Enabled {
 		return nil
 	}
-	memLLM, memModel, memProvider, err := resolveEvolvingMemoryLLM(cfg, deps.llm, deps.summaryLLM, deps.summaryModel, deps.httpClient)
+	job, err := resolveEvolvingMemoryLLM(cfg, deps.llm, deps.summaryLLM, deps.summaryModel, deps.httpClient, a.specRegistry)
 	if err != nil {
 		return fmt.Errorf("build evolving memory llm provider: %w", err)
 	}
+	memLLM, memModel, memProvider := job.Provider, job.Model, job.ProviderName
+	a.evolvingSystemPrompt = job.SystemPrompt
 	evStore := memory.EvolvingMemoryStore(nil)
 	if deps.mgr.EvolvingMemory != nil {
 		evStore = deps.mgr.EvolvingMemory
@@ -328,7 +380,11 @@ func (a *app) initEvolvingMemory(deps evolvingMemoryDeps) error {
 	a.rememMaxInnerSteps = cfg.EvolvingMemory.MaxInnerSteps
 	a.engine.EvolvingMemory = memory.NewEvolvingMemory(a.evolvingMemoryConfig(cfg, memLLM, memModel, evStore, magmaSink, storeJanitorInterval))
 	a.logEvolvingMemoryInitialized(cfg, memProvider, memModel)
-	a.initReMemController(cfg, memLLM, memModel)
+	log.Info().
+		Str("specialist", job.Specialist).
+		Bool("system_override", strings.TrimSpace(job.SystemPrompt) != "").
+		Msg("evolving_memory_specialist_bound")
+	a.initReMemController(cfg, memLLM, memModel, job.SystemPrompt)
 	return nil
 }
 
@@ -403,7 +459,7 @@ func (a *app) logEvolvingMemoryInitialized(cfg *config.Config, memProvider, memM
 	}
 }
 
-func (a *app) initReMemController(cfg *config.Config, memLLM llmpkg.Provider, memModel string) {
+func (a *app) initReMemController(cfg *config.Config, memLLM llmpkg.Provider, memModel, systemPrompt string) {
 	if !cfg.EvolvingMemory.ReMemEnabled {
 		return
 	}
@@ -413,6 +469,7 @@ func (a *app) initReMemController(cfg *config.Config, memLLM llmpkg.Provider, me
 		Model:         memModel,
 		Memory:        a.engine.EvolvingMemory,
 		MaxInnerSteps: cfg.EvolvingMemory.MaxInnerSteps,
+		SystemPrompt:  systemPrompt,
 	})
 	log.Info().Bool("remem_enabled", true).Int("maxInnerSteps", cfg.EvolvingMemory.MaxInnerSteps).Msg("remem_controller_initialized")
 }

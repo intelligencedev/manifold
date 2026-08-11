@@ -180,3 +180,30 @@ func TestRedactValuePreservesRawJSONAsJSONContent(t *testing.T) {
 		t.Fatalf("expected raw JSON secrets redacted, got %q", decoded.Payload.Authorization)
 	}
 }
+
+// A secret *reference* is a name the operator picked, not a credential. The
+// settings UI has to show which secret is selected, and the specialists API
+// already returns these names in the clear.
+func TestRedactValue_KeepsSecretReferenceNames(t *testing.T) {
+	t.Parallel()
+
+	redacted, ok := RedactValue(map[string]any{
+		"apiKeySecret":      "OPENAI_API_KEY",
+		"embedApiKeySecret": "OPENAI_API_KEY",
+		"apiKey":            "sk-live-value",
+		"api_key_secret":    "OPENAI_API_KEY",
+	}).(map[string]any)
+	if !ok {
+		t.Fatalf("expected a map result")
+	}
+
+	for _, key := range []string{"apiKeySecret", "embedApiKeySecret", "api_key_secret"} {
+		if redacted[key] != "OPENAI_API_KEY" {
+			t.Fatalf("%s was redacted (%v); the UI cannot show the selected secret", key, redacted[key])
+		}
+	}
+	// The credential itself must still be redacted.
+	if redacted["apiKey"] != RedactedValue {
+		t.Fatalf("apiKey leaked: %v", redacted["apiKey"])
+	}
+}

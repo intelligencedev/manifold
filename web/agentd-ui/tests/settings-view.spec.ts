@@ -72,10 +72,12 @@ it("keeps runtime execution controls together in the safety section", async () =
 
     await settingsNavButton(wrapper, "Memory").trigger("click");
 
-    expect(wrapper.text()).toContain("Unified memory");
-    expect(wrapper.text()).toContain("Evolving memory");
-    expect(wrapper.text()).toContain("Belief memory");
-    expect(wrapper.text()).toContain("MAGMA memory");
+    // Headings follow MemorySettingsPanel: one master switch plus a card per
+    // memory job, and Transit alongside them.
+    expect(wrapper.text()).toContain("Agent memory");
+    expect(wrapper.text()).toContain("Evolving");
+    expect(wrapper.text()).toContain("Belief");
+    expect(wrapper.text()).toContain("MAGMA");
     expect(wrapper.text()).toContain("Transit memory");
   });
 
@@ -89,13 +91,19 @@ it("keeps runtime execution controls together in the safety section", async () =
     expect(wrapper.findAll("#summary-url")).toHaveLength(1);
   });
 
-  it("shows archaeology controls in its dedicated settings view", async () => {
+  // Archaeology is a memory lane, so it lives inside Memory rather than behind
+  // its own nav entry.
+  it("shows archaeology controls inside the memory settings view", async () => {
     const wrapper = mount(SettingsView);
     await flushPromises();
 
-    await settingsNavButton(wrapper, "Archaeology").trigger("click");
+    const navLabels = wrapper
+      .findAll("nav button, aside button")
+      .map((button) => button.text());
+    expect(navLabels).not.toContain("Archaeology");
 
-    expect(wrapper.text()).toContain("Decision archaeology");
+    await settingsNavButton(wrapper, "Memory").trigger("click");
+
     expect(wrapper.text()).toContain("Context archaeology");
     expect(wrapper.find("pre").exists()).toBe(false);
   });

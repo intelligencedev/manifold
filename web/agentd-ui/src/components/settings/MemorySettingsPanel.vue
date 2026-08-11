@@ -1,0 +1,961 @@
+<template>
+  <div class="space-y-6">
+    <!-- Master switch + save -->
+    <section
+      class="flex flex-wrap items-start justify-between gap-4 rounded-lg border border-border/60 bg-surface-muted/30 px-4 py-4"
+    >
+      <div class="min-w-0 max-w-2xl space-y-2">
+        <h3 class="text-sm font-semibold text-foreground">Agent memory</h3>
+        <p class="text-xs leading-relaxed text-subtle-foreground">
+          Leave memory off until the core chat path works. Enabling memory
+          activates evolving memory, beliefs, and MAGMA together. Each job runs
+          on the orchestrator by default; assign a dedicated specialist to move
+          it onto that specialist’s provider and model. System instructions
+          configured here override the specialist’s own system text.
+        </p>
+        <label class="inline-flex items-center gap-2 pt-1">
+          <input
+            id="memory-enabled"
+            v-model="memoryEnabled"
+            type="checkbox"
+            class="h-4 w-4"
+          />
+          <span class="text-sm text-foreground">Enable memory</span>
+        </label>
+        <p
+          v-if="memoryEnabled"
+          class="text-xs text-subtle-foreground"
+        >
+          Configure the embedding endpoint under Embeddings. It only applies
+          while memory is on.
+        </p>
+      </div>
+      <button
+        type="button"
+        class="shrink-0 rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground hover:bg-accent/90 disabled:opacity-60"
+        :disabled="saving"
+        @click="saveAll"
+      >
+        {{ saving ? "Saving…" : "Save memory settings" }}
+      </button>
+    </section>
+
+    <!-- Shared retrieval budget -->
+    <section
+      class="rounded-lg border border-border/60 bg-surface-muted/20 px-4 py-4"
+    >
+      <header class="mb-3">
+        <h3 class="text-sm font-semibold text-foreground">Retrieval budget</h3>
+        <p class="mt-1 text-xs text-subtle-foreground">
+          Shared limits for how much memory context is injected into a turn.
+        </p>
+      </header>
+      <div class="grid gap-3 sm:grid-cols-3">
+        <label class="space-y-1">
+          <span class="field-label">Max tokens / prompt</span>
+          <input
+            v-model.number="draft.retrieval.maxTokensPerPrompt"
+            type="number"
+            min="0"
+            class="field-input"
+          />
+        </label>
+        <label class="space-y-1">
+          <span class="field-label">Timeout (ms)</span>
+          <input
+            v-model.number="draft.retrieval.timeoutMs"
+            type="number"
+            min="0"
+            class="field-input"
+          />
+        </label>
+        <label class="flex items-end gap-2 pb-2">
+          <input
+            v-model="draft.retrieval.includeRecent"
+            type="checkbox"
+            class="h-4 w-4"
+          />
+          <span class="text-sm text-foreground">Include recent window</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Three memory jobs -->
+    <div class="grid gap-4 xl:grid-cols-3">
+      <article
+        v-for="job in jobs"
+        :key="job.key"
+        class="flex min-h-0 flex-col rounded-lg border border-border/60 bg-surface-muted/20"
+      >
+        <header class="border-b border-border/50 px-4 py-3">
+          <h3 class="text-sm font-semibold text-foreground">{{ job.title }}</h3>
+          <p class="mt-1 text-xs leading-relaxed text-subtle-foreground">
+            {{ job.description }}
+          </p>
+        </header>
+
+        <div class="flex flex-1 flex-col gap-4 p-4">
+          <label class="space-y-1">
+            <span class="field-label">Specialist</span>
+            <select
+              v-model="draft.specialists[job.specialistKey]"
+              class="field-input"
+            >
+              <option :value="DEFAULT_MEMORY_SPECIALIST">
+                Orchestrator (default)
+              </option>
+              <option
+                v-for="sp in dedicatedSpecialistOptions"
+                :key="sp.name"
+                :value="sp.name"
+              >
+                {{ sp.label }}
+              </option>
+            </select>
+            <p class="text-[11px] text-faint-foreground">
+              {{ specialistHint(draft.specialists[job.specialistKey]) }}
+            </p>
+          </label>
+
+          <label class="space-y-1">
+            <span class="flex items-center justify-between gap-2">
+              <span class="field-label">System instructions</span>
+              <button
+                v-if="!isBuiltinInstruction(job.instructionKey)"
+                type="button"
+                class="text-[11px] text-subtle-foreground underline underline-offset-2 hover:text-foreground"
+                @click="resetInstruction(job.instructionKey)"
+              >
+                Reset to built-in
+              </button>
+            </span>
+            <textarea
+              v-model="draft.instructions[job.instructionKey]"
+              rows="5"
+              class="field-input min-h-[7.5rem] resize-y font-mono text-[12px] leading-relaxed"
+              :placeholder="job.instructionPlaceholder"
+            />
+            <p class="text-[11px] text-faint-foreground">
+              {{
+                isBuiltinInstruction(job.instructionKey)
+                  ? "This is the built-in instruction this job runs today. Edit it to store your own; it then overrides the specialist’s system text."
+                  : "Edited from the built-in text. Saved as an override, so it wins over the specialist’s system text."
+              }}
+            </p>
+          </label>
+
+          <!-- Job-specific advanced tunables in a flat 2-col grid -->
+          <details class="rounded border border-border/40 bg-surface/40">
+            <summary
+              class="cursor-pointer select-none px-3 py-2 text-xs font-medium text-subtle-foreground hover:text-foreground"
+            >
+              Advanced {{ job.title.toLowerCase() }} settings
+            </summary>
+            <div class="grid gap-3 border-t border-border/40 p-3 sm:grid-cols-2">
+              <template v-if="job.key === 'evolving'">
+                <label class="space-y-1 sm:col-span-2">
+                  <span class="field-label">Optional model override</span>
+                  <input
+                    v-model="draft.evolving.model"
+                    type="text"
+                    class="field-input"
+                    placeholder="Only when assigned to the orchestrator"
+                  />
+                </label>
+                <label class="inline-flex items-center gap-2 sm:col-span-2">
+                  <input
+                    v-model="draft.evolving.enableRAG"
+                    type="checkbox"
+                    class="h-4 w-4"
+                  />
+                  <span class="text-sm">Enable RAG retrieval</span>
+                </label>
+                <label class="inline-flex items-center gap-2 sm:col-span-2">
+                  <input
+                    v-model="draft.evolving.reMemEnabled"
+                    type="checkbox"
+                    class="h-4 w-4"
+                  />
+                  <span class="text-sm">Enable ReMem (think–act–refine)</span>
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Top K</span>
+                  <input
+                    v-model.number="draft.evolving.topK"
+                    type="number"
+                    min="0"
+                    class="field-input"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Window size</span>
+                  <input
+                    v-model.number="draft.evolving.windowSize"
+                    type="number"
+                    min="0"
+                    class="field-input"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Max size</span>
+                  <input
+                    v-model.number="draft.evolving.maxSize"
+                    type="number"
+                    min="0"
+                    class="field-input"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Max inner steps</span>
+                  <input
+                    v-model.number="draft.evolving.maxInnerSteps"
+                    type="number"
+                    min="0"
+                    class="field-input"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Similarity threshold</span>
+                  <input
+                    v-model.number="draft.evolving.retrievalSimilarityThreshold"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    class="field-input"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Min rerank score</span>
+                  <input
+                    v-model.number="draft.evolving.minRerankScore"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    class="field-input"
+                  />
+                </label>
+                <label class="inline-flex items-center gap-2 sm:col-span-2">
+                  <input
+                    v-model="draft.evolving.enableSmartPrune"
+                    type="checkbox"
+                    class="h-4 w-4"
+                  />
+                  <span class="text-sm">Smart prune</span>
+                </label>
+              </template>
+
+              <template v-else-if="job.key === 'belief'">
+                <label class="space-y-1 sm:col-span-2">
+                  <span class="field-label">Distillation mode</span>
+                  <select
+                    v-model="draft.belief.distillation.mode"
+                    class="field-input"
+                  >
+                    <option value="simple">simple</option>
+                    <option value="llm">llm</option>
+                  </select>
+                </label>
+                <label class="inline-flex items-center gap-2">
+                  <input
+                    v-model="draft.belief.enableDistillation"
+                    type="checkbox"
+                    class="h-4 w-4"
+                  />
+                  <span class="text-sm">Distillation</span>
+                </label>
+                <label class="inline-flex items-center gap-2">
+                  <input
+                    v-model="draft.belief.enableRetrieval"
+                    type="checkbox"
+                    class="h-4 w-4"
+                  />
+                  <span class="text-sm">Retrieval</span>
+                </label>
+                <label class="inline-flex items-center gap-2 sm:col-span-2">
+                  <input
+                    v-model="draft.belief.enableConstraintEnforcement"
+                    type="checkbox"
+                    class="h-4 w-4"
+                  />
+                  <span class="text-sm">Constraint enforcement</span>
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Max beliefs / prompt</span>
+                  <input
+                    v-model.number="draft.belief.maxBeliefsPerPrompt"
+                    type="number"
+                    min="0"
+                    class="field-input"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Max evidence / belief</span>
+                  <input
+                    v-model.number="draft.belief.maxEvidencePerBelief"
+                    type="number"
+                    min="0"
+                    class="field-input"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Min candidate confidence</span>
+                  <input
+                    v-model.number="draft.belief.distillation.minCandidateConfidence"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    class="field-input"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Auto-apply min confidence</span>
+                  <input
+                    v-model.number="draft.belief.distillation.autoApplyMinConfidence"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    class="field-input"
+                  />
+                </label>
+                <label class="inline-flex items-center gap-2 sm:col-span-2">
+                  <input
+                    v-model="draft.belief.enableRAGEvidence"
+                    type="checkbox"
+                    class="h-4 w-4"
+                  />
+                  <span class="text-sm">RAG evidence lane</span>
+                </label>
+              </template>
+
+              <template v-else>
+                <label class="space-y-1 sm:col-span-2">
+                  <span class="flex items-center justify-between gap-2">
+                    <span class="field-label"
+                      >Intent classification instructions</span
+                    >
+                    <button
+                      v-if="!isBuiltinInstruction('magmaIntentClassification')"
+                      type="button"
+                      class="text-[11px] text-subtle-foreground underline underline-offset-2 hover:text-foreground"
+                      @click="resetInstruction('magmaIntentClassification')"
+                    >
+                      Reset to built-in
+                    </button>
+                  </span>
+                  <textarea
+                    v-model="draft.instructions.magmaIntentClassification"
+                    rows="3"
+                    class="field-input resize-y font-mono text-[12px]"
+                    placeholder="Empty falls back to the built-in intent classification prompt"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Batch size</span>
+                  <input
+                    v-model.number="draft.magma.consolidation.batchSize"
+                    type="number"
+                    min="0"
+                    class="field-input"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Worker count</span>
+                  <input
+                    v-model.number="draft.magma.consolidation.workerCount"
+                    type="number"
+                    min="0"
+                    class="field-input"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Default hops</span>
+                  <input
+                    v-model.number="draft.magma.retrieval.defaultHops"
+                    type="number"
+                    min="0"
+                    class="field-input"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="field-label">Default max nodes</span>
+                  <input
+                    v-model.number="draft.magma.retrieval.defaultMaxNodes"
+                    type="number"
+                    min="0"
+                    class="field-input"
+                  />
+                </label>
+                <label class="inline-flex items-center gap-2">
+                  <input
+                    v-model="draft.magma.graphs.semantic.enabled"
+                    type="checkbox"
+                    class="h-4 w-4"
+                  />
+                  <span class="text-sm">Semantic graph</span>
+                </label>
+                <label class="inline-flex items-center gap-2">
+                  <input
+                    v-model="draft.magma.graphs.temporal.enabled"
+                    type="checkbox"
+                    class="h-4 w-4"
+                  />
+                  <span class="text-sm">Temporal graph</span>
+                </label>
+                <label class="inline-flex items-center gap-2">
+                  <input
+                    v-model="draft.magma.graphs.causal.enabled"
+                    type="checkbox"
+                    class="h-4 w-4"
+                  />
+                  <span class="text-sm">Causal graph</span>
+                </label>
+                <label class="inline-flex items-center gap-2">
+                  <input
+                    v-model="draft.magma.graphs.entity.enabled"
+                    type="checkbox"
+                    class="h-4 w-4"
+                  />
+                  <span class="text-sm">Entity graph</span>
+                </label>
+              </template>
+            </div>
+          </details>
+        </div>
+      </article>
+    </div>
+
+    <!-- Transit -->
+    <section
+      class="rounded-lg border border-border/60 bg-surface-muted/20 px-4 py-4"
+    >
+      <header class="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 class="text-sm font-semibold text-foreground">Transit memory</h3>
+          <p class="mt-1 text-xs text-subtle-foreground">
+            Shared durable-memory search, listing, batch, and vector limits.
+          </p>
+        </div>
+        <label class="inline-flex items-center gap-2">
+          <input
+            v-model="draft.transit.enabled"
+            type="checkbox"
+            class="h-4 w-4"
+          />
+          <span class="text-sm text-foreground">Enabled</span>
+        </label>
+      </header>
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <label class="space-y-1">
+          <span class="field-label">Default search limit</span>
+          <input
+            v-model.number="draft.transit.defaultSearchLimit"
+            type="number"
+            min="0"
+            class="field-input"
+          />
+        </label>
+        <label class="space-y-1">
+          <span class="field-label">Default list limit</span>
+          <input
+            v-model.number="draft.transit.defaultListLimit"
+            type="number"
+            min="0"
+            class="field-input"
+          />
+        </label>
+        <label class="space-y-1">
+          <span class="field-label">Max batch size</span>
+          <input
+            v-model.number="draft.transit.maxBatchSize"
+            type="number"
+            min="0"
+            class="field-input"
+          />
+        </label>
+        <label class="flex items-end gap-2 pb-2">
+          <input
+            v-model="draft.transit.enableVectorSearch"
+            type="checkbox"
+            class="h-4 w-4"
+          />
+          <span class="text-sm text-foreground">Vector search</span>
+        </label>
+      </div>
+    </section>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from "vue";
+import {
+  listSpecialists,
+  type Specialist,
+  type AgentdSettings,
+} from "@/api/client";
+
+defineOptions({ name: "MemorySettingsPanel" });
+
+const props = defineProps<{
+  settings: AgentdSettings;
+  saving?: boolean;
+}>();
+
+const emit = defineEmits<{
+  save: [
+    payload: {
+      memoryEnabled: boolean;
+      configPatch: Record<string, unknown>;
+    },
+  ];
+}>();
+
+// Mirrors config.DefaultMemorySpecialist: every memory job is assigned the
+// orchestrator unless a dedicated specialist is chosen.
+const DEFAULT_MEMORY_SPECIALIST = "orchestrator";
+
+type SpecialistKey = "evolving" | "beliefDistillation" | "magmaConsolidation";
+type InstructionKey =
+  | "evolving"
+  | "beliefDistillation"
+  | "magmaConsolidation"
+  | "magmaIntentClassification";
+
+type MemoryDraft = {
+  retrieval: {
+    maxTokensPerPrompt: number;
+    timeoutMs: number;
+    includeRecent: boolean;
+  };
+  specialists: Record<SpecialistKey, string>;
+  instructions: Record<InstructionKey, string>;
+  evolving: Record<string, any>;
+  belief: Record<string, any>;
+  magma: Record<string, any>;
+  transit: Record<string, any>;
+};
+
+const jobs = [
+  {
+    key: "evolving" as const,
+    title: "Evolving",
+    description:
+      "Search–synthesis–evolve loop, optional ReMem, pruning, and retrieval.",
+    specialistKey: "evolving" as SpecialistKey,
+    instructionKey: "evolving" as InstructionKey,
+    instructionPlaceholder:
+      "Empty falls back to the built-in evolving / ReMem prompt",
+  },
+  {
+    key: "belief" as const,
+    title: "Belief",
+    description:
+      "Distill durable beliefs from runs and enforce constraints on later turns.",
+    specialistKey: "beliefDistillation" as SpecialistKey,
+    instructionKey: "beliefDistillation" as InstructionKey,
+    instructionPlaceholder:
+      "Empty falls back to the built-in belief distillation prompt",
+  },
+  {
+    key: "magma" as const,
+    title: "MAGMA",
+    description:
+      "Multi-graph consolidation and intent classification over memory events.",
+    specialistKey: "magmaConsolidation" as SpecialistKey,
+    instructionKey: "magmaConsolidation" as InstructionKey,
+    instructionPlaceholder:
+      "Empty falls back to the built-in MAGMA extraction prompt",
+  },
+];
+
+const memoryEnabled = ref(false);
+const specialists = ref<Specialist[]>([]);
+const draft = reactive<MemoryDraft>(emptyDraft());
+
+const specialistOptions = computed(() =>
+  specialists.value
+    .filter((sp) => sp.name && !sp.paused)
+    .map((sp) => ({
+      name: sp.name,
+      label: sp.model
+        ? `${sp.name} · ${sp.provider || "provider"} / ${sp.model}`
+        : sp.name,
+      system: sp.system || "",
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name)),
+);
+
+// The orchestrator is rendered as a fixed first option, so it is excluded here
+// to avoid a duplicate entry when the specialist list includes it.
+const dedicatedSpecialistOptions = computed(() =>
+  specialistOptions.value.filter((sp) => !isOrchestrator(sp.name)),
+);
+
+function isOrchestrator(name: string): boolean {
+  return name.trim().toLowerCase() === DEFAULT_MEMORY_SPECIALIST;
+}
+
+watch(
+  () => props.settings,
+  (settings) => {
+    hydrate(settings);
+  },
+  { immediate: true, deep: true },
+);
+
+void loadSpecialists();
+
+async function loadSpecialists() {
+  try {
+    specialists.value = await listSpecialists();
+  } catch (error) {
+    console.warn("Failed to load specialists for memory settings", error);
+    specialists.value = [];
+  }
+}
+
+function emptyDraft(): MemoryDraft {
+  return {
+    retrieval: {
+      maxTokensPerPrompt: 2200,
+      timeoutMs: 700,
+      includeRecent: true,
+    },
+    specialists: {
+      evolving: DEFAULT_MEMORY_SPECIALIST,
+      beliefDistillation: DEFAULT_MEMORY_SPECIALIST,
+      magmaConsolidation: DEFAULT_MEMORY_SPECIALIST,
+    },
+    instructions: {
+      evolving: "",
+      beliefDistillation: "",
+      magmaConsolidation: "",
+      magmaIntentClassification: "",
+    },
+    evolving: {
+      model: "",
+      enableRAG: true,
+      reMemEnabled: false,
+      topK: 4,
+      windowSize: 20,
+      maxSize: 2000,
+      maxInnerSteps: 3,
+      retrievalSimilarityThreshold: 0.35,
+      minRerankScore: 0.3,
+      enableSmartPrune: true,
+    },
+    belief: {
+      enableDistillation: true,
+      enableRetrieval: true,
+      enableConstraintEnforcement: true,
+      maxBeliefsPerPrompt: 5,
+      maxEvidencePerBelief: 3,
+      enableRAGEvidence: false,
+      distillation: {
+        mode: "llm",
+        maxCandidatesPerEpisode: 5,
+        minCandidateConfidence: 0.55,
+        autoApplyMinConfidence: 0.65,
+      },
+    },
+    magma: {
+      consolidation: {
+        batchSize: 10,
+        workerCount: 2,
+        maxQueueSize: 1000,
+      },
+      retrieval: {
+        defaultHops: 2,
+        defaultMaxNodes: 10,
+      },
+      graphs: {
+        semantic: { enabled: true },
+        temporal: { enabled: true },
+        causal: { enabled: true },
+        entity: { enabled: true },
+      },
+    },
+    transit: {
+      enabled: true,
+      defaultSearchLimit: 10,
+      defaultListLimit: 100,
+      maxBatchSize: 100,
+      enableVectorSearch: true,
+    },
+  };
+}
+
+function hydrate(settings: AgentdSettings) {
+  memoryEnabled.value = !!settings.memoryEnabled;
+  const server = (settings.serverConfig || {}) as Record<string, any>;
+  const memory = asObject(pickKey(server, "memory"));
+  const evolving = mergeObjects(
+    asObject(pickKey(server, "evolvingMemory")),
+    asObject(memory.evolving),
+  );
+  const belief = mergeObjects(
+    asObject(pickKey(server, "beliefMemory")),
+    asObject(memory.belief),
+  );
+  const magma = mergeObjects(
+    asObject(pickKey(server, "magma")),
+    asObject(memory.magma),
+  );
+  const transit = asObject(pickKey(server, "transit"));
+  const specialistsCfg = asObject(memory.specialists);
+  const instructionsCfg = asObject(memory.instructions);
+  const retrieval = asObject(memory.retrieval);
+  const promptDefaults = asObject(settings.memoryPromptDefaults);
+
+  const next = emptyDraft();
+  next.retrieval = {
+    maxTokensPerPrompt: num(
+      retrieval.maxTokensPerPrompt,
+      next.retrieval.maxTokensPerPrompt,
+    ),
+    timeoutMs: num(retrieval.timeoutMs, next.retrieval.timeoutMs),
+    includeRecent: bool(retrieval.includeRecent, next.retrieval.includeRecent),
+  };
+  next.specialists = {
+    evolving: specialistOrDefault(specialistsCfg.evolving),
+    beliefDistillation: specialistOrDefault(specialistsCfg.beliefDistillation),
+    magmaConsolidation: specialistOrDefault(specialistsCfg.magmaConsolidation),
+  };
+  // Show the built-in prompt when no override is configured, so the text boxes
+  // reveal what actually runs instead of sitting blank. Editing one turns it
+  // into a stored override on save.
+  next.instructions = {
+    evolving: str(instructionsCfg.evolving) || str(promptDefaults.evolving),
+    beliefDistillation:
+      str(instructionsCfg.beliefDistillation) ||
+      str(promptDefaults.beliefDistillation),
+    magmaConsolidation:
+      str(
+        instructionsCfg.magmaConsolidation ||
+          magma?.consolidation?.prompts?.consolidationExtraction,
+      ) || str(promptDefaults.magmaConsolidation),
+    magmaIntentClassification:
+      str(
+        instructionsCfg.magmaIntentClassification ||
+          magma?.consolidation?.prompts?.intentClassification,
+      ) || str(promptDefaults.magmaIntentClassification),
+  };
+  // Preserve full server objects so unknown/advanced keys round-trip on save.
+  next.evolving = cloneWithout(
+    { ...next.evolving, ...evolving },
+    ["llmClient", "provider"],
+  );
+  next.belief = cloneWithout(
+    {
+      ...next.belief,
+      ...belief,
+      distillation: {
+        ...next.belief.distillation,
+        ...asObject(belief.distillation),
+      },
+      retrieval: {
+        ...asObject(next.belief.retrieval),
+        ...asObject(belief.retrieval),
+      },
+      lifecycle: {
+        ...asObject(next.belief.lifecycle),
+        ...asObject(belief.lifecycle),
+      },
+      enforcement: {
+        ...asObject(next.belief.enforcement),
+        ...asObject(belief.enforcement),
+      },
+    },
+    ["llmClient"],
+  );
+  const magmaConsolidation = cloneWithout(
+    {
+      ...next.magma.consolidation,
+      ...asObject(magma.consolidation),
+    },
+    ["llmClient", "prompts"],
+  );
+  next.magma = {
+    ...magma,
+    consolidation: magmaConsolidation,
+    retrieval: {
+      ...next.magma.retrieval,
+      ...asObject(magma.retrieval),
+    },
+    graphs: {
+      semantic: {
+        enabled: true,
+        ...asObject(asObject(magma.graphs).semantic),
+      },
+      temporal: {
+        enabled: true,
+        ...asObject(asObject(magma.graphs).temporal),
+      },
+      causal: {
+        enabled: true,
+        ...asObject(asObject(magma.graphs).causal),
+      },
+      entity: {
+        enabled: true,
+        ...asObject(asObject(magma.graphs).entity),
+      },
+    },
+    lifecycle: asObject(magma.lifecycle),
+  };
+  next.transit = {
+    ...next.transit,
+    ...transit,
+  };
+
+  Object.assign(draft.retrieval, next.retrieval);
+  Object.assign(draft.specialists, next.specialists);
+  Object.assign(draft.instructions, next.instructions);
+  replaceObject(draft.evolving, next.evolving);
+  replaceObject(draft.belief, next.belief);
+  replaceObject(draft.magma, next.magma);
+  replaceObject(draft.transit, next.transit);
+}
+
+function saveAll() {
+  const memoryPayload = {
+    enabled: memoryEnabled.value,
+    retrieval: { ...draft.retrieval },
+    specialists: {
+      evolving: specialistOrDefault(draft.specialists.evolving),
+      beliefDistillation: specialistOrDefault(
+        draft.specialists.beliefDistillation,
+      ),
+      magmaConsolidation: specialistOrDefault(
+        draft.specialists.magmaConsolidation,
+      ),
+    },
+    instructions: {
+      evolving: draft.instructions.evolving,
+      beliefDistillation: draft.instructions.beliefDistillation,
+      magmaConsolidation: draft.instructions.magmaConsolidation,
+      magmaIntentClassification: draft.instructions.magmaIntentClassification,
+    },
+    evolving: cloneWithout(draft.evolving, ["llmClient", "provider"]),
+    belief: cloneWithout(draft.belief, ["llmClient"]),
+    magma: {
+      consolidation: cloneWithout(draft.magma.consolidation || {}, [
+        "llmClient",
+        "prompts",
+      ]),
+      retrieval: { ...(draft.magma.retrieval || {}) },
+      graphs: { ...(draft.magma.graphs || {}) },
+      lifecycle: { ...(draft.magma.lifecycle || {}) },
+    },
+  };
+
+  emit("save", {
+    memoryEnabled: memoryEnabled.value,
+    configPatch: {
+      memory: memoryPayload,
+      evolvingMemory: memoryPayload.evolving,
+      beliefMemory: memoryPayload.belief,
+      magma: memoryPayload.magma,
+      transit: { ...draft.transit },
+    },
+  });
+}
+
+function builtinInstruction(key: InstructionKey): string {
+  const defaults = (props.settings?.memoryPromptDefaults ?? {}) as Record<
+    string,
+    unknown
+  >;
+  return str(defaults[key]);
+}
+
+function isBuiltinInstruction(key: InstructionKey): boolean {
+  const builtin = builtinInstruction(key);
+  if (!builtin) return true;
+  return draft.instructions[key].trim() === builtin.trim();
+}
+
+function resetInstruction(key: InstructionKey) {
+  draft.instructions[key] = builtinInstruction(key);
+}
+
+function specialistOrDefault(value: unknown): string {
+  const trimmed = str(value).trim();
+  return trimmed || DEFAULT_MEMORY_SPECIALIST;
+}
+
+function specialistHint(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed || isOrchestrator(trimmed)) {
+    return "Runs on the orchestrator’s provider, model, and credentials. Built-in job instructions apply unless overridden above.";
+  }
+  const sp = specialistOptions.value.find((item) => item.name === trimmed);
+  if (!sp) {
+    return `Specialist “${trimmed}” is not loaded (paused or missing).`;
+  }
+  if (sp.system) {
+    return "Specialist system text will be used unless instructions above are set.";
+  }
+  return "Specialist has no system text; built-in job defaults apply unless overridden.";
+}
+
+function pickKey(obj: Record<string, any>, key: string): unknown {
+  if (obj[key] !== undefined) return obj[key];
+  const normalized = normalizeKey(key);
+  const match = Object.keys(obj).find((k) => normalizeKey(k) === normalized);
+  return match ? obj[match] : undefined;
+}
+
+function normalizeKey(key: string): string {
+  return key.toLowerCase().replaceAll(/[_-]/g, "");
+}
+
+function asObject(value: unknown): Record<string, any> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, any>)
+    : {};
+}
+
+function mergeObjects(
+  a: Record<string, any>,
+  b: Record<string, any>,
+): Record<string, any> {
+  return { ...a, ...b };
+}
+
+function replaceObject(target: Record<string, any>, next: Record<string, any>) {
+  for (const key of Object.keys(target)) {
+    delete target[key];
+  }
+  Object.assign(target, JSON.parse(JSON.stringify(next ?? {})));
+}
+
+function cloneWithout(value: Record<string, any>, keys: string[]) {
+  const clone = JSON.parse(JSON.stringify(value ?? {}));
+  for (const key of keys) {
+    delete clone[key];
+  }
+  return clone;
+}
+
+function str(value: unknown): string {
+  return typeof value === "string" ? value : value == null ? "" : String(value);
+}
+
+function num(value: unknown, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function bool(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+</script>
+
+<!-- No scoped .field-input/.field-label styles here: the shared definitions in
+     assets/tailwind.css own these. The scoped copies referenced --border /
+     --surface-muted / --foreground, which this theme does not define (the
+     variables are --color-*), so the border and background declarations were
+     invalid and the inputs rendered with no visible edge. -->

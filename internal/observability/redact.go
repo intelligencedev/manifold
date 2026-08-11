@@ -136,9 +136,28 @@ func jsonFieldName(field reflect.StructField) (string, bool) {
 	return field.Name, true
 }
 
+// secretReferenceSuffixes mark keys that name a stored secret rather than hold
+// one (apiKeySecret, embedApiKeySecret, …). The value is a label the operator
+// chose in the Secrets UI, and the specialists API already returns it in the
+// clear; redacting it leaves the settings UI unable to show which secret is
+// selected. The credential itself lives under apiKey and stays redacted.
+var secretReferenceSuffixes = []string{"apikeysecret", "api_key_secret"}
+
+func isSecretReferenceKey(normalized string) bool {
+	for _, suffix := range secretReferenceSuffixes {
+		if strings.HasSuffix(normalized, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 func isSensitiveKey(k string) bool {
 	low := strings.ToLower(k)
 	if strings.HasSuffix(low, "tokens") {
+		return false
+	}
+	if isSecretReferenceKey(strings.NewReplacer("-", "_").Replace(low)) {
 		return false
 	}
 	normalized := strings.NewReplacer("-", "_").Replace(low)

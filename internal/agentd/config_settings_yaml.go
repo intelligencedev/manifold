@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"os"
+	"strings"
 
 	yaml "gopkg.in/yaml.v3"
 
@@ -42,7 +43,10 @@ func applyAgentdSettingsYAML(root map[string]any, settings agentdSettings) {
 
 	applyPrimaryLLMSettingsYAML(root, settings)
 	applySummarySettingsYAML(root, settings)
-	setNestedMapValue(root, []string{"requestInfoEnabled"}, settings.RequestInfoEnabled)
+	// Always written true: the global gate is retired and request_info is opted
+	// out per specialist. Writing the constant also heals a stale false left in
+	// config.yaml by the removed Settings > General checkbox.
+	setNestedMapValue(root, []string{"requestInfoEnabled"}, true)
 	applyLexMinifySettingsYAML(root, settings)
 	applyPromptOverrideSettingsYAML(root, settings)
 	applyEmbeddingSettingsYAML(root, settings)
@@ -124,8 +128,16 @@ func applyEmbeddingSettingsYAML(root map[string]any, settings agentdSettings) {
 	if settings.EmbedModel != "" {
 		setNestedMapValue(root, []string{"embedding", "model"}, settings.EmbedModel)
 	}
-	if settings.EmbedAPIKey != "" {
-		setNestedMapValue(root, []string{"embedding", "apiKey"}, settings.EmbedAPIKey)
+	// A selected secret owns the credential: record the reference and clear any
+	// inline key so the resolved plaintext is never written back to config.yaml.
+	if secret := strings.TrimSpace(settings.EmbedAPIKeySecret); secret != "" {
+		setNestedMapValue(root, []string{"embedding", "apiKeySecret"}, secret)
+		setNestedMapValue(root, []string{"embedding", "apiKey"}, "")
+	} else {
+		setNestedMapValue(root, []string{"embedding", "apiKeySecret"}, "")
+		if settings.EmbedAPIKey != "" {
+			setNestedMapValue(root, []string{"embedding", "apiKey"}, settings.EmbedAPIKey)
+		}
 	}
 	if settings.EmbedAPIHeader != "" {
 		setNestedMapValue(root, []string{"embedding", "apiHeader"}, settings.EmbedAPIHeader)

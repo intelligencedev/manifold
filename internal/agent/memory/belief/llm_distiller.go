@@ -9,9 +9,16 @@ import (
 	"manifold/internal/llm"
 )
 
+// defaultMaxCandidates caps distilled beliefs per episode when the config
+// leaves MaxCandidates unset.
+const defaultMaxCandidates = 5
+
 type LLMDistillerConfig struct {
-	LLM                    llm.Provider
-	Model                  string
+	LLM   llm.Provider
+	Model string
+	// SystemPrompt overrides the built-in distiller system text when non-empty.
+	// Memory-configured instructions take precedence over specialist system text.
+	SystemPrompt           string
 	MaxCandidates          int
 	MinCandidateConfidence float64
 	AutoApplyMinConfidence float64
@@ -51,7 +58,7 @@ func (d LLMDistiller) DistillWithAudit(ctx context.Context, input DistillationIn
 	}
 	maxCandidates := d.Config.MaxCandidates
 	if maxCandidates <= 0 {
-		maxCandidates = 5
+		maxCandidates = defaultMaxCandidates
 	}
 	bundle, err := json.Marshal(map[string]any{
 		"episode": map[string]any{
@@ -79,8 +86,12 @@ func (d LLMDistiller) DistillWithAudit(ctx context.Context, input DistillationIn
 	if err != nil {
 		return DistillationResult{}, err
 	}
+	systemPrompt := strings.TrimSpace(d.Config.SystemPrompt)
+	if systemPrompt == "" {
+		systemPrompt = llmDistillerSystemPrompt(maxCandidates)
+	}
 	msg, err := d.Config.LLM.Chat(ctx, []llm.Message{
-		{Role: "system", Content: llmDistillerSystemPrompt(maxCandidates)},
+		{Role: "system", Content: systemPrompt},
 		{Role: "user", Content: string(bundle)},
 	}, nil, d.Config.Model)
 	if err != nil {
@@ -335,6 +346,16 @@ func parseEvidencePolarity(raw string) (EvidencePolarity, bool) {
 	default:
 		return "", false
 	}
+}
+
+// DefaultSystemPrompt returns the built-in distiller system prompt rendered for
+// maxCandidates. It backs the settings UI so operators see the same text the
+// distiller uses when memory.instructions.beliefDistillation is blank.
+func DefaultSystemPrompt(maxCandidates int) string {
+	if maxCandidates <= 0 {
+		maxCandidates = defaultMaxCandidates
+	}
+	return llmDistillerSystemPrompt(maxCandidates)
 }
 
 func llmDistillerSystemPrompt(maxCandidates int) string {

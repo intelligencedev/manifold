@@ -20,7 +20,28 @@ func applyDefaults(cfg *Config) {
 	applyEmbeddingAndRerankingDefaults(cfg)
 	applyMCPAndDatabaseDefaults(cfg)
 	applyAuthAndTransitDefaults(cfg)
+	applyMemorySpecialistDefaults(cfg)
 	syncUnifiedMemoryConfig(cfg)
+}
+
+// applyMemorySpecialistDefaults assigns the orchestrator to every memory job
+// the operator left unset, so each lane has an explicit owner. The orchestrator
+// is a sentinel rather than a registry specialist: it resolves to the primary
+// llm_client, which is what an unset assignment already did.
+func applyMemorySpecialistDefaults(cfg *Config) {
+	if cfg == nil {
+		return
+	}
+	specs := &cfg.Memory.Specialists
+	if strings.TrimSpace(specs.Evolving) == "" {
+		specs.Evolving = DefaultMemorySpecialist
+	}
+	if strings.TrimSpace(specs.BeliefDistillation) == "" {
+		specs.BeliefDistillation = DefaultMemorySpecialist
+	}
+	if strings.TrimSpace(specs.MagmaConsolidation) == "" {
+		specs.MagmaConsolidation = DefaultMemorySpecialist
+	}
 }
 
 func applyArchaeologyDefaults(cfg *Config) {
@@ -55,15 +76,15 @@ func applyUnifiedMemoryAliases(cfg *Config) {
 	if !reflect.ValueOf(cfg.Memory.Magma).IsZero() {
 		cfg.Magma = cfg.Memory.Magma
 	}
-	if hasConfigLLMClientOverride(cfg.Memory.LLMClients.Evolving) {
-		cfg.EvolvingMemory.LLMClient = cfg.Memory.LLMClients.Evolving
+	// Promote nested magma prompt overrides into the unified instructions block
+	// when the operator only set the legacy prompt paths.
+	if strings.TrimSpace(cfg.Memory.Instructions.MagmaConsolidation) == "" {
+		cfg.Memory.Instructions.MagmaConsolidation = strings.TrimSpace(cfg.Magma.Consolidation.Prompts.ConsolidationExtraction)
 	}
-	if hasConfigLLMClientOverride(cfg.Memory.LLMClients.BeliefDistillation) {
-		cfg.BeliefMemory.LLMClient = cfg.Memory.LLMClients.BeliefDistillation
+	if strings.TrimSpace(cfg.Memory.Instructions.MagmaIntentClassification) == "" {
+		cfg.Memory.Instructions.MagmaIntentClassification = strings.TrimSpace(cfg.Magma.Consolidation.Prompts.IntentClassification)
 	}
-	if hasConfigLLMClientOverride(cfg.Memory.LLMClients.MagmaConsolidation) {
-		cfg.Magma.Consolidation.LLMClient = cfg.Memory.LLMClients.MagmaConsolidation
-	}
+	applyMemoryInstructionPrompts(cfg)
 	cfg.EvolvingMemory.Enabled = cfg.Memory.Enabled
 	cfg.BeliefMemory.Enabled = cfg.Memory.Enabled
 	cfg.Magma.Enabled = cfg.Memory.Enabled
@@ -79,17 +100,24 @@ func syncUnifiedMemoryConfig(cfg *Config) {
 		cfg.BeliefMemory.Enabled = cfg.Memory.Enabled
 		cfg.Magma.Enabled = cfg.Memory.Enabled
 	}
+	applyMemoryInstructionPrompts(cfg)
 	cfg.Memory.Evolving = cfg.EvolvingMemory
 	cfg.Memory.Belief = cfg.BeliefMemory
 	cfg.Memory.Magma = cfg.Magma
-	cfg.Memory.LLMClients.Evolving = cfg.EvolvingMemory.LLMClient
-	cfg.Memory.LLMClients.BeliefDistillation = cfg.BeliefMemory.LLMClient
-	if hasConfigLLMClientOverride(cfg.Memory.LLMClients.MagmaConsolidation) {
-		cfg.Magma.Consolidation.LLMClient = cfg.Memory.LLMClients.MagmaConsolidation
-	} else if hasConfigLLMClientOverride(cfg.Magma.Consolidation.LLMClient) {
-		cfg.Memory.LLMClients.MagmaConsolidation = cfg.Magma.Consolidation.LLMClient
+}
+
+// applyMemoryInstructionPrompts mirrors unified instruction overrides into the
+// MAGMA prompt slots used at runtime.
+func applyMemoryInstructionPrompts(cfg *Config) {
+	if cfg == nil {
+		return
 	}
-	cfg.Memory.Magma.Consolidation.LLMClient = cfg.Magma.Consolidation.LLMClient
+	if instr := strings.TrimSpace(cfg.Memory.Instructions.MagmaConsolidation); instr != "" {
+		cfg.Magma.Consolidation.Prompts.ConsolidationExtraction = instr
+	}
+	if instr := strings.TrimSpace(cfg.Memory.Instructions.MagmaIntentClassification); instr != "" {
+		cfg.Magma.Consolidation.Prompts.IntentClassification = instr
+	}
 }
 
 func applyDefaultMemorySubsystemCapabilities(cfg *Config) {
@@ -300,6 +328,11 @@ func applyRuntimeDefaults(cfg *Config) {
 	if cfg.MaxDiscoveredTools <= 0 {
 		cfg.MaxDiscoveredTools = 20
 	}
+	// request_info is always available globally; opting out is a per-specialist
+	// decision (SpecialistConfig.RequestInfoEnabled). The global gate is retired,
+	// so a stale requestInfoEnabled:false from older configs no longer disables
+	// the tool everywhere with no UI left to turn it back on.
+	cfg.RequestInfoEnabled = boolPtr(true)
 }
 
 func ApplyExecDefaults(execCfg *ExecConfig) {

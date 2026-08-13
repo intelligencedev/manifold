@@ -37,7 +37,9 @@
                   {{ cand.description }}
                 </span>
               </span>
-              <span class="shrink-0 text-[10px] text-faint-foreground">Command</span>
+              <span class="shrink-0 text-[10px] text-faint-foreground"
+                >Command</span
+              >
             </button>
 
             <div
@@ -123,7 +125,10 @@
                 )
               "
               @keyup="model.handleComposerKeyup"
-              @click="model.updateMentionState(); model.updateSlashState()"
+              @click="
+                model.updateMentionState();
+                model.updateSlashState();
+              "
             ></textarea>
           </div>
 

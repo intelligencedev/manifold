@@ -55,21 +55,26 @@ describe("mergeSpecialist", () => {
 
 describe("specialist and team cache reconciliation", () => {
   it("removes a deleted specialist and its team memberships immediately", () => {
-    expect(removeSpecialist([specialist("writer"), specialist("coder")], "WRITER")).toEqual([
-      specialist("coder"),
-    ]);
-    expect(removeSpecialistFromTeams([team("content", ["writer", "coder"])], "writer")).toEqual([
-      team("content", ["coder"]),
-    ]);
+    expect(
+      removeSpecialist([specialist("writer"), specialist("coder")], "WRITER"),
+    ).toEqual([specialist("coder")]);
+    expect(
+      removeSpecialistFromTeams(
+        [team("content", ["writer", "coder"])],
+        "writer",
+      ),
+    ).toEqual([team("content", ["coder"])]);
   });
 
   it("reconciles membership after saving a specialist", () => {
     const saved = { ...specialist("writer"), teams: ["content"] };
 
-    expect(reconcileTeamMembership([team("content"), team("engineering", ["writer"])], saved)).toEqual([
-      team("content", ["writer"]),
-      team("engineering"),
-    ]);
+    expect(
+      reconcileTeamMembership(
+        [team("content"), team("engineering", ["writer"])],
+        saved,
+      ),
+    ).toEqual([team("content", ["writer"]), team("engineering")]);
   });
 
   it("reconciles specialist cards after saving or deleting a team", () => {
@@ -79,7 +84,10 @@ describe("specialist and team cache reconciliation", () => {
     ];
 
     expect(
-      reconcileSpecialistTeamMembership(specialists, team("content", ["writer", "coder"])),
+      reconcileSpecialistTeamMembership(
+        specialists,
+        team("content", ["writer", "coder"]),
+      ),
     ).toEqual([
       { ...specialist("writer"), teams: ["old-team", "content"] },
       { ...specialist("coder"), teams: ["content"] },
@@ -91,9 +99,9 @@ describe("specialist and team cache reconciliation", () => {
   });
 
   it("removes a deleted team case-insensitively", () => {
-    expect(removeTeam([team("Content"), team("Engineering")], "content")).toEqual([
-      team("Engineering"),
-    ]);
+    expect(
+      removeTeam([team("Content"), team("Engineering")], "content"),
+    ).toEqual([team("Engineering")]);
   });
 
   it("explains when a specialist cannot be deleted", () => {
@@ -101,11 +109,12 @@ describe("specialist and team cache reconciliation", () => {
       "The built-in orchestrator cannot be deleted.",
     );
     expect(
-      specialistDeletionBlockReason(
-        specialist("writer"),
-        [{ ...team("content", ["writer"]), orchestratorName: "writer" }],
-      ),
+      specialistDeletionBlockReason(specialist("writer"), [
+        { ...team("content", ["writer"]), orchestratorName: "writer" },
+      ]),
     ).toBe("Reassign or delete team content before deleting its orchestrator.");
-    expect(specialistDeletionBlockReason(specialist("writer"), [])).toBeUndefined();
+    expect(
+      specialistDeletionBlockReason(specialist("writer"), []),
+    ).toBeUndefined();
   });
 });

@@ -270,7 +270,9 @@ export function renderMarkdown(
   // stable prefix is rendered and cached once. Falls back gracefully
   // (whole-value render) when the tail is embedded in an open construct.
   const tailSplit = options.streaming
-    ? splitStreamingTail(pendingTableRow ? value : tableSplit?.stable ?? value)
+    ? splitStreamingTail(
+        pendingTableRow ? value : (tableSplit?.stable ?? value),
+      )
     : null;
   const pendingTail = tailSplit?.pending ?? "";
   const baseText = tailSplit?.stable ?? value;

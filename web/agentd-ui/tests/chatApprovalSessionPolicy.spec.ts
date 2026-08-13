@@ -74,14 +74,9 @@ describe("approval answer keeps session command policy in sync", () => {
     const state = seededState();
     expect(allowAllFor(state)).toBe(false);
 
-    await submitInputRequest(
-      state,
-      "session-1",
-      "assistant-1",
-      "req-1",
-      "",
-      ["allow_all_session"],
-    );
+    await submitInputRequest(state, "session-1", "assistant-1", "req-1", "", [
+      "allow_all_session",
+    ]);
 
     expect(
       chatApiMocks.updateChatSessionCommandPolicyAllowAll,
@@ -92,14 +87,9 @@ describe("approval answer keeps session command policy in sync", () => {
   it("leaves the session lock alone for a one-off approval", async () => {
     const state = seededState();
 
-    await submitInputRequest(
-      state,
-      "session-1",
-      "assistant-1",
-      "req-1",
-      "",
-      ["approve_once"],
-    );
+    await submitInputRequest(state, "session-1", "assistant-1", "req-1", "", [
+      "approve_once",
+    ]);
 
     expect(
       chatApiMocks.updateChatSessionCommandPolicyAllowAll,
@@ -116,14 +106,9 @@ describe("approval answer keeps session command policy in sync", () => {
       new Error("network down"),
     );
 
-    await submitInputRequest(
-      state,
-      "session-1",
-      "assistant-1",
-      "req-1",
-      "",
-      ["allow_all_session"],
-    );
+    await submitInputRequest(state, "session-1", "assistant-1", "req-1", "", [
+      "allow_all_session",
+    ]);
 
     expect(allowAllFor(state)).toBe(true);
     const request = (state.messagesBySession.value["session-1"] || [])[0]

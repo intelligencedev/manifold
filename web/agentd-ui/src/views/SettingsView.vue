@@ -1029,7 +1029,9 @@
                     </label>
                     <textarea
                       id="embed-memory-query-instruction"
-                      v-model="agentdSettings.embedEvolvingMemoryQueryInstruction"
+                      v-model="
+                        agentdSettings.embedEvolvingMemoryQueryInstruction
+                      "
                       rows="2"
                       placeholder="Given the current task, retrieve past experiences, lessons, and strategies relevant to the current task."
                       class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
@@ -1096,7 +1098,9 @@
                       </div>
                     </div>
                     <p
-                      v-if="Object.keys(agentdSettings.embedApiHeaders).length === 0"
+                      v-if="
+                        Object.keys(agentdSettings.embedApiHeaders).length === 0
+                      "
                       class="text-xs text-subtle-foreground"
                     >
                       No additional headers configured.
@@ -2670,9 +2674,12 @@ function normalizeAgentdSettings(
   return merged;
 }
 
-function normalizeStringList(value: unknown, fallback: string[] = []): string[] {
+function normalizeStringList(
+  value: unknown,
+  fallback: string[] = [],
+): string[] {
   if (!Array.isArray(value)) return [...fallback];
-  return value.map((entry) => String(entry ?? '').trim()).filter(Boolean);
+  return value.map((entry) => String(entry ?? "").trim()).filter(Boolean);
 }
 
 function effectiveSummaryTokenBudget(

@@ -45,7 +45,10 @@ describe("ExecutionPolicyEditor", () => {
     expect(saves).toHaveLength(1);
     const [group, value] = saves![0] as [string, Record<string, unknown>];
     expect(group).toBe("exec");
-    expect(Object.keys(value).sort()).toEqual(["blockBinaries", "commandRules"]);
+    expect(Object.keys(value).sort()).toEqual([
+      "blockBinaries",
+      "commandRules",
+    ]);
     const rules = value.commandRules as { pattern: string[] }[];
     expect(rules[0].pattern).toEqual(["cat", "bat"]);
   });

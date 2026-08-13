@@ -54,7 +54,7 @@ function settingsNavButton(wrapper: ReturnType<typeof mount>, label: string) {
 }
 
 describe("SettingsView", () => {
-it("keeps runtime execution controls together in the safety section", async () => {
+  it("keeps runtime execution controls together in the safety section", async () => {
     const wrapper = mount(SettingsView);
     await flushPromises();
 

@@ -331,7 +331,7 @@ export interface AgentdSettings {
   streamRunTimeoutSeconds: number;
   workflowTimeoutSeconds: number;
 
-blockBinaries: string;
+  blockBinaries: string;
   sandboxEnabled: boolean | null;
   sandboxFailIfUnavailable: boolean | null;
   sandboxReadPaths: string[];

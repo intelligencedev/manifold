@@ -40,7 +40,9 @@
           >
             <input
               :type="current.request.multiple ? 'checkbox' : 'radio'"
-              :name="model.inputRequestFieldName(current.message, current.request)"
+              :name="
+                model.inputRequestFieldName(current.message, current.request)
+              "
               :checked="isSelected(choice.id)"
               :disabled="submitting"
               @change="toggle(choice.id)"

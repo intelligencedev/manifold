@@ -22,10 +22,7 @@
           />
           <span class="text-sm text-foreground">Enable memory</span>
         </label>
-        <p
-          v-if="memoryEnabled"
-          class="text-xs text-subtle-foreground"
-        >
+        <p v-if="memoryEnabled" class="text-xs text-subtle-foreground">
           Configure the embedding endpoint under Embeddings. It only applies
           while memory is on.
         </p>
@@ -151,7 +148,9 @@
             >
               Advanced {{ job.title.toLowerCase() }} settings
             </summary>
-            <div class="grid gap-3 border-t border-border/40 p-3 sm:grid-cols-2">
+            <div
+              class="grid gap-3 border-t border-border/40 p-3 sm:grid-cols-2"
+            >
               <template v-if="job.key === 'evolving'">
                 <label class="space-y-1 sm:col-span-2">
                   <span class="field-label">Optional model override</span>
@@ -302,7 +301,9 @@
                 <label class="space-y-1">
                   <span class="field-label">Min candidate confidence</span>
                   <input
-                    v-model.number="draft.belief.distillation.minCandidateConfidence"
+                    v-model.number="
+                      draft.belief.distillation.minCandidateConfidence
+                    "
                     type="number"
                     min="0"
                     max="1"
@@ -313,7 +314,9 @@
                 <label class="space-y-1">
                   <span class="field-label">Auto-apply min confidence</span>
                   <input
-                    v-model.number="draft.belief.distillation.autoApplyMinConfidence"
+                    v-model.number="
+                      draft.belief.distillation.autoApplyMinConfidence
+                    "
                     type="number"
                     min="0"
                     max="1"
@@ -744,10 +747,10 @@ function hydrate(settings: AgentdSettings) {
       ) || str(promptDefaults.magmaIntentClassification),
   };
   // Preserve full server objects so unknown/advanced keys round-trip on save.
-  next.evolving = cloneWithout(
-    { ...next.evolving, ...evolving },
-    ["llmClient", "provider"],
-  );
+  next.evolving = cloneWithout({ ...next.evolving, ...evolving }, [
+    "llmClient",
+    "provider",
+  ]);
   next.belief = cloneWithout(
     {
       ...next.belief,

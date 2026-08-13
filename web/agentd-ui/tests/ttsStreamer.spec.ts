@@ -233,7 +233,9 @@ describe("SupertonicStreamer", () => {
 
     streamer.begin("session", "message");
     streamer.pushDelta("session", "message", "Please finish this sentence.");
-    await vi.waitFor(() => expect(audioContext.source.start).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(audioContext.source.start).toHaveBeenCalled(),
+    );
     expect(states).toEqual([true]);
 
     const graceful = streamer.gracefulStop("session");

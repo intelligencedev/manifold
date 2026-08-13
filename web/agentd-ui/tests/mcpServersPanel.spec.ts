@@ -138,7 +138,9 @@ describe("MCPServersPanel", () => {
     await flushPromises();
 
     expect(wrapper.find('[data-test="server-brave"]').exists()).toBe(true);
-    expect(wrapper.find('[data-test="error"]').text()).toMatch(/boom|Failed to remove/i);
+    expect(wrapper.find('[data-test="error"]').text()).toMatch(
+      /boom|Failed to remove/i,
+    );
   });
 
   it("keeps optimistic removal if reload fails after a successful DELETE", async () => {
@@ -152,7 +154,9 @@ describe("MCPServersPanel", () => {
 
     expect(deleteMCPServer).toHaveBeenCalledWith("brave");
     expect(wrapper.find('[data-test="empty"]').exists()).toBe(true);
-    expect(wrapper.find('[data-test="error"]').text()).toMatch(/list down|reload/i);
+    expect(wrapper.find('[data-test="error"]').text()).toMatch(
+      /list down|reload/i,
+    );
   });
 
   it("refuses to delete a config-backed server and explains why", async () => {

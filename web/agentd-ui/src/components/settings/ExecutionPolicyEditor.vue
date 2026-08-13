@@ -46,12 +46,24 @@
           <table class="w-full min-w-[46rem] border-collapse text-sm">
             <thead>
               <tr class="border-b border-border/50 text-left">
-                <th class="w-[22%] px-2 py-1.5"><span class="field-label">Pattern</span></th>
-                <th class="w-[13%] px-2 py-1.5"><span class="field-label">Decision</span></th>
-                <th class="w-[18%] px-2 py-1.5"><span class="field-label">ID</span></th>
-                <th class="w-[17%] px-2 py-1.5"><span class="field-label">Contexts</span></th>
-                <th class="px-2 py-1.5"><span class="field-label">Justification</span></th>
-                <th class="w-8 px-2 py-1.5"><span class="sr-only">Remove</span></th>
+                <th class="w-[22%] px-2 py-1.5">
+                  <span class="field-label">Pattern</span>
+                </th>
+                <th class="w-[13%] px-2 py-1.5">
+                  <span class="field-label">Decision</span>
+                </th>
+                <th class="w-[18%] px-2 py-1.5">
+                  <span class="field-label">ID</span>
+                </th>
+                <th class="w-[17%] px-2 py-1.5">
+                  <span class="field-label">Contexts</span>
+                </th>
+                <th class="px-2 py-1.5">
+                  <span class="field-label">Justification</span>
+                </th>
+                <th class="w-8 px-2 py-1.5">
+                  <span class="sr-only">Remove</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -135,7 +147,8 @@
                     :aria-label="`Rule ${index + 1} justification`"
                     @input="
                       updateRule(index, {
-                        justification: ($event.target as HTMLInputElement).value,
+                        justification: ($event.target as HTMLInputElement)
+                          .value,
                       })
                     "
                   />

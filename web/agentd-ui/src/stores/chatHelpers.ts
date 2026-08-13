@@ -171,7 +171,8 @@ export function normalizeSessionMeta(meta: ChatSessionMeta): ChatSessionMeta {
     memoryEnabled,
     evolvingMemoryEnabled: memoryEnabled,
     beliefMemoryEnabled: memoryEnabled,
-    zeroMemEnabled: typeof rawZeroMemEnabled === "boolean" ? rawZeroMemEnabled : false,
+    zeroMemEnabled:
+      typeof rawZeroMemEnabled === "boolean" ? rawZeroMemEnabled : false,
     commandPolicyAllowAll:
       typeof rawCommandPolicyAllowAll === "boolean"
         ? rawCommandPolicyAllowAll

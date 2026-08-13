@@ -21,6 +21,12 @@ const pulseApiMocks = vi.hoisted(() => ({
 
 vi.mock("@/api/pulse", () => pulseApiMocks);
 
+const durableApiMocks = vi.hoisted(() => ({
+  fetchDurableTask: vi.fn(),
+}));
+
+vi.mock("@/api/durable", () => durableApiMocks);
+
 const RouterLinkStub = {
   props: ["to"],
   template:
@@ -257,3 +263,105 @@ function taskFixture(overrides: Partial<PulseTask>): PulseTask {
     ...overrides,
   };
 }
+
+// The reported bug: a disabled task looked identical to an enabled one, so
+// there was no way to tell a schedule had been paused.
+describe("PulseView disabled depiction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryClient.clear();
+  });
+
+  it("marks a disabled task as paused and says it will not run", async () => {
+    pulseApiMocks.listPulseTasks.mockResolvedValue([
+      taskFixture({ id: "off", title: "Paused task", enabled: false }),
+      taskFixture({ id: "on", title: "Live task", enabled: true }),
+    ]);
+
+    renderPulseView();
+    await screen.findByText("Paused task");
+
+    const paused = taskCard("Paused task");
+    expect(paused.className).toContain("pulse-card-disabled");
+    expect(within(paused).getByText("Paused")).toBeInTheDocument();
+    expect(within(paused).getByText("disabled")).toBeInTheDocument();
+    // The next-run slot must not imply the schedule is still going to fire.
+    expect(
+      within(paused).getByText("paused — will not run"),
+    ).toBeInTheDocument();
+    expect(
+      within(paused).getByRole("button", { name: "Run now" }),
+    ).toBeDisabled();
+    expect(
+      within(paused).getByRole("button", { name: "Enable" }),
+    ).toBeInTheDocument();
+
+    const live = taskCard("Live task");
+    expect(live.className).not.toContain("pulse-card-disabled");
+    expect(within(live).queryByText("Paused")).toBeNull();
+  });
+});
+
+// Clicking a card opens the detail pane: current config, an edit form, and the
+// full result text rather than the two-line clamp on the card.
+describe("PulseView detail pane", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryClient.clear();
+    durableApiMocks.fetchDurableTask.mockResolvedValue({
+      id: "durable-completed",
+      status: "completed",
+      result: { summary: "FULL RUN OUTPUT" },
+    });
+  });
+
+  it("shows config, edit fields, and the full result for the clicked task", async () => {
+    pulseApiMocks.listPulseTasks.mockResolvedValue([
+      taskFixture({
+        id: "completed",
+        title: "Completed task",
+        lastRunId: "durable-completed",
+        lastRunStatus: "completed",
+        lastResultSummary: "stored summary",
+      }),
+    ]);
+
+    renderPulseView();
+    await screen.findByText("Completed task");
+
+    await fireEvent.click(taskCard("Completed task"));
+
+    const pane = await screen.findByRole("complementary");
+    expect(within(pane).getByText("Current configuration")).toBeInTheDocument();
+    expect(within(pane).getByText("Edit task")).toBeInTheDocument();
+    expect(within(pane).getByText("Latest result")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(pane).getByText("FULL RUN OUTPUT")).toBeInTheDocument();
+    });
+  });
+
+  it("falls back to the stored summary when the run carries no output", async () => {
+    durableApiMocks.fetchDurableTask.mockResolvedValue({
+      id: "durable-completed",
+      status: "completed",
+    });
+    pulseApiMocks.listPulseTasks.mockResolvedValue([
+      taskFixture({
+        id: "completed",
+        title: "Completed task",
+        lastRunId: "durable-completed",
+        lastRunStatus: "completed",
+        lastResultSummary: "stored summary",
+      }),
+    ]);
+
+    renderPulseView();
+    await screen.findByText("Completed task");
+    await fireEvent.click(taskCard("Completed task"));
+
+    const pane = await screen.findByRole("complementary");
+    await waitFor(() => {
+      expect(within(pane).getByText("stored summary")).toBeInTheDocument();
+    });
+  });
+});

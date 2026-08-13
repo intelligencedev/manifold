@@ -60,7 +60,9 @@ export function removeTeam(
   name: string,
 ): SpecialistTeam[] {
   const normalized = normalizedName(name);
-  return (current ?? []).filter((team) => normalizedName(team.name) !== normalized);
+  return (current ?? []).filter(
+    (team) => normalizedName(team.name) !== normalized,
+  );
 }
 
 export function reconcileTeamMembership(

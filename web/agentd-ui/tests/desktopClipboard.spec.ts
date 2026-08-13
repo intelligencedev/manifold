@@ -28,7 +28,9 @@ describe("desktop clipboard", () => {
   });
 
   it("preserves the browser clipboard path for the web host", async () => {
-    const browserClipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+    const browserClipboard = {
+      writeText: vi.fn().mockResolvedValue(undefined),
+    };
 
     await expect(
       writeClipboardText("web text", {
@@ -58,8 +60,8 @@ describe("desktop clipboard", () => {
   });
 
   it("fails closed when the desktop runtime is unavailable", async () => {
-    await expect(
-      writeClipboardText("text", { host: "desktop" }),
-    ).resolves.toBe(false);
+    await expect(writeClipboardText("text", { host: "desktop" })).resolves.toBe(
+      false,
+    );
   });
 });

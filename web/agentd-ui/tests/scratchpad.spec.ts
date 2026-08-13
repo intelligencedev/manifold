@@ -22,14 +22,18 @@ describe("Scratchpad", () => {
     expect(view.getByRole("dialog", { name: "Scratchpad" })).toBeVisible();
 
     await fireEvent.click(button);
-    expect(view.queryByRole("dialog", { name: "Scratchpad" })).not.toBeInTheDocument();
+    expect(
+      view.queryByRole("dialog", { name: "Scratchpad" }),
+    ).not.toBeInTheDocument();
   });
 
   it("restores and persists notes in local storage", async () => {
     localStorage.setItem(storageKey, "Remember this");
     const view = render(Scratchpad);
 
-    await fireEvent.click(view.getByRole("button", { name: "Toggle scratchpad" }));
+    await fireEvent.click(
+      view.getByRole("button", { name: "Toggle scratchpad" }),
+    );
     const editor = view.getByRole("textbox", { name: "Scratchpad notes" });
     expect(editor).toHaveValue("Remember this");
 

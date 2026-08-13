@@ -105,7 +105,9 @@ describe("approval dock", () => {
     ).messagesBySession.value.s1[0];
     expect(updated.inputRequests?.map((r) => r.id)).toEqual(["req-a", "req-b"]);
     expect(
-      responsePartsForMessage(updated).filter((p) => p.type === "input_request"),
+      responsePartsForMessage(updated).filter(
+        (p) => p.type === "input_request",
+      ),
     ).toHaveLength(2);
   });
 

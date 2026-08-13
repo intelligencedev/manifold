@@ -454,9 +454,7 @@ export function createChatStreamActions(
   ) {
     const loadMessagesFromServer = sessionActions.loadMessagesFromServer;
     if (typeof loadMessagesFromServer !== "function") return;
-    const localMessages = [
-      ...(state.messagesBySession.value[sessionId] || []),
-    ];
+    const localMessages = [...(state.messagesBySession.value[sessionId] || [])];
     const localMessageCount = state.sessions.value.find(
       (session) => session.id === sessionId,
     )?.messageCount;
@@ -638,7 +636,8 @@ async function streamDurableRunEventsWithReconnect(
       noteHealthy();
     }
     const fatal = isFatalStreamError(lastError);
-    if (!currentMessage?.streaming && !(currentMessage?.error && !fatal)) return;
+    if (!currentMessage?.streaming && !(currentMessage?.error && !fatal))
+      return;
 
     if (fatal) throw lastError;
     noteFailure();

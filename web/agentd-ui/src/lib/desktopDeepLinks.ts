@@ -27,7 +27,11 @@ interface DesktopDeepLinkOptions {
 }
 
 function isInternalRoute(value: unknown): value is string {
-  return typeof value === "string" && value.startsWith("/") && !value.startsWith("//");
+  return (
+    typeof value === "string" &&
+    value.startsWith("/") &&
+    !value.startsWith("//")
+  );
 }
 
 export function nativeDesktopNavigationBinding(

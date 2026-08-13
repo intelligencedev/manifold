@@ -27,9 +27,14 @@
       role="dialog"
       aria-label="Scratchpad"
     >
-      <div class="flex items-center justify-between border-b border-border px-3 py-2">
+      <div
+        class="flex items-center justify-between border-b border-border px-3 py-2"
+      >
         <h2 class="text-[12px] font-semibold text-foreground">Scratchpad</h2>
-        <span class="font-mono text-[9px] uppercase tracking-[0.1em] text-faint-foreground">Saved locally</span>
+        <span
+          class="font-mono text-[9px] uppercase tracking-[0.1em] text-faint-foreground"
+          >Saved locally</span
+        >
       </div>
       <textarea
         ref="editor"

@@ -16,6 +16,7 @@ import {
   type PulseTaskUpsertInput,
   type PulseTaskPatchInput,
 } from "@/api/pulse";
+import { fetchDurableTask } from "@/api/durable";
 import { confirmDialog } from "@/lib/dialogs";
 
 const qc = useQueryClient();
@@ -40,6 +41,8 @@ function isPulseRunActive(task: PulseTask) {
 
 function taskStateLabel(task: PulseTask) {
   if (isPulseRunActive(task)) return task.activeRunStatus || "queued";
+  // Disabled outranks every schedule state: a paused task is never due and
+  // will not run, so surfacing anything else here would be a lie.
   if (!task.enabled) return "disabled";
   if (task.due) return "due";
   if (task.lastRunStatus) return task.lastRunStatus;
@@ -93,6 +96,9 @@ function taskStateTone(
   if (state === "due") return "warning";
   if (state === "completed") return "success";
   if (state === "failed") return "danger";
+  // "disabled" reads as neutral-but-deliberate rather than blending into the
+  // other resting states.
+  if (state === "disabled") return "warning";
   return "neutral";
 }
 
@@ -124,9 +130,69 @@ watch(
   { immediate: true },
 );
 
+// ── selection + detail pane ────────────────────────────────────────────────
+const selectedTaskId = ref<string | null>(null);
+
+const selectedTask = computed(
+  () => tasks.value?.find((task) => task.id === selectedTaskId.value) ?? null,
+);
+
+// Drop the selection if the task disappears (deleted elsewhere or by us).
+watch(tasks, (list) => {
+  if (!selectedTaskId.value) return;
+  if (!list?.some((task) => task.id === selectedTaskId.value)) {
+    closeDetail();
+  }
+});
+
+function selectTask(task: PulseTask) {
+  selectedTaskId.value = task.id;
+  startEditTask(task);
+}
+
+function closeDetail() {
+  selectedTaskId.value = null;
+  cancelEdit();
+}
+
+// The durable run behind the selected task carries the full output; the task
+// list only carries the summary text.
+const selectedRunId = computed(() =>
+  selectedTask.value ? taskDurableRunId(selectedTask.value) : "",
+);
+
+const { data: selectedRun, isFetching: runLoading } = useQuery({
+  queryKey: computed(() => ["pulse-run", selectedRunId.value]),
+  queryFn: () => fetchDurableTask(selectedRunId.value),
+  enabled: computed(() => !!selectedRunId.value),
+  // Follow an in-flight run to completion without hammering the API at rest.
+  refetchInterval: computed(() =>
+    selectedTask.value && isPulseRunActive(selectedTask.value) ? 2_000 : false,
+  ),
+});
+
+/** Full agent output for the selected run, falling back to the stored summary. */
+const selectedRunOutput = computed(() => {
+  const result = selectedRun.value?.result;
+  if (result && typeof result === "object") {
+    const summary = (result as Record<string, unknown>).summary;
+    if (typeof summary === "string" && summary.trim()) return summary;
+  }
+  return selectedTask.value?.lastResultSummary ?? "";
+});
+
+const selectedRunError = computed(() => {
+  const run = selectedRun.value;
+  if (!run) return "";
+  if (typeof run.error === "string" && run.error.trim()) return run.error;
+  const failure = run.failure;
+  if (typeof failure === "string" && failure.trim()) return failure;
+  if (failure && typeof failure === "object") return JSON.stringify(failure);
+  return "";
+});
+
 // task form state
 const showNewTask = ref(false);
-const editingTaskId = ref<string | null>(null);
 
 const blankDraft = (): PulseTaskUpsertInput => ({
   title: "",
@@ -142,7 +208,6 @@ const draft = ref<PulseTaskUpsertInput>(blankDraft());
 const editDraft = ref<PulseTaskPatchInput>({});
 
 function startEditTask(task: PulseTask) {
-  editingTaskId.value = task.id;
   editDraft.value = {
     title: task.title,
     prompt: task.prompt,
@@ -157,7 +222,6 @@ function startEditTask(task: PulseTask) {
   };
 }
 function cancelEdit() {
-  editingTaskId.value = null;
   editDraft.value = {};
 }
 
@@ -195,8 +259,11 @@ const createMutation = useMutation({
 const patchMutation = useMutation({
   mutationFn: ({ id, patch }: { id: string; patch: PulseTaskPatchInput }) =>
     updatePulseTask(id, taskPayload(patch) as PulseTaskPatchInput),
-  onSuccess: () => {
-    cancelEdit();
+  // The detail pane stays open on the saved task, so the draft is kept and
+  // only refreshed from the server copy.
+  onSuccess: (task) => {
+    writeTaskToCache(task);
+    startEditTask(task);
     invalidateTasks();
   },
 });
@@ -367,297 +434,210 @@ async function doDelete(id: string) {
       </p>
     </header>
 
-    <div class="scrollbar-inset flex-1 overflow-y-auto px-6 py-4">
-      <!-- error banner -->
-      <div
-        v-if="mutErr"
-        class="mb-4 rounded-md border border-danger/50 bg-danger/10 px-4 py-2 text-xs text-danger-foreground"
-      >
-        {{ mutErr }}
-      </div>
-
-      <!-- new task button / form -->
-      <div class="mb-5">
-        <button
-          v-if="!showNewTask"
-          type="button"
-          class="rounded-full border border-accent/40 px-4 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/10"
-          @click="
-            showNewTask = true;
-            draft = blankDraft();
-          "
+    <div class="flex min-h-0 flex-1">
+      <div class="scrollbar-inset min-w-0 flex-1 overflow-y-auto px-6 py-4">
+        <!-- error banner -->
+        <div
+          v-if="mutErr"
+          class="mb-4 rounded-md border border-danger/50 bg-danger/10 px-4 py-2 text-xs text-danger-foreground"
         >
-          + New task
-        </button>
+          {{ mutErr }}
+        </div>
 
-        <GlassCard v-else :padded="false" class="mb-4 p-4">
-          <p
-            class="mb-3 text-xs font-semibold uppercase tracking-widest text-subtle-foreground"
+        <!-- new task button / form -->
+        <div class="mb-5">
+          <button
+            v-if="!showNewTask"
+            type="button"
+            class="rounded-full border border-accent/40 px-4 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/10"
+            @click="
+              showNewTask = true;
+              draft = blankDraft();
+            "
           >
-            New pulse task
-          </p>
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label
-              class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-            >
-              Title
-              <input
-                v-model="draft.title"
-                type="text"
-                placeholder="e.g. Daily digest"
-                class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-              />
-            </label>
+            + New task
+          </button>
 
-            <label
-              class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+          <GlassCard v-else :padded="false" class="mb-4 p-4">
+            <p
+              class="mb-3 text-xs font-semibold uppercase tracking-widest text-subtle-foreground"
             >
-              Schedule
-              <DropdownSelect
-                v-model="draft.scheduleType"
-                :options="scheduleTypeOptions"
-                size="md"
-                title="Schedule type"
-              />
-            </label>
-
-            <label
-              v-if="draft.scheduleType === 'interval'"
-              class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-            >
-              Interval
-              <DropdownSelect
-                v-model="draft.intervalSeconds"
-                :options="intervalPresetOptions"
-                size="md"
-                title="Interval"
-              />
-            </label>
-
-            <label
-              v-else-if="draft.scheduleType === 'daily_time'"
-              class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-            >
-              Local time
-              <input
-                v-model="draft.specificTime"
-                type="time"
-                class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-              />
-            </label>
-
-            <label
-              v-else
-              class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-            >
-              Local date/time
-              <input
-                v-model="draft.specificAt"
-                type="datetime-local"
-                class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-              />
-            </label>
-
-            <label
-              class="col-span-full flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-            >
-              Prompt
-              <textarea
-                v-model="draft.prompt"
-                rows="3"
-                placeholder="What should the bot say or do on each pulse?"
-                class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40 resize-none"
-              />
-            </label>
-
-            <label
-              class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-            >
-              Route target
-              <span
-                class="font-normal normal-case tracking-normal text-faint-foreground"
-                >(optional)</span
-              >
-              <input
-                v-model="draft.routeTarget"
-                type="text"
-                placeholder="specialist slug"
-                class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-              />
-            </label>
-
-            <div class="flex items-center gap-2 self-end">
+              New pulse task
+            </p>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label
-                class="flex cursor-pointer items-center gap-2 text-xs text-subtle-foreground"
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
               >
+                Title
                 <input
-                  v-model="draft.enabled"
-                  type="checkbox"
-                  class="h-4 w-4 rounded border-border/60"
+                  v-model="draft.title"
+                  type="text"
+                  placeholder="e.g. Daily digest"
+                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
                 />
-                Enabled
               </label>
+
+              <label
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Schedule
+                <DropdownSelect
+                  v-model="draft.scheduleType"
+                  :options="scheduleTypeOptions"
+                  size="md"
+                  title="Schedule type"
+                />
+              </label>
+
+              <label
+                v-if="draft.scheduleType === 'interval'"
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Interval
+                <DropdownSelect
+                  v-model="draft.intervalSeconds"
+                  :options="intervalPresetOptions"
+                  size="md"
+                  title="Interval"
+                />
+              </label>
+
+              <label
+                v-else-if="draft.scheduleType === 'daily_time'"
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Local time
+                <input
+                  v-model="draft.specificTime"
+                  type="time"
+                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+                />
+              </label>
+
+              <label
+                v-else
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Local date/time
+                <input
+                  v-model="draft.specificAt"
+                  type="datetime-local"
+                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+                />
+              </label>
+
+              <label
+                class="col-span-full flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Prompt
+                <textarea
+                  v-model="draft.prompt"
+                  rows="3"
+                  placeholder="What should the bot say or do on each pulse?"
+                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40 resize-none"
+                />
+              </label>
+
+              <label
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Receiver
+                <span
+                  class="font-normal normal-case tracking-normal text-faint-foreground"
+                  >Specialist that runs this task (optional)</span
+                >
+                <input
+                  v-model="draft.routeTarget"
+                  type="text"
+                  placeholder="specialist slug"
+                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+                />
+              </label>
+
+              <div class="flex items-center gap-2 self-end">
+                <label
+                  class="flex cursor-pointer items-center gap-2 text-xs text-subtle-foreground"
+                >
+                  <input
+                    v-model="draft.enabled"
+                    type="checkbox"
+                    class="h-4 w-4 rounded border-border/60"
+                  />
+                  Enabled
+                </label>
+              </div>
             </div>
-          </div>
 
-          <div class="mt-4 flex items-center gap-2">
-            <button
-              type="button"
-              :disabled="
-                createMutation.isPending.value || !draft.title || !draft.prompt
-              "
-              class="rounded-lg bg-accent px-4 py-1.5 text-xs font-semibold text-accent-foreground transition hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
-              @click="submitCreate"
-            >
-              {{ createMutation.isPending.value ? "Saving…" : "Create" }}
-            </button>
-            <button
-              type="button"
-              class="rounded-lg border border-border/60 px-4 py-1.5 text-xs font-semibold text-subtle-foreground transition hover:text-foreground"
-              @click="showNewTask = false"
-            >
-              Cancel
-            </button>
-          </div>
-        </GlassCard>
-      </div>
+            <div class="mt-4 flex items-center gap-2">
+              <button
+                type="button"
+                :disabled="
+                  createMutation.isPending.value ||
+                  !draft.title ||
+                  !draft.prompt
+                "
+                class="rounded-lg bg-accent px-4 py-1.5 text-xs font-semibold text-accent-foreground transition hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
+                @click="submitCreate"
+              >
+                {{ createMutation.isPending.value ? "Saving…" : "Create" }}
+              </button>
+              <button
+                type="button"
+                class="rounded-lg border border-border/60 px-4 py-1.5 text-xs font-semibold text-subtle-foreground transition hover:text-foreground"
+                @click="showNewTask = false"
+              >
+                Cancel
+              </button>
+            </div>
+          </GlassCard>
+        </div>
 
-      <!-- tasks list -->
-      <div v-if="tasksLoading" class="text-xs text-faint-foreground">
-        Loading tasks…
-      </div>
+        <!-- tasks list -->
+        <div v-if="tasksLoading" class="text-xs text-faint-foreground">
+          Loading tasks…
+        </div>
 
-      <p v-else-if="!tasks?.length" class="text-xs text-faint-foreground">
-        No scheduled tasks yet. Create one to run an agent prompt on a schedule.
-      </p>
+        <p v-else-if="!tasks?.length" class="text-xs text-faint-foreground">
+          No scheduled tasks yet. Create one to run an agent prompt on a
+          schedule.
+        </p>
 
-      <div v-else class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <GlassCard
-          v-for="task in tasks"
-          :key="task.id"
-          :padded="false"
+        <!-- Cards are double width (one per row, two when the detail pane is
+           closed and there is room), so a card can carry its own summary. -->
+        <div
+          v-else
           :class="[
-            'flex flex-col gap-0 overflow-hidden transition-shadow',
-            isPulseRunActive(task) ? 'pulse-card-running' : '',
+            'grid gap-3',
+            selectedTask ? 'grid-cols-1' : 'grid-cols-1 2xl:grid-cols-2',
           ]"
         >
-          <!-- in-flight runs get an indeterminate progress rail -->
-          <div
-            v-if="isPulseRunActive(task)"
-            class="pulse-run-track"
-            role="progressbar"
-            :aria-label="`${task.title} is ${taskStateLabel(task)}`"
+          <GlassCard
+            v-for="task in tasks"
+            :key="task.id"
+            :padded="false"
+            role="button"
+            tabindex="0"
+            :aria-pressed="selectedTaskId === task.id"
+            :class="[
+              'flex cursor-pointer flex-col gap-0 overflow-hidden transition-shadow',
+              isPulseRunActive(task) ? 'pulse-card-running' : '',
+              !task.enabled ? 'pulse-card-disabled' : '',
+              selectedTaskId === task.id ? 'pulse-card-selected' : '',
+            ]"
+            @click="selectTask(task)"
+            @keydown.enter.prevent="selectTask(task)"
+            @keydown.space.prevent="selectTask(task)"
           >
-            <span class="pulse-run-bar" />
-          </div>
-          <!-- edit form -->
-          <template v-if="editingTaskId === task.id">
-            <div class="p-4">
-              <p
-                class="mb-3 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-              >
-                Edit task
-              </p>
-              <div class="grid grid-cols-1 gap-3">
-                <label
-                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                >
-                  Title
-                  <input
-                    v-model="editDraft.title"
-                    type="text"
-                    class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-                  />
-                </label>
-                <label
-                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                >
-                  Schedule
-                  <DropdownSelect
-                    v-model="editDraft.scheduleType"
-                    :options="scheduleTypeOptions"
-                    size="md"
-                    title="Schedule type"
-                  />
-                </label>
-                <label
-                  v-if="editDraft.scheduleType === 'interval'"
-                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                >
-                  Interval
-                  <DropdownSelect
-                    v-model="editDraft.intervalSeconds"
-                    :options="intervalPresetOptions"
-                    size="md"
-                    title="Interval"
-                  />
-                </label>
-                <label
-                  v-else-if="editDraft.scheduleType === 'daily_time'"
-                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                >
-                  Local time
-                  <input
-                    v-model="editDraft.specificTime"
-                    type="time"
-                    class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-                  />
-                </label>
-                <label
-                  v-else
-                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                >
-                  Local date/time
-                  <input
-                    v-model="editDraft.specificAt"
-                    type="datetime-local"
-                    class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-                  />
-                </label>
-                <label
-                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                >
-                  Prompt
-                  <textarea
-                    v-model="editDraft.prompt"
-                    rows="3"
-                    class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40 resize-none"
-                  />
-                </label>
-                <label
-                  class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-                >
-                  Route target
-                  <input
-                    v-model="editDraft.routeTarget"
-                    type="text"
-                    placeholder="specialist slug"
-                    class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-                  />
-                </label>
-              </div>
-              <div class="mt-4 flex items-center gap-2">
-                <button
-                  type="button"
-                  :disabled="patchMutation.isPending.value"
-                  class="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground transition hover:bg-accent/90 disabled:opacity-50"
-                  @click="submitPatch(task.id)"
-                >
-                  {{ patchMutation.isPending.value ? "Saving…" : "Save" }}
-                </button>
-                <button
-                  type="button"
-                  class="rounded-lg border border-border/60 px-3 py-1.5 text-xs font-semibold text-subtle-foreground transition hover:text-foreground"
-                  @click="cancelEdit"
-                >
-                  Cancel
-                </button>
-              </div>
+            <!-- in-flight runs get an indeterminate progress rail -->
+            <div
+              v-if="isPulseRunActive(task)"
+              class="pulse-run-track"
+              role="progressbar"
+              :aria-label="`${task.title} is ${taskStateLabel(task)}`"
+            >
+              <span class="pulse-run-bar" />
             </div>
-          </template>
 
-          <!-- card view -->
-          <template v-else>
             <!-- top: status + title -->
             <div class="flex items-start gap-3 p-4 pb-2">
               <div class="mt-0.5 flex flex-col items-center gap-1">
@@ -674,8 +654,23 @@ async function doDelete(id: string) {
                 />
               </div>
               <div class="min-w-0 flex-1">
-                <p class="truncate text-sm font-semibold text-foreground">
-                  {{ task.title }}
+                <p class="flex items-center gap-2 text-sm font-semibold">
+                  <span
+                    class="truncate"
+                    :class="
+                      task.enabled
+                        ? 'text-foreground'
+                        : 'text-subtle-foreground'
+                    "
+                    >{{ task.title }}</span
+                  >
+                  <!-- A paused task looks paused, not merely un-highlighted. -->
+                  <span
+                    v-if="!task.enabled"
+                    class="shrink-0 rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-warning"
+                  >
+                    Paused
+                  </span>
                 </p>
                 <p
                   class="mt-0.5 line-clamp-2 text-[11px] text-subtle-foreground leading-relaxed"
@@ -725,13 +720,19 @@ async function doDelete(id: string) {
                     'font-medium',
                     isPulseRunActive(task)
                       ? 'text-accent'
-                      : 'text-subtle-foreground',
+                      : !task.enabled
+                        ? 'text-warning'
+                        : 'text-subtle-foreground',
                   ]"
                 >
+                  <!-- A disabled task has no next run; showing a schedule here
+                       would imply it is still going to fire. -->
                   {{
                     isPulseRunActive(task)
                       ? "in progress"
-                      : task.nextRunHuman || "—"
+                      : !task.enabled
+                        ? "paused — will not run"
+                        : task.nextRunHuman || "—"
                   }}
                 </p>
               </div>
@@ -771,7 +772,7 @@ async function doDelete(id: string) {
                 type="button"
                 class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-warning/50 hover:text-warning disabled:opacity-50"
                 :disabled="togglePending.has(task.id)"
-                @click="disableMutation.mutate(task.id)"
+                @click.stop="disableMutation.mutate(task.id)"
               >
                 Disable
               </button>
@@ -780,7 +781,7 @@ async function doDelete(id: string) {
                 type="button"
                 class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-success/50 hover:text-success disabled:opacity-50"
                 :disabled="togglePending.has(task.id)"
-                @click="enableMutation.mutate(task.id)"
+                @click.stop="enableMutation.mutate(task.id)"
               >
                 Enable
               </button>
@@ -798,7 +799,7 @@ async function doDelete(id: string) {
                   isPulseRunActive(task) ||
                   !task.enabled
                 "
-                @click="runMutation.mutate(task.id)"
+                @click.stop="runMutation.mutate(task.id)"
               >
                 {{ taskRunButtonLabel(task) }}
               </button>
@@ -808,7 +809,7 @@ async function doDelete(id: string) {
               <button
                 type="button"
                 class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-border hover:text-foreground"
-                @click="startEditTask(task)"
+                @click.stop="selectTask(task)"
               >
                 Edit
               </button>
@@ -817,14 +818,277 @@ async function doDelete(id: string) {
                 type="button"
                 class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-danger/50 hover:text-danger disabled:opacity-50"
                 :disabled="deletePending.has(task.id)"
-                @click="doDelete(task.id)"
+                @click.stop="doDelete(task.id)"
               >
                 Delete
               </button>
             </div>
-          </template>
-        </GlassCard>
+          </GlassCard>
+        </div>
       </div>
+
+      <!-- detail pane: config + edit + full results for the selected task -->
+      <aside
+        v-if="selectedTask"
+        class="scrollbar-inset flex w-[24rem] shrink-0 flex-col overflow-y-auto border-l border-border/40 bg-surface-muted/20 2xl:w-[30rem]"
+      >
+        <header
+          class="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border/40 bg-surface px-4 py-3"
+        >
+          <div class="min-w-0">
+            <p class="truncate text-sm font-semibold text-foreground">
+              {{ selectedTask.title }}
+            </p>
+            <div class="mt-1 flex flex-wrap items-center gap-1.5">
+              <Pill :tone="taskStateTone(selectedTask)" size="sm">
+                {{ taskStateLabel(selectedTask) }}
+              </Pill>
+              <Pill tone="neutral" size="sm">{{
+                scheduleLabel(selectedTask)
+              }}</Pill>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="shrink-0 rounded-md border border-border/50 px-2 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:text-foreground"
+            aria-label="Close details"
+            @click="closeDetail"
+          >
+            Close
+          </button>
+        </header>
+
+        <div class="space-y-5 px-4 py-4">
+          <!-- current config, read at a glance -->
+          <section>
+            <p
+              class="mb-2 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+            >
+              Current configuration
+            </p>
+            <dl class="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+              <div>
+                <dt class="text-faint-foreground">Status</dt>
+                <dd
+                  class="font-medium"
+                  :class="
+                    selectedTask.enabled ? 'text-success' : 'text-warning'
+                  "
+                >
+                  {{ selectedTask.enabled ? "Enabled" : "Disabled (paused)" }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-faint-foreground">Schedule</dt>
+                <dd class="font-medium text-subtle-foreground">
+                  {{ scheduleLabel(selectedTask) }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-faint-foreground">Last run</dt>
+                <dd class="font-medium text-subtle-foreground">
+                  {{ selectedTask.lastRunHuman || "never" }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-faint-foreground">Next run</dt>
+                <dd
+                  class="font-medium"
+                  :class="
+                    selectedTask.enabled
+                      ? 'text-subtle-foreground'
+                      : 'text-warning'
+                  "
+                >
+                  {{
+                    selectedTask.enabled
+                      ? selectedTask.nextRunHuman || "—"
+                      : "paused — will not run"
+                  }}
+                </dd>
+              </div>
+              <div class="col-span-2">
+                <dt class="text-faint-foreground">Receiver</dt>
+                <dd class="font-medium text-subtle-foreground">
+                  {{ selectedTask.routeTarget || "orchestrator (default)" }}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <!-- edit -->
+          <section class="border-t border-border/30 pt-4">
+            <p
+              class="mb-2 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+            >
+              Edit task
+            </p>
+            <div class="grid grid-cols-1 gap-3">
+              <label
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Title
+                <input
+                  v-model="editDraft.title"
+                  type="text"
+                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+                />
+              </label>
+              <label
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Schedule
+                <DropdownSelect
+                  v-model="editDraft.scheduleType"
+                  :options="scheduleTypeOptions"
+                  size="md"
+                  title="Schedule type"
+                />
+              </label>
+              <label
+                v-if="editDraft.scheduleType === 'interval'"
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Interval
+                <DropdownSelect
+                  v-model="editDraft.intervalSeconds"
+                  :options="intervalPresetOptions"
+                  size="md"
+                  title="Interval"
+                />
+              </label>
+              <label
+                v-else-if="editDraft.scheduleType === 'daily_time'"
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Local time
+                <input
+                  v-model="editDraft.specificTime"
+                  type="time"
+                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+                />
+              </label>
+              <label
+                v-else
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Local date/time
+                <input
+                  v-model="editDraft.specificAt"
+                  type="datetime-local"
+                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+                />
+              </label>
+              <label
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Prompt
+                <textarea
+                  v-model="editDraft.prompt"
+                  rows="5"
+                  class="resize-y rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+                />
+              </label>
+              <label
+                class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Receiver
+                <span
+                  class="font-normal normal-case tracking-normal text-faint-foreground"
+                  >Specialist that runs this task. Where its output goes is up
+                  to the prompt.</span
+                >
+                <input
+                  v-model="editDraft.routeTarget"
+                  type="text"
+                  placeholder="specialist slug"
+                  class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
+                />
+              </label>
+            </div>
+            <div class="mt-3 flex items-center gap-2">
+              <button
+                type="button"
+                :disabled="patchMutation.isPending.value"
+                class="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground transition hover:bg-accent/90 disabled:opacity-50"
+                @click="submitPatch(selectedTask.id)"
+              >
+                {{ patchMutation.isPending.value ? "Saving…" : "Save" }}
+              </button>
+              <button
+                type="button"
+                class="rounded-lg border border-border/60 px-3 py-1.5 text-xs font-semibold text-subtle-foreground transition hover:text-foreground"
+                @click="startEditTask(selectedTask)"
+              >
+                Revert
+              </button>
+            </div>
+          </section>
+
+          <!-- results -->
+          <section class="border-t border-border/30 pt-4">
+            <div class="mb-2 flex items-center justify-between gap-2">
+              <p
+                class="text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
+              >
+                Latest result
+              </p>
+              <RouterLink
+                v-if="selectedRunId"
+                :to="{
+                  name: 'durable-task',
+                  params: { taskId: selectedRunId },
+                }"
+                class="text-[11px] font-semibold text-accent transition hover:text-accent/80"
+              >
+                Open run
+              </RouterLink>
+            </div>
+
+            <p v-if="!selectedRunId" class="text-[11px] text-faint-foreground">
+              This task has not run yet.
+            </p>
+
+            <template v-else>
+              <div class="mb-2 flex flex-wrap items-center gap-1.5">
+                <Pill
+                  v-if="selectedRun?.status"
+                  :tone="
+                    selectedRun.status === 'completed'
+                      ? 'success'
+                      : selectedRun.status === 'failed'
+                        ? 'danger'
+                        : 'info'
+                  "
+                  size="sm"
+                  >{{ selectedRun.status }}</Pill
+                >
+                <span
+                  v-if="runLoading"
+                  class="text-[11px] text-faint-foreground"
+                  >refreshing…</span
+                >
+              </div>
+
+              <p
+                v-if="selectedRunError"
+                class="mb-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[11px] text-danger-foreground"
+              >
+                {{ selectedRunError }}
+              </p>
+
+              <pre
+                v-if="selectedRunOutput"
+                class="max-h-[28rem] overflow-auto whitespace-pre-wrap break-words rounded-md border border-border/40 bg-surface px-3 py-2 text-[11px] leading-relaxed text-subtle-foreground"
+                >{{ selectedRunOutput }}</pre
+              >
+              <p v-else class="text-[11px] text-faint-foreground">
+                No output recorded for this run.
+              </p>
+            </template>
+          </section>
+        </div>
+      </aside>
     </div>
   </section>
 </template>
@@ -836,6 +1100,23 @@ async function doDelete(id: string) {
   box-shadow:
     0 0 0 1px rgb(var(--color-accent) / 0.45),
     0 0 24px -8px rgb(var(--color-accent) / 0.5);
+}
+
+/* A disabled task is dimmed and desaturated so a paused schedule is obvious
+   from across the list, not just from its badge. */
+.pulse-card-disabled {
+  opacity: 0.62;
+  filter: saturate(0.55);
+}
+
+.pulse-card-disabled:hover {
+  opacity: 0.85;
+}
+
+.pulse-card-selected {
+  box-shadow:
+    0 0 0 1px rgb(var(--color-accent) / 0.55),
+    0 0 20px -10px rgb(var(--color-accent) / 0.6);
 }
 
 .pulse-run-track {

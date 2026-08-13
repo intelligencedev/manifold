@@ -1355,9 +1355,12 @@ const credentialStatus = computed(() => {
   const selected = (draft.apiKeySecret || "").trim();
   if (selected) {
     const exists = namedSecrets.value.some((s) => s.name === selected);
-    return exists ? `Using secret “${selected}”` : `Missing secret “${selected}”`;
+    return exists
+      ? `Using secret “${selected}”`
+      : `Missing secret “${selected}”`;
   }
-  if (props.credentialConfigured) return "Legacy key configured — select a secret";
+  if (props.credentialConfigured)
+    return "Legacy key configured — select a secret";
   return "Not configured";
 });
 

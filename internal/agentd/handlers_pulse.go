@@ -209,13 +209,11 @@ func (a *app) pulseTaskResponses(ctx context.Context) ([]pulseTaskResponse, erro
 			out = append(out, a.pulseTaskResponseFromStatus(ctx, status))
 		}
 	}
+	// Order by creation only. Sorting on mutable state (Due/Enabled) made a card
+	// jump to a new position the moment it was toggled, so the button moved out
+	// from under the pointer and the toggle looked like it had done nothing.
+	// Due and disabled are conveyed on the card instead.
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].Due != out[j].Due {
-			return out[i].Due
-		}
-		if out[i].Enabled != out[j].Enabled {
-			return out[i].Enabled
-		}
 		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
 			return out[i].Title < out[j].Title
 		}

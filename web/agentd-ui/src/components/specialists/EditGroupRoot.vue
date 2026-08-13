@@ -512,8 +512,7 @@ const isDirty = computed(() => {
     return true;
   if ((orchestratorDraft.model || "") !== (orch.model || "")) return true;
   if ((orchestratorDraft.baseURL || "") !== (orch.baseURL || "")) return true;
-  const baselineKey =
-    orch.apiKeySecret || "";
+  const baselineKey = orch.apiKeySecret || "";
   if ((orchestratorDraft.apiKeySecret || "") !== baselineKey) return true;
   if (orchestratorDraft.enableTools !== !!orch.enableTools) return true;
   if (orchestratorDraft.autoDiscover !== (orch.autoDiscover === true))

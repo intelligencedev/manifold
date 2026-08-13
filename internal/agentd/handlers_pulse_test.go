@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -207,5 +208,74 @@ func TestPulseTaskRunNowEnqueuesDurableTask(t *testing.T) {
 	}
 	if runTask.ActiveRunID == "" || runTask.ActiveRunStatus != string(durable.TaskStatusQueued) {
 		t.Fatalf("expected queued active durable run, got %#v", runTask)
+	}
+}
+
+// Toggling a task must not move it in the list. Sorting on Enabled/Due made the
+// card jump the moment it was clicked, which moved the button out from under
+// the pointer and made the toggle look like it had done nothing.
+func TestPulseTaskListOrderIsStableAcrossToggles(t *testing.T) {
+	t.Parallel()
+	a := newSpecialistTestApp(t, "http://example.test", nil)
+	a.pulseRuntime = newPulseRuntime(a, databases.NewPulseStore(nil))
+
+	create := func(title string) pulseTaskResponse {
+		body := `{"title":"` + title + `","prompt":"do the thing","intervalSeconds":900,"enabled":true}`
+		req := httptest.NewRequest(http.MethodPost, "/api/pulse/tasks", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp := httptest.NewRecorder()
+		a.pulseTasksHandler().ServeHTTP(resp, req)
+		if resp.Code != http.StatusCreated {
+			t.Fatalf("create %s: status %d, body %s", title, resp.Code, resp.Body.String())
+		}
+		var task pulseTaskResponse
+		if err := json.NewDecoder(resp.Body).Decode(&task); err != nil {
+			t.Fatalf("decode create %s: %v", title, err)
+		}
+		return task
+	}
+
+	titles := func() []string {
+		req := httptest.NewRequest(http.MethodGet, "/api/pulse/tasks", nil)
+		resp := httptest.NewRecorder()
+		a.pulseTasksHandler().ServeHTTP(resp, req)
+		var body struct {
+			Tasks []pulseTaskResponse `json:"tasks"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatalf("decode list: %v", err)
+		}
+		out := make([]string, 0, len(body.Tasks))
+		for _, task := range body.Tasks {
+			out = append(out, task.Title)
+		}
+		return out
+	}
+
+	first := create("Alpha")
+	create("Bravo")
+	create("Charlie")
+
+	before := titles()
+	if len(before) != 3 {
+		t.Fatalf("expected 3 tasks, got %v", before)
+	}
+
+	toggle := func(action string) {
+		req := httptest.NewRequest(http.MethodPost, "/api/pulse/tasks/"+first.ID+"/"+action, nil)
+		resp := httptest.NewRecorder()
+		a.pulseTaskDetailHandler().ServeHTTP(resp, req)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("%s: status %d, body %s", action, resp.Code, resp.Body.String())
+		}
+	}
+
+	toggle("disable")
+	if got := titles(); !reflect.DeepEqual(got, before) {
+		t.Fatalf("order changed after disable: before=%v after=%v", before, got)
+	}
+	toggle("enable")
+	if got := titles(); !reflect.DeepEqual(got, before) {
+		t.Fatalf("order changed after enable: before=%v after=%v", before, got)
 	}
 }

@@ -8,10 +8,7 @@ import {
   resolveCompletedSlashCommand,
   type ChatSlashCommand,
 } from "@/utils/chatSlashCommands";
-import {
-  compactChatSession,
-  type ChatCompactResult,
-} from "@/api/chat";
+import { compactChatSession, type ChatCompactResult } from "@/api/chat";
 import type { SummaryEvent } from "@/types/chat";
 import { writeClipboardText } from "@/lib/desktopClipboard";
 import type { useChatResponseTimers } from "./useChatResponseTimers";
@@ -105,7 +102,9 @@ export function useChatComposer({
   const slashCommandError = ref("");
   const slashCommandStatus = ref("");
 
-  const slashCandidates = computed(() => listChatSlashCommands(slashQuery.value));
+  const slashCandidates = computed(() =>
+    listChatSlashCommands(slashQuery.value),
+  );
   const slashMenuOpen = computed(() => {
     if (!activeSessionId.value) return false;
     return slashTokenStart.value != null && slashTokenEnd.value != null;
@@ -433,9 +432,7 @@ export function useChatComposer({
         event.preventDefault();
         if (slashCandidates.value.length) {
           slashActiveIndex.value =
-            (slashActiveIndex.value -
-              1 +
-              slashCandidates.value.length) %
+            (slashActiveIndex.value - 1 + slashCandidates.value.length) %
             slashCandidates.value.length;
         }
         return;

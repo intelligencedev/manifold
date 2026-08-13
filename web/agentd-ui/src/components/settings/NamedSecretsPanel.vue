@@ -125,8 +125,8 @@ defineExpose({ refresh });
   <div class="space-y-4" data-test="named-secrets-panel">
     <p class="text-sm text-subtle-foreground">
       Store API keys and other credentials by name. Specialists reference these
-      secrets instead of holding raw keys. Values are encrypted at rest and never
-      shown again after save.
+      secrets instead of holding raw keys. Values are encrypted at rest and
+      never shown again after save.
     </p>
 
     <div

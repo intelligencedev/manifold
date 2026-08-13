@@ -140,7 +140,10 @@
     <div v-else class="space-y-4">
       <p v-if="!root" class="field-group-caption">{{ formattedLabel }}</p>
 
-      <div v-if="leafEntries.length" class="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div
+        v-if="leafEntries.length"
+        class="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-3"
+      >
         <ConfigValueField
           v-for="entry in leafEntries"
           :key="entry.key"

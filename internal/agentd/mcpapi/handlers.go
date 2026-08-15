@@ -273,13 +273,41 @@ func isConfigMCPServer(deps ServerHandlerDeps, name string) bool {
 	return false
 }
 
+// AwaitsOAuth reports whether a remote server is configured to authenticate
+// with OAuth but has not obtained a token yet, so connecting now could only
+// fail with a 401.
+//
+// The question is deliberately "is OAuth expected here?" rather than "is a
+// credential present?". Plenty of remote MCP servers need no credential at all
+// — a server on a private network or behind a tunnel, reached over plain HTTP —
+// and treating a missing token as proof that OAuth is pending skipped those
+// permanently: registration never ran, so their tools never entered the tool
+// registry and never appeared in the specialist tool picker, while the separate
+// probe behind "Test connection" (ValidateHandler) connected fine and reported
+// the tool count. That gap made a working server look configured and inert.
+//
+// An OAuth provider or client id is the operator SAYING this endpoint uses
+// OAuth, which is the signal worth deferring on. Anything else is registered,
+// so a server that really does demand credentials fails visibly with the
+// remote's own 401 instead of being silently passed over.
+func AwaitsOAuth(server persistence.MCPServer) bool {
+	if server.URL == "" {
+		return false
+	}
+	if server.OAuthAccessToken != "" || server.BearerToken != "" {
+		return false
+	}
+	return strings.TrimSpace(server.OAuthProvider) != "" ||
+		strings.TrimSpace(server.OAuthClientID) != ""
+}
+
 func registerServer(r *http.Request, deps ServerHandlerDeps, server persistence.MCPServer, update bool) {
-	if server.URL != "" && server.OAuthAccessToken == "" && server.BearerToken == "" {
+	if AwaitsOAuth(server) {
 		verb := "connect"
 		if update {
 			verb = "reconnect"
 		}
-		fmt.Printf("MCP server %s: remote server needs OAuth, skipping %s\n", server.Name, verb)
+		fmt.Printf("MCP server %s: OAuth configured but not yet authorized, skipping %s\n", server.Name, verb)
 		return
 	}
 	if deps.RefreshAndConvert == nil || deps.Register == nil {

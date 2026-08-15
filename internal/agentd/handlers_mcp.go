@@ -361,10 +361,12 @@ func (a *app) RefreshMCPServersOnStartup(ctx context.Context, userID int64) ([]i
 			continue
 		}
 
-		if s.OAuthAccessToken == "" && s.BearerToken == "" {
-			// Remote server with no token — skip registration (will fail with
-			// unauthorized/timeout) and mark as needing OAuth.
-			fmt.Printf("MCP server %s: needs OAuth, deferring registration\n", s.Name)
+		// Only defer servers the operator configured FOR OAuth: a remote
+		// endpoint that needs no credential at all is ordinary, and treating
+		// its missing token as pending authorization left it unregistered
+		// across every restart. See mcpapi.AwaitsOAuth.
+		if mcpapi.AwaitsOAuth(s) {
+			fmt.Printf("MCP server %s: OAuth configured but not yet authorized, deferring registration\n", s.Name)
 			pendingAuthIDs = append(pendingAuthIDs, s.ID)
 			continue
 		}

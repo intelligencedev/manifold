@@ -113,27 +113,140 @@ type TimeSignature struct {
 	Denominator int `json:"denominator"`
 }
 
-// Track, Graph, Arrangement, AssetRef and Canvas are Phase 1 shapes. They are
-// declared as empty structs so the document's JSON shape is stable from the
-// start and the TypeScript mirror does not need to change when they gain fields.
+// Realm selects where a node executes.
+type Realm string
 
-// Track is a projection of a chain of graph nodes. Filled in Phase 1.
-type Track struct{}
+const (
+	// RealmRT runs in the audio engine, every block.
+	RealmRT Realm = "rt"
+	// RealmJob runs offline on the WARPP engine or in a browser worker.
+	RealmJob Realm = "job"
+)
+
+// TrackKind classifies a track.
+type TrackKind string
+
+const (
+	TrackInstrument TrackKind = "instrument"
+	TrackAudio      TrackKind = "audio"
+	TrackBus        TrackKind = "bus"
+	TrackReturn     TrackKind = "return"
+	TrackMaster     TrackKind = "master"
+	TrackFolder     TrackKind = "folder"
+)
+
+// MonitorMode selects input monitoring behavior.
+type MonitorMode string
+
+const (
+	MonitorOff  MonitorMode = "off"
+	MonitorIn   MonitorMode = "in"
+	MonitorAuto MonitorMode = "auto"
+)
+
+// ClipKind distinguishes audio from MIDI regions.
+type ClipKind string
+
+const (
+	ClipAudio ClipKind = "audio"
+	ClipMIDI  ClipKind = "midi"
+)
+
+// StretchMode selects how an audio clip follows the tempo map.
+type StretchMode string
+
+const (
+	// StretchOff plays at the recorded rate, ignoring tempo.
+	StretchOff StretchMode = "off"
+	// StretchRepitch varispeeds, changing pitch with tempo.
+	StretchRepitch StretchMode = "repitch"
+	// StretchOffline renders a derived asset at the target tempo (Phase 11).
+	StretchOffline StretchMode = "offline"
+)
+
+// AssetKind classifies a referenced asset.
+type AssetKind string
+
+const (
+	AssetAudio     AssetKind = "audio"
+	AssetMIDI      AssetKind = "midi"
+	AssetPreset    AssetKind = "preset"
+	AssetIR        AssetKind = "ir"
+	AssetSoundfont AssetKind = "soundfont"
+	AssetSFZ       AssetKind = "sfz"
+)
+
+// Track is a projection of a chain of graph nodes: the spine
+// io.track_in -> [midi.*] -> inst.* -> [fx.*] -> mix.channel -> bus|master.
+// The mixer renders the channel node, the arrangement renders clips whose
+// track_id resolves here, and the graph canvas renders the whole chain.
+type Track struct {
+	ID    string    `json:"id"`
+	Name  string    `json:"name"`
+	Color string    `json:"color,omitempty"`
+	Kind  TrackKind `json:"kind"`
+	// ParentID names a folder track, or is empty for a top-level track.
+	ParentID string     `json:"parent_id,omitempty"`
+	Nodes    TrackNodes `json:"nodes"`
+
+	Height    int         `json:"height,omitempty"`
+	Collapsed bool        `json:"collapsed,omitempty"`
+	Armed     bool        `json:"armed,omitempty"`
+	Monitor   MonitorMode `json:"monitor,omitempty"`
+	Input     *TrackInput `json:"input,omitempty"`
+}
+
+// TrackNodes names the graph nodes forming a track's spine.
+type TrackNodes struct {
+	Input string `json:"input"`
+	// Instrument is empty for audio, bus, return and folder tracks.
+	Instrument string `json:"instrument,omitempty"`
+	Channel    string `json:"channel"`
+}
+
+// TrackInput selects a hardware input for recording.
+type TrackInput struct {
+	DeviceID string `json:"device_id,omitempty"`
+	Channels []int  `json:"channels,omitempty"`
+}
 
 // Graph is the typed-port node graph: the truth for signal flow and for AI
-// pipelines. Filled in Phase 1.
+// pipelines. Every other view is derived from it.
 type Graph struct {
 	Nodes []GraphNode `json:"nodes"`
 	Edges []GraphEdge `json:"edges"`
 }
 
-// GraphNode is one node in the graph. Filled in Phase 1.
-type GraphNode struct{}
+// GraphNode is one node. Params are declared by the node type's manifest;
+// State is an opaque per-node blob (sampler zones, sequencer patterns, wavetables)
+// that the model deliberately does not interpret.
+type GraphNode struct {
+	ID      string         `json:"id"`
+	Type    string         `json:"type"`
+	Title   string         `json:"title,omitempty"`
+	TrackID string         `json:"track_id,omitempty"`
+	Params  map[string]any `json:"params,omitempty"`
+	Bypass  bool           `json:"bypass,omitempty"`
+	State   any            `json:"state,omitempty"`
+	Realm   Realm          `json:"realm"`
+}
 
-// GraphEdge connects two node ports. Filled in Phase 1.
-type GraphEdge struct{}
+// Port addresses one side of an edge.
+type Port struct {
+	Node string `json:"node"`
+	Port string `json:"port"`
+}
 
-// Arrangement holds clips, markers, sections and automation. Filled in Phase 1.
+// GraphEdge connects two ports. Amount applies to control-to-parameter edges,
+// where it is the modulation depth.
+type GraphEdge struct {
+	ID     string   `json:"id"`
+	From   Port     `json:"from"`
+	To     Port     `json:"to"`
+	Amount *float64 `json:"amount,omitempty"`
+}
+
+// Arrangement holds everything positioned on the timeline.
 type Arrangement struct {
 	Clips      []Clip           `json:"clips"`
 	Markers    []Marker         `json:"markers"`
@@ -141,20 +254,131 @@ type Arrangement struct {
 	Automation []AutomationLane `json:"automation"`
 }
 
-// Clip is an audio or MIDI region on a track. Filled in Phase 1.
-type Clip struct{}
+// Clip is an audio or MIDI region on a track. Exactly one of Audio or MIDI is
+// set, matching Kind.
+type Clip struct {
+	ID      string   `json:"id"`
+	TrackID string   `json:"track_id"`
+	Kind    ClipKind `json:"kind"`
 
-// Marker is a named position. Filled in Phase 1.
-type Marker struct{}
+	StartTick  int `json:"start_tick"`
+	LengthTick int `json:"length_tick"`
+	// OffsetTick is how far into the source material playback begins.
+	OffsetTick int       `json:"offset_tick,omitempty"`
+	Loop       *ClipLoop `json:"loop,omitempty"`
 
-// Section is a named range. Filled in Phase 1.
-type Section struct{}
+	Name  string `json:"name,omitempty"`
+	Color string `json:"color,omitempty"`
+	Muted bool   `json:"muted,omitempty"`
 
-// AutomationLane holds automation points for one parameter. Filled in Phase 1.
-type AutomationLane struct{}
+	GainDB  float64 `json:"gain_db,omitempty"`
+	FadeIn  int     `json:"fade_in,omitempty"`
+	FadeOut int     `json:"fade_out,omitempty"`
 
-// AssetRef references a content-addressed asset. Filled in Phase 1.
-type AssetRef struct{}
+	Audio *AudioClip `json:"audio,omitempty"`
+	MIDI  *MIDIClip  `json:"midi,omitempty"`
+}
+
+// ClipLoop repeats a clip's content within its length.
+type ClipLoop struct {
+	LengthTick int  `json:"length_tick"`
+	Enabled    bool `json:"enabled"`
+}
+
+// AudioClip is the audio payload of a clip.
+type AudioClip struct {
+	AssetID string      `json:"asset_id"`
+	Stretch StretchMode `json:"stretch"`
+	// Rate is the playback rate multiplier for repitch mode.
+	Rate    float64 `json:"rate,omitempty"`
+	Reverse bool    `json:"reverse,omitempty"`
+}
+
+// MIDIClip is the MIDI payload of a clip.
+type MIDIClip struct {
+	Notes []Note   `json:"notes"`
+	CC    []CCLane `json:"cc,omitempty"`
+}
+
+// Note is one MIDI note. Ticks are relative to the clip.
+type Note struct {
+	ID         string `json:"id"`
+	Tick       int    `json:"tick"`
+	LengthTick int    `json:"length_tick"`
+	Pitch      int    `json:"pitch"`
+	Velocity   int    `json:"velocity"`
+
+	ReleaseVelocity int `json:"release_velocity,omitempty"`
+	Channel         int `json:"channel,omitempty"`
+	// Probability is the chance the note fires, 0..1. Zero means unset, which
+	// is treated as certain.
+	Probability float64 `json:"probability,omitempty"`
+}
+
+// CCLane holds continuous-controller points for one controller number.
+type CCLane struct {
+	Controller int       `json:"controller"`
+	Points     []CCPoint `json:"points"`
+}
+
+// CCPoint is one controller value at a tick.
+type CCPoint struct {
+	Tick  int `json:"tick"`
+	Value int `json:"value"`
+}
+
+// Marker is a named position on the timeline.
+type Marker struct {
+	ID   string `json:"id"`
+	Tick int    `json:"tick"`
+	Name string `json:"name"`
+}
+
+// Section is a named range, used for arrangement structure and as a render range.
+type Section struct {
+	ID         string `json:"id"`
+	StartTick  int    `json:"start_tick"`
+	LengthTick int    `json:"length_tick"`
+	Name       string `json:"name"`
+	Color      string `json:"color,omitempty"`
+}
+
+// AutomationLane holds points for one node parameter over time. Values are
+// normalized 0..1; the node manifest maps them onto the parameter's real range,
+// so a lane stays valid when a parameter's range changes.
+type AutomationLane struct {
+	ID      string            `json:"id"`
+	TrackID string            `json:"track_id,omitempty"`
+	NodeID  string            `json:"node_id"`
+	Param   string            `json:"param"`
+	Points  []AutomationPoint `json:"points"`
+}
+
+// AutomationPoint is one automation value at a tick.
+type AutomationPoint struct {
+	Tick  int     `json:"tick"`
+	Value float64 `json:"value"`
+	Curve Curve   `json:"curve,omitempty"`
+}
+
+// AssetRef references a content-addressed asset held in the project directory.
+// The bytes live on disk; this is the document's view of them.
+type AssetRef struct {
+	ID     string    `json:"id"`
+	SHA256 string    `json:"sha256"`
+	Kind   AssetKind `json:"kind"`
+	MIME   string    `json:"mime,omitempty"`
+	Name   string    `json:"name,omitempty"`
+	Bytes  int64     `json:"bytes,omitempty"`
+
+	DurationMS int `json:"duration_ms,omitempty"`
+	SampleRate int `json:"sample_rate,omitempty"`
+	Channels   int `json:"channels,omitempty"`
+
+	// Provenance records how a generated asset came to be, so an AI result can
+	// always be traced back to its prompt and provider.
+	Provenance map[string]any `json:"provenance,omitempty"`
+}
 
 // Canvas is the graph editor layout sidecar. Filled in Phase 1.
 type Canvas struct {
@@ -226,7 +450,10 @@ func (p Project) Validate() error {
 	if err := validateTempoMap(p.TempoMap); err != nil {
 		return err
 	}
-	return validateTimeSignatures(p.TimeSignatures)
+	if err := validateTimeSignatures(p.TimeSignatures); err != nil {
+		return err
+	}
+	return p.validateStructure()
 }
 
 func (s Settings) validate() error {

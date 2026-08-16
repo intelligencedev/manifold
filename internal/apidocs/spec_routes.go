@@ -289,6 +289,21 @@ func routeCatalogPart7() []routeSpec {
 		{path: "/api/warpp/validate", operations: []operationSpec{
 			jsonOp(http.MethodPost, "Warpp", "Validate WARPP workflow", true, withRequestBody("json"), withSuccess(http.StatusOK)),
 		}},
+		{path: "/api/studio/status", operations: []operationSpec{
+			jsonOp(http.MethodGet, "Studio", "Get Studio capabilities", true,
+				withDescription("Reports whether Studio is usable, available export formats, ffmpeg availability, upload limits and the resolved host GPU adapter.")),
+		}},
+		{path: "/api/studio/projects", operations: []operationSpec{
+			jsonOp(http.MethodGet, "Studio", "List Studio projects", true),
+			jsonOp(http.MethodPost, "Studio", "Create Studio project", true, withRequestBody("json"), withSuccess(http.StatusCreated)),
+		}},
+		{path: "/api/studio/projects/{project_id}", operations: []operationSpec{
+			jsonOp(http.MethodGet, "Studio", "Get Studio project", true),
+			jsonOp(http.MethodPut, "Studio", "Replace Studio project document", true,
+				withRequestBody("json"), withSuccess(http.StatusOK),
+				withDescription("Optimistic concurrency: supply base_version in the body or If-Match. Returns 409 when the stored version has moved on, meaning refetch and replay.")),
+			jsonOp(http.MethodDelete, "Studio", "Delete Studio project", true, withSuccess(http.StatusNoContent), withResponseMode("none")),
+		}},
 	}
 }
 

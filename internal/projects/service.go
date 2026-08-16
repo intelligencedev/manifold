@@ -23,6 +23,11 @@ const (
 	ProjectKindChat      = "chat"
 	ProjectKindPulse     = "pulse"
 	ProjectKindTemporary = "temporary"
+	// ProjectKindStudio owns one Studio song. The kind keeps songs out of the
+	// chat-kind listings that feed the Projects view and the chat pickers, while
+	// still giving each song a sandboxed directory for its assets, renders and
+	// exports.
+	ProjectKindStudio = "studio"
 
 	pulseProjectNamePrefix = "Pulse Tasks"
 )
@@ -249,6 +254,30 @@ func (s *Service) UnmountProject(_ context.Context, userID int64, projectID stri
 		return fmt.Errorf("project is not a mounted host folder")
 	}
 	return os.RemoveAll(registryRoot)
+}
+
+// ContentRoot returns the directory that holds a project's files. For a mounted
+// host folder that is the mount target; for a workdir-managed project it is the
+// project directory itself.
+//
+// Studio's asset store needs this: it writes content-addressed audio under the
+// project directory rather than into the database, so it has to resolve the same
+// root the file APIs use rather than recomputing it and drifting.
+//
+// Unlike the internal contentRoot, this requires the project to exist. The
+// internal helper returns the would-be registry path for an unknown project and
+// lets the subsequent file operation fail, which is fine for the file APIs but
+// not for an asset store: it would silently create a directory tree for a
+// project that was never provisioned.
+func (s *Service) ContentRoot(_ context.Context, userID int64, projectID string) (string, error) {
+	registryRoot, err := s.projectRoot(userID, projectID)
+	if err != nil {
+		return "", err
+	}
+	if _, ok := s.readProject(registryRoot); !ok {
+		return "", fmt.Errorf("project %q not found", projectID)
+	}
+	return s.contentRoot(userID, projectID)
 }
 
 func (s *Service) contentRoot(userID int64, projectID string) (string, error) {

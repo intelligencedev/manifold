@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/config"
+	"manifold/internal/observability"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/projects"
 	"manifold/internal/studio/gpu"
@@ -47,10 +48,14 @@ func testDeps(t *testing.T, userID int64, authErr error) Deps {
 			return userID, nil
 		},
 		Service: func() *service.Service { return svc },
+		// Mirrors agentd's writeJSON, which redacts before encoding. Encoding
+		// directly here would hide wire-shape differences the redactor
+		// introduces — it does not promote anonymous embedded struct fields,
+		// so an embedded response type serializes nested rather than inlined.
 		WriteJSON: func(w http.ResponseWriter, status int, v any) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(status)
-			_ = json.NewEncoder(w).Encode(v)
+			_ = json.NewEncoder(w).Encode(observability.RedactValue(v))
 		},
 		WriteError: func(w http.ResponseWriter, status int, err error) {
 			w.Header().Set("Content-Type", "application/json")
@@ -147,6 +152,15 @@ func TestProjectLifecycle(t *testing.T) {
 	require.NoError(t, json.Unmarshal(detail.Body.Bytes(), &got))
 	require.Equal(t, summary.ID, got.Document.ID)
 	require.NoError(t, got.Document.Validate())
+
+	// Pin the wire shape: summary fields must be top-level, not nested under an
+	// embedded-struct key. A live smoke test caught exactly this regression.
+	var wire map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(detail.Body.Bytes(), &wire))
+	for _, key := range []string{"id", "name", "manifold_project_id", "version", "document"} {
+		require.Contains(t, wire, key)
+	}
+	require.NotContains(t, wire, "ProjectSummary")
 
 	doc := got.Document
 	doc.Name = "Renamed"

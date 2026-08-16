@@ -84,9 +84,20 @@ type ProjectSummary struct {
 }
 
 // ProjectDetail is a summary plus the document.
+//
+// The summary fields are repeated rather than embedded. agentd's writeJSON runs
+// every response through observability.RedactValue, whose struct walk does not
+// promote anonymous embedded fields: it would emit them nested under a
+// "ProjectSummary" key instead of inlining them, changing the wire contract the
+// TypeScript client depends on.
 type ProjectDetail struct {
-	ProjectSummary
-	Document model.Project `json:"document"`
+	ID                string        `json:"id"`
+	Name              string        `json:"name"`
+	ManifoldProjectID string        `json:"manifold_project_id"`
+	Version           int64         `json:"version"`
+	CreatedAt         time.Time     `json:"created_at"`
+	UpdatedAt         time.Time     `json:"updated_at"`
+	Document          model.Project `json:"document"`
 }
 
 // Status reports what Studio can currently do. The UI uses it to hide features
@@ -178,7 +189,16 @@ func (s *Service) GetProject(ctx context.Context, userID int64, projectID string
 		// returning a zero-valued song that the client would treat as real.
 		return ProjectDetail{}, true, fmt.Errorf("studio: decode project %q: %w", projectID, err)
 	}
-	return ProjectDetail{ProjectSummary: summaryOf(record), Document: doc}, true, nil
+	summary := summaryOf(record)
+	return ProjectDetail{
+		ID:                summary.ID,
+		Name:              summary.Name,
+		ManifoldProjectID: summary.ManifoldProjectID,
+		Version:           summary.Version,
+		CreatedAt:         summary.CreatedAt,
+		UpdatedAt:         summary.UpdatedAt,
+		Document:          doc,
+	}, true, nil
 }
 
 // CreateProject provisions a song: a Manifold project of kind studio to own its

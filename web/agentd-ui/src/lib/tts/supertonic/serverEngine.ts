@@ -3,6 +3,11 @@
 // onnxruntime-web (WebGPU/WASM), stream audio from Manifold's host-side /tts
 // endpoint (tts.engine = born | supertonic). Mirrors the public surface of
 // ./engine's supertonicEngine so the store and streamer use it unchanged.
+//
+// Why host-side for THIS workload: ~380 MB of weights per client download, and
+// born runs the same graphs on the GPU in pure Go (gogpu/wgpu). It is not a
+// precedent against browser WebGPU — Manifold uses GPU compute on both sides and
+// chooses per workload. See wiki/architecture/compute-placement.md.
 import type {
   EngineStatus,
   SynthesizeOptions,

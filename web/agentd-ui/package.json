@@ -9,7 +9,10 @@
   "packageManager": "pnpm@9.15.9",
   "scripts": {
     "dev": "vite",
+    "predev": "pnpm run build:worklet",
     "build": "vite build",
+    "prebuild": "pnpm run build:worklet",
+    "build:worklet": "vite build --config vite.worklet.config.ts",
     "preview": "vite preview",
     "lint": "eslint \"src/**/*.{ts,tsx,vue}\"",
     "format": "prettier --write .",

@@ -259,6 +259,74 @@ func validateConfig(cfg *Config) error {
 	if err := validateConfigReranking(cfg); err != nil {
 		return err
 	}
+	if err := validateConfigStudio(cfg); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateConfigStudio checks the Studio section. A disabled Studio is not
+// validated: an operator should be able to leave a half-written section in
+// config.yaml without blocking server startup.
+func validateConfigStudio(cfg *Config) error {
+	studio := cfg.Studio
+	if !studio.Enabled {
+		return nil
+	}
+	if studio.Assets.MaxBytes <= 0 {
+		return fmt.Errorf("studio.assets.maxBytes must be positive (got %d)", studio.Assets.MaxBytes)
+	}
+	if studio.Assets.UploadChunkBytes <= 0 {
+		return fmt.Errorf("studio.assets.uploadChunkBytes must be positive (got %d)", studio.Assets.UploadChunkBytes)
+	}
+	if studio.Assets.UploadChunkBytes > studio.Assets.MaxBytes {
+		return fmt.Errorf("studio.assets.uploadChunkBytes (%d) must not exceed studio.assets.maxBytes (%d)",
+			studio.Assets.UploadChunkBytes, studio.Assets.MaxBytes)
+	}
+	if len(studio.Assets.PeaksResolutions) == 0 {
+		return fmt.Errorf("studio.assets.peaksResolutions must list at least one resolution")
+	}
+	for i, res := range studio.Assets.PeaksResolutions {
+		if res <= 0 {
+			return fmt.Errorf("studio.assets.peaksResolutions[%d] must be positive (got %d)", i, res)
+		}
+		if i > 0 && res <= studio.Assets.PeaksResolutions[i-1] {
+			return fmt.Errorf("studio.assets.peaksResolutions must be in ascending order (index %d)", i)
+		}
+	}
+	if _, ok := studioExportFormats[studio.Export.DefaultFormat]; !ok {
+		return fmt.Errorf("studio.export.defaultFormat must be one of wav, flac, mp3, aac, ogg (got %q)",
+			studio.Export.DefaultFormat)
+	}
+	if studio.Limits.MaxConcurrentJobsPerUser < 0 {
+		return fmt.Errorf("studio.limits.maxConcurrentJobsPerUser must not be negative (got %d)",
+			studio.Limits.MaxConcurrentJobsPerUser)
+	}
+	if studio.Limits.MaxJobSeconds < 0 {
+		return fmt.Errorf("studio.limits.maxJobSeconds must not be negative (got %d)", studio.Limits.MaxJobSeconds)
+	}
+	if studio.Limits.JobQueueConcurrency < 0 {
+		return fmt.Errorf("studio.limits.jobQueueConcurrency must not be negative (got %d)",
+			studio.Limits.JobQueueConcurrency)
+	}
+	return validateStudioProviders(studio.Generation.Providers)
+}
+
+func validateStudioProviders(providers []StudioProviderConfig) error {
+	seen := make(map[string]struct{}, len(providers))
+	for i, provider := range providers {
+		id := strings.TrimSpace(provider.ID)
+		if id == "" {
+			return fmt.Errorf("studio.generation.providers[%d].id is required", i)
+		}
+		if strings.TrimSpace(provider.Kind) == "" {
+			return fmt.Errorf("studio.generation.providers[%d].kind is required", i)
+		}
+		if _, dup := seen[id]; dup {
+			return fmt.Errorf("studio.generation.providers[%d].id %q is duplicate", i, id)
+		}
+		seen[id] = struct{}{}
+	}
 	return nil
 }
 

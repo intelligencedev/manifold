@@ -1,0 +1,285 @@
+// Package service holds Studio's application logic, independent of transport.
+//
+// It follows the WARPP layering: this package owns behavior and is given its
+// collaborators as callbacks and interfaces, agentd/studioapi owns HTTP, and
+// agentd wires the two together. That keeps the logic testable without a server
+// and the handlers testable without a database.
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"manifold/internal/config"
+	persist "manifold/internal/persistence"
+	"manifold/internal/projects"
+	"manifold/internal/studio/gpu"
+	"manifold/internal/studio/model"
+)
+
+// ErrUnavailable reports that Studio is not wired up. Handlers translate it to
+// 503 rather than 500: it means misconfiguration, not a bug in the request.
+var ErrUnavailable = errors.New("studio: service unavailable")
+
+// projectCreator is the slice of the projects service Studio needs. Narrowing
+// it keeps the service tests free of a filesystem.
+type projectCreator interface {
+	CreateProjectKind(ctx context.Context, userID int64, name, kind string) (projects.Project, error)
+}
+
+// Deps are the collaborators the service requires.
+type Deps struct {
+	Store    persist.StudioProjectStore
+	Projects projectCreator
+	// GPU reports host GPU availability. Never nil in production; use
+	// gpu.Unavailable in tests.
+	GPU    gpu.Provider
+	Config config.StudioConfig
+	Now    func() time.Time
+	NewID  func() string
+	// LookPath resolves an executable, defaulting to exec.LookPath. Injected so
+	// Status is deterministic in tests regardless of what is installed on the
+	// machine running them.
+	LookPath func(string) (string, error)
+}
+
+// Service implements Studio's project operations.
+type Service struct {
+	deps Deps
+}
+
+// New returns a Service, filling in defaults for the optional dependencies.
+func New(deps Deps) *Service {
+	if deps.Now == nil {
+		deps.Now = func() time.Time { return time.Now().UTC() }
+	}
+	if deps.NewID == nil {
+		deps.NewID = uuid.NewString
+	}
+	if deps.GPU == nil {
+		deps.GPU = gpu.Unavailable("gpu provider not configured")
+	}
+	if deps.LookPath == nil {
+		deps.LookPath = exec.LookPath
+	}
+	return &Service{deps: deps}
+}
+
+// ProjectSummary is the listing shape: identity and bookkeeping without the
+// document, so a project browser does not transfer every song in full.
+type ProjectSummary struct {
+	ID                string    `json:"id"`
+	Name              string    `json:"name"`
+	ManifoldProjectID string    `json:"manifold_project_id"`
+	Version           int64     `json:"version"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+// ProjectDetail is a summary plus the document.
+type ProjectDetail struct {
+	ProjectSummary
+	Document model.Project `json:"document"`
+}
+
+// Status reports what Studio can currently do. The UI uses it to hide features
+// that are unavailable rather than letting them fail at the point of use.
+type Status struct {
+	Enabled              bool     `json:"enabled"`
+	DefaultExportFormat  string   `json:"default_export_format"`
+	ExportFormats        []string `json:"export_formats"`
+	FFmpegAvailable      bool     `json:"ffmpeg_available"`
+	CrossOriginIsolation bool     `json:"cross_origin_isolation"`
+	MaxAssetBytes        int64    `json:"max_asset_bytes"`
+	UploadChunkBytes     int64    `json:"upload_chunk_bytes"`
+	GPU                  gpu.Info `json:"gpu"`
+}
+
+func (s *Service) ready() error {
+	if s == nil || s.deps.Store == nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+// Status describes current capabilities.
+func (s *Service) Status(context.Context) Status {
+	if s == nil {
+		return Status{}
+	}
+	cfg := s.deps.Config
+
+	// Lossy formats need ffmpeg. Probing here means the UI can disable them up
+	// front instead of surfacing a failure after a long render.
+	ffmpeg := cfg.Export.FFmpegPath
+	available := false
+	if strings.TrimSpace(ffmpeg) != "" {
+		available = true
+	} else if _, err := s.deps.LookPath("ffmpeg"); err == nil {
+		available = true
+	}
+
+	formats := []string{"wav", "flac"}
+	if available {
+		formats = append(formats, "mp3", "aac", "ogg")
+	}
+
+	return Status{
+		// Enabled means "configured on AND actually usable". Reporting a
+		// config flag alone would tell a client Studio is available when the
+		// store is unwired, which it would only discover on first use.
+		Enabled:              cfg.Enabled && s.deps.Store != nil,
+		DefaultExportFormat:  cfg.Export.DefaultFormat,
+		ExportFormats:        formats,
+		FFmpegAvailable:      available,
+		CrossOriginIsolation: cfg.CrossOriginIsolation,
+		MaxAssetBytes:        cfg.Assets.MaxBytes,
+		UploadChunkBytes:     cfg.Assets.UploadChunkBytes,
+		GPU:                  s.deps.GPU.Info(),
+	}
+}
+
+// ListProjects returns the caller's songs, newest first.
+func (s *Service) ListProjects(ctx context.Context, userID int64) ([]ProjectSummary, error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	records, err := s.deps.Store.ListProjects(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ProjectSummary, 0, len(records))
+	for _, record := range records {
+		out = append(out, summaryOf(record))
+	}
+	return out, nil
+}
+
+// GetProject returns one song including its document.
+func (s *Service) GetProject(ctx context.Context, userID int64, projectID string) (ProjectDetail, bool, error) {
+	if err := s.ready(); err != nil {
+		return ProjectDetail{}, false, err
+	}
+	record, ok, err := s.deps.Store.GetProject(ctx, userID, projectID)
+	if err != nil || !ok {
+		return ProjectDetail{}, ok, err
+	}
+
+	var doc model.Project
+	if err := json.Unmarshal(record.Document, &doc); err != nil {
+		// The row exists but its document is unreadable. Report it rather than
+		// returning a zero-valued song that the client would treat as real.
+		return ProjectDetail{}, true, fmt.Errorf("studio: decode project %q: %w", projectID, err)
+	}
+	return ProjectDetail{ProjectSummary: summaryOf(record), Document: doc}, true, nil
+}
+
+// CreateProject provisions a song: a Manifold project of kind studio to own its
+// files, and a stored document.
+func (s *Service) CreateProject(ctx context.Context, userID int64, name string) (ProjectSummary, error) {
+	if err := s.ready(); err != nil {
+		return ProjectSummary{}, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ProjectSummary{}, fmt.Errorf("studio: project name is required")
+	}
+	if s.deps.Projects == nil {
+		return ProjectSummary{}, ErrUnavailable
+	}
+
+	// Provision the owning project first. If this fails there is no studio row
+	// to clean up, which is why it comes before the store write.
+	owner, err := s.deps.Projects.CreateProjectKind(ctx, userID, name, projects.ProjectKindStudio)
+	if err != nil {
+		return ProjectSummary{}, fmt.Errorf("studio: create owning project: %w", err)
+	}
+
+	id := s.deps.NewID()
+	doc := model.NewProject(id, name)
+	doc.ManifoldProjectID = owner.ID
+	if err := doc.Validate(); err != nil {
+		return ProjectSummary{}, fmt.Errorf("studio: new project invalid: %w", err)
+	}
+
+	encoded, err := json.Marshal(doc)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+
+	record, err := s.deps.Store.CreateProject(ctx, userID, persist.StudioProject{
+		ProjectID:         id,
+		Name:              name,
+		ManifoldProjectID: owner.ID,
+		Document:          encoded,
+	})
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	return summaryOf(record), nil
+}
+
+// ReplaceProject stores a whole document. expectedVersion must match the stored
+// version; a mismatch returns persist.ErrStudioVersionConflict so the caller can
+// refetch and replay.
+//
+// Phase 1 adds the operation-based path, which is how the UI and agents will
+// mutate a song. Whole-document replacement remains for import, save-as and
+// templates.
+func (s *Service) ReplaceProject(ctx context.Context, userID int64, projectID string, doc model.Project, expectedVersion int64) (ProjectSummary, error) {
+	if err := s.ready(); err != nil {
+		return ProjectSummary{}, err
+	}
+	if doc.ID != projectID {
+		return ProjectSummary{}, fmt.Errorf("studio: document id %q does not match project id %q", doc.ID, projectID)
+	}
+	if err := doc.Validate(); err != nil {
+		return ProjectSummary{}, err
+	}
+
+	encoded, err := json.Marshal(doc)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+
+	record, err := s.deps.Store.ReplaceProject(ctx, userID, persist.StudioProject{
+		ProjectID:         projectID,
+		Name:              doc.Name,
+		ManifoldProjectID: doc.ManifoldProjectID,
+		Document:          encoded,
+	}, expectedVersion)
+	if err != nil {
+		return ProjectSummary{}, err
+	}
+	return summaryOf(record), nil
+}
+
+// DeleteProject removes the song row. It reports whether a row was removed.
+//
+// The owning Manifold project is deliberately left in place: it may hold
+// recordings and imported audio the user still wants, and Manifold's project
+// model has no undo. Phase 1 revisits this once assets have refcounts.
+func (s *Service) DeleteProject(ctx context.Context, userID int64, projectID string) (bool, error) {
+	if err := s.ready(); err != nil {
+		return false, err
+	}
+	return s.deps.Store.DeleteProject(ctx, userID, projectID)
+}
+
+func summaryOf(record persist.StudioProject) ProjectSummary {
+	return ProjectSummary{
+		ID:                record.ProjectID,
+		Name:              record.Name,
+		ManifoldProjectID: record.ManifoldProjectID,
+		Version:           record.Version,
+		CreatedAt:         record.CreatedAt,
+		UpdatedAt:         record.UpdatedAt,
+	}
+}

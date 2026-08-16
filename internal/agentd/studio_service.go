@@ -1,0 +1,82 @@
+package agentd
+
+import (
+	"net/http"
+
+	"manifold/internal/agentd/studioapi"
+	persist "manifold/internal/persistence"
+	studiogpu "manifold/internal/studio/gpu"
+	studioservice "manifold/internal/studio/service"
+)
+
+// studioService lazily builds the Studio service from whatever the application
+// has wired, following the accessor idiom in warpp_runtime.go. Lazy rather than
+// eager because Studio is off by default: an operator who never enables it
+// should not pay for a GPU probe or a store handle at startup.
+func (a *app) studioService() *studioservice.Service {
+	if a == nil {
+		return nil
+	}
+	if a.studio != nil {
+		return a.studio
+	}
+
+	var store persist.StudioProjectStore
+	if a.mgr != nil {
+		store = a.mgr.Studio
+	}
+
+	a.studio = studioservice.New(studioservice.Deps{
+		Store:    store,
+		Projects: a.projectsService,
+		GPU:      a.studioGPUProvider(),
+		Config:   a.cfg.Studio,
+	})
+	return a.studio
+}
+
+// studioGPUProvider resolves the process GPU device once and caches it, so a
+// second Studio consumer shares the device rather than opening another.
+//
+// A failure here is not fatal: every Studio GPU path has a CPU sibling, so an
+// unavailable GPU only costs speed. See wiki/architecture/compute-placement.md.
+func (a *app) studioGPUProvider() studiogpu.Provider {
+	if a.studioGPU != nil {
+		return a.studioGPU
+	}
+
+	provider, release, err := studiogpu.NewProvider(studiogpu.Options{
+		Disabled:             !a.cfg.Studio.GPUEnabled(),
+		AllowSoftwareAdapter: a.cfg.Studio.GPU.AllowSoftwareAdapter,
+	})
+	if err != nil {
+		a.studioGPU = studiogpu.Unavailable("gpu provider error: " + err.Error())
+		return a.studioGPU
+	}
+
+	a.studioGPU = provider
+	a.studioGPURelease = release
+	return a.studioGPU
+}
+
+// studioAPIDeps builds the transport dependencies for the Studio handlers.
+func (a *app) studioAPIDeps() studioapi.Deps {
+	return studioapi.Deps{
+		RequireUserID: a.requireUserID,
+		Service:       a.studioService,
+		WriteJSON:     writeJSON,
+		WriteError:    writeError,
+	}
+}
+
+func (a *app) studioStatusHandler() http.HandlerFunc {
+	return studioapi.StatusHandler(a.studioAPIDeps())
+}
+
+func (a *app) studioProjectsHandler() http.HandlerFunc {
+	return studioapi.ProjectsHandler(a.studioAPIDeps())
+}
+
+func (a *app) studioProjectDetailHandler() http.HandlerFunc {
+	return studioapi.ProjectDetailHandler(a.studioAPIDeps())
+}

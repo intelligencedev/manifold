@@ -283,9 +283,7 @@ export class OnePole {
   }
 
   process(input: number): number {
-    this.state = flushDenormal(
-      input + this.coefficient * (this.state - input),
-    );
+    this.state = flushDenormal(input + this.coefficient * (this.state - input));
     return this.state;
   }
 

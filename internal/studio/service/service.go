@@ -235,7 +235,7 @@ func (s *Service) CreateProject(ctx context.Context, userID int64, name string) 
 	}
 
 	id := s.deps.NewID()
-	doc := model.NewProject(id, name)
+	doc := model.ApplyDefaultTemplate(model.NewProject(id, name))
 	doc.ManifoldProjectID = owner.ID
 	if err := doc.Validate(); err != nil {
 		return ProjectSummary{}, fmt.Errorf("studio: new project invalid: %w", err)

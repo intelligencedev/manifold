@@ -3,6 +3,7 @@ import { computed } from "vue";
 
 import { applyOps, type Op } from "@/lib/studio/model";
 
+import { createStudioEngine } from "./studioEngine";
 import { createStudioHistory } from "./studioHistory";
 import { createStudioSync } from "./studioSync";
 
@@ -18,6 +19,10 @@ import { createStudioSync } from "./studioSync";
 export const useStudioStore = defineStore("studio", () => {
   const history = createStudioHistory();
   const sync = createStudioSync({ history });
+  // The engine watches the document the sync layer owns, so an edit reaches
+  // audio by the same path it reaches the server: there is no second copy of
+  // the song to keep in step.
+  const engine = createStudioEngine({ doc: sync.doc });
 
   const doc = computed(() => sync.doc.value);
   const isOpen = computed(() => sync.doc.value !== null);
@@ -78,10 +83,40 @@ export const useStudioStore = defineStore("studio", () => {
     return true;
   }
 
+  /**
+   * Starts audio. Must be called from a user gesture, because browsers refuse
+   * to start a context otherwise.
+   */
+  async function startAudio(): Promise<void> {
+    await engine.start();
+  }
+
   return {
     doc,
     isOpen,
     name,
+
+    engineStatus: engine.status,
+    engineRunning: engine.isRunning,
+    engineError: engine.lastError,
+    engineLoad: engine.load,
+    engineOverruns: engine.overruns,
+    unsupportedNodes: engine.unsupported,
+    meters: engine.meters,
+    masterPeak: engine.masterPeak,
+    positionTick: engine.positionTick,
+    playing: engine.playing,
+
+    startAudio,
+    stopAudio: engine.shutdown,
+    play: engine.play,
+    pause: engine.pause,
+    seek: engine.seek,
+    setNodeParam: engine.setParam,
+    // Tempo reaches the engine directly. Persisting it as a document edit is
+    // Phase 5's tempo lane; until then a change is audible but not saved, which
+    // the transport bar's readout makes obvious.
+    setTempoBpm: engine.setTempo,
     version: sync.version,
     projectId: sync.projectId,
     syncState: sync.state,
@@ -93,7 +128,10 @@ export const useStudioStore = defineStore("studio", () => {
     historyDepth: history.depth,
 
     open: sync.open,
-    close: sync.close,
+    close: async () => {
+      await engine.shutdown();
+      sync.close();
+    },
     edit,
     undo,
     redo,

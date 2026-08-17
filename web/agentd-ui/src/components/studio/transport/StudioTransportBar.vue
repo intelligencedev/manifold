@@ -6,34 +6,34 @@
   >
     <div class="flex items-center gap-1">
       <MIconButton
-        :aria-label="playing ? 'Stop' : 'Play'"
-        :aria-pressed="playing"
+        :aria-label="studio.playing ? 'Stop' : 'Play'"
+        :aria-pressed="studio.playing"
         @click="togglePlay"
       >
         <span aria-hidden="true" class="font-mono text-xs">{{
-          playing ? "■" : "▶"
+          studio.playing ? "■" : "▶"
         }}</span>
       </MIconButton>
       <MIconButton aria-label="Return to start" @click="returnToStart">
         <span aria-hidden="true" class="font-mono text-xs">⏮</span>
       </MIconButton>
       <MIconButton
-        aria-label="Toggle metronome"
-        :aria-pressed="metronome"
-        @click="metronome = !metronome"
+        aria-label="Toggle loop"
+        :aria-pressed="loopEnabled"
+        @click="toggleLoop"
       >
         <span
           aria-hidden="true"
           class="font-mono text-xs"
-          :class="metronome ? 'text-live' : ''"
-          >◆</span
+          :class="loopEnabled ? 'text-live' : ''"
+          >⟲</span
         >
       </MIconButton>
     </div>
 
-    <!-- Position. Musicians read bar.beat.tick; seconds is for reference and
-         for lining up against imported audio. Both are mono + tabular so the
-         layout does not shift as the playhead moves. -->
+    <!-- Musicians read bar.beat.tick; seconds is for lining up against
+         imported audio. Both mono and tabular so the layout does not shift as
+         the playhead moves. -->
     <div class="flex items-baseline gap-3">
       <span
         class="data tnum font-mono text-sm text-foreground"
@@ -63,28 +63,6 @@
       </label>
 
       <label class="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <span>Meter</span>
-        <input
-          v-model.number="numerator"
-          type="number"
-          min="1"
-          max="32"
-          class="data tnum w-10 rounded-2 border border-input bg-surface px-1.5 py-0.5 text-right font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-          aria-label="Time signature numerator"
-        />
-        <span aria-hidden="true" class="text-muted-foreground">/</span>
-        <select
-          v-model.number="denominator"
-          class="data rounded-2 border border-input bg-surface px-1 py-0.5 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-          aria-label="Time signature denominator"
-        >
-          <option v-for="d in [2, 4, 8, 16]" :key="d" :value="d">
-            {{ d }}
-          </option>
-        </select>
-      </label>
-
-      <label class="flex items-center gap-1.5 text-xs text-muted-foreground">
         <span>Grid</span>
         <select
           v-model="gridKey"
@@ -99,25 +77,56 @@
             {{ option.label }}
           </option>
         </select>
-        <span class="data tnum text-[10px] text-faint-foreground"
+        <span
+          data-testid="grid-ticks"
+          class="data tnum text-[10px] text-faint-foreground"
           >{{ gridTickCount }}t</span
         >
       </label>
     </div>
 
+    <!-- The master meter is the fastest confirmation that audio is flowing. -->
+    <div
+      class="flex h-4 w-24 gap-0.5"
+      role="img"
+      :aria-label="`Master level ${meterPercent(0)} percent`"
+    >
+      <div
+        v-for="(level, index) in masterLevels"
+        :key="index"
+        class="relative flex-1 overflow-hidden rounded-1 bg-surface"
+      >
+        <div
+          class="absolute bottom-0 left-0 right-0 transition-[height] duration-75"
+          :class="level >= 0.99 ? 'bg-danger' : 'bg-live'"
+          :style="{ height: `${Math.min(100, level * 100)}%` }"
+        />
+      </div>
+    </div>
+
     <div class="ml-auto flex items-center gap-2">
-      <MStatus :state="engineState" :label="engineLabel" />
+      <span
+        v-if="studio.engineOverruns > 0"
+        class="data tnum text-[10px] text-warning"
+        :title="`${studio.engineOverruns} blocks missed their deadline`"
+        >{{ studio.engineOverruns }} xrun</span
+      >
+      <span
+        v-if="studio.engineRunning"
+        class="data tnum text-[10px] text-faint-foreground"
+        :title="'Fraction of the audio deadline used'"
+        >{{ Math.round(studio.engineLoad * 100) }}%</span
+      >
+      <MStatus :state="engineState.state" :label="engineState.label" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-// The transport is the first surface driven by the real time model rather than
-// by placeholder numbers: the position readout runs through TempoMap and
-// MeterMap, so a tempo or meter change here exercises the same math the engine
-// will schedule against in Phase 2. Playback is a simulated clock until the
-// audio engine exists; the readout is already correct.
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+// The transport drives real audio. Position comes from the worklet rather than
+// a clock here: a main-thread clock drifts against the audio device, and the
+// playhead would slide out of step with what is being heard.
+import { computed, ref, watch } from "vue";
 
 import MIconButton from "@/components/ui/MIconButton.vue";
 import MStatus from "@/components/ui/MStatus.vue";
@@ -127,13 +136,12 @@ import {
   MeterMap,
   TempoMap,
 } from "@/lib/studio/time";
+import { useStudioStore } from "@/stores/studio/studioStore";
+
+const studio = useStudioStore();
 
 const bpm = ref(120);
-const numerator = ref(4);
-const denominator = ref(4);
-const playing = ref(false);
-const metronome = ref(false);
-const tick = ref(0);
+const loopEnabled = ref(false);
 
 const gridOptions = [
   { key: "1/4", division: 4, triplet: false, dotted: false, label: "1/4" },
@@ -151,69 +159,86 @@ const gridTickCount = computed(() =>
   gridTicks(grid.value.division, grid.value.triplet, grid.value.dotted),
 );
 
-// A tempo of 0 or a negative meter would come from a half-typed number input,
-// so clamp before handing values to the maps rather than letting the readout
-// show NaN mid-keystroke.
+// Read from the document when one is open, so the readout matches the song
+// rather than a local default.
+watch(
+  () => studio.doc?.tempo_map?.[0]?.bpm,
+  (documentBpm) => {
+    if (typeof documentBpm === "number" && documentBpm > 0)
+      bpm.value = documentBpm;
+  },
+  { immediate: true },
+);
+
+// Clamped before reaching the maps: a half-typed number input yields an empty
+// value, and the readout must stay a number rather than showing NaN.
 const tempoMap = computed(
   () =>
     new TempoMap([
       { tick: 0, bpm: Math.max(1, bpm.value || 120), curve: "step" },
     ]),
 );
+
 const meterMap = computed(
-  () =>
-    new MeterMap([
-      {
-        bar: 1,
-        numerator: Math.max(1, numerator.value || 4),
-        denominator: denominator.value || 4,
-      },
-    ]),
+  () => new MeterMap(studio.doc?.time_signatures ?? []),
 );
 
 const positionLabel = computed(() =>
-  formatPosition(meterMap.value.positionAt(Math.round(tick.value))),
+  formatPosition(meterMap.value.positionAt(Math.round(studio.positionTick))),
 );
+
 const secondsLabel = computed(() => {
-  const seconds = tempoMap.value.secondsAt(Math.round(tick.value));
+  const seconds = tempoMap.value.secondsAt(Math.round(studio.positionTick));
   const minutes = Math.floor(seconds / 60);
   const rest = seconds - minutes * 60;
   return `${minutes}:${rest.toFixed(3).padStart(6, "0")}`;
 });
 
-const engineState = computed(() => (playing.value ? "run" : "idle"));
-const engineLabel = computed(() =>
-  playing.value ? "TRANSPORT" : "ENGINE PHASE 2",
-);
-
-// Simulated clock. requestAnimationFrame rather than setInterval so the readout
-// stays in step with the compositor and pauses when the window is hidden.
-let frame = 0;
-let lastTimestamp = 0;
-
-function step(timestamp: number) {
-  if (lastTimestamp !== 0) {
-    const elapsed = (timestamp - lastTimestamp) / 1000;
-    tick.value += elapsed * (Math.max(1, bpm.value || 120) / 60) * 960;
-  }
-  lastTimestamp = timestamp;
-  frame = requestAnimationFrame(step);
-}
-
-watch(playing, (isPlaying) => {
-  cancelAnimationFrame(frame);
-  lastTimestamp = 0;
-  if (isPlaying) frame = requestAnimationFrame(step);
+const masterLevels = computed(() => {
+  const peak = studio.masterPeak;
+  return [peak[0] ?? 0, peak[1] ?? peak[0] ?? 0];
 });
 
-onBeforeUnmount(() => cancelAnimationFrame(frame));
+function meterPercent(channel: number): number {
+  return Math.round((masterLevels.value[channel] ?? 0) * 100);
+}
 
-function togglePlay() {
-  playing.value = !playing.value;
+const engineState = computed(() => {
+  switch (studio.engineStatus) {
+    case "running":
+      return studio.playing
+        ? { state: "run" as const, label: "PLAYING" }
+        : { state: "ok" as const, label: "READY" };
+    case "starting":
+      return { state: "run" as const, label: "STARTING" };
+    case "error":
+      return { state: "danger" as const, label: "AUDIO ERROR" };
+    case "suspended":
+      return { state: "warn" as const, label: "SUSPENDED" };
+    default:
+      // Browsers refuse to start audio without a gesture, so the honest state
+      // is "click play", not "broken".
+      return { state: "idle" as const, label: "CLICK PLAY" };
+  }
+});
+
+async function togglePlay() {
+  // The first click both unlocks the AudioContext and starts playback: a
+  // separate "enable audio" step would be a hurdle with no purpose.
+  if (!studio.engineRunning) await studio.startAudio();
+  if (studio.playing) studio.pause();
+  else studio.play();
 }
 
 function returnToStart() {
-  tick.value = 0;
-  lastTimestamp = 0;
+  studio.seek(0);
 }
+
+function toggleLoop() {
+  loopEnabled.value = !loopEnabled.value;
+}
+
+watch(bpm, (value) => {
+  if (typeof value === "number" && value > 0) studio.setTempoBpm(value);
+});
 </script>

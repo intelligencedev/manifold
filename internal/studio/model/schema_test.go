@@ -245,3 +245,33 @@ func TestValidateAcceptsFolderHierarchy(t *testing.T) {
 
 	require.NoError(t, p.Validate())
 }
+
+// TestDefaultTemplateIsAudibleAndValid: a new song that produces silence gives
+// no signal about whether anything works — the transport moves, the meters sit
+// still, and nothing distinguishes an empty project from a broken engine.
+func TestDefaultTemplateIsAudibleAndValid(t *testing.T) {
+	t.Parallel()
+
+	p := ApplyDefaultTemplate(NewProject("song-1", "New Song"))
+	require.NoError(t, p.Validate())
+
+	types := map[string]bool{}
+	for _, node := range p.Graph.Nodes {
+		types[node.Type] = true
+	}
+	require.True(t, types["gen.oscillator"], "something must make a sound")
+	require.True(t, types["mix.master"], "and it must reach the output")
+	require.Len(t, p.Graph.Edges, 2, "the chain must actually be connected")
+
+	// Laid out so the canvas is not a pile at the origin.
+	require.Len(t, p.Canvas.Nodes, 3)
+}
+
+func TestDefaultTemplateLeavesAnExistingGraphAlone(t *testing.T) {
+	t.Parallel()
+
+	existing := songFixture()
+	before := len(existing.Graph.Nodes)
+	// Re-applying on open must not duplicate a user's graph.
+	require.Equal(t, before, len(ApplyDefaultTemplate(existing).Graph.Nodes))
+}

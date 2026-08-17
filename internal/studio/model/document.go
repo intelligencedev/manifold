@@ -516,3 +516,35 @@ func validateTimeSignatures(signatures []TimeSignature) error {
 	}
 	return nil
 }
+
+// ApplyDefaultTemplate fills an empty project with the smallest graph that
+// makes a sound: a tone through a channel to the master.
+//
+// A new song that produces silence when you press play gives no signal about
+// whether anything works — the transport moves, the meters sit still, and there
+// is nothing to distinguish "empty project" from "broken engine". One audible
+// node answers that immediately, and it is the first thing a user replaces.
+func ApplyDefaultTemplate(p Project) Project {
+	if len(p.Graph.Nodes) > 0 {
+		return p
+	}
+
+	p.Graph.Nodes = []GraphNode{
+		{
+			ID: "osc-1", Type: "gen.oscillator", Realm: RealmRT, Title: "Tone",
+			Params: map[string]any{"frequency": 440.0, "gain": 0.3},
+		},
+		{ID: "ch-1", Type: "mix.channel", Realm: RealmRT, Title: "Channel 1"},
+		{ID: "master", Type: "mix.master", Realm: RealmRT, Title: "Master"},
+	}
+	p.Graph.Edges = []GraphEdge{
+		{ID: "e-osc-ch", From: Port{Node: "osc-1", Port: "out"}, To: Port{Node: "ch-1", Port: "in"}},
+		{ID: "e-ch-master", From: Port{Node: "ch-1", Port: "out"}, To: Port{Node: "master", Port: "in"}},
+	}
+	p.Canvas.Nodes = map[string]CanvasNode{
+		"osc-1":  {X: 40, Y: 80},
+		"ch-1":   {X: 280, Y: 80},
+		"master": {X: 520, Y: 80},
+	}
+	return p
+}

@@ -6,6 +6,29 @@
       :show-sidebar-toggle="false"
     >
       <template #actions>
+        <MStatus :state="syncStatus.state" :label="syncStatus.label" />
+        <AppButton
+          size="sm"
+          variant="ghost"
+          :disabled="!studio.canUndo"
+          :title="
+            studio.undoLabel ? `Undo ${studio.undoLabel}` : 'Nothing to undo'
+          "
+          @click="studio.undo()"
+        >
+          Undo
+        </AppButton>
+        <AppButton
+          size="sm"
+          variant="ghost"
+          :disabled="!studio.canRedo"
+          :title="
+            studio.redoLabel ? `Redo ${studio.redoLabel}` : 'Nothing to redo'
+          "
+          @click="studio.redo()"
+        >
+          Redo
+        </AppButton>
         <AppButton size="sm" variant="ghost" @click="backToBrowser">
           All songs
         </AppButton>
@@ -70,15 +93,16 @@
 </template>
 
 <script setup lang="ts">
-import { useQuery } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { getStudioProject, isStudioNotFound } from "@/api/studio";
+import { isStudioNotFound } from "@/api/studio";
+import { useStudioStore } from "@/stores/studio/studioStore";
 import AppButton from "@/components/ui/AppButton.vue";
 import AppToolbar from "@/components/ui/AppToolbar.vue";
 import InspectorPane from "@/components/ui/InspectorPane.vue";
 import MAlert from "@/components/ui/MAlert.vue";
+import MStatus from "@/components/ui/MStatus.vue";
 import SplitView from "@/components/ui/SplitView.vue";
 import StudioTransportBar from "@/components/studio/transport/StudioTransportBar.vue";
 import StudioPlaceholderPanel from "@/components/studio/StudioPlaceholderPanel.vue";
@@ -88,26 +112,67 @@ const router = useRouter();
 
 const projectId = computed(() => String(route.params.projectId ?? ""));
 
-const { data, isLoading, isError, error } = useQuery({
-  queryKey: computed(() => ["studio", "project", projectId.value]),
-  queryFn: () => getStudioProject(projectId.value),
-  enabled: computed(() => projectId.value !== ""),
-  retry: false,
-});
+// The song is owned by the store rather than by Vue Query: it is mutable
+// client state kept in step with the server by the sync loop, not a cached
+// server response. Vue Query still backs the read-only project lists.
+const studio = useStudioStore();
+
+const isLoading = ref(false);
+const openError = ref<unknown>(null);
+
+watch(
+  projectId,
+  async (id) => {
+    if (!id) return;
+    isLoading.value = true;
+    openError.value = null;
+    try {
+      await studio.open(id);
+    } catch (error) {
+      openError.value = error;
+    } finally {
+      isLoading.value = false;
+    }
+  },
+  { immediate: true },
+);
+
+// Closing detaches the event stream; leaving it attached would keep a server
+// subscriber alive for a song the user is no longer looking at.
+onBeforeUnmount(() => studio.close());
+
+const isError = computed(() => openError.value !== null);
 
 // A deleted or mistyped id is an ordinary outcome of a shareable URL, so it
 // reads as its own state rather than as a failure.
-const notFound = computed(() => isError.value && isStudioNotFound(error.value));
+const notFound = computed(() => isStudioNotFound(openError.value));
 
 const errorMessage = computed(() =>
-  error.value instanceof Error ? error.value.message : "",
+  openError.value instanceof Error ? openError.value.message : "",
 );
 
-const toolbarTitle = computed(() => data.value?.name ?? "Studio");
+const toolbarTitle = computed(() => studio.name || "Studio");
 
 const toolbarScope = computed(() =>
-  data.value ? `v${data.value.version}` : undefined,
+  studio.isOpen ? `v${studio.version}` : undefined,
 );
+
+// The sync state is the honest answer to "is my work saved?", so it is shown
+// rather than hidden behind an optimistic checkmark.
+const syncStatus = computed(() => {
+  switch (studio.syncState) {
+    case "saving":
+      return { state: "run" as const, label: "SAVING" };
+    case "conflict":
+      return { state: "warn" as const, label: "MERGING" };
+    case "offline":
+      return { state: "warn" as const, label: "OFFLINE" };
+    case "error":
+      return { state: "danger" as const, label: "UNSAVED" };
+    default:
+      return { state: "ok" as const, label: "SAVED" };
+  }
+});
 
 async function backToBrowser() {
   await router.push({ name: "studio" });

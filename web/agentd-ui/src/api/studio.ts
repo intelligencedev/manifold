@@ -1,12 +1,23 @@
 import { isAxiosError } from "axios";
 
-import { apiClient } from "@/api/clientCore";
+import { apiClient, baseURL } from "@/api/clientCore";
+import type { Op as StudioOp } from "@/lib/studio/model";
 import type {
   StudioDocument,
   StudioProjectDetail,
   StudioProjectSummary,
   StudioStatus,
 } from "@/types/studio";
+
+/** A live event from a song's SSE stream. */
+export interface StudioServerEvent {
+  type: "snapshot" | "op_applied";
+  version: number;
+  ops?: StudioOp[];
+  /** Echoes the writer's origin, so a client can skip its own edit. */
+  origin?: string;
+  at: string;
+}
 
 /** Reports host and configuration capabilities: formats, limits, GPU. */
 export async function getStudioStatus(): Promise<StudioStatus> {
@@ -80,4 +91,69 @@ export function isStudioVersionConflict(error: unknown): boolean {
  */
 export function isStudioNotFound(error: unknown): boolean {
   return isAxiosError(error) && error.response?.status === 404;
+}
+
+/** The result of applying an operation batch. */
+export interface StudioApplyResult {
+  version: number;
+  name: string;
+  /** The inverse batch, for the caller's undo stack. */
+  inverse: StudioOp[];
+  origin?: string;
+}
+
+/**
+ * Applies an operation batch to a stored song.
+ *
+ * `baseVersion` is the version the caller last saw. A 409 means another writer
+ * moved the document on and the caller must resynchronise; a 422 means the edit
+ * was well-formed but inapplicable to this document.
+ */
+export async function applyStudioOps(
+  id: string,
+  baseVersion: number,
+  ops: StudioOp[],
+  origin: string,
+): Promise<StudioApplyResult> {
+  const { data } = await apiClient.post<StudioApplyResult>(
+    `/studio/projects/${encodeURIComponent(id)}/ops`,
+    { base_version: baseVersion, ops, origin },
+  );
+  return data;
+}
+
+/** True when the server refused an edit as inapplicable (HTTP 422). */
+export function isStudioUnprocessable(error: unknown): boolean {
+  return isAxiosError(error) && error.response?.status === 422;
+}
+
+/**
+ * Opens the server-sent event stream for one song, returning a function that
+ * closes it.
+ *
+ * EventSource rather than fetch streaming: this is a plain authenticated GET,
+ * matching the pattern already used for workflow runs.
+ */
+export function streamStudioEvents(
+  id: string,
+  onEvent: (event: StudioServerEvent) => void,
+  onError?: () => void,
+): () => void {
+  const source = new EventSource(
+    `${baseURL}/studio/projects/${encodeURIComponent(id)}/events`,
+    { withCredentials: true },
+  );
+  source.onmessage = (message) => {
+    try {
+      onEvent(JSON.parse(message.data) as StudioServerEvent);
+    } catch {
+      // A malformed frame is not worth tearing the stream down for; the next
+      // event or a resync brings the client back into line.
+    }
+  };
+  source.onerror = () => {
+    source.close();
+    onError?.();
+  };
+  return () => source.close();
 }

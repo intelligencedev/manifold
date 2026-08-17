@@ -384,19 +384,12 @@ func removeTrack(doc *model.Project, id string) (Op, error) {
 	if i < 0 {
 		return Op{}, fmt.Errorf("no track %q", id)
 	}
-	// Clips reference tracks, so removing a track that still owns clips would
-	// leave them dangling. The caller removes the clips first, in the same
-	// batch, which keeps the inverse able to restore both.
-	for _, clip := range doc.Arrangement.Clips {
-		if clip.TrackID == id {
-			return Op{}, fmt.Errorf("track %q still has clips; remove them first", id)
-		}
-	}
-	for _, track := range doc.Tracks {
-		if track.ParentID == id {
-			return Op{}, fmt.Errorf("track %q still has children; reparent them first", id)
-		}
-	}
+	// Referential integrity — dangling clips, orphaned children — is checked
+	// once at the end of the batch by model.Validate rather than here. Checking
+	// it per operation would make batches non-composable: adding a track and
+	// its spine in one batch is legal because the intermediate state is never
+	// validated, so the inverse of that batch must be legal too, and a
+	// per-operation guard would refuse it. See TestBatchInverseOfCompositeAdd.
 	removed := doc.Tracks[i]
 	doc.Tracks = append(doc.Tracks[:i:i], doc.Tracks[i+1:]...)
 	return mustOp(TrackAdd, TrackAddArgs{Track: removed, Index: &i}), nil
@@ -488,16 +481,9 @@ func removeNode(doc *model.Project, id string) (Op, error) {
 	if i < 0 {
 		return Op{}, fmt.Errorf("no node %q", id)
 	}
-	for _, edge := range doc.Graph.Edges {
-		if edge.From.Node == id || edge.To.Node == id {
-			return Op{}, fmt.Errorf("node %q still has edges; remove them first", id)
-		}
-	}
-	for _, track := range doc.Tracks {
-		if track.Nodes.Input == id || track.Nodes.Channel == id || track.Nodes.Instrument == id {
-			return Op{}, fmt.Errorf("node %q is part of track %q's spine", id, track.ID)
-		}
-	}
+	// As with removeTrack: dangling edges and broken track spines are caught by
+	// model.Validate at the end of the batch, not here, so that a batch and its
+	// inverse are equally applicable.
 	removed := doc.Graph.Nodes[i]
 	doc.Graph.Nodes = append(doc.Graph.Nodes[:i:i], doc.Graph.Nodes[i+1:]...)
 	return mustOp(GraphNodeAdd, GraphNodeAddArgs{Node: removed, Index: &i}), nil

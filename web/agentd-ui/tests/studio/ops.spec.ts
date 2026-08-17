@@ -246,13 +246,17 @@ describe("applyOps", () => {
   it("leaves the document untouched when a later operation fails", () => {
     const doc = song();
     const before = snapshot(doc);
-    expect(() =>
-      applyOps(
-        doc,
-        { op: PROJECT_RENAME, args: { name: "Should not survive" } },
-        { op: TRACK_REMOVE, args: { id: "track-1" } },
-      ),
-    ).toThrow(/still has clips/);
+    expect(
+      () =>
+        applyOps(
+          doc,
+          { op: PROJECT_RENAME, args: { name: "Should not survive" } },
+          { op: TRACK_REMOVE, args: { id: "track-1" } },
+        ),
+      // Refused by validation at the batch boundary rather than by a
+      // per-operation guard, so that a batch and its inverse stay equally
+      // applicable. See removeTrack.
+    ).toThrow(/references unknown track/);
     expect(doc).toStrictEqual(before);
   });
 

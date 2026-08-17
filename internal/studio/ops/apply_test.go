@@ -266,11 +266,13 @@ func TestOperationsThatMustBeRefused(t *testing.T) {
 			}})
 		}, "already exists"},
 		{"track still has clips", func(t *testing.T) Op {
+			// Refused by the validator at the batch boundary rather than by a
+			// per-operation guard: see removeTrack.
 			return op(t, TrackRemove, IDArgs{ID: "track-1"})
-		}, "still has clips"},
+		}, "references unknown track"},
 		{"node in a track spine", func(t *testing.T) Op {
 			return op(t, GraphNodeRemove, IDArgs{ID: "syn-1"})
-		}, "spine"},
+		}, "references unknown node"},
 		{"tempo at tick zero cannot be removed", func(t *testing.T) Op {
 			return op(t, TempoRemoveEvent, TickArgs{Tick: 0})
 		}, "tick 0"},
@@ -348,3 +350,52 @@ func intp(v int) *int         { return &v }
 func strp(v string) *string   { return &v }
 func boolp(v bool) *bool      { return &v }
 func f64p(v float64) *float64 { return &v }
+
+// TestBatchInverseOfCompositeAdd is a regression test for a bug found by
+// driving the running app rather than by any unit test here.
+//
+// Adding a track together with the graph nodes its spine names is legal: a
+// batch is validated once at the end, so the moment between "track added" and
+// "its nodes added" is never inspected. The inverse of that batch removes the
+// nodes before the track, which per-operation referential guards refused —
+// making a legal edit impossible to undo. Referential integrity therefore lives
+// in model.Validate, at the batch boundary, and nowhere else.
+func TestBatchInverseOfCompositeAdd(t *testing.T) {
+	t.Parallel()
+
+	original := model.NewProject("song-1", "Empty")
+	require.NoError(t, original.Validate())
+
+	add := []Op{
+		op(t, TrackAdd, TrackAddArgs{Track: model.Track{
+			ID: "track-1", Name: "Lead", Kind: model.TrackInstrument,
+			Nodes: model.TrackNodes{Input: "in-1", Channel: "ch-1"},
+		}}),
+		op(t, GraphNodeAdd, GraphNodeAddArgs{Node: model.GraphNode{
+			ID: "in-1", Type: "io.track_in", Realm: model.RealmRT,
+		}}),
+		op(t, GraphNodeAdd, GraphNodeAddArgs{Node: model.GraphNode{
+			ID: "ch-1", Type: "mix.channel", Realm: model.RealmRT,
+		}}),
+	}
+
+	added, inverse, err := Apply(original, add...)
+	require.NoError(t, err, "adding a track with its spine in one batch must be legal")
+	require.Len(t, added.Tracks, 1)
+	require.Len(t, added.Graph.Nodes, 2)
+
+	restored, _, err := Apply(added, inverse...)
+	require.NoError(t, err, "the inverse of a legal batch must itself be legal")
+	require.Equal(t, original, restored)
+}
+
+// TestPartialCompositeRemovalIsStillRefused: relaxing the per-operation guards
+// must not let a batch leave the document referentially broken.
+func TestPartialCompositeRemovalIsStillRefused(t *testing.T) {
+	t.Parallel()
+
+	// Removing only the channel node, leaving the track pointing at nothing.
+	_, _, err := Apply(song(t), op(t, GraphNodeRemove, IDArgs{ID: "ch-1"}))
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "references unknown node")
+}

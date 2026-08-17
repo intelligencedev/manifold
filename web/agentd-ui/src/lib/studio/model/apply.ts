@@ -463,19 +463,12 @@ function removeTrack(doc: StudioProject, id: string): Op {
   if (i < 0) {
     fail(`no track ${q(id)}`);
   }
-  // Clips reference tracks, so removing a track that still owns clips would
-  // leave them dangling. The caller removes the clips first, in the same batch,
-  // which keeps the inverse able to restore both.
-  for (const clip of asList(doc.arrangement?.clips)) {
-    if (str(clip.track_id) === id) {
-      fail(`track ${q(id)} still has clips; remove them first`);
-    }
-  }
-  for (const track of asList(doc.tracks)) {
-    if (str(track.parent_id) === id) {
-      fail(`track ${q(id)} still has children; reparent them first`);
-    }
-  }
+  // Referential integrity — dangling clips, orphaned children — is checked once
+  // at the end of the batch by validateProject rather than here. Checking it per
+  // operation would make batches non-composable: adding a track and its spine in
+  // one batch is legal because the intermediate state is never validated, so the
+  // inverse of that batch must be legal too, and a per-operation guard would
+  // refuse it. Mirrors removeTrack in internal/studio/ops/apply.go.
   const tracks = asList(doc.tracks);
   const removed = tracks[i];
   doc.tracks = removeAt(tracks, i);
@@ -564,20 +557,9 @@ function removeNode(doc: StudioProject, id: string): Op {
   if (i < 0) {
     fail(`no node ${q(id)}`);
   }
-  for (const edge of asList(doc.graph?.edges)) {
-    if (str(edge.from?.node) === id || str(edge.to?.node) === id) {
-      fail(`node ${q(id)} still has edges; remove them first`);
-    }
-  }
-  for (const track of asList(doc.tracks)) {
-    if (
-      str(track.nodes?.input) === id ||
-      str(track.nodes?.channel) === id ||
-      str(track.nodes?.instrument) === id
-    ) {
-      fail(`node ${q(id)} is part of track ${q(str(track.id))}'s spine`);
-    }
-  }
+  // As with removeTrack: dangling edges and broken track spines are caught by
+  // validateProject at the end of the batch, not here, so that a batch and its
+  // inverse are equally applicable.
   const nodes = asList(doc.graph.nodes);
   const removed = nodes[i];
   doc.graph.nodes = removeAt(nodes, i);

@@ -143,6 +143,23 @@ func trackCases() []fixtureSpec {
 	t := &testing.T{}
 	return []fixtureSpec{
 		{
+			name: "add a track together with its spine nodes",
+			why:  "A batch is validated once at the end, so a track may name nodes added later in the same batch. The inverse removes those nodes before the track, and must be equally legal — enforcing referential integrity per operation instead of at the batch boundary made this legal edit impossible to undo. Found by driving the running app, not by a unit test.",
+			doc:  model.NewProject("song-1", "Empty"),
+			ops: []Op{
+				op(t, TrackAdd, TrackAddArgs{Track: model.Track{
+					ID: "track-1", Name: "Lead", Kind: model.TrackInstrument,
+					Nodes: model.TrackNodes{Input: "in-1", Channel: "ch-1"},
+				}}),
+				op(t, GraphNodeAdd, GraphNodeAddArgs{Node: model.GraphNode{
+					ID: "in-1", Type: "io.track_in", Realm: model.RealmRT,
+				}}),
+				op(t, GraphNodeAdd, GraphNodeAddArgs{Node: model.GraphNode{
+					ID: "ch-1", Type: "mix.channel", Realm: model.RealmRT,
+				}}),
+			},
+		},
+		{
 			name: "add a bus track",
 			why:  "Appending a track must produce a remove inverse, not a remove-at-index one, since the append position is implied.",
 			doc:  base(t),
@@ -282,17 +299,17 @@ func rejectionCases() []fixtureSpec {
 		},
 		{
 			name:        "removing a track that still has clips",
-			why:         "Clips reference tracks; removing the track first would leave them dangling with no way for the inverse to restore the pair.",
+			why:         "Clips reference tracks, so a batch that removes only the track leaves them dangling. This is refused by the validator at the batch boundary rather than by a per-operation guard, so that adding a track with its spine — and undoing that — stays legal.",
 			doc:         base(t),
 			ops:         []Op{op(t, TrackRemove, IDArgs{ID: "track-1"})},
-			expectError: "still has clips",
+			expectError: "references unknown track",
 		},
 		{
 			name:        "removing a node in a track spine",
-			why:         "The spine is what makes the mixer and arrangement projections resolve; removing part of it would render an empty strip with no explanation.",
+			why:         "The spine is what makes the mixer and arrangement projections resolve; removing part of it would render an empty strip with no explanation. Caught by the validator at the batch boundary.",
 			doc:         base(t),
 			ops:         []Op{op(t, GraphNodeRemove, IDArgs{ID: "syn-1"})},
-			expectError: "spine",
+			expectError: "references unknown node",
 		},
 		{
 			name:        "removing the tempo at tick zero",

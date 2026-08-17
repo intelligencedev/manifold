@@ -254,7 +254,7 @@
     },
     {
       "name": "removing a track that still has clips",
-      "why": "Clips reference tracks; removing the track first would leave them dangling with no way for the inverse to restore the pair.",
+      "why": "Clips reference tracks, so a batch that removes only the track leaves them dangling. This is refused by the validator at the batch boundary rather than by a per-operation guard, so that adding a track with its spine — and undoing that — stays legal.",
       "doc": {
         "schema": 1,
         "id": "song-1",
@@ -374,11 +374,11 @@
           }
         }
       ],
-      "expect_error": "still has clips"
+      "expect_error": "references unknown track"
     },
     {
       "name": "removing a node in a track spine",
-      "why": "The spine is what makes the mixer and arrangement projections resolve; removing part of it would render an empty strip with no explanation.",
+      "why": "The spine is what makes the mixer and arrangement projections resolve; removing part of it would render an empty strip with no explanation. Caught by the validator at the batch boundary.",
       "doc": {
         "schema": 1,
         "id": "song-1",
@@ -498,7 +498,7 @@
           }
         }
       ],
-      "expect_error": "spine"
+      "expect_error": "references unknown node"
     },
     {
       "name": "removing the tempo at tick zero",

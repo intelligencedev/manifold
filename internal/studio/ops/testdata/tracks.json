@@ -1,6 +1,189 @@
 {
   "cases": [
     {
+      "name": "add a track together with its spine nodes",
+      "why": "A batch is validated once at the end, so a track may name nodes added later in the same batch. The inverse removes those nodes before the track, and must be equally legal — enforcing referential integrity per operation instead of at the batch boundary made this legal edit impossible to undo. Found by driving the running app, not by a unit test.",
+      "doc": {
+        "schema": 1,
+        "id": "song-1",
+        "name": "Empty",
+        "manifold_project_id": "",
+        "settings": {
+          "sample_rate": 48000,
+          "ppq": 960,
+          "key": {
+            "root": 0,
+            "scale": "major"
+          },
+          "loop": {
+            "start_tick": 0,
+            "end_tick": 0,
+            "enabled": false
+          }
+        },
+        "tempo_map": [
+          {
+            "tick": 0,
+            "bpm": 120,
+            "curve": "step"
+          }
+        ],
+        "time_signatures": [
+          {
+            "bar": 1,
+            "numerator": 4,
+            "denominator": 4
+          }
+        ],
+        "tracks": [],
+        "graph": {
+          "nodes": [],
+          "edges": []
+        },
+        "arrangement": {
+          "clips": [],
+          "markers": [],
+          "sections": [],
+          "automation": []
+        },
+        "assets": [],
+        "canvas": {
+          "nodes": {}
+        },
+        "meta": {
+          "version": 1
+        }
+      },
+      "ops": [
+        {
+          "op": "track.add",
+          "args": {
+            "track": {
+              "id": "track-1",
+              "name": "Lead",
+              "kind": "instrument",
+              "nodes": {
+                "input": "in-1",
+                "channel": "ch-1"
+              }
+            }
+          }
+        },
+        {
+          "op": "graph.node.add",
+          "args": {
+            "node": {
+              "id": "in-1",
+              "type": "io.track_in",
+              "realm": "rt"
+            }
+          }
+        },
+        {
+          "op": "graph.node.add",
+          "args": {
+            "node": {
+              "id": "ch-1",
+              "type": "mix.channel",
+              "realm": "rt"
+            }
+          }
+        }
+      ],
+      "expect_doc": {
+        "schema": 1,
+        "id": "song-1",
+        "name": "Empty",
+        "manifold_project_id": "",
+        "settings": {
+          "sample_rate": 48000,
+          "ppq": 960,
+          "key": {
+            "root": 0,
+            "scale": "major"
+          },
+          "loop": {
+            "start_tick": 0,
+            "end_tick": 0,
+            "enabled": false
+          }
+        },
+        "tempo_map": [
+          {
+            "tick": 0,
+            "bpm": 120,
+            "curve": "step"
+          }
+        ],
+        "time_signatures": [
+          {
+            "bar": 1,
+            "numerator": 4,
+            "denominator": 4
+          }
+        ],
+        "tracks": [
+          {
+            "id": "track-1",
+            "name": "Lead",
+            "kind": "instrument",
+            "nodes": {
+              "input": "in-1",
+              "channel": "ch-1"
+            }
+          }
+        ],
+        "graph": {
+          "nodes": [
+            {
+              "id": "in-1",
+              "type": "io.track_in",
+              "realm": "rt"
+            },
+            {
+              "id": "ch-1",
+              "type": "mix.channel",
+              "realm": "rt"
+            }
+          ],
+          "edges": []
+        },
+        "arrangement": {
+          "clips": [],
+          "markers": [],
+          "sections": [],
+          "automation": []
+        },
+        "assets": [],
+        "canvas": {
+          "nodes": {}
+        },
+        "meta": {
+          "version": 1
+        }
+      },
+      "expect_inverse": [
+        {
+          "op": "graph.node.remove",
+          "args": {
+            "id": "ch-1"
+          }
+        },
+        {
+          "op": "graph.node.remove",
+          "args": {
+            "id": "in-1"
+          }
+        },
+        {
+          "op": "track.remove",
+          "args": {
+            "id": "track-1"
+          }
+        }
+      ]
+    },
+    {
       "name": "add a bus track",
       "why": "Appending a track must produce a remove inverse, not a remove-at-index one, since the append position is implied.",
       "doc": {

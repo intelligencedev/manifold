@@ -9,13 +9,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	persist "manifold/internal/persistence"
 	"manifold/internal/studio/model"
 	"manifold/internal/studio/ops"
+	"manifold/internal/studio/runtime"
 	"manifold/internal/studio/service"
 )
 
@@ -124,8 +127,12 @@ func ProjectDetailHandler(deps Deps) http.HandlerFunc {
 			return
 		}
 		if sub != "" {
-			if sub == "ops" {
+			switch sub {
+			case "ops":
 				handleOps(w, r, deps, svc, userID, projectID)
+				return
+			case "events":
+				handleEvents(w, r, deps, svc, userID, projectID)
 				return
 			}
 			deps.WriteError(w, http.StatusNotFound, errors.New("not found"))
@@ -259,7 +266,7 @@ func handleOps(w http.ResponseWriter, r *http.Request, deps Deps, svc *service.S
 		return
 	}
 
-	summary, inverse, err := svc.ApplyOps(r.Context(), userID, projectID, body.Ops, body.BaseVersion)
+	summary, inverse, err := svc.ApplyOps(r.Context(), userID, projectID, body.Ops, body.BaseVersion, body.Origin)
 	if err != nil {
 		writeServiceError(w, deps, err)
 		return
@@ -271,4 +278,93 @@ func handleOps(w http.ResponseWriter, r *http.Request, deps Deps, svc *service.S
 		"inverse": inverse,
 		"origin":  body.Origin,
 	})
+}
+
+// handleEvents serves GET /api/studio/projects/{id}/events as SSE.
+//
+// The stream opens with a snapshot carrying the current version, so a client
+// knows on connect whether the document it holds is current, then delivers
+// op_applied events as they are written. There is no replay: this runtime
+// carries live notifications rather than history, so a client that misses
+// anything recovers by refetching the document. That is why the snapshot exists
+// and why a subscriber that falls behind is disconnected rather than skipped.
+func handleEvents(w http.ResponseWriter, r *http.Request, deps Deps, svc *service.Service, userID int64, projectID string) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, deps)
+		return
+	}
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		deps.WriteError(w, http.StatusInternalServerError, errors.New("streaming unsupported"))
+		return
+	}
+
+	events, cancel, err := svc.SubscribeProject(r.Context(), userID, projectID)
+	if err != nil {
+		writeServiceError(w, deps, err)
+		return
+	}
+	defer cancel()
+
+	version, err := svc.CurrentVersion(r.Context(), userID, projectID)
+	if err != nil {
+		writeServiceError(w, deps, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	// Proxies that buffer would defeat the point of a live stream.
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+
+	// The subscription is taken before the version is read, so an edit landing
+	// between the two is queued rather than lost: the client may see an event
+	// it already has, which is harmless because versions are monotonic, whereas
+	// missing one would leave it silently stale.
+	writeEvent(w, flusher, runtime.Event{Type: runtime.EventSnapshot, Version: version, At: time.Now().UTC()})
+
+	keepalive := time.NewTicker(studioKeepaliveInterval)
+	defer keepalive.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case event, open := <-events:
+			if !open {
+				// The runtime dropped us for falling behind. Ending the
+				// response makes the client reconnect and refetch.
+				return
+			}
+			if !writeEvent(w, flusher, event) {
+				return
+			}
+		case <-keepalive.C:
+			// A comment frame keeps intermediaries from timing out an idle
+			// stream, and costs nothing to a client that ignores it.
+			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+// studioKeepaliveInterval is short enough for the default idle timeouts of the
+// proxies Manifold runs behind, including the desktop asset proxy.
+const studioKeepaliveInterval = 25 * time.Second
+
+func writeEvent(w http.ResponseWriter, flusher http.Flusher, event runtime.Event) bool {
+	payload, err := json.Marshal(event)
+	if err != nil {
+		return false
+	}
+	if _, err := fmt.Fprintf(w, "data: %s\n\n", payload); err != nil {
+		return false
+	}
+	flusher.Flush()
+	return true
 }

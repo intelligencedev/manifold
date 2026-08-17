@@ -281,7 +281,7 @@ func TestApplyOpsPersistsAndReturnsInverse(t *testing.T) {
 	svc, _, _ := newTestService(t)
 	id, version := seedSong(t, svc)
 
-	summary, inverse, err := svc.ApplyOps(context.Background(), 1, id, []ops.Op{renameOp(t, "Renamed")}, version)
+	summary, inverse, err := svc.ApplyOps(context.Background(), 1, id, []ops.Op{renameOp(t, "Renamed")}, version, "test")
 	require.NoError(t, err)
 	require.Equal(t, "Renamed", summary.Name)
 	require.Greater(t, summary.Version, version, "a write must advance the version")
@@ -289,7 +289,7 @@ func TestApplyOpsPersistsAndReturnsInverse(t *testing.T) {
 
 	// The inverse is what the client pushes onto its undo stack, so it has to
 	// actually undo when applied back through the same path.
-	restored, _, err := svc.ApplyOps(context.Background(), 1, id, inverse, summary.Version)
+	restored, _, err := svc.ApplyOps(context.Background(), 1, id, inverse, summary.Version, "test")
 	require.NoError(t, err)
 	require.Equal(t, "Ops Song", restored.Name)
 }
@@ -300,12 +300,12 @@ func TestApplyOpsRejectsStaleVersion(t *testing.T) {
 	svc, _, _ := newTestService(t)
 	id, version := seedSong(t, svc)
 
-	_, _, err := svc.ApplyOps(context.Background(), 1, id, []ops.Op{renameOp(t, "First")}, version)
+	_, _, err := svc.ApplyOps(context.Background(), 1, id, []ops.Op{renameOp(t, "First")}, version, "test")
 	require.NoError(t, err)
 
 	// Second client still holds the old version. Without this check it would
 	// silently overwrite the first client's edit.
-	_, _, err = svc.ApplyOps(context.Background(), 1, id, []ops.Op{renameOp(t, "Second")}, version)
+	_, _, err = svc.ApplyOps(context.Background(), 1, id, []ops.Op{renameOp(t, "Second")}, version, "test")
 	require.ErrorIs(t, err, persist.ErrStudioVersionConflict)
 }
 
@@ -315,7 +315,7 @@ func TestApplyOpsRejectsBadOperations(t *testing.T) {
 	svc, _, _ := newTestService(t)
 	id, version := seedSong(t, svc)
 
-	_, _, err := svc.ApplyOps(context.Background(), 1, id, []ops.Op{{Type: "not.real", Args: []byte(`{}`)}}, version)
+	_, _, err := svc.ApplyOps(context.Background(), 1, id, []ops.Op{{Type: "not.real", Args: []byte(`{}`)}}, version, "test")
 	require.ErrorIs(t, err, ErrInvalidOps)
 	require.Contains(t, err.Error(), "unknown operation")
 
@@ -331,7 +331,7 @@ func TestApplyOpsOnMissingProject(t *testing.T) {
 	t.Parallel()
 
 	svc, _, _ := newTestService(t)
-	_, _, err := svc.ApplyOps(context.Background(), 1, "nope", []ops.Op{renameOp(t, "x")}, 1)
+	_, _, err := svc.ApplyOps(context.Background(), 1, "nope", []ops.Op{renameOp(t, "x")}, 1, "test")
 	require.ErrorIs(t, err, ErrProjectNotFound)
 }
 
@@ -340,6 +340,6 @@ func TestApplyOpsRequiresOperations(t *testing.T) {
 
 	svc, _, _ := newTestService(t)
 	id, version := seedSong(t, svc)
-	_, _, err := svc.ApplyOps(context.Background(), 1, id, nil, version)
+	_, _, err := svc.ApplyOps(context.Background(), 1, id, nil, version, "test")
 	require.Error(t, err)
 }

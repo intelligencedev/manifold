@@ -23,6 +23,7 @@ import (
 	"manifold/internal/studio/gpu"
 	"manifold/internal/studio/model"
 	"manifold/internal/studio/ops"
+	"manifold/internal/studio/runtime"
 )
 
 // ErrUnavailable reports that Studio is not wired up. Handlers translate it to
@@ -43,6 +44,9 @@ type Deps struct {
 	// gpu.Unavailable in tests.
 	GPU    gpu.Provider
 	Config config.StudioConfig
+	// Events fans applied operations out to connected clients. It may be nil,
+	// in which case writes simply produce no live notifications.
+	Events *runtime.Runtime
 	Now    func() time.Time
 	NewID  func() string
 	// LookPath resolves an executable, defaulting to exec.LookPath. Injected so
@@ -301,7 +305,7 @@ var ErrInvalidOps = errors.New("studio: invalid operations")
 // The returned inverse is what the caller pushes onto its undo stack, and what
 // a future SSE fan-out will send to other clients so their histories stay
 // meaningful.
-func (s *Service) ApplyOps(ctx context.Context, userID int64, projectID string, batch []ops.Op, expectedVersion int64) (ProjectSummary, []ops.Op, error) {
+func (s *Service) ApplyOps(ctx context.Context, userID int64, projectID string, batch []ops.Op, expectedVersion int64, origin string) (ProjectSummary, []ops.Op, error) {
 	if err := s.ready(); err != nil {
 		return ProjectSummary{}, nil, err
 	}
@@ -344,6 +348,17 @@ func (s *Service) ApplyOps(ctx context.Context, userID int64, projectID string, 
 	if err != nil {
 		return ProjectSummary{}, nil, err
 	}
+
+	// Publish only after the write succeeds. Announcing an edit that failed to
+	// persist would leave every other client holding a document the server does
+	// not have.
+	s.deps.Events.Publish(runtime.Scope(userID, projectID), runtime.Event{
+		Type:    runtime.EventOpApplied,
+		Version: saved.Version,
+		Ops:     batch,
+		Origin:  origin,
+	})
+
 	return summaryOf(saved), inverse, nil
 }
 
@@ -368,4 +383,47 @@ func summaryOf(record persist.StudioProject) ProjectSummary {
 		CreatedAt:         record.CreatedAt,
 		UpdatedAt:         record.UpdatedAt,
 	}
+}
+
+// SubscribeProject attaches to a song's live event stream. The returned
+// function detaches and must be called.
+//
+// The first event is a snapshot carrying the current version, so a client
+// learns on connect whether the document it holds is still current without
+// making a second request.
+func (s *Service) SubscribeProject(ctx context.Context, userID int64, projectID string) (<-chan runtime.Event, func(), error) {
+	if err := s.ready(); err != nil {
+		return nil, nil, err
+	}
+	// Confirm the song exists and belongs to this user before attaching, so an
+	// unauthorized or mistyped id fails immediately rather than hanging on a
+	// stream that will never produce anything.
+	if _, _, err := s.CurrentVersionAndExistence(ctx, userID, projectID); err != nil {
+		return nil, nil, err
+	}
+
+	ch, cancel := s.deps.Events.Subscribe(runtime.Scope(userID, projectID))
+	return ch, cancel, nil
+}
+
+// CurrentVersion reports the stored version of a song, for the snapshot event.
+func (s *Service) CurrentVersion(ctx context.Context, userID int64, projectID string) (int64, error) {
+	version, _, err := s.CurrentVersionAndExistence(ctx, userID, projectID)
+	return version, err
+}
+
+// CurrentVersionAndExistence reports a song's version, returning
+// ErrProjectNotFound when it does not exist or belongs to another user.
+func (s *Service) CurrentVersionAndExistence(ctx context.Context, userID int64, projectID string) (int64, bool, error) {
+	if err := s.ready(); err != nil {
+		return 0, false, err
+	}
+	record, found, err := s.deps.Store.GetProject(ctx, userID, projectID)
+	if err != nil {
+		return 0, false, err
+	}
+	if !found {
+		return 0, false, ErrProjectNotFound
+	}
+	return record.Version, true, nil
 }

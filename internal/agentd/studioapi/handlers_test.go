@@ -7,7 +7,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -18,6 +21,7 @@ import (
 	"manifold/internal/studio/gpu"
 	"manifold/internal/studio/model"
 	"manifold/internal/studio/ops"
+	"manifold/internal/studio/runtime"
 	"manifold/internal/studio/service"
 )
 
@@ -43,6 +47,9 @@ func testDeps(t *testing.T, userID int64, authErr error) Deps {
 	svc := service.New(service.Deps{
 		Store:    store,
 		Projects: fakeProjects{},
+		// Production wires one runtime per process; without it here, writes
+		// publish into the void and the stream tests would pass vacuously.
+		Events:   runtime.New(),
 		GPU:      gpu.Unavailable("test"),
 		Config:   config.StudioConfig{Enabled: &enabledTrue, Export: config.StudioExportConfig{DefaultFormat: "wav"}},
 		LookPath: func(string) (string, error) { return "", errors.New("not found") },
@@ -262,6 +269,9 @@ func TestProjectsAreScopedToUser(t *testing.T) {
 	svc := service.New(service.Deps{
 		Store:    store,
 		Projects: fakeProjects{},
+		// Production wires one runtime per process; without it here, writes
+		// publish into the void and the stream tests would pass vacuously.
+		Events:   runtime.New(),
 		GPU:      gpu.Unavailable("test"),
 		Config:   config.StudioConfig{Enabled: &enabledTrue},
 		LookPath: func(string) (string, error) { return "", errors.New("not found") },
@@ -402,5 +412,111 @@ func TestUnknownSubResourceIsNotFound(t *testing.T) {
 	deps := testDeps(t, 1, nil)
 	rec := do(ProjectDetailHandler(deps), http.MethodGet,
 		"/api/studio/projects/abc/nonsense", nil)
+	require.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+// syncRecorder makes a ResponseRecorder safe to read from the test goroutine
+// while the handler writes from its own. Without it the race detector flags the
+// test harness rather than the code under test.
+type syncRecorder struct {
+	mu  sync.Mutex
+	rec *httptest.ResponseRecorder
+}
+
+func newSyncRecorder() *syncRecorder {
+	return &syncRecorder{rec: httptest.NewRecorder()}
+}
+
+func (s *syncRecorder) Header() http.Header {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rec.Header()
+}
+
+func (s *syncRecorder) Write(b []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rec.Write(b)
+}
+
+func (s *syncRecorder) WriteHeader(code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rec.WriteHeader(code)
+}
+
+// Flush satisfies http.Flusher, which the SSE handler requires.
+func (s *syncRecorder) Flush() {}
+
+func (s *syncRecorder) body() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rec.Body.String()
+}
+
+// --- events stream -----------------------------------------------------------
+
+// TestEventsStreamDeliversWritesToAnotherClient is the Phase 1 exit criterion in
+// miniature: one client writes, a second client watching the stream sees it.
+func TestEventsStreamDeliversWritesToAnotherClient(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	rec := newSyncRecorder()
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/studio/projects/"+created.ID+"/events", nil).WithContext(ctx)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ProjectDetailHandler(deps)(rec, req)
+	}()
+
+	// Give the subscriber time to attach before writing, otherwise the test
+	// races the handler rather than the code under test.
+	require.Eventually(t, func() bool {
+		return strings.Contains(rec.body(), string(runtime.EventSnapshot))
+	}, 2*time.Second, 10*time.Millisecond, "the stream must open with a snapshot")
+
+	writer := do(ProjectDetailHandler(deps), http.MethodPost,
+		"/api/studio/projects/"+created.ID+"/ops", opsBody(t, created.Version, "From another client"))
+	require.Equal(t, http.StatusOK, writer.Code)
+
+	require.Eventually(t, func() bool {
+		return strings.Contains(rec.body(), string(runtime.EventOpApplied))
+	}, 2*time.Second, 10*time.Millisecond, "the watching client must receive the write")
+
+	body := rec.body()
+	require.Contains(t, body, "project.rename", "the event carries the operations that were applied")
+	require.Contains(t, body, `"origin":"test"`, "origin is echoed so a client can skip its own edit")
+
+	cancel()
+	<-done
+}
+
+func TestEventsStreamRequiresGet(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+
+	rec := do(ProjectDetailHandler(deps), http.MethodPost,
+		"/api/studio/projects/"+created.ID+"/events", nil)
+	require.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+}
+
+func TestEventsStreamOnMissingProject(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	// Attaching must fail immediately rather than hanging on a stream that can
+	// never produce anything.
+	rec := do(ProjectDetailHandler(deps), http.MethodGet,
+		"/api/studio/projects/does-not-exist/events", nil)
 	require.Equal(t, http.StatusNotFound, rec.Code)
 }

@@ -26,6 +26,7 @@ import (
 	ragservice "manifold/internal/rag/service"
 	"manifold/internal/specialists"
 	studiogpu "manifold/internal/studio/gpu"
+	studioruntime "manifold/internal/studio/runtime"
 	studioservice "manifold/internal/studio/service"
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
@@ -71,6 +72,7 @@ type app struct {
 	warpp                   *warppservice.Service
 	studio                  *studioservice.Service
 	studioGPU               studiogpu.Provider
+	studioRuntime           *studioruntime.Runtime
 	studioGPURelease        func()
 	warppPublishedToolNames []string
 	codeQARuntime           *codeQARuntime

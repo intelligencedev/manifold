@@ -6,6 +6,7 @@ import (
 	"manifold/internal/agentd/studioapi"
 	persist "manifold/internal/persistence"
 	studiogpu "manifold/internal/studio/gpu"
+	studioruntime "manifold/internal/studio/runtime"
 	studioservice "manifold/internal/studio/service"
 )
 
@@ -31,6 +32,10 @@ func (a *app) studioService() *studioservice.Service {
 		Projects: a.projectsService,
 		GPU:      a.studioGPUProvider(),
 		Config:   a.cfg.Studio,
+		// One runtime per process: every Studio SSE stream and every write go
+		// through it, so a subscriber attached by one request sees writes made
+		// by another.
+		Events: a.studioEvents(),
 	})
 	return a.studio
 }
@@ -79,4 +84,14 @@ func (a *app) studioProjectsHandler() http.HandlerFunc {
 
 func (a *app) studioProjectDetailHandler() http.HandlerFunc {
 	return studioapi.ProjectDetailHandler(a.studioAPIDeps())
+}
+
+// studioEvents returns the process-wide Studio event bus, creating it on first
+// use. It carries live notifications only, never history: a client that misses
+// an event recovers by refetching the document.
+func (a *app) studioEvents() *studioruntime.Runtime {
+	if a.studioRuntime == nil {
+		a.studioRuntime = studioruntime.New()
+	}
+	return a.studioRuntime
 }

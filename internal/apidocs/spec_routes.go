@@ -304,6 +304,11 @@ func routeCatalogPart7() []routeSpec {
 				withDescription("Optimistic concurrency: supply base_version in the body or If-Match. Returns 409 when the stored version has moved on, meaning refetch and replay.")),
 			jsonOp(http.MethodDelete, "Studio", "Delete Studio project", true, withSuccess(http.StatusNoContent), withResponseMode("none")),
 		}},
+		{path: "/api/studio/projects/{project_id}/events", operations: []operationSpec{
+			jsonOp(http.MethodGet, "Studio", "Stream Studio document events", true,
+				withResponseMode("sse"),
+				withDescription("Server-sent events for one song. The stream opens with a snapshot carrying the current version, then delivers op_applied events as they are written, each echoing the writer's origin so a client can skip its own edit. There is no replay: a client that misses events, or that falls behind far enough to be disconnected, recovers by refetching the document.")),
+		}},
 		{path: "/api/studio/projects/{project_id}/ops", operations: []operationSpec{
 			jsonOp(http.MethodPost, "Studio", "Apply an operation batch", true,
 				withRequestBody("json"), withSuccess(http.StatusOK),

@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -20,6 +22,7 @@ import (
 	"manifold/internal/config"
 	persist "manifold/internal/persistence"
 	"manifold/internal/projects"
+	"manifold/internal/studio/assets"
 	"manifold/internal/studio/gpu"
 	"manifold/internal/studio/model"
 	"manifold/internal/studio/ops"
@@ -44,6 +47,10 @@ type Deps struct {
 	// gpu.Unavailable in tests.
 	GPU    gpu.Provider
 	Config config.StudioConfig
+	// Assets stores the files a song refers to. May be nil, in which case the
+	// asset endpoints report unavailable rather than panicking.
+	AssetStore persist.StudioAssetStore
+	AssetFiles *assets.Store
 	// Events fans applied operations out to connected clients. It may be nil,
 	// in which case writes simply produce no live notifications.
 	Events *runtime.Runtime
@@ -426,4 +433,175 @@ func (s *Service) CurrentVersionAndExistence(ctx context.Context, userID int64, 
 		return 0, false, ErrProjectNotFound
 	}
 	return record.Version, true, nil
+}
+
+// --- assets ------------------------------------------------------------------
+
+// ErrAssetsUnavailable reports that asset storage is not wired.
+var ErrAssetsUnavailable = errors.New("studio: asset storage unavailable")
+
+// AssetRef is an asset as the API returns it.
+type AssetRef struct {
+	ID         string          `json:"id"`
+	SHA256     string          `json:"sha256"`
+	Kind       string          `json:"kind"`
+	MIME       string          `json:"mime,omitempty"`
+	Name       string          `json:"name,omitempty"`
+	Bytes      int64           `json:"bytes"`
+	DurationMS int             `json:"duration_ms,omitempty"`
+	SampleRate int             `json:"sample_rate,omitempty"`
+	Channels   int             `json:"channels,omitempty"`
+	Provenance json.RawMessage `json:"provenance,omitempty"`
+	CreatedAt  time.Time       `json:"created_at"`
+	// Deduplicated reports that identical content was already stored, so the
+	// caller can say "already imported" rather than showing a second copy.
+	Deduplicated bool `json:"deduplicated,omitempty"`
+}
+
+func assetRefOf(row persist.StudioAsset) AssetRef {
+	return AssetRef{
+		ID: row.ID, SHA256: row.SHA256, Kind: row.Kind, MIME: row.MIME,
+		Name: row.Name, Bytes: row.Bytes, DurationMS: row.DurationMS,
+		SampleRate: row.SampleRate, Channels: row.Channels,
+		Provenance: row.Provenance, CreatedAt: row.CreatedAt,
+	}
+}
+
+func (s *Service) assetsReady() error {
+	if err := s.ready(); err != nil {
+		return err
+	}
+	if s.deps.AssetStore == nil || s.deps.AssetFiles == nil {
+		return ErrAssetsUnavailable
+	}
+	return nil
+}
+
+// PutAsset stores a file and records it against a song.
+//
+// Identical content already stored returns the existing asset rather than a
+// second row: the same drum sample arrives from several directions, and a
+// library full of duplicates is worse than one that says "already imported".
+func (s *Service) PutAsset(ctx context.Context, userID int64, projectID, name string, r io.Reader) (AssetRef, error) {
+	if err := s.assetsReady(); err != nil {
+		return AssetRef{}, err
+	}
+	record, found, err := s.deps.Store.GetProject(ctx, userID, projectID)
+	if err != nil {
+		return AssetRef{}, err
+	}
+	if !found {
+		return AssetRef{}, ErrProjectNotFound
+	}
+
+	// Files live under the owning Manifold project, so they inherit its
+	// sandbox and travel with it.
+	stored, err := s.deps.AssetFiles.Put(ctx, userID, record.ManifoldProjectID, r)
+	if err != nil {
+		return AssetRef{}, err
+	}
+
+	if existing, found, err := s.deps.AssetStore.GetAssetBySHA(ctx, userID, projectID, stored.SHA256); err != nil {
+		return AssetRef{}, err
+	} else if found {
+		ref := assetRefOf(existing)
+		ref.Deduplicated = true
+		return ref, nil
+	}
+
+	row, err := s.deps.AssetStore.CreateAsset(ctx, persist.StudioAsset{
+		ID:         s.deps.NewID(),
+		UserID:     userID,
+		ProjectID:  projectID,
+		SHA256:     stored.SHA256,
+		Extension:  stored.Probe.Extension,
+		Kind:       string(stored.Probe.Kind),
+		MIME:       stored.Probe.MIME,
+		Name:       name,
+		Bytes:      stored.Bytes,
+		DurationMS: stored.Probe.DurationMS,
+		SampleRate: stored.Probe.SampleRate,
+		Channels:   stored.Probe.Channels,
+		CreatedAt:  s.deps.Now(),
+	})
+	if err != nil {
+		return AssetRef{}, err
+	}
+	return assetRefOf(row), nil
+}
+
+// ListAssets returns the assets belonging to a song.
+func (s *Service) ListAssets(ctx context.Context, userID int64, projectID string) ([]AssetRef, error) {
+	if err := s.assetsReady(); err != nil {
+		return nil, err
+	}
+	rows, err := s.deps.AssetStore.ListAssets(ctx, userID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AssetRef, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, assetRefOf(row))
+	}
+	return out, nil
+}
+
+// OpenAsset returns a readable handle for serving an asset's bytes.
+func (s *Service) OpenAsset(ctx context.Context, userID int64, projectID, assetID string) (*os.File, AssetRef, error) {
+	if err := s.assetsReady(); err != nil {
+		return nil, AssetRef{}, err
+	}
+	row, found, err := s.deps.AssetStore.GetAsset(ctx, userID, projectID, assetID)
+	if err != nil {
+		return nil, AssetRef{}, err
+	}
+	if !found {
+		return nil, AssetRef{}, ErrAssetNotFound
+	}
+	record, found, err := s.deps.Store.GetProject(ctx, userID, projectID)
+	if err != nil {
+		return nil, AssetRef{}, err
+	}
+	if !found {
+		return nil, AssetRef{}, ErrProjectNotFound
+	}
+
+	file, _, err := s.deps.AssetFiles.Open(ctx, userID, record.ManifoldProjectID, row.SHA256, row.Extension)
+	if err != nil {
+		return nil, AssetRef{}, err
+	}
+	return file, assetRefOf(row), nil
+}
+
+// ErrAssetNotFound reports an operation against an asset that does not exist.
+var ErrAssetNotFound = errors.New("studio: asset not found")
+
+// DeleteAsset removes an asset row, and its file once nothing references the
+// content any more.
+//
+// The row goes first: an orphaned file wastes space, while a row pointing at a
+// missing file breaks playback. Content is shared by hash, so the file survives
+// until the last row referencing it is gone.
+func (s *Service) DeleteAsset(ctx context.Context, userID int64, projectID, assetID string) (bool, error) {
+	if err := s.assetsReady(); err != nil {
+		return false, err
+	}
+	row, found, err := s.deps.AssetStore.DeleteAsset(ctx, userID, projectID, assetID)
+	if err != nil || !found {
+		return false, err
+	}
+
+	remaining, err := s.deps.AssetStore.CountAssetsBySHA(ctx, userID, projectID, row.SHA256)
+	if err != nil {
+		return true, err
+	}
+	if remaining > 0 {
+		return true, nil
+	}
+
+	record, found, err := s.deps.Store.GetProject(ctx, userID, projectID)
+	if err != nil || !found {
+		return true, err
+	}
+	return true, s.deps.AssetFiles.Remove(ctx, userID, record.ManifoldProjectID, row.SHA256, row.Extension)
 }

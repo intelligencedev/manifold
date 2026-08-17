@@ -426,10 +426,18 @@ func initializeWorkflowDefaultStores(ctx context.Context, m *Manager, cfg config
 func initializeStudioStores(ctx context.Context, m *Manager, cfg config.DBConfig, defaultBackend string) error {
 	if defaultBackend == "sqlite" {
 		m.Studio = NewSQLiteStudioStore(m.SQLite)
+		m.StudioAssets = NewSQLiteStudioAssetStore(m.SQLite)
 	} else {
 		m.Studio = newStoreWithOptionalPool(ctx, cfg.DefaultDSN, NewPostgresStudioStore)
+		// Postgres asset rows land with the Postgres project store; until then
+		// the in-memory store keeps the feature usable rather than nil-panicking
+		// a deployment that happens to be on Postgres.
+		m.StudioAssets = NewMemoryStudioAssetStore()
 	}
-	return initStore(ctx, "studio store", m.Studio)
+	if err := initStore(ctx, "studio store", m.Studio); err != nil {
+		return err
+	}
+	return initStore(ctx, "studio asset store", m.StudioAssets)
 }
 
 func initializePlaygroundDefaultStore(ctx context.Context, m *Manager, cfg config.DBConfig, chatDSN string, defaultBackend string) error {

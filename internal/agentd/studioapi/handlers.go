@@ -6,16 +6,19 @@
 package studioapi
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	persist "manifold/internal/persistence"
+	"manifold/internal/studio/assets"
 	"manifold/internal/studio/model"
 	"manifold/internal/studio/ops"
 	"manifold/internal/studio/runtime"
@@ -134,6 +137,12 @@ func ProjectDetailHandler(deps Deps) http.HandlerFunc {
 			case "events":
 				handleEvents(w, r, deps, svc, userID, projectID)
 				return
+			default:
+				if rest, ok := strings.CutPrefix(sub, "assets"); ok {
+					handleAssets(w, r, deps, svc, userID, projectID,
+						strings.Trim(strings.TrimPrefix(rest, "/"), "/"))
+					return
+				}
 			}
 			deps.WriteError(w, http.StatusNotFound, errors.New("not found"))
 			return
@@ -216,8 +225,18 @@ func writeServiceError(w http.ResponseWriter, deps Deps, err error) {
 	switch {
 	case errors.Is(err, persist.ErrStudioVersionConflict):
 		deps.WriteError(w, http.StatusConflict, err)
-	case errors.Is(err, service.ErrProjectNotFound):
+	case errors.Is(err, service.ErrProjectNotFound),
+		errors.Is(err, service.ErrAssetNotFound),
+		errors.Is(err, os.ErrNotExist):
 		deps.WriteError(w, http.StatusNotFound, err)
+	case errors.Is(err, service.ErrAssetsUnavailable):
+		deps.WriteError(w, http.StatusServiceUnavailable, err)
+	case errors.Is(err, assets.ErrTooLarge):
+		deps.WriteError(w, http.StatusRequestEntityTooLarge, err)
+	case errors.Is(err, assets.ErrUnsupportedType):
+		// The bytes are not a format Studio stores. 415 rather than 400: the
+		// request was fine, the media type was not.
+		deps.WriteError(w, http.StatusUnsupportedMediaType, err)
 	case errors.Is(err, service.ErrInvalidOps):
 		// 422 rather than 400: the request was well-formed, but the edit it
 		// described is not applicable to this document. The reason is kept
@@ -367,4 +386,128 @@ func writeEvent(w http.ResponseWriter, flusher http.Flusher, event runtime.Event
 	}
 	flusher.Flush()
 	return true
+}
+
+// maxAssetJSONBytes caps a base64 upload body. Base64 costs about a third on
+// top of the payload, so this is the configured asset cap plus headroom; the
+// authoritative limit is enforced by the store while streaming.
+const maxAssetJSONBytes = 700 << 20
+
+// handleAssets routes /api/studio/projects/{id}/assets and its sub-paths.
+func handleAssets(w http.ResponseWriter, r *http.Request, deps Deps, svc *service.Service, userID int64, projectID, rest string) {
+	if rest == "" {
+		switch r.Method {
+		case http.MethodGet:
+			list, err := svc.ListAssets(r.Context(), userID, projectID)
+			if err != nil {
+				writeServiceError(w, deps, err)
+				return
+			}
+			deps.WriteJSON(w, http.StatusOK, map[string]any{"assets": list})
+		case http.MethodPost:
+			uploadAsset(w, r, deps, svc, userID, projectID)
+		default:
+			methodNotAllowed(w, deps)
+		}
+		return
+	}
+
+	assetID, tail, _ := strings.Cut(rest, "/")
+	switch {
+	case tail == "content" && r.Method == http.MethodGet:
+		serveAssetContent(w, r, deps, svc, userID, projectID, assetID)
+	case tail == "" && r.Method == http.MethodDelete:
+		removed, err := svc.DeleteAsset(r.Context(), userID, projectID, assetID)
+		if err != nil {
+			writeServiceError(w, deps, err)
+			return
+		}
+		if !removed {
+			deps.WriteError(w, http.StatusNotFound, errors.New("not found"))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	case tail == "":
+		methodNotAllowed(w, deps)
+	default:
+		deps.WriteError(w, http.StatusNotFound, errors.New("not found"))
+	}
+}
+
+// uploadAsset accepts a file as either multipart or base64 JSON.
+//
+// The JSON path is not a convenience: in the packaged desktop app the webview
+// hands requests to the asset server through a custom URL scheme, and WebKit
+// forwards only a request's HTTPBody there — so a Blob, FormData or ArrayBuffer
+// body arrives empty. Base64 in a JSON body is an ordinary text body and
+// survives. See web/agentd-ui/src/lib/audioUpload.ts, which hit this first.
+//
+// Both paths converge on the same store call, so the size cap, the content
+// sniff and the content addressing cannot be bypassed by choosing a route.
+func uploadAsset(w http.ResponseWriter, r *http.Request, deps Deps, svc *service.Service, userID int64, projectID string) {
+	contentType := r.Header.Get("Content-Type")
+
+	if strings.HasPrefix(contentType, "multipart/form-data") {
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			deps.WriteError(w, http.StatusBadRequest, fmt.Errorf("expected a file part: %w", err))
+			return
+		}
+		defer file.Close()
+
+		ref, err := svc.PutAsset(r.Context(), userID, projectID, header.Filename, file)
+		if err != nil {
+			writeServiceError(w, deps, err)
+			return
+		}
+		deps.WriteJSON(w, http.StatusCreated, ref)
+		return
+	}
+
+	var body struct {
+		Name string `json:"name"`
+		// Data is standard base64 of the file's bytes.
+		Data string `json:"data"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAssetJSONBytes)).Decode(&body); err != nil {
+		deps.WriteError(w, http.StatusBadRequest, fmt.Errorf("invalid request body: %w", err))
+		return
+	}
+	if body.Data == "" {
+		deps.WriteError(w, http.StatusBadRequest, errors.New("data is required"))
+		return
+	}
+
+	// Decoding as a stream rather than into a buffer keeps a large import from
+	// holding the whole file in memory twice.
+	decoder := base64.NewDecoder(base64.StdEncoding, strings.NewReader(body.Data))
+	ref, err := svc.PutAsset(r.Context(), userID, projectID, body.Name, decoder)
+	if err != nil {
+		writeServiceError(w, deps, err)
+		return
+	}
+	deps.WriteJSON(w, http.StatusCreated, ref)
+}
+
+// serveAssetContent streams an asset's bytes with Range support, which is what
+// lets a waveform view fetch the part of a long file it is about to draw.
+func serveAssetContent(w http.ResponseWriter, r *http.Request, deps Deps, svc *service.Service, userID int64, projectID, assetID string) {
+	file, ref, err := svc.OpenAsset(r.Context(), userID, projectID, assetID)
+	if err != nil {
+		writeServiceError(w, deps, err)
+		return
+	}
+	defer file.Close()
+
+	if ref.MIME != "" {
+		w.Header().Set("Content-Type", ref.MIME)
+	}
+	// Content-addressed bytes never change, so they are safe to cache hard and
+	// the hash is a perfect ETag.
+	w.Header().Set("ETag", `"`+ref.SHA256+`"`)
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+
+	// A zero modtime keeps ServeContent from emitting Last-Modified, which
+	// would be meaningless for content named by its hash.
+	http.ServeContent(w, r, ref.Name, time.Time{}, file)
 }

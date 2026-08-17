@@ -1,10 +1,13 @@
 package agentd
 
 import (
+	"context"
+	"errors"
 	"net/http"
 
 	"manifold/internal/agentd/studioapi"
 	persist "manifold/internal/persistence"
+	studioassets "manifold/internal/studio/assets"
 	studiogpu "manifold/internal/studio/gpu"
 	studioruntime "manifold/internal/studio/runtime"
 	studioservice "manifold/internal/studio/service"
@@ -23,8 +26,10 @@ func (a *app) studioService() *studioservice.Service {
 	}
 
 	var store persist.StudioProjectStore
+	var assetStore persist.StudioAssetStore
 	if a.mgr != nil {
 		store = a.mgr.Studio
+		assetStore = a.mgr.StudioAssets
 	}
 
 	a.studio = studioservice.New(studioservice.Deps{
@@ -32,6 +37,18 @@ func (a *app) studioService() *studioservice.Service {
 		Projects: a.projectsService,
 		GPU:      a.studioGPUProvider(),
 		Config:   a.cfg.Studio,
+		// Files live under the owning Manifold project, so they inherit its
+		// directory and travel with it.
+		AssetStore: assetStore,
+		AssetFiles: studioassets.NewStore(
+			func(ctx context.Context, userID int64, manifoldProjectID string) (string, error) {
+				if a.projectsService == nil {
+					return "", errors.New("projects service unavailable")
+				}
+				return a.projectsService.ContentRoot(ctx, userID, manifoldProjectID)
+			},
+			a.cfg.Studio.Assets.MaxBytes,
+		),
 		// One runtime per process: every Studio SSE stream and every write go
 		// through it, so a subscriber attached by one request sees writes made
 		// by another.

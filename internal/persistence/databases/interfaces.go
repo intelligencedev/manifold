@@ -78,6 +78,7 @@ type Manager struct {
 	Playground         *PlaygroundStore
 	Warpp              persistence.WarppWorkflowStore
 	Studio             persistence.StudioProjectStore
+	StudioAssets       persistence.StudioAssetStore
 	Durable            durable.Store
 	MCP                persistence.MCPStore
 	Projects           persistence.ProjectsStore

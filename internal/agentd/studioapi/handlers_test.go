@@ -3,8 +3,11 @@ package studioapi
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,6 +21,7 @@ import (
 	"manifold/internal/observability"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/projects"
+	studioassets "manifold/internal/studio/assets"
 	"manifold/internal/studio/gpu"
 	"manifold/internal/studio/model"
 	"manifold/internal/studio/ops"
@@ -44,9 +48,19 @@ func testDeps(t *testing.T, userID int64, authErr error) Deps {
 	store := databases.NewMemoryStudioStore()
 	require.NoError(t, store.Init(context.Background()))
 
+	// Assets need both a row store and somewhere to put bytes. Wiring only one
+	// would make every asset endpoint report unavailable, and the tests would
+	// pass vacuously against a 503.
+	assetRoot := t.TempDir()
+
 	svc := service.New(service.Deps{
-		Store:    store,
-		Projects: fakeProjects{},
+		Store:      store,
+		Projects:   fakeProjects{},
+		AssetStore: databases.NewMemoryStudioAssetStore(),
+		AssetFiles: studioassets.NewStore(
+			func(context.Context, int64, string) (string, error) { return assetRoot, nil },
+			8<<20,
+		),
 		// Production wires one runtime per process; without it here, writes
 		// publish into the void and the stream tests would pass vacuously.
 		Events:   runtime.New(),
@@ -266,9 +280,19 @@ func TestProjectsAreScopedToUser(t *testing.T) {
 
 	store := databases.NewMemoryStudioStore()
 	require.NoError(t, store.Init(context.Background()))
+	// Assets need both a row store and somewhere to put bytes. Wiring only one
+	// would make every asset endpoint report unavailable, and the tests would
+	// pass vacuously against a 503.
+	assetRoot := t.TempDir()
+
 	svc := service.New(service.Deps{
-		Store:    store,
-		Projects: fakeProjects{},
+		Store:      store,
+		Projects:   fakeProjects{},
+		AssetStore: databases.NewMemoryStudioAssetStore(),
+		AssetFiles: studioassets.NewStore(
+			func(context.Context, int64, string) (string, error) { return assetRoot, nil },
+			8<<20,
+		),
 		// Production wires one runtime per process; without it here, writes
 		// publish into the void and the stream tests would pass vacuously.
 		Events:   runtime.New(),
@@ -519,4 +543,205 @@ func TestEventsStreamOnMissingProject(t *testing.T) {
 	rec := do(ProjectDetailHandler(deps), http.MethodGet,
 		"/api/studio/projects/does-not-exist/events", nil)
 	require.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+// --- assets ------------------------------------------------------------------
+
+// wavBytes builds a real RIFF/WAVE file: the store sniffs content and would
+// reject a stand-in, which is the behaviour under test.
+func wavBytes(t *testing.T, frames int) []byte {
+	t.Helper()
+
+	const (
+		sampleRate = 48000
+		channels   = 1
+		bitDepth   = 16
+	)
+	byteRate := sampleRate * channels * bitDepth / 8
+	dataBytes := frames * channels * bitDepth / 8
+
+	var b bytes.Buffer
+	b.WriteString("RIFF")
+	binary.Write(&b, binary.LittleEndian, uint32(36+dataBytes))
+	b.WriteString("WAVE")
+	b.WriteString("fmt ")
+	binary.Write(&b, binary.LittleEndian, uint32(16))
+	binary.Write(&b, binary.LittleEndian, uint16(1))
+	binary.Write(&b, binary.LittleEndian, uint16(channels))
+	binary.Write(&b, binary.LittleEndian, uint32(sampleRate))
+	binary.Write(&b, binary.LittleEndian, uint32(byteRate))
+	binary.Write(&b, binary.LittleEndian, uint16(channels*bitDepth/8))
+	binary.Write(&b, binary.LittleEndian, uint16(bitDepth))
+	b.WriteString("data")
+	binary.Write(&b, binary.LittleEndian, uint32(dataBytes))
+	b.Write(make([]byte, dataBytes))
+	return b.Bytes()
+}
+
+func uploadWAV(t *testing.T, deps Deps, projectID string, data []byte, name string) *httptest.ResponseRecorder {
+	t.Helper()
+	return do(ProjectDetailHandler(deps), http.MethodPost,
+		"/api/studio/projects/"+projectID+"/assets",
+		map[string]any{"name": name, "data": base64.StdEncoding.EncodeToString(data)})
+}
+
+// TestUploadAssetAsBase64JSON covers the path the packaged desktop app must
+// use: WebKit forwards only a request's HTTPBody to a custom-scheme handler, so
+// a binary body arrives empty and base64-in-JSON is the only thing that works.
+func TestUploadAssetAsBase64JSON(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+	data := wavBytes(t, 4800)
+
+	rec := uploadWAV(t, deps, created.ID, data, "kick.wav")
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var ref service.AssetRef
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
+	require.Len(t, ref.SHA256, 64)
+	require.Equal(t, "audio", ref.Kind)
+	require.Equal(t, "audio/wav", ref.MIME)
+	require.Equal(t, "kick.wav", ref.Name)
+	require.Equal(t, int64(len(data)), ref.Bytes)
+	// Probed from the file's own header, not from anything the client claimed.
+	require.Equal(t, 48000, ref.SampleRate)
+	require.Equal(t, 100, ref.DurationMS)
+}
+
+func TestUploadAssetAsMultipart(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+	data := wavBytes(t, 480)
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "loop.wav")
+	require.NoError(t, err)
+	_, err = part.Write(data)
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/studio/projects/"+created.ID+"/assets", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rec := httptest.NewRecorder()
+	ProjectDetailHandler(deps).ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), `"kind":"audio"`)
+}
+
+// TestUploadDeduplicates: the same sample arrives from several directions, and
+// a library full of duplicates is worse than one that says "already imported".
+func TestUploadDeduplicates(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+	data := wavBytes(t, 480)
+
+	first := uploadWAV(t, deps, created.ID, data, "a.wav")
+	second := uploadWAV(t, deps, created.ID, data, "b.wav")
+
+	var a, b service.AssetRef
+	require.NoError(t, json.Unmarshal(first.Body.Bytes(), &a))
+	require.NoError(t, json.Unmarshal(second.Body.Bytes(), &b))
+
+	require.Equal(t, a.ID, b.ID, "identical content reuses the asset")
+	require.False(t, a.Deduplicated)
+	require.True(t, b.Deduplicated)
+
+	listed := do(ProjectDetailHandler(deps), http.MethodGet,
+		"/api/studio/projects/"+created.ID+"/assets", nil)
+	var list struct {
+		Assets []service.AssetRef `json:"assets"`
+	}
+	require.NoError(t, json.Unmarshal(listed.Body.Bytes(), &list))
+	require.Len(t, list.Assets, 1)
+}
+
+func TestUploadRejectsContentItDoesNotRecognise(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+
+	rec := uploadWAV(t, deps, created.ID, []byte("definitely not audio"), "lies.wav")
+	// 415, not 400: the request was fine, the media type was not. The claimed
+	// filename is ignored entirely.
+	require.Equal(t, http.StatusUnsupportedMediaType, rec.Code)
+}
+
+func TestServeAssetContentSupportsRange(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+	data := wavBytes(t, 480)
+
+	upload := uploadWAV(t, deps, created.ID, data, "loop.wav")
+	var ref service.AssetRef
+	require.NoError(t, json.Unmarshal(upload.Body.Bytes(), &ref))
+
+	full := do(ProjectDetailHandler(deps), http.MethodGet,
+		"/api/studio/projects/"+created.ID+"/assets/"+ref.ID+"/content", nil)
+	require.Equal(t, http.StatusOK, full.Code)
+	require.Equal(t, "audio/wav", full.Header().Get("Content-Type"))
+	require.Equal(t, `"`+ref.SHA256+`"`, full.Header().Get("ETag"),
+		"content-addressed bytes make the hash a perfect ETag")
+	require.Equal(t, data, full.Body.Bytes())
+
+	// A waveform view fetches only the span it is about to draw.
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/studio/projects/"+created.ID+"/assets/"+ref.ID+"/content", nil)
+	req.Header.Set("Range", "bytes=0-3")
+	partial := httptest.NewRecorder()
+	ProjectDetailHandler(deps).ServeHTTP(partial, req)
+
+	require.Equal(t, http.StatusPartialContent, partial.Code)
+	require.Equal(t, "RIFF", partial.Body.String())
+}
+
+func TestDeleteAssetRemovesItFromTheList(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+
+	upload := uploadWAV(t, deps, created.ID, wavBytes(t, 480), "gone.wav")
+	var ref service.AssetRef
+	require.NoError(t, json.Unmarshal(upload.Body.Bytes(), &ref))
+
+	del := do(ProjectDetailHandler(deps), http.MethodDelete,
+		"/api/studio/projects/"+created.ID+"/assets/"+ref.ID, nil)
+	require.Equal(t, http.StatusNoContent, del.Code)
+
+	listed := do(ProjectDetailHandler(deps), http.MethodGet,
+		"/api/studio/projects/"+created.ID+"/assets", nil)
+	require.Contains(t, listed.Body.String(), `"assets":[]`)
+
+	// The bytes are gone too, so the content endpoint reports not found rather
+	// than a broken read.
+	content := do(ProjectDetailHandler(deps), http.MethodGet,
+		"/api/studio/projects/"+created.ID+"/assets/"+ref.ID+"/content", nil)
+	require.Equal(t, http.StatusNotFound, content.Code)
+}
+
+func TestAssetEndpointsRejectUnknownIDs(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+
+	missing := do(ProjectDetailHandler(deps), http.MethodGet,
+		"/api/studio/projects/"+created.ID+"/assets/nope/content", nil)
+	require.Equal(t, http.StatusNotFound, missing.Code)
+
+	del := do(ProjectDetailHandler(deps), http.MethodDelete,
+		"/api/studio/projects/"+created.ID+"/assets/nope", nil)
+	require.Equal(t, http.StatusNotFound, del.Code)
 }

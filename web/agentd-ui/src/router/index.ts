@@ -108,19 +108,16 @@ const router = createRouter({
         glyph: "ST",
         title: "Studio",
         purpose: "Music production workspace",
-        gate: "beta",
       },
       component: () => import("@/views/studio/StudioHomeView.vue"),
     },
     {
-      // The workstation is reached from the browser, so it stays out of the nav
-      // while still carrying the gate: a direct link must not bypass it.
+      // The workstation is reached from the browser, so it stays out of the nav.
       path: "/studio/:projectId",
       name: "studio-project",
       meta: {
         title: "Studio",
         purpose: "Music production workspace",
-        gate: "beta",
       },
       component: () => import("@/views/studio/StudioProjectView.vue"),
     },

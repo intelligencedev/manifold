@@ -270,7 +270,7 @@ func validateConfig(cfg *Config) error {
 // config.yaml without blocking server startup.
 func validateConfigStudio(cfg *Config) error {
 	studio := cfg.Studio
-	if !studio.Enabled {
+	if !studio.IsEnabled() {
 		return nil
 	}
 	if studio.Assets.MaxBytes <= 0 {

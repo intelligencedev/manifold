@@ -28,45 +28,43 @@
       </MAlert>
     </div>
 
-    <div v-else class="flex min-h-0 flex-1 overflow-hidden">
-      <SplitView class="min-w-0 flex-1" :secondary="true" :primary-size="260">
-        <template #secondary>
-          <StudioPlaceholderPanel
-            title="Graph"
-            phase="Phase 2"
-            note="The typed-port node canvas that owns signal flow."
-          />
-        </template>
+    <div v-else class="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <StudioTransportBar />
 
-        <div class="flex h-full min-h-0 flex-col">
-          <StudioPlaceholderPanel
-            class="min-h-0 flex-1"
-            title="Arrange"
-            phase="Phase 5"
-            note="The GPU-rendered timeline of clips, markers and sections."
-          />
-          <StudioPlaceholderPanel
-            class="min-h-[180px] shrink-0 border-t border-border"
-            title="Mixer"
-            phase="Phase 6"
-            note="Channel strips, sends and metering."
-          />
-          <StudioPlaceholderPanel
-            class="shrink-0 border-t border-border"
-            title="Transport"
-            phase="Phase 2"
-            note="Play, record, loop and the tempo readout."
-          />
-        </div>
-      </SplitView>
+      <div class="flex min-h-0 flex-1 overflow-hidden">
+        <SplitView class="min-w-0 flex-1" :secondary="true" :primary-size="260">
+          <template #secondary>
+            <StudioPlaceholderPanel
+              title="Graph"
+              phase="Phase 2"
+              note="The typed-port node canvas that owns signal flow."
+            />
+          </template>
 
-      <InspectorPane title="Inspector">
-        <StudioPlaceholderPanel
-          title="Inspector"
-          phase="Phase 3"
-          note="Manifest-driven widgets for the current selection."
-        />
-      </InspectorPane>
+          <div class="flex h-full min-h-0 flex-col">
+            <StudioPlaceholderPanel
+              class="min-h-0 flex-1"
+              title="Arrange"
+              phase="Phase 5"
+              note="The GPU-rendered timeline of clips, markers and sections."
+            />
+            <StudioPlaceholderPanel
+              class="min-h-[180px] shrink-0 border-t border-border"
+              title="Mixer"
+              phase="Phase 6"
+              note="Channel strips, sends and metering."
+            />
+          </div>
+        </SplitView>
+
+        <InspectorPane title="Inspector">
+          <StudioPlaceholderPanel
+            title="Inspector"
+            phase="Phase 3"
+            note="Manifest-driven widgets for the current selection."
+          />
+        </InspectorPane>
+      </div>
     </div>
   </section>
 </template>
@@ -82,6 +80,7 @@ import AppToolbar from "@/components/ui/AppToolbar.vue";
 import InspectorPane from "@/components/ui/InspectorPane.vue";
 import MAlert from "@/components/ui/MAlert.vue";
 import SplitView from "@/components/ui/SplitView.vue";
+import StudioTransportBar from "@/components/studio/transport/StudioTransportBar.vue";
 import StudioPlaceholderPanel from "@/components/studio/StudioPlaceholderPanel.vue";
 
 const route = useRoute();

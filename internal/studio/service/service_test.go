@@ -44,7 +44,7 @@ func newTestService(t *testing.T, opts ...func(*Deps)) (*Service, *databases.Mem
 		Store:    store,
 		Projects: fp,
 		GPU:      gpu.Unavailable("test"),
-		Config:   config.StudioConfig{Enabled: true},
+		Config:   config.StudioConfig{Enabled: boolPtr(true)},
 		Now:      func() time.Time { return time.Unix(0, 0).UTC() },
 		// Deterministic regardless of whether the developer has ffmpeg installed.
 		LookPath: func(string) (string, error) { return "", errors.New("not found") },
@@ -231,7 +231,7 @@ func TestStatus(t *testing.T) {
 
 	svc, _, _ := newTestService(t, func(d *Deps) {
 		d.Config = config.StudioConfig{
-			Enabled: true,
+			Enabled: boolPtr(true),
 			Export:  config.StudioExportConfig{DefaultFormat: "flac"},
 		}
 	})
@@ -253,3 +253,7 @@ func TestServiceNilSafety(t *testing.T) {
 	_, err := svc.ListProjects(context.Background(), 1)
 	require.Error(t, err, "a nil service must report unavailability, not panic")
 }
+
+// boolPtr is a local helper for the pointer-valued Enabled field, which exists
+// so an unset value can be told apart from an explicit false.
+func boolPtr(v bool) *bool { return &v }

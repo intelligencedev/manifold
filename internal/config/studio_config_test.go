@@ -110,12 +110,12 @@ func TestValidateConfigStudio(t *testing.T) {
 		},
 		{
 			name:   "disabled config skips validation",
-			studio: StudioConfig{Enabled: false},
+			studio: StudioConfig{Enabled: boolPtr(false)},
 		},
 		{
 			name: "negative maxBytes rejected",
 			studio: defaulted(func(s *StudioConfig) {
-				s.Enabled = true
+				s.Enabled = boolPtr(true)
 				s.Assets.MaxBytes = -1
 			}),
 			wantErr: "studio.assets.maxBytes",
@@ -123,7 +123,7 @@ func TestValidateConfigStudio(t *testing.T) {
 		{
 			name: "chunk larger than max rejected",
 			studio: defaulted(func(s *StudioConfig) {
-				s.Enabled = true
+				s.Enabled = boolPtr(true)
 				s.Assets.UploadChunkBytes = s.Assets.MaxBytes + 1
 			}),
 			wantErr: "studio.assets.uploadChunkBytes",
@@ -131,7 +131,7 @@ func TestValidateConfigStudio(t *testing.T) {
 		{
 			name: "unknown export format rejected",
 			studio: defaulted(func(s *StudioConfig) {
-				s.Enabled = true
+				s.Enabled = boolPtr(true)
 				s.Export.DefaultFormat = "midi"
 			}),
 			wantErr: "studio.export.defaultFormat",
@@ -139,7 +139,7 @@ func TestValidateConfigStudio(t *testing.T) {
 		{
 			name: "empty peaks resolutions rejected",
 			studio: defaulted(func(s *StudioConfig) {
-				s.Enabled = true
+				s.Enabled = boolPtr(true)
 				s.Assets.PeaksResolutions = nil
 			}),
 			wantErr: "studio.assets.peaksResolutions",
@@ -147,7 +147,7 @@ func TestValidateConfigStudio(t *testing.T) {
 		{
 			name: "non-ascending peaks resolutions rejected",
 			studio: defaulted(func(s *StudioConfig) {
-				s.Enabled = true
+				s.Enabled = boolPtr(true)
 				s.Assets.PeaksResolutions = []int{2048, 256}
 			}),
 			wantErr: "ascending",
@@ -155,7 +155,7 @@ func TestValidateConfigStudio(t *testing.T) {
 		{
 			name: "negative job limit rejected",
 			studio: defaulted(func(s *StudioConfig) {
-				s.Enabled = true
+				s.Enabled = boolPtr(true)
 				s.Limits.MaxConcurrentJobsPerUser = -1
 			}),
 			wantErr: "studio.limits.maxConcurrentJobsPerUser",
@@ -163,7 +163,7 @@ func TestValidateConfigStudio(t *testing.T) {
 		{
 			name: "provider without id rejected",
 			studio: defaulted(func(s *StudioConfig) {
-				s.Enabled = true
+				s.Enabled = boolPtr(true)
 				s.Generation.Providers = []StudioProviderConfig{{Kind: "sidecar"}}
 			}),
 			wantErr: "studio.generation.providers[0].id",
@@ -171,7 +171,7 @@ func TestValidateConfigStudio(t *testing.T) {
 		{
 			name: "provider without kind rejected",
 			studio: defaulted(func(s *StudioConfig) {
-				s.Enabled = true
+				s.Enabled = boolPtr(true)
 				s.Generation.Providers = []StudioProviderConfig{{ID: "local"}}
 			}),
 			wantErr: "studio.generation.providers[0].kind",
@@ -179,7 +179,7 @@ func TestValidateConfigStudio(t *testing.T) {
 		{
 			name: "duplicate provider id rejected",
 			studio: defaulted(func(s *StudioConfig) {
-				s.Enabled = true
+				s.Enabled = boolPtr(true)
 				s.Generation.Providers = []StudioProviderConfig{
 					{ID: "local", Kind: "sidecar"},
 					{ID: "local", Kind: "elevenlabs_music"},
@@ -190,7 +190,7 @@ func TestValidateConfigStudio(t *testing.T) {
 		{
 			name: "valid providers accepted",
 			studio: defaulted(func(s *StudioConfig) {
-				s.Enabled = true
+				s.Enabled = boolPtr(true)
 				s.Generation.Providers = []StudioProviderConfig{
 					{ID: "local", Kind: "sidecar", BaseURL: "http://127.0.0.1:8892/v1"},
 					{ID: "eleven", Kind: "elevenlabs_music", APIKeySecret: "elevenlabs-api-key"},
@@ -221,7 +221,8 @@ func TestValidateConfigStudioRunsInValidateConfig(t *testing.T) {
 
 	cfg := &Config{}
 	applyDefaults(cfg)
-	cfg.Studio.Enabled = true
+	enabled := true
+	cfg.Studio.Enabled = &enabled
 	cfg.Studio.Export.DefaultFormat = "not-a-format"
 
 	err := validateConfig(cfg)

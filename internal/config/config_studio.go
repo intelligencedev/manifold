@@ -4,9 +4,13 @@ package config
 // The feature is gated by Enabled; every nested section is safe at its zero
 // value once applyStudioDefaults has run.
 type StudioConfig struct {
-	// Enabled mounts the /api/studio routes. The UI is separately gated by the
-	// beta feature gate until GA.
-	Enabled bool `yaml:"enabled" json:"enabled"`
+	// Enabled mounts the /api/studio routes.
+	//
+	// It is a pointer so an unset value can be told apart from an explicit
+	// `enabled: false`: Studio is on by default (it is the desktop app's
+	// flagship workspace), and an operator who wants it off must say so. Use
+	// IsEnabled rather than reading this field.
+	Enabled *bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	// CrossOriginIsolation sends COOP/COEP from the frontend handler so
 	// SharedArrayBuffer is available for engine meters. Off by default in the
 	// browser build because COEP can break embedded third-party content; the
@@ -127,4 +131,10 @@ var studioExportFormats = map[string]struct{}{
 	"mp3":  {},
 	"aac":  {},
 	"ogg":  {},
+}
+
+// IsEnabled reports whether Studio should mount its routes. An unset value
+// means enabled; only an explicit `studio.enabled: false` turns it off.
+func (c StudioConfig) IsEnabled() bool {
+	return c.Enabled == nil || *c.Enabled
 }

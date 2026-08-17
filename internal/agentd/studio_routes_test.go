@@ -31,7 +31,8 @@ func TestStudioRoutesGatedByConfig(t *testing.T) {
 			t.Parallel()
 
 			cfg := &config.Config{}
-			cfg.Studio.Enabled = tt.enabled
+			enabled := tt.enabled
+			cfg.Studio.Enabled = &enabled
 			a := &app{cfg: cfg}
 
 			mux := http.NewServeMux()
@@ -53,7 +54,8 @@ func TestStudioStatusReportsUnusableAsDisabled(t *testing.T) {
 	t.Parallel()
 
 	cfg := &config.Config{}
-	cfg.Studio.Enabled = true
+	enabled := true
+	cfg.Studio.Enabled = &enabled
 	a := &app{cfg: cfg}
 
 	mux := http.NewServeMux()

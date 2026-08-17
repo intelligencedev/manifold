@@ -20,6 +20,13 @@ import (
 	"manifold/internal/studio/service"
 )
 
+// The Enabled field is tri-state (nil means unset, therefore on), so tests
+// need addressable values.
+var (
+	enabledTrue  = true
+	enabledFalse = false
+)
+
 type fakeProjects struct{}
 
 func (fakeProjects) CreateProjectKind(_ context.Context, _ int64, name, kind string) (projects.Project, error) {
@@ -36,7 +43,7 @@ func testDeps(t *testing.T, userID int64, authErr error) Deps {
 		Store:    store,
 		Projects: fakeProjects{},
 		GPU:      gpu.Unavailable("test"),
-		Config:   config.StudioConfig{Enabled: true, Export: config.StudioExportConfig{DefaultFormat: "wav"}},
+		Config:   config.StudioConfig{Enabled: &enabledTrue, Export: config.StudioExportConfig{DefaultFormat: "wav"}},
 		LookPath: func(string) (string, error) { return "", errors.New("not found") },
 	})
 
@@ -255,7 +262,7 @@ func TestProjectsAreScopedToUser(t *testing.T) {
 		Store:    store,
 		Projects: fakeProjects{},
 		GPU:      gpu.Unavailable("test"),
-		Config:   config.StudioConfig{Enabled: true},
+		Config:   config.StudioConfig{Enabled: &enabledTrue},
 		LookPath: func(string) (string, error) { return "", errors.New("not found") },
 	})
 

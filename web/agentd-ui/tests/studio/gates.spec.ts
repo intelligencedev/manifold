@@ -39,7 +39,9 @@ describe("route gates", () => {
     // The refactor must preserve exactly what the hardcoded name check did.
     expect(stable).not.toContain("codeqa");
     expect(stable).not.toContain("beliefs");
-    expect(stable).not.toContain("studio");
+    // Studio is deliberately ungated: it is the desktop app's flagship
+    // workspace and must appear in a default build.
+    expect(stable).toContain("studio");
   });
 
   it("reveals the gated routes in a beta build", () => {
@@ -59,8 +61,10 @@ describe("route gates", () => {
   it("resolves gates by route name for the sidebar", () => {
     expect(isNamedRouteGateOpen(routes, "chat", false)).toBe(true);
     expect(isNamedRouteGateOpen(routes, "durable", false)).toBe(true);
-    expect(isNamedRouteGateOpen(routes, "studio", false)).toBe(false);
+    expect(isNamedRouteGateOpen(routes, "studio", false)).toBe(true);
     expect(isNamedRouteGateOpen(routes, "studio", true)).toBe(true);
+    expect(isNamedRouteGateOpen(routes, "codeqa", false)).toBe(false);
+    expect(isNamedRouteGateOpen(routes, "codeqa", true)).toBe(true);
     // A nav item pointing at a route that does not exist cannot be navigated
     // to, so it is hidden rather than rendered as a dead link.
     expect(isNamedRouteGateOpen(routes, "nope", true)).toBe(false);

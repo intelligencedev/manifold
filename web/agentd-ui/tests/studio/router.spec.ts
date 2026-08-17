@@ -7,12 +7,14 @@ function record(name: string) {
 }
 
 describe("studio routes", () => {
-  it("registers the project browser at /studio behind the beta gate", () => {
+  it("registers the project browser at /studio in the navigation", () => {
     const studio = record("studio");
 
     expect(studio).toBeDefined();
     expect(studio?.path).toBe("/studio");
-    expect(studio?.meta.gate).toBe("beta");
+    // Studio ships ungated: it is the desktop app's flagship workspace and must
+    // appear in a default `make build-desktop-app` build.
+    expect(studio?.meta.gate).toBeUndefined();
     expect(studio?.meta.nav).toBe(true);
     expect(studio?.meta.label).toBe("Studio");
     expect(studio?.meta.glyph).toBe("ST");
@@ -20,12 +22,12 @@ describe("studio routes", () => {
     expect(studio?.meta.purpose).toBe("Music production workspace");
   });
 
-  it("registers the workstation at /studio/:projectId behind the beta gate", () => {
+  it("registers the workstation at /studio/:projectId outside the navigation", () => {
     const project = record("studio-project");
 
     expect(project).toBeDefined();
     expect(project?.path).toBe("/studio/:projectId");
-    expect(project?.meta.gate).toBe("beta");
+    expect(project?.meta.gate).toBeUndefined();
     // Only the parent advertises itself in nav surfaces; the workstation is
     // reached by opening a song.
     expect(project?.meta.nav).toBeFalsy();

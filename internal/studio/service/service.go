@@ -146,7 +146,7 @@ func (s *Service) Status(context.Context) Status {
 		// Enabled means "configured on AND actually usable". Reporting a
 		// config flag alone would tell a client Studio is available when the
 		// store is unwired, which it would only discover on first use.
-		Enabled:              cfg.Enabled && s.deps.Store != nil,
+		Enabled:              cfg.IsEnabled() && s.deps.Store != nil,
 		DefaultExportFormat:  cfg.Export.DefaultFormat,
 		ExportFormats:        formats,
 		FFmpegAvailable:      available,

@@ -131,7 +131,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 // has not turned it on gets 404s rather than a half-configured surface that
 // fails at the point of use.
 func registerStudioRoutes(mux *http.ServeMux, a *app) {
-	if a == nil || a.cfg == nil || !a.cfg.Studio.Enabled {
+	if a == nil || a.cfg == nil || !a.cfg.Studio.IsEnabled() {
 		return
 	}
 	mux.HandleFunc("/api/studio/status", a.studioStatusHandler())

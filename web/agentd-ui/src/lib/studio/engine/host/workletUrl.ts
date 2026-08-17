@@ -12,5 +12,6 @@ import workletUrl from "@/generated/studio-engine.worklet.js?url";
 
 export const STUDIO_WORKLET_URL: string = workletUrl;
 
-/** Processor name registered by the worklet; must match processor.ts. */
-export const STUDIO_WORKLET_PROCESSOR = "manifold-studio-engine";
+// The processor name lives in worklet/protocol.ts, imported by both the host
+// and the processor, so the two cannot drift.
+export { STUDIO_PROCESSOR_NAME } from "../worklet/protocol";

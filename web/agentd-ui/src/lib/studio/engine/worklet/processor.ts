@@ -1,62 +1,84 @@
+import { EngineRunner } from "./runner";
+import {
+  STUDIO_PROCESSOR_NAME,
+  type FromWorklet,
+  type ToWorklet,
+} from "./protocol";
+
 /**
- * Studio audio engine worklet — Phase 0 stub.
+ * The AudioWorkletProcessor shell.
  *
- * This file is the entry point of a separate Vite build (vite.worklet.config.ts)
- * that emits a self-contained IIFE into src/generated/. It runs inside an
- * AudioWorkletGlobalScope, which is far more restricted than a Worker: no
- * module loader in every engine Manifold targets, no fetch, no navigator.gpu.
+ * Deliberately almost empty. `AudioWorkletProcessor` cannot be constructed
+ * outside an `AudioWorkletGlobalScope`, so anything written here is untestable —
+ * and the audio path is the last place to accept untested code. The logic lives
+ * in EngineRunner, which is exercised by ordinary unit tests; this file only
+ * forwards messages and buffers.
  *
- * Phase 2 replaces this stub with the real engine host: the compiled Program,
- * the MessagePort protocol, and the SharedArrayBuffer meter ring with a
- * MessagePort fallback. For now it exists so the build plumbing, the ?url
- * import and the embed path are proven before anything depends on them.
- *
- * Deliberately dependency-free: anything imported here is inlined into the
- * worklet bundle, and the audio thread must not carry incidental code.
+ * Built by vite.worklet.config.ts into a self-contained IIFE: an
+ * AudioWorkletGlobalScope has no module loader in the engines Manifold targets.
  */
 
-/** Protocol version, bumped when the message contract changes. */
-const PROTOCOL_VERSION = 1;
-
+// The scope's globals are not in the DOM lib.
 declare const sampleRate: number;
-declare function registerProcessor(
+declare const registerProcessor: (
   name: string,
-  ctor: typeof AudioWorkletProcessor,
-): void;
-declare abstract class AudioWorkletProcessor {
+  constructor: new (
+    options?: AudioWorkletNodeOptions,
+  ) => AudioWorkletProcessorLike,
+) => void;
+
+interface AudioWorkletProcessorLike {
   readonly port: MessagePort;
-  constructor();
-  abstract process(
+  process(
     inputs: Float32Array[][],
     outputs: Float32Array[][],
     parameters: Record<string, Float32Array>,
   ): boolean;
 }
 
-export const STUDIO_WORKLET_PROCESSOR = "manifold-studio-engine";
+declare const AudioWorkletProcessor: {
+  new (options?: AudioWorkletNodeOptions): AudioWorkletProcessorLike;
+  prototype: AudioWorkletProcessorLike;
+};
+
+/** Frames per callback. Fixed by the Web Audio specification. */
+const RENDER_QUANTUM = 128;
 
 class StudioEngineProcessor extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    // Announce readiness so the host can distinguish "worklet loaded" from
-    // "module fetched", which are different failures under the wails:// scheme.
-    this.port.postMessage({
-      type: "ready",
-      protocol: PROTOCOL_VERSION,
-      sampleRate,
-    });
+  private readonly runner: EngineRunner;
+
+  constructor(options?: AudioWorkletNodeOptions) {
+    super(options);
+
+    const post = (message: FromWorklet) => this.port.postMessage(message);
+    // currentTime would be the natural clock, but it advances in block
+    // increments and so cannot measure how long a block took to compute.
+    // performance.now exists in the worklet scope and is monotonic.
+    const now =
+      typeof performance !== "undefined"
+        ? () => performance.now()
+        : () => Date.now();
+
+    this.runner = new EngineRunner(sampleRate, RENDER_QUANTUM, post, now);
+
+    this.port.onmessage = (event: MessageEvent<ToWorklet>) => {
+      try {
+        this.runner.handle(event.data);
+      } catch (error) {
+        // A malformed message must not kill the audio thread.
+        post({
+          type: "error",
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    };
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-    // Silence, not noise: an unimplemented engine must be inaudible rather than
-    // emit whatever was left in the output buffer.
-    for (const channels of outputs) {
-      for (const channel of channels) {
-        channel.fill(0);
-      }
-    }
-    return true;
+    const output = outputs[0];
+    if (!output || output.length === 0) return true;
+    return this.runner.render(output);
   }
 }
 
-registerProcessor(STUDIO_WORKLET_PROCESSOR, StudioEngineProcessor);
+registerProcessor(STUDIO_PROCESSOR_NAME, StudioEngineProcessor);

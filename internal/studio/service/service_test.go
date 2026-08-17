@@ -15,6 +15,7 @@ import (
 	"manifold/internal/projects"
 	"manifold/internal/studio/gpu"
 	"manifold/internal/studio/model"
+	"manifold/internal/studio/ops"
 )
 
 type fakeProjects struct {
@@ -257,3 +258,88 @@ func TestServiceNilSafety(t *testing.T) {
 // boolPtr is a local helper for the pointer-valued Enabled field, which exists
 // so an unset value can be told apart from an explicit false.
 func boolPtr(v bool) *bool { return &v }
+
+// --- ApplyOps ---------------------------------------------------------------
+
+func seedSong(t *testing.T, svc *Service) (string, int64) {
+	t.Helper()
+	summary, err := svc.CreateProject(context.Background(), 1, "Ops Song")
+	require.NoError(t, err)
+	return summary.ID, summary.Version
+}
+
+func renameOp(t *testing.T, name string) ops.Op {
+	t.Helper()
+	op, err := ops.NewOp(ops.ProjectRename, ops.RenameArgs{Name: name})
+	require.NoError(t, err)
+	return op
+}
+
+func TestApplyOpsPersistsAndReturnsInverse(t *testing.T) {
+	t.Parallel()
+
+	svc, _, _ := newTestService(t)
+	id, version := seedSong(t, svc)
+
+	summary, inverse, err := svc.ApplyOps(context.Background(), 1, id, []ops.Op{renameOp(t, "Renamed")}, version)
+	require.NoError(t, err)
+	require.Equal(t, "Renamed", summary.Name)
+	require.Greater(t, summary.Version, version, "a write must advance the version")
+	require.Len(t, inverse, 1)
+
+	// The inverse is what the client pushes onto its undo stack, so it has to
+	// actually undo when applied back through the same path.
+	restored, _, err := svc.ApplyOps(context.Background(), 1, id, inverse, summary.Version)
+	require.NoError(t, err)
+	require.Equal(t, "Ops Song", restored.Name)
+}
+
+func TestApplyOpsRejectsStaleVersion(t *testing.T) {
+	t.Parallel()
+
+	svc, _, _ := newTestService(t)
+	id, version := seedSong(t, svc)
+
+	_, _, err := svc.ApplyOps(context.Background(), 1, id, []ops.Op{renameOp(t, "First")}, version)
+	require.NoError(t, err)
+
+	// Second client still holds the old version. Without this check it would
+	// silently overwrite the first client's edit.
+	_, _, err = svc.ApplyOps(context.Background(), 1, id, []ops.Op{renameOp(t, "Second")}, version)
+	require.ErrorIs(t, err, persist.ErrStudioVersionConflict)
+}
+
+func TestApplyOpsRejectsBadOperations(t *testing.T) {
+	t.Parallel()
+
+	svc, _, _ := newTestService(t)
+	id, version := seedSong(t, svc)
+
+	_, _, err := svc.ApplyOps(context.Background(), 1, id, []ops.Op{{Type: "not.real", Args: []byte(`{}`)}}, version)
+	require.ErrorIs(t, err, ErrInvalidOps)
+	require.Contains(t, err.Error(), "unknown operation")
+
+	// The refused batch must not have advanced the version or changed the song.
+	detail, found, err := svc.GetProject(context.Background(), 1, id)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, version, detail.Version)
+	require.Equal(t, "Ops Song", detail.Name)
+}
+
+func TestApplyOpsOnMissingProject(t *testing.T) {
+	t.Parallel()
+
+	svc, _, _ := newTestService(t)
+	_, _, err := svc.ApplyOps(context.Background(), 1, "nope", []ops.Op{renameOp(t, "x")}, 1)
+	require.ErrorIs(t, err, ErrProjectNotFound)
+}
+
+func TestApplyOpsRequiresOperations(t *testing.T) {
+	t.Parallel()
+
+	svc, _, _ := newTestService(t)
+	id, version := seedSong(t, svc)
+	_, _, err := svc.ApplyOps(context.Background(), 1, id, nil, version)
+	require.Error(t, err)
+}

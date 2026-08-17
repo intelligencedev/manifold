@@ -8,12 +8,14 @@ package studioapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 
 	persist "manifold/internal/persistence"
 	"manifold/internal/studio/model"
+	"manifold/internal/studio/ops"
 	"manifold/internal/studio/service"
 )
 
@@ -102,6 +104,11 @@ func ProjectsHandler(deps Deps) http.HandlerFunc {
 	}
 }
 
+// maxOpsBodyBytes caps an operation batch. Batches are small by design — a
+// gesture, not a document — so a large body means either a bug or an attempt to
+// push a whole song through the incremental path.
+const maxOpsBodyBytes = 4 << 20
+
 // ProjectDetailHandler serves GET, PUT and DELETE /api/studio/projects/{id}.
 func ProjectDetailHandler(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -110,8 +117,17 @@ func ProjectDetailHandler(deps Deps) http.HandlerFunc {
 			return
 		}
 
-		projectID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/studio/projects/"), "/")
-		if projectID == "" || strings.Contains(projectID, "/") {
+		rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/studio/projects/"), "/")
+		projectID, sub, _ := strings.Cut(rest, "/")
+		if projectID == "" {
+			deps.WriteError(w, http.StatusNotFound, errors.New("not found"))
+			return
+		}
+		if sub != "" {
+			if sub == "ops" {
+				handleOps(w, r, deps, svc, userID, projectID)
+				return
+			}
 			deps.WriteError(w, http.StatusNotFound, errors.New("not found"))
 			return
 		}
@@ -193,6 +209,13 @@ func writeServiceError(w http.ResponseWriter, deps Deps, err error) {
 	switch {
 	case errors.Is(err, persist.ErrStudioVersionConflict):
 		deps.WriteError(w, http.StatusConflict, err)
+	case errors.Is(err, service.ErrProjectNotFound):
+		deps.WriteError(w, http.StatusNotFound, err)
+	case errors.Is(err, service.ErrInvalidOps):
+		// 422 rather than 400: the request was well-formed, but the edit it
+		// described is not applicable to this document. The reason is kept
+		// intact so an agent can correct itself instead of retrying blindly.
+		deps.WriteError(w, http.StatusUnprocessableEntity, err)
 	case errors.Is(err, service.ErrUnavailable):
 		deps.WriteError(w, http.StatusServiceUnavailable, err)
 	default:
@@ -206,4 +229,46 @@ func methodNotAllowed(w http.ResponseWriter, deps Deps) {
 		return
 	}
 	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+}
+
+// handleOps serves POST /api/studio/projects/{id}/ops.
+//
+// This is the editor write path. It carries base_version so a client that has
+// fallen behind is told to refetch rather than silently overwriting another
+// client's work, and it returns the inverse batch, which the caller pushes onto
+// its undo stack.
+func handleOps(w http.ResponseWriter, r *http.Request, deps Deps, svc *service.Service, userID int64, projectID string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, deps)
+		return
+	}
+
+	var body struct {
+		BaseVersion int64    `json:"base_version"`
+		Ops         []ops.Op `json:"ops"`
+		// Origin lets a client recognise its own echo when these are fanned out
+		// over SSE, so an optimistic edit is not applied to itself twice.
+		Origin string `json:"origin,omitempty"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxOpsBodyBytes)).Decode(&body); err != nil {
+		deps.WriteError(w, http.StatusBadRequest, fmt.Errorf("invalid request body: %w", err))
+		return
+	}
+	if len(body.Ops) == 0 {
+		deps.WriteError(w, http.StatusBadRequest, errors.New("ops must not be empty"))
+		return
+	}
+
+	summary, inverse, err := svc.ApplyOps(r.Context(), userID, projectID, body.Ops, body.BaseVersion)
+	if err != nil {
+		writeServiceError(w, deps, err)
+		return
+	}
+
+	deps.WriteJSON(w, http.StatusOK, map[string]any{
+		"version": summary.Version,
+		"name":    summary.Name,
+		"inverse": inverse,
+		"origin":  body.Origin,
+	})
 }

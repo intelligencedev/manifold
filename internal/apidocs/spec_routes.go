@@ -304,6 +304,11 @@ func routeCatalogPart7() []routeSpec {
 				withDescription("Optimistic concurrency: supply base_version in the body or If-Match. Returns 409 when the stored version has moved on, meaning refetch and replay.")),
 			jsonOp(http.MethodDelete, "Studio", "Delete Studio project", true, withSuccess(http.StatusNoContent), withResponseMode("none")),
 		}},
+		{path: "/api/studio/projects/{project_id}/ops", operations: []operationSpec{
+			jsonOp(http.MethodPost, "Studio", "Apply an operation batch", true,
+				withRequestBody("json"), withSuccess(http.StatusOK),
+				withDescription("The incremental editor write path. The body carries base_version, the operation batch and an optional origin. Batches are atomic and validated: 409 means the stored version moved on (refetch and replay), 422 means the edit was well-formed but inapplicable to this document. The response returns the new version and the inverse batch, which the caller pushes onto its undo stack.")),
+		}},
 	}
 }
 

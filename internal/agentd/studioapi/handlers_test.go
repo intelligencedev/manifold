@@ -17,6 +17,7 @@ import (
 	"manifold/internal/projects"
 	"manifold/internal/studio/gpu"
 	"manifold/internal/studio/model"
+	"manifold/internal/studio/ops"
 	"manifold/internal/studio/service"
 )
 
@@ -295,4 +296,111 @@ func TestProjectsAreScopedToUser(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(otherList.Body.Bytes(), &listed))
 	require.Empty(t, listed.Projects)
+}
+
+// --- ops endpoint ------------------------------------------------------------
+
+func opsBody(t *testing.T, baseVersion int64, name string) map[string]any {
+	t.Helper()
+	op, err := ops.NewOp(ops.ProjectRename, ops.RenameArgs{Name: name})
+	require.NoError(t, err)
+	return map[string]any{"base_version": baseVersion, "ops": []ops.Op{op}, "origin": "test"}
+}
+
+func seedProject(t *testing.T, deps Deps) service.ProjectSummary {
+	t.Helper()
+	summary, err := deps.Service().CreateProject(context.Background(), 1, "Song")
+	require.NoError(t, err)
+	return summary
+}
+
+func TestOpsEndpointAppliesAndReturnsInverse(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+
+	rec := do(ProjectDetailHandler(deps), http.MethodPost,
+		"/api/studio/projects/"+created.ID+"/ops", opsBody(t, created.Version, "Renamed"))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var body struct {
+		Version int64    `json:"version"`
+		Name    string   `json:"name"`
+		Inverse []ops.Op `json:"inverse"`
+		Origin  string   `json:"origin"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Equal(t, "Renamed", body.Name)
+	require.Greater(t, body.Version, created.Version)
+	require.Len(t, body.Inverse, 1)
+	// Echoed so a client can ignore its own edit when it returns over SSE.
+	require.Equal(t, "test", body.Origin)
+}
+
+func TestOpsEndpointConflictOnStaleVersion(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+
+	first := do(ProjectDetailHandler(deps), http.MethodPost,
+		"/api/studio/projects/"+created.ID+"/ops", opsBody(t, created.Version, "First"))
+	require.Equal(t, http.StatusOK, first.Code)
+
+	// The second client still holds the old version. Without this check it
+	// would silently overwrite the first client's edit.
+	stale := do(ProjectDetailHandler(deps), http.MethodPost,
+		"/api/studio/projects/"+created.ID+"/ops", opsBody(t, created.Version, "Second"))
+	require.Equal(t, http.StatusConflict, stale.Code)
+}
+
+func TestOpsEndpointUnprocessableForRefusedEdit(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+
+	rec := do(ProjectDetailHandler(deps), http.MethodPost,
+		"/api/studio/projects/"+created.ID+"/ops", map[string]any{
+			"base_version": created.Version,
+			"ops":          []map[string]any{{"op": "not.real", "args": map[string]any{}}},
+		})
+
+	// 422, not 400: the request parsed fine but described an inapplicable edit.
+	// The reason must survive so an agent can correct itself.
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+	require.Contains(t, rec.Body.String(), "unknown operation")
+}
+
+func TestOpsEndpointRejectsEmptyBatch(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+
+	rec := do(ProjectDetailHandler(deps), http.MethodPost,
+		"/api/studio/projects/"+created.ID+"/ops",
+		map[string]any{"base_version": created.Version, "ops": []any{}})
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestOpsEndpointRejectsWrongMethod(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	created := seedProject(t, deps)
+
+	rec := do(ProjectDetailHandler(deps), http.MethodGet,
+		"/api/studio/projects/"+created.ID+"/ops", nil)
+	require.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+}
+
+func TestUnknownSubResourceIsNotFound(t *testing.T) {
+	t.Parallel()
+
+	deps := testDeps(t, 1, nil)
+	rec := do(ProjectDetailHandler(deps), http.MethodGet,
+		"/api/studio/projects/abc/nonsense", nil)
+	require.Equal(t, http.StatusNotFound, rec.Code)
 }

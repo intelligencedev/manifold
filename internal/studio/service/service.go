@@ -22,6 +22,7 @@ import (
 	"manifold/internal/projects"
 	"manifold/internal/studio/gpu"
 	"manifold/internal/studio/model"
+	"manifold/internal/studio/ops"
 )
 
 // ErrUnavailable reports that Studio is not wired up. Handlers translate it to
@@ -279,6 +280,71 @@ func (s *Service) ReplaceProject(ctx context.Context, userID int64, projectID st
 		return ProjectSummary{}, err
 	}
 	return summaryOf(record), nil
+}
+
+// ErrProjectNotFound reports an operation against a song that does not exist.
+var ErrProjectNotFound = errors.New("studio: project not found")
+
+// ErrInvalidOps reports a batch the reducer refused. It is a client error: the
+// transport maps it to 422 with the reason intact so an agent can correct
+// itself rather than retrying the same rejected edit.
+var ErrInvalidOps = errors.New("studio: invalid operations")
+
+// ApplyOps applies an operation batch to a stored song and persists the result.
+//
+// This is the write path every editor uses. It is expressed as
+// read-apply-write under the store's optimistic version check rather than a
+// full-document PUT, so two clients editing different parts of one song do not
+// overwrite each other: the second write fails the version check and the client
+// refetches and replays its pending operations.
+//
+// The returned inverse is what the caller pushes onto its undo stack, and what
+// a future SSE fan-out will send to other clients so their histories stay
+// meaningful.
+func (s *Service) ApplyOps(ctx context.Context, userID int64, projectID string, batch []ops.Op, expectedVersion int64) (ProjectSummary, []ops.Op, error) {
+	if err := s.ready(); err != nil {
+		return ProjectSummary{}, nil, err
+	}
+	if len(batch) == 0 {
+		return ProjectSummary{}, nil, fmt.Errorf("studio: no operations to apply")
+	}
+
+	record, found, err := s.deps.Store.GetProject(ctx, userID, projectID)
+	if err != nil {
+		return ProjectSummary{}, nil, err
+	}
+	if !found {
+		return ProjectSummary{}, nil, ErrProjectNotFound
+	}
+
+	var doc model.Project
+	if err := json.Unmarshal(record.Document, &doc); err != nil {
+		return ProjectSummary{}, nil, fmt.Errorf("studio: decode stored document: %w", err)
+	}
+
+	next, inverse, err := ops.Apply(doc, batch...)
+	if err != nil {
+		// An operation the reducer refused is the caller's problem, not a
+		// server fault; the transport maps this to 422 with the reason intact
+		// so an agent can correct itself.
+		return ProjectSummary{}, nil, fmt.Errorf("%w: %s", ErrInvalidOps, err)
+	}
+
+	encoded, err := json.Marshal(next)
+	if err != nil {
+		return ProjectSummary{}, nil, err
+	}
+
+	saved, err := s.deps.Store.ReplaceProject(ctx, userID, persist.StudioProject{
+		ProjectID:         projectID,
+		Name:              next.Name,
+		ManifoldProjectID: next.ManifoldProjectID,
+		Document:          encoded,
+	}, expectedVersion)
+	if err != nil {
+		return ProjectSummary{}, nil, err
+	}
+	return summaryOf(saved), inverse, nil
 }
 
 // DeleteProject removes the song row. It reports whether a row was removed.

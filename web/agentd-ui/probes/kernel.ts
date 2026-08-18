@@ -1,5 +1,5 @@
-// Entry point for the WKWebView kernel probe, bundled by
-// scripts/studio/build-kernel-probe.mjs and driven by wkkernel.swift.
+// Entry point for the WKWebView kernel probe, bundled by vite.probes.config.ts
+// and driven by scripts/studio/wkkernel.swift.
 //
 // It imports the real kernel modules rather than reimplementing them, so what
 // runs in WebKit is the code the app ships, not a lookalike.

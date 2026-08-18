@@ -213,6 +213,89 @@ describe("building a program from a document", () => {
     expect(summarize(renderBlocks(program, 16)).peak).toBeGreaterThan(0.1);
   });
 
+  it("passes signal through a bypassed node", () => {
+    const build = (bypass: boolean) => {
+      const document = doc(
+        [
+          {
+            id: "osc",
+            type: "gen.oscillator",
+            realm: "rt",
+            params: { frequency: 440, gain: 0.5 },
+          },
+          {
+            id: "gain",
+            type: "util.gain",
+            realm: "rt",
+            params: { gain_db: -20 },
+            bypass,
+          },
+          { id: "master", type: "mix.master", realm: "rt" },
+        ],
+        [edge("osc", "gain"), edge("gain", "master")],
+      );
+      return summarize(
+        renderBlocks(
+          buildProgram(document, { sampleRate: SR, blockSize: BLOCK }).program,
+          32,
+        ),
+      );
+    };
+
+    // Bypass has to reach the audio. The document carried it, the canvas showed
+    // it and the inspector toggled it long before the engine honoured it, so a
+    // user could click bypass and hear nothing change.
+    expect(build(true).rms).toBeGreaterThan(build(false).rms * 2);
+  });
+
+  it("keeps the program's shape when a node is bypassed", () => {
+    const document = doc(
+      [
+        { id: "osc", type: "gen.oscillator", realm: "rt" },
+        { id: "gain", type: "util.gain", realm: "rt", bypass: true },
+        { id: "master", type: "mix.master", realm: "rt" },
+      ],
+      [edge("osc", "gain"), edge("gain", "master")],
+    );
+    const { program } = buildProgram(document, {
+      sampleRate: SR,
+      blockSize: BLOCK,
+    });
+
+    // Substituted, not skipped: rewiring around a bypassed node would make
+    // bypassing change latency and fan-in, so toggling it would be audible as
+    // more than the node going away.
+    expect(program.steps.map((step) => step.id)).toEqual([
+      "osc",
+      "gain",
+      "master",
+    ]);
+  });
+
+  it("silences a bypassed generator", () => {
+    const document = doc(
+      [
+        {
+          id: "osc",
+          type: "gen.oscillator",
+          realm: "rt",
+          params: { gain: 0.5 },
+          bypass: true,
+        },
+        { id: "master", type: "mix.master", realm: "rt" },
+      ],
+      [edge("osc", "master")],
+    );
+    const rendered = summarize(
+      renderBlocks(
+        buildProgram(document, { sampleRate: SR, blockSize: BLOCK }).program,
+        16,
+      ),
+    );
+    // Nothing to pass through, so bypass means silence.
+    expect(rendered.peak).toBe(0);
+  });
+
   it("applies parameters from the document", () => {
     const quiet = doc(
       [

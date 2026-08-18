@@ -6,7 +6,8 @@ import {
   type CompileNode,
   type Program,
 } from "./core/compile";
-import type { EngineNode } from "./core/node";
+import type { EngineNode, RenderContext } from "./core/node";
+import type { NodeIO } from "./core/bus";
 import {
   nodeDefinition,
   seedForNode,
@@ -71,7 +72,13 @@ export function buildProgram(
     nodes.set(documentNode.id, instance);
     compileNodes.push({
       id: documentNode.id,
-      node: instance,
+      // Bypass is honoured here rather than in the render loop, so the program's
+      // shape does not depend on it. The real instance stays in `nodes` so the
+      // host can still read its meters and so un-bypassing does not lose the
+      // node's state.
+      node: documentNode.bypass
+        ? new BypassedNode(signalPortChannels(definition.manifest.outputs))
+        : instance,
       // Audio and control ports both get buffers; event ports do not, because
       // events travel through the queue. Filtering here keeps `io.inputs[i]`
       // aligned with the ports a node actually reads.
@@ -113,6 +120,40 @@ export function buildProgram(
   };
 
   return { program: compile(graph), nodes, unknownTypes };
+}
+
+/**
+ * A node standing in for a bypassed one.
+ *
+ * Passes the first input through to the first output and silences the rest,
+ * which is what bypass means on an effect. A node with no inputs — a generator —
+ * falls silent, which is what bypass means there.
+ *
+ * Substituted for the real node rather than skipped in the render loop, so the
+ * program's shape is identical either way: the same buffers, the same wiring,
+ * the same topological order. Rewiring the graph around a bypassed node would
+ * make bypassing change latency and fan-in, and toggling it would be audible as
+ * more than the node going away.
+ */
+class BypassedNode implements EngineNode {
+  constructor(private readonly outputChannels: number[]) {}
+
+  process(_ctx: RenderContext, io: NodeIO): void {
+    const source = io.inputs[0];
+    io.outputs.forEach((output, port) => {
+      if (port === 0 && source) {
+        for (let c = 0; c < output.channelCount; c++) {
+          // A mono source feeding a stereo output reaches both sides, matching
+          // what the compiler does for a live connection.
+          const from = source.channels[Math.min(c, source.channelCount - 1)];
+          output.channels[c].set(from.subarray(0, output.channels[c].length));
+        }
+        return;
+      }
+      output.clear();
+    });
+    void this.outputChannels;
+  }
 }
 
 /**

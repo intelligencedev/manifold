@@ -159,12 +159,33 @@ export function validateGraph(doc: StudioProject): Diagnostic[] {
     }
     ids.add(node.id);
 
-    if (node.realm === "rt" && !nodeDefinition(node.type)) {
+    const definition = nodeDefinition(node.type);
+    if (node.realm === "rt" && !definition) {
       warnings.push({
         severity: "warning",
         message: `"${node.type}" is not available in this build and will be silent`,
         nodeId: node.id,
       });
+      continue;
+    }
+
+    // Parameters the node type does not declare are dead data: the node never
+    // reads them, so a control writing one appears to work and changes nothing.
+    // Worth a warning because the failure is silent — writing `gain` where the
+    // manifest says `gain_db` costs an afternoon otherwise.
+    if (definition) {
+      const declared = new Set([
+        ...definition.manifest.params.map((param) => param.name),
+        ...(definition.manifest.options ?? []).map((option) => option.name),
+      ]);
+      for (const name of Object.keys(node.params ?? {})) {
+        if (declared.has(name)) continue;
+        warnings.push({
+          severity: "warning",
+          message: `"${node.title || node.type}" has no parameter called "${name}" — it is ignored`,
+          nodeId: node.id,
+        });
+      }
     }
   }
 

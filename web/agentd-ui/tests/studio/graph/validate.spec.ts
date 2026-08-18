@@ -341,6 +341,35 @@ describe("validating a whole graph", () => {
     expect(validateGraph(graph)).toHaveLength(1);
   });
 
+  it("warns about a parameter the node type does not declare", () => {
+    const graph = doc([node("g", "util.gain")]);
+    graph.graph.nodes[0].params = { gain: 0.5 };
+
+    // util.gain declares `gain_db`. Writing `gain` is dead data the node never
+    // reads, so a control bound to it appears to work and changes nothing —
+    // silent enough to cost an afternoon.
+    const found = validateGraph(graph);
+    expect(found).toHaveLength(1);
+    expect(found[0].severity).toBe("warning");
+    expect(found[0].message).toContain("gain");
+    expect(found[0].nodeId).toBe("g");
+  });
+
+  it("accepts declared parameters and options", () => {
+    const graph = doc([node("osc", "gen.oscillator")]);
+    graph.graph.nodes[0].params = { frequency: 440, waveform: "saw" };
+    // Options count as declared: they live beside params rather than in them.
+    expect(validateGraph(graph)).toEqual([]);
+  });
+
+  it("does not second-guess a node type it cannot load", () => {
+    const graph = doc([node("x", "fx.timemachine")]);
+    graph.graph.nodes[0].params = { anything: 1 };
+    // One warning about the missing type, not one per parameter it might have
+    // had. This build has no idea what that type declares.
+    expect(validateGraph(graph)).toHaveLength(1);
+  });
+
   it("stays quiet about job-realm nodes", () => {
     const graph = chain();
     graph.graph.nodes.push(node("ai", "ai.generate", "job"));

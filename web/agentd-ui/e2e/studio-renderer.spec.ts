@@ -17,7 +17,7 @@ import { expect, test, type Page } from "@playwright/test";
  */
 
 const PROBE = fileURLToPath(
-  new URL("../dist-renderprobe/render-probe.js", import.meta.url),
+  new URL("../dist-probes/render.js", import.meta.url),
 );
 
 type ProbeResult = {
@@ -35,7 +35,7 @@ async function loadProbe(page: Page): Promise<void> {
     source = readFileSync(PROBE, "utf8");
   } catch {
     throw new Error(
-      "render probe not built — run: pnpm -C web/agentd-ui build:renderprobe",
+      "probes not built — run: pnpm -C web/agentd-ui build:probes",
     );
   }
   // Injected rather than served, so the probe never ships in a production

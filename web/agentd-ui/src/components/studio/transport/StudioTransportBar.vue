@@ -105,6 +105,27 @@
     </div>
 
     <div class="ml-auto flex items-center gap-2">
+      <!-- Rendering runs in a Worker, so the button stays live and cancels. -->
+      <MIconButton
+        :aria-label="studio.rendering ? 'Cancel render' : 'Render to WAV'"
+        :title="
+          studio.rendering
+            ? `Rendering ${Math.round(studio.renderProgress * 100)}% — click to cancel`
+            : 'Render to WAV'
+        "
+        @click="toggleRender"
+      >
+        <span aria-hidden="true" class="font-mono text-xs">{{
+          studio.rendering ? "✕" : "⭳"
+        }}</span>
+      </MIconButton>
+      <span
+        v-if="studio.rendering"
+        class="data tnum text-[10px] text-muted-foreground"
+        role="status"
+        :aria-label="`Render ${Math.round(studio.renderProgress * 100)} percent`"
+        >{{ Math.round(studio.renderProgress * 100) }}%</span
+      >
       <span
         v-if="studio.engineOverruns > 0"
         class="data tnum text-[10px] text-warning"
@@ -236,6 +257,31 @@ function returnToStart() {
 
 function toggleLoop() {
   loopEnabled.value = !loopEnabled.value;
+}
+
+/**
+ * Renders the song to a WAV and hands it to the browser.
+ *
+ * The object URL is revoked on the next frame rather than immediately: the
+ * click has to be dispatched before the blob is released, and revoking in the
+ * same tick gives a download that silently produces nothing.
+ */
+async function toggleRender() {
+  if (studio.rendering) {
+    studio.cancelRender();
+    return;
+  }
+
+  if (!(await studio.render())) return;
+  const rendered = studio.renderResult;
+  if (!rendered) return;
+
+  const url = URL.createObjectURL(rendered.blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = rendered.name;
+  link.click();
+  requestAnimationFrame(() => URL.revokeObjectURL(url));
 }
 
 watch(bpm, (value) => {

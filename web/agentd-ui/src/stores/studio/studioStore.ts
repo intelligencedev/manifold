@@ -5,6 +5,7 @@ import { applyOps, type Op } from "@/lib/studio/model";
 
 import { createStudioEngine } from "./studioEngine";
 import { createStudioHistory } from "./studioHistory";
+import { createStudioRender } from "./studioRender";
 import { createStudioSync } from "./studioSync";
 
 /**
@@ -23,6 +24,9 @@ export const useStudioStore = defineStore("studio", () => {
   // audio by the same path it reaches the server: there is no second copy of
   // the song to keep in step.
   const engine = createStudioEngine({ doc: sync.doc });
+  // Rendering reads the same document, in a Worker, through the same engine
+  // the worklet runs — which is what makes a bounce match what was heard.
+  const render = createStudioRender({ doc: sync.doc });
 
   const doc = computed(() => sync.doc.value);
   const isOpen = computed(() => sync.doc.value !== null);
@@ -106,6 +110,13 @@ export const useStudioStore = defineStore("studio", () => {
     masterPeak: engine.masterPeak,
     positionTick: engine.positionTick,
     playing: engine.playing,
+
+    rendering: render.rendering,
+    renderProgress: render.progress,
+    renderError: render.lastError,
+    renderResult: render.result,
+    render: render.render,
+    cancelRender: render.cancel,
 
     startAudio,
     stopAudio: engine.shutdown,

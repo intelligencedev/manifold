@@ -1,9 +1,10 @@
 import { defineStore } from "pinia";
-import { computed } from "vue";
+import { computed, markRaw } from "vue";
 
 import { applyOps, type Op } from "@/lib/studio/model";
 
 import { createStudioEngine } from "./studioEngine";
+import { createStudioGraphView } from "./studioGraphView";
 import { createStudioHistory } from "./studioHistory";
 import { createStudioRender } from "./studioRender";
 import { createStudioSync } from "./studioSync";
@@ -27,6 +28,9 @@ export const useStudioStore = defineStore("studio", () => {
   // Rendering reads the same document, in a Worker, through the same engine
   // the worklet runs — which is what makes a bounce match what was heard.
   const render = createStudioRender({ doc: sync.doc });
+  // The canvas edits through the same `edit` every other client uses, so a
+  // drag is indistinguishable from an operation an agent sent.
+  const graphView = createStudioGraphView({ doc: sync.doc, edit });
 
   const doc = computed(() => sync.doc.value);
   const isOpen = computed(() => sync.doc.value !== null);
@@ -99,6 +103,13 @@ export const useStudioStore = defineStore("studio", () => {
     doc,
     isOpen,
     name,
+
+    // markRaw, because Pinia calls reactive() on what a store returns and
+    // reactive() unwraps nested refs. Without it `graph.flow` would be a plain
+    // Projection at runtime while every consumer reads `graph.flow.value`, so
+    // the canvas would render nothing and the types would look fine. The refs
+    // inside stay reactive; only the container is skipped.
+    graph: markRaw(graphView),
 
     engineStatus: engine.status,
     engineRunning: engine.isRunning,

@@ -156,3 +156,22 @@ export function findNode(
 ): StudioGraphNode | undefined {
   return doc.graph?.nodes?.find((node) => node.id === id);
 }
+
+/**
+ * The colour a port kind is drawn in.
+ *
+ * Returned as a theme token rather than a literal, so handles follow light and
+ * dark like everything else. Kind rather than data type, because kind is what
+ * decides whether a wire is legal — colouring by anything finer would suggest
+ * distinctions the validator does not make.
+ */
+export function portColorToken(kind: PortKind): string {
+  switch (kind) {
+    case "audio":
+      return "--color-live";
+    case "control":
+      return "--color-accent";
+    case "event":
+      return "--color-warning";
+  }
+}

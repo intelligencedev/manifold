@@ -1,0 +1,303 @@
+import { computed, ref, type Ref } from "vue";
+
+import {
+  autoLayoutOps,
+  canConnect,
+  connectionToEdge,
+  copySelection,
+  duplicateOps,
+  moveOps,
+  newEdgeId,
+  newNodeId,
+  pasteOps,
+  project,
+  validateGraph,
+  type Clipboard,
+  type Diagnostic,
+} from "@/lib/studio/graph";
+import { allNodeDefinitions } from "@/lib/studio/engine/nodes";
+import {
+  GRAPH_EDGE_ADD,
+  GRAPH_EDGE_REMOVE,
+  GRAPH_NODE_ADD,
+  GRAPH_NODE_REMOVE,
+  GRAPH_NODE_SET_BYPASS,
+  CANVAS_NODE_CLEAR,
+  CANVAS_NODE_MOVE,
+  type Op,
+} from "@/lib/studio/model";
+import type { StudioProject } from "@/types/studio";
+
+/**
+ * The canvas's own state, and the edits it makes.
+ *
+ * Everything that belongs to *looking at* the graph lives here — selection,
+ * what the last refusal said, whether the canvas is locked. Everything that
+ * changes the graph goes out as operations through the caller's `edit`, the
+ * same path an agent or another client uses, so undo and sync work without the
+ * canvas knowing they exist.
+ *
+ * The store deliberately holds no copy of the graph. `project()` derives the
+ * Vue Flow arrays from the document on demand, so there is exactly one graph
+ * and the canvas cannot show something the engine is not playing.
+ */
+
+export interface StudioGraphViewOptions {
+  doc: Ref<StudioProject | null>;
+  /** Applies an operation batch. The same path every other edit takes. */
+  edit: (ops: Op[], meta: { label: string; coalesceKey?: string }) => void;
+}
+
+export function createStudioGraphView(options: StudioGraphViewOptions) {
+  const selection = ref<string[]>([]);
+  const selectedEdges = ref<string[]>([]);
+  const locked = ref(false);
+  /**
+   * Why the last attempted connection was refused.
+   *
+   * Held rather than thrown away: a wire that springs back with no explanation
+   * is the single most frustrating thing a node editor can do.
+   */
+  const lastRefusal = ref("");
+  const clipboard = ref<Clipboard | null>(null);
+
+  const flow = computed(() =>
+    options.doc.value ? project(options.doc.value) : { nodes: [], edges: [] },
+  );
+
+  const diagnostics = computed<Diagnostic[]>(() =>
+    options.doc.value ? validateGraph(options.doc.value) : [],
+  );
+
+  /** The palette, grouped by category. */
+  const palette = computed(() => {
+    const byCategory = new Map<
+      string,
+      Array<{ type: string; title: string }>
+    >();
+    for (const { manifest } of allNodeDefinitions()) {
+      const entry = { type: manifest.type, title: manifest.title };
+      const list = byCategory.get(manifest.category);
+      if (list) list.push(entry);
+      else byCategory.set(manifest.category, [entry]);
+    }
+    return [...byCategory.entries()].map(([category, items]) => ({
+      category,
+      items,
+    }));
+  });
+
+  function apply(ops: Op[], label: string, coalesceKey?: string): void {
+    if (ops.length === 0) return;
+    options.edit(ops, { label, coalesceKey });
+  }
+
+  /** Adds a node from the palette at a canvas position. */
+  function addNode(type: string, at: { x: number; y: number }): string | null {
+    const doc = options.doc.value;
+    if (!doc || locked.value) return null;
+
+    const id = newNodeId(doc, type);
+    apply(
+      [
+        { op: GRAPH_NODE_ADD, args: { node: { id, type, realm: "rt" } } },
+        {
+          op: CANVAS_NODE_MOVE,
+          args: { id, x: Math.round(at.x), y: Math.round(at.y) },
+        },
+      ],
+      `Add ${type}`,
+    );
+    selection.value = [id];
+    return id;
+  }
+
+  /**
+   * Connects two ports, or explains why not.
+   *
+   * Returns the refusal so the caller can show it immediately; it is also kept
+   * in `lastRefusal` for a status strip.
+   */
+  function connect(connection: {
+    source?: string | null;
+    target?: string | null;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+  }): { ok: boolean; reason?: string } {
+    const doc = options.doc.value;
+    if (!doc || locked.value) return { ok: false };
+
+    const edge = connectionToEdge(connection, "");
+    if (!edge) {
+      lastRefusal.value = "drag from a port to a port";
+      return { ok: false, reason: lastRefusal.value };
+    }
+
+    const check = canConnect(doc, edge.from, edge.to);
+    if (!check.ok) {
+      lastRefusal.value = check.reason ?? "that connection is not allowed";
+      return { ok: false, reason: lastRefusal.value };
+    }
+
+    lastRefusal.value = "";
+    apply(
+      [
+        {
+          op: GRAPH_EDGE_ADD,
+          args: { edge: { ...edge, id: newEdgeId(doc) } },
+        },
+      ],
+      "Connect",
+    );
+    return { ok: true };
+  }
+
+  /** Whether a wire may be dropped here, for Vue Flow's own validation. */
+  function isValidConnection(connection: {
+    source?: string | null;
+    target?: string | null;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+  }): boolean {
+    const doc = options.doc.value;
+    if (!doc) return false;
+    const edge = connectionToEdge(connection, "");
+    if (!edge) return false;
+    return canConnect(doc, edge.from, edge.to).ok;
+  }
+
+  function removeEdges(ids: readonly string[]): void {
+    const doc = options.doc.value;
+    if (!doc || locked.value) return;
+    const known = new Set((doc.graph?.edges ?? []).map((edge) => edge.id));
+    apply(
+      ids
+        .filter((id) => known.has(id))
+        .map((id) => ({ op: GRAPH_EDGE_REMOVE, args: { id } })),
+      "Disconnect",
+    );
+  }
+
+  /**
+   * Deletes nodes, with the edges touching them and their canvas positions.
+   *
+   * All three, because the document's integrity rules require it: an edge may
+   * not name a missing node, and a canvas entry may not either. Removing only
+   * the node produces a batch the validator rejects, so the user's delete
+   * appears to do nothing at all — which is how this was found.
+   */
+  function removeNodes(ids: readonly string[]): void {
+    const doc = options.doc.value;
+    if (!doc || locked.value) return;
+
+    const doomed = new Set(ids);
+    const ops: Op[] = [];
+
+    for (const edge of doc.graph?.edges ?? []) {
+      if (doomed.has(edge.from.node) || doomed.has(edge.to.node)) {
+        ops.push({ op: GRAPH_EDGE_REMOVE, args: { id: edge.id } });
+      }
+    }
+    for (const id of Object.keys(doc.canvas?.nodes ?? {})) {
+      if (doomed.has(id)) {
+        ops.push({ op: CANVAS_NODE_CLEAR, args: { id } });
+      }
+    }
+    for (const node of doc.graph?.nodes ?? []) {
+      if (doomed.has(node.id)) {
+        ops.push({ op: GRAPH_NODE_REMOVE, args: { id: node.id } });
+      }
+    }
+
+    apply(ops, ids.length > 1 ? `Delete ${ids.length} nodes` : "Delete node");
+    selection.value = selection.value.filter((id) => !doomed.has(id));
+  }
+
+  /** Deletes whatever is selected — nodes, edges, or both. */
+  function deleteSelection(): void {
+    if (selectedEdges.value.length > 0) removeEdges(selectedEdges.value);
+    if (selection.value.length > 0) removeNodes(selection.value);
+    selectedEdges.value = [];
+  }
+
+  function setBypass(id: string, bypass: boolean): void {
+    if (locked.value) return;
+    apply(
+      [{ op: GRAPH_NODE_SET_BYPASS, args: { id, bypass } }],
+      bypass ? "Bypass" : "Enable",
+    );
+  }
+
+  /** Records a drag. Coalesced, so one gesture is one undo step. */
+  function moveNodes(
+    moves: Array<{ id: string; position: { x: number; y: number } }>,
+  ): void {
+    const doc = options.doc.value;
+    if (!doc || locked.value) return;
+    apply(moveOps(doc, moves), "Move", "graph-move");
+  }
+
+  function copy(): void {
+    const doc = options.doc.value;
+    if (!doc || selection.value.length === 0) return;
+    clipboard.value = copySelection(doc, selection.value);
+  }
+
+  function paste(at?: { x: number; y: number }): void {
+    const doc = options.doc.value;
+    const board = clipboard.value;
+    if (!doc || !board || board.nodes.length === 0 || locked.value) return;
+
+    // Pasting at the pointer means offsetting by the difference between there
+    // and where the copied nodes were, so the shape of the selection survives.
+    let offset = { x: 32, y: 32 };
+    if (at) {
+      const first = board.positions[board.nodes[0].id];
+      if (first) offset = { x: at.x - first.x, y: at.y - first.y };
+    }
+
+    const { ops, idMap } = pasteOps(doc, board, { offset });
+    apply(ops, `Paste ${board.nodes.length} nodes`);
+    selection.value = [...idMap.values()];
+  }
+
+  function duplicate(): void {
+    const doc = options.doc.value;
+    if (!doc || selection.value.length === 0 || locked.value) return;
+    const { ops, idMap } = duplicateOps(doc, selection.value);
+    apply(ops, "Duplicate");
+    selection.value = [...idMap.values()];
+  }
+
+  function autoLayout(direction: "LR" | "TB" = "LR"): void {
+    const doc = options.doc.value;
+    if (!doc || locked.value) return;
+    apply(autoLayoutOps(doc, direction), "Auto layout");
+  }
+
+  return {
+    flow,
+    diagnostics,
+    palette,
+    selection,
+    selectedEdges,
+    locked,
+    lastRefusal,
+    hasClipboard: computed(() => (clipboard.value?.nodes.length ?? 0) > 0),
+
+    addNode,
+    connect,
+    isValidConnection,
+    removeEdges,
+    removeNodes,
+    deleteSelection,
+    setBypass,
+    moveNodes,
+    copy,
+    paste,
+    duplicate,
+    autoLayout,
+  };
+}
+
+export type StudioGraphView = ReturnType<typeof createStudioGraphView>;

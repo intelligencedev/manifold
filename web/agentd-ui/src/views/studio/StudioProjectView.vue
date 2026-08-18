@@ -58,24 +58,21 @@
         <SplitView class="min-w-0 flex-1" :secondary="true" :primary-size="260">
           <template #secondary>
             <StudioPlaceholderPanel
-              title="Graph"
-              phase="Phase 2"
-              note="The typed-port node canvas that owns signal flow."
+              title="Tracks"
+              phase="Phase 5"
+              note="Track list, routing and record arming."
             />
           </template>
 
+          <!-- The graph is the main surface: in a DAG-first workstation it is
+               where the song is built, not a side panel. -->
           <div class="flex h-full min-h-0 flex-col">
+            <GraphCanvas class="min-h-0 flex-1" :view="studio.graph" />
             <StudioPlaceholderPanel
-              class="min-h-0 flex-1"
+              class="min-h-[180px] shrink-0 border-t border-border"
               title="Arrange"
               phase="Phase 5"
               note="The GPU-rendered timeline of clips, markers and sections."
-            />
-            <StudioPlaceholderPanel
-              class="min-h-[180px] shrink-0 border-t border-border"
-              title="Mixer"
-              phase="Phase 6"
-              note="Channel strips, sends and metering."
             />
           </div>
         </SplitView>
@@ -104,6 +101,7 @@ import InspectorPane from "@/components/ui/InspectorPane.vue";
 import MAlert from "@/components/ui/MAlert.vue";
 import MStatus from "@/components/ui/MStatus.vue";
 import SplitView from "@/components/ui/SplitView.vue";
+import GraphCanvas from "@/components/studio/graph/GraphCanvas.vue";
 import StudioTransportBar from "@/components/studio/transport/StudioTransportBar.vue";
 import StudioPlaceholderPanel from "@/components/studio/StudioPlaceholderPanel.vue";
 

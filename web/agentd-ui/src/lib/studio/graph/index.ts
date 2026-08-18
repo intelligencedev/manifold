@@ -3,6 +3,7 @@ export {
   findNode,
   paramName,
   paramPort,
+  portColorToken,
   portsOf,
   resolvePort,
   PARAM_PORT_PREFIX,
@@ -39,3 +40,14 @@ export {
   type GroupBox,
   type Projection,
 } from "./projection";
+export {
+  copySelection,
+  duplicateOps,
+  pasteOps,
+  type Clipboard,
+  type PasteOptions,
+  type PasteResult,
+  type TrackPlacement,
+} from "./clipboard";
+export { newEdgeId, newNodeId, stemOf } from "./ids";
+export { NODE_DRAG_TYPE } from "./dragType";

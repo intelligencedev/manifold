@@ -186,6 +186,11 @@ export function signalPortChannels(ports: PortSpec[]): number[] {
   );
 }
 
+/** Names of the event ports, which carry queued messages rather than buffers. */
+export function eventPortNames(ports: PortSpec[]): string[] {
+  return ports.filter((port) => port.kind === "event").map((port) => port.name);
+}
+
 /** Looks up one port by name, whatever its kind. */
 export function findPort(
   ports: PortSpec[],

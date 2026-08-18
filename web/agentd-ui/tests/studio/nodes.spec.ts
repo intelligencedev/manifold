@@ -75,6 +75,7 @@ describe("node registry", () => {
       "gen.click",
       "gen.noise",
       "gen.oscillator",
+      "io.track_in",
       "mix.bus",
       "mix.channel",
       "mix.master",

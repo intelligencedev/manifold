@@ -506,6 +506,10 @@ function updateTrack(doc: StudioProject, args: TrackUpdateArgs): Op {
     inverse.armed = track.armed === true;
     setOmitEmpty(track, "armed", args.armed === true, false);
   }
+  if (args.solo !== undefined) {
+    inverse.solo = track.solo === true;
+    setOmitEmpty(track, "solo", args.solo === true, false);
+  }
   if (args.monitor !== undefined) {
     inverse.monitor = track.monitor ?? "";
     setOmitEmpty(track, "monitor", args.monitor, "");

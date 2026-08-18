@@ -23,6 +23,18 @@ export type ToWorklet =
   | { type: "transport"; action: "play" | "stop" | "seek"; tick?: number }
   | { type: "loop"; startTick: number; endTick: number; enabled: boolean }
   | { type: "tempo"; bpm: number }
+  | {
+      type: "solo";
+      /**
+       * Channel node ids that must be silent.
+       *
+       * The resolved answer, not the solo flags. Whether a channel is silenced
+       * depends on every *other* track's solo state, which is a question about
+       * the document rather than about any node — so the main thread works it
+       * out and the worklet is told the result.
+       */
+      silent: string[];
+    }
   | { type: "meter-interval"; ms: number }
   | { type: "reset" };
 

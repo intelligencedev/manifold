@@ -47,11 +47,22 @@ export function compilePlaylist(doc: StudioProject): Playlist {
   const notes: ScheduledNote[] = [];
   let endTick = 0;
 
-  const instrumentByTrack = new Map<string, string>();
+  // Notes are delivered to the track's *input* node where there is one, and to
+  // the instrument directly where there is not.
+  //
+  // The input node is the point a MIDI effect can be inserted at: sending notes
+  // straight to the instrument would mean a transposer on the track had nothing
+  // to transpose. Falling back keeps a track that was built before the spine
+  // existed — or by hand, or by an agent — playing rather than silent.
+  const targetByTrack = new Map<string, string>();
+  const nodeIds = new Set((doc.graph?.nodes ?? []).map((node) => node.id));
   for (const track of doc.tracks ?? []) {
+    const input = track.nodes?.input;
     const instrument = track.nodes?.instrument;
-    if (instrument) instrumentByTrack.set(track.id, instrument);
+    const target = input && nodeIds.has(input) ? input : instrument;
+    if (target) targetByTrack.set(track.id, target);
   }
+  const instrumentByTrack = targetByTrack;
 
   for (const clip of doc.arrangement?.clips ?? []) {
     if (clip.kind !== "midi" || clip.muted || !clip.midi) continue;

@@ -166,6 +166,16 @@ export interface StudioTrack {
   height?: number;
   collapsed?: boolean;
   armed?: boolean;
+  /**
+   * Silences every track that is not soloed.
+   *
+   * On the track rather than the channel node because it is not a property a
+   * channel can know about itself — it depends on whether any *other* track is
+   * soloed. Mute has no field here: it is the channel node's own `mute`
+   * parameter, since a track is a projection of its channel and the engine
+   * already reads it.
+   */
+  solo?: boolean;
   monitor?: StudioMonitorMode;
   input?: StudioTrackInput;
 }
@@ -483,6 +493,7 @@ export const STUDIO_SCHEMA_FIELDS: Record<string, readonly string[]> = {
     "height",
     "collapsed",
     "armed",
+    "solo",
     "monitor",
     "input",
   ],

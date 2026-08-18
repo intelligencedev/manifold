@@ -59,3 +59,13 @@ export {
   type StripEntry,
   type StripSeverity,
 } from "./diagnostics";
+export {
+  addTrackOps,
+  armTrackOps,
+  findMaster,
+  removeTrackOps,
+  silentChannels,
+  updateTrackOps,
+  type AddTrackOptions,
+  type AddTrackResult,
+} from "./tracks";

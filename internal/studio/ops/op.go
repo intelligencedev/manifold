@@ -172,6 +172,7 @@ type TrackUpdateArgs struct {
 	Height    *int               `json:"height,omitempty"`
 	Collapsed *bool              `json:"collapsed,omitempty"`
 	Armed     *bool              `json:"armed,omitempty"`
+	Solo      *bool              `json:"solo,omitempty"`
 	Monitor   *model.MonitorMode `json:"monitor,omitempty"`
 	ParentID  *string            `json:"parent_id,omitempty"`
 }

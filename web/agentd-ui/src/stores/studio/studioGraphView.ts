@@ -1,6 +1,8 @@
 import { computed, ref, type Ref } from "vue";
 
 import {
+  addTrackOps,
+  armTrackOps,
   autoLayoutOps,
   canConnect,
   connectionToEdge,
@@ -11,6 +13,8 @@ import {
   newNodeId,
   pasteOps,
   project,
+  removeTrackOps,
+  updateTrackOps,
   validateGraph,
   type Clipboard,
   type Diagnostic,
@@ -50,6 +54,8 @@ export interface StudioGraphViewOptions {
 }
 
 export function createStudioGraphView(options: StudioGraphViewOptions) {
+  // Aliased because the track helpers below take their own `options`.
+  const options0 = options;
   const selection = ref<string[]>([]);
   const selectedEdges = ref<string[]>([]);
   const locked = ref(false);
@@ -285,6 +291,54 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
     );
   }
 
+  /** Adds a track with its spine, wired, in one batch. */
+  function addTrack(options: {
+    name: string;
+    instrument?: string;
+  }): string | null {
+    const doc = options0.doc.value;
+    if (!doc || locked.value) return null;
+
+    const result = addTrackOps(doc, options);
+    apply(result.ops, `Add track ${options.name}`);
+    // Selecting the instrument, or the input when there is none, so the
+    // inspector shows something useful the moment the track appears.
+    selection.value = [result.nodes.instrument ?? result.nodes.input];
+    return result.trackId;
+  }
+
+  function removeTrack(trackId: string): void {
+    const doc = options0.doc.value;
+    if (!doc || locked.value) return;
+    apply(removeTrackOps(doc, trackId), "Delete track");
+  }
+
+  function updateTrack(
+    trackId: string,
+    changes: Parameters<typeof updateTrackOps>[2],
+  ): void {
+    const doc = options0.doc.value;
+    if (!doc || locked.value) return;
+    apply(updateTrackOps(doc, trackId, changes), "Update track");
+  }
+
+  /** Arms one track for live input, disarming the rest. */
+  function armTrack(trackId: string | null): void {
+    const doc = options0.doc.value;
+    if (!doc || locked.value) return;
+    apply(armTrackOps(doc, trackId), "Arm track");
+  }
+
+  /** Mutes a track by writing its channel's own mute parameter. */
+  function muteTrack(trackId: string, muted: boolean): void {
+    const doc = options0.doc.value;
+    if (!doc || locked.value) return;
+    const channel = (doc.tracks ?? []).find((track) => track.id === trackId)
+      ?.nodes?.channel;
+    if (!channel) return;
+    setParams(channel, { mute: muted ? 1 : 0 });
+  }
+
   function copy(): void {
     const doc = options.doc.value;
     if (!doc || selection.value.length === 0) return;
@@ -399,6 +453,11 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
     copy,
     paste,
     duplicate,
+    addTrack,
+    removeTrack,
+    updateTrack,
+    armTrack,
+    muteTrack,
     autoLayout,
     selectRelative,
     selectAll,

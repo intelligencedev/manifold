@@ -6,6 +6,7 @@ import {
   type MeterReading,
 } from "@/lib/studio/engine/host/AudioEngineHost";
 import { STUDIO_WORKLET_URL } from "@/lib/studio/engine/host/workletUrl";
+import { silentChannels } from "@/lib/studio/graph/tracks";
 import type { StudioDocument } from "@/types/studio";
 
 export interface StudioEngineOptions {
@@ -74,6 +75,8 @@ export function createStudioEngine(options: StudioEngineOptions) {
 
   /** The last document sent, for diffing parameters. */
   let sent: StudioDocument | null = null;
+  /** The last solo state sent, so an unrelated edit does not resend it. */
+  let sentSolo = "";
 
   watch(
     options.doc,
@@ -82,11 +85,26 @@ export function createStudioEngine(options: StudioEngineOptions) {
       if (!sent || structuralSignature(doc) !== structuralSignature(sent)) {
         host.load(doc);
         sent = doc;
+        // A rebuild recreates every node, and the worklet reapplies the solo it
+        // already knows — but it only knows one that has been sent, so a first
+        // load with a track already soloed has to send it.
+        const silent = [...silentChannels(doc)].sort();
+        sentSolo = silent.join(",");
+        host.setSolo(silent);
         return;
       }
       for (const change of changedParams(sent, doc)) {
         host.setParam(change.nodeId, change.param, change.value);
       }
+      // Solo is resolved from the document and pushed as a result, because
+      // whether a channel is silenced depends on every *other* track's state —
+      // a question about the document that no node can answer about itself.
+      const nextSolo = [...silentChannels(doc)].sort().join(",");
+      if (nextSolo !== sentSolo) {
+        host.setSolo(nextSolo ? nextSolo.split(",") : []);
+        sentSolo = nextSolo;
+      }
+
       // Tempo lives outside the graph but still reaches the engine.
       const previousTempo = sent.tempo_map?.[0]?.bpm;
       const nextTempo = doc.tempo_map?.[0]?.bpm;

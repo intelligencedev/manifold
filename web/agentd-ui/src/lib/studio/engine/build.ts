@@ -13,6 +13,7 @@ import {
   seedForNode,
   signalPortNames,
   signalPortChannels,
+  eventPortNames,
 } from "./nodes";
 import type { StudioProject } from "@/types/studio";
 
@@ -85,6 +86,8 @@ export function buildProgram(
       inputs: signalPortNames(definition.manifest.inputs),
       outputs: signalPortNames(definition.manifest.outputs),
       outputChannels: signalPortChannels(definition.manifest.outputs),
+      eventInputs: eventPortNames(definition.manifest.inputs),
+      eventOutputs: eventPortNames(definition.manifest.outputs),
       breaksCycle: definition.manifest.breaksCycle,
     });
   }

@@ -20,6 +20,9 @@ export interface CompileNode {
   outputs: string[];
   /** Channel count for each output port. */
   outputChannels: number[];
+  /** Event port names, which carry queued messages rather than buffers. */
+  eventInputs?: string[];
+  eventOutputs?: string[];
   /**
    * True for a node that deliberately reads the previous block, breaking a
    * cycle. `util.feedback` is the only such node, and it exists so feedback
@@ -47,6 +50,20 @@ export const PARAM_PREFIX = "param:";
 
 export function modulatedParam(port: string): string | null {
   return port.startsWith(PARAM_PREFIX) ? port.slice(PARAM_PREFIX.length) : null;
+}
+
+/**
+ * One node forwarding its events to another.
+ *
+ * Events do not travel in buffers — they are queued per node by the sequencer
+ * and the live router — so an edge between two event ports means "copy what
+ * arrived here to there" rather than "read that buffer". Resolved at compile
+ * time and applied in topological order, so a chain of MIDI effects passes
+ * notes along in one block rather than one node per block.
+ */
+export interface EventLink {
+  from: string;
+  to: string;
 }
 
 /** One modulation source feeding one parameter. */
@@ -82,6 +99,8 @@ export interface ProgramStep {
    * read buffers that this block has not written yet.
    */
   summing: SummingStep[];
+  /** Nodes whose events this one also receives. */
+  eventSources: string[];
   /**
    * Control sources feeding this node's parameters.
    *
@@ -298,6 +317,18 @@ export function compile(graph: CompileGraph): Program {
 
   const summing: SummingStep[] = [];
 
+  // Which ports carry events, so an edge between two of them is routed as an
+  // event link rather than looked up as a buffer that was never allocated.
+  const eventPorts = new Set<string>();
+  for (const node of order) {
+    for (const port of node.eventInputs ?? []) {
+      eventPorts.add(`${node.id}:in:${port}`);
+    }
+    for (const port of node.eventOutputs ?? []) {
+      eventPorts.add(`${node.id}:out:${port}`);
+    }
+  }
+
   const steps: ProgramStep[] = order.map((node) => {
     const edges = incoming.get(node.id) ?? [];
     const stepSumming: SummingStep[] = [];
@@ -331,6 +362,12 @@ export function compile(graph: CompileGraph): Program {
     // Modulation sources are resolved here rather than at render time: the
     // buffer index cannot change once the program is compiled, and looking it
     // up per block would put a map lookup in the audio callback.
+    const eventSources: string[] = [];
+    for (const edge of edges) {
+      if (!eventPorts.has(`${edge.to.node}:in:${edge.to.port}`)) continue;
+      eventSources.push(edge.from.node);
+    }
+
     const modulation: ModulationStep[] = [];
     for (const edge of edges) {
       const param = modulatedParam(edge.to.port);
@@ -361,6 +398,7 @@ export function compile(graph: CompileGraph): Program {
       ),
       inputDelays,
       summing: stepSumming,
+      eventSources,
       modulation,
     };
   });

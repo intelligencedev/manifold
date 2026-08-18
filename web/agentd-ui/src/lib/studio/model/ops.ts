@@ -204,6 +204,7 @@ export interface TrackUpdateArgs {
   height?: number;
   collapsed?: boolean;
   armed?: boolean;
+  solo?: boolean;
   /** The empty string is the "no monitoring mode recorded" value, as in Go. */
   monitor?: StudioMonitorMode | "";
   parent_id?: string;

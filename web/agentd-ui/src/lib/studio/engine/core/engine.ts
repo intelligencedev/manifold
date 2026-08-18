@@ -106,6 +106,23 @@ export class Engine {
 
     for (const buffer of program.buffers) buffer.clear();
 
+    // Events travel before anything renders.
+    //
+    // In topological order, so a chain — a track's input into a transposer into
+    // an instrument — delivers a note through the whole chain within one block.
+    // Forwarding during the render loop instead would move a note one node per
+    // block, which is a growing delay nobody asked for and which depends on how
+    // many effects happen to be in the way.
+    for (const step of program.steps) {
+      if (step.eventSources.length === 0) continue;
+      const target = this.queueFor(step.id);
+      for (const source of step.eventSources) {
+        const from = this.queues.get(source);
+        if (!from) continue;
+        for (const event of from.midi) target.pushMidi({ ...event });
+      }
+    }
+
     // Split points are the union across every node's queue, so all nodes see
     // the same slice boundaries and stay sample-aligned with each other.
     const splits = new Set<number>();

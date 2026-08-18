@@ -33,6 +33,15 @@ export class EngineRunner {
   private nodes = new Map<string, EngineNode>();
   private readonly output: AudioBus;
 
+  /**
+   * Channels silenced by solo.
+   *
+   * Kept so the state survives a program rebuild: nodes are recreated when the
+   * graph changes, and a newly built channel would come back unsilenced while
+   * the user still had another track soloed.
+   */
+  private soloSilent = new Set<string>();
+
   private meterIntervalSamples: number;
   private samplesSinceReport = 0;
 
@@ -111,6 +120,16 @@ export class EngineRunner {
         );
         break;
 
+      case "solo": {
+        const silent = new Set(message.silent);
+        for (const [id, node] of this.nodes) {
+          const channel = node as { setMutedBySolo?: (muted: boolean) => void };
+          channel.setMutedBySolo?.(silent.has(id));
+        }
+        this.soloSilent = silent;
+        break;
+      }
+
       case "meter-interval":
         this.meterIntervalSamples = Math.max(
           1,
@@ -154,6 +173,13 @@ export class EngineRunner {
           endTick: settings.loop.end_tick,
           enabled: settings.loop.enabled,
         });
+      }
+
+      // Reapplied after a rebuild: the nodes above are new objects and know
+      // nothing about a solo that is still in effect.
+      for (const [id, node] of this.nodes) {
+        const channel = node as { setMutedBySolo?: (muted: boolean) => void };
+        channel.setMutedBySolo?.(this.soloSilent.has(id));
       }
 
       this.post({

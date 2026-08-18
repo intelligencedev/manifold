@@ -430,6 +430,11 @@ func updateTrack(doc *model.Project, args TrackUpdateArgs) (Op, error) {
 		inverse.Armed = &prev
 		track.Armed = *args.Armed
 	}
+	if args.Solo != nil {
+		prev := track.Solo
+		inverse.Solo = &prev
+		track.Solo = *args.Solo
+	}
 	if args.Monitor != nil {
 		prev := track.Monitor
 		inverse.Monitor = &prev

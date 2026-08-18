@@ -167,6 +167,11 @@ export class AudioEngineHost {
     this.send({ type: "loop", startTick, endTick, enabled });
   }
 
+  /** Tells the engine which channels solo has silenced. */
+  setSolo(silent: string[]): void {
+    this.send({ type: "solo", silent });
+  }
+
   setTempo(bpm: number): void {
     this.send({ type: "tempo", bpm });
   }

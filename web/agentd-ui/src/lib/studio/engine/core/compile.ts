@@ -1,3 +1,4 @@
+import { kernel } from "../kernel";
 import { AudioBus } from "./bus";
 import type { EngineNode } from "./node";
 
@@ -232,8 +233,14 @@ export function compile(graph: CompileGraph): Program {
   /** Buffer index for each (node, output port). */
   const outputBuffer = new Map<string, number>();
 
+  // Claim a fresh arena generation before allocating anything. The program
+  // currently playing keeps the other one until the compile after this.
+  kernel().beginProgram();
+
   const allocate = (channels: number): number => {
-    buffers.push(new AudioBus(channels, graph.blockSize));
+    // Arena-backed: these live for the whole program and are what the fan-in
+    // summing loop runs on, which is the loop the SIMD kernel exists for.
+    buffers.push(new AudioBus(channels, graph.blockSize, true));
     return buffers.length - 1;
   };
 

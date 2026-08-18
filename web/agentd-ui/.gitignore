@@ -7,3 +7,6 @@ dist/
 coverage
 playwright-report
 .vite
+
+# Kernel probe bundle, built on demand for scripts/studio/wkkernel.swift
+dist-kernelprobe/

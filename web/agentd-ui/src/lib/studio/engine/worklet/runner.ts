@@ -1,4 +1,5 @@
 import { buildProgram } from "../build";
+import { kernelName } from "../kernel";
 import { AudioBus } from "../core/bus";
 import { Engine } from "../core/engine";
 import { compilePlaylist } from "../core/playlist";
@@ -160,6 +161,11 @@ export class EngineRunner {
         unknownTypes: built.unknownTypes,
         latency: built.program.latency,
         nodeCount: built.nodes.size,
+        // Reported from inside the worklet on purpose. AudioWorkletGlobalScope
+        // has a minimal API surface, so a kernel that works on the main thread
+        // can still fall back to scalar here — silently, in the one place the
+        // SIMD path is meant to pay off.
+        kernel: kernelName(),
       });
     } catch (error) {
       // A compile failure must not take the audio thread down: the previous

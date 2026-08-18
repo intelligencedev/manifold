@@ -35,6 +35,8 @@ export type FromWorklet =
       /** Compensation delay through the graph, in samples. */
       latency: number;
       nodeCount: number;
+      /** Which kernel the worklet resolved, so a silent scalar fallback shows. */
+      kernel?: string;
     }
   | { type: "error"; message: string }
   | {

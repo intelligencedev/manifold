@@ -8,5 +8,5 @@ coverage
 playwright-report
 .vite
 
-# Kernel probe bundle, built on demand for scripts/studio/wkkernel.swift
+# Browser probe bundles, built on demand by scripts/studio/build-probes.mjs
 dist-probes/

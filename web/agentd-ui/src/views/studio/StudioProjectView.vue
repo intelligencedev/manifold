@@ -67,7 +67,11 @@
           <!-- The graph is the main surface: in a DAG-first workstation it is
                where the song is built, not a side panel. -->
           <div class="flex h-full min-h-0 flex-col">
-            <GraphCanvas class="min-h-0 flex-1" :view="studio.graph" />
+            <GraphCanvas
+              class="min-h-0 flex-1"
+              :view="studio.graph"
+              :runtime="engineDiagnostics"
+            />
             <StudioPlaceholderPanel
               class="min-h-[180px] shrink-0 border-t border-border"
               title="Arrange"
@@ -111,6 +115,21 @@ const projectId = computed(() => String(route.params.projectId ?? ""));
 // client state kept in step with the server by the sync loop, not a cached
 // server response. Vue Query still backs the read-only project lists.
 const studio = useStudioStore();
+
+/**
+ * Engine and sync problems, for the canvas's diagnostics strip.
+ *
+ * Passed down rather than read by the canvas, which has no business reaching
+ * into the audio engine to ask how it is doing.
+ */
+const engineDiagnostics = computed(() => ({
+  engineError: studio.engineError,
+  unsupported: studio.unsupportedNodes,
+  overruns: studio.engineOverruns,
+  load: studio.engineLoad,
+  syncError: studio.lastError,
+  renderError: studio.renderError,
+}));
 
 const isLoading = ref(false);
 const openError = ref<unknown>(null);

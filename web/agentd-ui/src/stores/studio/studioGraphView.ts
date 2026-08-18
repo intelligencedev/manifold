@@ -317,6 +317,59 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
     selection.value = [...idMap.values()];
   }
 
+  /**
+   * Moves the selection to the next node along.
+   *
+   * Follows edges where there are any and falls back to document order, so the
+   * keyboard walks the signal chain rather than a scatter of positions. A
+   * canvas reachable only by pointer is one a keyboard user cannot use at all,
+   * and "next node" is the smallest thing that makes it navigable.
+   */
+  function selectRelative(direction: "next" | "previous"): void {
+    const doc = options.doc.value;
+    const nodes = doc?.graph?.nodes ?? [];
+    if (nodes.length === 0) return;
+
+    const current = selection.value[0];
+    if (!current) {
+      selection.value = [nodes[0].id];
+      return;
+    }
+
+    const downstream = (doc?.graph?.edges ?? [])
+      .filter((edge) =>
+        direction === "next"
+          ? edge.from.node === current
+          : edge.to.node === current,
+      )
+      .map((edge) => (direction === "next" ? edge.to.node : edge.from.node));
+
+    if (downstream.length > 0) {
+      selection.value = [downstream[0]];
+      return;
+    }
+
+    // Nothing connected that way: fall back to document order so the keyboard
+    // can still reach an unconnected node.
+    const at = nodes.findIndex((node) => node.id === current);
+    const step = direction === "next" ? 1 : -1;
+    const wrapped = (at + step + nodes.length) % nodes.length;
+    selection.value = [nodes[wrapped].id];
+  }
+
+  /** Selects everything, for a select-all shortcut. */
+  function selectAll(): void {
+    selection.value = (options.doc.value?.graph?.nodes ?? []).map(
+      (node) => node.id,
+    );
+  }
+
+  /** Focuses one node and its edge, for a diagnostics click. */
+  function reveal(target: { nodeId?: string; edgeId?: string }): void {
+    selection.value = target.nodeId ? [target.nodeId] : [];
+    selectedEdges.value = target.edgeId ? [target.edgeId] : [];
+  }
+
   function autoLayout(direction: "LR" | "TB" = "LR"): void {
     const doc = options.doc.value;
     if (!doc || locked.value) return;
@@ -347,6 +400,9 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
     paste,
     duplicate,
     autoLayout,
+    selectRelative,
+    selectAll,
+    reveal,
   };
 }
 

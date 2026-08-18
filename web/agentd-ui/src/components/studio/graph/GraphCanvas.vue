@@ -2,78 +2,87 @@
   <div class="flex h-full min-h-0">
     <NodePalette :palette="view.palette.value" @add="addAtCentre" />
 
-    <div ref="wrapper" class="relative min-w-0 flex-1">
-      <VueFlow
-        :nodes="view.flow.value.nodes"
-        :edges="styledEdges"
-        :node-types="nodeTypes"
-        :nodes-draggable="!view.locked.value"
-        :is-valid-connection="view.isValidConnection"
-        fit-view-on-init
-        @connect="onConnect"
-        @node-drag-stop="onDragStop"
-        @selection-change="onSelectionChange"
-        @edge-double-click="onEdgeDoubleClick"
-        @dragover="onDragOver"
-        @drop="onDrop"
+    <div ref="wrapper" class="relative flex min-w-0 flex-1 flex-col">
+      <MContextMenu
+        class="min-h-0 flex-1"
+        label="Canvas actions"
+        :items="menuItems"
+        @select="onMenuSelect"
       >
-        <Background
-          variant="dots"
-          :gap="20"
-          :size="1.4"
-          color="rgb(var(--color-subtle-foreground) / 0.45)"
-        />
-
-        <template #node-studioNode="nodeProps">
-          <GraphNode
-            :data="nodeProps.data"
-            :selected="nodeProps.selected"
-            @bypass="view.setBypass(nodeProps.id, $event)"
+        <VueFlow
+          :nodes="view.flow.value.nodes"
+          :edges="styledEdges"
+          :node-types="nodeTypes"
+          :nodes-draggable="!view.locked.value"
+          :is-valid-connection="view.isValidConnection"
+          fit-view-on-init
+          @connect="onConnect"
+          @node-drag-stop="onDragStop"
+          @selection-change="onSelectionChange"
+          @edge-double-click="onEdgeDoubleClick"
+          @dragover="onDragOver"
+          @drop="onDrop"
+        >
+          <Background
+            variant="dots"
+            :gap="20"
+            :size="1.4"
+            color="rgb(var(--color-subtle-foreground) / 0.45)"
           />
-        </template>
-        <template #node-studioGroup="nodeProps">
-          <GraphGroupNode :data="nodeProps.data" />
-        </template>
 
-        <Panel position="top-left">
-          <div
-            class="flex items-center gap-1 rounded-2 border border-border bg-surface p-1"
-          >
-            <MIconButton
-              aria-label="Auto layout"
-              @click="view.autoLayout('LR')"
+          <template #node-studioNode="nodeProps">
+            <GraphNode
+              :data="nodeProps.data"
+              :selected="nodeProps.selected"
+              @bypass="view.setBypass(nodeProps.id, $event)"
+            />
+          </template>
+          <template #node-studioGroup="nodeProps">
+            <GraphGroupNode :data="nodeProps.data" />
+          </template>
+
+          <Panel position="top-left">
+            <div
+              class="flex items-center gap-1 rounded-2 border border-border bg-surface p-1"
             >
-              <span aria-hidden="true" class="font-mono text-xs">⇥</span>
-            </MIconButton>
-            <MIconButton aria-label="Fit view" @click="fitView()">
-              <span aria-hidden="true" class="font-mono text-xs">⤢</span>
-            </MIconButton>
-            <MIconButton
-              aria-label="Lock canvas"
-              :aria-pressed="view.locked.value"
-              @click="view.locked.value = !view.locked.value"
-            >
-              <span
-                aria-hidden="true"
-                class="font-mono text-xs"
-                :class="view.locked.value ? 'text-warning' : ''"
-                >{{ view.locked.value ? "🔒" : "🔓" }}</span
+              <MIconButton
+                aria-label="Auto layout"
+                @click="view.autoLayout('LR')"
               >
-            </MIconButton>
-          </div>
-        </Panel>
+                <span aria-hidden="true" class="font-mono text-xs">⇥</span>
+              </MIconButton>
+              <MIconButton aria-label="Fit view" @click="fitView()">
+                <span aria-hidden="true" class="font-mono text-xs">⤢</span>
+              </MIconButton>
+              <MIconButton
+                aria-label="Lock canvas"
+                :aria-pressed="view.locked.value"
+                @click="view.locked.value = !view.locked.value"
+              >
+                <span
+                  aria-hidden="true"
+                  class="font-mono text-xs"
+                  :class="view.locked.value ? 'text-warning' : ''"
+                  >{{ view.locked.value ? "🔒" : "🔓" }}</span
+                >
+              </MIconButton>
+            </div>
+          </Panel>
 
-        <!-- A refused wire has to say why. A connection that springs back with
+          <!-- A refused wire has to say why. A connection that springs back with
              no explanation is the most frustrating thing a node editor does. -->
-        <Panel v-if="view.lastRefusal.value" position="top-right">
-          <p
-            role="status"
-            class="max-w-xs rounded-2 border border-danger bg-surface px-2 py-1 text-[11px] text-danger"
-          >
-            {{ view.lastRefusal.value }}
-          </p>
-        </Panel>
-      </VueFlow>
+          <Panel v-if="view.lastRefusal.value" position="top-right">
+            <p
+              role="status"
+              class="max-w-xs rounded-2 border border-danger bg-surface px-2 py-1 text-[11px] text-danger"
+            >
+              {{ view.lastRefusal.value }}
+            </p>
+          </Panel>
+        </VueFlow>
+      </MContextMenu>
+
+      <DiagnosticsStrip :sources="diagnosticSources" @select="onDiagnostic" />
     </div>
   </div>
 </template>
@@ -87,15 +96,87 @@ import { Panel, VueFlow, useVueFlow } from "@vue-flow/core";
 import { Background } from "@vue-flow/background";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
+import DiagnosticsStrip from "@/components/studio/graph/DiagnosticsStrip.vue";
 import GraphGroupNode from "@/components/studio/graph/GraphGroupNode.vue";
 import GraphNode from "@/components/studio/graph/GraphNode.vue";
 import NodePalette from "@/components/studio/graph/NodePalette.vue";
+import MContextMenu from "@/components/ui/MContextMenu.vue";
 import MIconButton from "@/components/ui/MIconButton.vue";
 import { NODE_DRAG_TYPE, portColorToken } from "@/lib/studio/graph";
+import type { StripEntry, DiagnosticSources } from "@/lib/studio/graph";
 import type { StudioGraphView } from "@/stores/studio/studioGraphView";
 
-const props = defineProps<{ view: StudioGraphView }>();
+const props = withDefaults(
+  defineProps<{
+    view: StudioGraphView;
+    runtime?: Partial<DiagnosticSources>;
+  }>(),
+  { runtime: () => ({}) },
+);
 const view = props.view;
+
+/**
+ * The strip's inputs.
+ *
+ * Graph problems come from the view; engine and sync problems are passed in,
+ * because the canvas has no business reaching into the audio engine to ask how
+ * it is doing.
+ */
+const diagnosticSources = computed<DiagnosticSources>(() => ({
+  ...props.runtime,
+  graph: view.diagnostics.value,
+}));
+
+function onDiagnostic(entry: StripEntry): void {
+  view.reveal(entry);
+  // Bring it into view as well as selecting it: a diagnostic about a node
+  // three screens away is not actionable if clicking it only changes state.
+  if (entry.nodeId) void fitView({ nodes: [entry.nodeId], duration: 200 });
+}
+
+const menuItems = computed(() => [
+  {
+    id: "duplicate",
+    label: "Duplicate",
+    disabled: view.selection.value.length === 0,
+  },
+  { id: "copy", label: "Copy", disabled: view.selection.value.length === 0 },
+  { id: "paste", label: "Paste", disabled: !view.hasClipboard.value },
+  {
+    id: "delete",
+    label: "Delete",
+    danger: true,
+    separatorBefore: true,
+    disabled:
+      view.selection.value.length === 0 &&
+      view.selectedEdges.value.length === 0,
+  },
+  { id: "layout", label: "Auto layout", separatorBefore: true },
+  { id: "fit", label: "Fit view" },
+]);
+
+function onMenuSelect(id: string): void {
+  switch (id) {
+    case "duplicate":
+      view.duplicate();
+      break;
+    case "copy":
+      view.copy();
+      break;
+    case "paste":
+      view.paste();
+      break;
+    case "delete":
+      view.deleteSelection();
+      break;
+    case "layout":
+      view.autoLayout("LR");
+      break;
+    case "fit":
+      void fitView();
+      break;
+  }
+}
 
 const wrapper = ref<HTMLElement | null>(null);
 const { project, fitView } = useVueFlow();
@@ -205,6 +286,17 @@ function onKeyDown(event: KeyboardEvent): void {
   } else if (accel && event.key === "d") {
     event.preventDefault();
     view.duplicate();
+  } else if (accel && event.key === "a") {
+    event.preventDefault();
+    view.selectAll();
+  } else if (event.key === "Tab") {
+    // Walks the signal chain. A canvas reachable only by pointer is one a
+    // keyboard user cannot use at all.
+    event.preventDefault();
+    view.selectRelative(event.shiftKey ? "previous" : "next");
+  } else if (event.key === "Escape") {
+    view.selection.value = [];
+    view.selectedEdges.value = [];
   }
 }
 

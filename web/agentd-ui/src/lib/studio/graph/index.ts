@@ -51,3 +51,11 @@ export {
 } from "./clipboard";
 export { newEdgeId, newNodeId, stemOf } from "./ids";
 export { NODE_DRAG_TYPE } from "./dragType";
+export {
+  collectDiagnostics,
+  worstSeverity,
+  LOAD_WARNING,
+  type DiagnosticSources,
+  type StripEntry,
+  type StripSeverity,
+} from "./diagnostics";

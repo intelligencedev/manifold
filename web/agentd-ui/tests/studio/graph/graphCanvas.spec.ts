@@ -237,3 +237,65 @@ describe("GraphNode", () => {
     expect(wrapper.text()).toContain("Runs offline");
   });
 });
+
+describe("GraphCanvas keyboard and menu", () => {
+  it("walks the graph on Tab", () => {
+    const h = harness();
+    mount(GraphCanvas, {
+      props: { view: h.view },
+      global: { plugins: [createPinia()] },
+    });
+    h.view.selection.value = ["osc"];
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    // The canvas has to be reachable without a pointer.
+    expect(h.view.selection.value).toEqual(["master"]);
+  });
+
+  it("clears the selection on Escape", () => {
+    const h = harness();
+    mount(GraphCanvas, {
+      props: { view: h.view },
+      global: { plugins: [createPinia()] },
+    });
+    h.view.selection.value = ["osc"];
+    h.view.selectedEdges.value = ["e1"];
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(h.view.selection.value).toEqual([]);
+    expect(h.view.selectedEdges.value).toEqual([]);
+  });
+
+  it("selects everything on the accelerator", () => {
+    const h = harness();
+    mount(GraphCanvas, {
+      props: { view: h.view },
+      global: { plugins: [createPinia()] },
+    });
+
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "a", metaKey: true }),
+    );
+    expect(h.view.selection.value).toHaveLength(2);
+  });
+
+  it("shows the diagnostics strip", () => {
+    const h = harness();
+    const wrapper = mount(GraphCanvas, {
+      props: { view: h.view },
+      global: { plugins: [createPinia()] },
+    });
+    expect(wrapper.text()).toContain("No problems");
+  });
+
+  it("surfaces engine problems passed in from the view", () => {
+    const h = harness();
+    const wrapper = mount(GraphCanvas, {
+      props: { view: h.view, runtime: { engineError: "no output device" } },
+      global: { plugins: [createPinia()] },
+    });
+    // The canvas has no business reaching into the audio engine itself, so
+    // these arrive as a prop.
+    expect(wrapper.text()).toContain("no output device");
+  });
+});

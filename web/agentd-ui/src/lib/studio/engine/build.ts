@@ -10,8 +10,8 @@ import type { EngineNode } from "./core/node";
 import {
   nodeDefinition,
   seedForNode,
-  audioPortNames,
-  audioPortChannels,
+  signalPortNames,
+  signalPortChannels,
 } from "./nodes";
 import type { StudioProject } from "@/types/studio";
 
@@ -72,30 +72,42 @@ export function buildProgram(
     compileNodes.push({
       id: documentNode.id,
       node: instance,
-      // Audio ports only. The compiler routes sample buffers; control and
-      // event ports are declared for the canvas to validate against and are
-      // delivered by the sequencer and the modulation path instead. Filtering
-      // here keeps `io.inputs[i]` aligned with the audio ports a node reads.
-      inputs: audioPortNames(definition.manifest.inputs),
-      outputs: audioPortNames(definition.manifest.outputs),
-      outputChannels: audioPortChannels(definition.manifest.outputs),
+      // Audio and control ports both get buffers; event ports do not, because
+      // events travel through the queue. Filtering here keeps `io.inputs[i]`
+      // aligned with the ports a node actually reads.
+      inputs: signalPortNames(definition.manifest.inputs),
+      outputs: signalPortNames(definition.manifest.outputs),
+      outputChannels: signalPortChannels(definition.manifest.outputs),
       breaksCycle: definition.manifest.breaksCycle,
     });
   }
 
   // Edges to or from a node that was skipped are dropped with it, so an
   // unknown node breaks its own chain rather than failing the compile.
+  // Which nodes are the mix output. Collected from the document rather than
+  // guessed from the graph's shape, because "the node nothing reads" is true of
+  // every unconnected node, not just the master.
+  const masterIds = new Set(
+    (doc.graph?.nodes ?? [])
+      .filter((node) => node.type === "mix.master" && nodes.has(node.id))
+      .map((node) => node.id),
+  );
+
   const edges: CompileEdge[] = [];
   for (const edge of doc.graph?.edges ?? []) {
     if (!nodes.has(edge.from.node) || !nodes.has(edge.to.node)) continue;
     edges.push({
       from: { node: edge.from.node, port: edge.from.port },
       to: { node: edge.to.node, port: edge.to.port },
+      // Carried through, or every modulation edge compiles at full depth: the
+      // amount slider would move and change nothing, and a zero amount would
+      // modulate exactly as hard as a full one.
+      amount: edge.amount,
     });
   }
 
   const graph: CompileGraph = {
-    nodes: orderForOutput(compileNodes, edges),
+    nodes: orderForOutput(compileNodes, edges, masterIds),
     edges,
     blockSize: options.blockSize,
   };
@@ -110,15 +122,31 @@ export function buildProgram(
  * compiler breaks ordering ties by declaration order. Without this, a document
  * that happens to list the master first would render silence — the graph would
  * be correct and the output would not.
+ *
+ * Terminals go last, and **the master goes after them**. Sorting only by
+ * terminal-ness was not enough: any node that feeds nothing is a terminal, so a
+ * document listing an unconnected LFO after the master made the LFO the final
+ * step, and the program output became a control signal instead of the mix. That
+ * is silence or noise depending on the modulator, from a graph that is entirely
+ * valid and looks right on the canvas.
  */
 function orderForOutput(
   nodes: CompileNode[],
   edges: CompileEdge[],
+  masterIds: ReadonlySet<string>,
 ): CompileNode[] {
   const feedsSomething = new Set(edges.map((edge) => edge.from.node));
-  const terminal = nodes.filter((node) => !feedsSomething.has(node.id));
-  const rest = nodes.filter((node) => feedsSomething.has(node.id));
-  return [...rest, ...terminal];
+  const rest: CompileNode[] = [];
+  const terminal: CompileNode[] = [];
+  const master: CompileNode[] = [];
+
+  for (const node of nodes) {
+    if (masterIds.has(node.id)) master.push(node);
+    else if (feedsSomething.has(node.id)) rest.push(node);
+    else terminal.push(node);
+  }
+
+  return [...rest, ...terminal, ...master];
 }
 
 export { CompileError };

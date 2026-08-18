@@ -163,6 +163,28 @@ export class Engine {
         }
       }
 
+      // Modulation, before the node reads its parameters.
+      //
+      // Sampled once per slice rather than per sample. Slices are split at
+      // event boundaries, so a modulated parameter still moves with the music
+      // rather than only at block edges, and the cost stays one read per source
+      // instead of one per frame. Audio-rate modulation — a parameter that
+      // needs the source's every sample — is what `ParamSet.valueAt` is for,
+      // and no node asks for it yet.
+      for (const modulation of step.modulation) {
+        const source = program.buffers[modulation.source];
+        const spec = step.node.params?.spec(modulation.param);
+        if (!spec) continue;
+        const value = source.channels[0][from] ?? 0;
+        // Half the range, so an amount of 1 with a full-scale bipolar source
+        // sweeps the parameter end to end. That is what a modular patcher
+        // expects "full depth" to mean.
+        step.node.params?.setModulation(
+          modulation.param,
+          value * modulation.amount * ((spec.max - spec.min) / 2),
+        );
+      }
+
       const queue = this.queues.get(step.id);
       const events = queue ? queue.slice(from, to) : this.emptyQueue;
 

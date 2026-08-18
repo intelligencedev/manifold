@@ -13,7 +13,7 @@ import {
 
 /** A plain gain stage. */
 class GainNode implements EngineNode {
-  private readonly params: ParamSet;
+  readonly params: ParamSet;
 
   constructor(context: NodeContext) {
     this.params = new ParamSet(
@@ -65,7 +65,7 @@ defineNode({
 
 /** Equal-power panning. */
 class PanNode implements EngineNode {
-  private readonly params: ParamSet;
+  readonly params: ParamSet;
 
   constructor(context: NodeContext) {
     this.params = new ParamSet(

@@ -69,7 +69,7 @@ function defaultTemplate(): StudioProject {
 }
 
 describe("node registry", () => {
-  it("registers the Phase 2 node set", () => {
+  it("registers the node set", () => {
     const types = allNodeDefinitions().map((d) => d.manifest.type);
     expect(types).toEqual([
       "gen.click",
@@ -78,6 +78,7 @@ describe("node registry", () => {
       "mix.bus",
       "mix.channel",
       "mix.master",
+      "mod.lfo",
       "util.feedback",
       "util.gain",
       "util.meter",

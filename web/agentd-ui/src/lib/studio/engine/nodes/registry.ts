@@ -155,16 +155,35 @@ export function stringParam(
   return typeof value === "string" && value !== "" ? value : fallback;
 }
 
-/** Names of the audio ports, in declaration order. */
-export function audioPortNames(ports: PortSpec[]): string[] {
-  return ports.filter((port) => port.kind === "audio").map((port) => port.name);
+/**
+ * Ports that need a buffer, in declaration order.
+ *
+ * Audio and control both carry samples and so both need somewhere to put them;
+ * the difference between them is what may connect to what, which is the
+ * validator's business rather than the compiler's. Event ports are excluded
+ * because events travel through the `EventQueue`, not through a buffer.
+ */
+export function signalPorts(ports: PortSpec[]): PortSpec[] {
+  return ports.filter(
+    (port) => port.kind === "audio" || port.kind === "control",
+  );
 }
 
-/** Channel counts of the audio ports, aligned with {@link audioPortNames}. */
-export function audioPortChannels(ports: PortSpec[]): number[] {
-  return ports
-    .filter((port) => port.kind === "audio")
-    .map((port) => port.channels ?? 2);
+export function signalPortNames(ports: PortSpec[]): string[] {
+  return signalPorts(ports).map((port) => port.name);
+}
+
+/**
+ * Channel counts, aligned with {@link signalPortNames}.
+ *
+ * Control signals are mono. A modulation source has one value at a time, and
+ * allocating a stereo buffer for it would double the memory to carry a
+ * duplicate.
+ */
+export function signalPortChannels(ports: PortSpec[]): number[] {
+  return signalPorts(ports).map(
+    (port) => port.channels ?? (port.kind === "control" ? 1 : 2),
+  );
 }
 
 /** Looks up one port by name, whatever its kind. */

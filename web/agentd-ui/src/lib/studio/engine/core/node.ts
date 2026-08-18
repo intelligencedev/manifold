@@ -31,6 +31,15 @@ export interface EngineNode {
   process(ctx: RenderContext, io: NodeIO, events: EventQueue): void;
 
   /**
+   * The node's parameters, exposed so the engine can apply modulation.
+   *
+   * Optional because not every node has parameters, and readonly because the
+   * engine only ever calls `setModulation` on it — a node's own value handling
+   * stays the node's business.
+   */
+  readonly params?: ParamSet;
+
+  /**
    * Processing latency in samples, for delay compensation.
    *
    * Reported once at compile time. A node whose latency varies with a parameter
@@ -138,6 +147,11 @@ export class ParamSet {
     if (!spec) return 0;
     const base = this.current.get(name) ?? spec.default;
     return clamp(base + (this.modulation.get(name) ?? 0), spec.min, spec.max);
+  }
+
+  /** The declaration for one parameter, or undefined. */
+  spec(name: string): ParamSpec | undefined {
+    return this.specs.get(name);
   }
 
   /** The raw target, ignoring smoothing and modulation. */

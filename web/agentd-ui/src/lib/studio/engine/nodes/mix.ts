@@ -41,7 +41,7 @@ export function isMetered(node: unknown): node is Metered {
 class ChannelNode implements EngineNode, Metered {
   readonly peakMeter: PeakMeter[];
   readonly rmsMeter: RMSMeter[];
-  private readonly params: ParamSet;
+  readonly params: ParamSet;
 
   /**
    * Solo is resolved by the host rather than here: a channel cannot know
@@ -180,7 +180,7 @@ defineNode({
 class MasterNode implements EngineNode, Metered {
   readonly peakMeter: PeakMeter[];
   readonly rmsMeter: RMSMeter[];
-  private readonly params: ParamSet;
+  readonly params: ParamSet;
 
   constructor(context: NodeContext) {
     this.peakMeter = [

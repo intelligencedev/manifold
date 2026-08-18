@@ -258,6 +258,33 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
     apply(moveOps(doc, moves), "Move", "graph-move");
   }
 
+  /**
+   * Sets a modulation edge's depth.
+   *
+   * Coalesced per edge, so dragging the amount is one undo step. The edge is
+   * replaced rather than mutated because the operation vocabulary has no
+   * "change an edge" verb — an edge is identified by what it connects, and
+   * changing that is a different edge.
+   */
+  function setModulationAmount(edgeId: string, amount: number): void {
+    const doc = options.doc.value;
+    if (!doc || locked.value) return;
+    const edge = (doc.graph?.edges ?? []).find((e) => e.id === edgeId);
+    if (!edge) return;
+
+    apply(
+      [
+        { op: GRAPH_EDGE_REMOVE, args: { id: edgeId } },
+        {
+          op: GRAPH_EDGE_ADD,
+          args: { edge: { ...edge, amount } },
+        },
+      ],
+      "Modulation amount",
+      `mod-${edgeId}`,
+    );
+  }
+
   function copy(): void {
     const doc = options.doc.value;
     if (!doc || selection.value.length === 0) return;
@@ -314,6 +341,7 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
     deleteSelection,
     setBypass,
     setParams,
+    setModulationAmount,
     moveNodes,
     copy,
     paste,

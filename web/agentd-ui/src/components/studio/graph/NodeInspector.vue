@@ -73,6 +73,8 @@
           :row="row"
           @change="onParam(row.spec.name, $event)"
           @reset="onParam(row.spec.name, row.spec.default)"
+          @amount="view.setModulationAmount"
+          @unmodulate="view.removeEdges([$event])"
         />
       </div>
 

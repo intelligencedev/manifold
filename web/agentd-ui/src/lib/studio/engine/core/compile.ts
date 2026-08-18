@@ -31,6 +31,30 @@ export interface CompileNode {
 export interface CompileEdge {
   from: { node: string; port: string };
   to: { node: string; port: string };
+  /** Modulation depth, for an edge whose target is a `param:` port. */
+  amount?: number;
+}
+
+/**
+ * A `param:<name>` target names a parameter rather than a port.
+ *
+ * Modulation edges take part in ordering — the source has to render before the
+ * node reading it — but not in input wiring, and not in latency: delaying a
+ * node's audio because its cutoff is modulated would compensate for a path that
+ * carries no sound.
+ */
+export const PARAM_PREFIX = "param:";
+
+export function modulatedParam(port: string): string | null {
+  return port.startsWith(PARAM_PREFIX) ? port.slice(PARAM_PREFIX.length) : null;
+}
+
+/** One modulation source feeding one parameter. */
+export interface ModulationStep {
+  param: string;
+  /** Buffer index of the source's output. */
+  source: number;
+  amount: number;
 }
 
 export interface CompileGraph {
@@ -58,6 +82,14 @@ export interface ProgramStep {
    * read buffers that this block has not written yet.
    */
   summing: SummingStep[];
+  /**
+   * Control sources feeding this node's parameters.
+   *
+   * Applied immediately before the node runs, for the same reason as `summing`:
+   * the source has been written by an earlier step in this block, and reading
+   * it up front would read last block's value.
+   */
+  modulation: ModulationStep[];
 }
 
 /** Fan-in summing: several sources added into one scratch buffer. */
@@ -227,7 +259,16 @@ export function compile(graph: CompileGraph): Program {
   for (const node of graph.nodes) incoming.set(node.id, []);
   for (const edge of graph.edges) incoming.get(edge.to.node)?.push(edge);
 
-  const { nodeLatency, total } = computeLatency(order, incoming);
+  // Latency ignores modulation: a control edge carries no sound, so delaying
+  // the audio path to align with it would compensate for nothing.
+  const audioIncoming = new Map<string, CompileEdge[]>();
+  for (const [id, edges] of incoming) {
+    audioIncoming.set(
+      id,
+      edges.filter((edge) => modulatedParam(edge.to.port) === null),
+    );
+  }
+  const { nodeLatency, total } = computeLatency(order, audioIncoming);
 
   const buffers: AudioBus[] = [];
   /** Buffer index for each (node, output port). */
@@ -287,6 +328,18 @@ export function compile(graph: CompileGraph): Program {
       return scratch;
     });
 
+    // Modulation sources are resolved here rather than at render time: the
+    // buffer index cannot change once the program is compiled, and looking it
+    // up per block would put a map lookup in the audio callback.
+    const modulation: ModulationStep[] = [];
+    for (const edge of edges) {
+      const param = modulatedParam(edge.to.port);
+      if (param === null) continue;
+      const source = outputBuffer.get(`${edge.from.node}:${edge.from.port}`);
+      if (source === undefined) continue;
+      modulation.push({ param, source, amount: edge.amount ?? 1 });
+    }
+
     const inputDelays = node.inputs.map((port) => {
       const feeding = edges.filter((edge) => edge.to.port === port);
       if (feeding.length === 0) return 0;
@@ -308,6 +361,7 @@ export function compile(graph: CompileGraph): Program {
       ),
       inputDelays,
       summing: stepSumming,
+      modulation,
     };
   });
 

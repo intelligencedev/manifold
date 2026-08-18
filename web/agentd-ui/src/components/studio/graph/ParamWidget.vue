@@ -35,13 +35,39 @@
 
     <!-- Modulation is shown where the parameter is, not in a separate list: a
          value that moves on its own with no visible cause is a bug report. -->
-    <p
-      v-if="row.modulation.length > 0"
-      class="text-[10px] text-accent"
-      :title="row.modulation.map((edge) => edge.from.node).join(', ')"
+    <div
+      v-for="edge in row.modulation"
+      :key="edge.id"
+      class="flex items-center gap-1.5"
     >
-      modulated by {{ row.modulation.length }}
-    </p>
+      <span class="shrink-0 truncate text-[10px] text-accent" :title="edge.id"
+        >← {{ edge.from.node }}</span
+      >
+      <input
+        type="range"
+        class="h-1 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-surface accent-accent"
+        :value="edge.amount ?? 1"
+        min="-1"
+        max="1"
+        step="0.01"
+        :aria-label="`Modulation amount from ${edge.from.node}`"
+        @input="
+          emit(
+            'amount',
+            edge.id,
+            Number(($event.target as HTMLInputElement).value),
+          )
+        "
+      />
+      <button
+        type="button"
+        class="shrink-0 font-mono text-[10px] text-faint-foreground hover:text-danger"
+        :aria-label="`Remove modulation from ${edge.from.node}`"
+        @click="emit('unmodulate', edge.id)"
+      >
+        ✕
+      </button>
+    </div>
   </div>
 </template>
 
@@ -59,7 +85,13 @@ import {
 } from "@/lib/studio/graph/inspector";
 
 const props = defineProps<{ row: ParamRow; disabled?: boolean }>();
-const emit = defineEmits<{ change: [number]; reset: [] }>();
+const emit = defineEmits<{
+  change: [number];
+  reset: [];
+  /** Edge id and new depth. Negative inverts the modulator. */
+  amount: [string, number];
+  unmodulate: [string];
+}>();
 
 const fine = ref(false);
 const inputId = computed(() => `param-${props.row.spec.name}`);

@@ -240,13 +240,87 @@ describe("ParamWidget", () => {
         },
       },
     });
-    // A value that moves on its own with no visible cause is a bug report.
-    expect(wrapper.text()).toContain("modulated by 1");
+    // A value that moves on its own with no visible cause is a bug report, so
+    // the source is named at the parameter it drives.
+    expect(wrapper.text()).toContain("lfo");
+    expect(
+      wrapper.find('input[aria-label="Modulation amount from lfo"]').exists(),
+    ).toBe(true);
   });
 
   it("emits a reset on double click rather than writing", async () => {
     const wrapper = mount(ParamWidget, { props: { row } });
     await wrapper.find("input[type=range]").trigger("dblclick");
     expect(wrapper.emitted("reset")).toHaveLength(1);
+  });
+});
+
+describe("modulation in the inspector", () => {
+  // enableAutoUnmount is already installed by the first describe; calling it
+  // twice throws.
+  function modulated() {
+    const h = harness([
+      { id: "osc", type: "gen.oscillator", realm: "rt" },
+      { id: "lfo", type: "mod.lfo", realm: "rt" },
+    ]);
+    h.current.value = applyOps(h.current.value!, {
+      op: "graph.edge.add",
+      args: {
+        edge: {
+          id: "m1",
+          from: { node: "lfo", port: "out" },
+          to: { node: "osc", port: "param:gain" },
+          amount: 0.5,
+        },
+      },
+    }).doc;
+    h.view.selection.value = ["osc"];
+    return h;
+  }
+
+  it("shows the modulation source at the parameter it drives", () => {
+    const h = modulated();
+    const wrapper = mountInspector(h);
+    expect(wrapper.text()).toContain("lfo");
+  });
+
+  it("changes the depth through the operation path", async () => {
+    const h = modulated();
+    const wrapper = mountInspector(h);
+
+    const slider = wrapper.find(
+      'input[aria-label="Modulation amount from lfo"]',
+    );
+    expect(slider.exists()).toBe(true);
+    await slider.setValue("-0.25");
+
+    const edge = h.current.value!.graph.edges.find((e) => e.id === "m1")!;
+    // Negative inverts the modulator, which is the conventional way to get a
+    // falling sweep out of a rising one.
+    expect(edge.amount).toBe(-0.25);
+  });
+
+  it("coalesces an amount drag per edge", async () => {
+    const h = modulated();
+    const wrapper = mountInspector(h);
+    const slider = wrapper.find(
+      'input[aria-label="Modulation amount from lfo"]',
+    );
+
+    await slider.setValue("0.2");
+    await slider.setValue("0.3");
+    expect(h.batches[0].key).toBe(h.batches[1].key);
+    expect(h.batches[0].key).toContain("m1");
+  });
+
+  it("removes the modulation edge", async () => {
+    const h = modulated();
+    const wrapper = mountInspector(h);
+
+    await wrapper
+      .find('[aria-label="Remove modulation from lfo"]')
+      .trigger("click");
+
+    expect(h.current.value!.graph.edges).toHaveLength(0);
   });
 });

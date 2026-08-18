@@ -24,7 +24,7 @@ const WAVEFORMS: Waveform[] = ["sine", "saw", "square", "triangle"];
  */
 class OscillatorNode implements EngineNode {
   private readonly osc: Oscillator;
-  private readonly params: ParamSet;
+  readonly params: ParamSet;
   private waveform: Waveform;
 
   constructor(context: NodeContext) {
@@ -112,7 +112,7 @@ defineNode({
 /** White noise, seeded so a render reproduces exactly. */
 class NoiseNode implements EngineNode {
   private readonly noise: NoiseGenerator;
-  private readonly params: ParamSet;
+  readonly params: ParamSet;
   private readonly seed: number;
 
   constructor(context: NodeContext) {
@@ -177,7 +177,7 @@ defineNode({
 class ClickNode implements EngineNode {
   private readonly osc: Oscillator;
   private readonly envelope: ADSR;
-  private readonly params: ParamSet;
+  readonly params: ParamSet;
   private frequency = 1000;
 
   constructor(context: NodeContext) {

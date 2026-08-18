@@ -7,15 +7,12 @@ import {
   type Program,
 } from "./core/compile";
 import type { EngineNode } from "./core/node";
-import "./nodes/gen";
-import "./nodes/mix";
-import "./nodes/util";
 import {
   nodeDefinition,
   seedForNode,
   audioPortNames,
   audioPortChannels,
-} from "./nodes/registry";
+} from "./nodes";
 import type { StudioProject } from "@/types/studio";
 
 export interface BuildResult {

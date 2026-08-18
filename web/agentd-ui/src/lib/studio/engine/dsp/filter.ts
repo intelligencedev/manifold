@@ -226,6 +226,26 @@ export class StateVariableFilter {
   }
 
   /** Filters one sample, returning all three responses at once. */
+  /**
+   * The low-pass output alone, without allocating.
+   *
+   * `process` returns all three outputs as an object, which reads well and is
+   * fine once per block. A polyphonic synthesiser calls a filter once per voice
+   * per *sample* — sixteen voices at 48 kHz is over three quarters of a million
+   * objects a second — and the engine's rule is that `process` must not
+   * allocate, because a collection pause inside the audio callback is a
+   * dropout. Callers wanting one output take this instead.
+   */
+  lowpass(input: number): number {
+    const v3 = input - this.ic2;
+    const v1 = this.a1 * this.ic1 + this.a2 * v3;
+    const v2 = this.ic2 + this.a2 * this.ic1 + this.a3 * v3;
+
+    this.ic1 = flushDenormal(2 * v1 - this.ic1);
+    this.ic2 = flushDenormal(2 * v2 - this.ic2);
+    return v2;
+  }
+
   process(input: number): {
     lowpass: number;
     bandpass: number;

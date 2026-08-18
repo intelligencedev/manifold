@@ -12,6 +12,7 @@
  * This barrel exists so that cannot happen: importing it registers everything.
  */
 import "./gen";
+import "./inst/polysynth";
 import "./io";
 import "./mod";
 import "./mix";

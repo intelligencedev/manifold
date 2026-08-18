@@ -35,6 +35,12 @@ func cloneSlice[T any](in []T) []T {
 func clone(p model.Project) model.Project {
 	out := p
 
+	// Settings is a value struct, so `out := p` copied it — but it now carries a
+	// slice, and Go's value semantics stop at the first one. Without this, an
+	// edit to the MIDI map would reach back into every earlier document undo
+	// history holds.
+	out.Settings.MidiMap = cloneSlice(p.Settings.MidiMap)
+
 	out.TempoMap = cloneSlice(p.TempoMap)
 	out.TimeSignatures = cloneSlice(p.TimeSignatures)
 	out.Assets = cloneSlice(p.Assets)

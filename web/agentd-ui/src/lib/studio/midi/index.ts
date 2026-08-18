@@ -25,3 +25,23 @@ export {
   type RouteSink,
   type RouterTarget,
 } from "./router";
+export {
+  isLearnable,
+  isTransportPress,
+  learnFrom,
+  mappingsOf,
+  resolveControl,
+  withMapping,
+  withoutMapping,
+  type LearnResult,
+  type LearnState,
+  type ResolvedControl,
+} from "./learn";
+export {
+  isBlackKey,
+  keyAt,
+  layoutKeys,
+  OnScreenMidiSource,
+  type KeyLayout,
+  type OnScreenOptions,
+} from "./onscreen";

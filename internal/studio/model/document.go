@@ -81,6 +81,40 @@ type Settings struct {
 	PPQ        int  `json:"ppq"`
 	Key        Key  `json:"key"`
 	Loop       Loop `json:"loop"`
+	// MidiMap binds hardware controllers to parameters and transport actions.
+	//
+	// Song-level rather than a user preference: a mapping names a specific node
+	// and parameter in this graph, so it is meaningless in another song. The
+	// choice of which physical controller sends CC 74 is the user's and belongs
+	// in preferences; what CC 74 does here belongs to the song.
+	MidiMap []MidiMapping `json:"midi_map,omitempty"`
+}
+
+// MidiMapping binds one controller message to something it changes.
+type MidiMapping struct {
+	ID string `json:"id"`
+	// Controller is the CC number, 0-127.
+	Controller int `json:"controller"`
+	// Channel restricts the mapping to one MIDI channel; nil accepts any.
+	Channel *int `json:"channel,omitempty"`
+	// Target is what the controller drives.
+	Target MidiTarget `json:"target"`
+	// Min and Max scale the controller's 0-127 into the parameter's range.
+	// Both zero means the parameter's own declared range is used.
+	Min float64 `json:"min,omitempty"`
+	Max float64 `json:"max,omitempty"`
+}
+
+// MidiTarget names what a mapping drives: either a node parameter or a
+// transport action.
+type MidiTarget struct {
+	// Kind is "param" or "transport".
+	Kind string `json:"kind"`
+	// Node and Param are set when Kind is "param".
+	Node  string `json:"node,omitempty"`
+	Param string `json:"param,omitempty"`
+	// Action is set when Kind is "transport": "play", "stop" or "record".
+	Action string `json:"action,omitempty"`
 }
 
 // Key is the project key, used for scale highlighting and to constrain

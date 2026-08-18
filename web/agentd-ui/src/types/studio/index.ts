@@ -78,6 +78,36 @@ export interface StudioSettings {
   ppq: number;
   key: StudioKey;
   loop: StudioLoop;
+  /**
+   * Hardware controller bindings.
+   *
+   * Song-level rather than a user preference: a mapping names a specific node
+   * and parameter in this graph, so it means nothing in another song. Which
+   * physical controller sends CC 74 is the user's business and belongs in
+   * preferences; what CC 74 does *here* belongs to the song.
+   */
+  midi_map?: StudioMidiMapping[];
+}
+
+/** What a mapping drives. */
+export type StudioMidiTarget =
+  | { kind: "param"; node: string; param: string }
+  | { kind: "transport"; action: "play" | "stop" | "record" };
+
+/** One controller message bound to something it changes. */
+export interface StudioMidiMapping {
+  id: string;
+  /** CC number, 0..127. */
+  controller: number;
+  /** Restricts the mapping to one channel; omit to accept any. */
+  channel?: number;
+  target: StudioMidiTarget;
+  /**
+   * Scales the controller's 0..127 into a range. Both absent means the
+   * parameter's own declared range is used.
+   */
+  min?: number;
+  max?: number;
 }
 
 /** Sets the tempo from a tick onward. */
@@ -436,7 +466,9 @@ export const STUDIO_SCHEMA_FIELDS: Record<string, readonly string[]> = {
     "canvas",
     "meta",
   ],
-  Settings: ["sample_rate", "ppq", "key", "loop"],
+  Settings: ["sample_rate", "ppq", "key", "loop", "midi_map"],
+  MidiMapping: ["id", "controller", "channel", "target", "min", "max"],
+  MidiTarget: ["kind", "node", "param", "action"],
   Key: ["root", "scale"],
   Loop: ["start_tick", "end_tick", "enabled"],
   TempoEvent: ["tick", "bpm", "curve"],

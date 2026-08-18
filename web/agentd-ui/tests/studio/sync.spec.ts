@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { StudioServerEvent } from "@/api/studio";
-import type { Op } from "@/lib/studio/model";
+import { applyOps, type Op } from "@/lib/studio/model";
 import { createStudioHistory } from "@/stores/studio/studioHistory";
 import { createStudioSync } from "@/stores/studio/studioSync";
 import type { StudioDocument } from "@/types/studio";
@@ -55,6 +55,10 @@ function makeApi(
       async (id: string, baseVersion: number, ops: Op[], origin: string) => {
         state.applied.push({ ops, baseVersion, origin });
         state.serverVersion += 1;
+        // The fake server applies what it acknowledges. Without this a refetch
+        // returns a document missing every edit the client already sent, so a
+        // resync test cannot tell a real loss from the harness's own amnesia.
+        state.serverDoc = applyOps(state.serverDoc, ...ops).doc;
         return {
           version: state.serverVersion,
           name: "x",
@@ -146,6 +150,104 @@ describe("studio sync", () => {
 
     expect(state.applied).toHaveLength(1);
     expect(state.applied[0].ops).toHaveLength(3);
+  });
+
+  // The bug behind "I delete a node, add another, and the deleted one comes
+  // back". Reported from the running app; the pure layers were all correct.
+  it("does not lose an in-flight batch when a remote event arrives", async () => {
+    const history = createStudioHistory();
+    let deliver: (event: StudioServerEvent) => void = () => {};
+    const api = makeApi(state, (fn) => {
+      deliver = fn;
+    }) as unknown as { apply: ReturnType<typeof vi.fn> };
+
+    // The server takes a moment to answer, which is the window the bug lives
+    // in: `flush` has taken the batch out of `pending` and is awaiting.
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const realApply = api.apply.getMockImplementation()!;
+    api.apply.mockImplementation(async (...args: never[]) => {
+      await held;
+      return realApply(...args);
+    });
+
+    const sync = createStudioSync({ history, api: api as never });
+    await sync.open("song-1");
+
+    // The document the server would return if asked right now: it does not
+    // have the edit, because the server has not applied it yet.
+    sync.edit([renameOp("Renamed")], { label: "Rename" });
+    expect(sync.doc.value!.name).toBe("Renamed");
+
+    // Started, not awaited: the point is what happens while it is in flight.
+    const flushing = sync.flush().catch(() => {});
+    await Promise.resolve();
+
+    // Another client's edit lands while ours is in flight.
+    deliver({
+      type: "op_applied",
+      version: state.serverVersion + 5,
+      origin: "someone-else",
+      ops: [],
+    } as StudioServerEvent);
+
+    expect(api.apply).toHaveBeenCalledTimes(1);
+    const fetchesBefore = (
+      api as unknown as { fetch: ReturnType<typeof vi.fn> }
+    ).fetch.mock.calls.length;
+
+    release();
+    await flushing;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await sync.flush().catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // The rename was applied locally and sent. Losing it here is exactly the
+    // reported symptom: an edit that was made, and appears to un-happen.
+    expect(sync.doc.value!.name).toBe("Renamed");
+    // The remote event must actually have provoked a refetch, or this test is
+    // green because nothing happened.
+    expect(
+      (api as unknown as { fetch: ReturnType<typeof vi.fn> }).fetch.mock.calls
+        .length,
+    ).toBeGreaterThan(fetchesBefore);
+  });
+
+  it("keeps an in-flight batch when resync is called directly", async () => {
+    // The deferral covers a resync provoked by a remote event, but `resync` is
+    // also a button: the UI offers it, and a user can press it at any moment —
+    // including while a write is in flight. The batch has to survive that too.
+    const history = createStudioHistory();
+    const api = makeApi(state) as unknown as {
+      apply: ReturnType<typeof vi.fn>;
+    };
+
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const realApply = api.apply.getMockImplementation()!;
+    api.apply.mockImplementation(async (...args: never[]) => {
+      await held;
+      return realApply(...args);
+    });
+
+    const sync = createStudioSync({ history, api: api as never });
+    await sync.open("song-1");
+    sync.edit([renameOp("Renamed")], { label: "Rename" });
+
+    const flushing = sync.flush().catch(() => {});
+    await Promise.resolve();
+
+    // The server has not committed yet, so this refetch returns a document
+    // without the rename. The in-flight batch is what puts it back.
+    await sync.resync();
+    expect(sync.doc.value!.name).toBe("Renamed");
+
+    release();
+    await flushing;
   });
 
   it("keeps unacknowledged operations when a write fails", async () => {

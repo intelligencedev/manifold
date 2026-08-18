@@ -61,6 +61,16 @@ export function createStudioSync(options: StudioSyncOptions) {
 
   /** Operations applied locally but not yet acknowledged by the server. */
   let pending: Op[] = [];
+  /**
+   * The batch currently being written.
+   *
+   * Held separately from `pending` so it is still visible to `resync` as
+   * unacknowledged work. Without it, the whole round trip is a window in which
+   * a refetch silently discards an edit the user has already seen applied.
+   */
+  let inFlightBatch: Op[] = [];
+  /** A resync a remote event asked for while a write was in flight. */
+  let resyncWhenSettled = false;
   let inFlight = false;
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
   let stopStream: (() => void) | undefined;
@@ -110,7 +120,17 @@ export function createStudioSync(options: StudioSyncOptions) {
   async function flush(): Promise<void> {
     if (inFlight || pending.length === 0 || !projectId.value) return;
 
+    // The batch stays visible as unacknowledged work for as long as it is in
+    // flight.
+    //
+    // It used to move into a local variable, which left `pending` empty for the
+    // whole round trip — so a `resync` triggered during that window refetched
+    // the server's document and replayed nothing, silently discarding an edit
+    // the user had already seen applied. That is the "I deleted a node and it
+    // came back" bug: the delete was in flight, a remote event arrived, and the
+    // refetched document still had the node.
     const batch = pending;
+    inFlightBatch = batch;
     pending = [];
     inFlight = true;
     state.value = "saving";
@@ -123,6 +143,7 @@ export function createStudioSync(options: StudioSyncOptions) {
         origin,
       );
       version.value = result.version;
+      inFlightBatch = [];
       state.value = "idle";
       lastError.value = "";
     } catch (error) {
@@ -131,6 +152,7 @@ export function createStudioSync(options: StudioSyncOptions) {
       // in the local document, and losing them would leave the client showing
       // an edit the server never received.
       pending = [...batch, ...pending];
+      inFlightBatch = [];
 
       if (isStudioVersionConflict(error)) {
         state.value = "conflict";
@@ -142,6 +164,15 @@ export function createStudioSync(options: StudioSyncOptions) {
       }
     } finally {
       inFlight = false;
+      inFlightBatch = [];
+
+      // A remote event that arrived mid-flight deferred its resync rather than
+      // fetching a document the server was in the middle of changing. Now that
+      // the round trip has settled, it is safe to run.
+      if (resyncWhenSettled) {
+        resyncWhenSettled = false;
+        void resync();
+      }
       if (pending.length > 0 && state.value !== "error") scheduleFlush();
     }
   }
@@ -166,7 +197,10 @@ export function createStudioSync(options: StudioSyncOptions) {
 
     const replayed: Op[] = [];
     let dropped = 0;
-    for (const op of pending) {
+    // In-flight work first: it was applied locally before anything still
+    // queued, so replaying it in the other order would rebuild the document
+    // from operations that never saw each other in that sequence.
+    for (const op of [...inFlightBatch, ...pending]) {
       try {
         next = applyOps(next, op).doc;
         replayed.push(op);
@@ -196,7 +230,9 @@ export function createStudioSync(options: StudioSyncOptions) {
     }
 
     if (event.type === "snapshot") {
-      if (event.version !== version.value) void resync();
+      if (event.version === version.value) return;
+      if (inFlight) resyncWhenSettled = true;
+      else void resync();
       return;
     }
 
@@ -205,7 +241,16 @@ export function createStudioSync(options: StudioSyncOptions) {
     // With unacknowledged local edits, applying a remote batch inline would
     // interleave two histories against different bases. Resync handles that
     // case properly, so defer to it rather than guessing.
-    if (pending.length > 0 || inFlight) {
+    if (inFlight) {
+      // Fetching now would race the write we are waiting on: the server may or
+      // may not have committed it yet, and the answer decides whether our own
+      // edit survives. Deferred until `flush` settles, where the outcome is
+      // known.
+      resyncWhenSettled = true;
+      return;
+    }
+
+    if (pending.length > 0) {
       void resync();
       return;
     }
@@ -252,6 +297,8 @@ export function createStudioSync(options: StudioSyncOptions) {
     doc.value = null;
     projectId.value = "";
     version.value = 0;
+    inFlightBatch = [];
+    resyncWhenSettled = false;
     state.value = "idle";
   }
 

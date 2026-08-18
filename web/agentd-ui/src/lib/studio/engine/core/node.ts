@@ -46,6 +46,26 @@ export interface EngineNode {
 /** How a parameter's value maps onto its control range. */
 export type ParamCurve = "linear" | "exponential";
 
+/**
+ * A choice that is not a number.
+ *
+ * Lives beside {@link ParamSpec} because it is the other half of the same
+ * question — what a node exposes — and because putting it in the registry would
+ * make the registry and this module import each other.
+ *
+ * The distinction is real, not cosmetic. A `ParamSpec` is a continuous value
+ * the engine smooths and modulation can reach; an option is a discrete choice
+ * that changes how the node is *built*, so changing one rebuilds the program.
+ * That is the same line the store already draws between a parameter message and
+ * a structural reload.
+ */
+export interface OptionSpec {
+  name: string;
+  default: string;
+  choices: Array<{ value: string; label: string }>;
+  description?: string;
+}
+
 export interface ParamSpec {
   name: string;
   default: number;

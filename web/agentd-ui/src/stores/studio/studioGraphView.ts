@@ -22,6 +22,7 @@ import {
   GRAPH_NODE_ADD,
   GRAPH_NODE_REMOVE,
   GRAPH_NODE_SET_BYPASS,
+  GRAPH_NODE_SET_PARAMS,
   CANVAS_NODE_CLEAR,
   CANVAS_NODE_MOVE,
   type Op,
@@ -220,6 +221,26 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
     selectedEdges.value = [];
   }
 
+  /**
+   * Writes parameter values.
+   *
+   * `coalesceKey` groups a drag into one undo step. It is per node and per
+   * parameter, so dragging one fader and then another produces two steps rather
+   * than one that undoes both.
+   */
+  function setParams(
+    id: string,
+    params: Record<string, unknown>,
+    coalesceKey?: string,
+  ): void {
+    if (locked.value) return;
+    apply(
+      [{ op: GRAPH_NODE_SET_PARAMS, args: { id, params } }],
+      "Edit parameter",
+      coalesceKey,
+    );
+  }
+
   function setBypass(id: string, bypass: boolean): void {
     if (locked.value) return;
     apply(
@@ -292,6 +313,7 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
     removeNodes,
     deleteSelection,
     setBypass,
+    setParams,
     moveNodes,
     copy,
     paste,

@@ -1,4 +1,6 @@
-import type { EngineNode, ParamSpec } from "../core/node";
+import type { EngineNode, OptionSpec, ParamSpec } from "../core/node";
+
+export type { OptionSpec, ParamSpec };
 
 /**
  * The declaration of a node type.
@@ -66,7 +68,10 @@ export interface NodeManifest {
   inputs: PortSpec[];
   /** Output ports, in order. */
   outputs: PortSpec[];
+  /** Continuous, smoothed, modulatable values. */
   params: ParamSpec[];
+  /** Discrete choices. Changing one rebuilds the node. */
+  options?: OptionSpec[];
   /** True for a node that reads the previous block to break a cycle. */
   breaksCycle?: boolean;
   description?: string;

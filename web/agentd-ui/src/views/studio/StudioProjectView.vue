@@ -78,11 +78,7 @@
         </SplitView>
 
         <InspectorPane title="Inspector">
-          <StudioPlaceholderPanel
-            title="Inspector"
-            phase="Phase 3"
-            note="Manifest-driven widgets for the current selection."
-          />
+          <NodeInspector :view="studio.graph" :doc="studio.doc" />
         </InspectorPane>
       </div>
     </div>
@@ -102,6 +98,7 @@ import MAlert from "@/components/ui/MAlert.vue";
 import MStatus from "@/components/ui/MStatus.vue";
 import SplitView from "@/components/ui/SplitView.vue";
 import GraphCanvas from "@/components/studio/graph/GraphCanvas.vue";
+import NodeInspector from "@/components/studio/graph/NodeInspector.vue";
 import StudioTransportBar from "@/components/studio/transport/StudioTransportBar.vue";
 import StudioPlaceholderPanel from "@/components/studio/StudioPlaceholderPanel.vue";
 

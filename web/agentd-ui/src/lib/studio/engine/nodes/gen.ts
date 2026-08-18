@@ -90,6 +90,21 @@ defineNode({
       { name: "frequency", default: 440, min: 0, max: 20000, smoothingMs: 5 },
       { name: "gain", default: 0.5, min: 0, max: 1, smoothingMs: 10 },
     ],
+    // Declared, because the node has always read it. Undeclared, the inspector
+    // could not offer a waveform at all — a "manifest-driven" panel with a
+    // hardcoded exception for the one node that needed one.
+    options: [
+      {
+        name: "waveform",
+        default: "sine",
+        choices: [
+          { value: "sine", label: "Sine" },
+          { value: "saw", label: "Saw" },
+          { value: "square", label: "Square" },
+          { value: "triangle", label: "Triangle" },
+        ],
+      },
+    ],
   },
   create: (context) => new OscillatorNode(context),
 });

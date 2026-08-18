@@ -85,23 +85,10 @@
       </label>
     </div>
 
-    <!-- The master meter is the fastest confirmation that audio is flowing. -->
-    <div
-      class="flex h-4 w-24 gap-0.5"
-      role="img"
-      :aria-label="`Master level ${meterPercent(0)} percent`"
-    >
-      <div
-        v-for="(level, index) in masterLevels"
-        :key="index"
-        class="relative flex-1 overflow-hidden rounded-1 bg-surface"
-      >
-        <div
-          class="absolute bottom-0 left-0 right-0 transition-[height] duration-75"
-          :class="level >= 0.99 ? 'bg-danger' : 'bg-live'"
-          :style="{ height: `${Math.min(100, level * 100)}%` }"
-        />
-      </div>
+    <!-- The master meter is the fastest confirmation that audio is flowing, and
+         the first surface drawn through the renderer seam. -->
+    <div class="h-5 w-32 overflow-hidden rounded-1 border border-border">
+      <StudioMeterCanvas :peak="studio.masterPeak" :bar-phase="barPhase" />
     </div>
 
     <div class="ml-auto flex items-center gap-2">
@@ -149,6 +136,7 @@
 // playhead would slide out of step with what is being heard.
 import { computed, ref, watch } from "vue";
 
+import StudioMeterCanvas from "@/components/studio/transport/StudioMeterCanvas.vue";
 import MIconButton from "@/components/ui/MIconButton.vue";
 import MStatus from "@/components/ui/MStatus.vue";
 import {
@@ -215,14 +203,24 @@ const secondsLabel = computed(() => {
   return `${minutes}:${rest.toFixed(3).padStart(6, "0")}`;
 });
 
-const masterLevels = computed(() => {
-  const peak = studio.masterPeak;
-  return [peak[0] ?? 0, peak[1] ?? peak[0] ?? 0];
+/**
+ * Position within the current bar, 0..1, for the meter's playhead strip.
+ *
+ * Negative while stopped, which the layout reads as "draw nothing" — a
+ * playhead frozen mid-bar looks like a stuck UI rather than a stopped one.
+ */
+const barPhase = computed(() => {
+  if (!studio.playing) return -1;
+  const tick = Math.round(studio.positionTick);
+  const map = meterMap.value;
+  const bar = map.positionAt(tick).bar;
+  // Measured from the bar's own start and length rather than a fixed ticks-per-
+  // bar, so the phase stays right across a time-signature change.
+  const start = map.barStartTick(bar);
+  const length = map.barStartTick(bar + 1) - start;
+  if (!(length > 0)) return -1;
+  return (tick - start) / length;
 });
-
-function meterPercent(channel: number): number {
-  return Math.round((masterLevels.value[channel] ?? 0) * 100);
-}
 
 const engineState = computed(() => {
   switch (studio.engineStatus) {

@@ -10,3 +10,4 @@ playwright-report
 
 # Kernel probe bundle, built on demand for scripts/studio/wkkernel.swift
 dist-kernelprobe/
+dist-renderprobe/

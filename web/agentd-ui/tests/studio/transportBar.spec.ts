@@ -133,8 +133,14 @@ describe("StudioTransportBar", () => {
 
   it("shows the master level as a meter", async () => {
     const wrapper = mountBar();
-    expect(wrapper.find('[aria-label="Master level 0 percent"]').exists()).toBe(
-      true,
-    );
+    const meter = wrapper.find("canvas[role=img]");
+
+    // Drawn through the renderer seam rather than as stacked divs, so the same
+    // surface can be a waveform later without being rebuilt.
+    expect(meter.exists()).toBe(true);
+    // Decibels, not percent of linear amplitude: half amplitude is -6 dB, not
+    // "50%", and a percentage readout is not a thing anyone mixes against.
+    expect(meter.attributes("aria-label")).toContain("Master level");
+    expect(meter.attributes("aria-label")).toContain("silent");
   });
 });

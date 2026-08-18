@@ -2,7 +2,7 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "composite": true,
-    "types": ["vue"]
+    "types": ["vue", "@webgpu/types"]
   },
   "include": [
     "env.d.ts",

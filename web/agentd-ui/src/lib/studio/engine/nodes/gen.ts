@@ -5,7 +5,9 @@ import { ADSR } from "../dsp/envelope";
 import { NoiseGenerator, Oscillator, type Waveform } from "../dsp/oscillator";
 import { Random } from "../dsp/random";
 import {
+  audioPort,
   defineNode,
+  eventPort,
   numberParam,
   stringParam,
   type NodeContext,
@@ -82,8 +84,7 @@ defineNode({
     title: "Oscillator",
     category: "gen",
     inputs: [],
-    outputs: ["out"],
-    outputChannels: [2],
+    outputs: [audioPort("out")],
     description: "A band-limited tone source.",
     params: [
       { name: "frequency", default: 440, min: 0, max: 20000, smoothingMs: 5 },
@@ -144,8 +145,7 @@ defineNode({
     title: "Noise",
     category: "gen",
     inputs: [],
-    outputs: ["out"],
-    outputChannels: [2],
+    outputs: [audioPort("out")],
     description: "Seeded white noise.",
     params: [{ name: "gain", default: 0.5, min: 0, max: 1, smoothingMs: 10 }],
   },
@@ -235,9 +235,11 @@ defineNode({
     type: "gen.click",
     title: "Metronome",
     category: "gen",
-    inputs: [],
-    outputs: ["out"],
-    outputChannels: [2],
+    // Declared rather than implied: this node is driven entirely by note
+    // events, and a palette that showed it with no inputs would suggest it
+    // makes sound on its own.
+    inputs: [eventPort("notes", "Note events; pitch >= 72 accents")],
+    outputs: [audioPort("out")],
     description: "The metronome click, triggered by note events.",
     params: [
       { name: "gain", default: 0.4, min: 0, max: 1 },

@@ -3,7 +3,12 @@ import type { EventQueue } from "../core/events";
 import { ParamSet, type EngineNode, type RenderContext } from "../core/node";
 import { PeakMeter, RMSMeter } from "../dsp/meter";
 import { clampSample, dbToGain, panGains } from "../dsp/units";
-import { defineNode, numberParam, type NodeContext } from "./registry";
+import {
+  audioPort,
+  defineNode,
+  numberParam,
+  type NodeContext,
+} from "./registry";
 
 /**
  * A node that exposes metering, so the host can read levels without knowing
@@ -140,9 +145,8 @@ defineNode({
     type: "mix.channel",
     title: "Channel",
     category: "mix",
-    inputs: ["in"],
-    outputs: ["out"],
-    outputChannels: [2],
+    inputs: [audioPort("in")],
+    outputs: [audioPort("out")],
     description: "A mixer channel strip: fader, pan, mute and metering.",
     params: channelParams,
   },
@@ -157,9 +161,8 @@ defineNode({
     type: "mix.bus",
     title: "Bus",
     category: "mix",
-    inputs: ["in"],
-    outputs: ["out"],
-    outputChannels: [2],
+    inputs: [audioPort("in")],
+    outputs: [audioPort("out")],
     description: "A summing bus with its own fader and metering.",
     params: channelParams,
   },
@@ -234,9 +237,8 @@ defineNode({
     type: "mix.master",
     title: "Master",
     category: "mix",
-    inputs: ["in"],
-    outputs: ["out"],
-    outputChannels: [2],
+    inputs: [audioPort("in")],
+    outputs: [audioPort("out")],
     description: "The final output stage.",
     params: [
       { name: "gain_db", default: 0, min: -120, max: 12, smoothingMs: 15 },

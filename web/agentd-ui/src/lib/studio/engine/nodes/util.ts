@@ -4,7 +4,12 @@ import { ParamSet, type EngineNode, type RenderContext } from "../core/node";
 import { PeakMeter, RMSMeter } from "../dsp/meter";
 import { dbToGain, panGains } from "../dsp/units";
 import { isMetered, type Metered } from "./mix";
-import { defineNode, numberParam, type NodeContext } from "./registry";
+import {
+  audioPort,
+  defineNode,
+  numberParam,
+  type NodeContext,
+} from "./registry";
 
 /** A plain gain stage. */
 class GainNode implements EngineNode {
@@ -48,9 +53,8 @@ defineNode({
     type: "util.gain",
     title: "Gain",
     category: "util",
-    inputs: ["in"],
-    outputs: ["out"],
-    outputChannels: [2],
+    inputs: [audioPort("in")],
+    outputs: [audioPort("out")],
     description: "Scales a signal.",
     params: [
       { name: "gain_db", default: 0, min: -120, max: 24, smoothingMs: 15 },
@@ -99,9 +103,8 @@ defineNode({
     type: "util.pan",
     title: "Pan",
     category: "util",
-    inputs: ["in"],
-    outputs: ["out"],
-    outputChannels: [2],
+    inputs: [audioPort("in")],
+    outputs: [audioPort("out")],
     description: "Positions a signal in the stereo field.",
     params: [{ name: "pan", default: 0, min: -1, max: 1, smoothingMs: 15 }],
   },
@@ -154,9 +157,8 @@ defineNode({
     type: "util.meter",
     title: "Meter",
     category: "util",
-    inputs: ["in"],
-    outputs: ["out"],
-    outputChannels: [2],
+    inputs: [audioPort("in")],
+    outputs: [audioPort("out")],
     description: "Measures a signal without altering it.",
     params: [],
   },
@@ -208,9 +210,8 @@ defineNode({
     type: "util.feedback",
     title: "Feedback",
     category: "util",
-    inputs: ["in"],
-    outputs: ["out"],
-    outputChannels: [2],
+    inputs: [audioPort("in")],
+    outputs: [audioPort("out")],
     breaksCycle: true,
     description: "Delays by one block so a cycle can exist.",
     params: [],

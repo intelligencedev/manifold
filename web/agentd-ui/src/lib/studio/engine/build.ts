@@ -10,7 +10,12 @@ import type { EngineNode } from "./core/node";
 import "./nodes/gen";
 import "./nodes/mix";
 import "./nodes/util";
-import { nodeDefinition, seedForNode } from "./nodes/registry";
+import {
+  nodeDefinition,
+  seedForNode,
+  audioPortNames,
+  audioPortChannels,
+} from "./nodes/registry";
 import type { StudioProject } from "@/types/studio";
 
 export interface BuildResult {
@@ -70,9 +75,13 @@ export function buildProgram(
     compileNodes.push({
       id: documentNode.id,
       node: instance,
-      inputs: definition.manifest.inputs,
-      outputs: definition.manifest.outputs,
-      outputChannels: definition.manifest.outputChannels,
+      // Audio ports only. The compiler routes sample buffers; control and
+      // event ports are declared for the canvas to validate against and are
+      // delivered by the sequencer and the modulation path instead. Filtering
+      // here keeps `io.inputs[i]` aligned with the audio ports a node reads.
+      inputs: audioPortNames(definition.manifest.inputs),
+      outputs: audioPortNames(definition.manifest.outputs),
+      outputChannels: audioPortChannels(definition.manifest.outputs),
       breaksCycle: definition.manifest.breaksCycle,
     });
   }

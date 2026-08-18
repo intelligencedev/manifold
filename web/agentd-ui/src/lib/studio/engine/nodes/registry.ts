@@ -9,16 +9,63 @@ import type { EngineNode, ParamSpec } from "../core/node";
  * source of truth here would let the UI offer a parameter the engine does not
  * have.
  */
+/**
+ * What a port carries.
+ *
+ * `audio` is a block of samples. `control` is a modulation signal — the same
+ * shape, but read as a value rather than heard, and routed to a parameter
+ * rather than to a bus. `event` is note and transport messages.
+ *
+ * The distinction is what lets the canvas refuse a wire before the engine has
+ * to cope with it: patching an oscillator's output into a cutoff parameter is
+ * meaningful, patching an LFO into a speaker is a mistake worth catching.
+ */
+export type PortKind = "audio" | "control" | "event";
+
+/**
+ * One port on a node.
+ *
+ * Replaces the parallel `outputs`/`outputChannels` arrays this manifest used to
+ * carry. Two arrays indexed in lockstep is a standing invitation to misalign
+ * them — add a port, forget the channel count, and the compiler allocates a
+ * stereo buffer for a mono port with no error anywhere.
+ */
+export interface PortSpec {
+  name: string;
+  kind: PortKind;
+  /**
+   * Channels carried. Audio ports only; defaults to stereo.
+   *
+   * A mono port feeding a stereo bus is adapted by the compiler rather than
+   * refused, because that is what a listener expects to happen.
+   */
+  channels?: number;
+  description?: string;
+}
+
+/** An audio port. Stereo unless told otherwise. */
+export function audioPort(name: string, channels = 2): PortSpec {
+  return { name, kind: "audio", channels };
+}
+
+/** A control-rate modulation port. */
+export function controlPort(name: string, description?: string): PortSpec {
+  return { name, kind: "control", description };
+}
+
+/** A note and transport event port. */
+export function eventPort(name: string, description?: string): PortSpec {
+  return { name, kind: "event", description };
+}
+
 export interface NodeManifest {
   type: string;
   title: string;
   category: "gen" | "util" | "mix" | "inst" | "fx" | "mod" | "io";
-  /** Audio input port names, in order. */
-  inputs: string[];
-  /** Audio output port names, in order. */
-  outputs: string[];
-  /** Channel count per output. */
-  outputChannels: number[];
+  /** Input ports, in order. */
+  inputs: PortSpec[];
+  /** Output ports, in order. */
+  outputs: PortSpec[];
   params: ParamSpec[];
   /** True for a node that reads the previous block to break a cycle. */
   breaksCycle?: boolean;
@@ -101,4 +148,24 @@ export function stringParam(
 ): string {
   const value = params[name];
   return typeof value === "string" && value !== "" ? value : fallback;
+}
+
+/** Names of the audio ports, in declaration order. */
+export function audioPortNames(ports: PortSpec[]): string[] {
+  return ports.filter((port) => port.kind === "audio").map((port) => port.name);
+}
+
+/** Channel counts of the audio ports, aligned with {@link audioPortNames}. */
+export function audioPortChannels(ports: PortSpec[]): number[] {
+  return ports
+    .filter((port) => port.kind === "audio")
+    .map((port) => port.channels ?? 2);
+}
+
+/** Looks up one port by name, whatever its kind. */
+export function findPort(
+  ports: PortSpec[],
+  name: string,
+): PortSpec | undefined {
+  return ports.find((port) => port.name === name);
 }

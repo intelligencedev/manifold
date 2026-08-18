@@ -87,10 +87,32 @@ describe("node registry", () => {
 
   it("declares consistent manifests", () => {
     for (const { manifest } of allNodeDefinitions()) {
-      expect(manifest.outputs.length, manifest.type).toBe(
-        manifest.outputChannels.length,
-      );
       expect(manifest.title, manifest.type).toBeTruthy();
+
+      // Port names must be unique within a side, or an edge naming one is
+      // ambiguous and the compiler resolves it by whichever happens to be
+      // first.
+      for (const side of [manifest.inputs, manifest.outputs]) {
+        const names = side.map((port) => port.name);
+        expect(new Set(names).size, manifest.type).toBe(names.length);
+        for (const port of side) {
+          expect(port.name, manifest.type).toBeTruthy();
+          if (port.kind === "audio") {
+            expect(
+              port.channels ?? 2,
+              `${manifest.type}.${port.name}`,
+            ).toBeGreaterThan(0);
+          } else {
+            // A channel count on a control or event port is a sign someone
+            // copied an audio port and changed only the kind.
+            expect(
+              port.channels,
+              `${manifest.type}.${port.name}`,
+            ).toBeUndefined();
+          }
+        }
+      }
+
       // Parameter names must be unique, or the inspector renders two controls
       // writing to the same value.
       const names = manifest.params.map((p) => p.name);

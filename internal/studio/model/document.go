@@ -570,22 +570,110 @@ func ApplyDefaultTemplate(p Project) Project {
 		return p
 	}
 
+	// A song that plays something.
+	//
+	// A bare oscillator into a channel proves the audio path works and teaches
+	// nothing: it drones the moment the project opens, has no track, and shows
+	// none of what the graph is for. This is the smallest patch that is
+	// recognisably music — an instrument on a track, notes in a clip, and a
+	// modulator shaping the filter — so opening a new song demonstrates the
+	// idea rather than merely making a noise.
+	//
+	// It is silent until the transport rolls, which is what a musician expects
+	// and what a drone very much is not.
+	p.Tracks = []Track{{
+		ID:    "track-lead",
+		Name:  "Lead",
+		Kind:  TrackInstrument,
+		Color: "#5b86ff",
+		Nodes: TrackNodes{Input: "in-lead", Instrument: "synth-lead", Channel: "ch-lead"},
+	}}
+
 	p.Graph.Nodes = []GraphNode{
+		{ID: "in-lead", Type: "io.track_in", Realm: RealmRT, Title: "Notes", TrackID: "track-lead"},
 		{
-			ID: "osc-1", Type: "gen.oscillator", Realm: RealmRT, Title: "Tone",
-			Params: map[string]any{"frequency": 440.0, "gain": 0.3},
+			ID: "synth-lead", Type: "inst.polysynth", Realm: RealmRT, Title: "Lead",
+			TrackID: "track-lead",
+			Params: map[string]any{
+				"gain": 0.22, "cutoff": 1200.0, "resonance": 0.35,
+				"attack": 8.0, "decay": 320.0, "sustain": 0.55, "release": 420.0,
+				"filter_env": 0.55, "detune": 12.0, "waveform": "saw",
+			},
 		},
-		{ID: "ch-1", Type: "mix.channel", Realm: RealmRT, Title: "Channel 1"},
+		{
+			ID: "lfo-filter", Type: "mod.lfo", Realm: RealmRT, Title: "Filter Sweep",
+			Params: map[string]any{"rate": 0.4, "depth": 1.0, "shape": "triangle"},
+		},
+		{ID: "ch-lead", Type: "mix.channel", Realm: RealmRT, Title: "Lead", TrackID: "track-lead"},
 		{ID: "master", Type: "mix.master", Realm: RealmRT, Title: "Master"},
 	}
+
+	// Addressable, because Amount is a pointer: an absent amount means "full
+	// depth", and a template that swept the filter end to end would sound like
+	// a demo rather than a starting point.
+	sweepDepth := 0.35
+
 	p.Graph.Edges = []GraphEdge{
-		{ID: "e-osc-ch", From: Port{Node: "osc-1", Port: "out"}, To: Port{Node: "ch-1", Port: "in"}},
-		{ID: "e-ch-master", From: Port{Node: "ch-1", Port: "out"}, To: Port{Node: "master", Port: "in"}},
+		{ID: "e-in-synth", From: Port{Node: "in-lead", Port: "out"}, To: Port{Node: "synth-lead", Port: "notes"}},
+		{ID: "e-synth-ch", From: Port{Node: "synth-lead", Port: "out"}, To: Port{Node: "ch-lead", Port: "in"}},
+		{ID: "e-ch-master", From: Port{Node: "ch-lead", Port: "out"}, To: Port{Node: "master", Port: "in"}},
+		// Modulation: the LFO opens and closes the synth's filter. Depth is
+		// modest, because a template that sweeps the whole range sounds like a
+		// demo rather than a starting point.
+		{
+			ID:     "e-lfo-cutoff",
+			From:   Port{Node: "lfo-filter", Port: "out"},
+			To:     Port{Node: "synth-lead", Port: "param:cutoff"},
+			Amount: &sweepDepth,
+		},
 	}
+
 	p.Canvas.Nodes = map[string]CanvasNode{
-		"osc-1":  {X: 40, Y: 80},
-		"ch-1":   {X: 280, Y: 80},
-		"master": {X: 520, Y: 80},
+		"in-lead":    {X: 40, Y: 80},
+		"synth-lead": {X: 280, Y: 80},
+		"lfo-filter": {X: 280, Y: 260},
+		"ch-lead":    {X: 540, Y: 80},
+		"master":     {X: 780, Y: 80},
 	}
+
+	// Two bars of a minor arpeggio, so pressing play produces music rather than
+	// a single held note.
+	const beat = PPQ
+	type step struct {
+		tick  int
+		pitch int
+	}
+	pattern := []step{
+		{0, 57}, {beat / 2, 64}, {beat, 60}, {beat * 3 / 2, 67},
+		{beat * 2, 57}, {beat * 5 / 2, 64}, {beat * 3, 60}, {beat * 7 / 2, 69},
+		{beat * 4, 55}, {beat * 9 / 2, 62}, {beat * 5, 58}, {beat * 11 / 2, 65},
+		{beat * 6, 55}, {beat * 13 / 2, 62}, {beat * 7, 58}, {beat * 15 / 2, 67},
+	}
+
+	notes := make([]Note, 0, len(pattern))
+	for i, s := range pattern {
+		notes = append(notes, Note{
+			ID:         fmt.Sprintf("n-%d", i+1),
+			Tick:       s.tick,
+			LengthTick: beat / 2,
+			Pitch:      s.pitch,
+			Velocity:   88,
+		})
+	}
+
+	p.Arrangement.Clips = []Clip{{
+		ID:         "clip-lead",
+		TrackID:    "track-lead",
+		Kind:       ClipMIDI,
+		Name:       "Arp",
+		StartTick:  0,
+		LengthTick: beat * 8,
+		MIDI:       &MIDIClip{Notes: notes},
+	}}
+
+	// A loop over the two bars, enabled, so the pattern repeats while the user
+	// edits it instead of playing once into silence.
+	p.Settings.Loop = Loop{StartTick: 0, EndTick: beat * 8, Enabled: true}
+
 	return p
 }

@@ -259,12 +259,37 @@ func TestDefaultTemplateIsAudibleAndValid(t *testing.T) {
 	for _, node := range p.Graph.Nodes {
 		types[node.Type] = true
 	}
-	require.True(t, types["gen.oscillator"], "something must make a sound")
+	require.True(t, types["inst.polysynth"], "something must make a sound")
 	require.True(t, types["mix.master"], "and it must reach the output")
-	require.Len(t, p.Graph.Edges, 2, "the chain must actually be connected")
+	require.True(t, types["io.track_in"], "notes must have somewhere to enter")
 
-	// Laid out so the canvas is not a pile at the origin.
-	require.Len(t, p.Canvas.Nodes, 3)
+	// Every node is placed, so the canvas is not a pile at the origin.
+	require.Len(t, p.Canvas.Nodes, len(p.Graph.Nodes))
+
+	// The template is a song, not a drone: it has a track, and a clip with
+	// notes in it, so pressing play produces music and releasing it produces
+	// silence.
+	require.Len(t, p.Tracks, 1)
+	require.Len(t, p.Arrangement.Clips, 1)
+	require.NotNil(t, p.Arrangement.Clips[0].MIDI)
+	require.NotEmpty(t, p.Arrangement.Clips[0].MIDI.Notes)
+
+	// The clip's notes reach the instrument through the track's spine.
+	track := p.Tracks[0]
+	require.Equal(t, track.ID, p.Arrangement.Clips[0].TrackID)
+	require.NotEmpty(t, track.Nodes.Instrument)
+
+	var spine bool
+	for _, e := range p.Graph.Edges {
+		if e.From.Node == track.Nodes.Input && e.To.Node == track.Nodes.Instrument {
+			spine = true
+		}
+	}
+	require.True(t, spine, "notes must reach the instrument from the track input")
+
+	// And it loops, so the pattern repeats while the user edits it.
+	require.True(t, p.Settings.Loop.Enabled)
+	require.Greater(t, p.Settings.Loop.EndTick, 0)
 }
 
 func TestDefaultTemplateLeavesAnExistingGraphAlone(t *testing.T) {

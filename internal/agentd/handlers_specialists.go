@@ -357,7 +357,11 @@ func (a *app) applyOrchestratorUpdate(ctx context.Context, sp persist.Specialist
 	if a.engine == nil {
 		return errors.New("orchestrator overlay requires an initialized agent engine")
 	}
-	provider := specialists.ApplyOrchestratorConfig(a.cfg, sp)
+	// The named secret holds the credential; resolve it so the live LLM client
+	// is built with the key the operator selected. The reference itself is what
+	// gets persisted below, never the resolved value.
+	apiKeySecret := strings.TrimSpace(sp.APIKeySecret)
+	provider := specialists.ApplyOrchestratorConfig(a.cfg, a.resolveSpecialistAPIKey(ctx, systemUserID, sp))
 
 	llm, err := a.buildProvider(a.cfg.LLMClient)
 	if err != nil {
@@ -388,6 +392,7 @@ func (a *app) applyOrchestratorUpdate(ctx context.Context, sp persist.Specialist
 		AllowTools:                 append([]string(nil), a.cfg.ToolAllowList...),
 		System:                     a.orchestratorSystemPrompt(),
 		Provider:                   provider,
+		APIKeySecret:               apiKeySecret,
 		ExtraParams:                sp.ExtraParams,
 		SummaryContextWindowTokens: sp.SummaryContextWindowTokens,
 		Harness:                    sp.Harness,
@@ -407,6 +412,11 @@ func (a *app) applyOrchestratorUpdate(ctx context.Context, sp persist.Specialist
 		toSave.Model = a.cfg.LLMClient.OpenAI.Model
 		toSave.ExtraHeaders = a.cfg.LLMClient.OpenAI.ExtraHeaders
 		toSave.ReasoningEffort = sp.ReasoningEffort
+	}
+	if apiKeySecret != "" {
+		// The resolved credential lives in the live config; keep it out of the
+		// inline column so the secret stays the single source of truth.
+		toSave.APIKey = ""
 	}
 	toSave.UserID = systemUserID
 	if _, err := a.specStore.Upsert(ctx, systemUserID, toSave); err != nil {

@@ -88,6 +88,24 @@ describe("MCPServersPanel", () => {
     expect(wrapper.find('[data-test="command"]').exists()).toBe(false);
   });
 
+  it("preserves newlines while entering local arguments", async () => {
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    await wrapper.find('[data-test="add-server"]').trigger("click");
+
+    const args = wrapper.find('[data-test="args"]');
+    const textarea = args.element as HTMLTextAreaElement;
+    textarea.value = "--first\n";
+    await args.trigger("input");
+
+    expect(textarea.value).toBe("--first\n");
+
+    textarea.value = "--first\n--second";
+    await args.trigger("input");
+
+    expect(textarea.value).toBe("--first\n--second");
+  });
+
   // Switching an existing local server to Remote must not submit its stale
   // command alongside the new URL.
   it("clears command when saving a server switched to remote", async () => {

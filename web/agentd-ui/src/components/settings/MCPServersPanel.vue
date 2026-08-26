@@ -111,10 +111,10 @@ function useRemoteTransport() {
 
 function setArgs(value: string) {
   if (!draft.value) return;
-  draft.value.args = value
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+  // Keep empty lines while editing so the textarea's controlled value does
+  // not erase the newline just entered. Blank arguments are removed when the
+  // request payload is built below.
+  draft.value.args = value.split("\n");
 }
 
 // Masked secrets are omitted so the server preserves the stored value. Fields
@@ -124,6 +124,7 @@ function payload(): CreateMCPServerRequest {
   const current = draft.value!;
   const base: CreateMCPServerRequest = {
     ...current,
+    args: (current.args || []).map((arg) => arg.trim()).filter(Boolean),
     env: stripUnchangedSecrets(current.env, current.envSecretKeys || []),
     headers: stripUnchangedSecrets(
       current.headers,

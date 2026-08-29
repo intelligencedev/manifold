@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -75,19 +76,60 @@ func TestTTSEndpoint_BorrowsProviderKeyForSameHostedHost(t *testing.T) {
 	require.True(t, backend.hosted)
 }
 
-// An explicit tts.apiKey wins over the orchestrator's, and is what makes a
-// hosted backend on a different host than the chat provider usable.
+// A named secret is the credential the Settings picker writes; it resolves
+// per request, so rotating the secret needs no restart.
+func TestTTSEndpoint_ResolvesAPIKeySecret(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Config{TTS: config.TTSConfig{
+		BaseURL:      "https://api.openai.com/v1",
+		APIKeySecret: "tts-secret",
+	}}
+	a := ttsTestApp(cfg)
+	a.namedSecretsStore = newTestSecretsStore(t, "tts-secret", "resolved-key")
+	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
+
+	backend, problem := a.ttsEndpoint(req)
+
+	require.Empty(t, problem)
+	require.Equal(t, "resolved-key", backend.apiKey)
+	require.True(t, backend.hosted)
+}
+
+// A selection pointing at a deleted secret leaves the endpoint with no
+// credential. There is no inline fallback to hide behind, so the request is
+// refused with a message naming the fix rather than sent anonymously.
+func TestTTSEndpoint_RefusesWhenSelectedSecretIsMissing(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Config{TTS: config.TTSConfig{
+		BaseURL:      "https://api.openai.com/v1",
+		APIKeySecret: "deleted",
+	}}
+	a := ttsTestApp(cfg)
+	a.namedSecretsStore = newTestSecretsStore(t, "other", "value")
+	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
+
+	backend, problem := a.ttsEndpoint(req)
+
+	require.Empty(t, backend.baseURL)
+	require.Contains(t, problem, "tts.apiKeySecret")
+}
+
+// The TTS credential wins over the orchestrator's, and is what makes a hosted
+// backend on a different host than the chat provider usable.
 func TestTTSEndpoint_PrefersConfiguredKey(t *testing.T) {
 	t.Parallel()
 
 	cfg := &config.Config{TTS: config.TTSConfig{
-		BaseURL: "https://api.openai.com/v1",
-		APIKey:  "tts-key",
+		BaseURL:      "https://api.openai.com/v1",
+		APIKeySecret: "tts-secret",
 	}}
 	cfg.LLMClient.Provider = "openrouter"
 	cfg.LLMClient.OpenAI.BaseURL = "https://openrouter.ai/api/v1"
 	cfg.LLMClient.OpenAI.APIKey = "chat-key"
 	a := ttsTestApp(cfg)
+	a.namedSecretsStore = newTestSecretsStore(t, "tts-secret", "tts-key")
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
 	backend, problem := a.ttsEndpoint(req)
@@ -113,7 +155,7 @@ func TestTTSEndpoint_RefusesUncredentialedHostedBackend(t *testing.T) {
 	backend, problem := a.ttsEndpoint(req)
 
 	require.Empty(t, backend.baseURL)
-	require.Contains(t, problem, "tts.apiKey")
+	require.Contains(t, problem, "tts.apiKeySecret")
 }
 
 // With no tts block, borrow the orchestrator's provider so speech works without
@@ -222,9 +264,13 @@ func TestTTSHandler_CredentialsConfiguredHostedBaseURL(t *testing.T) {
 	defer upstream.Close()
 
 	// httptest listens on loopback, which ttsEndpoint reads as a sidecar, so
-	// the credential has to come from an explicit tts.apiKey here.
-	cfg := &config.Config{TTS: config.TTSConfig{BaseURL: upstream.URL + "/v1", APIKey: "tts-key"}}
+	// the credential has to come from an explicit tts.apiKeySecret here.
+	cfg := &config.Config{TTS: config.TTSConfig{
+		BaseURL:      upstream.URL + "/v1",
+		APIKeySecret: "tts-secret",
+	}}
 	a := ttsTestApp(cfg)
+	a.namedSecretsStore = newTestSecretsStore(t, "tts-secret", "tts-key")
 
 	req := httptest.NewRequest(http.MethodPost, "/tts", strings.NewReader(`{"text":"hello"}`))
 	rec := httptest.NewRecorder()
@@ -232,4 +278,119 @@ func TestTTSHandler_CredentialsConfiguredHostedBaseURL(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, "Bearer tts-key", gotAuth)
+}
+
+// Voice and language are server config now, so a client that sends neither —
+// which is every browser client after the Browser TTS panel was removed — must
+// still get the operator's choices.
+func TestTTSHandler_AppliesConfiguredVoiceAndLang(t *testing.T) {
+	t.Parallel()
+
+	var got map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("\x00\x01\x02\x03"))
+	}))
+	defer upstream.Close()
+
+	cfg := &config.Config{TTS: config.TTSConfig{
+		BaseURL:    upstream.URL + "/v1",
+		Voice:      "serena",
+		Lang:       "ko",
+		TotalSteps: 8,
+		Speed:      1.2,
+	}}
+	a := ttsTestApp(cfg)
+
+	req := httptest.NewRequest(http.MethodPost, "/tts", strings.NewReader(`{"text":"hello"}`))
+	rec := httptest.NewRecorder()
+	a.ttsHandler()(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, "serena", got["voice"])
+	require.Equal(t, "ko", got["lang"])
+	// Diffusion controls are born-engine parameters; no OpenAI-compatible
+	// /audio/speech accepts them, so they must not be forwarded.
+	require.NotContains(t, got, "totalSteps")
+	require.NotContains(t, got, "speed")
+}
+
+// An explicit request value still wins: /tts is also the Reachy Mini bot's
+// endpoint, and it picks its own voice per utterance.
+func TestTTSHandler_RequestVoiceOverridesConfig(t *testing.T) {
+	t.Parallel()
+
+	var got map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("\x00\x01"))
+	}))
+	defer upstream.Close()
+
+	cfg := &config.Config{TTS: config.TTSConfig{
+		BaseURL: upstream.URL + "/v1",
+		Voice:   "serena",
+		Lang:    "ko",
+	}}
+	a := ttsTestApp(cfg)
+
+	req := httptest.NewRequest(http.MethodPost, "/tts",
+		strings.NewReader(`{"text":"hello","voice":"aiden","lang":"en"}`))
+	rec := httptest.NewRecorder()
+	a.ttsHandler()(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "aiden", got["voice"])
+	require.Equal(t, "en", got["lang"])
+}
+
+// The born engine takes each control from the request when usable, else from
+// config. An out-of-range request value must fall through to the operator's
+// setting rather than to the engine's own default.
+func TestBornTTSOptions_FallsBackToConfig(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.TTSConfig{Lang: "ko", TotalSteps: 7, Speed: 1.3}
+
+	opts := bornTTSOptions(ttsRequest{}, cfg)
+	require.Equal(t, "ko", opts.Lang)
+	require.Equal(t, 7, opts.TotalSteps)
+	require.InDelta(t, 1.3, opts.Speed, 1e-9)
+
+	opts = bornTTSOptions(ttsRequest{Lang: "en", TotalSteps: 3, Speed: 0.9}, cfg)
+	require.Equal(t, "en", opts.Lang)
+	require.Equal(t, 3, opts.TotalSteps)
+	require.InDelta(t, 0.9, opts.Speed, 1e-9)
+
+	opts = bornTTSOptions(ttsRequest{TotalSteps: 99, Speed: 42}, cfg)
+	require.Equal(t, 7, opts.TotalSteps, "an out-of-range request must not discard the configured value")
+	require.InDelta(t, 1.3, opts.Speed, 1e-9)
+}
+
+// The browser cannot infer whether new conversations should speak; it is the
+// one TTS setting the client reads back from the server.
+func TestTTSSettingsHandler_PublishesDefaultEnabled(t *testing.T) {
+	t.Parallel()
+
+	a := ttsTestApp(&config.Config{TTS: config.TTSConfig{DefaultEnabled: true}})
+	rec := httptest.NewRecorder()
+	a.ttsSettingsHandler()(rec, httptest.NewRequest(http.MethodGet, "/api/tts/settings", nil))
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Equal(t, true, body["defaultEnabled"])
+}
+
+// It publishes settings; it must never be a second way to change them.
+func TestTTSSettingsHandler_RejectsWrites(t *testing.T) {
+	t.Parallel()
+
+	a := ttsTestApp(&config.Config{})
+	rec := httptest.NewRecorder()
+	a.ttsSettingsHandler()(rec, httptest.NewRequest(http.MethodPost, "/api/tts/settings", nil))
+
+	require.Equal(t, http.StatusMethodNotAllowed, rec.Code)
 }

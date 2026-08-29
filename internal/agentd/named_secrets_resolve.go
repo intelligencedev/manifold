@@ -48,6 +48,41 @@ func resolveEmbeddingAPIKey(ctx context.Context, store persist.NamedSecretsStore
 	cfg.Embedding.APIKey = value
 }
 
+// resolveTTSAPIKey returns the value behind tts.apiKeySecret, or "" when none is
+// selected or the selection no longer resolves. There is no inline alternative:
+// the speech credential is always a reference to a stored secret. Resolution
+// runs per request rather than at startup so rotating the secret in
+// Settings > Secrets takes effect without restarting the server.
+func (a *app) resolveTTSAPIKey(ctx context.Context, userID int64) string {
+	name := strings.TrimSpace(a.cfg.TTS.APIKeySecret)
+	if name == "" || a.namedSecretsStore == nil {
+		return ""
+	}
+	// The Settings picker lists the requesting user's secrets, so look there
+	// first. tts is server-level config, so a deployment-wide secret owned by
+	// the system user is the other place the selection can legitimately live.
+	value, ok := a.namedSecretValue(ctx, userID, name)
+	if !ok && userID != systemUserID {
+		value, ok = a.namedSecretValue(ctx, systemUserID, name)
+	}
+	if !ok {
+		log.Warn().Str("secret", name).Msg("tts_api_key_secret_unresolved")
+		return ""
+	}
+	return value
+}
+
+// namedSecretValue reads one secret, reporting only usable (present, non-empty)
+// values so callers can fall through to another owner or an inline default.
+func (a *app) namedSecretValue(ctx context.Context, userID int64, name string) (string, bool) {
+	value, ok, err := a.namedSecretsStore.GetValue(ctx, userID, name)
+	if err != nil || !ok {
+		return "", false
+	}
+	value = strings.TrimSpace(value)
+	return value, value != ""
+}
+
 func (a *app) resolveSpecialistsAPIKeys(ctx context.Context, userID int64, list []persist.Specialist) []persist.Specialist {
 	if len(list) == 0 {
 		return list

@@ -1,35 +1,25 @@
-import type { PresetVoiceId } from "./constants";
-import { PRESET_VOICE_IDS } from "./constants";
-
 export const TTS_SETTINGS_STORAGE_KEY = "manifold.ui.supertonic-tts";
 
-export type CustomVoiceStyle = {
-  id: string;
-  name: string;
-  /** Voice Builder JSON (style_ttl + style_dp) */
-  style: unknown;
-  createdAt: string;
-};
-
+/**
+ * Client-held TTS state. Every synthesis parameter — engine, endpoint,
+ * credential, voice, language, steps, speed — now lives in the server's `tts`
+ * config block and is edited in Settings > Integrations > Text to speech, so
+ * nothing here describes *how* speech is rendered.
+ *
+ * What remains is which conversations speak: `defaultEnabled` mirrors the
+ * server's `tts.defaultEnabled` (fetched, not edited here), and
+ * `sessionEnabled` records the per-conversation toggle, which is a runtime
+ * choice rather than configuration.
+ */
 export type SupertonicTtsSettings = {
-  /** Global default for new chat sessions */
+  /** Server default for new chat sessions, from GET /tts/settings. */
   defaultEnabled: boolean;
-  voiceId: string;
-  language: string;
-  totalSteps: number;
-  speed: number;
-  customVoices: CustomVoiceStyle[];
   /** sessionId -> enabled */
   sessionEnabled: Record<string, boolean>;
 };
 
 const DEFAULT_SETTINGS: SupertonicTtsSettings = {
   defaultEnabled: false,
-  voiceId: "M1",
-  language: "en",
-  totalSteps: 5,
-  speed: 1.05,
-  customVoices: [],
   sessionEnabled: {},
 };
 
@@ -37,21 +27,8 @@ function isClient(): boolean {
   return typeof window !== "undefined" && typeof localStorage !== "undefined";
 }
 
-function clamp(n: number, min: number, max: number): number {
-  if (!Number.isFinite(n)) return min;
-  return Math.min(max, Math.max(min, n));
-}
-
 export function defaultSupertonicTtsSettings(): SupertonicTtsSettings {
-  return {
-    ...DEFAULT_SETTINGS,
-    customVoices: [],
-    sessionEnabled: {},
-  };
-}
-
-export function isPresetVoiceId(id: string): id is PresetVoiceId {
-  return (PRESET_VOICE_IDS as readonly string[]).includes(id);
+  return { ...DEFAULT_SETTINGS, sessionEnabled: {} };
 }
 
 export function loadSupertonicTtsSettings(): SupertonicTtsSettings {
@@ -76,51 +53,17 @@ export function saveSupertonicTtsSettings(
   );
 }
 
+/**
+ * Reads whatever is in storage into the current shape. Payloads written before
+ * the settings moved server-side carry voice/language/steps/speed and imported
+ * Voice Builder styles; those keys are dropped rather than migrated, because
+ * the server now owns each of them.
+ */
 export function normalizeSettings(
   input: Partial<SupertonicTtsSettings> | null | undefined,
 ): SupertonicTtsSettings {
   const base = defaultSupertonicTtsSettings();
   if (!input || typeof input !== "object") return base;
-
-  const voiceId =
-    typeof input.voiceId === "string" && input.voiceId.trim()
-      ? input.voiceId.trim()
-      : base.voiceId;
-  const language =
-    typeof input.language === "string" && input.language.trim()
-      ? input.language.trim()
-      : base.language;
-  const totalSteps = clamp(
-    typeof input.totalSteps === "number" ? input.totalSteps : base.totalSteps,
-    1,
-    20,
-  );
-  const speed = clamp(
-    typeof input.speed === "number" ? input.speed : base.speed,
-    0.7,
-    1.6,
-  );
-  const customVoices = Array.isArray(input.customVoices)
-    ? input.customVoices
-        .filter((v): v is CustomVoiceStyle =>
-          Boolean(
-            v &&
-            typeof v === "object" &&
-            typeof (v as CustomVoiceStyle).id === "string" &&
-            typeof (v as CustomVoiceStyle).name === "string" &&
-            (v as CustomVoiceStyle).style != null,
-          ),
-        )
-        .map((v) => ({
-          id: v.id,
-          name: v.name,
-          style: v.style,
-          createdAt:
-            typeof v.createdAt === "string"
-              ? v.createdAt
-              : new Date().toISOString(),
-        }))
-    : [];
 
   const sessionEnabled: Record<string, boolean> = {};
   if (input.sessionEnabled && typeof input.sessionEnabled === "object") {
@@ -131,22 +74,6 @@ export function normalizeSettings(
 
   return {
     defaultEnabled: Boolean(input.defaultEnabled),
-    voiceId,
-    language,
-    totalSteps,
-    speed,
-    customVoices,
     sessionEnabled,
   };
-}
-
-export function isValidVoiceStylePayload(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  const style = value as Record<string, unknown>;
-  const ttl = style.style_ttl as Record<string, unknown> | undefined;
-  const dp = style.style_dp as Record<string, unknown> | undefined;
-  if (!ttl || !dp) return false;
-  if (!Array.isArray(ttl.dims) || !Array.isArray(ttl.data)) return false;
-  if (!Array.isArray(dp.dims) || !Array.isArray(dp.data)) return false;
-  return true;
 }

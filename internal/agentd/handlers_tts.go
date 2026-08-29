@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"manifold/internal/config"
 )
 
 // ttsRequest is the robot-facing /tts payload.
@@ -61,22 +63,20 @@ func (a *app) ttsHandler() http.HandlerFunc {
 			return
 		}
 
-		voice := strings.TrimSpace(req.Voice)
-		if voice == "" {
-			voice = strings.TrimSpace(a.cfg.TTS.Voice)
-		}
-
 		payload := map[string]any{
 			"input":           req.Text,
-			"voice":           voice,
+			"voice":           ttsVoice(req, a.cfg.TTS),
 			"response_format": "pcm",
 		}
 		if model := strings.TrimSpace(a.cfg.TTS.Model); model != "" {
 			payload["model"] = model
 		}
-		if lang := strings.TrimSpace(req.Lang); lang != "" {
+		if lang := ttsLang(req, a.cfg.TTS); lang != "" {
 			payload["lang"] = lang
 		}
+		// totalSteps and speed are deliberately absent: they are diffusion
+		// controls the born engine understands and no OpenAI-compatible
+		// /audio/speech accepts.
 		bodyBytes, _ := json.Marshal(payload)
 
 		reqURL := strings.TrimRight(backend.baseURL, "/") + "/audio/speech"
@@ -165,6 +165,41 @@ func (a *app) ttsHandler() http.HandlerFunc {
 	}
 }
 
+// ttsVoice resolves the voice for a request: an explicit one from the caller,
+// else the configured default. Settings > Integrations > Text to speech is the
+// only place a voice is chosen now, so a client that sends none is the norm
+// rather than the exception.
+func ttsVoice(req ttsRequest, cfg config.TTSConfig) string {
+	if voice := strings.TrimSpace(req.Voice); voice != "" {
+		return voice
+	}
+	return strings.TrimSpace(cfg.Voice)
+}
+
+// ttsLang resolves the language the same way.
+func ttsLang(req ttsRequest, cfg config.TTSConfig) string {
+	if lang := strings.TrimSpace(req.Lang); lang != "" {
+		return lang
+	}
+	return strings.TrimSpace(cfg.Lang)
+}
+
+// ttsSettingsHandler publishes the TTS settings a browser client needs but
+// cannot infer. Everything else about speech is server-side now, so this is
+// deliberately not a second editing surface: it is read-only, and the config
+// endpoint remains the only writer.
+func (a *app) ttsSettingsHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"defaultEnabled": a.cfg.TTS.DefaultEnabled,
+		})
+	}
+}
+
 // openAIPCMSampleRate is the rate OpenAI-compatible providers emit for
 // response_format "pcm". They send no X-Sample-Rate header to describe it.
 const openAIPCMSampleRate = 24000
@@ -188,11 +223,11 @@ type ttsBackend struct {
 // from a backend they did not know was being called without a key.
 func (a *app) ttsEndpoint(r *http.Request) (ttsBackend, string) {
 	configured := strings.TrimSpace(a.cfg.TTS.BaseURL)
-	configuredKey := strings.TrimSpace(a.cfg.TTS.APIKey)
 
 	// Single-user desktop runs have no authenticated principal; the orchestrator
 	// overlay for user 0 is the right card there, so an error is not fatal.
 	userID, _ := a.requireUserID(r)
+	configuredKey := a.resolveTTSAPIKey(r.Context(), userID)
 	orchestrator := a.orchestratorSpecialist(r.Context(), userID)
 	providerBase := strings.TrimSpace(orchestrator.BaseURL)
 	providerKey := strings.TrimSpace(orchestrator.APIKey)
@@ -209,7 +244,7 @@ func (a *app) ttsEndpoint(r *http.Request) (ttsBackend, string) {
 		return ttsBackend{baseURL: providerBase, apiKey: providerKey, hosted: true}, ""
 	}
 
-	// An explicit tts.apiKey is the operator saying what this endpoint wants.
+	// A selected tts.apiKeySecret is the operator saying what this endpoint wants.
 	if configuredKey != "" {
 		return ttsBackend{baseURL: configured, apiKey: configuredKey, hosted: !isLocalTTSHost(configured)}, ""
 	}
@@ -224,7 +259,7 @@ func (a *app) ttsEndpoint(r *http.Request) (ttsBackend, string) {
 	if providerKey != "" && sameTTSHost(configured, providerBase) {
 		return ttsBackend{baseURL: configured, apiKey: providerKey, hosted: true}, ""
 	}
-	return ttsBackend{}, "tts backend " + configured + " needs a credential: set tts.apiKey"
+	return ttsBackend{}, "tts backend " + configured + " needs a credential: set tts.apiKeySecret"
 }
 
 // isLocalTTSHost reports whether a base URL names a sidecar rather than a hosted

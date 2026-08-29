@@ -154,6 +154,7 @@ func TestTTSHandlerAgainstLiveSidecar(t *testing.T) {
 }
 
 func TestTTSBornEngineRequiresModelDir(t *testing.T) {
+	isolateModelDirCandidates(t)
 	a := &app{
 		cfg:        &config.Config{TTS: config.TTSConfig{Engine: "born"}},
 		httpClient: http.DefaultClient,
@@ -163,6 +164,31 @@ func TestTTSBornEngineRequiresModelDir(t *testing.T) {
 	a.ttsHandler()(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503 (body: %s)", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "tts.modelDir") {
+		t.Fatalf("the 503 should name the setting to fix, got: %s", rec.Body.String())
+	}
+}
+
+// An empty tts.modelDir with a model directory sitting in a conventional
+// location used to 503 before loading anything, which reached the user as
+// silence in chat with no visible reason. Discovery must run first.
+func TestTTSBornEngineDiscoversModelDir(t *testing.T) {
+	isolateModelDirCandidates(t)
+	t.Setenv("SUPERTONIC_MODEL_DIR", writeBornModelDir(t, "M1"))
+	a := &app{
+		cfg:        &config.Config{TTS: config.TTSConfig{Engine: "born"}},
+		httpClient: http.DefaultClient,
+	}
+	req := httptest.NewRequest(http.MethodPost, "/tts", strings.NewReader(`{"text":"hi"}`))
+	rec := httptest.NewRecorder()
+	a.ttsHandler()(rec, req)
+
+	// The stub directory has no real ONNX graphs, so loading still fails — but
+	// it must fail at load, proving the discovered path was used rather than
+	// rejected as unconfigured.
+	if strings.Contains(rec.Body.String(), "no Supertonic model directory") {
+		t.Fatalf("discovery was skipped: %s", rec.Body.String())
 	}
 }
 
@@ -178,7 +204,7 @@ func TestBornTTSOptions(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			opts := bornTTSOptions(test.req)
+			opts := bornTTSOptions(test.req, config.TTSConfig{})
 			if opts.TotalSteps != test.steps || opts.Speed != test.speed {
 				t.Fatalf("options = steps %d speed %v, want steps %d speed %v", opts.TotalSteps, opts.Speed, test.steps, test.speed)
 			}

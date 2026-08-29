@@ -1,8 +1,9 @@
 // @ts-nocheck
 // Server-backed TTS engine: instead of running Supertonic in-browser via
 // onnxruntime-web (WebGPU/WASM), stream audio from Manifold's host-side /tts
-// endpoint (tts.engine = born | supertonic). Mirrors the public surface of
-// ./engine's supertonicEngine so the store and streamer use it unchanged.
+// endpoint (tts.engine = born | supertonic). It sends text and nothing else:
+// voice, language and the diffusion controls are server config, edited in
+// Settings > Integrations > Text to speech.
 //
 // Why host-side for THIS workload: ~380 MB of weights per client download, and
 // born runs the same graphs on the GPU in pure Go (gogpu/wgpu). It is not a
@@ -85,19 +86,10 @@ class ServerTtsEngine {
     return true;
   }
 
-  onProgress(): () => void {
-    return () => {};
-  }
-
   onStatus(listener: (status: EngineStatus) => void): () => void {
     this.statusListeners.add(listener);
     listener(this.status);
     return () => this.statusListeners.delete(listener);
-  }
-
-  setCustomVoices(): void {
-    // Custom voices are a client-side (WebGPU) feature; the host engine uses
-    // preset voices only. No-op here.
   }
 
   // Parses SSE frames out of `text`, emitting each PCM chunk. Shared by the
@@ -153,10 +145,6 @@ class ServerTtsEngine {
       }
     }
     return { sampleRate, total, failed, rest };
-  }
-
-  async ensureReady(): Promise<void> {
-    // Host renders on demand; nothing to load in the browser.
   }
 
   async synthesize(options: SynthesizeOptions): Promise<SynthesizeResult> {

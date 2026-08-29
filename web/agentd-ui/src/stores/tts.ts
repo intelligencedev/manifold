@@ -2,18 +2,13 @@ import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 import {
   defaultSupertonicTtsSettings,
-  isValidVoiceStylePayload,
   loadSupertonicTtsSettings,
   normalizeSettings,
   saveSupertonicTtsSettings,
-  type CustomVoiceStyle,
   type SupertonicTtsSettings,
 } from "@/lib/tts/supertonic/settings";
-import {
-  PRESET_VOICE_IDS,
-  type EngineStatus,
-  type SupertonicLoadProgress,
-} from "@/lib/tts/supertonic/constants";
+import { fetchTtsSettings } from "@/api/tts";
+import type { EngineStatus } from "@/lib/tts/supertonic/constants";
 import { serverEngine as supertonicEngine } from "@/lib/tts/supertonic/serverEngine";
 import { SupertonicStreamer } from "@/lib/tts/supertonic/streamer";
 
@@ -21,8 +16,6 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
   const settings = ref<SupertonicTtsSettings>(loadSupertonicTtsSettings());
   const engineStatus = ref<EngineStatus>(supertonicEngine.getStatus());
   const engineError = ref("");
-  const progress = ref<SupertonicLoadProgress | null>(null);
-  const backend = ref<"webgpu" | "wasm" | "server" | null>(null);
   const realtimeSessions = ref<Record<string, boolean>>({});
   const speakingSessions = ref<Record<string, boolean>>({});
 
@@ -42,13 +35,23 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
   if (typeof window !== "undefined") {
     supertonicEngine.onStatus((status) => {
       engineStatus.value = status;
-      backend.value = supertonicEngine.getBackend();
       engineError.value = supertonicEngine.getError();
     });
-    supertonicEngine.onProgress((p) => {
-      progress.value = p;
-    });
-    supertonicEngine.setCustomVoices(settings.value.customVoices);
+  }
+
+  /**
+   * Pulls the server's tts.defaultEnabled. Speech settings are server-owned, so
+   * this is the one value the client cannot decide for itself. A failure leaves
+   * the last known value in place: voice output should not flip on or off
+   * because a single request did not land.
+   */
+  async function loadServerSettings() {
+    try {
+      const { defaultEnabled } = await fetchTtsSettings();
+      patchSettings({ defaultEnabled });
+    } catch (error) {
+      console.warn("Failed to load TTS settings:", error);
+    }
   }
 
   function persist() {
@@ -57,7 +60,6 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
 
   function patchSettings(partial: Partial<SupertonicTtsSettings>) {
     settings.value = normalizeSettings({ ...settings.value, ...partial });
-    supertonicEngine.setCustomVoices(settings.value.customVoices);
     persist();
   }
 
@@ -76,22 +78,7 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
       [sessionId]: enabled,
     };
     patchSettings({ sessionEnabled: next });
-    if (enabled) {
-      try {
-        await ensureEngine();
-      } catch (error) {
-        console.warn("Failed to bootstrap Supertonic TTS:", error);
-      }
-    } else {
-      streamer.stop(sessionId);
-    }
-  }
-
-  async function ensureEngine() {
-    await supertonicEngine.ensureReady({
-      customVoices: settings.value.customVoices,
-    });
-    backend.value = supertonicEngine.getBackend();
+    if (!enabled) streamer.stop(sessionId);
   }
 
   async function unlockAudio() {
@@ -154,89 +141,28 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
     return streamer.gracefulStop(sessionId);
   }
 
-  function importCustomVoice(name: string, style: unknown): string {
-    if (!isValidVoiceStylePayload(style)) {
-      throw new Error(
-        "Invalid Voice Builder JSON. Expected style_ttl and style_dp tensors.",
-      );
-    }
-    const id = `custom_${Date.now().toString(36)}_${Math.random()
-      .toString(36)
-      .slice(2, 7)}`;
-    const entry: CustomVoiceStyle = {
-      id,
-      name: name.trim() || "Custom voice",
-      style,
-      createdAt: new Date().toISOString(),
-    };
-    const customVoices = [...settings.value.customVoices, entry];
-    patchSettings({ customVoices, voiceId: id });
-    return id;
-  }
-
-  function removeCustomVoice(id: string) {
-    const customVoices = settings.value.customVoices.filter((v) => v.id !== id);
-    const voiceId =
-      settings.value.voiceId === id ? "M1" : settings.value.voiceId;
-    patchSettings({ customVoices, voiceId });
-  }
-
-  const voiceOptions = computed(() => {
-    const presets = PRESET_VOICE_IDS.map((id) => ({
-      id,
-      label: id.startsWith("M")
-        ? `Male ${id.slice(1)} (${id})`
-        : `Female ${id.slice(1)} (${id})`,
-      value: id,
-    }));
-    const customs = settings.value.customVoices.map((v) => ({
-      id: v.id,
-      label: `${v.name} (custom)`,
-      value: v.id,
-    }));
-    return [...presets, ...customs];
-  });
-
-  const statusLabel = computed(() => {
-    switch (engineStatus.value) {
-      case "downloading":
-        return progress.value
-          ? `Downloading ${progress.value.file || "models"} (${progress.value.current}/${progress.value.total})`
-          : "Downloading Supertonic…";
-      case "loading":
-        return progress.value?.stage === "session"
-          ? `Loading ${progress.value.file}`
-          : "Loading Supertonic…";
-      case "ready":
-        return backend.value
-          ? `Ready (${backend.value.toUpperCase()})`
-          : "Ready";
-      case "error":
-        return engineError.value || "TTS model error";
-      default:
-        return "Idle";
-    }
-  });
+  // The host renders on demand, so there is no download or warm-up to report:
+  // the engine is ready until a request fails.
+  const statusLabel = computed(() =>
+    engineStatus.value === "error"
+      ? engineError.value || "TTS backend error"
+      : "Ready",
+  );
 
   return {
     settings,
     engineStatus,
     engineError,
-    progress,
-    backend,
     realtimeSessions,
     speakingSessions,
     statusLabel,
-    voiceOptions,
     isEnabledForSession,
     setSessionEnabled,
-    ensureEngine,
+    loadServerSettings,
     unlockAudio,
     setRealtimeSession,
     isSpeakingForSession,
     patchSettings,
-    importCustomVoice,
-    removeCustomVoice,
     beginAssistantSpeech,
     pushAssistantDelta,
     finalizeAssistantSpeech,

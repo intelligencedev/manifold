@@ -1,7 +1,14 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
+import { ref, type Ref } from "vue";
+
+import type { NamedSecret } from "@/api/secrets";
 
 import ConfigValueField from "@/components/settings/ConfigValueField.vue";
+import {
+  namedSecretsKey,
+  namedSecretsLoadingKey,
+} from "@/components/settings/namedSecretsInjection";
 import { llmProviderBackend } from "@/constants/llmProviders";
 
 describe("ConfigValueField LLM clients", () => {
@@ -104,5 +111,67 @@ describe("ConfigValueField flattening", () => {
     expect(wrapper.find("select[data-llm-provider]").exists()).toBe(false);
     // Follows the outer provider rather than the stored one.
     expect(wrapper.find("#config-maxtokens").exists()).toBe(true);
+  });
+});
+
+describe("ConfigValueField secret references", () => {
+  const secrets = ref([
+    { name: "OPENROUTER_KEY", description: "shared LLM key" },
+    { name: "TTS_KEY", description: "" },
+  ]) as Ref<NamedSecret[]>;
+
+  function mountTTS(apiKeySecret: string) {
+    return mount(ConfigValueField, {
+      props: {
+        label: "Text to speech",
+        modelValue: {
+          baseURL: "https://openrouter.ai/api/v1",
+          apiKey: "[REDACTED]",
+          apiKeySecret,
+        },
+        root: true,
+      },
+      global: {
+        provide: {
+          [namedSecretsKey as symbol]: secrets,
+          [namedSecretsLoadingKey as symbol]: ref(false),
+        },
+      },
+    });
+  }
+
+  it("offers the configured secrets instead of a text box", () => {
+    const wrapper = mountTTS("TTS_KEY");
+
+    const select = wrapper.get("select#config-apikeysecret");
+    expect(
+      select.findAll("option").map((option) => option.attributes("value")),
+    ).toEqual(["", "OPENROUTER_KEY", "TTS_KEY"]);
+    expect((select.element as HTMLSelectElement).value).toBe("TTS_KEY");
+    // The credential itself stays a masked input; only the reference is a picker.
+    expect(wrapper.get("input#config-apikey").attributes("type")).toBe(
+      "password",
+    );
+  });
+
+  it("keeps a deleted secret selectable so saving does not drop it", () => {
+    const wrapper = mountTTS("REMOVED_KEY");
+
+    const options = wrapper
+      .get("select#config-apikeysecret")
+      .findAll("option")
+      .map((option) => option.text());
+    expect(options).toContain("REMOVED_KEY (missing secret)");
+  });
+
+  it("emits the chosen secret name", async () => {
+    const wrapper = mountTTS("");
+
+    await wrapper.get("select#config-apikeysecret").setValue("OPENROUTER_KEY");
+
+    const emitted = wrapper.emitted("update:modelValue");
+    expect(emitted?.at(-1)?.[0]).toMatchObject({
+      apiKeySecret: "OPENROUTER_KEY",
+    });
   });
 });

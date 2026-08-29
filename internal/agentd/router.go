@@ -148,6 +148,10 @@ func registerAgentRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/audio/", a.audioServeHandler())
 	mux.HandleFunc("/stt", a.sttHandler())
 	mux.HandleFunc("/tts", a.ttsHandler())
+	// Under /api because the UI reads it through apiClient; /tts itself stays
+	// unprefixed for the external speech clients (the Reachy Mini bot).
+	mux.HandleFunc("/api/tts/settings", a.ttsSettingsHandler())
+	mux.HandleFunc("/api/tts/born", a.ttsBornHandler())
 }
 
 func registerMCPRoutes(mux *http.ServeMux, a *app) {

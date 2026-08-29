@@ -1730,222 +1730,6 @@
         </fieldset>
       </template>
 
-      <!-- Browser TTS (Supertonic) -->
-      <template v-if="activeSection === 'browserTts'">
-        <fieldset class="space-y-4">
-          <legend class="text-sm font-semibold text-foreground">
-            Browser text-to-speech (Supertonic)
-          </legend>
-          <p class="text-xs text-subtle-foreground">
-            Supertonic runs entirely in the browser via ONNX Runtime Web (WebGPU
-            with WASM fallback). Models download automatically the first time
-            TTS is enabled. Custom voices are Voice Builder JSON exports
-            (style_ttl + style_dp) — on-device cloning is not available in the
-            open WebGPU path. If the speech backend rejects a preset with
-            "Unsupported speakers", pick "Other" under Voice and type one of the
-            names it lists instead.
-          </p>
-          <div
-            class="rounded-md border border-border/70 bg-surface-muted/40 p-3 text-xs text-subtle-foreground"
-          >
-            Engine status:
-            <span class="font-medium text-foreground">{{
-              ttsStatusLabel
-            }}</span>
-          </div>
-          <label class="inline-flex items-center gap-2">
-            <input
-              id="tts-default-enabled"
-              type="checkbox"
-              class="h-4 w-4"
-              v-model="ttsDefaultEnabled"
-            />
-            <span class="text-sm text-foreground"
-              >Enable TTS by default for new conversations</span
-            >
-          </label>
-          <div class="grid gap-4 grid-cols-2">
-            <div class="space-y-1">
-              <label
-                for="tts-voice"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >Voice</label
-              >
-              <DropdownSelect
-                id="tts-voice"
-                v-model="ttsVoiceSelection"
-                :options="ttsVoiceOptions"
-                size="sm"
-                class="w-full"
-                aria-label="TTS voice"
-              />
-              <div v-if="ttsVoiceIsManual" class="space-y-1 pt-1">
-                <input
-                  id="tts-voice-manual"
-                  v-model="ttsManualVoice"
-                  type="text"
-                  spellcheck="false"
-                  autocapitalize="none"
-                  autocorrect="off"
-                  class="w-full rounded-md border border-border bg-surface px-2 py-1 text-sm text-foreground"
-                  placeholder="e.g. serena"
-                  aria-label="TTS voice name"
-                  @change="commitTtsManualVoice"
-                  @keyup.enter="commitTtsManualVoice"
-                />
-                <p class="text-[11px] text-subtle-foreground">
-                  Sent to the speech backend as-is. Current:
-                  <span class="font-mono text-foreground">{{
-                    ttsStore.settings.voiceId
-                  }}</span>
-                </p>
-              </div>
-            </div>
-            <div class="space-y-1">
-              <label
-                for="tts-lang"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >Language</label
-              >
-              <DropdownSelect
-                id="tts-lang"
-                v-model="ttsLanguage"
-                :options="ttsLanguageOptions"
-                size="sm"
-                class="w-full"
-                aria-label="TTS language"
-              />
-            </div>
-            <div class="space-y-1">
-              <label
-                for="tts-steps"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >Denoising steps</label
-              >
-              <input
-                id="tts-steps"
-                type="number"
-                min="1"
-                max="20"
-                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                v-model.number="ttsTotalSteps"
-              />
-              <p class="text-xs text-subtle-foreground">
-                Higher quality with more steps (slower). Default 5.
-              </p>
-            </div>
-            <div class="space-y-1">
-              <label
-                for="tts-speed"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >Speed</label
-              >
-              <input
-                id="tts-speed"
-                type="number"
-                min="0.7"
-                max="1.6"
-                step="0.01"
-                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                v-model.number="ttsSpeed"
-              />
-              <p class="text-xs text-subtle-foreground">
-                Recommended 0.9–1.5 (default 1.05).
-              </p>
-            </div>
-          </div>
-          <div class="space-y-2">
-            <h3 class="text-sm font-medium text-foreground">
-              Import custom voice (Voice Builder JSON)
-            </h3>
-            <p class="text-xs text-subtle-foreground">
-              Export a voice from Supertone Voice Builder and import the JSON
-              here. Native browser voice cloning is not part of the open
-              Supertonic WebGPU package.
-            </p>
-            <div class="grid gap-3 grid-cols-[1fr_auto] items-end">
-              <div class="space-y-1">
-                <label
-                  for="tts-custom-name"
-                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >Display name</label
-                >
-                <input
-                  id="tts-custom-name"
-                  type="text"
-                  v-model="ttsCustomVoiceName"
-                  placeholder="My voice"
-                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                />
-              </div>
-              <label
-                class="inline-flex cursor-pointer items-center justify-center rounded bg-accent px-3 py-2 text-xs font-semibold text-accent-foreground hover:bg-accent/90"
-              >
-                Choose JSON
-                <input
-                  type="file"
-                  accept="application/json,.json"
-                  class="hidden"
-                  @change="onTtsCustomVoiceFile"
-                />
-              </label>
-            </div>
-            <p
-              v-if="ttsCustomVoiceError"
-              class="text-xs text-danger-foreground"
-            >
-              {{ ttsCustomVoiceError }}
-            </p>
-            <p
-              v-if="ttsCustomVoiceSuccess"
-              class="text-xs text-accent-foreground"
-            >
-              {{ ttsCustomVoiceSuccess }}
-            </p>
-            <div v-if="ttsCustomVoices.length" class="space-y-2">
-              <div
-                v-for="voice in ttsCustomVoices"
-                :key="voice.id"
-                class="flex items-center justify-between gap-3 rounded border border-border/70 bg-surface-muted/50 px-3 py-2"
-              >
-                <div class="min-w-0">
-                  <p class="truncate text-sm text-foreground">
-                    {{ voice.name }}
-                  </p>
-                  <p class="truncate text-[11px] text-subtle-foreground">
-                    {{ voice.id }}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  class="rounded border border-danger/50 px-2 py-1 text-xs text-danger-foreground hover:bg-danger/10"
-                  @click="removeTtsCustomVoice(voice.id)"
-                >
-                  Remove
-                </button>
-              </div>
-            </div>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <button
-              type="button"
-              class="rounded bg-accent px-3 py-2 text-xs font-semibold text-accent-foreground hover:bg-accent/90 disabled:opacity-60"
-              :disabled="ttsBusy"
-              @click="bootstrapTtsEngine"
-            >
-              {{ ttsBusy ? "Bootstrapping…" : "Download / bootstrap model" }}
-            </button>
-            <button
-              type="button"
-              class="rounded border border-border/70 px-3 py-2 text-xs font-semibold hover:border-border"
-              @click="saveTtsSettings"
-            >
-              Save browser TTS settings
-            </button>
-          </div>
-        </fieldset>
-      </template>
-
       <!-- Integrations -->
       <template v-if="activeSection === 'integrations'">
         <fieldset class="space-y-4">
@@ -1955,6 +1739,16 @@
           <ConfigGroupsForm
             :config="agentdSettings.serverConfig"
             :groups="integrationConfigGroups"
+            :saving="agentdSaving"
+            @save="saveConfigGroup"
+          />
+          <!-- tts gets a purpose-built editor instead of a group in the list
+               above: which fields matter depends on the engine, and born needs
+               a model path and voice list the generic editor cannot discover. -->
+          <TtsSettingsPanel
+            :config="agentdSettings.serverConfig"
+            :secrets="namedSecrets"
+            :secrets-loading="namedSecretsLoading"
             :saving="agentdSaving"
             @save="saveConfigGroup"
           />
@@ -1980,7 +1774,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   fetchAgentdSettings,
@@ -2008,10 +1802,12 @@ import {
   enableDesktopNotifications,
   type DesktopNotificationState,
 } from "@/lib/desktopNotifications";
-import { availableLanguages } from "@/lib/tts/supertonic/constants";
-import { useTtsStore } from "@/stores/tts";
 import DropdownSelect from "@/components/DropdownSelect.vue";
 import { listNamedSecrets, type NamedSecret } from "@/api/secrets";
+import {
+  namedSecretsKey,
+  namedSecretsLoadingKey,
+} from "@/components/settings/namedSecretsInjection";
 import MCPServersPanel from "@/components/settings/MCPServersPanel.vue";
 import NamedSecretsPanel from "@/components/settings/NamedSecretsPanel.vue";
 import ConfigGroupsForm, {
@@ -2020,6 +1816,7 @@ import ConfigGroupsForm, {
 import ExecutionPolicyEditor from "@/components/settings/ExecutionPolicyEditor.vue";
 import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
+import TtsSettingsPanel from "@/components/settings/TtsSettingsPanel.vue";
 import { useThemeStore } from "@/stores/theme";
 import type { ThemeChoice } from "@/theme/themes";
 import { alertDialog } from "@/lib/dialogs";
@@ -2129,140 +1926,6 @@ async function toggleDesktopNotifications() {
 }
 
 const STORAGE_KEY = "agentd.ui.settings";
-
-const ttsStore = useTtsStore();
-const ttsDefaultEnabled = computed({
-  get: () => ttsStore.settings.defaultEnabled,
-  set: (v: boolean) => ttsStore.patchSettings({ defaultEnabled: Boolean(v) }),
-});
-const ttsLanguage = computed({
-  get: () => ttsStore.settings.language,
-  set: (v: string) => ttsStore.patchSettings({ language: String(v || "en") }),
-});
-const ttsTotalSteps = computed({
-  get: () => ttsStore.settings.totalSteps,
-  set: (v: number) => ttsStore.patchSettings({ totalSteps: Number(v) || 5 }),
-});
-const ttsSpeed = computed({
-  get: () => ttsStore.settings.speed,
-  set: (v: number) => ttsStore.patchSettings({ speed: Number(v) || 1.05 }),
-});
-// Preset ids are Supertonic's own (M1..F5); a self-hosted speech backend may
-// expose an entirely different roster ("serena", "uncle_fu", ...), which it
-// rejects with an "Unsupported speakers" 502. This sentinel lets the voice be
-// typed in for those backends instead of being limited to the built-in list.
-const MANUAL_VOICE_OPTION = "__manual__";
-const ttsVoiceOptions = computed(() => [
-  ...ttsStore.voiceOptions,
-  {
-    id: MANUAL_VOICE_OPTION,
-    label: "Other (type a voice name)…",
-    value: MANUAL_VOICE_OPTION,
-  },
-]);
-
-function isKnownTtsVoice(id: string): boolean {
-  return ttsStore.voiceOptions.some((option) => option.value === id);
-}
-
-const ttsManualVoiceForced = ref(false);
-const ttsManualVoice = ref(
-  isKnownTtsVoice(ttsStore.settings.voiceId) ? "" : ttsStore.settings.voiceId,
-);
-const ttsVoiceIsManual = computed(
-  () =>
-    ttsManualVoiceForced.value || !isKnownTtsVoice(ttsStore.settings.voiceId),
-);
-const ttsVoiceSelection = computed({
-  get: () =>
-    ttsVoiceIsManual.value ? MANUAL_VOICE_OPTION : ttsStore.settings.voiceId,
-  set: (v: string) => {
-    if (v === MANUAL_VOICE_OPTION) {
-      ttsManualVoiceForced.value = true;
-      return;
-    }
-    ttsManualVoiceForced.value = false;
-    ttsStore.patchSettings({ voiceId: v });
-  },
-});
-
-function commitTtsManualVoice() {
-  const voiceId = ttsManualVoice.value.trim();
-  // An empty box keeps the previous voice rather than snapping back to a preset
-  // the backend may not support either.
-  if (!voiceId || voiceId === ttsStore.settings.voiceId) return;
-  ttsStore.patchSettings({ voiceId });
-}
-
-watch(
-  () => ttsStore.settings.voiceId,
-  (voiceId) => {
-    if (isKnownTtsVoice(voiceId)) ttsManualVoiceForced.value = false;
-    else if (ttsManualVoice.value.trim() !== voiceId)
-      ttsManualVoice.value = voiceId;
-  },
-);
-const ttsLanguageOptions = computed(() =>
-  availableLanguages.map((code) => ({
-    id: code,
-    label: code,
-    value: code,
-  })),
-);
-const ttsStatusLabel = computed(() => ttsStore.statusLabel);
-const ttsBusy = computed(
-  () =>
-    ttsStore.engineStatus === "downloading" ||
-    ttsStore.engineStatus === "loading",
-);
-const ttsCustomVoices = computed(() => ttsStore.settings.customVoices);
-const ttsCustomVoiceName = ref("");
-const ttsCustomVoiceError = ref("");
-const ttsCustomVoiceSuccess = ref("");
-
-async function bootstrapTtsEngine() {
-  ttsCustomVoiceError.value = "";
-  try {
-    await ttsStore.ensureEngine();
-    ttsCustomVoiceSuccess.value = "Supertonic model ready.";
-  } catch (error) {
-    ttsCustomVoiceError.value =
-      error instanceof Error ? error.message : String(error);
-  }
-}
-
-function saveTtsSettings() {
-  // Settings patchers already persist; this is a convenience affordance.
-  if (ttsVoiceIsManual.value) commitTtsManualVoice();
-  ttsStore.patchSettings({});
-  ttsCustomVoiceSuccess.value = "Browser TTS settings saved.";
-}
-
-async function onTtsCustomVoiceFile(event: Event) {
-  const input = event.target as HTMLInputElement | null;
-  const file = input?.files?.[0];
-  ttsCustomVoiceError.value = "";
-  ttsCustomVoiceSuccess.value = "";
-  if (!file) return;
-  try {
-    const textContent = await file.text();
-    const parsed = JSON.parse(textContent);
-    const name =
-      ttsCustomVoiceName.value.trim() || file.name.replace(/\.json$/i, "");
-    ttsStore.importCustomVoice(name, parsed);
-    ttsCustomVoiceName.value = "";
-    ttsCustomVoiceSuccess.value = `Imported voice "${name}".`;
-  } catch (error) {
-    ttsCustomVoiceError.value =
-      error instanceof Error ? error.message : String(error);
-  } finally {
-    if (input) input.value = "";
-  }
-}
-
-function removeTtsCustomVoice(id: string) {
-  ttsStore.removeCustomVoice(id);
-}
 
 type Settings = {
   apiUrl: string;
@@ -2955,7 +2618,6 @@ type SectionKey =
   | "databases"
   | "runtime"
   | "integrations"
-  | "browserTts"
   | "mcp"
   | "secrets";
 const sections: { key: SectionKey; label: string }[] = [
@@ -2973,7 +2635,6 @@ const sections: { key: SectionKey; label: string }[] = [
   { key: "databases", label: "Databases" },
   { key: "runtime", label: "Runtime & Tools" },
   { key: "integrations", label: "Integrations" },
-  { key: "browserTts", label: "Browser TTS" },
   { key: "mcp", label: "MCP Servers" },
 ];
 /** Retired section keys, so existing deep links still land somewhere useful. */
@@ -2981,10 +2642,16 @@ const SECTION_ALIASES: Record<string, SectionKey> = { archaeology: "memory" };
 const route = useRoute();
 const router = useRouter();
 
-// Named secrets back the embedding credential picker.
+// Named secrets back the embedding credential picker and every *apiKeySecret
+// field the nested config editors render.
 const namedSecrets = ref<NamedSecret[]>([]);
 const namedSecretsLoading = ref(false);
 const namedSecretsError = ref("");
+
+// ConfigValueField is recursive, so the list is provided once here rather than
+// threaded down through every nested field.
+provide(namedSecretsKey, namedSecrets);
+provide(namedSecretsLoadingKey, namedSecretsLoading);
 
 const embedSecretOptions = computed(() => {
   const options = [
@@ -3050,7 +2717,6 @@ const sectionDescriptions: Record<SectionKey, string> = {
   databases: "Primary, search, vector, and graph database connection settings.",
   runtime: "Harness, tokenization, evaluation, and agent-runtime controls.",
   integrations: "Authentication, messaging, and speech configuration.",
-  browserTts: "Client-side Supertonic WebGPU voice for chat replies.",
   mcp: "Manage Model Context Protocol servers and connections.",
 };
 
@@ -3153,11 +2819,6 @@ const integrationConfigGroups: ConfigGroup[] = [
     key: "auth",
     title: "Authentication",
     description: "OIDC, OAuth2, session, cookie, and domain-access settings.",
-  },
-  {
-    key: "tts",
-    title: "Text to speech",
-    description: "Speech endpoint, model, and voice defaults.",
   },
   {
     key: "stt",

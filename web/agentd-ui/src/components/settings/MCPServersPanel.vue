@@ -171,6 +171,51 @@ async function save() {
   }
 }
 
+// Flip a server on or off without reopening the editor, so an endpoint that is
+// temporarily down can be parked instead of deleted and retyped later.
+async function toggleDisabled(server: MCPServer) {
+  error.value = "";
+  if (server.source === "config") {
+    error.value =
+      "This server is defined in config; set disabled there instead.";
+    return;
+  }
+  const disabled = !server.disabled;
+  // Snapshot a copy so rollback cannot share the live reactive array.
+  const previous = servers.value.slice();
+  servers.value = servers.value.map((entry) =>
+    entry.name === server.name
+      ? { ...entry, disabled, status: disabled ? "disabled" : "connected" }
+      : entry,
+  );
+  try {
+    // PUT replaces the record, so resend the whole row with only `disabled`
+    // changed. The list response omits secret values entirely rather than
+    // masking them, and the API folds stored secrets back into any key it does
+    // not receive, so round-tripping the row cannot erase them.
+    await updateMCPServer(server.name, {
+      name: server.name,
+      command: server.command,
+      args: server.args,
+      env: server.env,
+      envSecretKeys: server.envSecretKeys,
+      url: server.url,
+      headers: server.headers,
+      headerSecretKeys: server.headerSecretKeys,
+      origin: server.origin,
+      protocolVersion: server.protocolVersion,
+      keepAliveSeconds: server.keepAliveSeconds,
+      oauthClientId: server.oauthClientId,
+      disabled,
+    });
+  } catch (e) {
+    servers.value = previous;
+    error.value = message(e, "Failed to update MCP server");
+    return;
+  }
+  await refresh();
+}
+
 async function removeServer(server: MCPServer) {
   error.value = "";
   if (server.source === "config") {
@@ -257,7 +302,23 @@ defineExpose({ refresh });
           <div class="flex items-center gap-2">
             <span class="font-mono text-[11px]">{{ server.status }}</span>
             <button
-              v-if="server.url"
+              type="button"
+              class="rounded-sm border border-border px-2 py-1 font-mono text-[11px]"
+              :data-test="`toggle-${server.name}`"
+              :disabled="server.source === 'config'"
+              :title="
+                server.source === 'config'
+                  ? 'Defined in config; set disabled there instead'
+                  : server.disabled
+                    ? 'Connect this server again'
+                    : 'Keep the configuration but stop connecting to this server'
+              "
+              @click.stop.prevent="toggleDisabled(server)"
+            >
+              {{ server.disabled ? "Enable" : "Disable" }}
+            </button>
+            <button
+              v-if="server.url && !server.disabled"
               type="button"
               class="rounded-sm border border-border px-2 py-1 font-mono text-[11px]"
               :data-test="`connect-${server.name}`"

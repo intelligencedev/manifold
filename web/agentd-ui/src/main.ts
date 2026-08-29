@@ -47,6 +47,9 @@ app.use(VueQueryPlugin, {
 useThemeStore();
 
 const tts = useTtsStore();
+// tts.defaultEnabled is server config; pull it before the first conversation
+// opens so a new chat speaks (or stays quiet) the way the operator set it.
+void tts.loadServerSettings();
 onAssistantDelta((sessionId, assistantId, delta) => {
   tts.pushAssistantDelta(sessionId, assistantId, delta);
 });

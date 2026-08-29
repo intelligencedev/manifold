@@ -4,11 +4,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"strings"
 	"sync"
 
 	"github.com/intelligencedev/born/supertonic"
 	"github.com/rs/zerolog/log"
+
+	"manifold/internal/config"
 )
 
 // bornTTSHolder lazily loads the in-process pure-Go Supertonic engine once per
@@ -44,9 +45,12 @@ func (h *bornTTSHolder) close() {
 // frames (base64 PCM16 + rate) the sidecar proxy path emits, so clients like
 // the Reachy Mini bot cannot tell the engines apart.
 func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsRequest) {
-	modelDir := strings.TrimSpace(a.cfg.TTS.ModelDir)
+	modelDir := resolveBornModelDir(a.cfg.TTS.ModelDir)
 	if modelDir == "" {
-		http.Error(w, "tts.modelDir not configured for born engine", http.StatusServiceUnavailable)
+		http.Error(w, "born engine has no Supertonic model directory: set tts.modelDir "+
+			"(Settings > Integrations > Text to speech), or place one at "+
+			"$SUPERTONIC_MODEL_DIR or ~/.cache/manifold/supertonic-models",
+			http.StatusServiceUnavailable)
 		return
 	}
 	tts, err := a.bornTTS.get(modelDir)
@@ -56,10 +60,7 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 		return
 	}
 
-	voice := strings.TrimSpace(req.Voice)
-	if voice == "" {
-		voice = strings.TrimSpace(a.cfg.TTS.Voice)
-	}
+	voice := ttsVoice(req, a.cfg.TTS)
 	if voice == "" {
 		voice = "M1"
 	}
@@ -84,7 +85,7 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 
 	rate := tts.SampleRate()
 	seq := 0
-	err = tts.SynthesizeStream(req.Text, voice, bornTTSOptions(req),
+	err = tts.SynthesizeStream(req.Text, voice, bornTTSOptions(req, a.cfg.TTS),
 		func(wav []float32) error {
 			if ctxErr := r.Context().Err(); ctxErr != nil {
 				return ctxErr // client went away (barge-in); stop synthesizing
@@ -120,13 +121,25 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 	writeFrame(map[string]any{"type": "done", "rate": rate})
 }
 
-func bornTTSOptions(req ttsRequest) supertonic.Options {
-	opts := supertonic.Options{Lang: strings.TrimSpace(req.Lang)}
-	if req.TotalSteps >= 1 && req.TotalSteps <= 20 {
+// bornTTSOptions takes each control from the request when the caller supplied a
+// usable value, else from config. Out-of-range values fall through to the
+// configured default rather than to the engine's, so a bad request cannot
+// silently ignore what the operator set.
+func bornTTSOptions(req ttsRequest, cfg config.TTSConfig) supertonic.Options {
+	opts := supertonic.Options{Lang: ttsLang(req, cfg)}
+	if inBornStepRange(req.TotalSteps) {
 		opts.TotalSteps = req.TotalSteps
+	} else if inBornStepRange(cfg.TotalSteps) {
+		opts.TotalSteps = cfg.TotalSteps
 	}
-	if req.Speed >= 0.7 && req.Speed <= 1.6 {
+	if inBornSpeedRange(req.Speed) {
 		opts.Speed = req.Speed
+	} else if inBornSpeedRange(cfg.Speed) {
+		opts.Speed = cfg.Speed
 	}
 	return opts
 }
+
+func inBornStepRange(steps int) bool { return steps >= 1 && steps <= 20 }
+
+func inBornSpeedRange(speed float64) bool { return speed >= 0.7 && speed <= 1.6 }

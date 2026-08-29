@@ -1,0 +1,41 @@
+import { apiClient } from "@/api/clientCore";
+
+/**
+ * The TTS settings a browser client needs but cannot infer. Everything else
+ * about speech — engine, endpoint, credential, voice, language, steps, speed —
+ * is server-side config, edited in Settings > Integrations > Text to speech.
+ */
+export type TtsSettings = {
+  /** Server default for whether new conversations speak. */
+  defaultEnabled: boolean;
+};
+
+export async function fetchTtsSettings(): Promise<TtsSettings> {
+  const { data } = await apiClient.get<TtsSettings>("/tts/settings");
+  return { defaultEnabled: Boolean(data?.defaultEnabled) };
+}
+
+/**
+ * What the Text to speech settings panel needs to configure the in-process
+ * `born` engine: where a Supertonic model directory is and which voices it
+ * ships. Discovery is server-side because the path is a server-local path.
+ */
+export type TtsBornInfo = {
+  modelDir: string;
+  /** "configured" (tts.modelDir), "discovered", or "" when none was found. */
+  source: string;
+  voices: string[];
+  ready: boolean;
+  problem?: string;
+};
+
+export async function fetchTtsBornInfo(): Promise<TtsBornInfo> {
+  const { data } = await apiClient.get<TtsBornInfo>("/tts/born");
+  return {
+    modelDir: data?.modelDir ?? "",
+    source: data?.source ?? "",
+    voices: Array.isArray(data?.voices) ? data.voices : [],
+    ready: Boolean(data?.ready),
+    problem: data?.problem ?? "",
+  };
+}

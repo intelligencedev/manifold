@@ -65,13 +65,7 @@ describe("SupertonicStreamer", () => {
     );
 
     const streamer = new SupertonicStreamer({
-      getSettings: () => ({
-        language: "en",
-        voiceId: "M1",
-        totalSteps: 8,
-        speed: 1,
-        customVoices: [],
-      }),
+      getSettings: () => ({ defaultEnabled: true, sessionEnabled: {} }),
       isEnabledForSession: () => true,
     });
 
@@ -110,13 +104,7 @@ describe("SupertonicStreamer", () => {
     );
     const states: boolean[] = [];
     const streamer = new SupertonicStreamer({
-      getSettings: () => ({
-        language: "en",
-        voiceId: "M1",
-        totalSteps: 8,
-        speed: 1,
-        customVoices: [],
-      }),
+      getSettings: () => ({ defaultEnabled: true, sessionEnabled: {} }),
       isEnabledForSession: () => true,
       isRealtimeSession: () => true,
       onPlaybackStateChange: (_sessionId, speaking) => states.push(speaking),
@@ -165,13 +153,7 @@ describe("SupertonicStreamer", () => {
       },
     );
     const streamer = new SupertonicStreamer({
-      getSettings: () => ({
-        language: "en",
-        voiceId: "M1",
-        totalSteps: 8,
-        speed: 1,
-        customVoices: [],
-      }),
+      getSettings: () => ({ defaultEnabled: true, sessionEnabled: {} }),
       isEnabledForSession: () => true,
     });
 
@@ -220,13 +202,7 @@ describe("SupertonicStreamer", () => {
     );
     const states: boolean[] = [];
     const streamer = new SupertonicStreamer({
-      getSettings: () => ({
-        language: "en",
-        voiceId: "M1",
-        totalSteps: 8,
-        speed: 1,
-        customVoices: [],
-      }),
+      getSettings: () => ({ defaultEnabled: true, sessionEnabled: {} }),
       isEnabledForSession: () => true,
       onPlaybackStateChange: (_sessionId, speaking) => states.push(speaking),
     });

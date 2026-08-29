@@ -284,21 +284,12 @@ export class SupertonicStreamer {
   }
 
   private async speakChunk(stream: ActiveStream, text: string) {
-    const settings = this.options.getSettings();
-    await supertonicEngine.ensureReady({
-      customVoices: settings.customVoices,
-    });
     if (stream.abort.signal.aborted) return;
 
+    // Text only: voice, language, steps and speed are server config now, so
+    // sending client copies could only ever contradict what the operator set.
     await supertonicEngine.synthesizeStream(
-      {
-        text,
-        lang: settings.language,
-        voiceId: settings.voiceId,
-        totalSteps: settings.totalSteps,
-        speed: settings.speed,
-        signal: stream.abort.signal,
-      },
+      { text, signal: stream.abort.signal },
       async (samples, sampleRate) => {
         if (stream.abort.signal.aborted || !samples.length) return;
         await this.enqueueAudio(

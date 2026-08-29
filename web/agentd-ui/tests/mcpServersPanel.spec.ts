@@ -188,4 +188,52 @@ describe("MCPServersPanel", () => {
     expect(deleteMCPServer).not.toHaveBeenCalled();
     expect(wrapper.find('[data-test="error"]').text()).toMatch(/config/i);
   });
+
+  // Parking a server that is temporarily down should not mean deleting it and
+  // retyping the whole configuration when it comes back.
+  it("disables a server in place, preserving its configuration", async () => {
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+
+    await wrapper.find('[data-test="toggle-brave"]').trigger("click");
+    await flushPromises();
+
+    expect(updateMCPServer).toHaveBeenCalledTimes(1);
+    const [name, payload] = vi.mocked(updateMCPServer).mock.calls[0];
+    expect(name).toBe("brave");
+    expect(payload.disabled).toBe(true);
+    // Everything else must round-trip, or the toggle silently guts the record.
+    expect(payload.command).toBe("docker");
+    expect(payload.args).toEqual(["run", "-i", "--rm", "mcp/brave-search"]);
+    expect(payload.env).toEqual({ BRAVE_MCP_TRANSPORT: "stdio" });
+  });
+
+  it("re-enables a disabled server", async () => {
+    vi.mocked(listMCPServers).mockResolvedValue([
+      { ...braveServer, disabled: true, status: "disabled" as const },
+    ]);
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="toggle-brave"]').text()).toBe("Enable");
+    await wrapper.find('[data-test="toggle-brave"]').trigger("click");
+    await flushPromises();
+
+    expect(vi.mocked(updateMCPServer).mock.calls[0][1].disabled).toBe(false);
+  });
+
+  // A config-file server has no DB row to write, so the toggle must not pretend
+  // otherwise — the same reason Delete refuses it.
+  it("refuses to toggle a config-defined server", async () => {
+    vi.mocked(listMCPServers).mockResolvedValue([
+      { ...braveServer, source: "config" as const },
+    ]);
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+
+    expect(
+      wrapper.find('[data-test="toggle-brave"]').attributes("disabled"),
+    ).toBeDefined();
+    expect(updateMCPServer).not.toHaveBeenCalled();
+  });
 });

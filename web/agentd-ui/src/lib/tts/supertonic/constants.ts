@@ -15,22 +15,11 @@
 // See wiki/architecture/compute-placement.md before assuming either side is off
 // the table.
 
-export const PRESET_VOICE_IDS = [
-  "M1",
-  "M2",
-  "M3",
-  "M4",
-  "M5",
-  "F1",
-  "F2",
-  "F3",
-  "F4",
-  "F5",
-] as const;
-
-export type PresetVoiceId = (typeof PRESET_VOICE_IDS)[number];
-
-// Languages Supertonic supports (mirrors the model's AVAILABLE_LANGS).
+// Voice ids, step counts and speed moved into the server's `tts` config block;
+// the browser neither enumerates nor sends any of them. Languages stay here
+// because they are a fixed property of the Supertonic model rather than
+// something the server can discover, and the Text to speech settings panel
+// offers them when the born engine is selected.
 export const availableLanguages: string[] = [
   "en",
   "ko",
@@ -73,25 +62,8 @@ export type EngineStatus =
   | "ready"
   | "error";
 
-export type SupertonicLoadProgress =
-  | {
-      stage: "cache" | "download" | "done";
-      file: string;
-      current: number;
-      total: number;
-      bytesReceived?: number;
-      bytesTotal?: number;
-    }
-  | { stage: "session"; file: string; current: number; total: number }
-  | { stage: "voice"; file: string; current: number; total: number };
-
 export type SynthesizeOptions = {
   text: string;
-  lang?: string;
-  voiceId?: string;
-  totalSteps?: number;
-  speed?: number;
-  silenceDuration?: number;
   signal?: AbortSignal;
 };
 

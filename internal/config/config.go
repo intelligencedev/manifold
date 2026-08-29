@@ -475,15 +475,31 @@ type TTSConfig struct {
 	// ${BaseURL}/audio/speech if set, so it should include the provider's
 	// version segment (e.g. https://openrouter.ai/api/v1).
 	BaseURL string `yaml:"baseURL" json:"baseURL"`
-	// APIKey authenticates requests to BaseURL, sent as a Bearer token. Local
-	// sidecars need none; a hosted provider rejects the call without one. Left
-	// empty, a BaseURL on the same host as the orchestrator's provider borrows
-	// that provider's key. Supports ${ENV_VAR} expansion.
-	APIKey string `yaml:"apiKey" json:"apiKey"`
+	// APIKeySecret names a NamedSecret holding the Bearer token for BaseURL.
+	// The credential is referenced, never inlined, so it stays encrypted at rest
+	// instead of sitting in config.yaml. Local sidecars need none; a hosted
+	// provider rejects the call without one, and when this is empty a BaseURL on
+	// the same host as the orchestrator's provider borrows that provider's key.
+	APIKeySecret string `yaml:"apiKeySecret" json:"apiKeySecret"`
 	// Model is the default TTS model to use when creating speech.
 	Model string `yaml:"model" json:"model"`
-	// Voice is the default voice name to request from the TTS endpoint.
+	// Voice is the voice name requested from the TTS endpoint. Preset ids
+	// (M1-M5, F1-F5) for supertonic/born; whatever roster the backend exposes
+	// for openai (e.g. "alloy", or "serena" on a self-hosted server).
 	Voice string `yaml:"voice" json:"voice"`
+	// Lang is the language code sent with each request (e.g. "en", "ko").
+	Lang string `yaml:"lang" json:"lang"`
+	// TotalSteps is the diffusion step count, 1-20. Higher is slower and
+	// cleaner. Read only by the born engine; OpenAI-compatible backends have no
+	// equivalent parameter and ignore it.
+	TotalSteps int `yaml:"totalSteps" json:"totalSteps"`
+	// Speed is the playback rate multiplier, 0.7-1.6. Born engine only, same as
+	// TotalSteps.
+	Speed float64 `yaml:"speed" json:"speed"`
+	// DefaultEnabled turns voice output on for new chat conversations. Clients
+	// read it from GET /tts/settings; each conversation can still be toggled
+	// individually.
+	DefaultEnabled bool `yaml:"defaultEnabled" json:"defaultEnabled"`
 }
 
 // STTConfig holds speech-to-text specific configuration.

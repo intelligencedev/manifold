@@ -93,6 +93,7 @@ func TestAwaitsOAuth(t *testing.T) {
 // assert on the branch taken rather than on log output.
 type registerCapture struct {
 	registered []config.MCPServerConfig
+	removed    []string
 	refreshed  int
 	toolsRerun int
 }
@@ -107,6 +108,7 @@ func (c *registerCapture) deps() ServerHandlerDeps {
 			c.registered = append(c.registered, cfg)
 			return nil
 		},
+		Remove:       func(name string) { c.removed = append(c.removed, name) },
 		RefreshTools: func() { c.toolsRerun++ },
 	}
 }
@@ -157,5 +159,49 @@ func TestRegisterServerStillConnectsLocalServers(t *testing.T) {
 
 	if len(capture.registered) != 1 {
 		t.Fatalf("registered %d servers, want 1", len(capture.registered))
+	}
+}
+
+// The Settings toggle only means anything if a disabled server is never dialed.
+// Before this gate, saving with disabled=true still connected the server — the
+// flag was read at startup and nowhere else.
+func TestRegisterServerSkipsDisabledServer(t *testing.T) {
+	capture := &registerCapture{}
+	server := persistence.MCPServer{Name: "comfy", URL: "http://192.168.1.47:32183/mcp", Disabled: true}
+
+	registerServer(httptest.NewRequest(http.MethodPost, "/api/mcp/servers", nil), capture.deps(), server, false)
+
+	if len(capture.registered) != 0 {
+		t.Fatalf("registered %d servers, want 0 — a disabled server must not be dialed", len(capture.registered))
+	}
+	if capture.refreshed != 0 {
+		t.Fatalf("token refresh ran %d times, want 0", capture.refreshed)
+	}
+}
+
+// Disabling a running server has to drop its live session; leaving it up would
+// keep its tools in the registry until the next restart.
+func TestRegisterServerUnregistersOnDisable(t *testing.T) {
+	capture := &registerCapture{}
+	server := persistence.MCPServer{Name: "comfy", URL: "http://192.168.1.47:32183/mcp", Disabled: true}
+
+	registerServer(httptest.NewRequest(http.MethodPut, "/api/mcp/servers/comfy", nil), capture.deps(), server, true)
+
+	if len(capture.removed) != 1 || capture.removed[0] != "comfy" {
+		t.Fatalf("removed = %v, want [comfy]", capture.removed)
+	}
+	if capture.toolsRerun != 1 {
+		t.Fatalf("tool refresh ran %d times, want 1", capture.toolsRerun)
+	}
+}
+
+// The response drove the row's label, so reporting "connected" for a server the
+// API had just declined to connect made the toggle look like it had failed.
+func TestSavedServerStatusReportsDisabled(t *testing.T) {
+	if got := savedServerStatus(persistence.MCPServer{Disabled: true}); got != "disabled" {
+		t.Fatalf("savedServerStatus() = %q, want \"disabled\"", got)
+	}
+	if got := savedServerStatus(persistence.MCPServer{}); got != "connected" {
+		t.Fatalf("savedServerStatus() = %q, want \"connected\"", got)
 	}
 }

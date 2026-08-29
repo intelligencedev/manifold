@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -48,14 +50,14 @@ func (a *app) ttsHandler() http.HandlerFunc {
 			return
 		}
 
-		// A configured baseURL points at a local sidecar; otherwise fall back to
-		// the orchestrator's OpenAI-compatible provider, matching how /stt
-		// resolves its endpoint. Without this, TTS was unusable unless an
-		// operator hand-wrote a tts block that no UI exposes.
-		baseURL, apiKey, fellBackToProvider := a.ttsEndpoint(r)
-		if baseURL == "" {
-			log.Warn().Msg("tts_not_configured")
-			http.Error(w, "tts not configured: set tts.baseURL or tts.engine", http.StatusServiceUnavailable)
+		// A configured baseURL wins; otherwise fall back to the orchestrator's
+		// OpenAI-compatible provider, matching how /stt resolves its endpoint.
+		// Without that fallback, TTS was unusable unless an operator hand-wrote
+		// a tts block that no UI exposes.
+		backend, problem := a.ttsEndpoint(r)
+		if problem != "" {
+			log.Warn().Str("reason", problem).Msg("tts_not_configured")
+			http.Error(w, problem, http.StatusServiceUnavailable)
 			return
 		}
 
@@ -77,7 +79,7 @@ func (a *app) ttsHandler() http.HandlerFunc {
 		}
 		bodyBytes, _ := json.Marshal(payload)
 
-		reqURL := strings.TrimRight(baseURL, "/") + "/audio/speech"
+		reqURL := strings.TrimRight(backend.baseURL, "/") + "/audio/speech"
 		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 		defer cancel()
 
@@ -90,8 +92,8 @@ func (a *app) ttsHandler() http.HandlerFunc {
 		// Local sidecars need no credential; a hosted provider rejects the call
 		// with 401 without one. This header was missing entirely, so the proxy
 		// path could only ever have worked against an unauthenticated endpoint.
-		if apiKey != "" {
-			outReq.Header.Set("Authorization", "Bearer "+apiKey)
+		if backend.apiKey != "" {
+			outReq.Header.Set("Authorization", "Bearer "+backend.apiKey)
 		}
 
 		resp, err := a.httpClient.Do(outReq)
@@ -118,7 +120,7 @@ func (a *app) ttsHandler() http.HandlerFunc {
 		// Sidecars announce their rate; OpenAI-compatible providers do not, and
 		// their "pcm" format is 24 kHz. Leaving this at 0 makes the client fall
 		// back to the sidecar's 44.1 kHz and play provider audio too fast.
-		if rate == 0 && fellBackToProvider {
+		if rate == 0 && backend.hosted {
 			rate = openAIPCMSampleRate
 		}
 
@@ -167,29 +169,96 @@ func (a *app) ttsHandler() http.HandlerFunc {
 // response_format "pcm". They send no X-Sample-Rate header to describe it.
 const openAIPCMSampleRate = 24000
 
-// ttsEndpoint resolves the speech backend: an explicitly configured tts.baseURL
-// (a local sidecar, used without credentials) or, failing that, the
-// orchestrator's OpenAI-compatible provider with its API key.
+// ttsBackend is the resolved speech endpoint for a proxied /tts request.
+type ttsBackend struct {
+	baseURL string
+	apiKey  string
+	// hosted marks a remote OpenAI-compatible provider rather than a local
+	// sidecar. Hosted providers require a credential and announce no sample
+	// rate, so both defaults hang off this flag.
+	hosted bool
+}
+
+// ttsEndpoint resolves the speech backend: an explicitly configured
+// tts.baseURL, or failing that the orchestrator's OpenAI-compatible provider.
 //
-// The boolean reports whether the provider fallback was used, which the caller
-// needs because sidecars and providers describe their sample rate differently.
-func (a *app) ttsEndpoint(r *http.Request) (baseURL, apiKey string, fellBackToProvider bool) {
-	if configured := strings.TrimSpace(a.cfg.TTS.BaseURL); configured != "" {
-		return configured, "", false
-	}
+// A non-empty problem is an operator-facing reason the request must not be sent
+// at all. Firing it anyway is worse than refusing: a hosted endpoint answers an
+// anonymous request with its own 401, which reaches the user as an opaque 502
+// from a backend they did not know was being called without a key.
+func (a *app) ttsEndpoint(r *http.Request) (ttsBackend, string) {
+	configured := strings.TrimSpace(a.cfg.TTS.BaseURL)
+	configuredKey := strings.TrimSpace(a.cfg.TTS.APIKey)
+
 	// Single-user desktop runs have no authenticated principal; the orchestrator
 	// overlay for user 0 is the right card there, so an error is not fatal.
 	userID, _ := a.requireUserID(r)
 	orchestrator := a.orchestratorSpecialist(r.Context(), userID)
 	providerBase := strings.TrimSpace(orchestrator.BaseURL)
 	providerKey := strings.TrimSpace(orchestrator.APIKey)
-	// Require a credential before borrowing the provider. orchestratorSpecialist
-	// fills in a built-in base URL even when nothing is configured, so without
-	// this an install with no provider set up would fire speech requests at
-	// api.openai.com. An unauthenticated local engine needs an explicit
-	// tts.baseURL, which the 503 message asks for.
-	if providerBase == "" || providerKey == "" {
-		return "", "", false
+
+	if configured == "" {
+		// Require a credential before borrowing the provider. orchestratorSpecialist
+		// fills in a built-in base URL even when nothing is configured, so without
+		// this an install with no provider set up would fire speech requests at
+		// api.openai.com. An unauthenticated local engine needs an explicit
+		// tts.baseURL, which this message asks for.
+		if providerBase == "" || providerKey == "" {
+			return ttsBackend{}, "tts not configured: set tts.baseURL or tts.engine"
+		}
+		return ttsBackend{baseURL: providerBase, apiKey: providerKey, hosted: true}, ""
 	}
-	return providerBase, providerKey, true
+
+	// An explicit tts.apiKey is the operator saying what this endpoint wants.
+	if configuredKey != "" {
+		return ttsBackend{baseURL: configured, apiKey: configuredKey, hosted: !isLocalTTSHost(configured)}, ""
+	}
+	// A sidecar authenticates nothing, and must never be handed the provider's key.
+	if isLocalTTSHost(configured) {
+		return ttsBackend{baseURL: configured}, ""
+	}
+	// A hosted endpoint always needs a credential. Borrowing the orchestrator's
+	// is only right when it is the same host — pointing tts.baseURL at
+	// OpenRouter while the orchestrator already talks to OpenRouter is the
+	// common setup, and that key would both fail and leak anywhere else.
+	if providerKey != "" && sameTTSHost(configured, providerBase) {
+		return ttsBackend{baseURL: configured, apiKey: providerKey, hosted: true}, ""
+	}
+	return ttsBackend{}, "tts backend " + configured + " needs a credential: set tts.apiKey"
+}
+
+// isLocalTTSHost reports whether a base URL names a sidecar rather than a hosted
+// provider: loopback, a private or link-local address, or a name that cannot
+// resolve on the public internet (a container/compose service, a .local or
+// .internal name). Those endpoints authenticate nothing; everything else
+// rejects an anonymous request.
+func isLocalTTSHost(rawURL string) bool {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if host == "" {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return true
+	}
+	// A single-label name is a container or LAN hostname, never a public one.
+	return !strings.Contains(host, ".")
+}
+
+// sameTTSHost reports whether two base URLs address the same host, which is what
+// makes reusing the orchestrator's credential for speech safe.
+func sameTTSHost(a, b string) bool {
+	parsedA, errA := url.Parse(a)
+	parsedB, errB := url.Parse(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	hostA := parsedA.Hostname()
+	return hostA != "" && strings.EqualFold(hostA, parsedB.Hostname())
 }

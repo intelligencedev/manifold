@@ -1741,7 +1741,9 @@
             with WASM fallback). Models download automatically the first time
             TTS is enabled. Custom voices are Voice Builder JSON exports
             (style_ttl + style_dp) — on-device cloning is not available in the
-            open WebGPU path.
+            open WebGPU path. If the speech backend rejects a preset with
+            "Unsupported speakers", pick "Other" under Voice and type one of the
+            names it lists instead.
           </p>
           <div
             class="rounded-md border border-border/70 bg-surface-muted/40 p-3 text-xs text-subtle-foreground"
@@ -1771,12 +1773,33 @@
               >
               <DropdownSelect
                 id="tts-voice"
-                v-model="ttsVoiceId"
+                v-model="ttsVoiceSelection"
                 :options="ttsVoiceOptions"
                 size="sm"
                 class="w-full"
                 aria-label="TTS voice"
               />
+              <div v-if="ttsVoiceIsManual" class="space-y-1 pt-1">
+                <input
+                  id="tts-voice-manual"
+                  v-model="ttsManualVoice"
+                  type="text"
+                  spellcheck="false"
+                  autocapitalize="none"
+                  autocorrect="off"
+                  class="w-full rounded-md border border-border bg-surface px-2 py-1 text-sm text-foreground"
+                  placeholder="e.g. serena"
+                  aria-label="TTS voice name"
+                  @change="commitTtsManualVoice"
+                  @keyup.enter="commitTtsManualVoice"
+                />
+                <p class="text-[11px] text-subtle-foreground">
+                  Sent to the speech backend as-is. Current:
+                  <span class="font-mono text-foreground">{{
+                    ttsStore.settings.voiceId
+                  }}</span>
+                </p>
+              </div>
             </div>
             <div class="space-y-1">
               <label
@@ -1957,7 +1980,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   fetchAgentdSettings,
@@ -2112,10 +2135,6 @@ const ttsDefaultEnabled = computed({
   get: () => ttsStore.settings.defaultEnabled,
   set: (v: boolean) => ttsStore.patchSettings({ defaultEnabled: Boolean(v) }),
 });
-const ttsVoiceId = computed({
-  get: () => ttsStore.settings.voiceId,
-  set: (v: string) => ttsStore.patchSettings({ voiceId: String(v || "M1") }),
-});
 const ttsLanguage = computed({
   get: () => ttsStore.settings.language,
   set: (v: string) => ttsStore.patchSettings({ language: String(v || "en") }),
@@ -2128,7 +2147,61 @@ const ttsSpeed = computed({
   get: () => ttsStore.settings.speed,
   set: (v: number) => ttsStore.patchSettings({ speed: Number(v) || 1.05 }),
 });
-const ttsVoiceOptions = computed(() => ttsStore.voiceOptions);
+// Preset ids are Supertonic's own (M1..F5); a self-hosted speech backend may
+// expose an entirely different roster ("serena", "uncle_fu", ...), which it
+// rejects with an "Unsupported speakers" 502. This sentinel lets the voice be
+// typed in for those backends instead of being limited to the built-in list.
+const MANUAL_VOICE_OPTION = "__manual__";
+const ttsVoiceOptions = computed(() => [
+  ...ttsStore.voiceOptions,
+  {
+    id: MANUAL_VOICE_OPTION,
+    label: "Other (type a voice name)…",
+    value: MANUAL_VOICE_OPTION,
+  },
+]);
+
+function isKnownTtsVoice(id: string): boolean {
+  return ttsStore.voiceOptions.some((option) => option.value === id);
+}
+
+const ttsManualVoiceForced = ref(false);
+const ttsManualVoice = ref(
+  isKnownTtsVoice(ttsStore.settings.voiceId) ? "" : ttsStore.settings.voiceId,
+);
+const ttsVoiceIsManual = computed(
+  () =>
+    ttsManualVoiceForced.value || !isKnownTtsVoice(ttsStore.settings.voiceId),
+);
+const ttsVoiceSelection = computed({
+  get: () =>
+    ttsVoiceIsManual.value ? MANUAL_VOICE_OPTION : ttsStore.settings.voiceId,
+  set: (v: string) => {
+    if (v === MANUAL_VOICE_OPTION) {
+      ttsManualVoiceForced.value = true;
+      return;
+    }
+    ttsManualVoiceForced.value = false;
+    ttsStore.patchSettings({ voiceId: v });
+  },
+});
+
+function commitTtsManualVoice() {
+  const voiceId = ttsManualVoice.value.trim();
+  // An empty box keeps the previous voice rather than snapping back to a preset
+  // the backend may not support either.
+  if (!voiceId || voiceId === ttsStore.settings.voiceId) return;
+  ttsStore.patchSettings({ voiceId });
+}
+
+watch(
+  () => ttsStore.settings.voiceId,
+  (voiceId) => {
+    if (isKnownTtsVoice(voiceId)) ttsManualVoiceForced.value = false;
+    else if (ttsManualVoice.value.trim() !== voiceId)
+      ttsManualVoice.value = voiceId;
+  },
+);
 const ttsLanguageOptions = computed(() =>
   availableLanguages.map((code) => ({
     id: code,
@@ -2160,6 +2233,7 @@ async function bootstrapTtsEngine() {
 
 function saveTtsSettings() {
   // Settings patchers already persist; this is a convenience affordance.
+  if (ttsVoiceIsManual.value) commitTtsManualVoice();
   ttsStore.patchSettings({});
   ttsCustomVoiceSuccess.value = "Browser TTS settings saved.";
 }

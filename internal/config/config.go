@@ -472,8 +472,14 @@ type TTSConfig struct {
 	// used by the "born" engine.
 	ModelDir string `yaml:"modelDir" json:"modelDir"`
 	// BaseURL is the HTTP base for TTS requests. Requests will be POSTed to
-	// ${BaseURL}/v1/audio/speech if set.
+	// ${BaseURL}/audio/speech if set, so it should include the provider's
+	// version segment (e.g. https://openrouter.ai/api/v1).
 	BaseURL string `yaml:"baseURL" json:"baseURL"`
+	// APIKey authenticates requests to BaseURL, sent as a Bearer token. Local
+	// sidecars need none; a hosted provider rejects the call without one. Left
+	// empty, a BaseURL on the same host as the orchestrator's provider borrows
+	// that provider's key. Supports ${ENV_VAR} expansion.
+	APIKey string `yaml:"apiKey" json:"apiKey"`
 	// Model is the default TTS model to use when creating speech.
 	Model string `yaml:"model" json:"model"`
 	// Voice is the default voice name to request from the TTS endpoint.

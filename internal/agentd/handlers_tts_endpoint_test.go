@@ -16,19 +16,104 @@ func ttsTestApp(cfg *config.Config) *app {
 	return &app{cfg: cfg, httpClient: http.DefaultClient}
 }
 
-// An explicit tts.baseURL is a local sidecar: used verbatim, no credential, and
+// A loopback tts.baseURL is a local sidecar: used verbatim, no credential, and
 // its own announced sample rate.
 func TestTTSEndpoint_PrefersConfiguredSidecar(t *testing.T) {
 	t.Parallel()
 
-	a := ttsTestApp(&config.Config{TTS: config.TTSConfig{BaseURL: "http://127.0.0.1:8080/v1"}})
+	cfg := &config.Config{TTS: config.TTSConfig{BaseURL: "http://127.0.0.1:8080/v1"}}
+	cfg.LLMClient.Provider = "openai"
+	cfg.LLMClient.OpenAI.APIKey = "provider-key"
+	a := ttsTestApp(cfg)
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
-	baseURL, apiKey, fellBack := a.ttsEndpoint(req)
+	backend, problem := a.ttsEndpoint(req)
 
-	require.Equal(t, "http://127.0.0.1:8080/v1", baseURL)
-	require.Empty(t, apiKey, "a local sidecar must not receive provider credentials")
-	require.False(t, fellBack)
+	require.Empty(t, problem)
+	require.Equal(t, "http://127.0.0.1:8080/v1", backend.baseURL)
+	require.Empty(t, backend.apiKey, "a local sidecar must not receive provider credentials")
+	require.False(t, backend.hosted)
+}
+
+// A compose service name is a sidecar too; it cannot resolve on the internet,
+// so treating it as hosted would refuse a working deployment.
+func TestTTSEndpoint_TreatsContainerHostnameAsSidecar(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Config{TTS: config.TTSConfig{BaseURL: "http://supertonic:8892/v1"}}
+	cfg.LLMClient.Provider = "openai"
+	cfg.LLMClient.OpenAI.APIKey = "provider-key"
+	a := ttsTestApp(cfg)
+	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
+
+	backend, problem := a.ttsEndpoint(req)
+
+	require.Empty(t, problem)
+	require.Equal(t, "http://supertonic:8892/v1", backend.baseURL)
+	require.Empty(t, backend.apiKey)
+	require.False(t, backend.hosted)
+}
+
+// The reported failure: tts.baseURL pointed at OpenRouter and the proxy sent no
+// Authorization at all, so OpenRouter answered 401 "No cookie auth credentials
+// found". The orchestrator already holds a key for that same host.
+func TestTTSEndpoint_BorrowsProviderKeyForSameHostedHost(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Config{TTS: config.TTSConfig{BaseURL: "https://openrouter.ai/api/v1"}}
+	cfg.LLMClient.Provider = "openrouter"
+	cfg.LLMClient.OpenAI.BaseURL = "https://openrouter.ai/api/v1"
+	cfg.LLMClient.OpenAI.APIKey = "test-key"
+	a := ttsTestApp(cfg)
+	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
+
+	backend, problem := a.ttsEndpoint(req)
+
+	require.Empty(t, problem)
+	require.Equal(t, "https://openrouter.ai/api/v1", backend.baseURL)
+	require.Equal(t, "test-key", backend.apiKey)
+	require.True(t, backend.hosted)
+}
+
+// An explicit tts.apiKey wins over the orchestrator's, and is what makes a
+// hosted backend on a different host than the chat provider usable.
+func TestTTSEndpoint_PrefersConfiguredKey(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Config{TTS: config.TTSConfig{
+		BaseURL: "https://api.openai.com/v1",
+		APIKey:  "tts-key",
+	}}
+	cfg.LLMClient.Provider = "openrouter"
+	cfg.LLMClient.OpenAI.BaseURL = "https://openrouter.ai/api/v1"
+	cfg.LLMClient.OpenAI.APIKey = "chat-key"
+	a := ttsTestApp(cfg)
+	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
+
+	backend, problem := a.ttsEndpoint(req)
+
+	require.Empty(t, problem)
+	require.Equal(t, "tts-key", backend.apiKey)
+	require.True(t, backend.hosted)
+}
+
+// The chat provider's key is not valid at an unrelated host and must not be
+// sent there. Refusing beats an anonymous request the user sees as an opaque
+// 502 carrying someone else's 401.
+func TestTTSEndpoint_RefusesUncredentialedHostedBackend(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Config{TTS: config.TTSConfig{BaseURL: "https://api.openai.com/v1"}}
+	cfg.LLMClient.Provider = "openrouter"
+	cfg.LLMClient.OpenAI.BaseURL = "https://openrouter.ai/api/v1"
+	cfg.LLMClient.OpenAI.APIKey = "chat-key"
+	a := ttsTestApp(cfg)
+	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
+
+	backend, problem := a.ttsEndpoint(req)
+
+	require.Empty(t, backend.baseURL)
+	require.Contains(t, problem, "tts.apiKey")
 }
 
 // With no tts block, borrow the orchestrator's provider so speech works without
@@ -43,11 +128,12 @@ func TestTTSEndpoint_FallsBackToConfiguredProvider(t *testing.T) {
 	a := ttsTestApp(cfg)
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
-	baseURL, apiKey, fellBack := a.ttsEndpoint(req)
+	backend, problem := a.ttsEndpoint(req)
 
-	require.Equal(t, "https://openrouter.ai/api/v1", baseURL)
-	require.Equal(t, "test-key", apiKey, "a hosted provider rejects unauthenticated speech requests")
-	require.True(t, fellBack)
+	require.Empty(t, problem)
+	require.Equal(t, "https://openrouter.ai/api/v1", backend.baseURL)
+	require.Equal(t, "test-key", backend.apiKey, "a hosted provider rejects unauthenticated speech requests")
+	require.True(t, backend.hosted)
 }
 
 // orchestratorSpecialist supplies a built-in base URL even when nothing is
@@ -59,10 +145,10 @@ func TestTTSEndpoint_DoesNotBorrowUnconfiguredProvider(t *testing.T) {
 	a := ttsTestApp(&config.Config{})
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
-	baseURL, _, fellBack := a.ttsEndpoint(req)
+	backend, problem := a.ttsEndpoint(req)
 
-	require.Empty(t, baseURL, "must not reach a provider the operator never configured")
-	require.False(t, fellBack)
+	require.Empty(t, backend.baseURL, "must not reach a provider the operator never configured")
+	require.Contains(t, problem, "tts not configured")
 }
 
 // The proxy path never sent Authorization, so it could only have worked against
@@ -120,4 +206,30 @@ func TestTTSHandler_DefaultsProviderSampleRate(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Body.String(), `"rate":24000`)
+}
+
+// End to end over the configured-baseURL path, which used to send no
+// Authorization header at all.
+func TestTTSHandler_CredentialsConfiguredHostedBaseURL(t *testing.T) {
+	t.Parallel()
+
+	var gotAuth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("\x00\x01\x02\x03"))
+	}))
+	defer upstream.Close()
+
+	// httptest listens on loopback, which ttsEndpoint reads as a sidecar, so
+	// the credential has to come from an explicit tts.apiKey here.
+	cfg := &config.Config{TTS: config.TTSConfig{BaseURL: upstream.URL + "/v1", APIKey: "tts-key"}}
+	a := ttsTestApp(cfg)
+
+	req := httptest.NewRequest(http.MethodPost, "/tts", strings.NewReader(`{"text":"hello"}`))
+	rec := httptest.NewRecorder()
+	a.ttsHandler()(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, "Bearer tts-key", gotAuth)
 }

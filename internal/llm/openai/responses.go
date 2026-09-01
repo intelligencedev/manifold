@@ -28,6 +28,16 @@ const (
 	responsesMinInputBudgetTokens        = 8_000
 )
 
+// responsesToolOutput preserves file_read's own byte limit and pagination
+// contract. Generic clipping can remove its metadata or skip unread file bytes.
+// Use this for inference, token counting, and compaction input alike.
+func responsesToolOutput(content, toolName string, maxChars int) string {
+	if toolName == "file_read" {
+		return content
+	}
+	return boundedResponsesToolOutputWithLimit(content, maxChars)
+}
+
 func boundedResponsesToolOutputWithLimit(content string, maxChars int) string {
 	out := strings.TrimSpace(content)
 	if out == "" {

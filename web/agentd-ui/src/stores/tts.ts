@@ -47,8 +47,8 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
    */
   async function loadServerSettings() {
     try {
-      const { defaultEnabled } = await fetchTtsSettings();
-      patchSettings({ defaultEnabled });
+      const { defaultEnabled, streamChunking } = await fetchTtsSettings();
+      patchSettings({ defaultEnabled, streamChunking });
     } catch (error) {
       console.warn("Failed to load TTS settings:", error);
     }

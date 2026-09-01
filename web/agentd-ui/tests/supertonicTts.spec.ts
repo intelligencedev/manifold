@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   defaultSupertonicTtsSettings,
   normalizeSettings,
+  normalizeStreamChunking,
 } from "@/lib/tts/supertonic/settings";
 
 describe("supertonic settings", () => {
@@ -13,6 +14,7 @@ describe("supertonic settings", () => {
 
     expect(settings).toEqual({
       defaultEnabled: true,
+      streamChunking: "sentence",
       sessionEnabled: { a: true, b: false },
     });
   });
@@ -33,6 +35,7 @@ describe("supertonic settings", () => {
 
     expect(settings).toEqual({
       defaultEnabled: false,
+      streamChunking: "sentence",
       sessionEnabled: { a: true },
     });
   });
@@ -42,5 +45,16 @@ describe("supertonic settings", () => {
     expect(normalizeSettings({ sessionEnabled: "nope" } as never)).toEqual(
       defaultSupertonicTtsSettings(),
     );
+  });
+});
+
+describe("stream chunking", () => {
+  // An unrecognized mode must not hold speech back: sentence chunking is the
+  // behavior every backend supports.
+  it("falls back to sentence chunking for anything unrecognized", () => {
+    expect(normalizeStreamChunking("message")).toBe("message");
+    expect(normalizeStreamChunking("sentence")).toBe("sentence");
+    expect(normalizeStreamChunking(undefined)).toBe("sentence");
+    expect(normalizeStreamChunking("paragraph")).toBe("sentence");
   });
 });

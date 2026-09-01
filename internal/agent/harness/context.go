@@ -245,8 +245,12 @@ func truncateOldToolResults(messages []HarnessMessage, protected, recent map[int
 	}
 	out := cloneHarnessMessages(messages)
 	truncated := 0
+	toolNames := llm.ToolCallNames(SerializeMessages(out))
 	for i := range out {
 		if !canCompactIndex(i, protected, recent) || out[i].Meta.Type != MessageTypeTool {
+			continue
+		}
+		if toolNames[strings.TrimSpace(out[i].Message.ToolID)] == "file_read" {
 			continue
 		}
 		next := truncateRunes(out[i].Message.Content, perMessageRunes)
@@ -303,11 +307,17 @@ func compactOldAssistantMessages(messages []HarnessMessage, protected, recent ma
 func enforceCompactBudget(messages []HarnessMessage, budgetTokens, perMessageRunes int, protected, recent map[int]struct{}) ([]HarnessMessage, bool) {
 	out := cloneHarnessMessages(messages)
 	changed := false
+	toolNames := llm.ToolCallNames(SerializeMessages(out))
 	if perMessageRunes <= 0 {
 		perMessageRunes = budget.DefaultPerMsgRunes
 	}
 	for i := range out {
 		if out[i].Message.Role == "system" {
+			continue
+		}
+		// Preserve paginated reads until an explicit whole-result compaction
+		// is needed. A character cut would invalidate the file's metadata.
+		if out[i].Message.Role == "tool" && toolNames[strings.TrimSpace(out[i].Message.ToolID)] == "file_read" {
 			continue
 		}
 		next := truncateRunes(out[i].Message.Content, perMessageRunes)

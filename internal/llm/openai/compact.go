@@ -112,7 +112,7 @@ func buildCompactionInputWithLimit(msgs []llm.Message, previous *llm.CompactionI
 
 type compactionInputState struct {
 	items          []rs.ResponseInputItemUnionParam
-	toolCallIDs    map[string]struct{}
+	toolCallIDs    map[string]string
 	toolOutputIDs  map[string]struct{}
 	assistantIndex int
 }
@@ -121,27 +121,15 @@ func previousCompactionPayload(previous *llm.CompactionItem) rs.ResponseInputIte
 	return responseCompactionItemParam(*previous)
 }
 
-func compactionToolIDs(msgs []llm.Message) (map[string]struct{}, map[string]struct{}) {
-	toolCallIDs := make(map[string]struct{}, 8)
+func compactionToolIDs(msgs []llm.Message) (map[string]string, map[string]struct{}) {
+	toolCallIDs := llm.ToolCallNames(msgs)
 	toolOutputIDs := make(map[string]struct{}, 8)
 	for _, m := range msgs {
-		switch {
-		case m.Role == "assistant" && len(m.ToolCalls) > 0:
-			addCompactionToolCallIDs(toolCallIDs, m)
-		case m.Role == "tool":
+		if m.Role == "tool" {
 			addCompactionToolOutputID(toolOutputIDs, m)
 		}
 	}
 	return toolCallIDs, toolOutputIDs
-}
-
-func addCompactionToolCallIDs(ids map[string]struct{}, msg llm.Message) {
-	for _, tc := range msg.ToolCalls {
-		callID := strings.TrimSpace(tc.ID)
-		if callID != "" {
-			ids[callID] = struct{}{}
-		}
-	}
 }
 
 func addCompactionToolOutputID(ids map[string]struct{}, msg llm.Message) {
@@ -194,9 +182,10 @@ func (s *compactionInputState) appendToolMessage(msg llm.Message, toolOutputMaxC
 	if toolID == "" {
 		return
 	}
-	if _, ok := s.toolCallIDs[toolID]; !ok {
+	toolName, ok := s.toolCallIDs[toolID]
+	if !ok {
 		return
 	}
-	out := boundedResponsesToolOutputWithLimit(msg.Content, toolOutputMaxChars)
+	out := responsesToolOutput(msg.Content, toolName, toolOutputMaxChars)
 	s.items = append(s.items, rs.ResponseInputItemParamOfFunctionCallOutput(toolID, out))
 }

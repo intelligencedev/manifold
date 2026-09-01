@@ -8,6 +8,7 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/agent/harness"
 	"manifold/internal/agent/memory"
+	"manifold/internal/agent/skillstate"
 	"manifold/internal/config"
 	"manifold/internal/durable"
 	"manifold/internal/fleet"
@@ -43,6 +44,9 @@ type BuildRequest struct {
 	Owner                int64
 	CheckedOutWorkspace  *workspaces.Workspace
 	MemorySettings       MemoryRunSettings
+	// SkillID selects a skill to run. A skill declaring state-mode execution
+	// switches the run to the SKILL.state loop.
+	SkillID string
 }
 
 // BuildResult is the builder output consumed by both HTTP and durable chat
@@ -95,6 +99,7 @@ type Deps struct {
 
 	NewSkillReadTool      func(string) tools.Tool
 	NewSkillSearchTool    func(string) tools.Tool
+	SkillStateRunConfig   func(config.SkillStateConfig) skillstate.RunConfig
 	HarnessRunConfig      func(config.HarnessConfig) harness.RunConfig
 	HarnessOverrideConfig func(config.HarnessConfig, *config.HarnessConfig) config.HarnessConfig
 	SummaryCallTimeout    func(*config.Config) time.Duration

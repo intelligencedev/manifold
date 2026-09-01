@@ -36,9 +36,6 @@ func (e *Engine) effectiveHarnessConfig() harness.RunConfig {
 	}
 	if cfg.Compact.PerMessageRunes <= 0 {
 		cfg.Compact.PerMessageRunes = budget.DefaultPerMsgRunes
-		if e.SummaryMaxSummaryChunkTokens > 0 {
-			cfg.Compact.PerMessageRunes = e.SummaryMaxSummaryChunkTokens * 4
-		}
 	}
 	return cfg
 }

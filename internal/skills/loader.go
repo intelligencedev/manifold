@@ -3,6 +3,7 @@ package skills
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"gopkg.in/yaml.v3"
+
+	"manifold/internal/agent/skillstate"
 )
 
 const (
@@ -165,13 +168,56 @@ func parseSkill(path string, source Source) (Metadata, error) {
 		return Metadata{}, fmt.Errorf("invalid metadata.short-description: exceeds %d characters", maxShortDescLen)
 	}
 
+	execution, err := parseExecution(fm.Execution)
+	if err != nil {
+		return Metadata{}, err
+	}
+
 	return Metadata{
 		Name:             name,
 		Description:      desc,
 		ShortDescription: short,
 		Path:             filepath.Clean(path),
 		Source:           source,
+		Execution:        execution,
 	}, nil
+}
+
+// maxInstructionsBytes caps how much of a SKILL.md body is used as procedural
+// instructions. In state mode the body is resent every step, so an accidental
+// giant file would defeat the bounded prompt it exists to provide.
+const maxInstructionsBytes = 128 << 10
+
+// Instructions returns the skill's markdown body: everything after the YAML
+// frontmatter. It reads from disk rather than from cached metadata so an edited
+// SKILL.md takes effect on the next run.
+func Instructions(md Metadata) (string, error) {
+	dir := strings.TrimSpace(md.SkillDir)
+	if dir == "" {
+		return "", fmt.Errorf("skill directory unavailable")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, skillFileName))
+	if err != nil {
+		return "", fmt.Errorf("read: %w", err)
+	}
+	if len(data) > maxInstructionsBytes {
+		data = data[:maxInstructionsBytes]
+	}
+	return stripFrontmatter(string(data)), nil
+}
+
+func stripFrontmatter(contents string) string {
+	const delim = "---"
+	lines := strings.Split(contents, "\n")
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) != delim {
+		return strings.TrimSpace(contents)
+	}
+	for i := 1; i < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) == delim {
+			return strings.TrimSpace(strings.Join(lines[i+1:], "\n"))
+		}
+	}
+	return ""
 }
 
 func skillID(source Source, name string) string {
@@ -195,13 +241,80 @@ func skillID(source Source, name string) string {
 }
 
 type frontmatter struct {
-	Name        string     `yaml:"name"`
-	Description string     `yaml:"description"`
-	Metadata    fmMetadata `yaml:"metadata"`
+	Name        string       `yaml:"name"`
+	Description string       `yaml:"description"`
+	Metadata    fmMetadata   `yaml:"metadata"`
+	Execution   *fmExecution `yaml:"execution"`
 }
 
 type fmMetadata struct {
 	ShortDescription string `yaml:"short-description"`
+}
+
+type fmExecution struct {
+	Mode              string         `yaml:"mode"`
+	MaxSteps          int            `yaml:"max_steps"`
+	MaxRetriesPerStep int            `yaml:"max_retries_per_step"`
+	Strict            bool           `yaml:"strict"`
+	StateSchema       map[string]any `yaml:"state_schema"`
+	InitialState      map[string]any `yaml:"initial_state"`
+}
+
+// parseExecution validates the optional execution block. A malformed block is
+// an error rather than a silent fallback: a skill that declares state mode and
+// silently ran as a transcript would be worse than one that fails to load.
+func parseExecution(in *fmExecution) (*ExecutionSpec, error) {
+	if in == nil {
+		return nil, nil
+	}
+	mode := ExecutionMode(strings.ToLower(strings.TrimSpace(in.Mode)))
+	switch mode {
+	case ExecutionModeDefault, ExecutionModeState:
+	default:
+		return nil, fmt.Errorf("invalid execution.mode %q: must be %q", in.Mode, ExecutionModeState)
+	}
+	if in.MaxSteps < 0 {
+		return nil, fmt.Errorf("invalid execution.max_steps: must be >= 0 (got %d)", in.MaxSteps)
+	}
+	if in.MaxRetriesPerStep < 0 {
+		return nil, fmt.Errorf("invalid execution.max_retries_per_step: must be >= 0 (got %d)", in.MaxRetriesPerStep)
+	}
+
+	schema, err := skillstate.ParseSchema(normalizeJSONMap(in.StateSchema))
+	if err != nil {
+		return nil, fmt.Errorf("invalid execution.state_schema: %w", err)
+	}
+	initial := normalizeJSONMap(in.InitialState)
+	if diags := schema.Validate(initial); len(diags) > 0 {
+		return nil, fmt.Errorf("invalid execution.initial_state: %s", diags[0])
+	}
+
+	return &ExecutionSpec{
+		Mode:              mode,
+		MaxSteps:          in.MaxSteps,
+		MaxRetriesPerStep: in.MaxRetriesPerStep,
+		Strict:            in.Strict,
+		Schema:            schema,
+		InitialState:      initial,
+	}, nil
+}
+
+// normalizeJSONMap rewrites YAML-decoded values into their JSON forms, so a
+// seeded state uses the same Go types as a state decoded from a model patch
+// (notably float64 for every number).
+func normalizeJSONMap(in map[string]any) map[string]any {
+	if len(in) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return in
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return in
+	}
+	return out
 }
 
 func extractFrontmatter(contents string) (frontmatter, error) {

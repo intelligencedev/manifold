@@ -10,16 +10,19 @@ import (
 // RunRequest is the protocol-neutral chat run payload shared by live and
 // durable execution.
 type RunRequest struct {
-	Prompt                string `json:"prompt"`
-	SessionID             string `json:"session_id,omitempty"`
-	UserMessageID         string `json:"user_message_id,omitempty"`
-	AssistantMessageID    string `json:"assistant_message_id,omitempty"`
-	EphemeralSession      bool   `json:"ephemeral_session,omitempty"`
-	ProjectID             string `json:"project_id,omitempty"`
-	ObjectiveID           string `json:"objective_id,omitempty"`
-	RoomID                string `json:"room_id,omitempty"`
-	RouteTarget           string `json:"route_target,omitempty"`
-	SystemPrompt          string `json:"system_prompt,omitempty"`
+	Prompt             string `json:"prompt"`
+	SessionID          string `json:"session_id,omitempty"`
+	UserMessageID      string `json:"user_message_id,omitempty"`
+	AssistantMessageID string `json:"assistant_message_id,omitempty"`
+	EphemeralSession   bool   `json:"ephemeral_session,omitempty"`
+	ProjectID          string `json:"project_id,omitempty"`
+	ObjectiveID        string `json:"objective_id,omitempty"`
+	RoomID             string `json:"room_id,omitempty"`
+	RouteTarget        string `json:"route_target,omitempty"`
+	SystemPrompt       string `json:"system_prompt,omitempty"`
+	// SkillID selects a skill to run. When that skill declares state-mode
+	// execution and the feature is enabled, the run uses the SKILL.state loop.
+	SkillID               string `json:"skill_id,omitempty"`
 	Image                 bool   `json:"image,omitempty"`
 	ImageSize             string `json:"image_size,omitempty"`
 	MemoryEnabled         *bool  `json:"memory_enabled,omitempty"`

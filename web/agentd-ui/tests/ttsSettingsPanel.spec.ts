@@ -159,6 +159,80 @@ describe("TTS settings panel", () => {
     ).toBe("F1");
   });
 
+  // Self-hosted OpenAI-compatible servers take sampling controls (cfg, seed)
+  // that OpenAI's own API does not, and they name them differently per server —
+  // hence a pass-through table rather than named fields.
+  describe("extra request parameters", () => {
+    // No parameter gets a field of its own: cfg is cfg_scale elsewhere, and a
+    // named field would be right for one backend and wrong for the next.
+    it("round-trips saved parameters into editable rows", () => {
+      const wrapper = mountPanel({
+        engine: "openai",
+        extraParams: { cfg: 1.3, seed: 42 },
+      });
+
+      const values = wrapper
+        .findAll('input[aria-label^="Extra parameter"]')
+        .map((input) => (input.element as HTMLInputElement).value);
+      expect(values).toEqual(["cfg", "1.3", "seed", "42"]);
+    });
+
+    // A server wanting an integer seed rejects "42", so typed text has to reach
+    // the wire with its JSON type intact.
+    it("sends numbers as numbers and prose as a string", async () => {
+      const wrapper = mountPanel({ engine: "openai" });
+
+      await wrapper
+        .get('button[aria-label="Add extra request parameter"]')
+        .trigger("click");
+      await wrapper
+        .get('input[aria-label="Extra parameter 1 name"]')
+        .setValue("seed");
+      await wrapper
+        .get('input[aria-label="Extra parameter 1 value"]')
+        .setValue("42");
+      await wrapper
+        .get('button[aria-label="Add extra request parameter"]')
+        .trigger("click");
+      await wrapper
+        .get('input[aria-label="Extra parameter 2 name"]')
+        .setValue("instructions");
+      await wrapper
+        .get('input[aria-label="Extra parameter 2 value"]')
+        .setValue("speak slowly");
+
+      await wrapper.get("button").trigger("click");
+      const [, value] = wrapper.emitted("save")?.at(-1) as [string, any];
+      expect(value.extraParams).toEqual({
+        seed: 42,
+        instructions: "speak slowly",
+      });
+    });
+
+    it("skips a row whose name is still blank", async () => {
+      const wrapper = mountPanel({ engine: "openai" });
+
+      await wrapper
+        .get('button[aria-label="Add extra request parameter"]')
+        .trigger("click");
+      await wrapper
+        .get('input[aria-label="Extra parameter 1 value"]')
+        .setValue("1.3");
+
+      await wrapper.get("button").trigger("click");
+      const [, value] = wrapper.emitted("save")?.at(-1) as [string, any];
+      expect(value.extraParams).toEqual({});
+    });
+
+    // born has no endpoint to send them to: its only knobs are steps and speed.
+    it("is not offered for the local engine", async () => {
+      const wrapper = mountPanel({ engine: "born" });
+      await flushPromises();
+
+      expect(wrapper.text()).not.toContain("Extra request parameters");
+    });
+  });
+
   it("emits the tts group on save", async () => {
     const wrapper = mountPanel({ engine: "openai", baseURL: "https://x/v1" });
 

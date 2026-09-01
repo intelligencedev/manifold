@@ -2,12 +2,14 @@ import type {
   ChatContextMetricSegment,
   ChatInputRequestChoice,
   ChatMemoryContextLane,
+  ChatSkillStateDiagnostic,
 } from "@/types/chat";
 
 export type ChatStreamEventType =
   | "thought_summary"
   | "memory_context"
   | "context_metrics"
+  | "skill_state"
   | "delta"
   | "delta_rollback"
   | "final"
@@ -81,6 +83,14 @@ export interface ChatStreamEvent {
   reserve_tokens?: number;
   will_summarize?: boolean;
   segments?: ChatContextMetricSegment[];
+  step?: number;
+  version?: number;
+  state?: Record<string, unknown>;
+  patch?: Record<string, unknown>;
+  action?: string;
+  done?: boolean;
+  attempts?: number;
+  diagnostics?: ChatSkillStateDiagnostic[];
   [key: string]: unknown;
 }
 
@@ -95,6 +105,9 @@ export interface StreamAgentRunOptions {
   specialist?: string;
   teamName?: string;
   projectId?: string;
+  /** Runs the named skill. A skill declaring state mode switches the run to the
+   * SKILL.state loop, where an execution state replaces the transcript. */
+  skillId?: string;
   memoryEnabled?: boolean;
   evolvingMemoryEnabled?: boolean;
   beliefMemoryEnabled?: boolean;
@@ -227,6 +240,8 @@ async function postAgentRun(
   if (assistantMessageId && assistantMessageId.trim())
     payload.assistant_message_id = assistantMessageId.trim();
   if (projectId && projectId.trim()) payload.project_id = projectId.trim();
+  if (options.skillId && options.skillId.trim())
+    payload.skill_id = options.skillId.trim();
   if (typeof memoryEnabled === "boolean")
     payload.memory_enabled = memoryEnabled;
   else if (typeof evolvingMemoryEnabled === "boolean")
@@ -388,6 +403,31 @@ export async function streamAgentVisionRun(
   );
 }
 
+async function encodeBlobBase64(blob: Blob): Promise<string> {
+  let bytes: Uint8Array;
+  if (typeof blob.arrayBuffer === "function") {
+    bytes = new Uint8Array(await blob.arrayBuffer());
+  } else {
+    bytes = await new Promise<Uint8Array>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () =>
+        reject(reader.error ?? new Error("image read failed"));
+      reader.onload = () =>
+        resolve(new Uint8Array(reader.result as ArrayBuffer));
+      reader.readAsArrayBuffer(blob);
+    });
+  }
+
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(
+      ...bytes.subarray(offset, offset + chunkSize),
+    );
+  }
+  return btoa(binary);
+}
+
 async function postAgentVisionRun(
   options: Omit<StreamAgentRunOptions, "prompt"> & {
     prompt: string;
@@ -406,25 +446,38 @@ async function postAgentVisionRun(
     teamName,
     projectId,
   } = options;
-  const form = new FormData();
-  form.set("prompt", prompt);
-  if (sessionId) form.set("session_id", sessionId);
-  if (assistantMessageId && assistantMessageId.trim())
-    form.set("assistant_message_id", assistantMessageId.trim());
-  if (projectId && projectId.trim()) form.set("project_id", projectId.trim());
-  for (const file of files) {
-    form.append("images", file, file.name);
-  }
+  // The packaged desktop app serves the UI through a WebKit custom scheme.
+  // WebKit does not expose streamed request bodies (including FormData) to that
+  // scheme handler, which made image uploads fail before reaching /agent/vision.
+  // A JSON text body survives the bridge; the server still accepts multipart
+  // for older/browser clients.
+  const payload = {
+    prompt,
+    session_id: sessionId,
+    assistant_message_id: assistantMessageId?.trim() || undefined,
+    project_id: projectId?.trim() || undefined,
+    images: await Promise.all(
+      files.map(async (file) => ({
+        name: file.name,
+        mime_type: file.type,
+        data: await encodeBlobBase64(file),
+      })),
+    ),
+  };
 
   return postStreamRequest({
     fetchImpl,
     signal,
     onEvent,
+    keepalive: false,
     url: chatTargetURL(visionEndpoint, specialist, teamName),
     init: {
       method: "POST",
-      headers: { Accept: "text/event-stream" },
-      body: form,
+      headers: {
+        Accept: "text/event-stream",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
     },
   });
 }
@@ -433,16 +486,17 @@ async function postStreamRequest(options: {
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
   onEvent: (event: ChatStreamEvent) => void;
+  keepalive?: boolean;
   url: string;
   init: RequestInit;
 }) {
-  const { fetchImpl, signal, onEvent, url, init } = options;
+  const { fetchImpl, signal, onEvent, keepalive = true, url, init } = options;
   try {
     const response = await (fetchImpl ?? fetch)(url, {
       ...init,
       credentials: "include",
       cache: "no-store",
-      keepalive: true,
+      keepalive,
       signal,
     });
     return { response, decoder: new TextDecoder() };

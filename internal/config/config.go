@@ -58,11 +58,13 @@ type Config struct {
 	// <= 0 means unbounded (run all tools in parallel); 1 forces sequential execution.
 	MaxToolParallelism int           `yaml:"maxToolParallelism" json:"maxToolParallelism"`
 	Harness            HarnessConfig `yaml:"harness" json:"harness"`
-	LogPath            string        `yaml:"logPath" json:"logPath"`
-	LogLevel           string        `yaml:"logLevel" json:"logLevel"`
-	LogPayloads        bool          `yaml:"logPayloads" json:"logPayloads"`
-	LogRawPrompts      bool          `yaml:"logRawPrompts" json:"logRawPrompts"`
-	Exec               ExecConfig    `yaml:"exec" json:"exec"`
+	// SkillState bounds the SKILL.state execution loop for skills that opt in.
+	SkillState    SkillStateConfig `yaml:"skillState" json:"skillState"`
+	LogPath       string           `yaml:"logPath" json:"logPath"`
+	LogLevel      string           `yaml:"logLevel" json:"logLevel"`
+	LogPayloads   bool             `yaml:"logPayloads" json:"logPayloads"`
+	LogRawPrompts bool             `yaml:"logRawPrompts" json:"logRawPrompts"`
+	Exec          ExecConfig       `yaml:"exec" json:"exec"`
 	// LLMClient controls which LLM provider to use and holds provider-specific settings.
 	LLMClient LLMClientConfig `yaml:"llm_client" json:"llmClient"`
 	Obs       ObsConfig       `yaml:"obs" json:"obs"`
@@ -359,6 +361,22 @@ type HarnessConfig struct {
 	Compact           HarnessCompactConfig             `yaml:"compact" json:"compact"`
 }
 
+// SkillStateConfig controls the SKILL.state execution loop, where an explicit
+// mutable execution state replaces the conversation transcript. Skills opt in
+// individually via their `execution:` frontmatter; this bounds them at runtime.
+type SkillStateConfig struct {
+	// Enabled allows skills that declare state mode to use it. When false,
+	// such skills fall back to the normal transcript loop.
+	Enabled             bool `yaml:"enabled" json:"enabled"`
+	MaxSteps            int  `yaml:"maxSteps" json:"maxSteps"`
+	MaxRetriesPerStep   int  `yaml:"maxRetriesPerStep" json:"maxRetriesPerStep"`
+	MaxStateBytes       int  `yaml:"maxStateBytes" json:"maxStateBytes"`
+	MaxPatchBytes       int  `yaml:"maxPatchBytes" json:"maxPatchBytes"`
+	MaxObservationBytes int  `yaml:"maxObservationBytes" json:"maxObservationBytes"`
+	// Strict promotes advisory patch diagnostics to errors, forcing a retry.
+	Strict bool `yaml:"strict" json:"strict"`
+}
+
 // HarnessPrerequisite requires one successful tool call before another tool can run.
 type HarnessPrerequisite struct {
 	Tool     string `yaml:"tool" json:"tool"`
@@ -500,6 +518,26 @@ type TTSConfig struct {
 	// read it from GET /tts/settings; each conversation can still be toggled
 	// individually.
 	DefaultEnabled bool `yaml:"defaultEnabled" json:"defaultEnabled"`
+	// StreamChunking selects how a client splits assistant text into speech
+	// requests: "sentence" (default) speaks each sentence as it arrives, for the
+	// lowest latency; "message" waits for the complete reply and sends it as one
+	// request.
+	//
+	// It exists because backends that generate voice characteristics per request
+	// — LM + codec models such as Breeze — drift audibly between sentences under
+	// "sentence" chunking, since every request re-derives the voice. A fixed
+	// seed does not pin this: such a server may reseed per request regardless.
+	// Backends with a fixed voice embedding (supertonic, born) sound identical
+	// either way and keep the lower latency.
+	StreamChunking string `yaml:"streamChunking" json:"streamChunking"`
+	// ExtraParams are merged into the /audio/speech request body on the proxy
+	// path. OpenAI's own API takes only input/model/voice/response_format/speed/
+	// instructions, but self-hosted OpenAI-compatible servers add their own
+	// sampling controls — cfg (classifier-free guidance), seed, temperature,
+	// exaggeration. Names and types vary per server, so this is a pass-through
+	// map rather than a fixed set of fields. The born engine ignores it: its
+	// only knobs are TotalSteps and Speed, and it exposes no seed.
+	ExtraParams map[string]any `yaml:"extraParams" json:"extraParams"`
 }
 
 // STTConfig holds speech-to-text specific configuration.
@@ -682,6 +720,8 @@ type SpecialistConfig struct {
 	ExtraParams     map[string]any    `yaml:"extraParams" json:"extraParams"`
 	// Harness optionally overrides the top-level Forge harness settings for this specialist.
 	Harness *HarnessConfig `yaml:"harness,omitempty" json:"harness,omitempty"`
+	// SkillState optionally overrides the top-level SKILL.state settings for this specialist.
+	SkillState *SkillStateConfig `yaml:"skillState,omitempty" json:"skillState,omitempty"`
 }
 
 // SpecialistRoute defines simple pre-dispatch rules. If the user's prompt

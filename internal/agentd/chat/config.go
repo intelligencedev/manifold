@@ -5,10 +5,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
+	"manifold/internal/agent"
 	"manifold/internal/agent/harness"
 	"manifold/internal/agent/prompts"
+	"manifold/internal/agent/skillstate"
 	"manifold/internal/config"
 	"manifold/internal/llm"
+	"manifold/internal/skills"
 	"manifold/internal/tools"
 	inputrequesttool "manifold/internal/tools/inputrequest"
 	"manifold/internal/tools/specialistcatalog"
@@ -158,6 +163,73 @@ func applySkillsMode(deps Deps, toolReg tools.Registry, systemPrompt, projectDir
 		skillTools = append(skillTools, deps.NewSkillSearchTool(projectDir))
 	}
 	return tools.NewOverlayRegistry(toolReg, skillTools...), systemPrompt
+}
+
+// applySkillStateMode switches the engine into the SKILL.state loop when the
+// requested skill declares state-mode execution and the feature is enabled.
+// Anything short of a complete, usable specification leaves the engine on the
+// normal transcript loop, so a misconfigured skill degrades rather than fails.
+func applySkillStateMode(deps Deps, eng *agent.Engine, projectDir, skillID string) {
+	if eng == nil || deps.Cfg == nil || !deps.Cfg.SkillState.Enabled {
+		return
+	}
+	skillID = strings.TrimSpace(skillID)
+	if skillID == "" || strings.TrimSpace(projectDir) == "" {
+		return
+	}
+	cached, err := prompts.CachedSkillsForProject(projectDir)
+	if err != nil || cached == nil {
+		return
+	}
+	md, ok := findSkillByID(cached, skillID)
+	if !ok || !md.Execution.IsState() {
+		return
+	}
+	instructions, err := skills.Instructions(md)
+	if err != nil || strings.TrimSpace(instructions) == "" {
+		log.Warn().Err(err).Str("skill_id", skillID).Msg("skillstate_instructions_unavailable")
+		return
+	}
+
+	run := skillStateRunConfig(deps, deps.Cfg.SkillState)
+	// The skill author knows its horizon, so per-skill bounds win; config still
+	// decides whether state mode runs at all.
+	if md.Execution.MaxSteps > 0 {
+		run.MaxSteps = md.Execution.MaxSteps
+	}
+	if md.Execution.MaxRetriesPerStep > 0 {
+		run.MaxRetriesPerStep = md.Execution.MaxRetriesPerStep
+	}
+	if md.Execution.Strict {
+		run.Strict = true
+	}
+
+	eng.SkillStateEnabled = true
+	eng.SkillStateConfig = run
+	eng.SkillStateSpec = skillstate.Spec{
+		SkillID:      md.SkillID,
+		Name:         md.Name,
+		Instructions: instructions,
+		Schema:       md.Execution.Schema,
+		InitialState: md.Execution.InitialState,
+	}
+	log.Info().Str("skill_id", md.SkillID).Int("max_steps", run.MaxSteps).Msg("skillstate_mode_enabled")
+}
+
+func findSkillByID(cached *skills.CachedSkills, skillID string) (skills.Metadata, bool) {
+	for _, md := range cached.Skills {
+		if md.SkillID == skillID {
+			return md, true
+		}
+	}
+	return skills.Metadata{}, false
+}
+
+func skillStateRunConfig(deps Deps, cfg config.SkillStateConfig) skillstate.RunConfig {
+	if deps.SkillStateRunConfig != nil {
+		return deps.SkillStateRunConfig(cfg)
+	}
+	return skillstate.RunConfig{}
 }
 
 func combinePromptSections(parts ...string) string {

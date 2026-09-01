@@ -33,7 +33,8 @@ const DefaultPerMsgRunes = 64_000
 // the input). It performs three passes:
 //
 //  1. Truncate the content of any individual non-system message whose rune
-//     length exceeds perMsgRunes. Truncation keeps the head and tail of normal
+//     length exceeds perMsgRunes, except file_read results whose own pagination
+//     contract must remain intact. Truncation keeps the head and tail of normal
 //     messages, but trims the head of the final user message so prepended
 //     runtime context is sacrificed before the current request.
 //  2. If the total estimated token count still exceeds (ctxWindow -
@@ -85,9 +86,16 @@ func FitWithProtectedPrefix(msgs []llm.Message, protectedPrefixEnd, ctxWindow, r
 		}
 	}
 
+	toolNames := llm.ToolCallNames(out)
 	if perMsgRunes > 0 {
 		for i := range out {
 			if out[i].Role == "system" {
+				continue
+			}
+			// file_read already bounds and paginates its output. Cutting its JSON
+			// here corrupts content and can leave a misleading next_offset_bytes.
+			// Whole-message eviction below still enforces the context budget.
+			if out[i].Role == "tool" && toolNames[strings.TrimSpace(out[i].ToolID)] == "file_read" {
 				continue
 			}
 			if i == lastUser {

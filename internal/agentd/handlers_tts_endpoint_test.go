@@ -394,3 +394,91 @@ func TestTTSSettingsHandler_RejectsWrites(t *testing.T) {
 
 	require.Equal(t, http.StatusMethodNotAllowed, rec.Code)
 }
+
+// Self-hosted OpenAI-compatible speech servers take sampling controls OpenAI's
+// own API does not (cfg, seed, ...). They pass through with their JSON types
+// intact, since a server that wants an integer seed will reject "42".
+func TestTTSHandler_ForwardsExtraParams(t *testing.T) {
+	t.Parallel()
+
+	var got map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("\x00\x01"))
+	}))
+	defer upstream.Close()
+
+	cfg := &config.Config{TTS: config.TTSConfig{
+		BaseURL: upstream.URL + "/v1",
+		Voice:   "serena",
+		ExtraParams: map[string]any{
+			"cfg":         1.3,
+			"seed":        42,
+			"temperature": 0.8,
+			"speed":       1.1,
+		},
+	}}
+	a := ttsTestApp(cfg)
+
+	req := httptest.NewRequest(http.MethodPost, "/tts", strings.NewReader(`{"text":"hello"}`))
+	rec := httptest.NewRecorder()
+	a.ttsHandler()(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.InDelta(t, 1.3, got["cfg"], 1e-9)
+	require.InDelta(t, 42, got["seed"], 1e-9)
+	require.InDelta(t, 0.8, got["temperature"], 1e-9)
+	require.InDelta(t, 1.1, got["speed"], 1e-9)
+	require.Equal(t, "serena", got["voice"], "managed fields still come from their own settings")
+}
+
+// response_format is the one that would fail silently: the handler re-frames raw
+// PCM16, so anything else would be base64'd through as noise rather than error.
+func TestApplyTTSExtraParams_CannotOverrideManagedFields(t *testing.T) {
+	t.Parallel()
+
+	payload := map[string]any{
+		"input":           "hello",
+		"voice":           "serena",
+		"response_format": "pcm",
+		"model":           "tts-1",
+	}
+	applyTTSExtraParams(payload, map[string]any{
+		"response_format": "mp3",
+		"Voice":           "someone-else",
+		"model":           "other",
+		"":                "ignored",
+		"cfg":             1.3,
+	})
+
+	require.Equal(t, "pcm", payload["response_format"])
+	require.Equal(t, "serena", payload["voice"])
+	require.Equal(t, "tts-1", payload["model"])
+	require.NotContains(t, payload, "")
+	require.InDelta(t, 1.3, payload["cfg"], 1e-9)
+}
+
+// Chunking is a client behavior but server-side configuration, so the settings
+// endpoint is where a client learns it.
+func TestTTSSettingsHandler_PublishesStreamChunking(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ configured, want string }{
+		{"", "sentence"},
+		{"message", "message"},
+		{"MESSAGE", "message"},
+		{"sentence", "sentence"},
+		// Anything unrecognized must not hold speech back waiting for a mode
+		// the server does not implement.
+		{"paragraph", "sentence"},
+	} {
+		a := ttsTestApp(&config.Config{TTS: config.TTSConfig{StreamChunking: test.configured}})
+		rec := httptest.NewRecorder()
+		a.ttsSettingsHandler()(rec, httptest.NewRequest(http.MethodGet, "/api/tts/settings", nil))
+
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		require.Equal(t, test.want, body["streamChunking"], "configured %q", test.configured)
+	}
+}

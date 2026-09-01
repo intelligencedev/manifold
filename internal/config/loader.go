@@ -346,16 +346,23 @@ func validateConfigHarnesses(cfg *Config) error {
 	if err := validateHarnessConfig("harness", cfg.Harness); err != nil {
 		return err
 	}
+	if err := validateSkillStateConfig("skillState", cfg.SkillState); err != nil {
+		return err
+	}
 	for i, specialist := range cfg.Specialists {
-		if specialist.Harness == nil {
-			continue
-		}
 		name := strings.TrimSpace(specialist.Name)
 		if name == "" {
 			name = fmt.Sprintf("%d", i)
 		}
-		if err := validateHarnessConfig("specialists."+name+".harness", *specialist.Harness); err != nil {
-			return err
+		if specialist.Harness != nil {
+			if err := validateHarnessConfig("specialists."+name+".harness", *specialist.Harness); err != nil {
+				return err
+			}
+		}
+		if specialist.SkillState != nil {
+			if err := validateSkillStateConfig("specialists."+name+".skillState", *specialist.SkillState); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -508,6 +515,27 @@ func validateLexMinifyConfig(cfg LexMinifyConfig) error {
 	}
 	if cfg.Enabled && cfg.Level <= 0 {
 		return fmt.Errorf("lexMinify.level must be between 1 and %d when enabled", MaxLexMinifyLevel)
+	}
+	return nil
+}
+
+func validateSkillStateConfig(path string, cfg SkillStateConfig) error {
+	for _, field := range []struct {
+		name  string
+		value int
+	}{
+		{"maxSteps", cfg.MaxSteps},
+		{"maxRetriesPerStep", cfg.MaxRetriesPerStep},
+		{"maxStateBytes", cfg.MaxStateBytes},
+		{"maxPatchBytes", cfg.MaxPatchBytes},
+		{"maxObservationBytes", cfg.MaxObservationBytes},
+	} {
+		if field.value < 0 {
+			return fmt.Errorf("%s.%s must be >= 0 (got %d)", path, field.name, field.value)
+		}
+	}
+	if cfg.MaxPatchBytes > 0 && cfg.MaxStateBytes > 0 && cfg.MaxPatchBytes > cfg.MaxStateBytes {
+		return fmt.Errorf("%s.maxPatchBytes must be <= maxStateBytes (got %d > %d)", path, cfg.MaxPatchBytes, cfg.MaxStateBytes)
 	}
 	return nil
 }

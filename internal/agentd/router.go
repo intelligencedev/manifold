@@ -73,6 +73,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/chat/sessions", a.chatSessionsHandler())
 	mux.HandleFunc("/api/llm-requests/", a.llmRequestContextHandler())
 	mux.HandleFunc("/api/chat/sessions/", a.chatSessionDetailHandler())
+	mux.HandleFunc("/api/skills", a.skillsHandler())
 	mux.HandleFunc("/api/chat/runs", a.chatRunsHandler())
 	mux.HandleFunc("/api/chat/runs/", a.chatRunDetailHandler())
 	mux.HandleFunc("/api/chat/input-requests/", a.chatInputRequestHandler())

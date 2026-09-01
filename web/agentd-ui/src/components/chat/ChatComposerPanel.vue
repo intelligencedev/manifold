@@ -239,6 +239,45 @@
               <LockedBold v-else class="h-4 w-4" />
             </button>
 
+            <label
+              v-if="model.skillPickerAvailable"
+              class="inline-flex items-center gap-1 text-[11px] text-foreground/70"
+              :title="
+                model.selectedSkill
+                  ? `Runs ${model.selectedSkill.name} with an explicit execution state instead of a conversation history` +
+                    (model.selectedSkill.stateFields.length
+                      ? ` (tracks: ${model.selectedSkill.stateFields.join(', ')})`
+                      : '')
+                  : 'Run a skill that keeps an explicit execution state instead of a conversation history'
+              "
+            >
+              <span class="sr-only">Skill</span>
+              <select
+                class="h-7 max-w-[11rem] rounded-3 border border-border bg-surface px-1.5 text-[11px] text-foreground focus-visible:shadow-outline"
+                :class="
+                  model.isStreaming || model.hasPendingInputRequest
+                    ? 'cursor-not-allowed opacity-50'
+                    : ''
+                "
+                :disabled="model.isStreaming || model.hasPendingInputRequest"
+                :value="model.selectedSkillId"
+                @change="
+                  model.setSelectedSkillId(
+                    ($event.target as HTMLSelectElement).value,
+                  )
+                "
+              >
+                <option value="">No skill</option>
+                <option
+                  v-for="skill in model.skillOptions"
+                  :key="skill.skillId"
+                  :value="skill.skillId"
+                >
+                  {{ skill.name }}
+                </option>
+              </select>
+            </label>
+
             <button
               type="button"
               class="inline-flex h-7 w-7 items-center justify-center rounded-3 transition focus-visible:shadow-outline"

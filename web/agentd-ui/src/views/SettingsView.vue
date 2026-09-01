@@ -2797,6 +2797,12 @@ const runtimeConfigGroups: ConfigGroup[] = [
       "Guarded-loop mode, recovery, terminal prerequisites, and compaction behavior.",
   },
   {
+    key: "skillState",
+    title: "Skill execution state",
+    description:
+      "Enables SKILL.state mode, where skills that opt in run against an explicit execution state instead of a growing transcript. Bounds steps, retries, and state size.",
+  },
+  {
     key: "codeQA",
     title: "Code quality",
     description:

@@ -191,11 +191,100 @@
             />
           </div>
         </div>
+
+        <!-- Request fields OpenAI's own API does not define but self-hosted
+             OpenAI-compatible servers do. Every server names and types these
+             differently (cfg vs cfg_scale vs guidance_scale, seed, temperature,
+             exaggeration), so this stays a pass-through table: promoting any of
+             them to a named field would be right for one backend and wrong for
+             the next. -->
+        <div class="space-y-2 border-t border-border/40 pt-3">
+          <div class="flex items-center justify-between gap-3">
+            <label class="field-label">Extra request parameters</label>
+            <button
+              type="button"
+              class="rounded border border-border/70 px-2 py-1 text-xs font-semibold text-subtle-foreground hover:border-border"
+              aria-label="Add extra request parameter"
+              @click="addExtraParam"
+            >
+              Add parameter
+            </button>
+          </div>
+          <p
+            v-if="!extraParamRows.length"
+            class="text-xs text-faint-foreground"
+          >
+            None. Add e.g. <code>cfg</code> or <code>seed</code> if this backend
+            accepts them.
+          </p>
+          <div
+            v-for="(row, index) in extraParamRows"
+            :key="row.id"
+            class="flex items-start gap-2"
+          >
+            <input
+              :value="row.key"
+              type="text"
+              spellcheck="false"
+              class="field-input min-w-0 flex-1"
+              placeholder="cfg"
+              :aria-label="`Extra parameter ${index + 1} name`"
+              @input="
+                updateExtraParamKey(
+                  row.id,
+                  ($event.target as HTMLInputElement).value,
+                )
+              "
+            />
+            <input
+              :value="row.value"
+              type="text"
+              spellcheck="false"
+              class="field-input min-w-0 flex-1"
+              placeholder="1.3"
+              :aria-label="`Extra parameter ${index + 1} value`"
+              @input="
+                updateExtraParamValue(
+                  row.id,
+                  ($event.target as HTMLInputElement).value,
+                )
+              "
+            />
+            <button
+              type="button"
+              class="shrink-0 rounded border border-border/70 px-2 py-1 text-xs text-subtle-foreground hover:border-border"
+              :aria-label="`Remove extra parameter ${index + 1}`"
+              @click="removeExtraParam(row.id)"
+            >
+              Remove
+            </button>
+          </div>
+          <p class="text-xs text-subtle-foreground">
+            Sent verbatim in the speech request. Numbers, <code>true</code>,
+            <code>false</code> and JSON are sent as those types; anything else
+            as a string. Fields this panel already sets (voice, model, language,
+            response format) cannot be overridden here.
+          </p>
+        </div>
       </template>
 
-      <label
-        class="flex items-center gap-2 border-t border-border/40 pt-3 text-sm text-foreground"
-      >
+      <div class="space-y-1 border-t border-border/40 pt-3 sm:max-w-md">
+        <label for="tts-chunking" class="field-label">Speech chunking</label>
+        <div class="flex">
+          <DropdownSelect
+            id="tts-chunking"
+            v-model="draft.streamChunking"
+            :options="chunkingOptions"
+            class="w-full"
+            aria-label="How assistant text is split into speech requests"
+          />
+        </div>
+        <p class="text-xs text-subtle-foreground">
+          {{ chunkingDescription }}
+        </p>
+      </div>
+
+      <label class="flex items-center gap-2 text-sm text-foreground">
         <input
           v-model="draft.defaultEnabled"
           type="checkbox"
@@ -242,7 +331,17 @@ type TtsConfig = {
   totalSteps: number;
   speed: number;
   defaultEnabled: boolean;
+  streamChunking: string;
+  extraParams: Record<string, unknown>;
 };
+
+/**
+ * One editable extra-parameter row. Rows carry a stable id and hold their value
+ * as raw text: a map keyed by name would reorder or collide while a name is
+ * being typed, and re-serializing the value on every keystroke would fight the
+ * user (typing "1." parses to 1, erasing the dot).
+ */
+type ExtraParamRow = { id: number; key: string; value: string };
 
 const props = defineProps<{
   config: Record<string, unknown>;
@@ -271,6 +370,26 @@ const engineOptions = [
   },
 ];
 
+const chunkingOptions = [
+  {
+    id: "sentence",
+    label: "Sentence by sentence (starts speaking sooner)",
+    value: "sentence",
+  },
+  {
+    id: "message",
+    label: "Whole message at once (one voice throughout)",
+    value: "message",
+  },
+];
+
+const CHUNKING_DESCRIPTIONS: Record<string, string> = {
+  sentence:
+    "Each sentence is spoken as it arrives. Right for engines whose voice is a fixed style (born, supertonic).",
+  message:
+    "Waits for the complete reply, then sends it as one request. Needed for backends that re-generate the voice per request, where sentences otherwise drift between voices — speech starts only once the reply is finished.",
+};
+
 const ENGINE_DESCRIPTIONS: Record<string, string> = {
   born: "Runs on this machine in pure Go. No endpoint or credential — just a Supertonic model directory.",
   openai:
@@ -281,6 +400,9 @@ const ENGINE_DESCRIPTIONS: Record<string, string> = {
 
 const ttsStore = useTtsStore();
 const draft = ref<TtsConfig>(readConfig());
+// Declared before the rows it numbers: readExtraParamRows() runs during setup.
+let nextExtraParamID = 0;
+const extraParamRows = ref<ExtraParamRow[]>(readExtraParamRows());
 const bornInfo = ref<TtsBornInfo>({
   modelDir: "",
   source: "",
@@ -293,6 +415,61 @@ watch(() => props.config, resetDraft, { deep: true });
 
 function resetDraft() {
   draft.value = readConfig();
+  extraParamRows.value = readExtraParamRows();
+}
+
+function savedExtraParams(): Record<string, unknown> {
+  const source = (props.config?.tts ?? {}) as Record<string, unknown>;
+  return isPlainObject(source.extraParams) ? source.extraParams : {};
+}
+
+function readExtraParamRows(): ExtraParamRow[] {
+  return Object.entries(savedExtraParams()).map(([key, value]) => ({
+    id: nextExtraParamID++,
+    key,
+    value: formatExtraParamValue(value),
+  }));
+}
+
+/**
+ * Rebuilds draft.extraParams from the rows. Unnamed rows are skipped rather
+ * than saved under "", so a half-typed row never reaches the backend; a
+ * duplicate name keeps the last row, matching how the object would collapse
+ * anyway.
+ */
+function syncExtraParams() {
+  const next: Record<string, unknown> = {};
+  for (const row of extraParamRows.value) {
+    const key = row.key.trim();
+    if (key) next[key] = parseExtraParamValue(row.value);
+  }
+  draft.value.extraParams = next;
+}
+
+function addExtraParam() {
+  extraParamRows.value = [
+    ...extraParamRows.value,
+    { id: nextExtraParamID++, key: "", value: "" },
+  ];
+}
+
+function removeExtraParam(id: number) {
+  extraParamRows.value = extraParamRows.value.filter((row) => row.id !== id);
+  syncExtraParams();
+}
+
+function updateExtraParamKey(id: number, key: string) {
+  const row = extraParamRows.value.find((candidate) => candidate.id === id);
+  if (!row) return;
+  row.key = key;
+  syncExtraParams();
+}
+
+function updateExtraParamValue(id: number, value: string) {
+  const row = extraParamRows.value.find((candidate) => candidate.id === id);
+  if (!row) return;
+  row.value = value;
+  syncExtraParams();
 }
 
 function readConfig(): TtsConfig {
@@ -311,13 +488,43 @@ function readConfig(): TtsConfig {
     totalSteps: Number(source.totalSteps) || 0,
     speed: Number(source.speed) || 0,
     defaultEnabled: Boolean(source.defaultEnabled),
+    streamChunking:
+      source.streamChunking === "message" ? "message" : "sentence",
+    extraParams: isPlainObject(source.extraParams) ? source.extraParams : {},
   };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Renders a stored value back into the text the user would have typed. */
+function formatExtraParamValue(value: unknown): string {
+  return typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+}
+
+/**
+ * Types a typed-in value the way the backend expects it: a server wanting an
+ * integer seed rejects "42". JSON covers numbers, booleans, null, arrays and
+ * objects; anything else is meant as a string.
+ */
+function parseExtraParamValue(text: string): unknown {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return text;
+  }
 }
 
 const isBorn = computed(() => draft.value.engine === "born");
 const namedSecretsLoading = computed(() => Boolean(props.secretsLoading));
 const engineDescription = computed(
   () => ENGINE_DESCRIPTIONS[draft.value.engine] ?? "",
+);
+const chunkingDescription = computed(
+  () => CHUNKING_DESCRIPTIONS[draft.value.streamChunking] ?? "",
 );
 const baseUrlPlaceholder = computed(() =>
   draft.value.engine === "supertonic"

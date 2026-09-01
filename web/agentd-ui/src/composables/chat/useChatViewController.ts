@@ -24,6 +24,7 @@ import { useChatModals } from "./useChatModals";
 import { useChatResponseTimers } from "./useChatResponseTimers";
 import { useChatSessionPanel } from "./useChatSessionPanel";
 import { useChatComposer } from "./useChatComposer";
+import { useChatSkillSelection } from "@/composables/chat/useChatSkillSelection";
 import { useChatTranscript } from "./useChatTranscript";
 import { useContextInspector } from "./useContextInspector";
 import { useTtsStore } from "@/stores/tts";
@@ -361,12 +362,15 @@ export function useChatViewController() {
   });
 
   // --- Composer (needs targeting, so we create it after targeting) ---
+  const skillSelection = useChatSkillSelection(selectedProjectId);
+
   const composerActions = useChatComposer({
     chat,
     activeSessionId,
     draft,
     composer,
     selectedProjectId,
+    selectedSkillId: skillSelection.selectedSkillId,
     projectSelected,
     hasPendingInputRequest,
     memoryEnabled,
@@ -926,6 +930,13 @@ export function useChatViewController() {
     sendCurrentPrompt: composerActions.sendCurrentPrompt,
     stopStreaming: composerActions.stopStreaming,
     isStreaming: isStreaming.value,
+    skillPickerAvailable: skillSelection.available.value,
+    skillOptions: skillSelection.stateSkills.value,
+    selectedSkillId: skillSelection.selectedSkillId.value,
+    selectedSkill: skillSelection.selectedSkill.value,
+    skillsLoading: skillSelection.loading.value,
+    skillsError: skillSelection.error.value,
+    setSelectedSkillId: skillSelection.setSelectedSkillId,
   }));
 
   const participantsPanel = computed(() => ({

@@ -1,3 +1,5 @@
+import type { TtsStreamChunking } from "@/api/tts";
+
 export const TTS_SETTINGS_STORAGE_KEY = "manifold.ui.supertonic-tts";
 
 /**
@@ -14,12 +16,20 @@ export const TTS_SETTINGS_STORAGE_KEY = "manifold.ui.supertonic-tts";
 export type SupertonicTtsSettings = {
   /** Server default for new chat sessions, from GET /tts/settings. */
   defaultEnabled: boolean;
+  /**
+   * How to split assistant text into speech requests, from the same endpoint.
+   * "sentence" speaks each sentence as it arrives; "message" waits for the
+   * whole reply so backends that re-derive the voice per request do not drift
+   * between sentences.
+   */
+  streamChunking: TtsStreamChunking;
   /** sessionId -> enabled */
   sessionEnabled: Record<string, boolean>;
 };
 
 const DEFAULT_SETTINGS: SupertonicTtsSettings = {
   defaultEnabled: false,
+  streamChunking: "sentence",
   sessionEnabled: {},
 };
 
@@ -29,6 +39,10 @@ function isClient(): boolean {
 
 export function defaultSupertonicTtsSettings(): SupertonicTtsSettings {
   return { ...DEFAULT_SETTINGS, sessionEnabled: {} };
+}
+
+export function normalizeStreamChunking(value: unknown): TtsStreamChunking {
+  return value === "message" ? "message" : "sentence";
 }
 
 export function loadSupertonicTtsSettings(): SupertonicTtsSettings {
@@ -74,6 +88,7 @@ export function normalizeSettings(
 
   return {
     defaultEnabled: Boolean(input.defaultEnabled),
+    streamChunking: normalizeStreamChunking(input.streamChunking),
     sessionEnabled,
   };
 }

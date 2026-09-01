@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
@@ -15,6 +16,13 @@ import (
 type Options struct {
 	BackendURL  string
 	AccessToken string
+}
+
+const runtimeInfoPath = "/api/desktop/runtime"
+
+type runtimeInfo struct {
+	Host string `json:"host"`
+	Port string `json:"port"`
 }
 
 var backendPathPrefixes = []string{
@@ -70,12 +78,37 @@ func NewHandler(opts Options) (http.Handler, error) {
 	}
 
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == runtimeInfoPath {
+			serveRuntimeInfo(response, request, target)
+			return
+		}
 		if isBackendPath(request.URL.Path) {
 			proxy.ServeHTTP(response, request)
 			return
 		}
 		frontend.ServeHTTP(response, request)
 	}), nil
+}
+
+func serveRuntimeInfo(response http.ResponseWriter, request *http.Request, target *url.URL) {
+	if request.Method != http.MethodGet {
+		response.Header().Set("Allow", http.MethodGet)
+		http.Error(response, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+
+	port := target.Port()
+	if port == "" {
+		switch target.Scheme {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		}
+	}
+
+	response.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(response).Encode(runtimeInfo{Host: target.Hostname(), Port: port})
 }
 
 func isBackendPath(path string) bool {

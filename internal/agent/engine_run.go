@@ -29,6 +29,19 @@ func (e *Engine) Run(ctx context.Context, userInput string, history []llm.Messag
 		return final, err
 	}
 
+	// State mode replaces the transcript with an explicit execution state, so
+	// it takes the raw input rather than an assembled message history.
+	if e.SkillStateEnabled {
+		final, err = e.runSkillStateLoop(ctx, userInput, false)
+		if err != nil {
+			return "", err
+		}
+		if err = e.saveCheckpoint(ctx, finalCheckpointKey(), final); err != nil {
+			return "", err
+		}
+		return final, nil
+	}
+
 	msgs, err := e.prepareRunMessages(ctx, userInput, history, false)
 	if err != nil {
 		return "", err
@@ -70,6 +83,19 @@ func (e *Engine) RunStream(ctx context.Context, userInput string, history []llm.
 	if !e.DisableEvolvingMemory && e.ReMemEnabled && e.ReMemController != nil {
 		final, reasoningTrace, err = e.runWithReMem(ctx, userInput, history, true)
 		return final, err
+	}
+
+	// State mode replaces the transcript with an explicit execution state, so
+	// it takes the raw input rather than an assembled message history.
+	if e.SkillStateEnabled {
+		final, err = e.runSkillStateLoop(ctx, userInput, true)
+		if err != nil {
+			return "", err
+		}
+		if err = e.saveCheckpoint(ctx, finalCheckpointKey(), final); err != nil {
+			return "", err
+		}
+		return final, nil
 	}
 
 	msgs, err := e.prepareRunMessages(ctx, userInput, history, true)

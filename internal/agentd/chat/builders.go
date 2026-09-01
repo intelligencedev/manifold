@@ -73,7 +73,9 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 		AllowTools:   allowTools,
 	}
 	eng.System = ComposeSystemPrompt(d.Cfg, eng.System, layers)
-	eng.Tools, eng.System = applySkillsMode(d, eng.Tools, eng.System, d.projectDir(ctx, req.CheckedOutWorkspace), enableTools, autoDiscover)
+	projectDir := d.projectDir(ctx, req.CheckedOutWorkspace)
+	eng.Tools, eng.System = applySkillsMode(d, eng.Tools, eng.System, projectDir, enableTools, autoDiscover)
+	applySkillStateMode(d, eng, projectDir, req.SkillID)
 	eng.Tools = withInputRequestTool(eng.Tools, enableTools && requestInfo)
 	eng.Tools = withSpecialistCatalogTool(eng.Tools, d.specialistLister(ctx, req.Owner), enableTools)
 	eng.UserPromptContext = ComposeUserPromptContext(d.Cfg, eng.UserPromptContext, layers)

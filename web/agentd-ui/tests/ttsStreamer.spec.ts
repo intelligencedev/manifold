@@ -65,7 +65,11 @@ describe("SupertonicStreamer", () => {
     );
 
     const streamer = new SupertonicStreamer({
-      getSettings: () => ({ defaultEnabled: true, sessionEnabled: {} }),
+      getSettings: () => ({
+        defaultEnabled: true,
+        streamChunking: "sentence",
+        sessionEnabled: {},
+      }),
       isEnabledForSession: () => true,
     });
 
@@ -104,7 +108,11 @@ describe("SupertonicStreamer", () => {
     );
     const states: boolean[] = [];
     const streamer = new SupertonicStreamer({
-      getSettings: () => ({ defaultEnabled: true, sessionEnabled: {} }),
+      getSettings: () => ({
+        defaultEnabled: true,
+        streamChunking: "sentence",
+        sessionEnabled: {},
+      }),
       isEnabledForSession: () => true,
       isRealtimeSession: () => true,
       onPlaybackStateChange: (_sessionId, speaking) => states.push(speaking),
@@ -153,7 +161,11 @@ describe("SupertonicStreamer", () => {
       },
     );
     const streamer = new SupertonicStreamer({
-      getSettings: () => ({ defaultEnabled: true, sessionEnabled: {} }),
+      getSettings: () => ({
+        defaultEnabled: true,
+        streamChunking: "sentence",
+        sessionEnabled: {},
+      }),
       isEnabledForSession: () => true,
     });
 
@@ -202,7 +214,11 @@ describe("SupertonicStreamer", () => {
     );
     const states: boolean[] = [];
     const streamer = new SupertonicStreamer({
-      getSettings: () => ({ defaultEnabled: true, sessionEnabled: {} }),
+      getSettings: () => ({
+        defaultEnabled: true,
+        streamChunking: "sentence",
+        sessionEnabled: {},
+      }),
       isEnabledForSession: () => true,
       onPlaybackStateChange: (_sessionId, speaking) => states.push(speaking),
     });
@@ -226,5 +242,72 @@ describe("SupertonicStreamer", () => {
     expect(states).toEqual([true, false]);
     streamer.stop();
     vi.useRealTimers();
+  });
+});
+
+describe("SupertonicStreamer chunking modes", () => {
+  function mountStreamer(streamChunking: "sentence" | "message") {
+    const audioContext = new FakeAudioContext();
+    Object.defineProperty(window, "AudioContext", {
+      configurable: true,
+      value: class {
+        constructor() {
+          return audioContext;
+        }
+      },
+    });
+    engineMock.synthesizeStream.mockImplementation(
+      async (_options, onChunk) => {
+        await onChunk(new Float32Array([0.25]), 24000);
+        return {
+          samples: new Float32Array(0),
+          sampleRate: 24000,
+          durationSec: 1 / 24000,
+        };
+      },
+    );
+    return new SupertonicStreamer({
+      getSettings: () => ({
+        defaultEnabled: true,
+        streamChunking,
+        sessionEnabled: {},
+      }),
+      isEnabledForSession: () => true,
+    });
+  }
+
+  const reply = "First sentence here. Second sentence here. Third one here.";
+
+  it("sends one request per sentence by default", async () => {
+    const streamer = mountStreamer("sentence");
+
+    streamer.begin("s", "m");
+    streamer.pushDelta("s", "m", reply);
+    streamer.finalize("s", "m", reply);
+
+    await vi.waitFor(() => {
+      expect(engineMock.synthesizeStream).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  // The reported symptom: an LM+codec backend re-derives the voice on every
+  // request, so three requests meant three subtly different voices in one
+  // reply. One request per message is the only thing that removes the seam.
+  it("sends the whole reply as one request in message mode", async () => {
+    const streamer = mountStreamer("message");
+
+    streamer.begin("s", "m");
+    streamer.pushDelta("s", "m", reply);
+
+    // Nothing may be spoken while the reply is still streaming in.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(engineMock.synthesizeStream).not.toHaveBeenCalled();
+
+    streamer.finalize("s", "m", reply);
+
+    await vi.waitFor(() => {
+      expect(engineMock.synthesizeStream).toHaveBeenCalledOnce();
+    });
+    expect(engineMock.synthesizeStream.mock.calls[0][0].text).toBe(reply);
   });
 });

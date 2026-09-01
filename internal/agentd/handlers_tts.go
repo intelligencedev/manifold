@@ -74,9 +74,12 @@ func (a *app) ttsHandler() http.HandlerFunc {
 		if lang := ttsLang(req, a.cfg.TTS); lang != "" {
 			payload["lang"] = lang
 		}
-		// totalSteps and speed are deliberately absent: they are diffusion
-		// controls the born engine understands and no OpenAI-compatible
-		// /audio/speech accepts.
+		// totalSteps is deliberately absent: it is a born diffusion control with
+		// no counterpart here. speed is absent too, though OpenAI does accept
+		// it, because tts.speed is presented as a born setting — send it (or
+		// cfg, seed, temperature, ...) through extraParams, which is the only
+		// thing that knows what this particular backend takes.
+		applyTTSExtraParams(payload, a.cfg.TTS.ExtraParams)
 		bodyBytes, _ := json.Marshal(payload)
 
 		reqURL := strings.TrimRight(backend.baseURL, "/") + "/audio/speech"
@@ -165,6 +168,52 @@ func (a *app) ttsHandler() http.HandlerFunc {
 	}
 }
 
+// ttsManagedPayloadKeys are set from dedicated config fields or fixed by the
+// response contract, so an extra param must never overwrite one. response_format
+// matters most: the handler re-frames raw PCM16, and any other format would be
+// base64'd straight through as noise.
+var ttsManagedPayloadKeys = map[string]struct{}{
+	"input":           {},
+	"voice":           {},
+	"response_format": {},
+	"model":           {},
+	"lang":            {},
+}
+
+// applyTTSExtraParams merges operator-supplied request fields into the speech
+// payload. Values pass through untouched: what a backend accepts, and what type
+// it wants, is the backend's business.
+func applyTTSExtraParams(payload map[string]any, extra map[string]any) {
+	for key, value := range extra {
+		name := strings.TrimSpace(key)
+		if name == "" {
+			continue
+		}
+		if _, managed := ttsManagedPayloadKeys[strings.ToLower(name)]; managed {
+			log.Warn().Str("param", name).Msg("tts_extra_param_ignored")
+			continue
+		}
+		payload[name] = value
+	}
+}
+
+// TTS chunking modes. Only the client acts on these; the server publishes the
+// setting because it is server-side configuration like everything else in tts.
+const (
+	ttsChunkPerSentence = "sentence"
+	ttsChunkPerMessage  = "message"
+)
+
+// ttsStreamChunking normalizes the configured mode. Anything unrecognized falls
+// back to per-sentence, which is the lower-latency behavior every backend
+// supports rather than a mode that would hold speech back unexpectedly.
+func ttsStreamChunking(cfg config.TTSConfig) string {
+	if strings.EqualFold(strings.TrimSpace(cfg.StreamChunking), ttsChunkPerMessage) {
+		return ttsChunkPerMessage
+	}
+	return ttsChunkPerSentence
+}
+
 // ttsVoice resolves the voice for a request: an explicit one from the caller,
 // else the configured default. Settings > Integrations > Text to speech is the
 // only place a voice is chosen now, so a client that sends none is the norm
@@ -196,6 +245,7 @@ func (a *app) ttsSettingsHandler() http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"defaultEnabled": a.cfg.TTS.DefaultEnabled,
+			"streamChunking": ttsStreamChunking(a.cfg.TTS),
 		})
 	}
 }

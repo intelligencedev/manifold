@@ -7,6 +7,10 @@ import "strings"
 // an accidental output flood to dominate a run.
 const DefaultOutputTruncateBytes = 128 * 1024
 
+// DefaultToolOutputTokenLimit is the default per-result token budget for tool
+// output entering conversation history (~40 KB at 4 chars/token).
+const DefaultToolOutputTokenLimit = 10_000
+
 // Config is the top-level runtime configuration for the agent.
 type Config struct {
 	Workdir string `yaml:"workdir" json:"workdir"`
@@ -52,6 +56,11 @@ type Config struct {
 	// SummaryMaxSummaryChunkTokens caps the size of the summary prompt in tokens.
 	SummaryMaxSummaryChunkTokens int `yaml:"summaryMaxSummaryChunkTokens" json:"summaryMaxSummaryChunkTokens"`
 	OutputTruncateByte           int `yaml:"outputTruncateBytes" json:"outputTruncateBytes"`
+	// ToolOutputTokenLimit is the per-result token budget applied to every tool
+	// output exactly once, when the tool message enters conversation history.
+	// Oversized results keep their head and tail (see budget.ClipToolOutput).
+	// 0 uses DefaultToolOutputTokenLimit; a negative value disables the clip.
+	ToolOutputTokenLimit int `yaml:"toolOutputTokenLimit" json:"toolOutputTokenLimit"`
 	// Maximum number of reasoning steps the agent can take
 	MaxSteps int `yaml:"maxSteps" json:"maxSteps"`
 	// MaxToolParallelism controls how many tool calls may run concurrently within a single step.

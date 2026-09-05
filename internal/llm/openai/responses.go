@@ -18,19 +18,24 @@ import (
 )
 
 const (
-	maxResponsesToolOutputChars          = 24_000
-	responsesToolOutputEllipsis          = "\n\n[TRUNCATED: tool output exceeded OpenAI context budget]"
-	defaultResponsesToolOutputTokenLimit = 6_000
-	defaultResponsesReserveOutputTokens  = 25_000
-	defaultResponsesMinKeepMessages      = 8
-	defaultResponsesOverflowRetryTrim    = 4
-	defaultResponsesOverflowRetries      = 3
-	responsesMinInputBudgetTokens        = 8_000
+	// responsesToolOutputEllipsis is only used when a provider-level
+	// tool_output_char_limit / tool_output_token_limit override is set
+	// explicitly. By default tool output is bounded once by the engine
+	// (budget.ClipToolOutput) and passed through here unchanged.
+	responsesToolOutputEllipsis         = "\n\n[TRUNCATED: tool output exceeded provider tool_output_char_limit]"
+	defaultResponsesReserveOutputTokens = 25_000
+	defaultResponsesMinKeepMessages     = 8
+	defaultResponsesOverflowRetryTrim   = 4
+	defaultResponsesOverflowRetries     = 3
+	responsesMinInputBudgetTokens       = 8_000
 )
 
-// responsesToolOutput preserves file_read's own byte limit and pagination
-// contract. Generic clipping can remove its metadata or skip unread file bytes.
-// Use this for inference, token counting, and compaction input alike.
+// responsesToolOutput formats a tool result for the Responses API. Tool output
+// is already bounded once at the engine boundary, so maxChars <= 0 (the
+// default) passes content through unchanged. A positive maxChars is only set
+// by an explicit provider override and is never applied to file_read, whose
+// pagination contract must remain intact. Use this for inference, token
+// counting, and compaction input alike so all three see identical content.
 func responsesToolOutput(content, toolName string, maxChars int) string {
 	if toolName == "file_read" {
 		return content
@@ -43,10 +48,7 @@ func boundedResponsesToolOutputWithLimit(content string, maxChars int) string {
 	if out == "" {
 		return "{}"
 	}
-	if maxChars <= 0 {
-		maxChars = maxResponsesToolOutputChars
-	}
-	if len(out) <= maxChars {
+	if maxChars <= 0 || len(out) <= maxChars {
 		return out
 	}
 	limit := max(maxChars-len(responsesToolOutputEllipsis), 0)
@@ -71,15 +73,15 @@ func defaultResponsesContextPolicy(model string) responsesContextPolicy {
 	}
 	reserve := defaultResponsesReserveOutputTokens
 	maxInput := max(ctxWindow-reserve, responsesMinInputBudgetTokens)
-	toolLimit := defaultResponsesToolOutputTokenLimit
-	toolChars := max(toolLimit*4, maxResponsesToolOutputChars)
+	// Tool output is bounded once by the engine; the adapter does not clip it
+	// unless tool_output_char_limit / tool_output_token_limit is set explicitly.
 	return responsesContextPolicy{
 		Enabled:              true,
 		MaxInputTokens:       maxInput,
 		ReserveOutputTokens:  reserve,
 		MinKeepMessages:      defaultResponsesMinKeepMessages,
-		ToolOutputTokenLimit: toolLimit,
-		ToolOutputMaxChars:   toolChars,
+		ToolOutputTokenLimit: 0,
+		ToolOutputMaxChars:   0,
 		OverflowRetryTrim:    defaultResponsesOverflowRetryTrim,
 		OverflowRetries:      defaultResponsesOverflowRetries,
 	}
@@ -110,6 +112,7 @@ func (p *responsesContextPolicy) applyOverrides(extra map[string]any, model stri
 	}
 	if v, ok := intFromAny(extra["tool_output_token_limit"]); ok && v > 0 {
 		p.ToolOutputTokenLimit = v
+		p.ToolOutputMaxChars = v * 4
 	}
 	if v, ok := intFromAny(extra["tool_output_char_limit"]); ok && v > 0 {
 		p.ToolOutputMaxChars = v
@@ -127,13 +130,7 @@ func (p *responsesContextPolicy) applyOverrides(extra map[string]any, model stri
 	if p.MinKeepMessages <= 0 {
 		p.MinKeepMessages = defaultResponsesMinKeepMessages
 	}
-	if p.ToolOutputTokenLimit <= 0 {
-		p.ToolOutputTokenLimit = defaultResponsesToolOutputTokenLimit
-	}
-	if p.ToolOutputMaxChars <= 0 {
-		p.ToolOutputMaxChars = p.ToolOutputTokenLimit * 4
-	}
-	if p.ToolOutputMaxChars < 1024 {
+	if p.ToolOutputMaxChars > 0 && p.ToolOutputMaxChars < 1024 {
 		p.ToolOutputMaxChars = 1024
 	}
 	if p.OverflowRetryTrim <= 0 {
@@ -295,8 +292,9 @@ func (c *Client) chatResponsesWithImages(ctx context.Context, msgs []llm.Message
 		dur := time.Since(start)
 		if err != nil {
 			if policy.Enabled && isContextLengthExceededErr(err) && overflowAttempt+1 < policy.OverflowRetries {
+				// Recover by dropping the oldest turns, never by shrinking tool
+				// results further: they were bounded once at the engine boundary.
 				managedMsgs = trimOldestNonSystem(managedMsgs, policy.OverflowRetryTrim)
-				policy.ToolOutputMaxChars = max(1024, policy.ToolOutputMaxChars/2)
 				log.Warn().Err(err).Str("model", string(params.Model)).Int("overflow_attempt", overflowAttempt+1).Msg("responses_with_images_context_overflow_retry")
 				continue
 			}
@@ -371,7 +369,6 @@ func (c *Client) runChatResponsesWithRetries(
 		}
 		if policy.Enabled && isContextLengthExceededErr(err) && overflowAttempt+1 < policy.OverflowRetries {
 			managedMsgs = trimOldestNonSystem(managedMsgs, policy.OverflowRetryTrim)
-			policy.ToolOutputMaxChars = max(1024, policy.ToolOutputMaxChars/2)
 			log.Warn().Err(err).Str("model", string(params.Model)).Int("overflow_attempt", overflowAttempt+1).Msg("responses_context_overflow_retry")
 			continue
 		}

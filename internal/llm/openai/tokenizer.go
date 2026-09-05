@@ -28,9 +28,8 @@ type ResponsesTokenizer struct {
 // NewResponsesTokenizer creates a tokenizer that uses the Responses API input_tokens endpoint.
 // The model parameter specifies which model to count tokens for (different models may tokenize differently).
 func NewResponsesTokenizer(client *Client, model string, cache *llm.TokenCache, toolOutputMaxChars int) *ResponsesTokenizer {
-	if toolOutputMaxChars <= 0 {
-		toolOutputMaxChars = maxResponsesToolOutputChars
-	}
+	// toolOutputMaxChars <= 0 means no adapter-level clipping, matching what
+	// responsesToolOutput sends for inference.
 	return &ResponsesTokenizer{
 		client:             client,
 		model:              model,

@@ -22,12 +22,10 @@ func TestFitPreservesFileReadBeyondMessageCap(t *testing.T) {
 			}
 			out := Fit(messages, 128_000, 25_000, 1024)
 			require.Len(t, out, len(messages))
-			if toolName == "file_read" {
-				require.Equal(t, payload, out[3].Content)
-				require.Equal(t, out, Fit(out, 128_000, 25_000, 1024))
-			} else {
-				require.Contains(t, out[3].Content, "[TRUNCATED]")
-			}
+			// Every tool result is left intact by the per-message cap: tool output
+			// is bounded exactly once when the tool message is created.
+			require.Equal(t, payload, out[3].Content)
+			require.Equal(t, out, Fit(out, 128_000, 25_000, 1024))
 			require.Equal(t, payload, messages[3].Content)
 		})
 	}

@@ -121,6 +121,7 @@ func projectRuntimeAgentdSettings(settings *agentdSettings, cfg *config.Config) 
 	settings.SandboxNetworkAllowedDomains = append([]string{}, cfg.Exec.Sandbox.Network.AllowedDomains...)
 	settings.MaxCommandSeconds = cfg.Exec.MaxCommandSeconds
 	settings.OutputTruncateBytes = cfg.OutputTruncateByte
+	settings.ToolOutputTokenLimit = cfg.ToolOutputTokenLimit
 	settings.MaxTerminalSessions = cfg.Exec.MaxTerminalSessions
 	settings.MaxTerminalRuntimeSeconds = cfg.Exec.MaxTerminalRuntimeSeconds
 	settings.TerminalIdleTTLSeconds = cfg.Exec.TerminalIdleTTLSeconds
@@ -389,6 +390,9 @@ func applyExecSettings(cfg *config.Config, settings agentdSettings) error {
 	}
 	if settings.OutputTruncateBytes != 0 {
 		cfg.OutputTruncateByte = settings.OutputTruncateBytes
+	}
+	if settings.ToolOutputTokenLimit != 0 {
+		cfg.ToolOutputTokenLimit = settings.ToolOutputTokenLimit
 	}
 	if settings.MaxTerminalSessions != 0 {
 		cfg.Exec.MaxTerminalSessions = settings.MaxTerminalSessions

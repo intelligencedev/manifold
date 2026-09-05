@@ -340,6 +340,12 @@ const focusedFields: SettingField[] = [
     section: "timeouts",
   },
   {
+    key: "toolOutputTokenLimit",
+    configPath: "agentdSettings.toolOutputTokenLimit",
+    channel: "focused",
+    section: "timeouts",
+  },
+  {
     key: "blockBinaries",
     configPath: "agentdSettings.blockBinaries",
     channel: "focused",

@@ -12,6 +12,7 @@ import (
 
 	"manifold/internal/commandexec"
 	"manifold/internal/config"
+	"manifold/internal/llm/budget"
 	"manifold/internal/sandbox"
 
 	"go.opentelemetry.io/otel"
@@ -155,12 +156,14 @@ func (e *ExecutorImpl) Run(ctx context.Context, req ExecRequest) (ExecResult, er
 	errS := stderr.String()
 	trunc := false
 	if e.outLimit > 0 {
-		if len(outS) > e.outLimit {
-			outS = outS[:e.outLimit] + "\n[TRUNCATED]"
+		// Capture cap: keep head and tail so trailing errors survive. The
+		// model-facing token budget is applied once more by the engine when the
+		// tool message is created; this is only a memory bound on capture.
+		var removed int
+		if outS, removed = budget.TruncateMiddle(outS, e.outLimit, capturedOutputMarker); removed > 0 {
 			trunc = true
 		}
-		if len(errS) > e.outLimit {
-			errS = errS[:e.outLimit] + "\n[TRUNCATED]"
+		if errS, removed = budget.TruncateMiddle(errS, e.outLimit, capturedOutputMarker); removed > 0 {
 			trunc = true
 		}
 	}
@@ -233,4 +236,8 @@ func cloneCommandRule(rule config.ExecCommandRule) config.ExecCommandRule {
 	out.Pattern = append([]string(nil), rule.Pattern...)
 	out.Contexts = append([]string(nil), rule.Contexts...)
 	return out
+}
+
+func capturedOutputMarker(removed int) string {
+	return fmt.Sprintf("\n…[%d chars truncated from the middle of captured output]…\n", removed)
 }

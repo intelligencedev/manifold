@@ -338,6 +338,7 @@ export interface AgentdSettings {
   sandboxNetworkEnabled: boolean | null;
   sandboxNetworkAllowedDomains: string[];
   outputTruncateBytes: number;
+  toolOutputTokenLimit: number;
   maxTerminalSessions: number;
   maxTerminalRuntimeSeconds: number;
   terminalIdleTTLSeconds: number;

@@ -41,7 +41,6 @@ func (c *Client) chatStreamResponses(ctx context.Context, msgs []llm.Message, to
 		lastErr = err
 		if policy.Enabled && isContextLengthExceededErr(lastErr) && overflowAttempt+1 < policy.OverflowRetries {
 			managedMsgs = trimOldestNonSystem(managedMsgs, policy.OverflowRetryTrim)
-			policy.ToolOutputMaxChars = max(1024, policy.ToolOutputMaxChars/2)
 			continue
 		}
 		if lastErr != nil {

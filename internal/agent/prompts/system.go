@@ -239,7 +239,7 @@ If the source is empty or unintelligible, emit only:
 `
 
 const summaryUserPromptTemplate = `Compact the following text as per your instructions.
-If content includes [TRUNCATED], assume important details may be missing.
+If content includes [TRUNCATED] or a "tokens truncated" marker, assume important details may be missing.
 
 Text to compact:
 %s

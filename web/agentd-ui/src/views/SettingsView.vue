@@ -1265,6 +1265,25 @@
                 class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
               />
             </div>
+            <div class="space-y-1">
+              <label
+                for="tool-output-token-limit"
+                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                >Tool Output Tokens</label
+              >
+              <input
+                id="tool-output-token-limit"
+                type="number"
+                min="-1"
+                step="1000"
+                v-model.number="agentdSettings.toolOutputTokenLimit"
+                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+              />
+              <p class="text-xs text-subtle-foreground">
+                Per-result budget applied once when a tool result enters history. Oversized
+                output keeps its head and tail. 0 = default (10000, ~40 KB), -1 disables.
+              </p>
+            </div>
           </div>
           <div class="mt-5 border-t border-border/50 pt-4">
             <h3 class="text-sm font-semibold text-foreground">Sandbox</h3>
@@ -2009,6 +2028,7 @@ const defaultAgentdSettings: AgentdSettings = {
   sandboxNetworkAllowedDomains: [],
   maxCommandSeconds: 30,
   outputTruncateBytes: 131072,
+  toolOutputTokenLimit: 10000,
   maxTerminalSessions: 0,
   maxTerminalRuntimeSeconds: 0,
   terminalIdleTTLSeconds: 0,
@@ -2092,6 +2112,7 @@ type NumericSettingKey =
   | "workflowTimeoutSeconds"
   | "maxCommandSeconds"
   | "outputTruncateBytes"
+  | "toolOutputTokenLimit"
   | "maxTerminalSessions"
   | "maxTerminalRuntimeSeconds"
   | "terminalIdleTTLSeconds"
@@ -2124,6 +2145,7 @@ const numericSettingKeys: NumericSettingKey[] = [
   "workflowTimeoutSeconds",
   "maxCommandSeconds",
   "outputTruncateBytes",
+  "toolOutputTokenLimit",
   "maxTerminalSessions",
   "maxTerminalRuntimeSeconds",
   "terminalIdleTTLSeconds",

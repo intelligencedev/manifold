@@ -9,6 +9,7 @@ import (
 	"manifold/internal/agent/inputrequest"
 	"manifold/internal/durable"
 	"manifold/internal/llm"
+	"manifold/internal/llm/budget"
 	"manifold/internal/observability"
 	"manifold/internal/policy"
 	"manifold/internal/tools"
@@ -254,7 +255,7 @@ func (e *Engine) executeToolCallForStep(ctx context.Context, tc llm.ToolCall, st
 		}
 		payload = fmt.Appendf(nil, `{"error":%q}`, err.Error())
 	}
-	toolMsg := llm.Message{Role: "tool", Content: string(payload), ToolID: tc.ID}
+	toolMsg := e.toolResultMessage(ctx, tc, payload)
 	if step >= 0 {
 		if err := e.saveCheckpoint(ctx, toolCheckpointKey(step, tc.ID), toolMsg); err != nil {
 			observability.LoggerWithTrace(ctx).Warn().Err(err).Str("tool", tc.Name).Str("tool_id", tc.ID).Int("step", step).Msg("engine_tool_checkpoint_save_failed")
@@ -278,7 +279,30 @@ func (e *Engine) executeToolCall(ctx context.Context, tc llm.ToolCall) llm.Messa
 		payload = fmt.Appendf(nil, `{"error":%q}`, err.Error())
 	}
 	e.emitToolResult(tc.Name, tc.Args, payload, tc.ID)
-	return llm.Message{Role: "tool", Content: string(payload), ToolID: tc.ID}
+	return e.toolResultMessage(ctx, tc, payload)
+}
+
+// toolResultMessage wraps a tool payload as the history message the model
+// sees. This is the single place tool output is truncated: oversized results
+// keep their head and tail within ToolOutputTokenLimit. file_read is exempt
+// because it bounds and paginates its own output and a character cut would
+// corrupt its JSON and next_offset_bytes contract. Downstream budget passes
+// and provider adapters rely on this bound and do not clip tool results again.
+func (e *Engine) toolResultMessage(ctx context.Context, tc llm.ToolCall, payload []byte) llm.Message {
+	content := string(payload)
+	if e.ToolOutputTokenLimit >= 0 && tc.Name != "file_read" {
+		if clipped, ok := budget.ClipToolOutput(content, e.ToolOutputTokenLimit); ok {
+			observability.LoggerWithTrace(ctx).Info().
+				Str("tool", tc.Name).
+				Str("tool_id", tc.ID).
+				Int("bytes_before", len(content)).
+				Int("bytes_after", len(clipped)).
+				Int("token_limit", budget.ToolOutputCharBudget(e.ToolOutputTokenLimit)/budget.ApproxCharsPerToken).
+				Msg("tool_output_clipped")
+			content = clipped
+		}
+	}
+	return llm.Message{Role: "tool", Content: content, ToolID: tc.ID}
 }
 
 func (e *Engine) executeToolCallPayload(ctx context.Context, tc llm.ToolCall) ([]byte, error) {

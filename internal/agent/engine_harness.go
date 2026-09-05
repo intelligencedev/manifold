@@ -371,7 +371,6 @@ func (e *Engine) prepareHarnessHistory(ctx context.Context, history []harness.Ha
 				Int("tokens_after", result.TokensAfter).
 				Int("token_budget", result.BudgetTokens).
 				Int("dropped_nudges", result.DroppedNudges).
-				Int("truncated_tool_results", result.TruncatedToolResults).
 				Int("compacted_tool_results", result.CompactedToolResults).
 				Int("compacted_assistant_messages", result.CompactedAssistantMessages).
 				Msg("engine_harness_context_compacted")

@@ -18,9 +18,6 @@ func TestFileReadSurvivesHarnessMessageClipping(t *testing.T) {
 		{Role: "tool", ToolID: "read", Content: payload},
 	})
 	messages[2].Meta = MessageMeta{Type: MessageTypeTool, ToolName: "file_read", ToolCallID: "read"}
-	out, count := truncateOldToolResults(messages, nil, nil, 1024)
-	require.Zero(t, count)
-	require.Equal(t, payload, out[2].Message.Content)
 	out, changed := enforceCompactBudget(messages, 100_000, 1024, nil, nil)
 	require.False(t, changed)
 	require.Equal(t, payload, out[2].Message.Content)

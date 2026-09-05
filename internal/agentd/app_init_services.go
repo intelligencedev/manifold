@@ -263,6 +263,7 @@ func (a *app) initEngine(cfg *config.Config, llm llmpkg.Provider, toolRegistry t
 		Tools:                        toolRegistry,
 		MaxSteps:                     cfg.MaxSteps,
 		MaxToolParallelism:           cfg.MaxToolParallelism,
+		ToolOutputTokenLimit:         cfg.ToolOutputTokenLimit,
 		System:                       a.composeSystemPrompt(),
 		Model:                        cfg.LLMClient.OpenAI.Model,
 		ContextWindowTokens:          ctxSize,

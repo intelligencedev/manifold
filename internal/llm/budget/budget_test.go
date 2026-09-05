@@ -11,19 +11,35 @@ func TestFit_TruncatesOversizedMessages(t *testing.T) {
 	bigBlob := strings.Repeat("x", 10_000)
 	msgs := []llm.Message{
 		{Role: "system", Content: "sys"},
+		{Role: "assistant", Content: bigBlob},
+		{Role: "user", Content: "hi"},
+	}
+
+	out := Fit(msgs, 0, 0, 1000)
+	if len([]rune(out[1].Content)) > 1100 {
+		t.Fatalf("expected assistant content truncated to ~1000 runes, got %d", len([]rune(out[1].Content)))
+	}
+	if !strings.Contains(out[1].Content, "[TRUNCATED]") {
+		t.Fatalf("expected truncation marker, got %q", out[1].Content)
+	}
+	if out[0].Content != "sys" {
+		t.Fatalf("system message must not be touched")
+	}
+}
+
+// Tool results are bounded once at creation time (ClipToolOutput); the
+// pre-dispatch budget must not clip them a second time.
+func TestFit_LeavesToolResultsToBoundaryClip(t *testing.T) {
+	bigBlob := strings.Repeat("x", 10_000)
+	msgs := []llm.Message{
+		{Role: "system", Content: "sys"},
 		{Role: "user", Content: "hi"},
 		{Role: "tool", Content: bigBlob, ToolID: "t1"},
 	}
 
 	out := Fit(msgs, 0, 0, 1000)
-	if len([]rune(out[2].Content)) > 1100 {
-		t.Fatalf("expected tool content truncated to ~1000 runes, got %d", len([]rune(out[2].Content)))
-	}
-	if !strings.Contains(out[2].Content, "[TRUNCATED]") {
-		t.Fatalf("expected truncation marker, got %q", out[2].Content)
-	}
-	if out[0].Content != "sys" {
-		t.Fatalf("system message must not be touched")
+	if out[2].Content != bigBlob {
+		t.Fatalf("expected tool content untouched by per-message cap, got %d runes", len([]rune(out[2].Content)))
 	}
 }
 

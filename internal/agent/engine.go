@@ -70,6 +70,12 @@ type Engine struct {
 	// MaxToolParallelism controls how many tool calls may run concurrently within a single step.
 	// <= 0 means unbounded (default to len(toolCalls)); 1 preserves sequential behavior.
 	MaxToolParallelism int
+	// ToolOutputTokenLimit bounds each tool result once, when the tool message
+	// is created, keeping the head and tail of oversized output. 0 uses
+	// budget.DefaultToolOutputTokenLimit; a negative value disables the clip.
+	// This is the only place tool results are truncated; downstream budget and
+	// provider adapters must not clip them again.
+	ToolOutputTokenLimit int
 	// MaxRepeatedToolErrors caps consecutive error results for a single tool
 	// signature (name+args) within a run before the run aborts. 0 uses the
 	// package default; a negative value disables the guard.

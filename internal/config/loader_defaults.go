@@ -325,6 +325,9 @@ func applyRuntimeDefaults(cfg *Config) {
 	if cfg.OutputTruncateByte <= 0 {
 		cfg.OutputTruncateByte = DefaultOutputTruncateBytes
 	}
+	if cfg.ToolOutputTokenLimit == 0 {
+		cfg.ToolOutputTokenLimit = DefaultToolOutputTokenLimit
+	}
 	applyHarnessDefaults(cfg)
 	if cfg.MaxDiscoveredTools <= 0 {
 		cfg.MaxDiscoveredTools = 20

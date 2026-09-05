@@ -18,7 +18,6 @@ type CompactResult struct {
 	TokensAfter                int
 	BudgetTokens               int
 	DroppedNudges              int
-	TruncatedToolResults       int
 	CompactedToolResults       int
 	CompactedAssistantMessages int
 	InsertedHints              int
@@ -56,11 +55,6 @@ func CompactMessages(messages []HarnessMessage, cfg CompactConfig, tracker *Step
 	}
 	protected = protectedMessageIndexes(out)
 	recent = recentStepIndexes(out, cfg.KeepRecentSteps)
-
-	out, result.TruncatedToolResults = truncateOldToolResults(out, protected, recent, cfg.PerMessageRunes)
-	if result.TruncatedToolResults > 0 {
-		result.Changed = true
-	}
 
 	if result.Phase >= 2 {
 		out, result.CompactedToolResults = compactOldToolResults(out, protected, recent)
@@ -239,29 +233,6 @@ func dropOldNudges(messages []HarnessMessage, protected, recent map[int]struct{}
 	return out, dropped
 }
 
-func truncateOldToolResults(messages []HarnessMessage, protected, recent map[int]struct{}, perMessageRunes int) ([]HarnessMessage, int) {
-	if perMessageRunes <= 0 {
-		perMessageRunes = budget.DefaultPerMsgRunes
-	}
-	out := cloneHarnessMessages(messages)
-	truncated := 0
-	toolNames := llm.ToolCallNames(SerializeMessages(out))
-	for i := range out {
-		if !canCompactIndex(i, protected, recent) || out[i].Meta.Type != MessageTypeTool {
-			continue
-		}
-		if toolNames[strings.TrimSpace(out[i].Message.ToolID)] == "file_read" {
-			continue
-		}
-		next := truncateRunes(out[i].Message.Content, perMessageRunes)
-		if next != out[i].Message.Content {
-			out[i].Message.Content = next
-			truncated++
-		}
-	}
-	return out, truncated
-}
-
 func compactOldToolResults(messages []HarnessMessage, protected, recent map[int]struct{}) ([]HarnessMessage, int) {
 	out := cloneHarnessMessages(messages)
 	compacted := 0
@@ -307,17 +278,14 @@ func compactOldAssistantMessages(messages []HarnessMessage, protected, recent ma
 func enforceCompactBudget(messages []HarnessMessage, budgetTokens, perMessageRunes int, protected, recent map[int]struct{}) ([]HarnessMessage, bool) {
 	out := cloneHarnessMessages(messages)
 	changed := false
-	toolNames := llm.ToolCallNames(SerializeMessages(out))
 	if perMessageRunes <= 0 {
 		perMessageRunes = budget.DefaultPerMsgRunes
 	}
 	for i := range out {
-		if out[i].Message.Role == "system" {
-			continue
-		}
-		// Preserve paginated reads until an explicit whole-result compaction
-		// is needed. A character cut would invalidate the file's metadata.
-		if out[i].Message.Role == "tool" && toolNames[strings.TrimSpace(out[i].Message.ToolID)] == "file_read" {
+		// Tool results are bounded exactly once when the engine creates them
+		// (budget.ClipToolOutput). They are never character-clipped again; under
+		// context pressure they are replaced whole by a compaction marker below.
+		if out[i].Message.Role == "system" || out[i].Message.Role == "tool" {
 			continue
 		}
 		next := truncateRunes(out[i].Message.Content, perMessageRunes)

@@ -39,7 +39,7 @@ func TestFileReadPayloadSurvivesProviderPipeline(t *testing.T) {
 			require.NoError(t, err)
 			payload, err := json.Marshal(result)
 			require.NoError(t, err)
-			require.Greater(t, len(payload), maxResponsesToolOutputChars)
+			require.Greater(t, len(payload), 24_000)
 			messages := []llm.Message{
 				{Role: "user", Content: "Read the files exactly."},
 				{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "read", Name: "file_read", Args: json.RawMessage(tc.args)}}},
@@ -49,8 +49,8 @@ func TestFileReadPayloadSurvivesProviderPipeline(t *testing.T) {
 			managed = lexminify.MinifyMessages(managed, lexminify.Options{Level: lexminify.L5Aggressive}).Messages
 			require.Equal(t, string(payload), managed[2].Content)
 
-			// A tiny custom cap also simulates reduced limits on overflow retry.
-			for _, limit := range []int{maxResponsesToolOutputChars, 1024} {
+			// 0 is the default (no adapter clip); explicit caps must still leave file_read intact.
+			for _, limit := range []int{0, 24_000, 1024} {
 				input, _ := adaptResponsesInputWithLimit(managed, limit)
 				requireFileReadOutput(t, input, string(payload))
 				input, _ = adaptResponsesInputWithImagesAndLimit(managed, []ImageAttachment{{MimeType: "image/png", Base64Data: "AA=="}}, limit)

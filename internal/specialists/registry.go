@@ -15,6 +15,7 @@ import (
 	"manifold/internal/agent/prompts"
 	"manifold/internal/config"
 	"manifold/internal/llm"
+	"manifold/internal/llm/budget"
 	llmproviders "manifold/internal/llm/providers"
 	"manifold/internal/tools"
 	tooldiscovery "manifold/internal/tools/discovery"
@@ -531,7 +532,13 @@ func (a *Agent) Inference(ctx context.Context, user string, history []llm.Messag
 				if err != nil {
 					payload = []byte("{" + strconv.Quote("error") + ":" + strconv.Quote(err.Error()) + "}")
 				}
-				msgs = append(msgs, llm.Message{Role: "tool", Content: string(payload), ToolID: tc.ID})
+				content := string(payload)
+				// Tool output is bounded once, here at the tool boundary, keeping
+				// head and tail. file_read paginates itself and stays intact.
+				if tc.Name != "file_read" {
+					content, _ = budget.ClipToolOutput(content, budget.DefaultToolOutputTokenLimit)
+				}
+				msgs = append(msgs, llm.Message{Role: "tool", Content: content, ToolID: tc.ID})
 			}
 		}
 		return "", agent.MaxStepsExceededError{MaxSteps: a.MaxSteps}

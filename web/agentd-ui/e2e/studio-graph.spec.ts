@@ -1,7 +1,69 @@
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath, URL } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
+
+async function openDefaultSong(page: Page): Promise<{ name: string }> {
+  const document = JSON.parse(
+    execFileSync("go", ["run", "./cmd/studiotemplate"], {
+      cwd: "../..",
+      encoding: "utf8",
+    }),
+  );
+  await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/setup/status", (route) =>
+    route.fulfill({ json: { ready: true } }),
+  );
+  await page.route("**/api/me", (route) =>
+    route.fulfill({ json: { name: "Operator" } }),
+  );
+  await page.route("**/api/studio/projects/inspector-test", (route) =>
+    route.fulfill({ json: { document, version: 1, name: document.name } }),
+  );
+  await page.route("**/api/studio/projects/inspector-test/events", (route) =>
+    route.fulfill({
+      contentType: "text/event-stream",
+      body: ": connected\n\n",
+    }),
+  );
+
+  await page.goto("/studio/inspector-test");
+  const inspector = page.locator(".inspector-pane");
+  await expect(inspector).toContainText("Nothing selected");
+  await page.locator('.vue-flow__node[data-id="synth-lead"]').click();
+  await expect(inspector.locator("select")).toHaveCount(2);
+  await expect(inspector).toContainText("cutoff");
+  await expect(inspector).toContainText("resonance");
+
+  await page.locator('.vue-flow__node[data-id="lfo-filter"]').click();
+  await expect(inspector).toContainText("Filter Sweep");
+  await expect(inspector).toContainText("rate");
+
+  await page.locator('.vue-flow__node[data-id="in-lead"]').click();
+  await expect(inspector).toContainText("This node has nothing to configure.");
+
+  let savedPitch: number | undefined;
+  await page.route("**/api/studio/projects/inspector-test/ops", (route) => {
+    const batch = route.request().postDataJSON();
+    savedPitch = batch.ops.find(
+      (op: { op: string }) => op.op === "notes.update",
+    )?.args.notes[0].pitch;
+    return route.fulfill({
+      json: { version: 2, name: document.name, inverse: [] },
+    });
+  });
+  await page.getByRole("button", { name: "Arp", exact: true }).click();
+  const pitch = page.getByRole("spinbutton", {
+    name: "Pitch for note n-1",
+    exact: true,
+  });
+  await pitch.fill("72");
+  // Blur commits the edit; immediately leaving must drain the 400ms debounce.
+  await page.getByRole("button", { name: "All songs", exact: true }).click();
+  await expect(page).toHaveURL(/\/studio$/);
+  expect(savedPitch).toBe(72);
+});
 
 /**
  * The test M2 rests on.

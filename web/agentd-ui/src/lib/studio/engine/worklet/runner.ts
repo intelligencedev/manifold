@@ -92,6 +92,19 @@ export class EngineRunner {
         break;
       }
 
+      case "playlist":
+        try {
+          this.sequencer.replacePlaylist(
+            compilePlaylist(message.doc),
+            this.transport.tick,
+            this.transport.isPlaying,
+            (id) => this.engine.queueFor(id),
+          );
+        } catch (error) {
+          this.post({ type: "error", message: String(error) });
+        }
+        break;
+
       case "transport":
         if (message.action === "play") this.transport.play();
         if (message.action === "stop") {
@@ -152,9 +165,18 @@ export class EngineRunner {
         blockSize: this.blockSize,
       });
 
+      // Rebuilt instruments have no held voices. Release the old bookkeeping
+      // and chase notes spanning the current playhead into the new program.
+      const playlist = compilePlaylist(message.doc);
+      this.sequencer.allNotesOff((id) => this.engine.queueFor(id));
       this.nodes = built.nodes;
       this.engine.setProgram(built.program);
-      this.sequencer.setPlaylist(compilePlaylist(message.doc));
+      this.sequencer.replacePlaylist(
+        playlist,
+        this.transport.tick,
+        this.transport.isPlaying,
+        (id) => this.engine.queueFor(id),
+      );
 
       const settings = message.doc.settings;
       this.transport.setTempo(

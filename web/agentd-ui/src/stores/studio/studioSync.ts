@@ -72,15 +72,31 @@ export function createStudioSync(options: StudioSyncOptions) {
   /** A resync a remote event asked for while a write was in flight. */
   let resyncWhenSettled = false;
   let inFlight = false;
+  let inFlightSave: Promise<void> | undefined;
+  let inFlightResync: Promise<{ dropped: number }> | undefined;
+  let lastResyncResult = { dropped: 0 };
+  let resyncGeneration = 0;
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
   let stopStream: (() => void) | undefined;
+  let lifecycle = Promise.resolve();
+  let lifecycleGeneration = 0;
+  let documentGeneration = 0;
 
   function scheduleFlush() {
     if (flushTimer !== undefined) return;
     flushTimer = setTimeout(() => {
       flushTimer = undefined;
-      void flush();
+      void flush().catch(() => {
+        // The error is retained in `state`/`lastError`, and the unacknowledged
+        // operations stay queued. A timer has no caller to reject to.
+      });
     }, debounceMs);
+  }
+
+  function clearFlushTimer() {
+    if (flushTimer === undefined) return;
+    clearTimeout(flushTimer);
+    flushTimer = undefined;
   }
 
   /**
@@ -101,6 +117,7 @@ export function createStudioSync(options: StudioSyncOptions) {
     doc.value = result.doc;
     history.record({ ops, inverse: result.inverse, ...meta });
     pending = [...pending, ...ops];
+    state.value = "saving";
     scheduleFlush();
   }
 
@@ -114,11 +131,12 @@ export function createStudioSync(options: StudioSyncOptions) {
   function queue(ops: Op[]) {
     if (ops.length === 0) return;
     pending = [...pending, ...ops];
+    state.value = "saving";
     scheduleFlush();
   }
 
-  async function flush(): Promise<void> {
-    if (inFlight || pending.length === 0 || !projectId.value) return;
+  async function performFlush(): Promise<void> {
+    if (pending.length === 0 || !projectId.value) return;
 
     // The batch stays visible as unacknowledged work for as long as it is in
     // flight.
@@ -156,11 +174,15 @@ export function createStudioSync(options: StudioSyncOptions) {
 
       if (isStudioVersionConflict(error)) {
         state.value = "conflict";
-        await resync();
+        // This flush owns the write slot, so the conflict resync must run
+        // directly inside it. Going through public `resync` would wait for this
+        // same flush and deadlock.
+        await runResync();
       } else {
         state.value = "error";
         lastError.value =
           error instanceof Error ? error.message : String(error);
+        throw error;
       }
     } finally {
       inFlight = false;
@@ -171,9 +193,51 @@ export function createStudioSync(options: StudioSyncOptions) {
       // the round trip has settled, it is safe to run.
       if (resyncWhenSettled) {
         resyncWhenSettled = false;
-        void resync();
+        await runResync();
       }
       if (pending.length > 0 && state.value !== "error") scheduleFlush();
+    }
+  }
+
+  /** Writes the next queued batch, or joins the write already in progress. */
+  function flush(): Promise<void> {
+    if (inFlightSave) return inFlightSave;
+    // A timer or explicit flush can fire while a snapshot fetch is pending.
+    // Wait for its replay before sending anything from that document version.
+    if (inFlightResync) return inFlightResync.then(() => flush());
+    if (pending.length === 0 || !projectId.value) return Promise.resolve();
+
+    const saving = performFlush();
+    inFlightSave = saving;
+    void saving.then(
+      () => {
+        if (inFlightSave === saving) inFlightSave = undefined;
+      },
+      () => {
+        if (inFlightSave === saving) inFlightSave = undefined;
+      },
+    );
+    return saving;
+  }
+
+  /**
+   * Forces every queued edit through the server, including edits queued while
+   * an earlier batch was in flight. Rejects on the first failed write without
+   * discarding the document or any unacknowledged operations.
+   */
+  async function drain(): Promise<void> {
+    clearFlushTimer();
+
+    try {
+      while (inFlightSave || inFlightResync || pending.length > 0) {
+        if (inFlightSave) await inFlightSave;
+        else if (inFlightResync) await inFlightResync;
+        else await flush();
+      }
+    } finally {
+      // A flush/resync completed during the drain may have scheduled the next
+      // debounce. Do not leave it behind when close is about to clear state.
+      clearFlushTimer();
     }
   }
 
@@ -188,10 +252,18 @@ export function createStudioSync(options: StudioSyncOptions) {
    * retried forever — the state it assumed is gone — and the count is surfaced
    * so the UI can say so rather than losing work silently.
    */
-  async function resync(): Promise<{ dropped: number }> {
-    if (!projectId.value) return { dropped: 0 };
+  async function performResync(): Promise<{ dropped: number }> {
+    const id = projectId.value;
+    const generation = documentGeneration;
+    if (!id) return { dropped: 0 };
 
-    const detail = await api.fetch(projectId.value);
+    const detail = await api.fetch(id);
+    // A close or project switch happened while the fetch was outstanding.
+    // That response belongs to the old document and must not resurrect it or
+    // overwrite the newly opened one.
+    if (projectId.value !== id || documentGeneration !== generation) {
+      return { dropped: 0 };
+    }
     let next = detail.document;
     version.value = detail.version;
 
@@ -222,6 +294,35 @@ export function createStudioSync(options: StudioSyncOptions) {
     return { dropped };
   }
 
+  function runResync(): Promise<{ dropped: number }> {
+    if (inFlightResync) return inFlightResync;
+
+    const syncing = performResync();
+    inFlightResync = syncing;
+    void syncing.then(
+      (result) => {
+        lastResyncResult = result;
+        resyncGeneration += 1;
+        if (inFlightResync === syncing) inFlightResync = undefined;
+      },
+      (error) => {
+        state.value = "error";
+        lastError.value =
+          error instanceof Error ? error.message : String(error);
+        if (inFlightResync === syncing) inFlightResync = undefined;
+      },
+    );
+    return syncing;
+  }
+
+  /** Serializes an explicit resync behind a write already in progress. */
+  async function resync(): Promise<{ dropped: number }> {
+    const generation = resyncGeneration;
+    if (inFlightSave) await inFlightSave;
+    if (resyncGeneration !== generation) return lastResyncResult;
+    return runResync();
+  }
+
   /** Handles one event from the server stream. */
   function ingest(event: StudioServerEvent) {
     if (event.origin === origin) {
@@ -232,7 +333,7 @@ export function createStudioSync(options: StudioSyncOptions) {
     if (event.type === "snapshot") {
       if (event.version === version.value) return;
       if (inFlight) resyncWhenSettled = true;
-      else void resync();
+      else void resync().catch(() => undefined);
       return;
     }
 
@@ -251,7 +352,7 @@ export function createStudioSync(options: StudioSyncOptions) {
     }
 
     if (pending.length > 0) {
-      void resync();
+      void resync().catch(() => undefined);
       return;
     }
 
@@ -264,35 +365,48 @@ export function createStudioSync(options: StudioSyncOptions) {
     } catch {
       // The remote batch did not apply to what we hold, which means we are
       // further out of step than the event implies.
-      void resync();
+      void resync().catch(() => undefined);
     }
   }
 
   /** Opens a song and starts listening for other clients' edits. */
   async function open(id: string): Promise<void> {
-    close();
-    projectId.value = id;
-    const detail = await api.fetch(id);
-    doc.value = detail.document;
-    version.value = detail.version;
-    pending = [];
-    history.clear();
-    state.value = "idle";
+    const generation = ++lifecycleGeneration;
+    const opening = lifecycle.then(async () => {
+      // A newer open/close superseded this request before it got the lock.
+      if (generation !== lifecycleGeneration) return;
 
-    stopStream = api.stream(id, ingest, () => {
-      // The stream dropped. The document is still usable; it is simply no
-      // longer live, and a resync on reconnect brings it back.
-      state.value = "offline";
+      await closeCurrent();
+      if (generation !== lifecycleGeneration) return;
+
+      const detail = await api.fetch(id);
+      if (generation !== lifecycleGeneration) return;
+
+      documentGeneration += 1;
+      projectId.value = id;
+      doc.value = detail.document;
+      version.value = detail.version;
+      pending = [];
+      history.clear();
+      state.value = "idle";
+      lastError.value = "";
+
+      stopStream = api.stream(id, ingest, () => {
+        // The stream dropped. The document is still usable; it is simply no
+        // longer live, and a resync on reconnect brings it back.
+        state.value = "offline";
+      });
     });
+    lifecycle = opening.catch(() => undefined);
+    return opening;
   }
 
-  function close() {
+  async function closeCurrent(): Promise<void> {
+    await drain();
+
     stopStream?.();
     stopStream = undefined;
-    if (flushTimer !== undefined) {
-      clearTimeout(flushTimer);
-      flushTimer = undefined;
-    }
+    documentGeneration += 1;
     pending = [];
     doc.value = null;
     projectId.value = "";
@@ -300,6 +414,17 @@ export function createStudioSync(options: StudioSyncOptions) {
     inFlightBatch = [];
     resyncWhenSettled = false;
     state.value = "idle";
+    lastError.value = "";
+  }
+
+  function close(): Promise<void> {
+    const generation = ++lifecycleGeneration;
+    const closing = lifecycle.then(async () => {
+      if (generation !== lifecycleGeneration) return;
+      await closeCurrent();
+    });
+    lifecycle = closing.catch(() => undefined);
+    return closing;
   }
 
   return {
@@ -312,10 +437,14 @@ export function createStudioSync(options: StudioSyncOptions) {
     edit,
     queue,
     flush,
+    save: drain,
+    drain,
     resync,
     ingest,
     open,
     close,
+    hasUnsaved: () =>
+      pending.length > 0 || inFlightBatch.length > 0 || inFlight,
     pendingCount: () => pending.length,
   };
 }

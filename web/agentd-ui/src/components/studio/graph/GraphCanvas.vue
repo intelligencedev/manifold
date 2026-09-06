@@ -2,85 +2,87 @@
   <div class="flex h-full min-h-0">
     <NodePalette :palette="view.palette.value" @add="addAtCentre" />
 
-    <div ref="wrapper" class="relative flex min-w-0 flex-1 flex-col">
-      <MContextMenu
-        class="min-h-0 flex-1"
-        label="Canvas actions"
-        :items="menuItems"
-        @select="onMenuSelect"
-      >
-        <VueFlow
-          :nodes="view.flow.value.nodes"
-          :edges="styledEdges"
-          :node-types="nodeTypes"
-          :nodes-draggable="!view.locked.value"
-          :is-valid-connection="view.isValidConnection"
-          fit-view-on-init
-          @connect="onConnect"
-          @node-drag-stop="onDragStop"
-          @selection-change="onSelectionChange"
-          @edge-double-click="onEdgeDoubleClick"
-          @dragover="onDragOver"
-          @drop="onDrop"
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div ref="wrapper" class="relative min-h-0 min-w-0 flex-1">
+        <MContextMenu
+          label="Canvas actions"
+          :items="menuItems"
+          @select="onMenuSelect"
         >
-          <Background
-            variant="dots"
-            :gap="20"
-            :size="1.4"
-            color="rgb(var(--color-subtle-foreground) / 0.45)"
-          />
-
-          <template #node-studioNode="nodeProps">
-            <GraphNode
-              :data="nodeProps.data"
-              :selected="nodeProps.selected"
-              @bypass="view.setBypass(nodeProps.id, $event)"
+          <VueFlow
+            :nodes="view.flow.value.nodes"
+            :edges="styledEdges"
+            :node-types="nodeTypes"
+            :nodes-draggable="!view.locked.value"
+            :is-valid-connection="view.isValidConnection"
+            fit-view-on-init
+            @connect="onConnect"
+            @node-drag-stop="onDragStop"
+            @nodes-change="onNodesChange"
+            @edges-change="onEdgesChange"
+            @edge-double-click="onEdgeDoubleClick"
+            @dragover="onDragOver"
+            @drop="onDrop"
+          >
+            <Background
+              variant="dots"
+              :gap="20"
+              :size="1.4"
+              color="rgb(var(--color-subtle-foreground) / 0.45)"
             />
-          </template>
-          <template #node-studioGroup="nodeProps">
-            <GraphGroupNode :data="nodeProps.data" />
-          </template>
 
-          <Panel position="top-left">
-            <div
-              class="flex items-center gap-1 rounded-2 border border-border bg-surface p-1"
-            >
-              <MIconButton
-                aria-label="Auto layout"
-                @click="view.autoLayout('LR')"
+            <template #node-studioNode="nodeProps">
+              <GraphNode
+                :data="nodeProps.data"
+                :selected="nodeProps.selected"
+                @bypass="view.setBypass(nodeProps.id, $event)"
+              />
+            </template>
+            <template #node-studioGroup="nodeProps">
+              <GraphGroupNode :data="nodeProps.data" />
+            </template>
+
+            <Panel position="top-left">
+              <div
+                class="flex items-center gap-1 rounded-2 border border-border bg-surface p-1"
               >
-                <span aria-hidden="true" class="font-mono text-xs">⇥</span>
-              </MIconButton>
-              <MIconButton aria-label="Fit view" @click="fitView()">
-                <span aria-hidden="true" class="font-mono text-xs">⤢</span>
-              </MIconButton>
-              <MIconButton
-                aria-label="Lock canvas"
-                :aria-pressed="view.locked.value"
-                @click="view.locked.value = !view.locked.value"
-              >
-                <span
-                  aria-hidden="true"
-                  class="font-mono text-xs"
-                  :class="view.locked.value ? 'text-warning' : ''"
-                  >{{ view.locked.value ? "🔒" : "🔓" }}</span
+                <MIconButton
+                  aria-label="Auto layout"
+                  @click="view.autoLayout('LR')"
                 >
-              </MIconButton>
-            </div>
-          </Panel>
+                  <span aria-hidden="true" class="font-mono text-xs">⇥</span>
+                </MIconButton>
+                <MIconButton aria-label="Fit view" @click="fitView()">
+                  <span aria-hidden="true" class="font-mono text-xs">⤢</span>
+                </MIconButton>
+                <MIconButton
+                  aria-label="Lock canvas"
+                  :aria-pressed="view.locked.value"
+                  @click="view.locked.value = !view.locked.value"
+                >
+                  <span
+                    aria-hidden="true"
+                    class="font-mono text-xs"
+                    :class="view.locked.value ? 'text-warning' : ''"
+                    >{{ view.locked.value ? "🔒" : "🔓" }}</span
+                  >
+                </MIconButton>
+              </div>
+            </Panel>
 
-          <!-- A refused wire has to say why. A connection that springs back with
+            <!-- A refused wire has to say why. A connection that springs back with
              no explanation is the most frustrating thing a node editor does. -->
-          <Panel v-if="view.lastRefusal.value" position="top-right">
-            <p
-              role="status"
-              class="max-w-xs rounded-2 border border-danger bg-surface px-2 py-1 text-[11px] text-danger"
-            >
-              {{ view.lastRefusal.value }}
-            </p>
-          </Panel>
-        </VueFlow>
-      </MContextMenu>
+            <Panel v-if="view.lastRefusal.value" position="top-right">
+              <p
+                role="status"
+                class="max-w-xs rounded-2 border border-danger bg-surface px-2 py-1 text-[11px] text-danger"
+              >
+                {{ view.lastRefusal.value }}
+              </p>
+            </Panel>
+          </VueFlow>
+        </MContextMenu>
+      </div>
 
       <DiagnosticsStrip :sources="diagnosticSources" @select="onDiagnostic" />
     </div>
@@ -93,6 +95,7 @@
 // change leaves through the view store as an operation batch, so a drag on this
 // canvas is indistinguishable from an edit an agent made.
 import { Panel, VueFlow, useVueFlow } from "@vue-flow/core";
+import type { NodeChange, EdgeChange } from "@vue-flow/core";
 import { Background } from "@vue-flow/background";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
@@ -216,16 +219,26 @@ function onDragStop(event: {
   );
 }
 
-function onSelectionChange(event: {
-  nodes: Array<{ id: string }>;
-  edges: Array<{ id: string }>;
-}): void {
-  // Group nodes are selectable but are not graph nodes; letting one into the
-  // selection would send a delete for a node id that does not exist.
-  view.selection.value = event.nodes
-    .map((node) => node.id)
-    .filter((id) => !id.startsWith("track:"));
-  view.selectedEdges.value = event.edges.map((edge) => edge.id);
+function onNodesChange(changes: NodeChange[]): void {
+  // Vue Flow reports selection as node/edge change batches. It does not emit
+  // selection-change. Ignore geometry changes and track-group decorations.
+  const selected = new Set(view.selection.value);
+  for (const change of changes) {
+    if (change.type !== "select" || change.id.startsWith("track:")) continue;
+    if (change.selected) selected.add(change.id);
+    else selected.delete(change.id);
+  }
+  view.selection.value = [...selected];
+}
+
+function onEdgesChange(changes: EdgeChange[]): void {
+  const selected = new Set(view.selectedEdges.value);
+  for (const change of changes) {
+    if (change.type !== "select") continue;
+    if (change.selected) selected.add(change.id);
+    else selected.delete(change.id);
+  }
+  view.selectedEdges.value = [...selected];
 }
 
 function onEdgeDoubleClick(event: { edge: { id: string } }): void {

@@ -20,6 +20,7 @@ export type ToWorklet =
       seed?: number;
     }
   | { type: "param"; nodeId: string; param: string; value: number }
+  | { type: "playlist"; doc: StudioProject }
   | { type: "transport"; action: "play" | "stop" | "seek"; tick?: number }
   | { type: "loop"; startTick: number; endTick: number; enabled: boolean }
   | { type: "tempo"; bpm: number }

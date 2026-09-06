@@ -26,6 +26,55 @@ export class Sequencer {
     this.playlist = playlist;
   }
 
+  /** Reconcile held notes on an edit, preserving unchanged voices. */
+  replacePlaylist(
+    playlist: Playlist,
+    tick: number,
+    playing: boolean,
+    queueFor: (nodeId: string) => EventQueue,
+  ): void {
+    const active = new Map<string, ScheduledNote>();
+    if (playing) {
+      for (const note of playlist.notes) {
+        // Notes starting exactly here are scheduled by render(), not twice.
+        if (note.startTick < tick && note.endTick > tick) {
+          active.set(voiceKey(note), note);
+        }
+      }
+    }
+    for (const [key, old] of this.sounding) {
+      const next = active.get(key);
+      if (
+        next &&
+        next.startTick === old.startTick &&
+        next.velocity === old.velocity
+      ) {
+        this.sounding.set(key, next);
+        active.delete(key);
+        continue;
+      }
+      queueFor(old.targetNodeId).pushMidi({
+        frame: 0,
+        kind: "note_off",
+        channel: old.channel,
+        a: old.pitch,
+        b: 0,
+      });
+      this.sounding.delete(key);
+    }
+    for (const [key, note] of active) {
+      queueFor(note.targetNodeId).pushMidi({
+        frame: 0,
+        kind: "note_on",
+        channel: note.channel,
+        a: note.pitch,
+        b: note.velocity,
+      });
+      this.sounding.set(key, note);
+    }
+    this.playlist = playlist;
+  }
+
   /**
    * Emits the events for one block into per-node queues.
    *

@@ -107,6 +107,45 @@ function freshState(): Harness {
 }
 
 describe("studio sync", () => {
+  it("waits for an outstanding snapshot before an explicit flush", async () => {
+    const state = freshState();
+    const api = makeApi(state) as unknown as Parameters<
+      typeof createStudioSync
+    >[0]["api"];
+    const sync = createStudioSync({
+      history: createStudioHistory(),
+      api,
+      debounceMs: 60000,
+    });
+    await sync.open("song-1");
+    let release!: (
+      value: Awaited<ReturnType<NonNullable<typeof api>["fetch"]>>,
+    ) => void;
+    vi.mocked(api!.fetch).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const snapshot = sync.resync();
+    sync.edit([renameOp("latest")], { label: "Rename" });
+    const saving = sync.flush();
+    expect(api!.apply).not.toHaveBeenCalled();
+    release({
+      id: "song-1",
+      document: state.serverDoc,
+      version: 1,
+      name: "Fixture",
+      created_at: "",
+      updated_at: "",
+      manifold_project_id: "mp-1",
+    });
+    await snapshot;
+    await saving;
+    expect(api!.apply).toHaveBeenCalledTimes(1);
+    expect(state.serverDoc.name).toBe("latest");
+    await sync.close();
+  });
   let state: Harness;
 
   beforeEach(() => {
@@ -241,13 +280,98 @@ describe("studio sync", () => {
     const flushing = sync.flush().catch(() => {});
     await Promise.resolve();
 
-    // The server has not committed yet, so this refetch returns a document
-    // without the rename. The in-flight batch is what puts it back.
-    await sync.resync();
-    expect(sync.doc.value!.name).toBe("Renamed");
-
+    // A direct resync waits behind the write instead of fetching stale state
+    // and replaying the same batch while the server is still committing it.
+    const syncing = sync.resync();
+    await Promise.resolve();
+    expect(
+      (api as unknown as { fetch: ReturnType<typeof vi.fn> }).fetch,
+    ).toHaveBeenCalledTimes(1);
     release();
-    await flushing;
+    await Promise.all([flushing, syncing]);
+    expect(sync.doc.value!.name).toBe("Renamed");
+  });
+
+  it("finishes a deferred resync before draining the next write", async () => {
+    let emit: ((event: StudioServerEvent) => void) | undefined;
+    const history = createStudioHistory();
+    const api = makeApi(state, (fn) => {
+      emit = fn;
+    }) as unknown as {
+      apply: ReturnType<typeof vi.fn>;
+      fetch: ReturnType<typeof vi.fn>;
+    };
+
+    let releaseApply: () => void = () => {};
+    const applyHeld = new Promise<void>((resolve) => {
+      releaseApply = resolve;
+    });
+    const realApply = api.apply.getMockImplementation()!;
+    api.apply.mockImplementationOnce(async (...args: never[]) => {
+      await applyHeld;
+      return realApply(...args);
+    });
+
+    let releaseFetch: () => void = () => {};
+    const fetchHeld = new Promise<void>((resolve) => {
+      releaseFetch = resolve;
+    });
+    const realFetch = api.fetch.getMockImplementation()!;
+
+    const sync = createStudioSync({
+      history,
+      api: api as never,
+      debounceMs: 60_000,
+      origin: "me",
+    });
+    await sync.open("song-1");
+    api.fetch.mockImplementationOnce(async (...args: never[]) => {
+      await fetchHeld;
+      return realFetch(...args);
+    });
+
+    sync.edit([renameOp("First")], { label: "Rename" });
+    const draining = sync.drain();
+    await vi.waitFor(() => expect(api.apply).toHaveBeenCalledTimes(1));
+
+    sync.edit([renameOp("Second")], { label: "Rename" });
+    emit?.({
+      type: "op_applied",
+      version: 9,
+      ops: [],
+      origin: "other-client",
+      at: "",
+    });
+
+    releaseApply();
+    await vi.waitFor(() => expect(api.fetch).toHaveBeenCalledTimes(2));
+    expect(api.apply).toHaveBeenCalledTimes(1);
+
+    releaseFetch();
+    await draining;
+
+    expect(api.apply).toHaveBeenCalledTimes(2);
+    expect(state.applied.map(({ ops }) => ops)).toEqual([
+      [renameOp("First")],
+      [renameOp("Second")],
+    ]);
+    expect(sync.doc.value?.name).toBe("Second");
+  });
+
+  it("marks queued edits as saving during the debounce", async () => {
+    const history = createStudioHistory();
+    const sync = createStudioSync({
+      history,
+      api: makeApi(state),
+      debounceMs: 60_000,
+      origin: "me",
+    });
+    await sync.open("song-1");
+
+    sync.edit([renameOp("Queued")], { label: "Rename" });
+
+    expect(sync.state.value).toBe("saving");
+    await sync.close();
   });
 
   it("keeps unacknowledged operations when a write fails", async () => {
@@ -266,13 +390,299 @@ describe("studio sync", () => {
     await sync.open("song-1");
 
     sync.edit([renameOp("A")], { label: "Rename" });
-    await sync.flush();
+    await expect(sync.flush()).rejects.toThrow("network down");
 
     // Losing these would leave the client showing an edit the server never got.
     expect(sync.pendingCount()).toBe(1);
     expect(sync.state.value).toBe("error");
     expect(sync.lastError.value).toContain("network down");
     expect(sync.doc.value?.name).toBe("A");
+  });
+
+  it("drains a pending save before close clears the document", async () => {
+    const history = createStudioHistory();
+    const api = makeApi(state) as unknown as {
+      apply: ReturnType<typeof vi.fn>;
+    };
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const realApply = api.apply.getMockImplementation()!;
+    api.apply.mockImplementation(async (...args: never[]) => {
+      await held;
+      return realApply(...args);
+    });
+    const sync = createStudioSync({
+      history,
+      api: api as never,
+      debounceMs: 60_000,
+      origin: "me",
+    });
+    await sync.open("song-1");
+    sync.edit([renameOp("Saved on close")], { label: "Rename" });
+
+    const closing = sync.close();
+    await vi.waitFor(() => expect(api.apply).toHaveBeenCalledTimes(1));
+
+    expect(sync.doc.value?.name).toBe("Saved on close");
+    expect(sync.hasUnsaved()).toBe(true);
+
+    release();
+    await closing;
+
+    expect(state.serverDoc.name).toBe("Saved on close");
+    expect(sync.doc.value).toBeNull();
+    expect(sync.hasUnsaved()).toBe(false);
+  });
+
+  it("waits for an in-flight save before close clears the document", async () => {
+    const history = createStudioHistory();
+    const api = makeApi(state) as unknown as {
+      apply: ReturnType<typeof vi.fn>;
+    };
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const realApply = api.apply.getMockImplementation()!;
+    api.apply.mockImplementation(async (...args: never[]) => {
+      await held;
+      return realApply(...args);
+    });
+    const sync = createStudioSync({ history, api: api as never, origin: "me" });
+    await sync.open("song-1");
+    sync.edit([renameOp("In flight")], { label: "Rename" });
+    const saving = sync.flush();
+    await vi.waitFor(() => expect(api.apply).toHaveBeenCalledTimes(1));
+
+    const closing = sync.close();
+    await Promise.resolve();
+    expect(sync.doc.value?.name).toBe("In flight");
+
+    release();
+    await Promise.all([saving, closing]);
+    expect(sync.doc.value).toBeNull();
+  });
+
+  it("waits for an outstanding resync before close clears the document", async () => {
+    const history = createStudioHistory();
+    const api = makeApi(state) as unknown as {
+      fetch: ReturnType<typeof vi.fn>;
+    };
+    const realFetch = api.fetch.getMockImplementation()!;
+    const sync = createStudioSync({ history, api: api as never, origin: "me" });
+    await sync.open("song-1");
+
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.fetch.mockImplementationOnce(async (...args: never[]) => {
+      await held;
+      return realFetch(...args);
+    });
+
+    const syncing = sync.resync();
+    await vi.waitFor(() => expect(api.fetch).toHaveBeenCalledTimes(2));
+    const closing = sync.close();
+    await Promise.resolve();
+    expect(sync.doc.value).not.toBeNull();
+
+    release();
+    await Promise.all([syncing, closing]);
+    expect(sync.doc.value).toBeNull();
+  });
+
+  it("rejects close when an outstanding resync fails", async () => {
+    const history = createStudioHistory();
+    const api = makeApi(state) as unknown as {
+      fetch: ReturnType<typeof vi.fn>;
+    };
+    const sync = createStudioSync({ history, api: api as never, origin: "me" });
+    await sync.open("song-1");
+
+    let rejectFetch: (error: Error) => void = () => {};
+    api.fetch.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectFetch = reject;
+        }),
+    );
+
+    const syncing = sync.resync();
+    const syncFailed = expect(syncing).rejects.toThrow("resync failed");
+    await vi.waitFor(() => expect(api.fetch).toHaveBeenCalledTimes(2));
+    const closing = sync.close();
+    const closeFailed = expect(closing).rejects.toThrow("resync failed");
+
+    rejectFetch(new Error("resync failed"));
+    await Promise.all([syncFailed, closeFailed]);
+
+    expect(sync.doc.value).not.toBeNull();
+    expect(sync.projectId.value).toBe("song-1");
+    expect(sync.state.value).toBe("error");
+    expect(sync.lastError.value).toContain("resync failed");
+  });
+
+  it("clears a debounce scheduled by edits queued during close drain", async () => {
+    vi.useFakeTimers();
+    try {
+      const history = createStudioHistory();
+      const api = makeApi(state) as unknown as {
+        apply: ReturnType<typeof vi.fn>;
+      };
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const realApply = api.apply.getMockImplementation()!;
+      api.apply.mockImplementationOnce(async (...args: never[]) => {
+        await held;
+        return realApply(...args);
+      });
+      const sync = createStudioSync({
+        history,
+        api: api as never,
+        debounceMs: 400,
+        origin: "me",
+      });
+      await sync.open("song-1");
+      sync.edit([renameOp("First")], { label: "Rename" });
+
+      const closing = sync.close();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(api.apply).toHaveBeenCalledTimes(1);
+
+      sync.edit([renameOp("Second")], { label: "Rename" });
+      release();
+      await closing;
+      expect(api.apply).toHaveBeenCalledTimes(2);
+
+      await vi.advanceTimersByTimeAsync(400);
+      expect(api.apply).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects close and preserves the document and operations on save failure", async () => {
+    const history = createStudioHistory();
+    const api = makeApi(state) as unknown as {
+      apply: ReturnType<typeof vi.fn>;
+    };
+    api.apply.mockRejectedValue(new Error("network down"));
+    const sync = createStudioSync({
+      history,
+      api: api as never,
+      debounceMs: 60_000,
+      origin: "me",
+    });
+    await sync.open("song-1");
+    sync.edit([renameOp("Keep me")], { label: "Rename" });
+
+    await expect(sync.close()).rejects.toThrow("network down");
+
+    expect(sync.doc.value?.name).toBe("Keep me");
+    expect(sync.projectId.value).toBe("song-1");
+    expect(sync.pendingCount()).toBe(1);
+    expect(sync.hasUnsaved()).toBe(true);
+  });
+
+  it("awaits close before switching projects", async () => {
+    const history = createStudioHistory();
+    const api = makeApi(state) as unknown as {
+      apply: ReturnType<typeof vi.fn>;
+      fetch: ReturnType<typeof vi.fn>;
+    };
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const realApply = api.apply.getMockImplementation()!;
+    api.apply.mockImplementation(async (...args: never[]) => {
+      await held;
+      return realApply(...args);
+    });
+    api.fetch.mockImplementation(async (id: string) => ({
+      id,
+      name: id,
+      version: state.serverVersion,
+      document: { ...state.serverDoc, id, name: id },
+      created_at: "",
+      updated_at: "",
+      manifold_project_id: "mp-1",
+    }));
+    const sync = createStudioSync({
+      history,
+      api: api as never,
+      debounceMs: 60_000,
+      origin: "me",
+    });
+    await sync.open("song-1");
+    sync.edit([renameOp("Save first")], { label: "Rename" });
+
+    const opening = sync.open("song-2");
+    await vi.waitFor(() => expect(api.apply).toHaveBeenCalledTimes(1));
+    expect(api.fetch).toHaveBeenCalledTimes(1);
+    expect(sync.projectId.value).toBe("song-1");
+
+    release();
+    await opening;
+    expect(api.fetch).toHaveBeenCalledTimes(2);
+    expect(sync.projectId.value).toBe("song-2");
+    expect(sync.doc.value?.name).toBe("song-2");
+  });
+
+  it("does not switch projects when saving the current one fails", async () => {
+    const history = createStudioHistory();
+    const api = makeApi(state) as unknown as {
+      apply: ReturnType<typeof vi.fn>;
+      fetch: ReturnType<typeof vi.fn>;
+    };
+    api.apply.mockRejectedValue(new Error("network down"));
+    const sync = createStudioSync({
+      history,
+      api: api as never,
+      debounceMs: 60_000,
+      origin: "me",
+    });
+    await sync.open("song-1");
+    sync.edit([renameOp("Keep me")], { label: "Rename" });
+
+    await expect(sync.open("song-2")).rejects.toThrow("network down");
+
+    expect(api.fetch).toHaveBeenCalledTimes(1);
+    expect(sync.projectId.value).toBe("song-1");
+    expect(sync.doc.value?.name).toBe("Keep me");
+    expect(sync.hasUnsaved()).toBe(true);
+  });
+
+  it("lets the newest concurrent open win", async () => {
+    const history = createStudioHistory();
+    const api = makeApi(state) as unknown as {
+      fetch: ReturnType<typeof vi.fn>;
+    };
+    api.fetch.mockImplementation(async (id: string) => ({
+      id,
+      name: id,
+      version: state.serverVersion,
+      document: { ...state.serverDoc, id, name: id },
+      created_at: "",
+      updated_at: "",
+      manifold_project_id: "mp-1",
+    }));
+    const sync = createStudioSync({ history, api: api as never, origin: "me" });
+
+    const first = sync.open("song-1");
+    const second = sync.open("song-2");
+    await Promise.all([first, second]);
+
+    expect(sync.projectId.value).toBe("song-2");
+    expect(sync.doc.value?.name).toBe("song-2");
+    expect(api.fetch).toHaveBeenCalledTimes(1);
+    expect(api.fetch).toHaveBeenCalledWith("song-2");
   });
 
   it("resyncs and replays pending work after a conflict", async () => {

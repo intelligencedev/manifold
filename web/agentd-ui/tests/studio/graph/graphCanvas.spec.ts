@@ -1,4 +1,6 @@
 import { enableAutoUnmount, mount } from "@vue/test-utils";
+import { VueFlow } from "@vue-flow/core";
+import NodeInspector from "@/components/studio/graph/NodeInspector.vue";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ref } from "vue";
@@ -93,6 +95,70 @@ describe("GraphCanvas", () => {
     expect(wrapper.find('[data-node-type="gen.oscillator"]').exists()).toBe(
       true,
     );
+  });
+
+  it("shows parameters when Vue Flow selects a node", async () => {
+    const { view, current, batches } = harness();
+    const canvas = mount(GraphCanvas, {
+      props: { view },
+      global: { plugins: [pinia] },
+    });
+    const inspector = mount(NodeInspector, {
+      props: { view, doc: current.value },
+    });
+    const flow = canvas.findComponent(VueFlow);
+
+    // Vue Flow emits select changes, not a selection-change event.
+    flow.vm.$emit("nodesChange", [
+      { id: "osc", type: "select", selected: true },
+    ]);
+    await canvas.vm.$nextTick();
+    expect(view.selection.value).toEqual(["osc"]);
+    expect(inspector.text()).toContain("Oscillator");
+    expect(inspector.findAll('input[type="range"]')).toHaveLength(2);
+
+    await inspector.find('input[type="range"]').setValue("0.5");
+    expect(batches[0].ops[0].op).toBe("graph.node.set_params");
+
+    flow.vm.$emit("nodesChange", [
+      { id: "osc", type: "select", selected: false },
+      { id: "master", type: "select", selected: true },
+      { id: "track:lead", type: "select", selected: true },
+    ]);
+    await canvas.vm.$nextTick();
+    expect(view.selection.value).toEqual(["master"]);
+    expect(inspector.text()).toContain("Master");
+
+    flow.vm.$emit("nodesChange", [
+      { id: "master", type: "select", selected: false },
+    ]);
+    await canvas.vm.$nextTick();
+    expect(inspector.text()).toContain("Nothing selected");
+  });
+
+  it("tracks edge selection without treating geometry changes as selection", async () => {
+    const { view } = harness();
+    const canvas = mount(GraphCanvas, {
+      props: { view },
+      global: { plugins: [pinia] },
+    });
+    const flow = canvas.findComponent(VueFlow);
+    view.selection.value = ["osc"];
+    flow.vm.$emit("nodesChange", [
+      { id: "osc", type: "position", position: { x: 10, y: 20 } },
+    ]);
+    flow.vm.$emit("edgesChange", [
+      { id: "e1", type: "select", selected: true },
+    ]);
+    await canvas.vm.$nextTick();
+    expect(view.selection.value).toEqual(["osc"]);
+    expect(view.selectedEdges.value).toEqual(["e1"]);
+
+    flow.vm.$emit("edgesChange", [
+      { id: "e1", type: "select", selected: false },
+    ]);
+    await canvas.vm.$nextTick();
+    expect(view.selectedEdges.value).toEqual([]);
   });
 
   it("adds a node when a palette entry is clicked", async () => {

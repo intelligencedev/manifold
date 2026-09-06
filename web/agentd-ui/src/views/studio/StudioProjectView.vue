@@ -35,6 +35,10 @@
       </template>
     </AppToolbar>
 
+    <MAlert v-if="navigationError" state="fail" label="UNSAVED">
+      {{ navigationError }}
+    </MAlert>
+
     <p v-if="isLoading" class="p-4 text-sm text-subtle-foreground">
       Loading song…
     </p>
@@ -57,27 +61,31 @@
       <div class="flex min-h-0 flex-1 overflow-hidden">
         <SplitView class="min-w-0 flex-1" :secondary="true" :primary-size="260">
           <template #secondary>
-            <StudioPlaceholderPanel
-              title="Tracks"
-              phase="Phase 5"
-              note="Track list, routing and record arming."
+            <TrackList
+              :doc="studio.doc"
+              :view="studio.graph"
+              :selected-track-id="selectedTrackId"
             />
           </template>
 
           <!-- The graph is the main surface: in a DAG-first workstation it is
                where the song is built, not a side panel. -->
-          <div class="flex h-full min-h-0 flex-col">
-            <GraphCanvas
-              class="min-h-0 flex-1"
-              :view="studio.graph"
-              :runtime="engineDiagnostics"
-            />
-            <StudioPlaceholderPanel
-              class="min-h-[180px] shrink-0 border-t border-border"
-              title="Arrange"
-              phase="Phase 5"
-              note="The GPU-rendered timeline of clips, markers and sections."
-            />
+          <div
+            class="grid h-full min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_minmax(0,min(300px,40%))] overflow-hidden"
+            data-testid="studio-workspace"
+          >
+            <div
+              class="min-h-0 min-w-0 overflow-hidden"
+              data-testid="studio-graph-pane"
+            >
+              <GraphCanvas :view="studio.graph" :runtime="engineDiagnostics" />
+            </div>
+            <div
+              class="min-h-0 min-w-0 overflow-hidden border-t border-border"
+              data-testid="studio-arrangement-pane"
+            >
+              <ArrangementPanel :doc="studio.doc" :edit="studio.edit" />
+            </div>
           </div>
         </SplitView>
 
@@ -90,7 +98,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { isStudioNotFound } from "@/api/studio";
@@ -104,7 +112,9 @@ import SplitView from "@/components/ui/SplitView.vue";
 import GraphCanvas from "@/components/studio/graph/GraphCanvas.vue";
 import NodeInspector from "@/components/studio/graph/NodeInspector.vue";
 import StudioTransportBar from "@/components/studio/transport/StudioTransportBar.vue";
-import StudioPlaceholderPanel from "@/components/studio/StudioPlaceholderPanel.vue";
+import TrackList from "@/components/studio/TrackList.vue";
+import ArrangementPanel from "@/components/studio/ArrangementPanel.vue";
+import { useStudioNavigation } from "@/router/studioNavigation";
 
 const route = useRoute();
 const router = useRouter();
@@ -115,6 +125,16 @@ const projectId = computed(() => String(route.params.projectId ?? ""));
 // client state kept in step with the server by the sync loop, not a cached
 // server response. Vue Query still backs the read-only project lists.
 const studio = useStudioStore();
+const navigationError = ref("");
+useStudioNavigation(studio, navigationError);
+const selectedTrackId = computed(
+  () =>
+    studio.doc?.tracks.find((track) =>
+      [track.nodes.input, track.nodes.instrument, track.nodes.channel].some(
+        (id) => id && studio.graph.selection.value.includes(id),
+      ),
+    )?.id ?? null,
+);
 
 /**
  * Engine and sync problems, for the canvas's diagnostics strip.
@@ -150,10 +170,6 @@ watch(
   },
   { immediate: true },
 );
-
-// Closing detaches the event stream; leaving it attached would keep a server
-// subscriber alive for a song the user is no longer looking at.
-onBeforeUnmount(() => studio.close());
 
 const isError = computed(() => openError.value !== null);
 

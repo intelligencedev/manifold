@@ -151,12 +151,15 @@ export const useStudioStore = defineStore("studio", () => {
 
     open: sync.open,
     close: async () => {
+      await sync.close();
       await engine.shutdown();
-      sync.close();
     },
     edit,
     undo,
     redo,
+    save: sync.save,
+    drain: sync.drain,
+    hasUnsaved: sync.hasUnsaved,
     flush: sync.flush,
     resync: sync.resync,
   };

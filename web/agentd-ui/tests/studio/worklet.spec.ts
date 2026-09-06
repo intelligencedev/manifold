@@ -314,6 +314,30 @@ function fakeContext(state: AudioContextState = "running") {
 }
 
 describe("audio engine host", () => {
+  it("forwards playlist updates and discards stale queued edits on a newer load", async () => {
+    const { context, port } = fakeContext();
+    const host = new AudioEngineHost({
+      workletUrl: "/w.js",
+      createContext: () => context,
+    });
+    const latest = song();
+    latest.name = "latest";
+    host.load(song());
+    host.setPlaylist(song());
+    host.setParam("osc", "gain", 0.1);
+    host.load(latest);
+    await host.start();
+    expect(port.postMessage.mock.calls.map((call) => call[0].type)).toEqual([
+      "load",
+    ]);
+    host.setPlaylist(latest);
+    expect(port.postMessage).toHaveBeenLastCalledWith({
+      type: "playlist",
+      doc: latest,
+    });
+    await host.stop();
+  });
+
   it("starts, loads the worklet and reports running", async () => {
     const { context } = fakeContext();
     const statuses: EngineStatus[] = [];

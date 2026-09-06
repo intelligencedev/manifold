@@ -6,6 +6,7 @@ import {
   type MeterReading,
 } from "@/lib/studio/engine/host/AudioEngineHost";
 import { STUDIO_WORKLET_URL } from "@/lib/studio/engine/host/workletUrl";
+import { nodeDefinition } from "@/lib/studio/engine/nodes";
 import { silentChannels } from "@/lib/studio/graph/tracks";
 import type { StudioDocument } from "@/types/studio";
 
@@ -81,8 +82,15 @@ export function createStudioEngine(options: StudioEngineOptions) {
   watch(
     options.doc,
     (doc) => {
-      if (!doc) return;
-      if (!sent || structuralSignature(doc) !== structuralSignature(sent)) {
+      if (!doc) {
+        sent = null;
+        return;
+      }
+      if (
+        !sent ||
+        doc.id !== sent.id ||
+        structuralSignature(doc) !== structuralSignature(sent)
+      ) {
         host.load(doc);
         sent = doc;
         // A rebuild recreates every node, and the worklet reapplies the solo it
@@ -95,6 +103,9 @@ export function createStudioEngine(options: StudioEngineOptions) {
       }
       for (const change of changedParams(sent, doc)) {
         host.setParam(change.nodeId, change.param, change.value);
+      }
+      if (playlistSignature(sent) !== playlistSignature(doc)) {
+        host.setPlaylist(doc);
       }
       // Solo is resolved from the document and pushed as a result, because
       // whether a channel is silenced depends on every *other* track's state —
@@ -190,25 +201,50 @@ export type StudioEngine = ReturnType<typeof createStudioEngine>;
 /**
  * Identifies the graph's shape.
  *
- * Node ids, types and connections — everything the compiler reads. Parameters
- * are deliberately excluded: they are the common case and must not trigger a
- * rebuild.
+ * Constructor-only options, node state and modulation amounts must rebuild.
+ * Numeric parameters remain on the smoothed, inexpensive live-update path.
  */
 export function structuralSignature(doc: StudioDocument): string {
   const nodes = (doc.graph?.nodes ?? [])
-    .map(
-      (node) => `${node.id}:${node.type}:${node.realm}:${node.bypass ? 1 : 0}`,
+    .map((node) =>
+      JSON.stringify([
+        node.id,
+        node.type,
+        node.realm,
+        !!node.bypass,
+        node.state,
+        Object.entries(node.params ?? {})
+          .filter(([, value]) => typeof value !== "number")
+          .sort(([a], [b]) => a.localeCompare(b)),
+      ]),
     )
     .sort()
     .join(",");
   const edges = (doc.graph?.edges ?? [])
-    .map(
-      (edge) =>
-        `${edge.from.node}.${edge.from.port}>${edge.to.node}.${edge.to.port}`,
+    .map((edge) =>
+      JSON.stringify([
+        edge.from.node,
+        edge.from.port,
+        edge.to.node,
+        edge.to.port,
+        edge.amount ?? 1,
+      ]),
     )
     .sort()
     .join(",");
   return `${nodes}|${edges}`;
+}
+
+/** All document inputs to playlist compilation, excluding presentation state. */
+function playlistSignature(doc: StudioDocument): string {
+  return JSON.stringify([
+    doc.arrangement?.clips ?? [],
+    (doc.tracks ?? []).map((track) => [
+      track.id,
+      track.nodes.input,
+      track.nodes.instrument,
+    ]),
+  ]);
 }
 
 export interface ParamChange {
@@ -242,6 +278,20 @@ export function changedParams(
       if (typeof value !== "number") continue;
       if (previousParams[param] === value) continue;
       changes.push({ nodeId: node.id, param, value });
+    }
+    // Undoing the first edit can remove a parameter entirely. Restore its
+    // manifest default rather than leaving the last explicit value sounding.
+    for (const spec of nodeDefinition(node.type)?.manifest.params ?? []) {
+      if (
+        typeof previousParams[spec.name] === "number" &&
+        !(spec.name in (node.params ?? {}))
+      ) {
+        changes.push({
+          nodeId: node.id,
+          param: spec.name,
+          value: spec.default,
+        });
+      }
     }
   }
   return changes;

@@ -125,6 +125,7 @@ export class AudioEngineHost {
 
   /** Stops audio and releases the device. */
   async stop(): Promise<void> {
+    this.queued = [];
     this.node?.disconnect();
     this.node = null;
     if (this.context) {
@@ -149,6 +150,11 @@ export class AudioEngineHost {
 
   setParam(nodeId: string, param: string, value: number): void {
     this.send({ type: "param", nodeId, param, value });
+  }
+
+  /** Refresh notes without reconstructing instruments or resetting transport. */
+  setPlaylist(doc: StudioProject): void {
+    this.send({ type: "playlist", doc });
   }
 
   play(): void {
@@ -186,7 +192,13 @@ export class AudioEngineHost {
       // been superseded, and replaying every intermediate parameter move would
       // be noise.
       if (message.type === "load") {
-        this.queued = this.queued.filter((queued) => queued.type !== "load");
+        this.queued = this.queued.filter(
+          (queued) =>
+            queued.type === "transport" || queued.type === "meter-interval",
+        );
+        // A transport command must never run before its document is loaded.
+        this.queued.unshift(message);
+        return;
       }
       this.queued.push(message);
       return;

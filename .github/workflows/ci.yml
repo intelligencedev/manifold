@@ -141,3 +141,62 @@ jobs:
           name: playwright-report
           path: web/agentd-ui/playwright-report
           retention-days: 7
+
+  windows-desktop:
+    name: Windows desktop build and smoke test
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.BUILD_GO_VERSION }}
+
+      - name: Enable pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/agentd-ui/pnpm-lock.yaml
+
+      - name: Verify Windows command execution fallback
+        shell: pwsh
+        run: go test ./internal/commandexec -run 'Test(PrepareWindows|WrapSandboxWindows)' -count=1
+
+      - name: Verify Windows SQLite paths
+        shell: pwsh
+        run: go test ./internal/persistence/sqlite
+
+      - name: Build Windows desktop application
+        shell: pwsh
+        run: ./scripts/build-desktop-windows.ps1
+
+      - name: Smoke test Windows desktop startup
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath "./dist/Manifold.exe" -PassThru
+          try {
+            Start-Sleep -Seconds 10
+            if ($process.HasExited) {
+              Get-Content "$env:USERPROFILE/.manifold/logs/manifold.log" -ErrorAction SilentlyContinue
+              throw "Manifold.exe exited during startup with code $($process.ExitCode)"
+            }
+          } finally {
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+            }
+          }
+
+      - name: Upload Windows desktop artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: manifold-desktop-windows-amd64
+          path: dist/Manifold.exe
+          if-no-files-found: error

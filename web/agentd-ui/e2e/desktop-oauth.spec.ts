@@ -61,6 +61,7 @@ test("desktop MCP OAuth opens the system browser and refreshes on callback", asy
             url: "https://mcp.example/tools",
             source: "db",
             hasToken: false,
+            oauthConfigured: true,
           },
         ],
       });
@@ -79,7 +80,7 @@ test("desktop MCP OAuth opens the system browser and refreshes on callback", asy
 
   await page.goto("/settings");
   await page.getByRole("button", { name: "MCP Servers" }).click();
-  await page.getByRole("button", { name: "Connect" }).click();
+  await page.getByRole("button", { name: "Authorize" }).click();
 
   await expect
     .poll(() =>

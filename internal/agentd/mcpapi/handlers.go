@@ -43,6 +43,7 @@ type ServerResponse struct {
 	KeepAliveSeconds int               `json:"keepAliveSeconds"`
 	Disabled         bool              `json:"disabled"`
 	OAuthClientID    string            `json:"oauthClientId,omitempty"`
+	OAuthConfigured  bool              `json:"oauthConfigured"`
 	Source           string            `json:"source"`
 	Status           string            `json:"status"`
 	HasToken         bool              `json:"hasToken"`

@@ -1,10 +1,91 @@
 package desktopauth
 
 import (
+	"bufio"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
+
+func TestStreamPreflight(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, origin, method, headers string
+		status                        int
+	}{
+		{"allowed", "http://wails.localhost", "POST", "content-type, x-manifold-desktop-token", 204},
+		{"events", "http://wails.localhost", "GET", HeaderName, 204},
+		{"hostile", "https://evil.example", "GET", HeaderName, 403},
+		{"opaque", "null", "GET", HeaderName, 403},
+		{"suffix", "http://wails.localhost.evil.example", "GET", HeaderName, 403},
+		{"method", "http://wails.localhost", "DELETE", HeaderName, 403},
+		{"header", "http://wails.localhost", "GET", HeaderName + ", Authorization", 403},
+		{"no token header", "http://wails.localhost", "GET", "Accept", 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := Middleware("secret", http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("preflight reached backend") }))
+			r := httptest.NewRequest(http.MethodOptions, "/agent/run", nil)
+			r.Header.Set("Origin", tc.origin)
+			r.Header.Set("Access-Control-Request-Method", tc.method)
+			r.Header.Set("Access-Control-Request-Headers", tc.headers)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.status {
+				t.Fatalf("status = %d", w.Code)
+			}
+			if tc.status == 204 && w.Header().Get("Access-Control-Allow-Origin") != tc.origin {
+				t.Fatal("missing allowed origin")
+			}
+			if tc.status == 403 && w.Header().Get("Access-Control-Allow-Origin") != "" {
+				t.Fatal("untrusted origin allowed")
+			}
+		})
+	}
+}
+
+func TestDirectStreamDeliversBeforeHandlerReturns(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	srv := httptest.NewServer(Middleware("secret", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: first\n\n")
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	})))
+	defer srv.Close()
+	defer close(release)
+	client := srv.Client()
+	client.Timeout = 3 * time.Second
+	for _, token := range []string{"", "wrong", "secret"} {
+		r, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
+		r.Header.Set("Origin", "http://wails.localhost")
+		r.Header.Set(HeaderName, token)
+		resp, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Header.Get("Access-Control-Allow-Origin") != "http://wails.localhost" {
+			t.Fatal("missing CORS header")
+		}
+		if token != "secret" {
+			resp.Body.Close()
+			if resp.StatusCode != 401 {
+				t.Fatal("missing or invalid token accepted")
+			}
+			continue
+		}
+		line, err := bufio.NewReader(resp.Body).ReadString('\n')
+		resp.Body.Close()
+		if err != nil || line != "data: first\n" {
+			t.Fatalf("first chunk unavailable before completion: %q, %v", line, err)
+		}
+	}
+}
 
 func TestGenerateToken(t *testing.T) {
 	t.Parallel()

@@ -392,7 +392,9 @@ func buildMCPHTTPClient(srv config.MCPServerConfig) *http.Client {
 		base:     tr,
 		headers:  srv.Headers,
 		bearer:   strings.TrimSpace(srv.BearerToken),
-		origin:   defaultOrigin(srv.Origin),
+		// A native HTTP client has no web origin. Inventing one causes MCP
+		// servers with DNS-rebinding protection to reject localhost requests.
+		origin:   strings.TrimSpace(srv.Origin),
 		protocol: strings.TrimSpace(srv.ProtocolVersion),
 	}
 	cli := &http.Client{Transport: rt}
@@ -432,12 +434,4 @@ func (t *headerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 		r.Header.Set("Authorization", "Bearer "+t.bearer)
 	}
 	return t.base.RoundTrip(r)
-}
-
-func defaultOrigin(o string) string {
-	o = strings.TrimSpace(o)
-	if o != "" {
-		return o
-	}
-	return "https://manifold.local"
 }

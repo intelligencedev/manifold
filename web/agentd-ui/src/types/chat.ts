@@ -96,6 +96,29 @@ export interface ChatContextMetrics {
   segments: ChatContextMetricSegment[];
 }
 
+export interface ChatSkillStateDiagnostic {
+  severity: string;
+  code: string;
+  message: string;
+  path?: string;
+}
+
+/**
+ * One SKILL.state transition. The execution state replaces the conversation
+ * transcript in this mode, so the patch is the whole record of what the step
+ * changed.
+ */
+export interface ChatSkillStateStep {
+  step: number;
+  version: number;
+  state: Record<string, unknown>;
+  patch: Record<string, unknown>;
+  action?: string;
+  done?: boolean;
+  attempts?: number;
+  diagnostics?: ChatSkillStateDiagnostic[];
+}
+
 export interface ChatResponseTextPart {
   id: string;
   type: "text";
@@ -153,6 +176,7 @@ export interface ChatMessage {
   activityThoughtSummary?: string;
   memoryContext?: ChatMemoryContext;
   contextMetrics?: ChatContextMetrics;
+  skillState?: ChatSkillStateStep[];
   llmRequestCount?: number;
   inputRequests?: ChatInputRequest[];
   responseParts?: ChatResponsePart[];

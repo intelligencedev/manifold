@@ -1,0 +1,1269 @@
+{
+  "cases": [
+    {
+      "name": "rename",
+      "why": "The simplest operation; if this diverges, the envelope or argument decoding differs between the two reducers.",
+      "doc": {
+        "schema": 1,
+        "id": "song-1",
+        "name": "Fixture",
+        "manifold_project_id": "",
+        "settings": {
+          "sample_rate": 48000,
+          "ppq": 960,
+          "key": {
+            "root": 0,
+            "scale": "major"
+          },
+          "loop": {
+            "start_tick": 0,
+            "end_tick": 0,
+            "enabled": false
+          }
+        },
+        "tempo_map": [
+          {
+            "tick": 0,
+            "bpm": 120,
+            "curve": "step"
+          }
+        ],
+        "time_signatures": [
+          {
+            "bar": 1,
+            "numerator": 4,
+            "denominator": 4
+          }
+        ],
+        "tracks": [
+          {
+            "id": "track-1",
+            "name": "Lead",
+            "kind": "instrument",
+            "nodes": {
+              "input": "in-1",
+              "instrument": "syn-1",
+              "channel": "ch-1"
+            }
+          }
+        ],
+        "graph": {
+          "nodes": [
+            {
+              "id": "in-1",
+              "type": "io.track_in",
+              "track_id": "track-1",
+              "realm": "rt"
+            },
+            {
+              "id": "syn-1",
+              "type": "inst.polysynth",
+              "track_id": "track-1",
+              "params": {
+                "cutoff": 1200,
+                "resonance": 0.3
+              },
+              "realm": "rt"
+            },
+            {
+              "id": "ch-1",
+              "type": "mix.channel",
+              "track_id": "track-1",
+              "realm": "rt"
+            }
+          ],
+          "edges": []
+        },
+        "arrangement": {
+          "clips": [
+            {
+              "id": "clip-1",
+              "track_id": "track-1",
+              "kind": "midi",
+              "start_tick": 0,
+              "length_tick": 3840,
+              "midi": {
+                "notes": [
+                  {
+                    "id": "n1",
+                    "tick": 0,
+                    "length_tick": 480,
+                    "pitch": 60,
+                    "velocity": 100
+                  },
+                  {
+                    "id": "n2",
+                    "tick": 480,
+                    "length_tick": 480,
+                    "pitch": 64,
+                    "velocity": 90
+                  }
+                ]
+              }
+            }
+          ],
+          "markers": [],
+          "sections": [],
+          "automation": []
+        },
+        "assets": [],
+        "canvas": {
+          "nodes": {}
+        },
+        "meta": {
+          "version": 1
+        }
+      },
+      "ops": [
+        {
+          "op": "project.rename",
+          "args": {
+            "name": "Renamed"
+          }
+        }
+      ],
+      "expect_doc": {
+        "schema": 1,
+        "id": "song-1",
+        "name": "Renamed",
+        "manifold_project_id": "",
+        "settings": {
+          "sample_rate": 48000,
+          "ppq": 960,
+          "key": {
+            "root": 0,
+            "scale": "major"
+          },
+          "loop": {
+            "start_tick": 0,
+            "end_tick": 0,
+            "enabled": false
+          }
+        },
+        "tempo_map": [
+          {
+            "tick": 0,
+            "bpm": 120,
+            "curve": "step"
+          }
+        ],
+        "time_signatures": [
+          {
+            "bar": 1,
+            "numerator": 4,
+            "denominator": 4
+          }
+        ],
+        "tracks": [
+          {
+            "id": "track-1",
+            "name": "Lead",
+            "kind": "instrument",
+            "nodes": {
+              "input": "in-1",
+              "instrument": "syn-1",
+              "channel": "ch-1"
+            }
+          }
+        ],
+        "graph": {
+          "nodes": [
+            {
+              "id": "in-1",
+              "type": "io.track_in",
+              "track_id": "track-1",
+              "realm": "rt"
+            },
+            {
+              "id": "syn-1",
+              "type": "inst.polysynth",
+              "track_id": "track-1",
+              "params": {
+                "cutoff": 1200,
+                "resonance": 0.3
+              },
+              "realm": "rt"
+            },
+            {
+              "id": "ch-1",
+              "type": "mix.channel",
+              "track_id": "track-1",
+              "realm": "rt"
+            }
+          ],
+          "edges": []
+        },
+        "arrangement": {
+          "clips": [
+            {
+              "id": "clip-1",
+              "track_id": "track-1",
+              "kind": "midi",
+              "start_tick": 0,
+              "length_tick": 3840,
+              "midi": {
+                "notes": [
+                  {
+                    "id": "n1",
+                    "tick": 0,
+                    "length_tick": 480,
+                    "pitch": 60,
+                    "velocity": 100
+                  },
+                  {
+                    "id": "n2",
+                    "tick": 480,
+                    "length_tick": 480,
+                    "pitch": 64,
+                    "velocity": 90
+                  }
+                ]
+              }
+            }
+          ],
+          "markers": [],
+          "sections": [],
+          "automation": []
+        },
+        "assets": [],
+        "canvas": {
+          "nodes": {}
+        },
+        "meta": {
+          "version": 1
+        }
+      },
+      "expect_inverse": [
+        {
+          "op": "project.rename",
+          "args": {
+            "name": "Fixture"
+          }
+        }
+      ]
+    },
+    {
+      "name": "set loop region",
+      "why": "Loop is a nested struct replaced wholesale, so it checks that struct-valued arguments survive the round trip.",
+      "doc": {
+        "schema": 1,
+        "id": "song-1",
+        "name": "Fixture",
+        "manifold_project_id": "",
+        "settings": {
+          "sample_rate": 48000,
+          "ppq": 960,
+          "key": {
+            "root": 0,
+            "scale": "major"
+          },
+          "loop": {
+            "start_tick": 0,
+            "end_tick": 0,
+            "enabled": false
+          }
+        },
+        "tempo_map": [
+          {
+            "tick": 0,
+            "bpm": 120,
+            "curve": "step"
+          }
+        ],
+        "time_signatures": [
+          {
+            "bar": 1,
+            "numerator": 4,
+            "denominator": 4
+          }
+        ],
+        "tracks": [
+          {
+            "id": "track-1",
+            "name": "Lead",
+            "kind": "instrument",
+            "nodes": {
+              "input": "in-1",
+              "instrument": "syn-1",
+              "channel": "ch-1"
+            }
+          }
+        ],
+        "graph": {
+          "nodes": [
+            {
+              "id": "in-1",
+              "type": "io.track_in",
+              "track_id": "track-1",
+              "realm": "rt"
+            },
+            {
+              "id": "syn-1",
+              "type": "inst.polysynth",
+              "track_id": "track-1",
+              "params": {
+                "cutoff": 1200,
+                "resonance": 0.3
+              },
+              "realm": "rt"
+            },
+            {
+              "id": "ch-1",
+              "type": "mix.channel",
+              "track_id": "track-1",
+              "realm": "rt"
+            }
+          ],
+          "edges": []
+        },
+        "arrangement": {
+          "clips": [
+            {
+              "id": "clip-1",
+              "track_id": "track-1",
+              "kind": "midi",
+              "start_tick": 0,
+              "length_tick": 3840,
+              "midi": {
+                "notes": [
+                  {
+                    "id": "n1",
+                    "tick": 0,
+                    "length_tick": 480,
+                    "pitch": 60,
+                    "velocity": 100
+                  },
+                  {
+                    "id": "n2",
+                    "tick": 480,
+                    "length_tick": 480,
+                    "pitch": 64,
+                    "velocity": 90
+                  }
+                ]
+              }
+            }
+          ],
+          "markers": [],
+          "sections": [],
+          "automation": []
+        },
+        "assets": [],
+        "canvas": {
+          "nodes": {}
+        },
+        "meta": {
+          "version": 1
+        }
+      },
+      "ops": [
+        {
+          "op": "loop.set",
+          "args": {
+            "loop": {
+              "start_tick": 0,
+              "end_tick": 7680,
+              "enabled": true
+            }
+          }
+        }
+      ],
+      "expect_doc": {
+        "schema": 1,
+        "id": "song-1",
+        "name": "Fixture",
+        "manifold_project_id": "",
+        "settings": {
+          "sample_rate": 48000,
+          "ppq": 960,
+          "key": {
+            "root": 0,
+            "scale": "major"
+          },
+          "loop": {
+            "start_tick": 0,
+            "end_tick": 7680,
+            "enabled": true
+          }
+        },
+        "tempo_map": [
+          {
+            "tick": 0,
+            "bpm": 120,
+            "curve": "step"
+          }
+        ],
+        "time_signatures": [
+          {
+            "bar": 1,
+            "numerator": 4,
+            "denominator": 4
+          }
+        ],
+        "tracks": [
+          {
+            "id": "track-1",
+            "name": "Lead",
+            "kind": "instrument",
+            "nodes": {
+              "input": "in-1",
+              "instrument": "syn-1",
+              "channel": "ch-1"
+            }
+          }
+        ],
+        "graph": {
+          "nodes": [
+            {
+              "id": "in-1",
+              "type": "io.track_in",
+              "track_id": "track-1",
+              "realm": "rt"
+            },
+            {
+              "id": "syn-1",
+              "type": "inst.polysynth",
+              "track_id": "track-1",
+              "params": {
+                "cutoff": 1200,
+                "resonance": 0.3
+              },
+              "realm": "rt"
+            },
+            {
+              "id": "ch-1",
+              "type": "mix.channel",
+              "track_id": "track-1",
+              "realm": "rt"
+            }
+          ],
+          "edges": []
+        },
+        "arrangement": {
+          "clips": [
+            {
+              "id": "clip-1",
+              "track_id": "track-1",
+              "kind": "midi",
+              "start_tick": 0,
+              "length_tick": 3840,
+              "midi": {
+                "notes": [
+                  {
+                    "id": "n1",
+                    "tick": 0,
+                    "length_tick": 480,
+                    "pitch": 60,
+                    "velocity": 100
+                  },
+                  {
+                    "id": "n2",
+                    "tick": 480,
+                    "length_tick": 480,
+                    "pitch": 64,
+                    "velocity": 90
+                  }
+                ]
+              }
+            }
+          ],
+          "markers": [],
+          "sections": [],
+          "automation": []
+        },
+        "assets": [],
+        "canvas": {
+          "nodes": {}
+        },
+        "meta": {
+          "version": 1
+        }
+      },
+      "expect_inverse": [
+        {
+          "op": "loop.set",
+          "args": {
+            "loop": {
+              "start_tick": 0,
+              "end_tick": 0,
+              "enabled": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "insert a tempo change out of order",
+      "why": "The tempo map must stay sorted by tick regardless of insertion order; the engine and the validator both depend on it.",
+      "doc": {
+        "schema": 1,
+        "id": "song-1",
+        "name": "Fixture",
+        "manifold_project_id": "",
+        "settings": {
+          "sample_rate": 48000,
+          "ppq": 960,
+          "key": {
+            "root": 0,
+            "scale": "major"
+          },
+          "loop": {
+            "start_tick": 0,
+            "end_tick": 0,
+            "enabled": false
+          }
+        },
+        "tempo_map": [
+          {
+            "tick": 0,
+            "bpm": 120,
+            "curve": "step"
+          }
+        ],
+        "time_signatures": [
+          {
+            "bar": 1,
+            "numerator": 4,
+            "denominator": 4
+          }
+        ],
+        "tracks": [
+          {
+            "id": "track-1",
+            "name": "Lead",
+            "kind": "instrument",
+            "nodes": {
+              "input": "in-1",
+              "instrument": "syn-1",
+              "channel": "ch-1"
+            }
+          }
+        ],
+        "graph": {
+          "nodes": [
+            {
+              "id": "in-1",
+              "type": "io.track_in",
+              "track_id": "track-1",
+              "realm": "rt"
+            },
+            {
+              "id": "syn-1",
+              "type": "inst.polysynth",
+              "track_id": "track-1",
+              "params": {
+                "cutoff": 1200,
+                "resonance": 0.3
+              },
+              "realm": "rt"
+            },
+            {
+              "id": "ch-1",
+              "type": "mix.channel",
+              "track_id": "track-1",
+              "realm": "rt"
+            }
+          ],
+          "edges": []
+        },
+        "arrangement": {
+          "clips": [
+            {
+              "id": "clip-1",
+              "track_id": "track-1",
+              "kind": "midi",
+              "start_tick": 0,
+              "length_tick": 3840,
+              "midi": {
+                "notes": [
+                  {
+                    "id": "n1",
+                    "tick": 0,
+                    "length_tick": 480,
+                    "pitch": 60,
+                    "velocity": 100
+                  },
+                  {
+                    "id": "n2",
+                    "tick": 480,
+                    "length_tick": 480,
+                    "pitch": 64,
+                    "velocity": 90
+                  }
+                ]
+              }
+            }
+          ],
+          "markers": [],
+          "sections": [],
+          "automation": []
+        },
+        "assets": [],
+        "canvas": {
+          "nodes": {}
+        },
+        "meta": {
+          "version": 1
+        }
+      },
+      "ops": [
+        {
+          "op": "tempo.set_event",
+          "args": {
+            "event": {
+              "tick": 7680,
+              "bpm": 150,
+              "curve": "step"
+            }
+          }
+        },
+        {
+          "op": "tempo.set_event",
+          "args": {
+            "event": {
+              "tick": 3840,
+              "bpm": 130,
+              "curve": "linear"
+            }
+          }
+        }
+      ],
+      "expect_doc": {
+        "schema": 1,
+        "id": "song-1",
+        "name": "Fixture",
+        "manifold_project_id": "",
+        "settings": {
+          "sample_rate": 48000,
+          "ppq": 960,
+          "key": {
+            "root": 0,
+            "scale": "major"
+          },
+          "loop": {
+            "start_tick": 0,
+            "end_tick": 0,
+            "enabled": false
+          }
+        },
+        "tempo_map": [
+          {
+            "tick": 0,
+            "bpm": 120,
+            "curve": "step"
+          },
+          {
+            "tick": 3840,
+            "bpm": 130,
+            "curve": "linear"
+          },
+          {
+            "tick": 7680,
+            "bpm": 150,
+            "curve": "step"
+          }
+        ],
+        "time_signatures": [
+          {
+            "bar": 1,
+            "numerator": 4,
+            "denominator": 4
+          }
+        ],
+        "tracks": [
+          {
+            "id": "track-1",
+            "name": "Lead",
+            "kind": "instrument",
+            "nodes": {
+              "input": "in-1",
+              "instrument": "syn-1",
+              "channel": "ch-1"
+            }
+          }
+        ],
+        "graph": {
+          "nodes": [
+            {
+              "id": "in-1",
+              "type": "io.track_in",
+              "track_id": "track-1",
+              "realm": "rt"
+            },
+            {
+              "id": "syn-1",
+              "type": "inst.polysynth",
+              "track_id": "track-1",
+              "params": {
+                "cutoff": 1200,
+                "resonance": 0.3
+              },
+              "realm": "rt"
+            },
+            {
+              "id": "ch-1",
+              "type": "mix.channel",
+              "track_id": "track-1",
+              "realm": "rt"
+            }
+          ],
+          "edges": []
+        },
+        "arrangement": {
+          "clips": [
+            {
+              "id": "clip-1",
+              "track_id": "track-1",
+              "kind": "midi",
+              "start_tick": 0,
+              "length_tick": 3840,
+              "midi": {
+                "notes": [
+                  {
+                    "id": "n1",
+                    "tick": 0,
+                    "length_tick": 480,
+                    "pitch": 60,
+                    "velocity": 100
+                  },
+                  {
+                    "id": "n2",
+                    "tick": 480,
+                    "length_tick": 480,
+                    "pitch": 64,
+                    "velocity": 90
+                  }
+                ]
+              }
+            }
+          ],
+          "markers": [],
+          "sections": [],
+          "automation": []
+        },
+        "assets": [],
+        "canvas": {
+          "nodes": {}
+        },
+        "meta": {
+          "version": 1
+        }
+      },
+      "expect_inverse": [
+        {
+          "op": "tempo.remove_event",
+          "args": {
+            "tick": 3840
+          }
+        },
+        {
+          "op": "tempo.remove_event",
+          "args": {
+            "tick": 7680
+          }
+        }
+      ]
+    },
+    {
+      "name": "replace the tempo at tick zero",
+      "why": "Setting an existing tick replaces rather than inserts, and the inverse must restore the previous BPM rather than delete the event.",
+      "doc": {
+        "schema": 1,
+        "id": "song-1",
+        "name": "Fixture",
+        "manifold_project_id": "",
+        "settings": {
+          "sample_rate": 48000,
+          "ppq": 960,
+          "key": {
+            "root": 0,
+            "scale": "major"
+          },
+          "loop": {
+            "start_tick": 0,
+            "end_tick": 0,
+            "enabled": false
+          }
+        },
+        "tempo_map": [
+          {
+            "tick": 0,
+            "bpm": 120,
+            "curve": "step"
+          }
+        ],
+        "time_signatures": [
+          {
+            "bar": 1,
+            "numerator": 4,
+            "denominator": 4
+          }
+        ],
+        "tracks": [
+          {
+            "id": "track-1",
+            "name": "Lead",
+            "kind": "instrument",
+            "nodes": {
+              "input": "in-1",
+              "instrument": "syn-1",
+              "channel": "ch-1"
+            }
+          }
+        ],
+        "graph": {
+          "nodes": [
+            {
+              "id": "in-1",
+              "type": "io.track_in",
+              "track_id": "track-1",
+              "realm": "rt"
+            },
+            {
+              "id": "syn-1",
+              "type": "inst.polysynth",
+              "track_id": "track-1",
+              "params": {
+                "cutoff": 1200,
+                "resonance": 0.3
+              },
+              "realm": "rt"
+            },
+            {
+              "id": "ch-1",
+              "type": "mix.channel",
+              "track_id": "track-1",
+              "realm": "rt"
+            }
+          ],
+          "edges": []
+        },
+        "arrangement": {
+          "clips": [
+            {
+              "id": "clip-1",
+              "track_id": "track-1",
+              "kind": "midi",
+              "start_tick": 0,
+              "length_tick": 3840,
+              "midi": {
+                "notes": [
+                  {
+                    "id": "n1",
+                    "tick": 0,
+                    "length_tick": 480,
+                    "pitch": 60,
+                    "velocity": 100
+                  },
+                  {
+                    "id": "n2",
+                    "tick": 480,
+                    "length_tick": 480,
+                    "pitch": 64,
+                    "velocity": 90
+                  }
+                ]
+              }
+            }
+          ],
+          "markers": [],
+          "sections": [],
+          "automation": []
+        },
+        "assets": [],
+        "canvas": {
+          "nodes": {}
+        },
+        "meta": {
+          "version": 1
+        }
+      },
+      "ops": [
+        {
+          "op": "tempo.set_event",
+          "args": {
+            "event": {
+              "tick": 0,
+              "bpm": 90,
+              "curve": "step"
+            }
+          }
+        }
+      ],
+      "expect_doc": {
+        "schema": 1,
+        "id": "song-1",
+        "name": "Fixture",
+        "manifold_project_id": "",
+        "settings": {
+          "sample_rate": 48000,
+          "ppq": 960,
+          "key": {
+            "root": 0,
+            "scale": "major"
+          },
+          "loop": {
+            "start_tick": 0,
+            "end_tick": 0,
+            "enabled": false
+          }
+        },
+        "tempo_map": [
+          {
+            "tick": 0,
+            "bpm": 90,
+            "curve": "step"
+          }
+        ],
+        "time_signatures": [
+          {
+            "bar": 1,
+            "numerator": 4,
+            "denominator": 4
+          }
+        ],
+        "tracks": [
+          {
+            "id": "track-1",
+            "name": "Lead",
+            "kind": "instrument",
+            "nodes": {
+              "input": "in-1",
+              "instrument": "syn-1",
+              "channel": "ch-1"
+            }
+          }
+        ],
+        "graph": {
+          "nodes": [
+            {
+              "id": "in-1",
+              "type": "io.track_in",
+              "track_id": "track-1",
+              "realm": "rt"
+            },
+            {
+              "id": "syn-1",
+              "type": "inst.polysynth",
+              "track_id": "track-1",
+              "params": {
+                "cutoff": 1200,
+                "resonance": 0.3
+              },
+              "realm": "rt"
+            },
+            {
+              "id": "ch-1",
+              "type": "mix.channel",
+              "track_id": "track-1",
+              "realm": "rt"
+            }
+          ],
+          "edges": []
+        },
+        "arrangement": {
+          "clips": [
+            {
+              "id": "clip-1",
+              "track_id": "track-1",
+              "kind": "midi",
+              "start_tick": 0,
+              "length_tick": 3840,
+              "midi": {
+                "notes": [
+                  {
+                    "id": "n1",
+                    "tick": 0,
+                    "length_tick": 480,
+                    "pitch": 60,
+                    "velocity": 100
+                  },
+                  {
+                    "id": "n2",
+                    "tick": 480,
+                    "length_tick": 480,
+                    "pitch": 64,
+                    "velocity": 90
+                  }
+                ]
+              }
+            }
+          ],
+          "markers": [],
+          "sections": [],
+          "automation": []
+        },
+        "assets": [],
+        "canvas": {
+          "nodes": {}
+        },
+        "meta": {
+          "version": 1
+        }
+      },
+      "expect_inverse": [
+        {
+          "op": "tempo.set_event",
+          "args": {
+            "event": {
+              "tick": 0,
+              "bpm": 120,
+              "curve": "step"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "add a time signature at bar three",
+      "why": "Meter changes shift every later bar, so a wrong inverse here silently moves the whole arrangement.",
+      "doc": {
+        "schema": 1,
+        "id": "song-1",
+        "name": "Fixture",
+        "manifold_project_id": "",
+        "settings": {
+          "sample_rate": 48000,
+          "ppq": 960,
+          "key": {
+            "root": 0,
+            "scale": "major"
+          },
+          "loop": {
+            "start_tick": 0,
+            "end_tick": 0,
+            "enabled": false
+          }
+        },
+        "tempo_map": [
+          {
+            "tick": 0,
+            "bpm": 120,
+            "curve": "step"
+          }
+        ],
+        "time_signatures": [
+          {
+            "bar": 1,
+            "numerator": 4,
+            "denominator": 4
+          }
+        ],
+        "tracks": [
+          {
+            "id": "track-1",
+            "name": "Lead",
+            "kind": "instrument",
+            "nodes": {
+              "input": "in-1",
+              "instrument": "syn-1",
+              "channel": "ch-1"
+            }
+          }
+        ],
+        "graph": {
+          "nodes": [
+            {
+              "id": "in-1",
+              "type": "io.track_in",
+              "track_id": "track-1",
+              "realm": "rt"
+            },
+            {
+              "id": "syn-1",
+              "type": "inst.polysynth",
+              "track_id": "track-1",
+              "params": {
+                "cutoff": 1200,
+                "resonance": 0.3
+              },
+              "realm": "rt"
+            },
+            {
+              "id": "ch-1",
+              "type": "mix.channel",
+              "track_id": "track-1",
+              "realm": "rt"
+            }
+          ],
+          "edges": []
+        },
+        "arrangement": {
+          "clips": [
+            {
+              "id": "clip-1",
+              "track_id": "track-1",
+              "kind": "midi",
+              "start_tick": 0,
+              "length_tick": 3840,
+              "midi": {
+                "notes": [
+                  {
+                    "id": "n1",
+                    "tick": 0,
+                    "length_tick": 480,
+                    "pitch": 60,
+                    "velocity": 100
+                  },
+                  {
+                    "id": "n2",
+                    "tick": 480,
+                    "length_tick": 480,
+                    "pitch": 64,
+                    "velocity": 90
+                  }
+                ]
+              }
+            }
+          ],
+          "markers": [],
+          "sections": [],
+          "automation": []
+        },
+        "assets": [],
+        "canvas": {
+          "nodes": {}
+        },
+        "meta": {
+          "version": 1
+        }
+      },
+      "ops": [
+        {
+          "op": "timesig.set_event",
+          "args": {
+            "signature": {
+              "bar": 3,
+              "numerator": 3,
+              "denominator": 4
+            }
+          }
+        }
+      ],
+      "expect_doc": {
+        "schema": 1,
+        "id": "song-1",
+        "name": "Fixture",
+        "manifold_project_id": "",
+        "settings": {
+          "sample_rate": 48000,
+          "ppq": 960,
+          "key": {
+            "root": 0,
+            "scale": "major"
+          },
+          "loop": {
+            "start_tick": 0,
+            "end_tick": 0,
+            "enabled": false
+          }
+        },
+        "tempo_map": [
+          {
+            "tick": 0,
+            "bpm": 120,
+            "curve": "step"
+          }
+        ],
+        "time_signatures": [
+          {
+            "bar": 1,
+            "numerator": 4,
+            "denominator": 4
+          },
+          {
+            "bar": 3,
+            "numerator": 3,
+            "denominator": 4
+          }
+        ],
+        "tracks": [
+          {
+            "id": "track-1",
+            "name": "Lead",
+            "kind": "instrument",
+            "nodes": {
+              "input": "in-1",
+              "instrument": "syn-1",
+              "channel": "ch-1"
+            }
+          }
+        ],
+        "graph": {
+          "nodes": [
+            {
+              "id": "in-1",
+              "type": "io.track_in",
+              "track_id": "track-1",
+              "realm": "rt"
+            },
+            {
+              "id": "syn-1",
+              "type": "inst.polysynth",
+              "track_id": "track-1",
+              "params": {
+                "cutoff": 1200,
+                "resonance": 0.3
+              },
+              "realm": "rt"
+            },
+            {
+              "id": "ch-1",
+              "type": "mix.channel",
+              "track_id": "track-1",
+              "realm": "rt"
+            }
+          ],
+          "edges": []
+        },
+        "arrangement": {
+          "clips": [
+            {
+              "id": "clip-1",
+              "track_id": "track-1",
+              "kind": "midi",
+              "start_tick": 0,
+              "length_tick": 3840,
+              "midi": {
+                "notes": [
+                  {
+                    "id": "n1",
+                    "tick": 0,
+                    "length_tick": 480,
+                    "pitch": 60,
+                    "velocity": 100
+                  },
+                  {
+                    "id": "n2",
+                    "tick": 480,
+                    "length_tick": 480,
+                    "pitch": 64,
+                    "velocity": 90
+                  }
+                ]
+              }
+            }
+          ],
+          "markers": [],
+          "sections": [],
+          "automation": []
+        },
+        "assets": [],
+        "canvas": {
+          "nodes": {}
+        },
+        "meta": {
+          "version": 1
+        }
+      },
+      "expect_inverse": [
+        {
+          "op": "timesig.remove_event",
+          "args": {
+            "bar": 3
+          }
+        }
+      ]
+    }
+  ]
+}

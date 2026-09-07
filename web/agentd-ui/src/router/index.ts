@@ -99,6 +99,29 @@ const router = createRouter({
       component: () => import("@/views/WarppView.vue"),
     },
     {
+      path: "/studio",
+      name: "studio",
+      meta: {
+        nav: true,
+        order: 9,
+        label: "Studio",
+        glyph: "ST",
+        title: "Studio",
+        purpose: "Music production workspace",
+      },
+      component: () => import("@/views/studio/StudioHomeView.vue"),
+    },
+    {
+      // The workstation is reached from the browser, so it stays out of the nav.
+      path: "/studio/:projectId",
+      name: "studio-project",
+      meta: {
+        title: "Studio",
+        purpose: "Music production workspace",
+      },
+      component: () => import("@/views/studio/StudioProjectView.vue"),
+    },
+    {
       path: "/durable",
       name: "durable",
       meta: {
@@ -121,11 +144,12 @@ const router = createRouter({
       name: "codeqa",
       meta: {
         nav: true,
-        order: 9,
+        order: 10,
         label: "Code QA",
         glyph: "QA",
         title: "Code QA",
         purpose: "(beta)",
+        gate: "beta",
       },
       component: () => import("@/views/CodeQaView.vue"),
     },
@@ -134,11 +158,12 @@ const router = createRouter({
       name: "beliefs",
       meta: {
         nav: true,
-        order: 10,
+        order: 11,
         label: "Beliefs",
         glyph: "BL",
         title: "Beliefs",
         purpose: "(beta)",
+        gate: "beta",
       },
       component: () => import("@/views/BeliefsView.vue"),
     },

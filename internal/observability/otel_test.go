@@ -24,3 +24,42 @@ func TestHasScheme(t *testing.T) {
 		})
 	}
 }
+
+func TestOTLPSignalEndpoint(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		endpoint string
+		signal   string
+		want     string
+	}{
+		{
+			name:     "base URL",
+			endpoint: "http://otel-lgtm.llm-observability.orb.local:4318",
+			signal:   "metrics",
+			want:     "http://otel-lgtm.llm-observability.orb.local:4318/v1/metrics",
+		},
+		{
+			name:     "trailing slash",
+			endpoint: "http://localhost:4318/",
+			signal:   "traces",
+			want:     "http://localhost:4318/v1/traces",
+		},
+		{
+			name:     "path prefix and query",
+			endpoint: "https://collector.example.com/otlp/?tenant=manifold",
+			signal:   "logs",
+			want:     "https://collector.example.com/otlp/v1/logs?tenant=manifold",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			if got := otlpSignalEndpoint(test.endpoint, test.signal); got != test.want {
+				t.Fatalf("otlpSignalEndpoint(%q, %q) = %q, want %q", test.endpoint, test.signal, got, test.want)
+			}
+		})
+	}
+}

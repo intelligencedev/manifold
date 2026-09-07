@@ -73,6 +73,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
+import { betaGateEnabled, visibleNavRoutes } from "@/router/gates";
+
 type CommandItem = {
   name: string;
   label: string;
@@ -90,16 +92,10 @@ const query = ref("");
 const inputRef = ref<HTMLInputElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
 const previousActive = ref<HTMLElement | null>(null);
-const betaEnabled = import.meta.env.VITE_MANIFOLD_FEATURE_GATE === "beta";
+const betaEnabled = betaGateEnabled();
 
 const items = computed<CommandItem[]>(() =>
-  router
-    .getRoutes()
-    .filter((record) => record.meta?.nav && typeof record.name === "string")
-    .filter((record) => {
-      if (record.name !== "codeqa" && record.name !== "beliefs") return true;
-      return betaEnabled;
-    })
+  visibleNavRoutes(router.getRoutes(), betaEnabled)
     .map((record) => ({
       name: record.name as string,
       label: String(record.meta.label ?? record.name),

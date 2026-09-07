@@ -23,6 +23,10 @@ type ProjectService interface {
 	ListProjectsByKind(ctx context.Context, userID int64, kind string) ([]Project, error)
 	ListProjectsByKindWithUsage(ctx context.Context, userID int64, kind string, includeUsage bool) ([]Project, error)
 
+	// ContentRoot returns the directory holding a project's files, resolving a
+	// mounted host folder to its mount target.
+	ContentRoot(ctx context.Context, userID int64, projectID string) (string, error)
+
 	// ListTree lists entries directly under path within a project.
 	ListTree(ctx context.Context, userID int64, projectID, path string) ([]FileEntry, error)
 

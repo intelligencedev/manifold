@@ -15,6 +15,7 @@ export interface MCPServer {
   keepAliveSeconds?: number;
   disabled: boolean;
   oauthClientId?: string;
+  oauthConfigured?: boolean;
   source: "config" | "db";
   status: "connected" | "error" | "needs_auth" | "disabled";
   hasToken: boolean;

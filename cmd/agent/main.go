@@ -251,6 +251,7 @@ func runOrchestrator(ctx context.Context, req orchestratorRunRequest) error {
 		LLM:                        req.LLM,
 		Tools:                      toolReg,
 		MaxSteps:                   req.MaxSteps,
+		ToolOutputTokenLimit:       cfg.ToolOutputTokenLimit,
 		System:                     systemPrompt,
 		LexMinifyLevel:             cfg.LexMinify.EffectiveLevel(),
 		LexMinifyZones:             cfg.LexMinify.Zones,

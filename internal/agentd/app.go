@@ -25,6 +25,9 @@ import (
 	"manifold/internal/providerauth"
 	ragservice "manifold/internal/rag/service"
 	"manifold/internal/specialists"
+	studiogpu "manifold/internal/studio/gpu"
+	studioruntime "manifold/internal/studio/runtime"
+	studioservice "manifold/internal/studio/service"
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
 	clitool "manifold/internal/tools/cli"
@@ -67,6 +70,10 @@ type app struct {
 	durableRegistry         *durable.Registry
 	durableWorker           *durable.Worker
 	warpp                   *warppservice.Service
+	studio                  *studioservice.Service
+	studioGPU               studiogpu.Provider
+	studioRuntime           *studioruntime.Runtime
+	studioGPURelease        func()
 	warppPublishedToolNames []string
 	codeQARuntime           *codeQARuntime
 	codeQAService           *codeqaservice.Service

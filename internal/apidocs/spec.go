@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -146,20 +147,25 @@ func buildSpec(opts Options) map[string]any {
 
 func buildTags(tagSet map[string]struct{}) []map[string]any {
 	tagDescriptions := map[string]string{
-		"System":      "Health checks and runtime status.",
-		"Docs":        "OpenAPI and interactive API docs endpoints.",
-		"Auth":        "Authentication, user identity, and RBAC management.",
-		"Projects":    "Project and workspace file management.",
-		"Chat":        "Agent run and chat session APIs.",
-		"Specialists": "Specialist and orchestrator configuration APIs.",
-		"Teams":       "Specialist team composition APIs.",
-		"Metrics":     "Token, trace, and log metrics APIs.",
-		"Media":       "Audio and image media endpoints.",
-		"MCP":         "Model Context Protocol server management APIs.",
-		"Flow":        "Flow v2 APIs.",
-		"Durable":     "Postgres-backed durable task APIs.",
-		"Debug":       "Memory and observability debugging endpoints.",
-		"Playground":  "Prompt, dataset, and experiment playground APIs.",
+		"System":       "Health checks and runtime status.",
+		"Docs":         "OpenAPI and interactive API docs endpoints.",
+		"Auth":         "Authentication, user identity, and RBAC management.",
+		"Projects":     "Project and workspace file management.",
+		"Chat":         "Agent run and chat session APIs.",
+		"Specialists":  "Specialist and orchestrator configuration APIs.",
+		"Teams":        "Specialist team composition APIs.",
+		"Metrics":      "Token, trace, and log metrics APIs.",
+		"Media":        "Audio and image media endpoints.",
+		"MCP":          "Model Context Protocol server management APIs.",
+		"Flow":         "Flow v2 APIs.",
+		"Warpp":        "Typed-port dataflow workflow APIs.",
+		"Studio":       "Music production workspace APIs.",
+		"Fleet":        "Fleet state and event stream APIs.",
+		"Trust":        "Trust and attestation APIs.",
+		"Constitution": "Constitution and policy APIs.",
+		"Durable":      "Postgres-backed durable task APIs.",
+		"Debug":        "Memory and observability debugging endpoints.",
+		"Playground":   "Prompt, dataset, and experiment playground APIs.",
 	}
 
 	order := []string{
@@ -174,16 +180,41 @@ func buildTags(tagSet map[string]struct{}) []map[string]any {
 		"Media",
 		"MCP",
 		"Flow",
+		"Warpp",
+		"Studio",
+		"Fleet",
+		"Trust",
+		"Constitution",
 		"Durable",
 		"Debug",
 		"Playground",
 	}
 
 	tags := make([]map[string]any, 0, len(tagSet))
+	seen := make(map[string]struct{}, len(order))
 	for _, name := range order {
 		if _, ok := tagSet[name]; !ok {
 			continue
 		}
+		seen[name] = struct{}{}
+		tags = append(tags, map[string]any{
+			"name":        name,
+			"description": tagDescriptions[name],
+		})
+	}
+
+	// Append anything the ordered list does not know about, sorted for a stable
+	// spec. Without this a new tag is silently dropped from the generated
+	// document while its routes still reference it, which is how Warpp, Fleet,
+	// Trust and Constitution went missing.
+	remaining := make([]string, 0, len(tagSet))
+	for name := range tagSet {
+		if _, ok := seen[name]; !ok {
+			remaining = append(remaining, name)
+		}
+	}
+	sort.Strings(remaining)
+	for _, name := range remaining {
 		tags = append(tags, map[string]any{
 			"name":        name,
 			"description": tagDescriptions[name],

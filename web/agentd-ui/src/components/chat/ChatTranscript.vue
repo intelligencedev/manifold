@@ -358,6 +358,11 @@
                 </div>
               </Transition>
             </div>
+            <SkillStatePanel
+              v-if="message.skillState?.length"
+              :steps="message.skillState"
+              class="mb-2"
+            />
             <p v-if="message.title" class="font-semibold text-foreground">
               {{ message.title }}
             </p>
@@ -533,6 +538,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import ContextInspectorButton from "@/components/chat/ContextInspectorButton.vue";
+import SkillStatePanel from "@/components/chat/SkillStatePanel.vue";
 import SolarCopyIcon from "@/components/icons/SolarCopy.vue";
 import SolarListArrowDownIcon from "@/components/icons/Expand.vue";
 import SolarRefreshIcon from "@/components/icons/SolarRefresh.vue";

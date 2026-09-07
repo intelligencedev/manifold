@@ -263,6 +263,7 @@ func (a *app) initEngine(cfg *config.Config, llm llmpkg.Provider, toolRegistry t
 		Tools:                        toolRegistry,
 		MaxSteps:                     cfg.MaxSteps,
 		MaxToolParallelism:           cfg.MaxToolParallelism,
+		ToolOutputTokenLimit:         cfg.ToolOutputTokenLimit,
 		System:                       a.composeSystemPrompt(),
 		Model:                        cfg.LLMClient.OpenAI.Model,
 		ContextWindowTokens:          ctxSize,
@@ -276,6 +277,7 @@ func (a *app) initEngine(cfg *config.Config, llm llmpkg.Provider, toolRegistry t
 		SummaryCallTimeout:           summaryCallTimeout(cfg),
 		HarnessEnabled:               cfg.Harness.Enabled,
 		HarnessConfig:                harnessRunConfig(cfg.Harness),
+		SkillStateConfig:             skillStateRunConfig(cfg.SkillState),
 	}
 	a.engine.AttachTokenizer(llm, nil)
 }

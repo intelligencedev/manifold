@@ -6,10 +6,11 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
-// HeaderName is the private header used between the desktop asset proxy and
-// its in-process Manifold server.
+// HeaderName authenticates the desktop asset proxy and direct native UI streams
+// to the in-process Manifold server.
 const HeaderName = "X-Manifold-Desktop-Token"
 
 // GenerateToken returns a cryptographically random, process-local access token.
@@ -27,6 +28,26 @@ func Middleware(token string, next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		// Browser preflights contain header names, never the token itself. Only
+		// the packaged Windows Wails origin may negotiate direct requests.
+		if request.Method == http.MethodOptions && request.Header.Get("Origin") != "" && request.Header.Get("Access-Control-Request-Method") != "" {
+			if !allowStreamPreflight(request) {
+				http.Error(response, "forbidden", http.StatusForbidden)
+				return
+			}
+			response.Header().Set("Access-Control-Allow-Origin", "http://wails.localhost")
+			response.Header().Add("Vary", "Origin")
+			response.Header().Set("Access-Control-Allow-Methods", "GET, POST")
+			response.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept, "+HeaderName)
+			response.Header().Set("Cache-Control", "no-store")
+			response.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if request.Header.Get("Origin") == "http://wails.localhost" {
+			// Include CORS on authentication errors as well as successful streams.
+			response.Header().Set("Access-Control-Allow-Origin", "http://wails.localhost")
+			response.Header().Add("Vary", "Origin")
+		}
 		provided := request.Header.Get(HeaderName)
 		if subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
 			response.Header().Set("Cache-Control", "no-store")
@@ -35,4 +56,25 @@ func Middleware(token string, next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(response, request)
 	})
+}
+
+func allowStreamPreflight(request *http.Request) bool {
+	if request.Header.Get("Origin") != "http://wails.localhost" {
+		return false
+	}
+	method := request.Header.Get("Access-Control-Request-Method")
+	if method != http.MethodGet && method != http.MethodPost {
+		return false
+	}
+	hasToken := false
+	for _, header := range strings.Split(request.Header.Get("Access-Control-Request-Headers"), ",") {
+		switch strings.ToLower(strings.TrimSpace(header)) {
+		case strings.ToLower(HeaderName):
+			hasToken = true
+		case "content-type", "accept":
+		default:
+			return false
+		}
+	}
+	return hasToken
 }

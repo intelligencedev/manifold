@@ -200,6 +200,7 @@ func (a *app) agentRunOrchestratorDescriptor(baseCtx context.Context, owner int6
 				Owner:               owner,
 				CheckedOutWorkspace: checkedOutWorkspace,
 				MemorySettings:      chatMemorySettingsFromRunRequest(req),
+				SkillID:             req.SkillID,
 			})
 		},
 		InternalErrorMessage: "agent unavailable",
@@ -228,6 +229,7 @@ func (a *app) promptOrchestratorDescriptor(baseCtx context.Context, owner int64,
 				Owner:                owner,
 				CheckedOutWorkspace:  checkedOutWorkspace,
 				MemorySettings:       chatMemorySettingsFromRunRequest(req),
+				SkillID:              req.SkillID,
 			})
 		},
 		InternalErrorMessage: "agent unavailable",

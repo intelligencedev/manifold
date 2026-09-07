@@ -587,6 +587,9 @@ llm_client:
 	if cfg.OutputTruncateByte != DefaultOutputTruncateBytes {
 		t.Fatalf("expected default output truncate bytes, got %d", cfg.OutputTruncateByte)
 	}
+	if cfg.ToolOutputTokenLimit != DefaultToolOutputTokenLimit {
+		t.Fatalf("expected default tool output token limit, got %d", cfg.ToolOutputTokenLimit)
+	}
 	if cfg.Databases.Backend != "sqlite" {
 		t.Fatalf("expected default database backend sqlite, got %q", cfg.Databases.Backend)
 	}

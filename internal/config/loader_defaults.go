@@ -12,6 +12,7 @@ func applyDefaults(cfg *Config) {
 	applyObservabilityDefaults(cfg)
 	applyRuntimeDefaults(cfg)
 	applyCodeQADefaults(cfg)
+	applyStudioDefaults(cfg)
 	applyBeliefDefaults(cfg)
 	applyArchaeologyDefaults(cfg)
 	applyLexMinifyDefaults(cfg)
@@ -323,6 +324,9 @@ func applyRuntimeDefaults(cfg *Config) {
 	ApplyExecDefaults(&cfg.Exec)
 	if cfg.OutputTruncateByte <= 0 {
 		cfg.OutputTruncateByte = DefaultOutputTruncateBytes
+	}
+	if cfg.ToolOutputTokenLimit == 0 {
+		cfg.ToolOutputTokenLimit = DefaultToolOutputTokenLimit
 	}
 	applyHarnessDefaults(cfg)
 	if cfg.MaxDiscoveredTools <= 0 {
@@ -677,5 +681,36 @@ func applyLexMinifyDefaults(cfg *Config) {
 	}
 	if cfg.LexMinify.CurrentRequestMaxLevel > MaxLexMinifyLevel {
 		cfg.LexMinify.CurrentRequestMaxLevel = MaxLexMinifyLevel
+	}
+}
+
+// applyStudioDefaults fills the Studio section so a zero value is usable. The
+// GPU is on by default but software adapters are not: an emulated GPU is slower
+// than the tuned CPU path, so falling back beats "succeeding" on a rasterizer.
+func applyStudioDefaults(cfg *Config) {
+	if cfg.Studio.Assets.MaxBytes == 0 {
+		cfg.Studio.Assets.MaxBytes = 512 * 1024 * 1024
+	}
+	if cfg.Studio.Assets.UploadChunkBytes == 0 {
+		cfg.Studio.Assets.UploadChunkBytes = 8 * 1024 * 1024
+	}
+	if len(cfg.Studio.Assets.PeaksResolutions) == 0 {
+		cfg.Studio.Assets.PeaksResolutions = []int{256, 2048, 16384}
+	}
+	if cfg.Studio.Export.DefaultFormat == "" {
+		cfg.Studio.Export.DefaultFormat = "wav"
+	}
+	if cfg.Studio.Limits.MaxConcurrentJobsPerUser == 0 {
+		cfg.Studio.Limits.MaxConcurrentJobsPerUser = 2
+	}
+	if cfg.Studio.Limits.MaxJobSeconds == 0 {
+		cfg.Studio.Limits.MaxJobSeconds = 900
+	}
+	if cfg.Studio.Limits.JobQueueConcurrency == 0 {
+		cfg.Studio.Limits.JobQueueConcurrency = 2
+	}
+	if cfg.Studio.GPU.Enabled == nil {
+		enabled := true
+		cfg.Studio.GPU.Enabled = &enabled
 	}
 }

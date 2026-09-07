@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -25,6 +26,22 @@ import (
 )
 
 const defaultRemoteMCPHTTPTimeout = 30 * time.Second
+
+// defaultMCPDialTimeout caps the TCP handshake for remote MCP servers. A host
+// that drops packets — a LAN box that is powered off, say — never refuses the
+// connection, so the dial used to ride the full request timeout above: one
+// unreachable server turned every startup into a ~90s wait (three 30s attempts)
+// before the HTTP listener opened. Only the handshake is capped here; tool
+// calls can legitimately run long, so the request timeout is left alone.
+const defaultMCPDialTimeout = 3 * time.Second
+
+// mcpDialer carries that cap. It is a package-level value so a test can pin the
+// timeout without opening a socket, and so replacing the Transport literal
+// cannot silently drop the cap.
+var mcpDialer = &net.Dialer{
+	Timeout:   defaultMCPDialTimeout,
+	KeepAlive: 30 * time.Second,
+}
 
 // Manager holds active MCP client sessions and generated tool wrappers.
 type Manager struct {
@@ -364,7 +381,7 @@ func sanitizeName(s string) string {
 
 // buildMCPHTTPClient constructs an HTTP client with optional proxy/TLS and header injection.
 func buildMCPHTTPClient(srv config.MCPServerConfig) *http.Client {
-	tr := &http.Transport{}
+	tr := &http.Transport{DialContext: mcpDialer.DialContext}
 	if p := strings.TrimSpace(srv.HTTP.ProxyURL); p != "" {
 		if u, err := url.Parse(p); err == nil {
 			tr.Proxy = http.ProxyURL(u)
@@ -375,7 +392,9 @@ func buildMCPHTTPClient(srv config.MCPServerConfig) *http.Client {
 		base:     tr,
 		headers:  srv.Headers,
 		bearer:   strings.TrimSpace(srv.BearerToken),
-		origin:   defaultOrigin(srv.Origin),
+		// A native HTTP client has no web origin. Inventing one causes MCP
+		// servers with DNS-rebinding protection to reject localhost requests.
+		origin:   strings.TrimSpace(srv.Origin),
 		protocol: strings.TrimSpace(srv.ProtocolVersion),
 	}
 	cli := &http.Client{Transport: rt}
@@ -415,12 +434,4 @@ func (t *headerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 		r.Header.Set("Authorization", "Bearer "+t.bearer)
 	}
 	return t.base.RoundTrip(r)
-}
-
-func defaultOrigin(o string) string {
-	o = strings.TrimSpace(o)
-	if o != "" {
-		return o
-	}
-	return "https://manifold.local"
 }

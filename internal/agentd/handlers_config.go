@@ -138,6 +138,7 @@ type agentdSettings struct {
 	SandboxNetworkAllowedDomains []string                 `json:"sandboxNetworkAllowedDomains,omitempty"`
 	MaxCommandSeconds            int                      `json:"maxCommandSeconds"`
 	OutputTruncateBytes          int                      `json:"outputTruncateBytes"`
+	ToolOutputTokenLimit         int                      `json:"toolOutputTokenLimit"`
 	MaxTerminalSessions          int                      `json:"maxTerminalSessions"`
 	MaxTerminalRuntimeSeconds    int                      `json:"maxTerminalRuntimeSeconds"`
 	TerminalIdleTTLSeconds       int                      `json:"terminalIdleTTLSeconds"`

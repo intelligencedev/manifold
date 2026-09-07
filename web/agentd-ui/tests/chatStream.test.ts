@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   extractEventPayload,
+  startChatRun,
   streamAgentRun,
+  streamAgentVisionRun,
   type ChatStreamEvent,
 } from "@/api/chat";
 
@@ -180,5 +182,90 @@ describe("streamAgentRun", () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
       "/api/chat/runs?team=ops",
     );
+  });
+});
+
+describe("streamAgentVisionRun", () => {
+  it("uses base64 JSON so desktop WebKit can forward image bodies", async () => {
+    const response = new Response(
+      makeSSEStream(['data: {"type":"final","data":"seen"}\n\n']),
+      {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      },
+    );
+    const fetchMock = vi.fn().mockResolvedValue(response);
+    const received: ChatStreamEvent[] = [];
+    const file = new File(
+      [new Uint8Array([0x89, 0x50, 0x4e, 0x47])],
+      "sample.png",
+      {
+        type: "image/png",
+      },
+    );
+
+    await streamAgentVisionRun({
+      prompt: "describe this",
+      sessionId: "abc",
+      files: [file],
+      fetchImpl: fetchMock,
+      onEvent: (event) => received.push(event),
+    });
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(init.headers).toMatchObject({
+      Accept: "text/event-stream",
+      "Content-Type": "application/json",
+    });
+    expect(init.keepalive).toBe(false);
+    expect(init.body).not.toBeInstanceOf(FormData);
+    expect(JSON.parse(String(init.body))).toEqual({
+      prompt: "describe this",
+      session_id: "abc",
+      images: [
+        {
+          name: "sample.png",
+          mime_type: "image/png",
+          data: "iVBORw==",
+        },
+      ],
+    });
+    expect(received).toEqual([{ type: "final", data: "seen" }]);
+  });
+});
+
+describe("skill selection in the run payload", () => {
+  async function capturePayload(
+    options: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const fetchMock = vi.fn().mockResolvedValue(makeStartRunResponse());
+    await startChatRun({
+      prompt: "test",
+      sessionId: "abc",
+      fetchImpl: fetchMock,
+      onEvent: () => undefined,
+      ...options,
+    } as never);
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    return JSON.parse(String(init.body));
+  }
+
+  it("sends skill_id when a skill is selected", async () => {
+    const payload = await capturePayload({
+      projectId: "demo",
+      skillId: "project:warehouse",
+    });
+    expect(payload.skill_id).toBe("project:warehouse");
+    expect(payload.project_id).toBe("demo");
+  });
+
+  it("omits skill_id when no skill is selected", async () => {
+    const payload = await capturePayload({ projectId: "demo" });
+    expect(payload).not.toHaveProperty("skill_id");
+  });
+
+  it("omits a blank skill id rather than sending an empty string", async () => {
+    const payload = await capturePayload({ projectId: "demo", skillId: "   " });
+    expect(payload).not.toHaveProperty("skill_id");
   });
 });

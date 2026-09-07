@@ -51,6 +51,7 @@ export function useChatComposer({
   draft,
   composer,
   selectedProjectId,
+  selectedSkillId,
   projectSelected,
   hasPendingInputRequest,
   memoryEnabled,
@@ -72,6 +73,7 @@ export function useChatComposer({
   draft: Ref<string>;
   composer: Ref<HTMLTextAreaElement | null>;
   selectedProjectId: Ref<string>;
+  selectedSkillId: Ref<string>;
   projectSelected: Ref<boolean>;
   hasPendingInputRequest: Ref<boolean>;
   memoryEnabled: Ref<boolean>;
@@ -551,6 +553,7 @@ export function useChatComposer({
           routingTargetName,
           teamName,
           projectId: projectId || undefined,
+          skillId: selectedSkillId.value || undefined,
           memoryEnabled: memoryEnabled.value,
           image: imagePrompt.value,
           imageSize: "1K",

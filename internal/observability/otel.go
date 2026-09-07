@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -28,10 +29,20 @@ func hasScheme(endpoint string) bool {
 	return strings.Contains(strings.TrimSpace(endpoint), "://")
 }
 
+func otlpSignalEndpoint(endpoint, signal string) string {
+	endpoint = strings.TrimSpace(endpoint)
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return endpoint
+	}
+	parsed.Path = strings.TrimRight(parsed.Path, "/") + "/v1/" + signal
+	return parsed.String()
+}
+
 func traceExporterOptions(endpoint string) []otlptracehttp.Option {
 	endpoint = strings.TrimSpace(endpoint)
 	if hasScheme(endpoint) {
-		return []otlptracehttp.Option{otlptracehttp.WithEndpointURL(endpoint)}
+		return []otlptracehttp.Option{otlptracehttp.WithEndpointURL(otlpSignalEndpoint(endpoint, "traces"))}
 	}
 	return []otlptracehttp.Option{otlptracehttp.WithEndpoint(endpoint), otlptracehttp.WithInsecure()}
 }
@@ -39,7 +50,7 @@ func traceExporterOptions(endpoint string) []otlptracehttp.Option {
 func metricExporterOptions(endpoint string) []otlpmetrichttp.Option {
 	endpoint = strings.TrimSpace(endpoint)
 	if hasScheme(endpoint) {
-		return []otlpmetrichttp.Option{otlpmetrichttp.WithEndpointURL(endpoint)}
+		return []otlpmetrichttp.Option{otlpmetrichttp.WithEndpointURL(otlpSignalEndpoint(endpoint, "metrics"))}
 	}
 	return []otlpmetrichttp.Option{otlpmetrichttp.WithEndpoint(endpoint), otlpmetrichttp.WithInsecure()}
 }
@@ -47,7 +58,7 @@ func metricExporterOptions(endpoint string) []otlpmetrichttp.Option {
 func logExporterOptions(endpoint string) []otlploghttp.Option {
 	endpoint = strings.TrimSpace(endpoint)
 	if hasScheme(endpoint) {
-		return []otlploghttp.Option{otlploghttp.WithEndpointURL(endpoint)}
+		return []otlploghttp.Option{otlploghttp.WithEndpointURL(otlpSignalEndpoint(endpoint, "logs"))}
 	}
 	return []otlploghttp.Option{otlploghttp.WithEndpoint(endpoint), otlploghttp.WithInsecure()}
 }

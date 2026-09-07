@@ -59,6 +59,7 @@ func (a *app) chatDeps() chatpkg.Deps {
 		},
 		HarnessRunConfig:      harnessRunConfig,
 		HarnessOverrideConfig: harnessOverrideConfig,
+		SkillStateRunConfig:   skillStateRunConfig,
 		SummaryCallTimeout:    summaryCallTimeout,
 		SpecRegistry: func(owner int64) *specialists.Registry {
 			if owner == systemUserID {

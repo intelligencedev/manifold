@@ -10,6 +10,7 @@ import (
 	"manifold/internal/agent/memory/artifact"
 	"manifold/internal/agent/memory/belief"
 	"manifold/internal/agent/memory/decision"
+	"manifold/internal/agent/skillstate"
 	"manifold/internal/llm"
 	"manifold/internal/policy"
 	"manifold/internal/tools"
@@ -69,6 +70,12 @@ type Engine struct {
 	// MaxToolParallelism controls how many tool calls may run concurrently within a single step.
 	// <= 0 means unbounded (default to len(toolCalls)); 1 preserves sequential behavior.
 	MaxToolParallelism int
+	// ToolOutputTokenLimit bounds each tool result once, when the tool message
+	// is created, keeping the head and tail of oversized output. 0 uses
+	// budget.DefaultToolOutputTokenLimit; a negative value disables the clip.
+	// This is the only place tool results are truncated; downstream budget and
+	// provider adapters must not clip them again.
+	ToolOutputTokenLimit int
 	// MaxRepeatedToolErrors caps consecutive error results for a single tool
 	// signature (name+args) within a run before the run aborts. 0 uses the
 	// package default; a negative value disables the guard.
@@ -78,6 +85,16 @@ type Engine struct {
 	HarnessEnabled bool
 	// HarnessConfig controls guarded chat/workflow validation when HarnessEnabled is true.
 	HarnessConfig harness.RunConfig
+	// SkillStateEnabled routes the run through the SKILL.state loop, which
+	// replaces the growing transcript with an explicit execution state. It is
+	// disabled by default so existing Manifold behavior is preserved.
+	SkillStateEnabled bool
+	// SkillStateConfig bounds the state-mode loop when SkillStateEnabled is true.
+	SkillStateConfig skillstate.RunConfig
+	// SkillStateSpec is the immutable skill specification driving state mode.
+	// An empty Instructions falls back to System, and empty Actions fall back to
+	// the tool registry's schemas.
+	SkillStateSpec skillstate.Spec
 	// Delegator, when set, is used to execute nested agent calls (e.g., specialists)
 	// without routing through tool implementations. This makes agent-to-agent
 	// collaboration a core engine capability and enables rich tracing.
@@ -151,6 +168,9 @@ type Engine struct {
 	OnToolStartWithTitle func(toolName string, toolTitle string, args []byte, toolID string)
 	OnTurnMessage        func(llm.Message)
 	OnSummaryTriggered   func(inputTokens, tokenBudget, messageCount, summarizedCount int)
+	// OnSkillState, if set, receives the execution state after each accepted
+	// state-mode transition, along with the patch that produced it.
+	OnSkillState func(SkillStateTransition)
 	// OnLLMRequest, if set, receives the exact normalized prompt and tool schemas
 	// immediately before a provider call.
 	OnLLMRequest func(LLMRequestSnapshot)

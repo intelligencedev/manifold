@@ -13,6 +13,10 @@ import {
 } from "@/stores/chatHelpers";
 import { handleAgentTraceEvent } from "@/stores/chatAgentTrace";
 import {
+  appendSkillStateStep,
+  skillStateStepFromEvent,
+} from "@/stores/chatSkillState";
+import {
   handleInputRequestCancelledEvent,
   handleInputRequestEvent,
 } from "@/stores/chatInputRequests";
@@ -104,6 +108,16 @@ export function handleStreamEvent(
           (m) => ({ ...m, contextMetrics: metrics }),
         );
         if (nextMessages) state.setMessages(sessionId, nextMessages);
+      }
+      break;
+    }
+    case "skill_state": {
+      const step = skillStateStepFromEvent(event);
+      if (step) {
+        state.updateMessage(sessionId, assistantId, (m) => ({
+          ...m,
+          skillState: appendSkillStateStep(m.skillState, step),
+        }));
       }
       break;
     }

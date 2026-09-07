@@ -73,6 +73,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/chat/sessions", a.chatSessionsHandler())
 	mux.HandleFunc("/api/llm-requests/", a.llmRequestContextHandler())
 	mux.HandleFunc("/api/chat/sessions/", a.chatSessionDetailHandler())
+	mux.HandleFunc("/api/skills", a.skillsHandler())
 	mux.HandleFunc("/api/chat/runs", a.chatRunsHandler())
 	mux.HandleFunc("/api/chat/runs/", a.chatRunDetailHandler())
 	mux.HandleFunc("/api/chat/input-requests/", a.chatInputRequestHandler())
@@ -124,6 +125,19 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/warpp/runs/", a.warppRunEventsHandler())
 	mux.HandleFunc("/api/warpp/catalog", a.warppCatalogHandler())
 	mux.HandleFunc("/api/tools/catalog", a.toolsCatalogHandler())
+	registerStudioRoutes(mux, a)
+}
+
+// registerStudioRoutes mounts Studio only when it is enabled, so an operator who
+// has not turned it on gets 404s rather than a half-configured surface that
+// fails at the point of use.
+func registerStudioRoutes(mux *http.ServeMux, a *app) {
+	if a == nil || a.cfg == nil || !a.cfg.Studio.IsEnabled() {
+		return
+	}
+	mux.HandleFunc("/api/studio/status", a.studioStatusHandler())
+	mux.HandleFunc("/api/studio/projects", a.studioProjectsHandler())
+	mux.HandleFunc("/api/studio/projects/", a.studioProjectDetailHandler())
 }
 
 func registerAgentRoutes(mux *http.ServeMux, a *app) {
@@ -135,6 +149,10 @@ func registerAgentRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/audio/", a.audioServeHandler())
 	mux.HandleFunc("/stt", a.sttHandler())
 	mux.HandleFunc("/tts", a.ttsHandler())
+	// Under /api because the UI reads it through apiClient; /tts itself stays
+	// unprefixed for the external speech clients (the Reachy Mini bot).
+	mux.HandleFunc("/api/tts/settings", a.ttsSettingsHandler())
+	mux.HandleFunc("/api/tts/born", a.ttsBornHandler())
 }
 
 func registerMCPRoutes(mux *http.ServeMux, a *app) {

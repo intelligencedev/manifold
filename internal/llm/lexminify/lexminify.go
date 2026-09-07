@@ -16,6 +16,7 @@
 package lexminify
 
 import (
+	"encoding/json"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -390,6 +391,12 @@ func prependLexMinifyAdvisory(body string) string {
 // minifyUnprotected runs the progressive pipeline while restoring protected spans.
 func minifyUnprotected(s string, level int) string {
 	if level <= Off || s == "" {
+		return s
+	}
+	// Tool envelopes contain arbitrary file text, including unmatched braces
+	// and escaped quotes. A delimiter heuristic cannot safely recognize them.
+	// Preserve valid JSON byte-for-byte instead of minifying keys or values.
+	if json.Valid([]byte(s)) {
 		return s
 	}
 	spans := findProtectedSpans(s)

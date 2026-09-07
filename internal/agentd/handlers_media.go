@@ -58,6 +58,18 @@ type visionImageAttachment struct {
 	b64  string
 }
 
+type visionJSONImage struct {
+	Name     string `json:"name"`
+	MimeType string `json:"mime_type"`
+	Data     string `json:"data"`
+}
+
+type visionJSONRequest struct {
+	Prompt    string            `json:"prompt"`
+	SessionID string            `json:"session_id"`
+	Images    []visionJSONImage `json:"images"`
+}
+
 type visionRequest struct {
 	UserID        *int64
 	Prompt        string
@@ -109,7 +121,7 @@ func (a *app) prepareVisionRequest(w http.ResponseWriter, r *http.Request) (visi
 	if !ok {
 		return visionRequest{}, false
 	}
-	prompt, sessionID, files, ok := a.parseVisionForm(w, r, userID)
+	prompt, sessionID, files, images, ok := a.parseVisionForm(w, r, userID)
 	if !ok {
 		return visionRequest{}, false
 	}
@@ -118,6 +130,7 @@ func (a *app) prepareVisionRequest(w http.ResponseWriter, r *http.Request) (visi
 		Prompt:        prompt,
 		SessionID:     sessionID,
 		Files:         files,
+		Images:        images,
 		Specialist:    strings.TrimSpace(r.URL.Query().Get("specialist")),
 		Team:          visionTeamName(r),
 		AcceptsStream: r.Header.Get("Accept") == "text/event-stream",
@@ -148,30 +161,78 @@ func (a *app) resolveVisionUser(w http.ResponseWriter, r *http.Request) (*int64,
 	return id, true
 }
 
-func (a *app) parseVisionForm(w http.ResponseWriter, r *http.Request, userID *int64) (string, string, []*multipart.FileHeader, bool) {
+func (a *app) parseVisionForm(w http.ResponseWriter, r *http.Request, userID *int64) (string, string, []*multipart.FileHeader, []visionImageAttachment, bool) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return "", "", nil, false
+		return "", "", nil, nil, false
+	}
+	contentType := strings.TrimSpace(r.Header.Get("Content-Type"))
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		http.Error(w, "bad content type", http.StatusBadRequest)
+		return "", "", nil, nil, false
+	}
+	if mediaType == "application/json" {
+		prompt, sessionID, images, ok := readVisionJSONRequest(w, r)
+		if !ok || !a.ensureVisionChatSession(w, r, userID, sessionID) {
+			return "", "", nil, nil, false
+		}
+		return prompt, sessionID, nil, images, true
 	}
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
-		return "", "", nil, false
+		return "", "", nil, nil, false
 	}
 	prompt := strings.TrimSpace(r.FormValue("prompt"))
 	if prompt == "" {
 		http.Error(w, "prompt required", http.StatusBadRequest)
-		return "", "", nil, false
+		return "", "", nil, nil, false
 	}
 	sessionID := normalizeClientChatSessionID(strings.TrimSpace(r.FormValue("session_id")))
 	if !a.ensureVisionChatSession(w, r, userID, sessionID) {
-		return "", "", nil, false
+		return "", "", nil, nil, false
 	}
 	files := visionImageFiles(r.MultipartForm)
 	if len(files) == 0 {
 		http.Error(w, "no images provided", http.StatusBadRequest)
+		return "", "", nil, nil, false
+	}
+	return prompt, sessionID, files, nil, true
+}
+
+func readVisionJSONRequest(w http.ResponseWriter, r *http.Request) (string, string, []visionImageAttachment, bool) {
+	var payload visionJSONRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<20)).Decode(&payload); err != nil {
+		http.Error(w, "bad json body", http.StatusBadRequest)
 		return "", "", nil, false
 	}
-	return prompt, sessionID, files, true
+	prompt := strings.TrimSpace(payload.Prompt)
+	if prompt == "" {
+		http.Error(w, "prompt required", http.StatusBadRequest)
+		return "", "", nil, false
+	}
+	if len(payload.Images) == 0 {
+		http.Error(w, "no images provided", http.StatusBadRequest)
+		return "", "", nil, false
+	}
+	images := make([]visionImageAttachment, 0, len(payload.Images))
+	for _, image := range payload.Images {
+		encoded := strings.TrimSpace(image.Data)
+		if idx := strings.Index(encoded, ","); strings.HasPrefix(encoded, "data:") && idx > 0 {
+			encoded = encoded[idx+1:]
+		}
+		data, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			http.Error(w, "bad image encoding", http.StatusBadRequest)
+			return "", "", nil, false
+		}
+		attachment, ok := visionImageFromBytes(w, data)
+		if !ok {
+			return "", "", nil, false
+		}
+		images = append(images, attachment)
+	}
+	return prompt, normalizeClientChatSessionID(strings.TrimSpace(payload.SessionID)), images, true
 }
 
 func (a *app) ensureVisionChatSession(w http.ResponseWriter, r *http.Request, userID *int64, sessionID string) bool {
@@ -222,12 +283,14 @@ func (a *app) prepareVisionClientData(w http.ResponseWriter, r *http.Request, re
 	if !ok {
 		return req, false
 	}
-	images, ok := readVisionImages(w, req.Files)
-	if !ok {
-		return req, false
+	if len(req.Images) == 0 {
+		images, ok := readVisionImages(w, req.Files)
+		if !ok {
+			return req, false
+		}
+		req.Images = images
 	}
 	req.History = history
-	req.Images = images
 	req.LLMMessages = agentpkg.BuildInitialLLMMessages("", req.Prompt, history)
 	return req, true
 }
@@ -273,6 +336,10 @@ func readVisionImage(w http.ResponseWriter, fh *multipart.FileHeader) (visionIma
 		http.Error(w, "file read", http.StatusBadRequest)
 		return visionImageAttachment{}, false
 	}
+	return visionImageFromBytes(w, data)
+}
+
+func visionImageFromBytes(w http.ResponseWriter, data []byte) (visionImageAttachment, bool) {
 	mt := http.DetectContentType(data)
 	if mt != "image/png" && mt != "image/jpeg" && mt != "image/jpg" && mt != "image/webp" {
 		http.Error(w, "unsupported image type", http.StatusBadRequest)

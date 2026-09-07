@@ -7,6 +7,23 @@ import (
 
 var ErrMaxStepsExceeded = errors.New("agent exceeded max steps without final response")
 
+// ErrSkillStateNoAction reports a state-mode step that neither finished nor
+// selected an action, which would otherwise spin without progress.
+var ErrSkillStateNoAction = errors.New("skill state step selected no action and did not finish")
+
+// SkillStateNoActionError identifies the step that stalled.
+type SkillStateNoActionError struct {
+	Step int
+}
+
+func (e SkillStateNoActionError) Error() string {
+	return fmt.Sprintf("%s (step %d)", ErrSkillStateNoAction, e.Step)
+}
+
+func (e SkillStateNoActionError) Unwrap() error {
+	return ErrSkillStateNoAction
+}
+
 type MaxStepsExceededError struct {
 	MaxSteps int
 }

@@ -98,7 +98,7 @@
 
 <script setup lang="ts">
 import { computed, type Component } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import logoUrl from "@/assets/images/manifold_logo.png";
 import ChatButton from "@/components/icons/ChatButton.vue";
 import FlowButton from "@/components/icons/FlowButton.vue";
@@ -109,6 +109,8 @@ import PulseButton from "@/components/icons/PulseButton.vue";
 import Realtime from "@/components/icons/Realtime.vue";
 import SettingsButton from "@/components/icons/SettingsButton.vue";
 import SpecialistsButton from "@/components/icons/SpecialistsButton.vue";
+import StudioButton from "@/components/icons/StudioButton.vue";
+import { betaGateEnabled, isNamedRouteGateOpen } from "@/router/gates";
 import MIconButton from "./MIconButton.vue";
 import SidebarItem from "./SidebarItem.vue";
 
@@ -116,11 +118,15 @@ defineEmits<{ toggle: [] }>();
 defineProps<{ collapsed: boolean }>();
 
 type NavItem = { name: string; label: string; glyph: string; icon?: Component };
-const betaEnabled = import.meta.env.VITE_MANIFOLD_FEATURE_GATE === "beta";
+const betaEnabled = betaGateEnabled();
 const route = useRoute();
+const router = useRouter();
 const isChatRoute = computed(() => route.name === "chat");
 
-const groups = computed<Array<{ label: string; items: NavItem[] }>>(() => [
+// Every item is declared unconditionally; whether it is shown comes from the
+// route's own `meta.gate`, so adding a gated surface means touching the router
+// and nothing else.
+const allGroups = computed<Array<{ label: string; items: NavItem[] }>>(() => [
   {
     label: "Work",
     items: [
@@ -150,6 +156,7 @@ const groups = computed<Array<{ label: string; items: NavItem[] }>>(() => [
         icon: PlaygroundButton,
       },
       { name: "flow", label: "Flow", glyph: "FL", icon: FlowButton },
+      { name: "studio", label: "Studio", glyph: "ST", icon: StudioButton },
     ],
   },
   {
@@ -163,15 +170,24 @@ const groups = computed<Array<{ label: string; items: NavItem[] }>>(() => [
       },
       { name: "pulse", label: "Pulse", glyph: "PU", icon: PulseButton },
       { name: "durable", label: "Durable tasks", glyph: "DU" },
-      ...(betaEnabled
-        ? [
-            { name: "codeqa", label: "Code QA", glyph: "QA" },
-            { name: "beliefs", label: "Beliefs", glyph: "BL" },
-          ]
-        : []),
+      { name: "codeqa", label: "Code QA", glyph: "QA" },
+      { name: "beliefs", label: "Beliefs", glyph: "BL" },
     ],
   },
 ]);
+
+// A group with every item gated away is dropped entirely rather than rendering
+// a heading over nothing.
+const groups = computed(() =>
+  allGroups.value
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) =>
+        isNamedRouteGateOpen(router.getRoutes(), item.name, betaEnabled),
+      ),
+    }))
+    .filter((group) => group.items.length > 0),
+);
 
 function isActive(name: string) {
   if (name === "playground")

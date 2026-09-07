@@ -43,6 +43,7 @@ type ServerResponse struct {
 	KeepAliveSeconds int               `json:"keepAliveSeconds"`
 	Disabled         bool              `json:"disabled"`
 	OAuthClientID    string            `json:"oauthClientId,omitempty"`
+	OAuthConfigured  bool              `json:"oauthConfigured"`
 	Source           string            `json:"source"`
 	Status           string            `json:"status"`
 	HasToken         bool              `json:"hasToken"`
@@ -189,7 +190,7 @@ func createServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps
 		return
 	}
 	registerServer(r, deps, saved, false)
-	writeJSON(w, http.StatusCreated, redactServer(saved, "db", "connected"))
+	writeJSON(w, http.StatusCreated, redactServer(saved, "db", savedServerStatus(saved)))
 }
 
 func updateServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, userID int64, name string) {
@@ -214,7 +215,7 @@ func updateServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps
 		return
 	}
 	registerServer(r, deps, saved, true)
-	writeJSON(w, http.StatusOK, redactServer(saved, "db", "connected"))
+	writeJSON(w, http.StatusOK, redactServer(saved, "db", savedServerStatus(saved)))
 }
 
 func deleteServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, userID int64, name string) {
@@ -243,14 +244,14 @@ func deleteServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps
 	// Persistence already committed. Live unregister/tool-index refresh must
 	// not turn a successful delete into a 5xx — that made clients roll the
 	// row back in the UI while the DB row was already gone.
-	unregisterDeletedServer(deps, name)
+	unregisterServer(deps, name)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func unregisterDeletedServer(deps ServerHandlerDeps, name string) {
+func unregisterServer(deps ServerHandlerDeps, name string) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			fmt.Printf("MCP server %s: post-delete cleanup panic: %v\n", name, recovered)
+			fmt.Printf("MCP server %s: unregister cleanup panic: %v\n", name, recovered)
 		}
 	}()
 	if deps.Remove != nil {
@@ -301,7 +302,24 @@ func AwaitsOAuth(server persistence.MCPServer) bool {
 		strings.TrimSpace(server.OAuthClientID) != ""
 }
 
+// savedServerStatus reports how a just-written server should appear to the
+// client. Reporting the literal "connected" made a disabled server — one the
+// API had deliberately declined to connect — come back as connected.
+func savedServerStatus(server persistence.MCPServer) string {
+	if server.Disabled {
+		return "disabled"
+	}
+	return "connected"
+}
+
 func registerServer(r *http.Request, deps ServerHandlerDeps, server persistence.MCPServer, update bool) {
+	// Disabling is the whole point of the toggle: never dial a server the
+	// operator switched off, and drop any session that predates the switch, or
+	// its tools stay registered until the next restart.
+	if server.Disabled {
+		unregisterServer(deps, server.Name)
+		return
+	}
 	if AwaitsOAuth(server) {
 		verb := "connect"
 		if update {

@@ -8,7 +8,35 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/llm"
+	"manifold/internal/llm/budget"
 )
+
+func TestSummaryChunkSizeDoesNotClipLiveResults(t *testing.T) {
+	t.Parallel()
+	for _, toolName := range []string{"file_read", "search"} {
+		t.Run(toolName, func(t *testing.T) {
+			payload := strings.Repeat("result ", 5000)
+			if toolName == "file_read" {
+				payload = strings.Repeat("result ", 20000)
+			}
+			messages := []llm.Message{
+				{Role: "user", Content: "read the result"},
+				{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "result", Name: toolName}}},
+				{Role: "tool", ToolID: "result", Content: payload},
+			}
+			engine := &Engine{ContextWindowTokens: 128_000, SummaryMaxSummaryChunkTokens: 4192}
+			require.Equal(t, messages, engine.enforceContextBudget(t.Context(), messages))
+		})
+	}
+}
+
+func TestHarnessMessageCapIsIndependentOfSummaryChunkSize(t *testing.T) {
+	t.Parallel()
+	engine := &Engine{SummaryMaxSummaryChunkTokens: 4192}
+	require.Equal(t, budget.DefaultPerMsgRunes, engine.effectiveHarnessConfig().Compact.PerMessageRunes)
+	engine.HarnessConfig.Compact.PerMessageRunes = 4096
+	require.Equal(t, 4096, engine.effectiveHarnessConfig().Compact.PerMessageRunes)
+}
 
 // Reproduces the desktop tool-retry loop: a 32k window with the 25k default
 // reserve left ~7k of budget, so a step's tool results were evicted before the

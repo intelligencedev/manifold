@@ -452,7 +452,7 @@ func TestAdaptResponsesInputFiltersOrphanToolOutputs(t *testing.T) {
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "call_1", Name: "fetch", Args: []byte(`{"url":"https://example.com"}`)}}},
 		{Role: "tool", ToolID: "call_1", Content: `{"ok":true}`},
 		{Role: "tool", ToolID: "call_orphan", Content: `{"ok":false}`},
-	}, maxResponsesToolOutputChars)
+	}, 0)
 
 	raw, err := json.Marshal(input)
 	if err != nil {
@@ -467,25 +467,47 @@ func TestAdaptResponsesInputFiltersOrphanToolOutputs(t *testing.T) {
 	}
 }
 
-func TestBoundedResponsesToolOutputTruncatesOversizedPayload(t *testing.T) {
+// By default the adapter passes tool output through unchanged: tool results
+// are bounded exactly once at the engine boundary.
+func TestBoundedResponsesToolOutputPassesThroughByDefault(t *testing.T) {
+	blob := strings.Repeat("x", 100_000)
 	input, _ := adaptResponsesInputWithLimit([]llm.Message{
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "call_1", Name: "fetch", Args: []byte(`{"url":"https://example.com"}`)}}},
-		{Role: "tool", ToolID: "call_1", Content: strings.Repeat("x", maxResponsesToolOutputChars+500)},
-	}, maxResponsesToolOutputChars)
+		{Role: "tool", ToolID: "call_1", Content: blob},
+	}, defaultResponsesContextPolicy("gpt-5").ToolOutputMaxChars)
 
 	raw, err := json.Marshal(input)
 	if err != nil {
 		t.Fatalf("marshal input: %v", err)
 	}
 	s := string(raw)
-	if !strings.Contains(s, "[TRUNCATED: tool output exceeded OpenAI context budget]") {
-		t.Fatalf("expected truncation marker in tool output, got: %s", s)
+	if strings.Contains(s, "TRUNCATED") {
+		t.Fatalf("expected no adapter-level truncation by default, got marker in: %s", s[:200])
+	}
+	if !strings.Contains(s, blob) {
+		t.Fatal("expected full tool output to be forwarded")
 	}
 }
 
 func TestBoundedResponsesToolOutputKeepsEmptyAsJSONObj(t *testing.T) {
-	if got := boundedResponsesToolOutputWithLimit("   ", maxResponsesToolOutputChars); got != "{}" {
+	if got := boundedResponsesToolOutputWithLimit("   ", 0); got != "{}" {
 		t.Fatalf("expected {}, got %q", got)
+	}
+}
+
+func TestResponsesPolicyToolOutputOverrideIsOptIn(t *testing.T) {
+	p := defaultResponsesContextPolicy("gpt-5")
+	if p.ToolOutputMaxChars != 0 {
+		t.Fatalf("expected no default adapter clip, got %d", p.ToolOutputMaxChars)
+	}
+	p.applyOverrides(map[string]any{"tool_output_token_limit": 500}, "gpt-5")
+	if p.ToolOutputMaxChars != 2000 {
+		t.Fatalf("expected explicit token override to enable clipping at 2000 chars, got %d", p.ToolOutputMaxChars)
+	}
+	q := defaultResponsesContextPolicy("gpt-5")
+	q.applyOverrides(map[string]any{"tool_output_char_limit": 100}, "gpt-5")
+	if q.ToolOutputMaxChars != 1024 {
+		t.Fatalf("expected explicit char override floored at 1024, got %d", q.ToolOutputMaxChars)
 	}
 }
 
@@ -500,7 +522,7 @@ func TestAdaptResponsesInputWithLimitTruncatesToCustomCap(t *testing.T) {
 		t.Fatalf("marshal input: %v", err)
 	}
 	s := string(raw)
-	if !strings.Contains(s, "TRUNCATED: tool output exceeded OpenAI context budget") {
+	if !strings.Contains(s, "TRUNCATED: tool output exceeded provider tool_output_char_limit") {
 		t.Fatalf("expected truncation marker in tool output, got: %s", s)
 	}
 }
@@ -629,7 +651,7 @@ func TestTrimOldestNonSystemKeepsSystemMessages(t *testing.T) {
 func TestBuildCompactionInputFiltersMissingToolOutputs(t *testing.T) {
 	items, _ := buildCompactionInputWithLimit([]llm.Message{
 		{Role: "assistant", Content: "hi", ToolCalls: []llm.ToolCall{{ID: "call_1", Name: "run", Args: []byte(`{"cmd":"ls"}`)}}},
-	}, nil, maxResponsesToolOutputChars)
+	}, nil, 0)
 
 	raw, err := json.Marshal(items)
 	if err != nil {

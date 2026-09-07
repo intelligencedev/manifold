@@ -207,6 +207,9 @@ func configureCommonStreamCallbacks(eng *agent.Engine, stream chatEventWriter, e
 	eng.OnContextMetrics = func(metrics agent.ContextMetrics) {
 		stream.write(buildChatContextMetricsPayload(metrics))
 	}
+	eng.OnSkillState = func(transition agent.SkillStateTransition) {
+		stream.write(buildChatSkillStatePayload(transition))
+	}
 	if emitThoughtSummary {
 		eng.OnThoughtSummary = func(summary string) {
 			log.Debug().Int("summary_len", len(summary)).Msg("http_handler_thought_summary")
@@ -354,6 +357,52 @@ type chatContextMetricsPayload struct {
 type chatContextMetricSegmentPayload struct {
 	Kind   string `json:"kind"`
 	Tokens int    `json:"tokens"`
+}
+
+// chatSkillStatePayload streams one SKILL.state transition so the UI can show
+// the live execution state and the patch that produced it.
+type chatSkillStatePayload struct {
+	Type        string                     `json:"type"`
+	Step        int                        `json:"step"`
+	Version     int                        `json:"version"`
+	State       map[string]any             `json:"state"`
+	Patch       map[string]any             `json:"patch,omitempty"`
+	Action      string                     `json:"action,omitempty"`
+	Done        bool                       `json:"done,omitempty"`
+	Attempts    int                        `json:"attempts,omitempty"`
+	Diagnostics []chatSkillStateDiagnostic `json:"diagnostics,omitempty"`
+}
+
+type chatSkillStateDiagnostic struct {
+	Severity string `json:"severity"`
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	Path     string `json:"path,omitempty"`
+}
+
+// buildChatSkillStatePayload deliberately drops the reasoning trace: it is
+// already streamed as deltas, and repeating it here would double every step's
+// payload for no gain.
+func buildChatSkillStatePayload(transition agent.SkillStateTransition) chatSkillStatePayload {
+	payload := chatSkillStatePayload{
+		Type:     "skill_state",
+		Step:     transition.Step,
+		Version:  transition.Version,
+		State:    transition.State,
+		Patch:    transition.Patch,
+		Action:   transition.Action,
+		Done:     transition.Done,
+		Attempts: transition.Attempts,
+	}
+	for _, diag := range transition.Diagnostics {
+		payload.Diagnostics = append(payload.Diagnostics, chatSkillStateDiagnostic{
+			Severity: string(diag.Severity),
+			Code:     diag.Code,
+			Message:  diag.Message,
+			Path:     diag.Path,
+		})
+	}
+	return payload
 }
 
 func buildChatContextMetricsPayload(metrics agent.ContextMetrics) chatContextMetricsPayload {

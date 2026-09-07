@@ -19,7 +19,12 @@ func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.
 	app := newAppShell(startup.shellDeps(cfg))
 	app.accessToken = accessToken
 	app.providerAuth = providerAuth
-	app.specRegistry.SetAuthResolver(providerAuth)
+	// Only when non-nil: assigning a nil *Manager would leave the registry
+	// holding a non-nil interface over a nil pointer, defeating every downstream
+	// nil check.
+	if providerAuth != nil {
+		app.specRegistry.SetAuthResolver(providerAuth)
+	}
 	if err := app.initPersistentServices(ctx, cfg); err != nil {
 		return nil, err
 	}

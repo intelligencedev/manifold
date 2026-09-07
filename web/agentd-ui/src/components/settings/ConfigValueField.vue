@@ -58,6 +58,26 @@
       @input="updateString(($event.target as HTMLTextAreaElement).value)"
     ></textarea>
 
+    <!-- A *apiKeySecret field names a stored secret; it does not hold one. A
+         masked text box hid which secret was selected and invited pasting a raw
+         credential into config.yaml, so it gets the same picker the specialist
+         editor uses. flex wrapper: DropdownSelect's root is inline-flex, whose
+         line box would otherwise sit lower than the plain inputs beside it. -->
+    <div
+      v-else-if="isSecretReference && typeof model === 'string'"
+      class="flex"
+    >
+      <DropdownSelect
+        :id="fieldID"
+        :model-value="displayString"
+        :options="secretOptions"
+        :disabled="secretsLoading"
+        class="w-full"
+        :aria-label="`Named secret for ${formattedLabel}`"
+        @update:model-value="model = $event"
+      />
+    </div>
+
     <input
       v-else-if="typeof model === 'string'"
       :id="fieldID"
@@ -182,7 +202,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed, inject, watch } from "vue";
+import DropdownSelect from "@/components/DropdownSelect.vue";
+import {
+  namedSecretsKey,
+  namedSecretsLoadingKey,
+} from "@/components/settings/namedSecretsInjection";
 import {
   llmProviderBackend,
   llmProviderOptions,
@@ -245,6 +270,43 @@ const isScalar = computed(
 const isSensitive = computed(() =>
   /key|secret|token|password|authorization/i.test(props.label),
 );
+// Exactly the key family internal/observability/redact.go exempts from
+// redaction: these hold the operator-chosen NAME of a secret, so they arrive in
+// the clear and can be shown. Anything broader (clientSecret, tokenSecret)
+// holds the credential itself and must stay a masked input.
+const isSecretReference = computed(() =>
+  props.label
+    .toLowerCase()
+    .replaceAll(/[^a-z]/g, "")
+    .endsWith("apikeysecret"),
+);
+const injectedSecrets = inject(namedSecretsKey, null);
+const injectedSecretsLoading = inject(namedSecretsLoadingKey, null);
+const secretsLoading = computed(() => injectedSecretsLoading?.value ?? false);
+const secretOptions = computed(() => {
+  const options = [
+    { id: "", label: "None", value: "" },
+    ...(injectedSecrets?.value ?? [])
+      .filter((secret) => secret.name)
+      .map((secret) => ({
+        id: secret.name,
+        label: secret.description
+          ? `${secret.name} — ${secret.description}`
+          : secret.name,
+        value: secret.name,
+      })),
+  ];
+  // Keep a stale reference selectable so saving does not silently drop it.
+  const selected = displayString.value.trim();
+  if (selected && !options.some((option) => option.value === selected)) {
+    options.push({
+      id: selected,
+      label: `${selected} (missing secret)`,
+      value: selected,
+    });
+  }
+  return options;
+});
 const isURL = computed(() => /url|endpoint|dsn/i.test(props.label));
 const isLongText = computed(
   () =>

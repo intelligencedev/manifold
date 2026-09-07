@@ -42,7 +42,7 @@ func adaptResponsesToolsWithHostedWebSearch(schemas []llm.ToolSchema, hostedWebS
 }
 
 func adaptResponsesInputWithLimit(msgs []llm.Message, toolOutputMaxChars int) (items rs.ResponseInputParam, instructions string) {
-	validToolCallIDs := validResponsesToolCallIDs(msgs)
+	toolCallNames := llm.ToolCallNames(msgs)
 	items = make([]rs.ResponseInputItemUnionParam, 0, len(msgs))
 	var sys []string
 	for _, m := range msgs {
@@ -50,7 +50,7 @@ func adaptResponsesInputWithLimit(msgs []llm.Message, toolOutputMaxChars int) (i
 			items = append(items, responseCompactionItemParam(*m.Compaction))
 			continue
 		}
-		items, sys = appendResponsesInputMessage(items, sys, m, false, nil, validToolCallIDs, toolOutputMaxChars)
+		items, sys = appendResponsesInputMessage(items, sys, m, false, nil, toolCallNames, toolOutputMaxChars)
 	}
 	if len(sys) > 0 {
 		instructions = strings.Join(sys, "\n\n")
@@ -62,7 +62,7 @@ func adaptResponsesInputWithImagesAndLimit(msgs []llm.Message, images []ImageAtt
 	if len(images) == 0 {
 		return adaptResponsesInputWithLimit(msgs, toolOutputMaxChars)
 	}
-	validToolCallIDs := validResponsesToolCallIDs(msgs)
+	toolCallNames := llm.ToolCallNames(msgs)
 	lastUserIdx := lastResponsesUserIndex(msgs)
 	items = make([]rs.ResponseInputItemUnionParam, 0, len(msgs))
 	var sys []string
@@ -71,27 +71,12 @@ func adaptResponsesInputWithImagesAndLimit(msgs []llm.Message, images []ImageAtt
 			items = append(items, responseCompactionItemParam(*m.Compaction))
 			continue
 		}
-		items, sys = appendResponsesInputMessage(items, sys, m, i == lastUserIdx, images, validToolCallIDs, toolOutputMaxChars)
+		items, sys = appendResponsesInputMessage(items, sys, m, i == lastUserIdx, images, toolCallNames, toolOutputMaxChars)
 	}
 	if len(sys) > 0 {
 		instructions = strings.Join(sys, "\n\n")
 	}
 	return items, instructions
-}
-
-func validResponsesToolCallIDs(msgs []llm.Message) map[string]struct{} {
-	validToolCallIDs := make(map[string]struct{}, 8)
-	for _, m := range msgs {
-		if m.Role != "assistant" || len(m.ToolCalls) == 0 {
-			continue
-		}
-		for _, tc := range m.ToolCalls {
-			if strings.TrimSpace(tc.ID) != "" {
-				validToolCallIDs[tc.ID] = struct{}{}
-			}
-		}
-	}
-	return validToolCallIDs
 }
 
 func lastResponsesUserIndex(msgs []llm.Message) int {
@@ -109,7 +94,7 @@ func appendResponsesInputMessage(
 	m llm.Message,
 	withImages bool,
 	images []ImageAttachment,
-	validToolCallIDs map[string]struct{},
+	toolCallNames map[string]string,
 	toolOutputMaxChars int,
 ) ([]rs.ResponseInputItemUnionParam, []string) {
 	switch m.Role {
@@ -122,7 +107,7 @@ func appendResponsesInputMessage(
 	case "assistant":
 		items = appendResponsesAssistantCalls(items, m)
 	case "tool":
-		items = appendResponsesToolOutput(items, m, validToolCallIDs, toolOutputMaxChars)
+		items = appendResponsesToolOutput(items, m, toolCallNames, toolOutputMaxChars)
 	}
 	return items, sys
 }
@@ -196,17 +181,18 @@ func responsesReasoningInputItem(signature string) (rs.ResponseInputItemUnionPar
 func appendResponsesToolOutput(
 	items []rs.ResponseInputItemUnionParam,
 	m llm.Message,
-	validToolCallIDs map[string]struct{},
+	toolCallNames map[string]string,
 	toolOutputMaxChars int,
 ) []rs.ResponseInputItemUnionParam {
 	toolID := strings.TrimSpace(m.ToolID)
 	if toolID == "" {
 		return items
 	}
-	if _, ok := validToolCallIDs[toolID]; !ok {
+	toolName, ok := toolCallNames[toolID]
+	if !ok {
 		return items
 	}
-	out := boundedResponsesToolOutputWithLimit(m.Content, toolOutputMaxChars)
+	out := responsesToolOutput(m.Content, toolName, toolOutputMaxChars)
 	return append(items, rs.ResponseInputItemParamOfFunctionCallOutput(toolID, out))
 }
 

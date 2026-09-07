@@ -88,6 +88,39 @@ describe("MCPServersPanel", () => {
     expect(wrapper.find('[data-test="command"]').exists()).toBe(false);
   });
 
+  it("does not offer OAuth for an unauthenticated HTTP server", async () => {
+    vi.mocked(listMCPServers).mockResolvedValueOnce([
+      {
+        ...braveServer,
+        command: "",
+        url: "http://127.0.0.1:32182/mcp",
+        oauthConfigured: false,
+      },
+    ]);
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="connect-brave"]').exists()).toBe(false);
+  });
+
+  it("preserves newlines while entering local arguments", async () => {
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    await wrapper.find('[data-test="add-server"]').trigger("click");
+
+    const args = wrapper.find('[data-test="args"]');
+    const textarea = args.element as HTMLTextAreaElement;
+    textarea.value = "--first\n";
+    await args.trigger("input");
+
+    expect(textarea.value).toBe("--first\n");
+
+    textarea.value = "--first\n--second";
+    await args.trigger("input");
+
+    expect(textarea.value).toBe("--first\n--second");
+  });
+
   // Switching an existing local server to Remote must not submit its stale
   // command alongside the new URL.
   it("clears command when saving a server switched to remote", async () => {
@@ -169,5 +202,53 @@ describe("MCPServersPanel", () => {
 
     expect(deleteMCPServer).not.toHaveBeenCalled();
     expect(wrapper.find('[data-test="error"]').text()).toMatch(/config/i);
+  });
+
+  // Parking a server that is temporarily down should not mean deleting it and
+  // retyping the whole configuration when it comes back.
+  it("disables a server in place, preserving its configuration", async () => {
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+
+    await wrapper.find('[data-test="toggle-brave"]').trigger("click");
+    await flushPromises();
+
+    expect(updateMCPServer).toHaveBeenCalledTimes(1);
+    const [name, payload] = vi.mocked(updateMCPServer).mock.calls[0];
+    expect(name).toBe("brave");
+    expect(payload.disabled).toBe(true);
+    // Everything else must round-trip, or the toggle silently guts the record.
+    expect(payload.command).toBe("docker");
+    expect(payload.args).toEqual(["run", "-i", "--rm", "mcp/brave-search"]);
+    expect(payload.env).toEqual({ BRAVE_MCP_TRANSPORT: "stdio" });
+  });
+
+  it("re-enables a disabled server", async () => {
+    vi.mocked(listMCPServers).mockResolvedValue([
+      { ...braveServer, disabled: true, status: "disabled" as const },
+    ]);
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="toggle-brave"]').text()).toBe("Enable");
+    await wrapper.find('[data-test="toggle-brave"]').trigger("click");
+    await flushPromises();
+
+    expect(vi.mocked(updateMCPServer).mock.calls[0][1].disabled).toBe(false);
+  });
+
+  // A config-file server has no DB row to write, so the toggle must not pretend
+  // otherwise — the same reason Delete refuses it.
+  it("refuses to toggle a config-defined server", async () => {
+    vi.mocked(listMCPServers).mockResolvedValue([
+      { ...braveServer, source: "config" as const },
+    ]);
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+
+    expect(
+      wrapper.find('[data-test="toggle-brave"]').attributes("disabled"),
+    ).toBeDefined();
+    expect(updateMCPServer).not.toHaveBeenCalled();
   });
 });

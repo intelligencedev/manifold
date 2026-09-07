@@ -201,9 +201,24 @@ export class SupertonicStreamer {
     await this.ensureAudioContext();
   }
 
+  /**
+   * "message" chunking holds everything back until finalize, so the reply
+   * reaches the backend as a single request.
+   *
+   * Splitting per sentence is lower latency and sounds identical on backends
+   * whose voice is a fixed style embedding (supertonic, born). But an LM+codec
+   * backend re-derives voice characteristics on every request, so consecutive
+   * sentences arrive in audibly different voices — and a seed does not
+   * necessarily pin it, since such a server may reseed per request regardless.
+   */
+  private speaksWholeMessage(): boolean {
+    return this.options.getSettings().streamChunking === "message";
+  }
+
   private enqueueReady(stream: ActiveStream, forceTail: boolean) {
     const remaining = stream.buffer.slice(stream.spokenLength);
     if (!remaining.trim()) return;
+    if (!forceTail && this.speaksWholeMessage()) return;
 
     if (forceTail) {
       const text = remaining.trim();
@@ -237,6 +252,9 @@ export class SupertonicStreamer {
 
   private scheduleRealtimeFlush(stream: ActiveStream) {
     if (!this.options.isRealtimeSession?.(stream.sessionId)) return;
+    // The clause flush exists to cut latency further; in whole-message mode it
+    // would defeat the setting by splitting the reply anyway.
+    if (this.speaksWholeMessage()) return;
     if (stream.flushTimer) clearTimeout(stream.flushTimer);
     if (stream.finalized || stream.abort.signal.aborted) return;
     stream.flushTimer = setTimeout(() => {
@@ -284,21 +302,12 @@ export class SupertonicStreamer {
   }
 
   private async speakChunk(stream: ActiveStream, text: string) {
-    const settings = this.options.getSettings();
-    await supertonicEngine.ensureReady({
-      customVoices: settings.customVoices,
-    });
     if (stream.abort.signal.aborted) return;
 
+    // Text only: voice, language, steps and speed are server config now, so
+    // sending client copies could only ever contradict what the operator set.
     await supertonicEngine.synthesizeStream(
-      {
-        text,
-        lang: settings.language,
-        voiceId: settings.voiceId,
-        totalSteps: settings.totalSteps,
-        speed: settings.speed,
-        signal: stream.abort.signal,
-      },
+      { text, signal: stream.abort.signal },
       async (samples, sampleRate) => {
         if (stream.abort.signal.aborted || !samples.length) return;
         await this.enqueueAudio(

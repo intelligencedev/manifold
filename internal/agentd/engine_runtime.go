@@ -92,6 +92,7 @@ func (a *app) applyUserOrchestratorOverlay(ctx context.Context, eng *agent.Engin
 		eng.HarnessEnabled = harnessCfg.Enabled
 		eng.HarnessConfig = harnessRunConfig(harnessCfg)
 	}
+	eng.SkillStateConfig = skillStateRunConfig(a.cfg.SkillState)
 	if sp.System != "" {
 		eng.System = a.composeSystemPromptForUserWithOverride(ctx, userID, sp.System)
 	}

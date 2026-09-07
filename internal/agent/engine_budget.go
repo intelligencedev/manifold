@@ -39,10 +39,8 @@ func (e *Engine) enforceContextBudget(ctx context.Context, msgs []llm.Message) [
 	// would otherwise leave a 32k model almost no conversation budget.
 	reserve = budget.EffectiveReserve(ctxSize, reserve)
 
+	// Summary chunk sizing is not a limit on live tool results.
 	perMsgRunes := budget.DefaultPerMsgRunes
-	if e.SummaryMaxSummaryChunkTokens > 0 {
-		perMsgRunes = e.SummaryMaxSummaryChunkTokens * 4
-	}
 
 	before := budget.EstimateTokens(msgs)
 	out := budget.FitWithProtectedPrefix(msgs, cacheBoundaryPrefixEnd(msgs), ctxSize, reserve, perMsgRunes)

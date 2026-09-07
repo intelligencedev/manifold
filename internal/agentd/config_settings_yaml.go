@@ -223,6 +223,9 @@ func applyExecSettingsYAML(root map[string]any, settings agentdSettings) {
 	if settings.OutputTruncateBytes != 0 {
 		setNestedMapValue(root, []string{"outputTruncateBytes"}, settings.OutputTruncateBytes)
 	}
+	if settings.ToolOutputTokenLimit != 0 {
+		setNestedMapValue(root, []string{"toolOutputTokenLimit"}, settings.ToolOutputTokenLimit)
+	}
 	if settings.MaxTerminalSessions != 0 {
 		setNestedMapValue(root, []string{"exec", "maxTerminalSessions"}, settings.MaxTerminalSessions)
 	}

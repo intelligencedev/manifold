@@ -111,10 +111,10 @@ function useRemoteTransport() {
 
 function setArgs(value: string) {
   if (!draft.value) return;
-  draft.value.args = value
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+  // Keep empty lines while editing so the textarea's controlled value does
+  // not erase the newline just entered. Blank arguments are removed when the
+  // request payload is built below.
+  draft.value.args = value.split("\n");
 }
 
 // Masked secrets are omitted so the server preserves the stored value. Fields
@@ -124,6 +124,7 @@ function payload(): CreateMCPServerRequest {
   const current = draft.value!;
   const base: CreateMCPServerRequest = {
     ...current,
+    args: (current.args || []).map((arg) => arg.trim()).filter(Boolean),
     env: stripUnchangedSecrets(current.env, current.envSecretKeys || []),
     headers: stripUnchangedSecrets(
       current.headers,
@@ -168,6 +169,51 @@ async function save() {
   } finally {
     saving.value = false;
   }
+}
+
+// Flip a server on or off without reopening the editor, so an endpoint that is
+// temporarily down can be parked instead of deleted and retyped later.
+async function toggleDisabled(server: MCPServer) {
+  error.value = "";
+  if (server.source === "config") {
+    error.value =
+      "This server is defined in config; set disabled there instead.";
+    return;
+  }
+  const disabled = !server.disabled;
+  // Snapshot a copy so rollback cannot share the live reactive array.
+  const previous = servers.value.slice();
+  servers.value = servers.value.map((entry) =>
+    entry.name === server.name
+      ? { ...entry, disabled, status: disabled ? "disabled" : "connected" }
+      : entry,
+  );
+  try {
+    // PUT replaces the record, so resend the whole row with only `disabled`
+    // changed. The list response omits secret values entirely rather than
+    // masking them, and the API folds stored secrets back into any key it does
+    // not receive, so round-tripping the row cannot erase them.
+    await updateMCPServer(server.name, {
+      name: server.name,
+      command: server.command,
+      args: server.args,
+      env: server.env,
+      envSecretKeys: server.envSecretKeys,
+      url: server.url,
+      headers: server.headers,
+      headerSecretKeys: server.headerSecretKeys,
+      origin: server.origin,
+      protocolVersion: server.protocolVersion,
+      keepAliveSeconds: server.keepAliveSeconds,
+      oauthClientId: server.oauthClientId,
+      disabled,
+    });
+  } catch (e) {
+    servers.value = previous;
+    error.value = message(e, "Failed to update MCP server");
+    return;
+  }
+  await refresh();
 }
 
 async function removeServer(server: MCPServer) {
@@ -256,13 +302,33 @@ defineExpose({ refresh });
           <div class="flex items-center gap-2">
             <span class="font-mono text-[11px]">{{ server.status }}</span>
             <button
-              v-if="server.url"
+              type="button"
+              class="rounded-sm border border-border px-2 py-1 font-mono text-[11px]"
+              :data-test="`toggle-${server.name}`"
+              :disabled="server.source === 'config'"
+              :title="
+                server.source === 'config'
+                  ? 'Defined in config; set disabled there instead'
+                  : server.disabled
+                    ? 'Connect this server again'
+                    : 'Keep the configuration but stop connecting to this server'
+              "
+              @click.stop.prevent="toggleDisabled(server)"
+            >
+              {{ server.disabled ? "Enable" : "Disable" }}
+            </button>
+            <button
+              v-if="
+                server.url &&
+                !server.disabled &&
+                (server.oauthConfigured || server.status === 'needs_auth')
+              "
               type="button"
               class="rounded-sm border border-border px-2 py-1 font-mono text-[11px]"
               :data-test="`connect-${server.name}`"
               @click="emit('connect', server)"
             >
-              {{ server.hasToken ? "Reauthenticate" : "Connect" }}
+              {{ server.hasToken ? "Reauthenticate" : "Authorize" }}
             </button>
             <button
               type="button"

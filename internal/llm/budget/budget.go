@@ -32,10 +32,12 @@ const DefaultPerMsgRunes = 64_000
 // Fit enforces a context budget on msgs (returns a new slice; does not mutate
 // the input). It performs three passes:
 //
-//  1. Truncate the content of any individual non-system message whose rune
-//     length exceeds perMsgRunes. Truncation keeps the head and tail of normal
-//     messages, but trims the head of the final user message so prepended
-//     runtime context is sacrificed before the current request.
+//  1. Truncate the content of any individual user/assistant message whose rune
+//     length exceeds perMsgRunes. Tool results are skipped: they are bounded
+//     exactly once at creation time by ClipToolOutput, and clipping them again
+//     here would be a second silent truncation layer. Truncation keeps the head
+//     and tail of normal messages, but trims the head of the final user message
+//     so prepended runtime context is sacrificed before the current request.
 //  2. If the total estimated token count still exceeds (ctxWindow -
 //     reserveBuffer), drop the oldest tool/assistant messages until it fits,
 //     preserving the leading system message (if any) and the last user
@@ -87,7 +89,12 @@ func FitWithProtectedPrefix(msgs []llm.Message, protectedPrefixEnd, ctxWindow, r
 
 	if perMsgRunes > 0 {
 		for i := range out {
-			if out[i].Role == "system" {
+			// Tool results are bounded exactly once, when the engine creates the
+			// tool message (see ClipToolOutput). Re-clipping them here would add a
+			// second, silent truncation layer and could corrupt paginated payloads
+			// such as file_read. Whole-message eviction below still enforces the
+			// context budget.
+			if out[i].Role == "system" || out[i].Role == "tool" {
 				continue
 			}
 			if i == lastUser {

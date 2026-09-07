@@ -414,6 +414,84 @@ type WarppWorkflowStore interface {
 	DeleteWorkflow(ctx context.Context, userID int64, workflowID string) error
 }
 
+// StudioProject is the persisted representation of a Studio song.
+//
+// Document carries the canonical project document. Name and ManifoldProjectID
+// are denormalized out of it so listings do not have to parse every document,
+// and so a document that fails to unmarshal after a schema change can still be
+// listed and reported rather than disappearing.
+type StudioProject struct {
+	UserID            int64           `json:"user_id"`
+	ProjectID         string          `json:"project_id"`
+	ManifoldProjectID string          `json:"manifold_project_id"`
+	Name              string          `json:"name"`
+	Document          json.RawMessage `json:"document"`
+	// Version increments on every write and is the optimistic-concurrency token.
+	// A client or agent submitting a stale version is rejected rather than
+	// silently overwriting a concurrent edit.
+	Version   int64     `json:"version"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ErrStudioVersionConflict reports a write against a stale version. Callers
+// surface it as HTTP 409 so the client refetches and replays.
+var ErrStudioVersionConflict = errors.New("studio: project version conflict")
+
+// StudioAsset is one stored file belonging to a song.
+//
+// The bytes live on disk, content-addressed by SHA256 inside the owning
+// Manifold project's directory; this row is the document's view of them, plus
+// the metadata that would otherwise require re-reading the file.
+type StudioAsset struct {
+	ID        string `json:"id"`
+	UserID    int64  `json:"user_id"`
+	ProjectID string `json:"project_id"`
+	SHA256    string `json:"sha256"`
+	// Extension includes the leading dot and, with SHA256, names the file.
+	Extension string `json:"extension"`
+	Kind      string `json:"kind"`
+	MIME      string `json:"mime"`
+	Name      string `json:"name"`
+	Bytes     int64  `json:"bytes"`
+
+	DurationMS int `json:"duration_ms,omitempty"`
+	SampleRate int `json:"sample_rate,omitempty"`
+	Channels   int `json:"channels,omitempty"`
+
+	// Provenance records how a generated asset came to be, so an AI result can
+	// always be traced back to its prompt and provider.
+	Provenance json.RawMessage `json:"provenance,omitempty"`
+	CreatedAt  time.Time       `json:"created_at"`
+}
+
+// StudioAssetStore persists asset rows for a song.
+type StudioAssetStore interface {
+	Init(ctx context.Context) error
+	ListAssets(ctx context.Context, userID int64, projectID string) ([]StudioAsset, error)
+	GetAsset(ctx context.Context, userID int64, projectID, assetID string) (StudioAsset, bool, error)
+	// GetAssetBySHA finds an existing row for identical content, so a
+	// re-imported file reuses its asset rather than creating a duplicate id.
+	GetAssetBySHA(ctx context.Context, userID int64, projectID, sha string) (StudioAsset, bool, error)
+	CreateAsset(ctx context.Context, asset StudioAsset) (StudioAsset, error)
+	DeleteAsset(ctx context.Context, userID int64, projectID, assetID string) (StudioAsset, bool, error)
+	// CountAssetsBySHA reports how many rows still reference the same content.
+	// The file may only be removed from disk when the last one goes.
+	CountAssetsBySHA(ctx context.Context, userID int64, projectID, sha string) (int, error)
+}
+
+// StudioProjectStore persists Studio songs by project id, scoped to a user.
+type StudioProjectStore interface {
+	Init(ctx context.Context) error
+	ListProjects(ctx context.Context, userID int64) ([]StudioProject, error)
+	GetProject(ctx context.Context, userID int64, projectID string) (StudioProject, bool, error)
+	CreateProject(ctx context.Context, userID int64, record StudioProject) (StudioProject, error)
+	// ReplaceProject writes a new document. expectedVersion must match the
+	// stored version or ErrStudioVersionConflict is returned.
+	ReplaceProject(ctx context.Context, userID int64, record StudioProject, expectedVersion int64) (StudioProject, error)
+	DeleteProject(ctx context.Context, userID int64, projectID string) (bool, error)
+}
+
 // MCPServer represents a stored MCP server configuration.
 type MCPServer struct {
 	ID               int64             `json:"id"`

@@ -3,10 +3,30 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestDSNEncodesLocalFilePath(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "manifold.db")
+	got, err := url.Parse(dsn(path, 2500))
+	if err != nil {
+		t.Fatalf("parse dsn: %v", err)
+	}
+	if got.Scheme != "file" {
+		t.Fatalf("dsn scheme = %q, want file", got.Scheme)
+	}
+	if got.Opaque != filepath.ToSlash(path) {
+		t.Fatalf("dsn opaque path = %q, want %q", got.Opaque, filepath.ToSlash(path))
+	}
+	if got.Query().Get("_txlock") != "immediate" || got.Query().Get("_timefmt") != "rfc3339" {
+		t.Fatalf("dsn query = %q", got.RawQuery)
+	}
+}
 
 func TestNormalizeConfigExpandsHomeAndDefaults(t *testing.T) {
 	t.Parallel()

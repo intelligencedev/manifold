@@ -145,6 +145,7 @@ describe("SettingsView", () => {
         url: "https://mcp.example/tools",
         source: "db",
         hasToken: false,
+        oauthConfigured: true,
       },
     ]);
     mcpMocks.startMCPOAuth.mockResolvedValue({
@@ -167,7 +168,7 @@ describe("SettingsView", () => {
 
     const connectButton = wrapper
       .findAll("button")
-      .find((button) => button.text() === "Connect");
+      .find((button) => button.text() === "Authorize");
     if (!connectButton) throw new Error("Missing MCP connect button");
     await connectButton.trigger("click");
     await flushPromises();

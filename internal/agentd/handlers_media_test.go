@@ -1,6 +1,11 @@
 package agentd
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"manifold/internal/config"
@@ -8,6 +13,58 @@ import (
 	googlellm "manifold/internal/llm/google"
 	openaillm "manifold/internal/llm/openai"
 )
+
+func TestReadVisionJSONRequestAcceptsBase64Images(t *testing.T) {
+	t.Parallel()
+
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	body, err := json.Marshal(visionJSONRequest{
+		Prompt:    "describe this",
+		SessionID: " 4a1a1c14-5f31-4ea8-a55f-f39f8cdb420a ",
+		Images: []visionJSONImage{{
+			Name:     "sample.png",
+			MimeType: "image/png",
+			Data:     base64.StdEncoding.EncodeToString(png),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/agent/vision", bytes.NewReader(body))
+	recorder := httptest.NewRecorder()
+
+	prompt, sessionID, images, ok := readVisionJSONRequest(recorder, req)
+	if !ok {
+		t.Fatalf("request rejected with %d: %s", recorder.Code, recorder.Body.String())
+	}
+	if prompt != "describe this" {
+		t.Fatalf("prompt = %q", prompt)
+	}
+	if sessionID != "4a1a1c14-5f31-4ea8-a55f-f39f8cdb420a" {
+		t.Fatalf("session ID = %q", sessionID)
+	}
+	if len(images) != 1 || images[0].mime != "image/png" || images[0].b64 != base64.StdEncoding.EncodeToString(png) {
+		t.Fatalf("unexpected images: %#v", images)
+	}
+}
+
+func TestReadVisionJSONRequestRejectsBadImageEncoding(t *testing.T) {
+	t.Parallel()
+
+	req := httptest.NewRequest(http.MethodPost, "/agent/vision", bytes.NewBufferString(`{
+		"prompt":"describe this",
+		"images":[{"name":"sample.png","mime_type":"image/png","data":"not-base64!"}]
+	}`))
+	recorder := httptest.NewRecorder()
+
+	_, _, _, ok := readVisionJSONRequest(recorder, req)
+	if ok {
+		t.Fatal("malformed image encoding was accepted")
+	}
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+	}
+}
 
 func TestVisionClientSelectionSupportsCompaction(t *testing.T) {
 	t.Parallel()

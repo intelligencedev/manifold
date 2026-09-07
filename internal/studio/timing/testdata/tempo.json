@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "name": "constant 120 bpm: a quarter is half a second",
+      "tempo_map": [{"tick": 0, "bpm": 120, "curve": "step"}],
+      "points": [
+        {"tick": 0, "seconds": 0},
+        {"tick": 960, "seconds": 0.5},
+        {"tick": 3840, "seconds": 2},
+        {"tick": 480, "seconds": 0.25}
+      ]
+    },
+    {
+      "name": "step change doubles the rate at bar 2",
+      "tempo_map": [
+        {"tick": 0, "bpm": 120, "curve": "step"},
+        {"tick": 3840, "bpm": 240, "curve": "step"}
+      ],
+      "points": [
+        {"tick": 3840, "seconds": 2},
+        {"tick": 4800, "seconds": 2.25},
+        {"tick": 7680, "seconds": 3}
+      ]
+    },
+    {
+      "name": "linear ramp 60->180 over 8 beats, exactly integrated",
+      "tempo_map": [
+        {"tick": 0, "bpm": 60, "curve": "step"},
+        {"tick": 7680, "bpm": 180, "curve": "linear"}
+      ],
+      "points": [
+        {"tick": 0, "seconds": 0},
+        {"tick": 7680, "seconds": 4.394449154672439},
+        {"tick": 3840, "seconds": 2.7725887222397816}
+      ]
+    },
+    {
+      "name": "equal-endpoint ramp degrades to constant tempo",
+      "tempo_map": [
+        {"tick": 0, "bpm": 120, "curve": "step"},
+        {"tick": 3840, "bpm": 120, "curve": "linear"}
+      ],
+      "points": [
+        {"tick": 3840, "seconds": 2}
+      ]
+    },
+    {
+      "name": "tempo before the first event extrapolates for count-in",
+      "tempo_map": [{"tick": 0, "bpm": 120, "curve": "step"}],
+      "points": [
+        {"tick": -960, "seconds": -0.5}
+      ]
+    }
+  ]
+}

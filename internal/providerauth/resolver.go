@@ -28,6 +28,14 @@ func NewManager(store Store) *Manager {
 }
 
 func (m *Manager) HTTPClient(provider string, base *http.Client) (*http.Client, error) {
+	// A nil *Manager reaches here whenever the process has no credential store:
+	// server.go leaves the pointer nil and it is stored in an AuthResolver
+	// interface, which is then non-nil, so callers' `resolver == nil` guards do
+	// not fire. Answering with the error those guards intended beats
+	// dereferencing m.store and taking down startup with a segfault.
+	if m == nil {
+		return nil, fmt.Errorf("llm provider %q requires a signed-in account; this process has no credential store", provider)
+	}
 	descriptor, ok := Lookup(provider)
 	if !ok {
 		return nil, fmt.Errorf("provider %q does not use OAuth", provider)

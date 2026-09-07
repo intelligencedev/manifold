@@ -247,6 +247,76 @@ func TestStatus(t *testing.T) {
 	require.False(t, status.FFmpegAvailable)
 }
 
+func TestStatusFFmpegProbe(t *testing.T) {
+	t.Parallel()
+
+	lossy := []string{"mp3", "aac", "ogg"}
+
+	tests := []struct {
+		name          string
+		configured    string
+		resolves      map[string]bool
+		wantProbed    string
+		wantAvailable bool
+	}{
+		{
+			// The common case: nothing configured, so the bare name is probed
+			// on the sandbox PATH the exporter will use.
+			name:          "auto-detected on path",
+			resolves:      map[string]bool{"ffmpeg": true},
+			wantProbed:    "ffmpeg",
+			wantAvailable: true,
+		},
+		{
+			name:          "configured path resolves",
+			configured:    "/opt/homebrew/bin/ffmpeg",
+			resolves:      map[string]bool{"/opt/homebrew/bin/ffmpeg": true},
+			wantProbed:    "/opt/homebrew/bin/ffmpeg",
+			wantAvailable: true,
+		},
+		{
+			// A stale or mistyped ffmpegPath must not be trusted: reporting it
+			// as available only defers the failure to the end of a render.
+			name:          "configured path missing",
+			configured:    "/nope/ffmpeg",
+			wantProbed:    "/nope/ffmpeg",
+			wantAvailable: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var probed string
+			svc, _, _ := newTestService(t, func(d *Deps) {
+				d.Config = config.StudioConfig{
+					Enabled: boolPtr(true),
+					Export:  config.StudioExportConfig{FFmpegPath: tc.configured},
+				}
+				d.LookPath = func(name string) (string, error) {
+					probed = name
+					if tc.resolves[name] {
+						return name, nil
+					}
+					return "", errors.New("not found")
+				}
+			})
+
+			status := svc.Status(context.Background())
+			require.Equal(t, tc.wantProbed, probed)
+			require.Equal(t, tc.wantAvailable, status.FFmpegAvailable)
+			if tc.wantAvailable {
+				require.Subset(t, status.ExportFormats, lossy)
+			} else {
+				require.NotSubset(t, status.ExportFormats, lossy)
+			}
+			// Lossless formats never depend on ffmpeg.
+			require.Subset(t, status.ExportFormats, []string{"wav", "flac"})
+		})
+	}
+}
+
 func TestServiceNilSafety(t *testing.T) {
 	t.Parallel()
 

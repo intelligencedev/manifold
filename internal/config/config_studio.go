@@ -41,10 +41,12 @@ type StudioAssetsConfig struct {
 
 // StudioExportConfig configures mixdown encoding.
 type StudioExportConfig struct {
-	// FFmpegPath enables MP3/AAC/OGG encoding. Empty auto-detects on PATH;
-	// when nothing is found those formats are reported unavailable rather than
-	// failing at export time. ffmpeg runs through commandexec, so it also needs
-	// an allow rule under exec.commandRules.
+	// FFmpegPath enables MP3/AAC/OGG encoding. Empty auto-detects on the
+	// sandbox PATH commandexec uses, which includes /opt/homebrew/bin and
+	// /usr/local/bin; a set path is probed too, so a stale value reports those
+	// formats unavailable up front instead of failing at export time. ffmpeg
+	// runs through commandexec, so it also needs an allow rule under
+	// exec.commandRules.
 	FFmpegPath string `yaml:"ffmpegPath" json:"ffmpegPath"`
 	// DefaultFormat is the preselected mixdown format.
 	DefaultFormat string `yaml:"defaultFormat" json:"defaultFormat"`

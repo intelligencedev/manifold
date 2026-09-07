@@ -13,12 +13,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"manifold/internal/commandexec"
 	"manifold/internal/config"
 	persist "manifold/internal/persistence"
 	"manifold/internal/projects"
@@ -56,9 +56,11 @@ type Deps struct {
 	Events *runtime.Runtime
 	Now    func() time.Time
 	NewID  func() string
-	// LookPath resolves an executable, defaulting to exec.LookPath. Injected so
-	// Status is deterministic in tests regardless of what is installed on the
-	// machine running them.
+	// LookPath resolves an executable, defaulting to commandexec.LookPath.
+	// That resolver, not os/exec.LookPath, is the correct default: ffmpeg is
+	// run through commandexec, so the probe must search the same PATH the
+	// sandbox will. Injected so Status is deterministic in tests regardless of
+	// what is installed on the machine running them.
 	LookPath func(string) (string, error)
 }
 
@@ -79,7 +81,7 @@ func New(deps Deps) *Service {
 		deps.GPU = gpu.Unavailable("gpu provider not configured")
 	}
 	if deps.LookPath == nil {
-		deps.LookPath = exec.LookPath
+		deps.LookPath = commandexec.LookPath
 	}
 	return &Service{deps: deps}
 }
@@ -141,13 +143,15 @@ func (s *Service) Status(context.Context) Status {
 
 	// Lossy formats need ffmpeg. Probing here means the UI can disable them up
 	// front instead of surfacing a failure after a long render.
-	ffmpeg := cfg.Export.FFmpegPath
-	available := false
-	if strings.TrimSpace(ffmpeg) != "" {
-		available = true
-	} else if _, err := s.deps.LookPath("ffmpeg"); err == nil {
-		available = true
+	// A configured path is still probed rather than trusted: reporting a stale
+	// or mistyped ffmpegPath as available is exactly the failure the probe
+	// exists to prevent, surfacing only after a long render.
+	ffmpeg := strings.TrimSpace(cfg.Export.FFmpegPath)
+	if ffmpeg == "" {
+		ffmpeg = "ffmpeg"
 	}
+	_, err := s.deps.LookPath(ffmpeg)
+	available := err == nil
 
 	formats := []string{"wav", "flac"}
 	if available {

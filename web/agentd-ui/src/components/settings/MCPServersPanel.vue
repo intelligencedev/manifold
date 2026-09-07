@@ -318,13 +318,17 @@ defineExpose({ refresh });
               {{ server.disabled ? "Enable" : "Disable" }}
             </button>
             <button
-              v-if="server.url && !server.disabled"
+              v-if="
+                server.url &&
+                !server.disabled &&
+                (server.oauthConfigured || server.status === 'needs_auth')
+              "
               type="button"
               class="rounded-sm border border-border px-2 py-1 font-mono text-[11px]"
               :data-test="`connect-${server.name}`"
               @click="emit('connect', server)"
             >
-              {{ server.hasToken ? "Reauthenticate" : "Connect" }}
+              {{ server.hasToken ? "Reauthenticate" : "Authorize" }}
             </button>
             <button
               type="button"

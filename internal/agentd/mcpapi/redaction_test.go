@@ -4,7 +4,22 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"manifold/internal/persistence"
 )
+
+func TestRedactServerReportsOAuthConfiguration(t *testing.T) {
+	t.Parallel()
+
+	unauthenticated := redactServer(persistence.MCPServer{URL: "http://127.0.0.1:32182/mcp"}, "db", "connected")
+	require.False(t, unauthenticated.OAuthConfigured)
+
+	oauth := redactServer(persistence.MCPServer{
+		URL:           "https://example.com/mcp",
+		OAuthProvider: "dynamic",
+	}, "db", "needs_auth")
+	require.True(t, oauth.OAuthConfigured)
+}
 
 func TestRedactSecretMap(t *testing.T) {
 	safe, secretKeys := RedactSecretMap(map[string]string{

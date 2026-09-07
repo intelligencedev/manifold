@@ -88,6 +88,21 @@ describe("MCPServersPanel", () => {
     expect(wrapper.find('[data-test="command"]').exists()).toBe(false);
   });
 
+  it("does not offer OAuth for an unauthenticated HTTP server", async () => {
+    vi.mocked(listMCPServers).mockResolvedValueOnce([
+      {
+        ...braveServer,
+        command: "",
+        url: "http://127.0.0.1:32182/mcp",
+        oauthConfigured: false,
+      },
+    ]);
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+
+    expect(wrapper.find('[data-test="connect-brave"]').exists()).toBe(false);
+  });
+
   it("preserves newlines while entering local arguments", async () => {
     const wrapper = mount(MCPServersPanel);
     await flushPromises();

@@ -47,6 +47,35 @@ func TestBuildMCPHTTPClient_DefaultTimeout(t *testing.T) {
 	}
 }
 
+func TestBuildMCPHTTPClientDoesNotInventOrigin(t *testing.T) {
+	t.Parallel()
+
+	client := buildMCPHTTPClient(config.MCPServerConfig{URL: "http://127.0.0.1:8000/mcp"})
+	rt, ok := client.Transport.(*headerRoundTripper)
+	if !ok {
+		t.Fatalf("transport = %T, want *headerRoundTripper", client.Transport)
+	}
+	if rt.origin != "" {
+		t.Fatalf("origin = %q, want empty; an invented web origin can trigger local MCP DNS-rebinding protection", rt.origin)
+	}
+}
+
+func TestBuildMCPHTTPClientPreservesConfiguredOrigin(t *testing.T) {
+	t.Parallel()
+
+	client := buildMCPHTTPClient(config.MCPServerConfig{
+		URL:    "https://example.com/mcp",
+		Origin: " https://client.example ",
+	})
+	rt, ok := client.Transport.(*headerRoundTripper)
+	if !ok {
+		t.Fatalf("transport = %T, want *headerRoundTripper", client.Transport)
+	}
+	if rt.origin != "https://client.example" {
+		t.Fatalf("origin = %q, want configured origin", rt.origin)
+	}
+}
+
 // One unreachable remote MCP server used to hold startup for ~90s: a host that
 // drops packets never refuses the connection, so each dial rode the full 30s
 // request timeout. The handshake is capped separately from the request, which

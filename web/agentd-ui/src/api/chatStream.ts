@@ -1,3 +1,4 @@
+import { fetchDesktopStream } from "@/api/desktopStream";
 import type {
   ChatContextMetricSegment,
   ChatInputRequestChoice,
@@ -280,13 +281,17 @@ export async function streamChatRunEvents(options: {
   if (after > 0) params.set("after", String(after));
   const query = params.toString();
   const url = `${chatRunsEndpoint}/${encodeURIComponent(runId)}/events${query ? `?${query}` : ""}`;
-  const response = await (fetchImpl ?? fetch)(url, {
-    method: "GET",
-    headers: { Accept: "text/event-stream" },
-    credentials: "include",
-    cache: "no-store",
-    signal,
-  });
+  const response = await fetchDesktopStream(
+    url,
+    {
+      method: "GET",
+      headers: { Accept: "text/event-stream" },
+      credentials: "include",
+      cache: "no-store",
+      signal,
+    },
+    fetchImpl,
+  );
   await streamAgentResponse(
     response,
     new TextDecoder(),
@@ -492,7 +497,13 @@ async function postStreamRequest(options: {
 }) {
   const { fetchImpl, signal, onEvent, keepalive = true, url, init } = options;
   try {
-    const response = await (fetchImpl ?? fetch)(url, {
+    const request = new Headers(init.headers)
+      .get("Accept")
+      ?.includes("text/event-stream")
+      ? (path: string, requestInit: RequestInit) =>
+          fetchDesktopStream(path, requestInit, fetchImpl)
+      : (fetchImpl ?? fetch);
+    const response = await request(url, {
       ...init,
       credentials: "include",
       cache: "no-store",

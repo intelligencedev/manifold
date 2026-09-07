@@ -92,6 +92,10 @@ func main() {
 		log.Fatal(err)
 	}
 	chatAttachments := desktop.NewChatAttachments()
+	streams, err := desktop.NewStreams(backendURL, accessToken)
+	if err != nil {
+		log.Fatal(err)
+	}
 	microphonePermissions := desktop.NewMicrophonePermissions()
 
 	err = wails.Run(&options.App{
@@ -160,7 +164,7 @@ func main() {
 			DisablePinchZoom:     true,
 			IsZoomControlEnabled: false,
 		},
-		Bind: []interface{}{projectMounts, chatAttachments, microphonePermissions, desktopNavigation, desktopNotifications, desktopBrowser},
+		Bind: []interface{}{projectMounts, chatAttachments, microphonePermissions, desktopNavigation, desktopNotifications, desktopBrowser, streams},
 	})
 	if err != nil {
 		log.Fatal(err)

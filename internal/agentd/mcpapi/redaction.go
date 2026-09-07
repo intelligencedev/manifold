@@ -2,6 +2,7 @@ package mcpapi
 
 import (
 	"sort"
+	"strings"
 
 	"manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
@@ -69,6 +70,7 @@ func redactServer(server persistence.MCPServer, source, status string) ServerRes
 		KeepAliveSeconds: server.KeepAliveSeconds,
 		Disabled:         server.Disabled,
 		OAuthClientID:    server.OAuthClientID,
+		OAuthConfigured:  strings.TrimSpace(server.OAuthProvider) != "" || strings.TrimSpace(server.OAuthClientID) != "" || server.OAuthAccessToken != "" || server.OAuthRefreshToken != "",
 		Source:           source,
 		Status:           status,
 		HasToken:         server.OAuthAccessToken != "" || server.BearerToken != "",

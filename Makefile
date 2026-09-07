@@ -24,6 +24,7 @@ WAILS := go run github.com/wailsapp/wails/v2/cmd/wails@$(WAILS_VERSION)
 DESKTOP_PROJECT_DIR := cmd/manifold-desktop
 DESKTOP_APP_ICON := web/agentd-ui/src/assets/images/manifold_logo.png
 DESKTOP_PLATFORM ?= darwin/arm64
+DESKTOP_WINDOWS_ARCH ?= amd64
 DESKTOP_PACKAGE_SCRIPT := scripts/release/package-manifold-macos.sh
 DESKTOP_ENTITLEMENTS := $(DESKTOP_PROJECT_DIR)/packaging/darwin/Manifold.entitlements
 DESKTOP_CGO_LDFLAGS := $(shell go env CGO_LDFLAGS)
@@ -33,7 +34,7 @@ endif
 
 .PHONY: all help fmt fmt-check imports-check vet lint test test-forge-harness modernize modernize-diff ci build cross checksums tools clean build-tui frontend openapi
 .PHONY: sonar sonar-up sonar-down sonar-scan
-.PHONY: dev dev-backend dev-frontend dev-desktop build-desktop-app build-desktop-app-universal package-desktop-dmg release-desktop-macos
+.PHONY: dev dev-backend dev-frontend dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
 
 all: build
 
@@ -56,9 +57,11 @@ help:
 	@echo "  make build              # build developer host platform binaries into $(DIST)/"
 	@echo "  make build-manifold     # build standard Manifold binary with Forge backend and embedded frontend"
 	@echo "  make build-desktop      # build the Wails native host as dist/manifold-desktop"
-	@echo "  make build-desktop-app  # package the native host as dist/Manifold.app"
+	@echo "  make build-desktop-app  # package the native host for the current OS"
+	@echo "  make build-desktop-app-windows # package the Windows host as dist/Manifold.exe"
 	@echo "  make build-desktop-app-universal # package an arm64 + amd64 macOS app"
 	@echo "  make package-desktop-dmg # create a local, ad-hoc signed macOS DMG"
+	@echo "  make package-desktop-windows # create a Windows NSIS installer"
 	@echo "  make release-desktop-macos # Developer ID sign, notarize, and package a DMG"
 	@echo "  make build-manifold-beta # build standard Manifold binary with beta UI links"
 	@echo "  make build-agentd       # build Manifold server without refreshing embedded frontend"
@@ -277,7 +280,13 @@ build-desktop: frontend | $(DIST)
 	CGO_LDFLAGS="$(DESKTOP_CGO_LDFLAGS)" go build -tags "$(FORGE_BUILD_TAGS),desktop,production" -ldflags "-w -s" -o $(DIST)/manifold-desktop ./cmd/manifold-desktop
 	@echo "Wails desktop host build complete"
 
-build-desktop-app: frontend | $(DIST)
+ifeq ($(OS),Windows_NT)
+build-desktop-app: build-desktop-app-windows
+else
+build-desktop-app: build-desktop-app-macos
+endif
+
+build-desktop-app-macos: frontend | $(DIST)
 	@echo "Packaging Wails macOS application ($(DESKTOP_PLATFORM)) -> $(DIST)/Manifold.app"
 	rm -rf $(DESKTOP_PROJECT_DIR)/build/bin $(DIST)/Manifold.app
 	mkdir -p $(DESKTOP_PROJECT_DIR)/build/darwin
@@ -288,13 +297,21 @@ build-desktop-app: frontend | $(DIST)
 	codesign --force --deep --sign - $(DIST)/Manifold.app
 	@echo "Wails macOS application package complete"
 
-build-desktop-app-universal: DESKTOP_PLATFORM := darwin/universal
-build-desktop-app-universal: build-desktop-app
+build-desktop-app-windows: frontend | $(DIST)
+	@echo "Packaging Wails Windows application (windows/$(DESKTOP_WINDOWS_ARCH)) -> $(DIST)/Manifold.exe"
+	powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop-windows.ps1 -Architecture "$(DESKTOP_WINDOWS_ARCH)" -FeatureGate "$(FEATURE_GATE)" -BuildTags "$(FORGE_BUILD_TAGS)" -SkipFrontend
 
-package-desktop-dmg: build-desktop-app
+build-desktop-app-universal: DESKTOP_PLATFORM := darwin/universal
+build-desktop-app-universal: build-desktop-app-macos
+
+package-desktop-dmg: build-desktop-app-macos
 	$(DESKTOP_PACKAGE_SCRIPT) --local "$(DIST)/Manifold.app" "$(DIST)"
 
-release-desktop-macos: build-desktop-app
+package-desktop-windows: frontend | $(DIST)
+	@echo "Packaging Wails Windows NSIS installer (windows/$(DESKTOP_WINDOWS_ARCH))"
+	powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop-windows.ps1 -Architecture "$(DESKTOP_WINDOWS_ARCH)" -FeatureGate "$(FEATURE_GATE)" -BuildTags "$(FORGE_BUILD_TAGS)" -Installer -SkipFrontend
+
+release-desktop-macos: build-desktop-app-macos
 	$(DESKTOP_PACKAGE_SCRIPT) --release "$(DIST)/Manifold.app" "$(DIST)" "$(DESKTOP_ENTITLEMENTS)"
 
 # Build web UI server

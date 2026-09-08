@@ -184,10 +184,29 @@ describe("adding and connecting", () => {
     expect(view.lastRefusal.value).toBe("");
   });
 
-  it("answers Vue Flow's own validity check the same way", () => {
+  it("answers Vue Flow's own validity check the same way for a new wire", () => {
     const { view } = harness();
     // Two code paths asking the same question must not disagree, or a wire is
     // shown as legal and then refused on drop.
+    expect(
+      view.isValidConnection({
+        source: "osc",
+        target: "osc",
+        sourceHandle: "out",
+        targetHandle: "in",
+      }),
+    ).toBe(false);
+    expect(
+      view.isValidConnection({ source: "osc", target: "master" }),
+    ).toBe(false);
+  });
+
+  it("holds an edge already in the document to be valid", () => {
+    const { view } = harness();
+    // Vue Flow re-validates every existing edge each time the edge array is
+    // replaced. `connect` rightly refuses a duplicate of this wire, but the
+    // wire itself must stay: answering no here is what made every edge vanish
+    // the moment a node was dragged.
     expect(
       view.isValidConnection({
         source: "osc",
@@ -195,7 +214,78 @@ describe("adding and connecting", () => {
         sourceHandle: "out",
         targetHandle: "in",
       }),
+    ).toBe(true);
+    expect(
+      view.connect({
+        source: "osc",
+        target: "master",
+        sourceHandle: "out",
+        targetHandle: "in",
+      }).ok,
     ).toBe(false);
+  });
+});
+
+describe("measured sizes", () => {
+  function grouped(): StudioProject {
+    return doc({
+      tracks: [
+        {
+          id: "t1",
+          name: "Lead",
+          kind: "instrument",
+          nodes: { input: "in1", instrument: "syn", channel: "ch" },
+        },
+      ],
+      graph: {
+        nodes: [
+          { id: "in1", type: "util.gain", realm: "rt", track_id: "t1" },
+          { id: "syn", type: "gen.oscillator", realm: "rt", track_id: "t1" },
+          { id: "ch", type: "mix.channel", realm: "rt", track_id: "t1" },
+        ],
+        edges: [],
+      },
+      canvas: {
+        nodes: { in1: { x: 0, y: 0 }, syn: { x: 200, y: 0 }, ch: { x: 400, y: 0 } },
+      },
+    });
+  }
+
+  it("sizes a track group from what the canvas measured", () => {
+    const { view, current } = harness(grouped());
+    const group = () =>
+      view.flow.value.nodes.find((n) => n.id === "track:t1")!;
+    const before = group().style!.height;
+
+    view.setNodeSizes([{ id: "syn", w: 176, h: 240 }]);
+    expect(group().style!.height).not.toBe(before);
+    // A measurement is view state; the document must not have moved.
+    expect(current.value!.canvas.nodes.syn).toEqual({ x: 200, y: 0 });
+  });
+
+  it("does not churn when a size is reported unchanged", () => {
+    const { view } = harness(grouped());
+    view.setNodeSizes([{ id: "syn", w: 176, h: 100 }]);
+    const flow = view.flow.value;
+    view.setNodeSizes([{ id: "syn", w: 176, h: 100 }]);
+    // Same projection object: nothing recomputed, nothing handed back to Vue
+    // Flow to re-validate.
+    expect(view.flow.value).toBe(flow);
+  });
+
+  it("moves a track's members when its group is dragged", () => {
+    const { view, current, batches } = harness(grouped());
+    const group = view.flow.value.nodes.find((n) => n.id === "track:t1")!;
+    view.moveNodes([
+      {
+        id: "track:t1",
+        position: { x: group.position.x + 50, y: group.position.y + 20 },
+      },
+    ]);
+    expect(batches).toHaveLength(1);
+    expect(current.value!.canvas.nodes.in1).toEqual({ x: 50, y: 20 });
+    expect(current.value!.canvas.nodes.syn).toEqual({ x: 250, y: 20 });
+    expect(current.value!.canvas.nodes.ch).toEqual({ x: 450, y: 20 });
   });
 });
 

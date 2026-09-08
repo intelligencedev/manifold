@@ -628,10 +628,16 @@ func ApplyDefaultTemplate(p Project) Project {
 		},
 	}
 
+	// The LFO sits below and to the left of the track, outside its group: it
+	// is not a track member, and drawing it inside the track's box would say
+	// otherwise. Left rather than beneath the synth because its wire lands on
+	// the synth's cutoff socket, which is on the synth's left edge — and
+	// because the synth card is tall, one row per modulatable parameter, so
+	// anything placed directly under it is hidden behind it.
 	p.Canvas.Nodes = map[string]CanvasNode{
 		"in-lead":    {X: 40, Y: 80},
 		"synth-lead": {X: 280, Y: 80},
-		"lfo-filter": {X: 280, Y: 260},
+		"lfo-filter": {X: 40, Y: 400},
 		"ch-lead":    {X: 540, Y: 80},
 		"master":     {X: 780, Y: 80},
 	}

@@ -221,14 +221,30 @@ function onDragStop(event: {
 
 function onNodesChange(changes: NodeChange[]): void {
   // Vue Flow reports selection as node/edge change batches. It does not emit
-  // selection-change. Ignore geometry changes and track-group decorations.
+  // selection-change. Track-group decorations are not part of the selection:
+  // a group can be dragged, but it is not a node the inspector can show.
   const selected = new Set(view.selection.value);
+  // Measured card sizes travel the same way. They feed the track groups, which
+  // are sized from their members and cannot know a card's height otherwise.
+  const measured: Array<{ id: string; w: number; h: number }> = [];
+
   for (const change of changes) {
-    if (change.type !== "select" || change.id.startsWith("track:")) continue;
-    if (change.selected) selected.add(change.id);
-    else selected.delete(change.id);
+    if (change.type === "select") {
+      if (change.id.startsWith("track:")) continue;
+      if (change.selected) selected.add(change.id);
+      else selected.delete(change.id);
+    } else if (change.type === "dimensions" && change.dimensions) {
+      if (change.id.startsWith("track:")) continue;
+      measured.push({
+        id: change.id,
+        w: change.dimensions.width,
+        h: change.dimensions.height,
+      });
+    }
   }
+
   view.selection.value = [...selected];
+  if (measured.length > 0) view.setNodeSizes(measured);
 }
 
 function onEdgesChange(changes: EdgeChange[]): void {

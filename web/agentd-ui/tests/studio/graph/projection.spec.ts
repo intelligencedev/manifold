@@ -128,6 +128,17 @@ describe("projecting the document", () => {
     expect(edges[0].targetHandle).toBe("in");
   });
 
+  it("offers every parameter as a modulation input", () => {
+    const { nodes } = project(loose());
+    const data = nodes.find((n) => n.id === "osc")!.data as FlowNodeData;
+    // The handle id is the port name a document edge uses, so a wire dropped
+    // on the socket and a `param:` edge loaded from disk land in one place.
+    expect(data.params.length).toBeGreaterThan(0);
+    for (const param of data.params) {
+      expect(param.handle).toBe(`param:${param.name}`);
+    }
+  });
+
   it("marks a modulation edge so it can be drawn differently", () => {
     const graph = loose();
     graph.graph.edges.push({
@@ -210,6 +221,25 @@ describe("tracks as groups", () => {
     expect(box.width).toBeGreaterThan(700 - 200);
   });
 
+  it("sizes a group from measured cards when it has them", () => {
+    const graph = withTrack();
+    const guessed = groupBox(graph, trackMembers(graph));
+    const measured = groupBox(graph, trackMembers(graph), {
+      syn: { w: 176, h: 300 },
+    });
+    // A taller card makes a taller box; a fallback guess cannot know that.
+    expect(measured.height).toBeGreaterThan(guessed.height);
+    expect(measured.height).toBe(300 + GROUP_PADDING * 2 + GROUP_HEADER);
+  });
+
+  it("ignores a measurement of nothing", () => {
+    const graph = withTrack();
+    const zero = groupBox(graph, trackMembers(graph), { syn: { w: 0, h: 0 } });
+    // Vue Flow reports 0×0 before a card has laid out; treating that as a
+    // size would collapse the group around an invisible node.
+    expect(zero).toEqual(groupBox(graph, trackMembers(graph)));
+  });
+
   it("still gives an empty track a box", () => {
     const graph = withTrack();
     for (const node of graph.graph.nodes) delete node.track_id;
@@ -229,6 +259,46 @@ describe("tracks as groups", () => {
   it("round-trips a group id", () => {
     expect(trackIdOf(groupId("t1"))).toBe("t1");
     expect(trackIdOf("syn")).toBeNull();
+  });
+});
+
+describe("dragging a group", () => {
+  it("moves every member by the distance the group travelled", () => {
+    const graph = withTrack();
+    const box = groupBox(graph, trackMembers(graph));
+    const ops = moveOps(graph, [
+      { id: groupId("t1"), position: { x: box.x + 10, y: box.y - 5 } },
+    ]);
+    const moved = applyOps(graph, ...ops).doc;
+
+    expect(moved.canvas.nodes.in1).toEqual({ x: 210, y: 295 });
+    expect(moved.canvas.nodes.syn).toEqual({ x: 460, y: 295 });
+    expect(moved.canvas.nodes.ch).toEqual({ x: 710, y: 295 });
+    // Not a member; not moved.
+    expect(moved.canvas.nodes.master).toEqual({ x: 1100, y: 300 });
+  });
+
+  it("emits nothing for a group that did not move", () => {
+    const graph = withTrack();
+    const box = groupBox(graph, trackMembers(graph));
+    expect(
+      moveOps(graph, [{ id: groupId("t1"), position: { x: box.x, y: box.y } }]),
+    ).toEqual([]);
+  });
+
+  it("lets an explicit member move win over its group's", () => {
+    const graph = withTrack();
+    const box = groupBox(graph, trackMembers(graph));
+    const ops = moveOps(graph, [
+      { id: "syn", position: { x: 0, y: 0 } },
+      { id: groupId("t1"), position: { x: box.x + 100, y: box.y } },
+    ]);
+    const moved = applyOps(graph, ...ops).doc;
+    // syn went where it was put — the group's origin — not there plus 100.
+    expect(moved.canvas.nodes.syn).toEqual({ x: box.x, y: box.y });
+    expect(moved.canvas.nodes.in1).toEqual({ x: 300, y: 300 });
+    // One op per node, never two for the same node.
+    expect(ops.map((op) => op.args.id).sort()).toEqual(["ch", "in1", "syn"]);
   });
 });
 

@@ -3,12 +3,7 @@ import {
   type NodeManifest,
   type PortSpec,
 } from "@/lib/studio/engine/nodes";
-import {
-  computeAutoLayout,
-  DEFAULT_NODE_HEIGHT,
-  DEFAULT_NODE_WIDTH,
-  type LayoutDirection,
-} from "@/lib/warppLayout";
+import { computeAutoLayout, type LayoutDirection } from "@/lib/warppLayout";
 import { CANVAS_NODE_MOVE, type Op } from "@/lib/studio/model";
 import type {
   StudioCanvasNode,
@@ -18,7 +13,7 @@ import type {
   StudioTrack,
 } from "@/types/studio";
 
-import { portsOf } from "./portTypes";
+import { paramPort, portsOf } from "./portTypes";
 
 /**
  * The document as a canvas, and back again.
@@ -42,6 +37,13 @@ import { portsOf } from "./portTypes";
  * from the bounding box of its members, which means membership is the only
  * thing that has to be stored, and there is no second position to keep in step
  * when a node joins or leaves a track.
+ *
+ * **A node's size is measured, not stored.** The document records positions
+ * only; how tall a card is depends on how many ports it draws and the font it
+ * draws them in, which the document has no business knowing. The canvas reports
+ * what Vue Flow measured through {@link NodeSizes}, and until it has, a group
+ * is sized from a fallback close to a typical card so it is merely loose rather
+ * than wrong.
  */
 
 /** Vue Flow node types this projection emits. */
@@ -66,12 +68,41 @@ export const GROUP_PADDING = 24;
 /** Extra space at the top of a group for its title. */
 export const GROUP_HEADER = 28;
 
+/**
+ * Fallback card size before the canvas has measured anything.
+ *
+ * Roughly a card with one port each side. Deliberately not WARPP's card size:
+ * a Studio node is a good deal smaller, and sizing groups from the wrong
+ * defaults is what made every track's box hang loose around its members.
+ */
+export const NODE_WIDTH = 176;
+export const NODE_HEIGHT = 72;
+
+/** Measured node sizes, keyed by node id, as reported by the canvas. */
+export type NodeSizes = Readonly<Record<string, { w: number; h: number }>>;
+
+/**
+ * A parameter a wire may be dropped on.
+ *
+ * Every parameter is a modulation target, so every one gets a handle — not
+ * only the ones something happens to be wired to. A node whose modulatable
+ * inputs are invisible until connected cannot be patched by looking at it.
+ */
+export interface ParamHandle {
+  /** The parameter's name, which is what the row is labelled. */
+  name: string;
+  /** The handle id, and the port name a document edge uses: `param:<name>`. */
+  handle: string;
+}
+
 export interface FlowNodeData {
   manifest: NodeManifest | null;
   title: string;
   category: string;
   inputs: PortSpec[];
   outputs: PortSpec[];
+  /** Modulation targets, drawn as inputs below the declared ports. */
+  params: ParamHandle[];
   bypass: boolean;
   realm: string;
   /** True when this build cannot construct the type; it draws as a stub. */
@@ -146,6 +177,24 @@ export interface GroupBox {
 }
 
 /**
+ * How big a node is on the canvas.
+ *
+ * Measured size first, then anything the document recorded, then the fallback.
+ * The measurement wins because it is what is actually on screen; the recorded
+ * size exists for documents written by tools that lay nodes out themselves.
+ */
+function sizeOf(
+  doc: StudioProject,
+  id: string,
+  sizes: NodeSizes,
+): { w: number; h: number } {
+  const measured = sizes[id];
+  if (measured && measured.w > 0 && measured.h > 0) return measured;
+  const stored = doc.canvas?.nodes?.[id];
+  return { w: stored?.w ?? NODE_WIDTH, h: stored?.h ?? NODE_HEIGHT };
+}
+
+/**
  * The box a track's group occupies, from where its members sit.
  *
  * Derived rather than stored, so adding a node to a track cannot leave the
@@ -155,13 +204,14 @@ export interface GroupBox {
 export function groupBox(
   doc: StudioProject,
   members: StudioGraphNode[],
+  sizes: NodeSizes = {},
 ): GroupBox {
   if (members.length === 0) {
     return {
       x: 0,
       y: 0,
-      width: DEFAULT_NODE_WIDTH + GROUP_PADDING * 2,
-      height: DEFAULT_NODE_HEIGHT + GROUP_PADDING * 2 + GROUP_HEADER,
+      width: NODE_WIDTH + GROUP_PADDING * 2,
+      height: NODE_HEIGHT + GROUP_PADDING * 2 + GROUP_HEADER,
     };
   }
 
@@ -172,11 +222,11 @@ export function groupBox(
 
   for (const member of members) {
     const at = positionOf(doc, member.id);
-    const size = doc.canvas?.nodes?.[member.id];
+    const size = sizeOf(doc, member.id, sizes);
     minX = Math.min(minX, at.x);
     minY = Math.min(minY, at.y);
-    maxX = Math.max(maxX, at.x + (size?.w ?? DEFAULT_NODE_WIDTH));
-    maxY = Math.max(maxY, at.y + (size?.h ?? DEFAULT_NODE_HEIGHT));
+    maxX = Math.max(maxX, at.x + size.w);
+    maxY = Math.max(maxY, at.y + size.h);
   }
 
   return {
@@ -194,14 +244,14 @@ export function groupBox(
  * the patch the user drew, and hiding them would make an AI pipeline invisible
  * on the canvas that is supposed to show the whole song.
  */
-export function project(doc: StudioProject): Projection {
+export function project(doc: StudioProject, sizes: NodeSizes = {}): Projection {
   const byTrack = membersByTrack(doc);
   const nodes: FlowNode[] = [];
 
   const boxes = new Map<string, GroupBox>();
   for (const track of doc.tracks ?? []) {
     const members = byTrack.get(track.id) ?? [];
-    const box = groupBox(doc, members);
+    const box = groupBox(doc, members, sizes);
     boxes.set(track.id, box);
 
     nodes.push({
@@ -235,6 +285,10 @@ export function project(doc: StudioProject): Projection {
         category: definition?.manifest.category ?? "util",
         inputs: portsOf(node, "input"),
         outputs: portsOf(node, "output"),
+        params: (definition?.manifest.params ?? []).map((param) => ({
+          name: param.name,
+          handle: paramPort(param.name),
+        })),
         bypass: node.bypass === true,
         realm: node.realm,
         unknown: node.realm === "rt" && !definition,
@@ -271,6 +325,7 @@ export function moveOp(
   doc: StudioProject,
   nodeId: string,
   position: { x: number; y: number },
+  sizes: NodeSizes = {},
 ): Op | null {
   const node = (doc.graph?.nodes ?? []).find((n) => n.id === nodeId);
   if (!node) return null;
@@ -278,10 +333,19 @@ export function moveOp(
   let absolute = position;
   if (node.track_id) {
     const members = membersByTrack(doc).get(node.track_id) ?? [];
-    const box = groupBox(doc, members);
+    const box = groupBox(doc, members, sizes);
     absolute = { x: position.x + box.x, y: position.y + box.y };
   }
 
+  return moveTo(doc, nodeId, absolute);
+}
+
+/** A move to an absolute position, or null when the node is already there. */
+function moveTo(
+  doc: StudioProject,
+  nodeId: string,
+  absolute: { x: number; y: number },
+): Op | null {
   const current = positionOf(doc, nodeId);
   // Rounded before comparing: Vue Flow reports fractional pixels during a drag,
   // and storing them would make every document differ from itself after a
@@ -293,17 +357,50 @@ export function moveOp(
   return { op: CANVAS_NODE_MOVE, args: { id: nodeId, x, y } };
 }
 
-/** Move operations for a whole drag, skipping the nodes that did not move. */
+/**
+ * Move operations for a whole drag, skipping the nodes that did not move.
+ *
+ * A dragged track group moves its members. The group has no position of its
+ * own to record — it is derived from the members — so the drag becomes one
+ * move per member by the distance the group travelled. Vue Flow does not
+ * report a child's position when its parent is the thing being dragged, so a
+ * member explicitly in the drag and its group both moving cannot happen in one
+ * gesture; an explicit move wins regardless, so nothing is moved twice.
+ */
 export function moveOps(
   doc: StudioProject,
   moves: Array<{ id: string; position: { x: number; y: number } }>,
+  sizes: NodeSizes = {},
 ): Op[] {
-  const ops: Op[] = [];
+  const ops = new Map<string, Op>();
+  const groups: typeof moves = [];
+
   for (const move of moves) {
-    const op = moveOp(doc, move.id, move.position);
-    if (op) ops.push(op);
+    if (trackIdOf(move.id) !== null) {
+      groups.push(move);
+      continue;
+    }
+    const op = moveOp(doc, move.id, move.position, sizes);
+    if (op) ops.set(move.id, op);
   }
-  return ops;
+
+  if (groups.length > 0) {
+    const byTrack = membersByTrack(doc);
+    for (const move of groups) {
+      const members = byTrack.get(trackIdOf(move.id)!) ?? [];
+      const box = groupBox(doc, members, sizes);
+      const dx = move.position.x - box.x;
+      const dy = move.position.y - box.y;
+      for (const member of members) {
+        if (ops.has(member.id)) continue;
+        const at = positionOf(doc, member.id);
+        const op = moveTo(doc, member.id, { x: at.x + dx, y: at.y + dy });
+        if (op) ops.set(member.id, op);
+      }
+    }
+  }
+
+  return [...ops.values()];
 }
 
 /**
@@ -316,13 +413,17 @@ export function moveOps(
 export function autoLayoutOps(
   doc: StudioProject,
   direction: LayoutDirection = "LR",
+  sizes: NodeSizes = {},
 ): Op[] {
-  const nodes = (doc.graph?.nodes ?? []).map((node) => ({
-    id: node.id,
-    parentNode: node.track_id ? groupId(node.track_id) : undefined,
-    width: doc.canvas?.nodes?.[node.id]?.w ?? DEFAULT_NODE_WIDTH,
-    height: doc.canvas?.nodes?.[node.id]?.h ?? DEFAULT_NODE_HEIGHT,
-  }));
+  const nodes = (doc.graph?.nodes ?? []).map((node) => {
+    const size = sizeOf(doc, node.id, sizes);
+    return {
+      id: node.id,
+      parentNode: node.track_id ? groupId(node.track_id) : undefined,
+      width: size.w,
+      height: size.h,
+    };
+  });
 
   const edges = (doc.graph?.edges ?? []).map((edge) => ({
     source: edge.from.node,

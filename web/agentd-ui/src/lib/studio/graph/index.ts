@@ -32,12 +32,16 @@ export {
   GROUP_PADDING,
   GROUP_PREFIX,
   GROUP_TYPE,
+  NODE_HEIGHT,
   NODE_TYPE,
+  NODE_WIDTH,
   type FlowEdge,
   type FlowGroupData,
   type FlowNode,
   type FlowNodeData,
   type GroupBox,
+  type NodeSizes,
+  type ParamHandle,
   type Projection,
 } from "./projection";
 export {

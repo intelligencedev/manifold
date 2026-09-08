@@ -277,6 +277,7 @@ describe("GraphNode", () => {
     category: "util",
     inputs: [{ name: "in", kind: "audio" as const, channels: 2 }],
     outputs: [{ name: "out", kind: "audio" as const, channels: 2 }],
+    params: [{ name: "gain", handle: "param:gain" }],
     bypass: false,
     realm: "rt",
     unknown: false,
@@ -301,6 +302,25 @@ describe("GraphNode", () => {
   it("marks a job-realm node as offline work", () => {
     const wrapper = mountCard({ ...base, realm: "job" });
     expect(wrapper.text()).toContain("Runs offline");
+  });
+
+  it("draws a labelled socket for every port and every parameter", () => {
+    const wrapper = mountCard(base);
+    const inputs = wrapper.find('[aria-label="Inputs"]');
+    const outputs = wrapper.find('[aria-label="Outputs"]');
+
+    // A parameter is an input: it is where a modulation wire lands, and a
+    // socket that only appears once wired cannot be wired in the first place.
+    expect(inputs.text()).toContain("in");
+    expect(inputs.text()).toContain("gain");
+    expect(outputs.text()).toContain("out");
+
+    // Handle ids are what an edge's port names resolve against, so the
+    // parameter's socket must carry the `param:` form the document uses.
+    const ids = wrapper
+      .findAll("handle-stub")
+      .map((handle) => handle.attributes("id"));
+    expect(ids).toEqual(["in", "param:gain", "out"]);
   });
 });
 

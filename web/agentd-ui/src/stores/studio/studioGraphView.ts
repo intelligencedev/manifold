@@ -18,6 +18,7 @@ import {
   validateGraph,
   type Clipboard,
   type Diagnostic,
+  type NodeSizes,
 } from "@/lib/studio/graph";
 import { allNodeDefinitions } from "@/lib/studio/engine/nodes";
 import {
@@ -67,9 +68,20 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
    */
   const lastRefusal = ref("");
   const clipboard = ref<Clipboard | null>(null);
+  /**
+   * What Vue Flow measured each card at.
+   *
+   * View state, not document state: a card's height is a fact about this
+   * build's rendering, and the document is shared with clients that render
+   * nothing. Track groups are sized from it, which is what keeps a group
+   * fitting its members rather than a guess at them.
+   */
+  const sizes = ref<NodeSizes>({});
 
   const flow = computed(() =>
-    options.doc.value ? project(options.doc.value) : { nodes: [], edges: [] },
+    options.doc.value
+      ? project(options.doc.value, sizes.value)
+      : { nodes: [], edges: [] },
   );
 
   const diagnostics = computed<Diagnostic[]>(() =>
@@ -159,7 +171,18 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
     return { ok: true };
   }
 
-  /** Whether a wire may be dropped here, for Vue Flow's own validation. */
+  /**
+   * Whether a wire may be dropped here, for Vue Flow's own validation.
+   *
+   * Vue Flow asks this about every edge it is handed, not only about a wire
+   * being dragged — each time the edge array is replaced it re-validates the
+   * lot. An edge already in the document must therefore answer yes, whatever
+   * `canConnect` would say: that check refuses a duplicate of an existing
+   * edge, which is exactly what an existing edge looks like, and refusing it
+   * makes Vue Flow drop every wire the moment anything else changes. Whether
+   * such an edge is *sound* is the diagnostics strip's job; hiding it is not
+   * an answer.
+   */
   function isValidConnection(connection: {
     source?: string | null;
     target?: string | null;
@@ -170,7 +193,41 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
     if (!doc) return false;
     const edge = connectionToEdge(connection, "");
     if (!edge) return false;
+    if (hasEdge(doc, edge)) return true;
     return canConnect(doc, edge.from, edge.to).ok;
+  }
+
+  /** Whether the document already holds this exact wire. */
+  function hasEdge(
+    doc: StudioProject,
+    edge: { from: { node: string; port: string }; to: { node: string; port: string } },
+  ): boolean {
+    return (doc.graph?.edges ?? []).some(
+      (existing) =>
+        existing.from.node === edge.from.node &&
+        existing.from.port === edge.from.port &&
+        existing.to.node === edge.to.node &&
+        existing.to.port === edge.to.port,
+    );
+  }
+
+  /**
+   * Records what the canvas measured.
+   *
+   * Only sizes that changed are written, so a resize observer reporting the
+   * same numbers again does not recompute every group for nothing.
+   */
+  function setNodeSizes(
+    entries: Array<{ id: string; w: number; h: number }>,
+  ): void {
+    let next: Record<string, { w: number; h: number }> | null = null;
+    for (const entry of entries) {
+      const current = sizes.value[entry.id];
+      if (current && current.w === entry.w && current.h === entry.h) continue;
+      next ??= { ...sizes.value };
+      next[entry.id] = { w: entry.w, h: entry.h };
+    }
+    if (next) sizes.value = next;
   }
 
   function removeEdges(ids: readonly string[]): void {
@@ -261,7 +318,7 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
   ): void {
     const doc = options.doc.value;
     if (!doc || locked.value) return;
-    apply(moveOps(doc, moves), "Move", "graph-move");
+    apply(moveOps(doc, moves, sizes.value), "Move", "graph-move");
   }
 
   /**
@@ -427,7 +484,7 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
   function autoLayout(direction: "LR" | "TB" = "LR"): void {
     const doc = options.doc.value;
     if (!doc || locked.value) return;
-    apply(autoLayoutOps(doc, direction), "Auto layout");
+    apply(autoLayoutOps(doc, direction, sizes.value), "Auto layout");
   }
 
   return {
@@ -450,6 +507,7 @@ export function createStudioGraphView(options: StudioGraphViewOptions) {
     setParams,
     setModulationAmount,
     moveNodes,
+    setNodeSizes,
     copy,
     paste,
     duplicate,

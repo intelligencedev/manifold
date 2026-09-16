@@ -29,40 +29,58 @@ async function openDefaultSong(page: Page): Promise<{ name: string }> {
   );
 
   await page.goto("/studio/inspector-test");
-  const inspector = page.locator(".inspector-pane");
-  await expect(inspector).toContainText("Nothing selected");
-  await page.locator('.vue-flow__node[data-id="synth-lead"]').click();
-  await expect(inspector.locator("select")).toHaveCount(2);
-  await expect(inspector).toContainText("cutoff");
-  await expect(inspector).toContainText("resonance");
+  return { name: document.name };
+}
 
-  await page.locator('.vue-flow__node[data-id="lfo-filter"]').click();
-  await expect(inspector).toContainText("Filter Sweep");
-  await expect(inspector).toContainText("rate");
+test.describe("the default song in the studio", () => {
+  // The desktop window opens at 1440x920. Playwright's 1280x720 default leaves
+  // the canvas about 350px wide once the sidebar, track list, palette, and
+  // inspector take theirs, and fitView cannot zoom below 0.5, so the LFO at
+  // (40, 400) would sit behind the palette and be unclickable.
+  test.use({ viewport: { width: 1440, height: 920 } });
 
-  await page.locator('.vue-flow__node[data-id="in-lead"]').click();
-  await expect(inspector).toContainText("This node has nothing to configure.");
+  test("inspector shows node parameters and the arrangement round-trips a note edit", async ({
+    page,
+  }) => {
+    const { name } = await openDefaultSong(page);
 
-  let savedPitch: number | undefined;
-  await page.route("**/api/studio/projects/inspector-test/ops", (route) => {
-    const batch = route.request().postDataJSON();
-    savedPitch = batch.ops.find(
-      (op: { op: string }) => op.op === "notes.update",
-    )?.args.notes[0].pitch;
-    return route.fulfill({
-      json: { version: 2, name: document.name, inverse: [] },
+    const inspector = page.locator(".inspector-pane");
+    await expect(inspector).toContainText("Nothing selected");
+    await page.locator('.vue-flow__node[data-id="synth-lead"]').click();
+    await expect(inspector.locator("select")).toHaveCount(2);
+    await expect(inspector).toContainText("cutoff");
+    await expect(inspector).toContainText("resonance");
+
+    await page.locator('.vue-flow__node[data-id="lfo-filter"]').click();
+    await expect(inspector).toContainText("Filter Sweep");
+    await expect(inspector).toContainText("rate");
+
+    await page.locator('.vue-flow__node[data-id="in-lead"]').click();
+    await expect(inspector).toContainText(
+      "This node has nothing to configure.",
+    );
+
+    let savedPitch: number | undefined;
+    await page.route("**/api/studio/projects/inspector-test/ops", (route) => {
+      const batch = route.request().postDataJSON();
+      savedPitch = batch.ops.find(
+        (op: { op: string }) => op.op === "notes.update",
+      )?.args.notes[0].pitch;
+      return route.fulfill({
+        json: { version: 2, name, inverse: [] },
+      });
     });
+    await page.getByRole("button", { name: "Arp", exact: true }).click();
+    const pitch = page.getByRole("spinbutton", {
+      name: "Pitch for note n-1",
+      exact: true,
+    });
+    await pitch.fill("72");
+    // Blur commits the edit; immediately leaving must drain the 400ms debounce.
+    await page.getByRole("button", { name: "All songs", exact: true }).click();
+    await expect(page).toHaveURL(/\/studio$/);
+    expect(savedPitch).toBe(72);
   });
-  await page.getByRole("button", { name: "Arp", exact: true }).click();
-  const pitch = page.getByRole("spinbutton", {
-    name: "Pitch for note n-1",
-    exact: true,
-  });
-  await pitch.fill("72");
-  // Blur commits the edit; immediately leaving must drain the 400ms debounce.
-  await page.getByRole("button", { name: "All songs", exact: true }).click();
-  await expect(page).toHaveURL(/\/studio$/);
-  expect(savedPitch).toBe(72);
 });
 
 /**

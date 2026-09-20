@@ -21,9 +21,17 @@ type Evidence struct {
 
 // QueryResult is the outcome of one zero-token retrieval.
 type QueryResult struct {
-	Route    Route
-	Profile  QueryProfile
-	Evidence []Evidence
+	Route             Route
+	Profile           QueryProfile
+	Evidence          []Evidence
+	Semantic          SemanticSelection
+	SemanticProfile   SemanticSelection
+	SnapshotRevision  uint64
+	SnapshotFresh     bool
+	IndexedTurns      int
+	CandidateTurnIDs  []string
+	IndexSyncStatus   string
+	IndexSkippedTurns int
 }
 
 // Stats summarizes index state.
@@ -39,8 +47,8 @@ type Stats struct {
 // Index is the in-memory Zero-Mem substrate over one tenant's interaction
 // traces. Raw turns are the source of record; the entity-context graph,
 // temporal hierarchy, and lexical/dense indexes are derived views that are
-// rebuilt deterministically from them. All operations are token-free; no LLM
-// is invoked anywhere.
+// rebuilt deterministically from them. Deterministic retrieval remains the
+// baseline; an optional Jev selector can judge a bounded snapshot afterward.
 type Index struct {
 	mu       sync.RWMutex
 	cfg      Config
@@ -56,6 +64,10 @@ type Index struct {
 	sessionOrder []string
 	seenTurnIDs  map[string]bool
 	sessionSeq   map[string]int64
+	revision     uint64
+	selector     SemanticSelector
+	profiler     SemanticProfiler
+	verifier     AnswerVerifier
 }
 
 // NewIndex builds an empty index. A nil embedder falls back to the hash
@@ -88,33 +100,59 @@ func (ix *Index) IngestTurn(ctx context.Context, id, sessionID, speaker, text st
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("zeromem: empty turn text")
 	}
+	ix.mu.RLock()
+	if id != "" && ix.seenTurnIDs[id] {
+		ix.mu.RUnlock()
+		return nil
+	}
+	ix.mu.RUnlock()
+
+	vec, err := embedTurnText(ctx, ix.embedder, text)
+	if err != nil {
+		return fmt.Errorf("zeromem: embed turn: %w", err)
+	}
+
+	entities := ix.ner.Extract(text)
+	entityVectors := make(map[string][]float32, len(entities))
+	if len(entities) > 0 {
+		unique := make([]Entity, 0, len(entities))
+		for _, entity := range entities {
+			if _, ok := entityVectors[entity.Canon]; ok {
+				continue
+			}
+			entityVectors[entity.Canon] = nil
+			unique = append(unique, entity)
+		}
+		displays := make([]string, len(unique))
+		for i, entity := range unique {
+			displays[i] = entity.Display
+		}
+		vectors, err := ix.embedder.Embed(ctx, displays)
+		if err != nil {
+			return fmt.Errorf("zeromem: embed entities: %w", err)
+		}
+		if len(vectors) != len(unique) {
+			return fmt.Errorf("zeromem: embedding returned %d entity vectors for %d entities", len(vectors), len(unique))
+		}
+		for i, entity := range unique {
+			if len(vectors[i]) == 0 || len(vectors[i]) != len(vec) {
+				return fmt.Errorf("zeromem: entity embedding dimension %d does not match turn dimension %d", len(vectors[i]), len(vec))
+			}
+			entityVectors[entity.Canon] = vectors[i]
+		}
+	}
+
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
 	if id != "" && ix.seenTurnIDs[id] {
 		return nil
 	}
-
 	idx := uint32(len(ix.turns))
-	vecs, err := ix.embedder.Embed(ctx, []string{text})
-	if err != nil {
-		return fmt.Errorf("zeromem: embed turn: %w", err)
-	}
-	vec := vecs[0]
-
-	entities := ix.ner.Extract(text)
 	fresh := ix.graph.AddTurn(idx, entities)
-	if len(fresh) > 0 {
-		displays := make([]string, len(fresh))
-		for i, eid := range fresh {
-			displays[i] = ix.graph.Entities[eid].Display
-		}
-		entityVecs, err := ix.embedder.Embed(ctx, displays)
-		if err != nil {
-			return fmt.Errorf("zeromem: embed entities: %w", err)
-		}
-		ix.entityVecs = append(ix.entityVecs, entityVecs...)
+	for _, eid := range fresh {
+		entity := ix.graph.Entities[eid]
+		ix.entityVecs = append(ix.entityVecs, entityVectors[entity.Canon])
 	}
-
 	ix.sessionSeq[sessionID]++
 	turn := Turn{
 		ID:          id,
@@ -131,6 +169,7 @@ func (ix *Index) IngestTurn(ctx context.Context, id, sessionID, speaker, text st
 	}
 	ix.turnVecs = append(ix.turnVecs, vec)
 	ix.turns = append(ix.turns, turn)
+	ix.revision++
 	if id != "" {
 		ix.seenTurnIDs[id] = true
 	}
@@ -143,21 +182,84 @@ func (ix *Index) Profile(query string) QueryProfile {
 	return BuildProfile(query, ix.ner)
 }
 
+// SetSemanticSelector enables the optional Jev-assisted selection stage for
+// future queries. The selector is shared across the index's immutable query
+// snapshots and must not retain tenant-specific state.
+func (ix *Index) SetSemanticSelector(selector SemanticSelector) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	ix.selector = selector
+}
+
+// SetSemanticProfiler enables optional typed query profiling for future
+// queries. It is independent from candidate selection so either stage can be
+// rolled out or measured separately.
+func (ix *Index) SetSemanticProfiler(profiler SemanticProfiler) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	ix.profiler = profiler
+}
+
+// SetAnswerVerifier installs the optional post-reader support hook.
+func (ix *Index) SetAnswerVerifier(verifier AnswerVerifier) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	ix.verifier = verifier
+}
+
+// VerifyAnswer delegates a completed answer check to the configured semantic
+// verifier. Callers should treat unavailable or low-confidence results as
+// advisory and keep the original evidence available.
+func (ix *Index) VerifyAnswer(ctx context.Context, query, answer string, evidence []string) (AnswerVerification, error) {
+	ix.mu.RLock()
+	verifier := ix.verifier
+	ix.mu.RUnlock()
+	if verifier == nil {
+		return AnswerVerification{FallbackReason: "evaluator_unavailable"}, nil
+	}
+	return verifier.VerifyAnswer(ctx, query, answer, evidence)
+}
+
 // Query runs the full zero-token pipeline: profile, route, dual-view
 // retrieval, fusion, evidence closure, and deterministic calibration.
 func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult, error) {
 	profile := ix.Profile(query)
+	ix.mu.RLock()
+	baseCfg := ix.cfg
+	profiler := ix.profiler
+	hasTurns := len(ix.turns) > 0
+	ix.mu.RUnlock()
+	profileDiag := SemanticSelection{FallbackReason: "disabled", QuestionVersion: baseCfg.Semantic.QuestionVersion, ThresholdProfile: baseCfg.Semantic.ThresholdProfile}
+	if hasTurns && profiler != nil && modeEnabled(baseCfg.Semantic.Mode) {
+		profiled, diag, profileErr := profiler.Profile(ctx, query, profile)
+		profileDiag = diag
+		if profileErr == nil && diag.Applied && strings.EqualFold(strings.TrimSpace(baseCfg.Semantic.Mode), "active") {
+			profile = profiled
+		} else if profileErr != nil {
+			profileDiag.FallbackReason = "evaluation_error"
+		}
+	} else if hasTurns && modeEnabled(baseCfg.Semantic.Mode) {
+		profileDiag.FallbackReason = "evaluator_unavailable"
+	}
 	route := RouteQuery(&profile)
 
 	ix.mu.RLock()
-	defer ix.mu.RUnlock()
 
 	cfg := ix.cfg
+	snapshotRevision := ix.revision
 	if topK > 0 {
 		cfg.TopK = topK
 	}
-	result := QueryResult{Route: route, Profile: profile}
+	result := QueryResult{Route: route, Profile: profile, SemanticProfile: profileDiag, SnapshotRevision: snapshotRevision, SnapshotFresh: true, IndexedTurns: len(ix.turns)}
 	if len(ix.turns) == 0 {
+		result.Semantic = SemanticSelection{
+			FallbackReason:   "empty_index",
+			QuestionVersion:  cfg.Semantic.QuestionVersion,
+			ThresholdProfile: cfg.Semantic.ThresholdProfile,
+			SnapshotRevision: snapshotRevision,
+			SnapshotFresh:    true,
+		}
+		ix.mu.RUnlock()
 		return result, nil
 	}
 
@@ -165,6 +267,7 @@ func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult
 	inputs := append([]string{query}, profile.Subjects...)
 	vecs, err := ix.embedder.Embed(ctx, inputs)
 	if err != nil {
+		ix.mu.RUnlock()
 		return result, fmt.Errorf("zeromem: embed query: %w", err)
 	}
 	queryVec := vecs[0]
@@ -194,9 +297,55 @@ func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult
 		sessionOrder: ix.sessionOrder,
 	}, &cfg)
 
-	main := fuse(graphScores, hierScores, gw, hw, cfg.TopK)
-	closed := closeEvidence(main, ix.graph, ix.turns, &cfg)
-	finalSet := calibrateEvidence(closed, ix.turns, &profile, ix.sessionOrder, &cfg)
+	keep := cfg.CandidateK
+	if keep < cfg.TopK {
+		keep = cfg.TopK
+	}
+	main := fuse(graphScores, hierScores, gw, hw, keep)
+	closureMain := main
+	if len(closureMain) > cfg.TopK {
+		closureMain = closureMain[:cfg.TopK]
+	}
+	closed := closeEvidence(closureMain, ix.graph, ix.turns, &cfg)
+	// Keep the wider fused pool available for semantic reranking while limiting
+	// deterministic closure expansion to the original TopK mains. This preserves
+	// supporting context in the baseline path and avoids turning every nearby
+	// candidate into a main item.
+	for _, candidate := range main[len(closureMain):] {
+		closed = append(closed, Selected{Turn: candidate.Turn, Score: candidate.Score, Role: RoleMain, Anchor: candidate.Turn})
+	}
+	candidates := semanticCandidates(closed, ix.turns)
+	result.CandidateTurnIDs = make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		if int(candidate.ID) < len(ix.turns) {
+			result.CandidateTurnIDs = append(result.CandidateTurnIDs, ix.turns[candidate.ID].ID)
+		}
+	}
+	selector := ix.selector
+	ix.mu.RUnlock()
+
+	selected := SemanticSelection{FallbackReason: "disabled", CandidateCount: len(candidates), QuestionVersion: cfg.Semantic.QuestionVersion, ThresholdProfile: cfg.Semantic.ThresholdProfile}
+	semanticSet := closed
+	if modeEnabled(cfg.Semantic.Mode) && selector == nil {
+		selected.FallbackReason = "evaluator_unavailable"
+	}
+	if selector != nil && modeEnabled(cfg.Semantic.Mode) {
+		selection, selectErr := selector.Select(ctx, query, profile, candidates, cfg.TopK)
+		selected = selection
+		if selectErr == nil && selection.Applied && strings.EqualFold(strings.TrimSpace(cfg.Semantic.Mode), "active") {
+			semanticSet = selection.Selected
+		} else if selectErr != nil {
+			selected.FallbackReason = "evaluation_error"
+		}
+	}
+
+	ix.mu.RLock()
+	result.SnapshotRevision = snapshotRevision
+	result.SnapshotFresh = ix.revision == snapshotRevision
+	result.IndexedTurns = len(ix.turns)
+	selected.SnapshotRevision = snapshotRevision
+	selected.SnapshotFresh = result.SnapshotFresh
+	finalSet := calibrateEvidence(semanticSet, ix.turns, &profile, ix.sessionOrder, &cfg)
 
 	result.Evidence = make([]Evidence, 0, len(finalSet))
 	for _, s := range finalSet {
@@ -212,6 +361,8 @@ func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult
 			Role:        s.Role,
 		})
 	}
+	ix.mu.RUnlock()
+	result.Semantic = selected
 	return result, nil
 }
 

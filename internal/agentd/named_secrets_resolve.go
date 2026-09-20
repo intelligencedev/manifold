@@ -48,6 +48,24 @@ func resolveEmbeddingAPIKey(ctx context.Context, store persist.NamedSecretsStore
 	cfg.Embedding.APIKey = value
 }
 
+// resolveZeroMemAPIKey loads the Jev credential from a named server secret.
+// Inline or environment-expanded keys remain valid when no secret is selected.
+func resolveZeroMemAPIKey(ctx context.Context, store persist.NamedSecretsStore, cfg *config.Config) {
+	if cfg == nil || store == nil {
+		return
+	}
+	name := strings.TrimSpace(cfg.Memory.ZeroMem.APIKeySecret)
+	if name == "" {
+		return
+	}
+	value, ok, err := store.GetValue(ctx, systemUserID, name)
+	if err != nil || !ok || strings.TrimSpace(value) == "" {
+		log.Warn().Str("secret", name).Bool("found", ok).Err(err).Msg("zeromem_api_key_secret_unresolved")
+		return
+	}
+	cfg.Memory.ZeroMem.APIKey = value
+}
+
 // resolveTTSAPIKey returns the value behind tts.apiKeySecret, or "" when none is
 // selected or the selection no longer resolves. There is no inline alternative:
 // the speech credential is always a reference to a stored secret. Resolution

@@ -1,6 +1,12 @@
 package observability
 
-import "testing"
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
 
 func TestHasScheme(t *testing.T) {
 	t.Parallel()
@@ -61,5 +67,48 @@ func TestOTLPSignalEndpoint(t *testing.T) {
 				t.Fatalf("otlpSignalEndpoint(%q, %q) = %q, want %q", test.endpoint, test.signal, got, test.want)
 			}
 		})
+	}
+}
+
+func TestProbeOTLPEndpointAcceptsReachableHTTPService(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/metrics" {
+			t.Errorf("probe path = %q, want /v1/metrics", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}))
+	defer server.Close()
+
+	if err := probeOTLPEndpoint(context.Background(), server.URL); err != nil {
+		t.Fatalf("probeOTLPEndpoint() error = %v", err)
+	}
+}
+
+func TestProbeOTLPEndpointReportsTransportFailure(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
+	endpoint := server.URL
+	server.Close()
+
+	err := probeOTLPEndpoint(context.Background(), endpoint)
+	if err == nil {
+		t.Fatal("probeOTLPEndpoint() error = nil, want transport failure")
+	}
+	if !strings.Contains(err.Error(), "OTLP collector is unreachable") {
+		t.Fatalf("probeOTLPEndpoint() error = %v, want unreachable context", err)
+	}
+}
+
+func TestProbeOTLPEndpointSupportsBareHostPort(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	address := strings.TrimPrefix(server.URL, "http://")
+	if err := probeOTLPEndpoint(context.Background(), address); err != nil {
+		t.Fatalf("probeOTLPEndpoint() error = %v", err)
 	}
 }

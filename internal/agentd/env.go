@@ -1,10 +1,7 @@
 package agentd
 
-import "github.com/joho/godotenv"
+import "manifold/internal/config"
 
 func loadEnv() error {
-	if err := godotenv.Load(".env"); err != nil {
-		return godotenv.Load("example.env")
-	}
-	return nil
+	return config.LoadEnv()
 }

@@ -1,0 +1,14 @@
+{
+  "version": "zeromem-phase1-v1",
+  "cases_file": "phase1_cases.json",
+  "calibration_split": "calibration",
+  "heldout_split": "heldout",
+  "question_version": "zeromem-v1",
+  "threshold_profile": "phase1-default",
+  "min_confidence": 0.55,
+  "correction_confidence": 0.8,
+  "candidate_limit": 32,
+  "max_pairs": 8,
+  "max_questions": 64,
+  "metrics_status": "pending_live_evaluation"
+}

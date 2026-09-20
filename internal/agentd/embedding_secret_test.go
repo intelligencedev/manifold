@@ -57,6 +57,20 @@ func TestResolveEmbeddingAPIKey_KeepsInlineKeyWhenSecretMissing(t *testing.T) {
 	}
 }
 
+func TestResolveZeroMemAPIKey_LoadsSelectedSecret(t *testing.T) {
+	t.Parallel()
+
+	store := newTestSecretsStore(t, "JEV_KEY", "jev-secret")
+	cfg := &config.Config{}
+	cfg.Memory.ZeroMem.APIKeySecret = "JEV_KEY"
+
+	resolveZeroMemAPIKey(context.Background(), store, cfg)
+
+	if cfg.Memory.ZeroMem.APIKey != "jev-secret" {
+		t.Fatalf("expected Jev key to be loaded, got %q", cfg.Memory.ZeroMem.APIKey)
+	}
+}
+
 // Selecting a secret must persist the reference only. The resolved plaintext
 // lives in cfg.Embedding.APIKey at runtime and must never reach config.yaml.
 func TestPersistToConfigYAML_WritesSecretReferenceNotThePlaintextKey(t *testing.T) {

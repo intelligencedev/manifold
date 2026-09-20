@@ -15,7 +15,7 @@ import (
 // Load reads configuration from YAML files, with optional ${VAR} expansion from
 // the current environment or a loaded .env file.
 func Load() (Config, error) {
-	_ = godotenv.Overload()
+	_ = LoadEnv()
 
 	cfg := Config{}
 	cfg.Tokenization.FallbackToHeuristic = true
@@ -43,6 +43,27 @@ func Load() (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// LoadEnv loads the desktop environment file first and the current-working
+// directory file second. The latter intentionally wins for local development;
+// the home-directory file makes Finder-launched desktop apps independent of
+// their process working directory. If neither is present, example.env remains
+// the development fallback.
+func LoadEnv() error {
+	loaded := false
+	if path := DefaultEnvPath(); strings.TrimSpace(path) != "" {
+		if err := godotenv.Overload(path); err == nil {
+			loaded = true
+		}
+	}
+	if err := godotenv.Overload(".env"); err == nil {
+		loaded = true
+	}
+	if loaded {
+		return nil
+	}
+	return godotenv.Overload("example.env")
 }
 
 func loadMainConfig(path string, cfg *Config) error {
@@ -464,6 +485,34 @@ func validateConfigExec(cfg *Config) error {
 }
 
 func validateConfigMemory(cfg *Config) error {
+	zero := cfg.Memory.ZeroMem
+	switch strings.ToLower(strings.TrimSpace(zero.Mode)) {
+	case "off", "shadow", "active":
+	default:
+		return fmt.Errorf("memory.zeroMem.mode must be off, shadow, or active (got %q)", zero.Mode)
+	}
+	switch strings.ToLower(strings.TrimSpace(zero.Provider)) {
+	case "typesafe", "direct", "vercel", "gateway", "openrouter", "open-router":
+	default:
+		return fmt.Errorf("memory.zeroMem.provider must be typesafe, direct, vercel, gateway, or openrouter (got %q)", zero.Provider)
+	}
+	if zero.TimeoutMs < 0 {
+		return fmt.Errorf("memory.zeroMem.timeoutMs must be non-negative")
+	}
+	if zero.MaxRetries < 0 {
+		return fmt.Errorf("memory.zeroMem.maxRetries must be non-negative")
+	}
+	if zero.MaxConcurrent < 0 {
+		return fmt.Errorf("memory.zeroMem.maxConcurrent must be non-negative")
+	}
+	for name, value := range map[string]float64{
+		"minConfidence":        zero.MinConfidence,
+		"correctionConfidence": zero.CorrectionConfidence,
+	} {
+		if value < 0 || value > 1 {
+			return fmt.Errorf("memory.zeroMem.%s must be between 0 and 1 (got %g)", name, value)
+		}
+	}
 	if cfg.EvolvingMemory.RetrievalSimilarityThreshold < 0 || cfg.EvolvingMemory.RetrievalSimilarityThreshold > 1 {
 		return fmt.Errorf("evolvingMemory.retrievalSimilarityThreshold must be between 0 and 1 (got %g)", cfg.EvolvingMemory.RetrievalSimilarityThreshold)
 	}

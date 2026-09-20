@@ -32,6 +32,17 @@ func DefaultConfigPath() string {
 	return filepath.Join(dir, "config.yaml")
 }
 
+// DefaultEnvPath returns the stable desktop environment file path
+// (~/.manifold/.env). A repository-local .env remains supported for local
+// development, but packaged desktop launches should use this path.
+func DefaultEnvPath() string {
+	dir, err := DefaultConfigDir()
+	if err != nil {
+		return ".env"
+	}
+	return filepath.Join(dir, ".env")
+}
+
 // DefaultLogPath returns the conventional log file path under ~/.manifold/logs
 // for deployments that explicitly opt into file logging.
 func DefaultLogPath() string {

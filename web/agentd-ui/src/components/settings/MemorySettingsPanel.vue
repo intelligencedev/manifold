@@ -45,6 +45,7 @@
         <h3 class="text-sm font-semibold text-foreground">Retrieval budget</h3>
         <p class="mt-1 text-xs text-subtle-foreground">
           Shared limits for how much memory context is injected into a turn.
+          Zero-Mem uses the dedicated timeout in its semantic section.
         </p>
       </header>
       <div class="grid gap-3 sm:grid-cols-3">
@@ -73,6 +74,80 @@
             class="h-4 w-4"
           />
           <span class="text-sm text-foreground">Include recent window</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Jev-assisted Zero-Mem -->
+    <section
+      class="rounded-lg border border-border/60 bg-surface-muted/20 px-4 py-4"
+    >
+      <header class="mb-3">
+        <h3 class="text-sm font-semibold text-foreground">
+          Zero-Mem semantic selection
+        </h3>
+        <p class="mt-1 text-xs leading-relaxed text-subtle-foreground">
+          Optionally use Jev to profile queries and select evidence while
+          preserving the original conversation text. The selected secret is
+          stored by name; its value is never written to config.yaml.
+        </p>
+      </header>
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <label class="space-y-1">
+          <span class="field-label">Mode</span>
+          <DropdownSelect
+            id="zeromem-mode"
+            v-model="draft.zeroMem.mode"
+            :options="zeroMemModeOptions"
+            aria-label="Zero-Mem semantic mode"
+          />
+        </label>
+        <label class="space-y-1">
+          <span class="field-label">Provider</span>
+          <DropdownSelect
+            id="zeromem-provider"
+            v-model="draft.zeroMem.provider"
+            :options="zeroMemProviderOptions"
+            aria-label="Zero-Mem Jev provider"
+            @update:model-value="zeroMemProviderChanged"
+          />
+        </label>
+        <label class="space-y-1">
+          <span class="field-label">Model</span>
+          <input
+            v-model="draft.zeroMem.model"
+            type="text"
+            class="field-input"
+            :placeholder="
+              draft.zeroMem.provider === 'openrouter'
+                ? '~typesafe/jev-latest'
+                : 'jev-latest'
+            "
+          />
+        </label>
+        <label class="space-y-1 sm:col-span-2 lg:col-span-1">
+          <span class="field-label">Manifold secret</span>
+          <DropdownSelect
+            id="zeromem-api-key-secret"
+            v-model="draft.zeroMem.apiKeySecret"
+            :options="zeroMemSecretOptions"
+            :disabled="namedSecretsLoading"
+            aria-label="Named secret for the Zero-Mem Jev API key"
+          />
+          <p class="text-[11px] text-faint-foreground">
+            Create or manage values under Settings → Secrets. New Zero-Mem
+            runs use the selected secret after saving.
+          </p>
+        </label>
+        <label class="space-y-1">
+          <span class="field-label">Total timeout (ms)</span>
+          <input
+            v-model.number="draft.zeroMem.timeoutMs"
+            type="number"
+            min="5000"
+            step="500"
+            class="field-input"
+          />
         </label>
       </div>
     </section>
@@ -499,12 +574,16 @@ import {
   type Specialist,
   type AgentdSettings,
 } from "@/api/client";
+import type { NamedSecret } from "@/api/secrets";
+import DropdownSelect from "@/components/DropdownSelect.vue";
 
 defineOptions({ name: "MemorySettingsPanel" });
 
 const props = defineProps<{
   settings: AgentdSettings;
   saving?: boolean;
+  namedSecrets?: NamedSecret[];
+  namedSecretsLoading?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -539,6 +618,7 @@ type MemoryDraft = {
   belief: Record<string, any>;
   magma: Record<string, any>;
   transit: Record<string, any>;
+  zeroMem: Record<string, any>;
 };
 
 const jobs = [
@@ -576,7 +656,44 @@ const jobs = [
 
 const memoryEnabled = ref(false);
 const specialists = ref<Specialist[]>([]);
+const zeroMemBaseline = ref("");
 const draft = reactive<MemoryDraft>(emptyDraft());
+
+const zeroMemModeOptions = [
+  { id: "off", label: "Off", value: "off" },
+  { id: "shadow", label: "Shadow (measure only)", value: "shadow" },
+  { id: "active", label: "Active (rerank evidence)", value: "active" },
+];
+
+const zeroMemProviderOptions = [
+  { id: "typesafe", label: "TypeSafe direct", value: "typesafe" },
+  { id: "openrouter", label: "OpenRouter", value: "openrouter" },
+  { id: "vercel", label: "Vercel AI Gateway", value: "vercel" },
+];
+
+const zeroMemSecretOptions = computed(() => {
+  const options = [
+    { id: "", label: "None (use environment/config key)", value: "" },
+    ...(props.namedSecrets ?? [])
+      .filter((secret) => secret.name)
+      .map((secret) => ({
+        id: secret.name,
+        label: secret.description
+          ? `${secret.name} — ${secret.description}`
+          : secret.name,
+        value: secret.name,
+      })),
+  ];
+  const selected = String(draft.zeroMem.apiKeySecret || "").trim();
+  if (selected && !options.some((option) => option.value === selected)) {
+    options.push({
+      id: selected,
+      label: `${selected} (missing secret)`,
+      value: selected,
+    });
+  }
+  return options;
+});
 
 const specialistOptions = computed(() =>
   specialists.value
@@ -688,7 +805,34 @@ function emptyDraft(): MemoryDraft {
       maxBatchSize: 100,
       enableVectorSearch: true,
     },
+    zeroMem: {
+      mode: "off",
+      provider: "typesafe",
+      model: "jev-latest",
+      apiKeySecret: "",
+      timeoutMs: 10000,
+      maxRetries: 0,
+      candidateLimit: 32,
+      maxPairs: 8,
+      maxQuestions: 64,
+      maxConcurrent: 4,
+      maxTextBytes: 2000,
+      minConfidence: 0.55,
+      correctionConfidence: 0.8,
+      questionVersion: "zeromem-v1",
+      thresholdProfile: "phase1-default",
+    },
   };
+}
+
+function zeroMemProviderChanged(provider: unknown) {
+  const value = String(provider || "").trim().toLowerCase();
+  const currentModel = String(draft.zeroMem.model || "").trim();
+  if (value === "openrouter" && (!currentModel || currentModel === "jev-latest")) {
+    draft.zeroMem.model = "~typesafe/jev-latest";
+  } else if (value !== "openrouter" && currentModel === "~typesafe/jev-latest") {
+    draft.zeroMem.model = "jev-latest";
+  }
 }
 
 function hydrate(settings: AgentdSettings) {
@@ -708,6 +852,7 @@ function hydrate(settings: AgentdSettings) {
     asObject(memory.magma),
   );
   const transit = asObject(pickKey(server, "transit"));
+  const zeroMem = asObject(pickKey(memory, "zeroMem"));
   const specialistsCfg = asObject(memory.specialists);
   const instructionsCfg = asObject(memory.instructions);
   const retrieval = asObject(memory.retrieval);
@@ -812,6 +957,20 @@ function hydrate(settings: AgentdSettings) {
     ...next.transit,
     ...transit,
   };
+  next.zeroMem = {
+    ...next.zeroMem,
+    ...zeroMem,
+    mode: str(pickKey(zeroMem, "mode")) || next.zeroMem.mode,
+    provider: str(pickKey(zeroMem, "provider")) || next.zeroMem.provider,
+    model:
+      str(pickKey(zeroMem, "model")) ||
+      (String(pickKey(zeroMem, "provider") || next.zeroMem.provider)
+        .trim()
+        .toLowerCase() === "openrouter"
+        ? "~typesafe/jev-latest"
+        : next.zeroMem.model),
+    apiKeySecret: str(pickKey(zeroMem, "apiKeySecret")),
+  };
 
   Object.assign(draft.retrieval, next.retrieval);
   Object.assign(draft.specialists, next.specialists);
@@ -820,6 +979,8 @@ function hydrate(settings: AgentdSettings) {
   replaceObject(draft.belief, next.belief);
   replaceObject(draft.magma, next.magma);
   replaceObject(draft.transit, next.transit);
+  replaceObject(draft.zeroMem, next.zeroMem);
+  zeroMemBaseline.value = serializeZeroMem(next.zeroMem);
 }
 
 function saveAll() {
@@ -853,6 +1014,9 @@ function saveAll() {
       lifecycle: { ...(draft.magma.lifecycle || {}) },
     },
   };
+  if (serializeZeroMem(draft.zeroMem) !== zeroMemBaseline.value) {
+    memoryPayload.zeroMem = cloneWithout(draft.zeroMem, ["apiKey"]);
+  }
 
   emit("save", {
     memoryEnabled: memoryEnabled.value,
@@ -941,6 +1105,10 @@ function cloneWithout(value: Record<string, any>, keys: string[]) {
     delete clone[key];
   }
   return clone;
+}
+
+function serializeZeroMem(value: Record<string, any>): string {
+  return JSON.stringify(cloneWithout(value, ["apiKey"]));
 }
 
 function str(value: unknown): string {

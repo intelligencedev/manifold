@@ -4,7 +4,15 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
+	"unicode/utf8"
 )
+
+// maxEmbeddingChunkBytes keeps each remote embedding request comfortably
+// below common 8K-token context limits, even for text with an unfavorable
+// byte-to-token ratio. Chunks are submitted separately because some embedding
+// servers apply the context limit to the whole input batch.
+const maxEmbeddingChunkBytes = 6 * 1024
 
 // Embedder produces dense vectors for indexing and query anchoring. These
 // representations support seeding and scoring only; they never generate or
@@ -39,6 +47,62 @@ func l2Normalize(v []float32) {
 	for i := range v {
 		v[i] *= inv
 	}
+}
+
+func embedTurnText(ctx context.Context, embedder Embedder, text string) ([]float32, error) {
+	chunks := splitEmbeddingText(text, maxEmbeddingChunkBytes)
+	var combined []float32
+	for _, chunk := range chunks {
+		vectors, err := embedder.Embed(ctx, []string{chunk})
+		if err != nil {
+			return nil, err
+		}
+		if len(vectors) != 1 || len(vectors[0]) == 0 {
+			return nil, fmt.Errorf("zeromem: embedding returned %d vectors for one text chunk", len(vectors))
+		}
+		if combined == nil {
+			combined = make([]float32, len(vectors[0]))
+		} else if len(combined) != len(vectors[0]) {
+			return nil, fmt.Errorf("zeromem: embedding dimension changed from %d to %d", len(combined), len(vectors[0]))
+		}
+		for i, value := range vectors[0] {
+			combined[i] += value
+		}
+	}
+	if len(combined) == 0 {
+		return nil, fmt.Errorf("zeromem: embedding text is empty")
+	}
+	l2Normalize(combined)
+	return combined, nil
+}
+
+func splitEmbeddingText(text string, maxBytes int) []string {
+	remaining := strings.TrimSpace(text)
+	if remaining == "" || maxBytes <= 0 {
+		return nil
+	}
+	chunks := make([]string, 0, 1+len(remaining)/maxBytes)
+	for len(remaining) > maxBytes {
+		cut := maxBytes
+		for cut > 0 && !utf8.RuneStart(remaining[cut]) {
+			cut--
+		}
+		if cut == 0 {
+			cut = maxBytes
+		}
+		if boundary := strings.LastIndexAny(remaining[:cut], " \t\r\n"); boundary >= cut/2 {
+			cut = boundary + 1
+		}
+		chunk := strings.TrimSpace(remaining[:cut])
+		if chunk != "" {
+			chunks = append(chunks, chunk)
+		}
+		remaining = strings.TrimSpace(remaining[cut:])
+	}
+	if remaining != "" {
+		chunks = append(chunks, remaining)
+	}
+	return chunks
 }
 
 // HashEmbedder is a deterministic signed feature-hashing embedder over tokens

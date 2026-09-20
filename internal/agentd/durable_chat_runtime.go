@@ -212,6 +212,7 @@ func (a *app) handleDurableChatRunError(exec durableChatExecution, err error) (m
 func (a *app) completeDurableChatRun(storeCtx context.Context, exec durableChatExecution, result string, durationMs int64) (map[string]any, error) {
 	result = exec.collector.resultText(result)
 	req := exec.prepared.exec.RunRequest
+	verificationPayload, hasVerification := a.zeroMemAnswerVerification(exec.runCtx, req.ZeroMemEnabled != nil && *req.ZeroMemEnabled, exec.prepared.exec.UserID, req.Prompt, result)
 	if err := a.storeStreamChatTurn(storeCtx, exec.collector, exec.prepared.exec.Engine, streamChatSuccessRequest{
 		Context:    exec.runCtx,
 		StoreCtx:   storeCtx,
@@ -229,6 +230,9 @@ func (a *app) completeDurableChatRun(storeCtx context.Context, exec durableChatE
 		a.publishChatRunEvent(fleet.EventRunFailed, exec.task.ID, req, exec.prepared.exec.UserID, err.Error())
 		a.commitWorkspace(exec.runCtx, exec.prepared.exec.CheckedOutWorkspace)
 		return nil, err
+	}
+	if hasVerification {
+		exec.writer.write(verificationPayload)
 	}
 	exec.writer.write(buildChatStreamFinalPayload(result, durationMs))
 	a.runs.updateStatus(exec.task.ID, "completed", 0)

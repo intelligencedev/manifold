@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"manifold/internal/agent"
+	"manifold/internal/agent/memory/zeromem"
+	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
@@ -70,6 +72,30 @@ func TestBuildChatStreamFinalPayloadIncludesDuration(t *testing.T) {
 
 	if payload["durationMs"] != int64(12437) {
 		t.Fatalf("expected durationMs in payload, got %#v", payload)
+	}
+}
+
+func TestZeroMemAnswerVerificationIsExplicitlyAdvisory(t *testing.T) {
+	t.Parallel()
+	store := newPromptHandlerChatStore()
+	svc := &zeroMemService{
+		chat:     store,
+		embedder: newZeroMemEmbedder(config.EmbeddingConfig{}),
+		selector: answerVerifierSelector{},
+		indexes:  map[int64]*zeromem.Index{},
+		syncDone: map[int64]chan struct{}{},
+	}
+	a := &app{zeroMemSvc: svc}
+	userID := int64(7)
+	payload, ok := a.zeroMemAnswerVerification(context.Background(), true, &userID, "Where do I live?", "Jersey City")
+	if !ok {
+		t.Fatal("expected verification payload")
+	}
+	if payload["type"] != "answer_verification" || payload["advisory"] != true || payload["status"] != "supported" {
+		t.Fatalf("unexpected verification payload: %#v", payload)
+	}
+	if _, ok := a.zeroMemAnswerVerification(context.Background(), false, &userID, "query", "answer"); ok {
+		t.Fatal("disabled Zero-Mem verification should not emit a payload")
 	}
 }
 

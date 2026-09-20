@@ -44,6 +44,21 @@ func TestDispatchBuiltChatTargetMapsNotFoundBuildError(t *testing.T) {
 	}
 }
 
+func TestChatRunRequestFromDispatchOptionsKeepsZeroMemToggle(t *testing.T) {
+	t.Parallel()
+
+	req := chatRunRequestFromDispatchOptions(chatTargetDispatchOptions{
+		Prompt: "query",
+		MemorySettings: chatMemoryRunSettings{
+			MemoryEnabled:  false,
+			ZeroMemEnabled: true,
+		},
+	})
+	if req.ZeroMemEnabled == nil || !*req.ZeroMemEnabled {
+		t.Fatalf("zero-mem toggle was not preserved: %#v", req)
+	}
+}
+
 func TestDispatchBuiltChatTargetMapsInternalBuildError(t *testing.T) {
 	t.Parallel()
 

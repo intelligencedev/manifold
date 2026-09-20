@@ -315,6 +315,7 @@ func chatRunRequestFromDispatchOptions(opts chatTargetDispatchOptions) chatRunRe
 		MemoryEnabled:         boolPtr(opts.MemorySettings.MemoryEnabled),
 		EvolvingMemoryEnabled: boolPtr(opts.MemorySettings.EvolvingMemoryEnabled),
 		BeliefMemoryEnabled:   boolPtr(opts.MemorySettings.BeliefMemoryEnabled),
+		ZeroMemEnabled:        boolPtr(opts.MemorySettings.ZeroMemEnabled),
 	}
 }
 

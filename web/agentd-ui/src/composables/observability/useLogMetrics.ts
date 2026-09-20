@@ -10,8 +10,9 @@ export function useLogMetrics(selectedRange: Ref<MetricsTimeRangeValue>) {
     queryKey: computed(() => ["log-metrics", selectedRange.value]),
     queryFn: () => fetchLogMetrics({ window: selectedRange.value, limit: 200 }),
     placeholderData: keepPreviousData,
-    staleTime: 15_000,
-    refetchInterval: 15_000,
+    staleTime: 500,
+    refetchInterval: 1_000,
+    refetchIntervalInBackground: true,
   });
 
   const logRows = computed<LogDisplayRow[]>(() => {

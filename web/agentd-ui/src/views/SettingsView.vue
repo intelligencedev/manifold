@@ -395,6 +395,8 @@
         <MemorySettingsPanel
           :settings="agentdSettings"
           :saving="agentdSaving"
+          :named-secrets="namedSecrets"
+          :named-secrets-loading="namedSecretsLoading"
           @save="saveMemorySettings"
         />
         <!-- Archaeology lives here: it is a memory lane, and a separate nav
@@ -2719,6 +2721,11 @@ function goToSecretsSettings() {
   void router.replace({ path: "/settings", query: { section: "secrets" } });
 }
 const activeSection = ref<SectionKey>("general");
+watch(activeSection, (section, previous) => {
+  if (section !== previous && (section === "memory" || section === "secrets")) {
+    void loadNamedSecrets();
+  }
+});
 const sectionDescriptions: Record<SectionKey, string> = {
   general: "Client-local app settings and runtime identifiers.",
   llm: "Primary provider credentials. Propagates to chat, summary, and specialists by default.",

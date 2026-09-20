@@ -183,7 +183,8 @@ func (a *app) configureUnifiedMemoryRuntime(eng *agent.Engine, em *memory.Evolvi
 				MaxTokensPerPrompt: a.cfg.Memory.Retrieval.MaxTokensPerPrompt,
 				Timeout:            time.Duration(a.cfg.Memory.Retrieval.TimeoutMs) * time.Millisecond,
 			},
-			ZeroMem: zeroMemRetriever,
+			ZeroMemTimeout: time.Duration(a.cfg.Memory.ZeroMem.TimeoutMs) * time.Millisecond,
+			ZeroMem:        zeroMemRetriever,
 		}
 		return
 	}
@@ -202,6 +203,7 @@ func (a *app) configureUnifiedMemoryRuntime(eng *agent.Engine, em *memory.Evolvi
 			Timeout:            time.Duration(a.cfg.Memory.Retrieval.TimeoutMs) * time.Millisecond,
 			IncludeRecent:      a.cfg.Memory.Retrieval.IncludeRecent,
 		},
+		ZeroMemTimeout:            time.Duration(a.cfg.Memory.ZeroMem.TimeoutMs) * time.Millisecond,
 		Evolving:                  em,
 		Belief:                    eng.BeliefRetriever,
 		PolicyProvider:            policyProvider,

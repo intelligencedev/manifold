@@ -306,13 +306,37 @@ type chatMemoryContextPayload struct {
 }
 
 type chatMemoryLanePayload struct {
-	Enabled    bool   `json:"enabled"`
-	Returned   bool   `json:"returned"`
-	TimedOut   bool   `json:"timed_out"`
-	Error      string `json:"error,omitempty"`
-	DurationMs int64  `json:"duration_ms,omitempty"`
-	Items      int    `json:"items,omitempty"`
-	Tokens     int    `json:"tokens,omitempty"`
+	Enabled    bool                    `json:"enabled"`
+	Returned   bool                    `json:"returned"`
+	TimedOut   bool                    `json:"timed_out"`
+	Error      string                  `json:"error,omitempty"`
+	DurationMs int64                   `json:"duration_ms,omitempty"`
+	Items      int                     `json:"items,omitempty"`
+	Tokens     int                     `json:"tokens,omitempty"`
+	ZeroMem    *chatZeroMemDiagnostics `json:"zero_mem,omitempty"`
+}
+
+type chatZeroMemDiagnostics struct {
+	CandidateCount     int    `json:"candidate_count,omitempty"`
+	QuestionCount      int    `json:"question_count,omitempty"`
+	Applied            bool   `json:"applied,omitempty"`
+	FallbackReason     string `json:"fallback_reason,omitempty"`
+	Sufficiency        string `json:"sufficiency,omitempty"`
+	DurationMs         int64  `json:"duration_ms,omitempty"`
+	Model              string `json:"model,omitempty"`
+	RequestID          string `json:"request_id,omitempty"`
+	QuestionVersion    string `json:"question_version,omitempty"`
+	ThresholdProfile   string `json:"threshold_profile,omitempty"`
+	InputTokens        int    `json:"input_tokens,omitempty"`
+	OutputTokens       int    `json:"output_tokens,omitempty"`
+	Suppressed         int    `json:"suppressed,omitempty"`
+	EntityMatches      int    `json:"entity_matches,omitempty"`
+	AttributionMatches int    `json:"attribution_matches,omitempty"`
+	SnapshotRevision   uint64 `json:"snapshot_revision,omitempty"`
+	SnapshotFresh      bool   `json:"snapshot_fresh,omitempty"`
+	IndexedTurns       int    `json:"indexed_turns,omitempty"`
+	IndexSyncStatus    string `json:"index_sync_status,omitempty"`
+	IndexSkippedTurns  int    `json:"index_skipped_turns,omitempty"`
 }
 
 func buildChatMemoryContextPayload(text string, block agentmemory.ContextBlock, diag agentmemory.Diagnostics) chatMemoryContextPayload {
@@ -328,7 +352,7 @@ func buildChatMemoryContextPayload(text string, block agentmemory.ContextBlock, 
 	}
 	payload.Lanes = make(map[string]chatMemoryLanePayload, len(diag.Lanes))
 	for name, lane := range diag.Lanes {
-		payload.Lanes[name] = chatMemoryLanePayload{
+		lanePayload := chatMemoryLanePayload{
 			Enabled:    lane.Enabled,
 			Returned:   lane.Returned,
 			TimedOut:   lane.TimedOut,
@@ -337,6 +361,31 @@ func buildChatMemoryContextPayload(text string, block agentmemory.ContextBlock, 
 			Items:      lane.Items,
 			Tokens:     lane.Tokens,
 		}
+		if lane.ZeroMem != nil {
+			lanePayload.ZeroMem = &chatZeroMemDiagnostics{
+				CandidateCount:     lane.ZeroMem.CandidateCount,
+				QuestionCount:      lane.ZeroMem.QuestionCount,
+				Applied:            lane.ZeroMem.Applied,
+				FallbackReason:     lane.ZeroMem.FallbackReason,
+				Sufficiency:        lane.ZeroMem.Sufficiency,
+				DurationMs:         lane.ZeroMem.DurationMs,
+				Model:              lane.ZeroMem.Model,
+				RequestID:          lane.ZeroMem.RequestID,
+				QuestionVersion:    lane.ZeroMem.QuestionVersion,
+				ThresholdProfile:   lane.ZeroMem.ThresholdProfile,
+				InputTokens:        lane.ZeroMem.InputTokens,
+				OutputTokens:       lane.ZeroMem.OutputTokens,
+				Suppressed:         lane.ZeroMem.Suppressed,
+				EntityMatches:      lane.ZeroMem.EntityMatches,
+				AttributionMatches: lane.ZeroMem.AttributionMatches,
+				SnapshotRevision:   lane.ZeroMem.SnapshotRevision,
+				SnapshotFresh:      lane.ZeroMem.SnapshotFresh,
+				IndexedTurns:       lane.ZeroMem.IndexedTurns,
+				IndexSyncStatus:    lane.ZeroMem.IndexSyncStatus,
+				IndexSkippedTurns:  lane.ZeroMem.IndexSkippedTurns,
+			}
+		}
+		payload.Lanes[name] = lanePayload
 	}
 	return payload
 }
@@ -675,6 +724,9 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 	}
 	result = collector.resultText(result)
 	payload := buildChatJSONPayload(result, collector.savedImages, collector.savedVideos)
+	if verificationPayload, ok := a.zeroMemAnswerVerification(ctx, req.ZeroMemEnabled != nil && *req.ZeroMemEnabled, userID, req.Prompt, result); ok {
+		payload["zero_mem_answer_verification"] = verificationPayload
+	}
 	if err := storeChatTurnWithHistory(storeCtx, a.chatStore, chatTurnHistoryRecord{
 		UserID:             userID,
 		SessionID:          req.SessionID,

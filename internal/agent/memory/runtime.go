@@ -32,9 +32,9 @@ type Runtime struct {
 	// retrieved with plain store reads (no LLM or tool calls) and injected
 	// into prompt context alongside the other memory lanes.
 	Decision decision.Retriever
-	// ZeroMem is the zero-token evidence lane (arXiv 2607.29377): structured
-	// retrieval over raw conversation traces with no LLM calls or tokens
-	// consumed by the memory operation itself.
+	// ZeroMem is the structured evidence lane over raw conversation traces
+	// (arXiv 2607.29377). Its deterministic retrieval substrate is token-free;
+	// an optional semantic selector may make bounded Jev evaluations.
 	ZeroMem ZeroMemRetriever
 
 	BeliefMaxBeliefs          int
@@ -52,6 +52,9 @@ type Runtime struct {
 	// DecisionTimeout optionally tightens the decision lane below the shared
 	// lane timeout. Zero means the shared timeout applies.
 	DecisionTimeout time.Duration
+	// ZeroMemTimeout gives the semantic Zero-Mem lane its own total budget.
+	// Zero means the shared memory timeout applies.
+	ZeroMemTimeout time.Duration
 
 	RecordEvolving func(ctx context.Context, record EpisodeRecord) (string, error)
 	RecordBeliefs  func(ctx context.Context, record EpisodeRecord, evolvingEntryID string) error
@@ -73,8 +76,8 @@ type MagmaRetriever interface {
 }
 
 // ZeroMemRetriever serves the zero-token evidence lane. Implementations must
-// not invoke an LLM; retrieval is deterministic structured search over raw
-// interaction traces.
+// preserve deterministic structured retrieval over raw interaction traces;
+// optional semantic selection may judge only the bounded candidate snapshot.
 type ZeroMemRetriever interface {
 	RetrieveZeroMemEvidence(ctx context.Context, req ZeroMemRequest) (ZeroMemContext, error)
 }
@@ -88,8 +91,35 @@ type ZeroMemRequest struct {
 
 // ZeroMemContext is the rendered evidence section.
 type ZeroMemContext struct {
-	Text  string
-	Items int
+	Text        string
+	Items       int
+	Diagnostics ZeroMemDiagnostics
+}
+
+// ZeroMemDiagnostics exposes the bounded semantic stage without exposing SDK
+// response types. It is attached to the runtime lane so clients can measure
+// shadow evaluations and fallback behavior without parsing prompt text.
+type ZeroMemDiagnostics struct {
+	CandidateCount     int
+	QuestionCount      int
+	Applied            bool
+	FallbackReason     string
+	Sufficiency        string
+	DurationMs         int64
+	Model              string
+	RequestID          string
+	QuestionVersion    string
+	ThresholdProfile   string
+	InputTokens        int
+	OutputTokens       int
+	Suppressed         int
+	EntityMatches      int
+	AttributionMatches int
+	SnapshotRevision   uint64
+	SnapshotFresh      bool
+	IndexedTurns       int
+	IndexSyncStatus    string
+	IndexSkippedTurns  int
 }
 
 type MagmaRequest struct {
@@ -137,6 +167,7 @@ type LaneDiagnostics struct {
 	DurationMs int64
 	Items      int
 	Tokens     int
+	ZeroMem    *ZeroMemDiagnostics
 }
 
 type EpisodeRecord struct {
@@ -149,6 +180,14 @@ type EpisodeRecord struct {
 
 type runtimeLaneFunc func(context.Context) (string, int, error)
 
+type runtimeLaneDetailedFunc func(context.Context) (runtimeLaneOutput, error)
+
+type runtimeLaneOutput struct {
+	text        string
+	items       int
+	zeroMemDiag *ZeroMemDiagnostics
+}
+
 type runtimeLaneResult struct {
 	name  string
 	text  string
@@ -157,14 +196,15 @@ type runtimeLaneResult struct {
 }
 
 type runtimeLaneStart struct {
-	ctx     context.Context
-	timeout time.Duration
-	wg      *sync.WaitGroup
-	results chan<- runtimeLaneResult
-	diag    *Diagnostics
-	name    string
-	enabled bool
-	fn      runtimeLaneFunc
+	ctx      context.Context
+	timeout  time.Duration
+	wg       *sync.WaitGroup
+	results  chan<- runtimeLaneResult
+	diag     *Diagnostics
+	name     string
+	enabled  bool
+	fn       runtimeLaneFunc
+	detailed runtimeLaneDetailedFunc
 }
 
 func (r *Runtime) Enabled() bool {
@@ -206,8 +246,10 @@ func (r *Runtime) collectContextSections(ctx context.Context, req Request, timeo
 	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, name: "belief", enabled: r.Belief != nil, fn: func(laneCtx context.Context) (string, int, error) {
 		return r.retrieveBeliefContext(laneCtx, req)
 	}})
-	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, name: "zeromem", enabled: r.ZeroMem != nil, fn: func(laneCtx context.Context) (string, int, error) {
+	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: r.zeroMemLaneTimeout(timeout), wg: &wg, results: results, diag: diag, name: "zeromem", enabled: r.ZeroMem != nil, fn: func(laneCtx context.Context) (string, int, error) {
 		return r.retrieveZeroMemContext(laneCtx, req)
+	}, detailed: func(laneCtx context.Context) (runtimeLaneOutput, error) {
+		return r.retrieveZeroMemDetailedContext(laneCtx, req)
 	}})
 	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, name: "magma", enabled: r.Magma != nil, fn: func(laneCtx context.Context) (string, int, error) {
 		return r.retrieveMagmaContext(laneCtx, req)
@@ -232,7 +274,16 @@ func (r *Runtime) startRuntimeLane(opts runtimeLaneStart) {
 		laneStart := time.Now()
 		laneCtx, cancel := context.WithTimeout(opts.ctx, opts.timeout)
 		defer cancel()
-		text, items, err := opts.fn(laneCtx)
+		var text string
+		var items int
+		var zeroMemDiag *ZeroMemDiagnostics
+		var err error
+		if opts.detailed != nil {
+			output, detailedErr := opts.detailed(laneCtx)
+			text, items, zeroMemDiag, err = output.text, output.items, output.zeroMemDiag, detailedErr
+		} else {
+			text, items, err = opts.fn(laneCtx)
+		}
 		ld := LaneDiagnostics{
 			Enabled:    true,
 			Returned:   strings.TrimSpace(text) != "",
@@ -240,6 +291,7 @@ func (r *Runtime) startRuntimeLane(opts runtimeLaneStart) {
 			DurationMs: time.Since(laneStart).Milliseconds(),
 			Items:      items,
 			Tokens:     llm.EstimateTokens(text),
+			ZeroMem:    zeroMemDiag,
 		}
 		if err != nil {
 			ld.Error = err.Error()
@@ -276,6 +328,13 @@ func (r *Runtime) laneTimeout() time.Duration {
 		return r.Config.Timeout
 	}
 	return defaultRuntimeTimeout
+}
+
+func (r *Runtime) zeroMemLaneTimeout(shared time.Duration) time.Duration {
+	if r.ZeroMemTimeout > 0 {
+		return r.ZeroMemTimeout
+	}
+	return shared
 }
 
 func (r *Runtime) retrieveDecisionContext(ctx context.Context, req Request) (string, int, error) {
@@ -357,15 +416,25 @@ func (r *Runtime) retrieveMagmaContext(ctx context.Context, req Request) (string
 }
 
 func (r *Runtime) retrieveZeroMemContext(ctx context.Context, req Request) (string, int, error) {
+	output, err := r.retrieveZeroMemDetailedContext(ctx, req)
+	return output.text, output.items, err
+}
+
+func (r *Runtime) retrieveZeroMemDetailedContext(ctx context.Context, req Request) (runtimeLaneOutput, error) {
 	zmCtx, err := r.ZeroMem.RetrieveZeroMemEvidence(ctx, ZeroMemRequest{
 		Query:     req.UserInput,
 		UserID:    req.UserID,
 		SessionID: req.SessionID,
 	})
 	if err != nil {
-		return "", 0, err
+		return runtimeLaneOutput{}, err
 	}
-	return strings.TrimSpace(zmCtx.Text), zmCtx.Items, nil
+	diag := zmCtx.Diagnostics
+	return runtimeLaneOutput{
+		text:        strings.TrimSpace(zmCtx.Text),
+		items:       zmCtx.Items,
+		zeroMemDiag: &diag,
+	}, nil
 }
 
 func (r *Runtime) retrieveEvolvingContext(ctx context.Context, req Request) (string, int, error) {

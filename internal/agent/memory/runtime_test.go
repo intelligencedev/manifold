@@ -45,6 +45,18 @@ func (f fakeZeroMemRetriever) RetrieveZeroMemEvidence(context.Context, ZeroMemRe
 	return f.ctx, nil
 }
 
+type deadlineZeroMemRetriever struct {
+	deadlines chan time.Duration
+}
+
+func (r deadlineZeroMemRetriever) RetrieveZeroMemEvidence(ctx context.Context, _ ZeroMemRequest) (ZeroMemContext, error) {
+	deadline, ok := ctx.Deadline()
+	if ok {
+		r.deadlines <- time.Until(deadline)
+	}
+	return ZeroMemContext{}, nil
+}
+
 func TestRuntimePrepareContextZeroMemLane(t *testing.T) {
 	t.Parallel()
 
@@ -74,6 +86,52 @@ func TestRuntimePrepareContextZeroMemLane(t *testing.T) {
 		if diag.Lanes[other].Enabled {
 			t.Fatalf("expected lane %q to stay disabled in zeromem-only runtime", other)
 		}
+	}
+}
+
+func TestRuntimePrepareContextCarriesZeroMemDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	runtime := &Runtime{
+		Config: RuntimeConfig{Enabled: true, Timeout: time.Second},
+		ZeroMem: fakeZeroMemRetriever{ctx: ZeroMemContext{
+			Text:  "evidence",
+			Items: 1,
+			Diagnostics: ZeroMemDiagnostics{
+				CandidateCount: 3,
+				QuestionCount:  4,
+				FallbackReason: "shadow",
+			},
+		}},
+	}
+	_, diag, err := runtime.PrepareContext(context.Background(), Request{UserInput: "query"})
+	if err != nil {
+		t.Fatalf("PrepareContext() error = %v", err)
+	}
+	if got := diag.Lanes["zeromem"].ZeroMem; got == nil || got.CandidateCount != 3 || got.QuestionCount != 4 || got.FallbackReason != "shadow" {
+		t.Fatalf("structured zeromem diagnostics lost: %#v", got)
+	}
+}
+
+func TestRuntimePrepareContextUsesDedicatedZeroMemTimeout(t *testing.T) {
+	t.Parallel()
+	deadlines := make(chan time.Duration, 1)
+	runtime := &Runtime{
+		Config:         RuntimeConfig{Enabled: true, Timeout: 25 * time.Millisecond},
+		ZeroMemTimeout: 200 * time.Millisecond,
+		ZeroMem:        deadlineZeroMemRetriever{deadlines: deadlines},
+	}
+	_, _, err := runtime.PrepareContext(context.Background(), Request{UserInput: "query"})
+	if err != nil {
+		t.Fatalf("PrepareContext() error = %v", err)
+	}
+	select {
+	case remaining := <-deadlines:
+		if remaining < 100*time.Millisecond || remaining > 250*time.Millisecond {
+			t.Fatalf("expected independent dedicated timeout near 200ms, got %s", remaining)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Zero-Mem retriever did not receive a deadline")
 	}
 }
 

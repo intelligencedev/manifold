@@ -82,6 +82,7 @@ func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *prov
 	// Must precede initAppTooling: the embedder and RAG service capture the
 	// embedding credential when they are constructed.
 	resolveEmbeddingAPIKey(ctx, mgr.NamedSecrets, cfg)
+	resolveZeroMemAPIKey(ctx, mgr.NamedSecrets, cfg)
 	durableClient := durable.NewClient(mgr.Durable)
 	durableRegistry := durable.NewRegistry()
 	tooling, err := initAppTooling(ctx, cfg, httpClient, llm, mgr)
@@ -489,7 +490,13 @@ func (a *app) initChatMemory(cfg *config.Config, mgr databases.Manager, summaryL
 	if a.llmRequestStore == nil {
 		return fmt.Errorf("llm request store not initialized")
 	}
-	a.zeroMemSvc = newZeroMemService(a.chatStore, cfg.Embedding, cfg.Auth.Enabled)
+	a.zeroMemSvc = newZeroMemService(a.chatStore, cfg.Embedding, cfg.Auth.Enabled, cfg.Memory.ZeroMem)
+	if a.zeroMemSvc != nil {
+		a.zeroMemSvc.setTransitStore(mgr.Transit)
+		if dir, err := config.DefaultConfigDir(); err == nil {
+			a.zeroMemSvc.setSnapshotDir(filepath.Join(dir, "zeromem"))
+		}
+	}
 
 	summaryCtxSize, _ := llmpkg.ContextSize(summaryModel)
 	if cfg.Summary.ContextWindowTokens > 0 {
@@ -570,6 +577,11 @@ func (a *app) initProjectServices(cfg *config.Config) {
 }
 
 func (a *app) initMetrics(ctx context.Context, cfg *config.Config) {
+	// The desktop log viewer follows the actual persistent logger sink,
+	// including startup and standard-library logs, independently of telemetry.
+	if path := strings.TrimSpace(cfg.LogPath); path != "" {
+		a.logMetrics = append(a.logMetrics, newFileLogMetrics(path, cfg.Obs.Local.MaxLogs))
+	}
 	if cfg.Obs.Local.IsEnabled() {
 		metricsWindow := time.Duration(cfg.Obs.Local.MetricsWindowMinutes) * time.Minute
 		memory.ConfigureLocalTelemetry(memory.LocalTelemetryConfig{
@@ -617,7 +629,9 @@ func (a *app) initMetrics(ctx context.Context, cfg *config.Config) {
 	if chLogs, err := newClickHouseLogMetrics(ctx, cfg.Obs.ClickHouse); err != nil {
 		log.Warn().Err(err).Msg("clickhouse log queries disabled")
 	} else if chLogs != nil {
-		a.logMetrics = append([]logMetricsProvider{chLogs}, a.logMetrics...)
+		// ClickHouse is a persistent fallback. The process-local provider is the
+		// live Manifold logger and must remain first for the Overview dashboard.
+		a.logMetrics = append(a.logMetrics, chLogs)
 	}
 }
 

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -63,10 +65,53 @@ func logExporterOptions(endpoint string) []otlploghttp.Option {
 	return []otlploghttp.Option{otlploghttp.WithEndpoint(endpoint), otlploghttp.WithInsecure()}
 }
 
+const otlpProbeTimeout = 2 * time.Second
+
+// probeOTLPEndpoint performs one cheap reachability check before any OTLP
+// exporters are installed. Exporter constructors are lazy and do not contact
+// the collector, so without this check a dead collector causes the SDK's
+// periodic readers to retry and log the same upload failure indefinitely.
+//
+// A non-2xx response still proves that the host and HTTP service are reachable
+// (the metrics endpoint commonly rejects GET with 405); only transport-level
+// failures disable OTLP for this process.
+func probeOTLPEndpoint(ctx context.Context, endpoint string) error {
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		return errors.New("otlp endpoint is empty")
+	}
+	probeURL := endpoint
+	if hasScheme(endpoint) {
+		probeURL = otlpSignalEndpoint(endpoint, "metrics")
+	} else {
+		probeURL = "http://" + strings.TrimRight(endpoint, "/") + "/v1/metrics"
+	}
+	probeCtx := ctx
+	if probeCtx == nil {
+		probeCtx = context.Background()
+	}
+	probeCtx, cancel := context.WithTimeout(probeCtx, otlpProbeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, probeURL, nil)
+	if err != nil {
+		return fmt.Errorf("create OTLP reachability probe: %w", err)
+	}
+	resp, err := (&http.Client{Timeout: otlpProbeTimeout}).Do(req)
+	if err != nil {
+		return fmt.Errorf("OTLP collector is unreachable: %w", err)
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	_ = resp.Body.Close()
+	return nil
+}
+
 // InitOTel configures tracing and metrics exporters. Returns a shutdown func.
 func InitOTel(ctx context.Context, obs config.ObsConfig) (func(context.Context) error, error) {
 	if obs.OTLP == "" {
 		return nil, errors.New("otlp endpoint is required")
+	}
+	if err := probeOTLPEndpoint(ctx, obs.OTLP); err != nil {
+		return nil, fmt.Errorf("check OTLP collector before exporter setup: %w", err)
 	}
 
 	res, err := resource.New(ctx,

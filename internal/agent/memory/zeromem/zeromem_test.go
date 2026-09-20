@@ -2,12 +2,209 @@ package zeromem
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"manifold/internal/judgment"
 )
+
+type fakeJudgmentEvaluator struct {
+	called int
+	err    error
+}
+
+type blockingSemanticSelector struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+type supportJudgmentEvaluator struct{}
+
+type missingConfidenceEvaluator struct{}
+
+func (supportJudgmentEvaluator) Evaluate(context.Context, any, map[string]judgment.Question) (judgment.Response, error) {
+	return judgment.Response{
+		Model: "test",
+		Answers: map[string]judgment.Answer{
+			"support": {Type: judgment.QuestionChoice, Choice: "supported", Confidence: 0.9, HasConfidence: true},
+		},
+	}, nil
+}
+
+func (missingConfidenceEvaluator) Evaluate(_ context.Context, _ any, questions map[string]judgment.Question) (judgment.Response, error) {
+	answers := make(map[string]judgment.Answer, len(questions))
+	for name, question := range questions {
+		switch question.Type {
+		case judgment.QuestionScore:
+			answers[name] = judgment.Answer{Type: judgment.QuestionScore, Score: 3}
+		case judgment.QuestionChoice:
+			answers[name] = judgment.Answer{Type: judgment.QuestionChoice, Choice: "explicit_correction"}
+		case judgment.QuestionNoul:
+			answers[name] = judgment.Answer{Type: judgment.QuestionNoul, Noul: 0.9}
+		}
+	}
+	return judgment.Response{Model: "test", Answers: answers}, nil
+}
+
+func (s *blockingSemanticSelector) Select(_ context.Context, _ string, _ QueryProfile, candidates []SemanticCandidate, _ int) (SemanticSelection, error) {
+	close(s.started)
+	<-s.release
+	selected := make([]Selected, 0, len(candidates))
+	for _, candidate := range candidates {
+		selected = append(selected, Selected{Turn: candidate.ID, Score: candidate.DeterministicScore, Role: candidate.Role, Anchor: candidate.Anchor})
+	}
+	return SemanticSelection{Selected: selected, CandidateCount: len(candidates), Applied: true}, nil
+}
+
+func (f *fakeJudgmentEvaluator) Evaluate(_ context.Context, _ any, questions map[string]judgment.Question) (judgment.Response, error) {
+	f.called++
+	if f.err != nil {
+		return judgment.Response{}, f.err
+	}
+	answers := make(map[string]judgment.Answer, len(questions))
+	for name, question := range questions {
+		switch question.Type {
+		case judgment.QuestionNoul:
+			answers[name] = judgment.Answer{Type: judgment.QuestionNoul, Noul: 0.95}
+		case judgment.QuestionScore:
+			answers[name] = judgment.Answer{Type: judgment.QuestionScore, Score: 3, Confidence: 0.95, HasConfidence: true}
+		case judgment.QuestionChoice:
+			answers[name] = judgment.Answer{Type: judgment.QuestionChoice, Choice: "explicit_correction", Confidence: 0.95, HasConfidence: true}
+		}
+	}
+	return judgment.Response{Model: "test", Answers: answers}, nil
+}
+
+func TestJevSelectorReranksAndSuppressesExplicitCorrection(t *testing.T) {
+	t.Parallel()
+	evaluator := &fakeJudgmentEvaluator{}
+	selector := NewJevSelector(evaluator, SemanticConfig{Mode: "active", CandidateLimit: 4, MaxPairs: 1})
+	profile := BuildProfile("What is the current rent?", HeuristicNER{})
+	selection, err := selector.Select(context.Background(), "What is the current rent?", profile, []SemanticCandidate{
+		{ID: 1, Role: RoleMain, Text: "My rent is $1200.", TS: 10, DeterministicScore: 0.9},
+		{ID: 2, Role: RoleMain, Text: "Correction: my rent is $1450.", TS: 20, DeterministicScore: 0.8},
+	}, 1)
+	require.NoError(t, err)
+	require.Equal(t, 1, evaluator.called)
+	require.True(t, selection.Applied)
+	require.True(t, selection.Suppressed[1])
+	require.Len(t, selection.Selected, 1)
+	require.Equal(t, uint32(2), selection.Selected[0].Turn)
+}
+
+func TestJevSelectorDoesNotTreatMissingConfidenceAsCorrectionProof(t *testing.T) {
+	t.Parallel()
+	selector := NewJevSelector(missingConfidenceEvaluator{}, SemanticConfig{Mode: "active", MaxPairs: 1})
+	selection, err := selector.Select(context.Background(), "What is my current rent?", QueryProfile{}, []SemanticCandidate{
+		{ID: 1, Role: RoleMain, Text: "My rent is $1200.", TS: 10, DeterministicScore: 0.9},
+		{ID: 2, Role: RoleMain, Text: "Correction: my rent is $1450.", TS: 20, DeterministicScore: 0.8},
+	}, 1)
+	require.NoError(t, err)
+	require.True(t, selection.Applied)
+	require.Empty(t, selection.Suppressed)
+}
+
+func TestJevProfilerAppliesTypedQueryMetadata(t *testing.T) {
+	t.Parallel()
+	evaluator := &fakeJudgmentEvaluator{}
+	selector := NewJevSelector(evaluator, SemanticConfig{Mode: "active"})
+	base := BuildProfile("How many times did I visit the park?", HeuristicNER{})
+	profile, diagnostics, err := selector.Profile(context.Background(), "How many times did I visit the park?", base)
+	require.NoError(t, err)
+	require.True(t, diagnostics.Applied)
+	require.True(t, profile.Aggregation)
+}
+
+func TestJevSelectorVerifiesAnswerWithoutRewritingIt(t *testing.T) {
+	t.Parallel()
+	selector := NewJevSelector(supportJudgmentEvaluator{}, SemanticConfig{Mode: "active"})
+	verification, err := selector.VerifyAnswer(context.Background(), "Where do I live?", "Jersey City", []string{"I moved to Jersey City."})
+	require.NoError(t, err)
+	require.Equal(t, "supported", verification.Status)
+	require.True(t, verification.HasConfidence)
+}
+
+func TestJevSelectorPreservesBaselineOnEvaluationFailure(t *testing.T) {
+	t.Parallel()
+	evaluator := &fakeJudgmentEvaluator{err: fmt.Errorf("unavailable")}
+	selector := NewJevSelector(evaluator, SemanticConfig{Mode: "active"})
+	selection, err := selector.Select(context.Background(), "query", QueryProfile{}, []SemanticCandidate{{ID: 1, Role: RoleMain, Text: "text", DeterministicScore: 1}}, 1)
+	require.Error(t, err)
+	require.False(t, selection.Applied)
+	require.Equal(t, "evaluation_error", selection.FallbackReason)
+}
+
+func TestQueryReleasesIndexLockBeforeSemanticSelection(t *testing.T) {
+	t.Parallel()
+	cfg := DefaultConfig()
+	cfg.Semantic.Mode = "active"
+	ix := NewIndex(cfg, NewHashEmbedder(), nil)
+	require.NoError(t, ix.IngestTurn(context.Background(), "m1", "s1", "user", "Carrie moved to Jersey City.", 1))
+	selector := &blockingSemanticSelector{started: make(chan struct{}), release: make(chan struct{})}
+	ix.SetSemanticSelector(selector)
+
+	type queryOutcome struct {
+		result QueryResult
+		err    error
+	}
+	queryDone := make(chan queryOutcome, 1)
+	go func() {
+		result, err := ix.Query(context.Background(), "Where did Carrie move?", 0)
+		queryDone <- queryOutcome{result: result, err: err}
+	}()
+	select {
+	case <-selector.started:
+	case <-time.After(time.Second):
+		t.Fatal("semantic selector was not called")
+	}
+	ingestDone := make(chan error, 1)
+	go func() {
+		ingestDone <- ix.IngestTurn(context.Background(), "m2", "s1", "user", "She moved last week.", 2)
+	}()
+	select {
+	case err := <-ingestDone:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("ingestion remained blocked during semantic selection")
+	}
+	close(selector.release)
+	outcome := <-queryDone
+	require.NoError(t, outcome.err)
+	require.False(t, outcome.result.SnapshotFresh)
+	require.NotZero(t, outcome.result.SnapshotRevision)
+}
+
+func TestQueryIntegratesSemanticProfileAndSelection(t *testing.T) {
+	t.Parallel()
+	cfg := DefaultConfig()
+	cfg.Semantic.Mode = "active"
+	ix := NewIndex(cfg, NewHashEmbedder(), nil)
+	require.NoError(t, ix.IngestTurn(context.Background(), "m1", "s1", "user", "Carrie moved to Jersey City.", 1))
+	selector := NewJevSelector(&fakeJudgmentEvaluator{}, cfg.Semantic)
+	ix.SetSemanticSelector(selector)
+	ix.SetSemanticProfiler(selector)
+	result, err := ix.Query(context.Background(), "Where did Carrie move?", 0)
+	require.NoError(t, err)
+	require.True(t, result.SemanticProfile.Applied)
+	require.Greater(t, result.SemanticProfile.QuestionCount, 0)
+	require.True(t, result.Semantic.Applied)
+	require.Greater(t, result.Semantic.QuestionCount, 0)
+}
+
+func TestQueryReportsEmptyIndexSeparately(t *testing.T) {
+	t.Parallel()
+	ix := NewIndex(DefaultConfig(), NewHashEmbedder(), nil)
+	result, err := ix.Query(context.Background(), "Where do I live?", 0)
+	require.NoError(t, err)
+	require.Empty(t, result.Evidence)
+	require.Equal(t, 0, result.IndexedTurns)
+	require.Equal(t, "empty_index", result.Semantic.FallbackReason)
+	require.True(t, result.SnapshotFresh)
+}
 
 func canons(t *testing.T, text string) []string {
 	t.Helper()
@@ -393,4 +590,43 @@ func TestPipelineAnswerCalibrationReplacesUnsupportedDate(t *testing.T) {
 	out := ix.CalibrateAnswer("When did I move to Jersey City?", "June 2021", texts)
 	assert.True(t, out.Changed, "%+v", out)
 	assert.Contains(t, out.Answer, "february 14, 2022")
+}
+
+func TestSnapshotRestoreRebuildsDerivedViewsWithoutEmbedding(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	ix := NewIndex(DefaultConfig(), NewHashEmbedder(), nil)
+	require.NoError(t, ix.IngestTurn(ctx, "one", "session", "user", "Jax lives in Jersey City.", 100))
+	require.NoError(t, ix.IngestTurn(ctx, "two", "session", "assistant", "Jax moved there in 2022.", 101))
+	snapshot := ix.Snapshot()
+
+	restored := NewIndex(DefaultConfig(), NewHashEmbedder(), nil)
+	require.NoError(t, restored.Restore(snapshot))
+	assert.Equal(t, ix.Stats(), restored.Stats())
+	assert.Equal(t, snapshot.Turns, restored.Snapshot().Turns)
+	assert.True(t, restored.HasSpeaker("assistant"))
+}
+
+func TestRemoveSpeakerRebuildsIndex(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	ix := NewIndex(DefaultConfig(), NewHashEmbedder(), nil)
+	require.NoError(t, ix.IngestTurn(ctx, "chat", "chat", "user", "My name is Jax.", 100))
+	require.NoError(t, ix.IngestTurn(ctx, "transit", "transit:key", "transit", "Transit memory key: name\nValue: Jax", 101))
+	assert.Equal(t, 1, ix.RemoveSpeaker("transit"))
+	assert.Equal(t, 1, ix.Stats().Turns)
+	assert.False(t, ix.HasSpeaker("transit"))
+}
+
+func TestRemoveTurnIDsReconcilesDeletedSourceRows(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	ix := NewIndex(DefaultConfig(), NewHashEmbedder(), nil)
+	require.NoError(t, ix.IngestTurn(ctx, "keep", "chat", "user", "Keep this fact.", 100))
+	require.NoError(t, ix.IngestTurn(ctx, "delete", "chat", "assistant", "Delete this fact.", 101))
+	require.NoError(t, ix.IngestTurn(ctx, "transit:key", "transit:key", "transit", "Keep durable memory.", 102))
+	assert.Equal(t, 1, ix.RemoveTurnIDs(map[string]bool{"delete": true}))
+	assert.Equal(t, 2, ix.Stats().Turns)
+	assert.True(t, ix.HasSpeaker("transit"))
+	assert.False(t, ix.HasSpeaker("assistant"))
 }

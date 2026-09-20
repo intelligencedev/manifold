@@ -6,6 +6,11 @@ import (
 	"strings"
 )
 
+const (
+	defaultZeroMemTimeoutMs = 10_000
+	minimumJevTimeoutMs     = 5_000
+)
+
 func applyDefaults(cfg *Config) {
 	applyLLMDefaults(cfg)
 	applyUnifiedMemoryAliases(cfg)
@@ -22,7 +27,70 @@ func applyDefaults(cfg *Config) {
 	applyMCPAndDatabaseDefaults(cfg)
 	applyAuthAndTransitDefaults(cfg)
 	applyMemorySpecialistDefaults(cfg)
+	applyZeroMemDefaults(cfg)
 	syncUnifiedMemoryConfig(cfg)
+}
+
+func applyZeroMemDefaults(cfg *Config) {
+	if cfg == nil {
+		return
+	}
+	zero := &cfg.Memory.ZeroMem
+	if strings.TrimSpace(zero.Mode) == "" {
+		zero.Mode = "off"
+	}
+	if strings.TrimSpace(zero.Provider) == "" {
+		zero.Provider = "typesafe"
+	}
+	if strings.TrimSpace(zero.APIKey) == "" {
+		envKey := "TYPESAFE_API_KEY"
+		if strings.EqualFold(strings.TrimSpace(zero.Provider), "vercel") || strings.EqualFold(strings.TrimSpace(zero.Provider), "gateway") {
+			envKey = "AI_GATEWAY_API_KEY"
+		} else if strings.EqualFold(strings.TrimSpace(zero.Provider), "openrouter") || strings.EqualFold(strings.TrimSpace(zero.Provider), "open-router") {
+			envKey = "OPENROUTER_API_KEY"
+		}
+		zero.APIKey = strings.TrimSpace(os.Getenv(envKey))
+	}
+	if strings.EqualFold(strings.TrimSpace(zero.Provider), "openrouter") || strings.EqualFold(strings.TrimSpace(zero.Provider), "open-router") {
+		if strings.TrimSpace(zero.Model) == "" || strings.EqualFold(strings.TrimSpace(zero.Model), "jev-latest") {
+			zero.Model = "~typesafe/jev-latest"
+		}
+	}
+	if zero.TimeoutMs <= 0 {
+		zero.TimeoutMs = defaultZeroMemTimeoutMs
+	} else if !strings.EqualFold(strings.TrimSpace(zero.Mode), "off") && zero.TimeoutMs < minimumJevTimeoutMs {
+		// Early Zero-Mem builds used a 500ms lane budget. That value is too
+		// small for cold synchronization followed by remote Jev evaluation,
+		// so migrate active/shadow configurations to the current default.
+		zero.TimeoutMs = defaultZeroMemTimeoutMs
+	}
+	if zero.CandidateLimit <= 0 {
+		zero.CandidateLimit = 32
+	}
+	if zero.MaxPairs <= 0 {
+		zero.MaxPairs = 8
+	}
+	if zero.MaxQuestions <= 0 {
+		zero.MaxQuestions = 64
+	}
+	if zero.MaxConcurrent <= 0 {
+		zero.MaxConcurrent = 4
+	}
+	if zero.MaxTextBytes <= 0 {
+		zero.MaxTextBytes = 2000
+	}
+	if zero.MinConfidence <= 0 {
+		zero.MinConfidence = 0.55
+	}
+	if zero.CorrectionConfidence <= 0 {
+		zero.CorrectionConfidence = 0.80
+	}
+	if strings.TrimSpace(zero.QuestionVersion) == "" {
+		zero.QuestionVersion = "zeromem-v1"
+	}
+	if strings.TrimSpace(zero.ThresholdProfile) == "" {
+		zero.ThresholdProfile = "phase1-default"
+	}
 }
 
 // applyMemorySpecialistDefaults assigns the orchestrator to every memory job

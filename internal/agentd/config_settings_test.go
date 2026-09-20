@@ -487,3 +487,59 @@ func TestPersistConfigPatch_PreservesUnrenderedGroupKeys(t *testing.T) {
 		t.Fatalf("command rules not replaced by the patch: %#v", rules[0])
 	}
 }
+
+func TestPersistConfigPatchStoresZeroMemSecretReference(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	original := `memory:
+  enabled: true
+  retrieval:
+    timeoutMs: 700
+  zeroMem:
+    mode: active
+    provider: typesafe
+    apiKey: ${TYPESAFE_API_KEY}
+`
+	if err := os.WriteFile(filepath.Join(".", "config.yaml"), []byte(original), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	patch := map[string]any{
+		"memory": map[string]any{
+			"zeroMem": map[string]any{
+				"mode":         "active",
+				"provider":     "typesafe",
+				"apiKeySecret": "JEV_KEY",
+			},
+		},
+	}
+	if err := persistConfigPatch(patch); err != nil {
+		t.Fatalf("persistConfigPatch() error: %v", err)
+	}
+
+	contents, err := os.ReadFile(filepath.Join(".", "config.yaml"))
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	var root map[string]any
+	if err := yaml.Unmarshal(contents, &root); err != nil {
+		t.Fatalf("parse config: %v", err)
+	}
+	memoryCfg, ok := root["memory"].(map[string]any)
+	if !ok {
+		t.Fatalf("memory group missing after patch: %#v", root)
+	}
+	zeroMem, ok := memoryCfg["zeroMem"].(map[string]any)
+	if !ok {
+		t.Fatalf("zeroMem group missing after patch: %#v", memoryCfg)
+	}
+	if zeroMem["apiKeySecret"] != "JEV_KEY" {
+		t.Fatalf("apiKeySecret = %#v, want JEV_KEY", zeroMem["apiKeySecret"])
+	}
+	if _, ok := zeroMem["apiKey"]; ok {
+		t.Fatalf("plain apiKey should be removed when a named secret is selected: %#v", zeroMem)
+	}
+	if memoryCfg["enabled"] != true {
+		t.Fatalf("unrelated memory setting was dropped: %#v", memoryCfg)
+	}
+}

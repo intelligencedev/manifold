@@ -1,7 +1,8 @@
 // Package zeromem implements Zero-Mem (Xiao et al., arXiv 2607.29377):
 // zero-token memory operations for LLM agents. Interaction traces are the
 // source of record; retrieval is structured search over an entity-context
-// graph and a temporal hierarchy with no LLM calls anywhere in the pipeline.
+// graph and a temporal hierarchy. An optional Jev selector can judge only the
+// bounded candidate snapshot after deterministic retrieval.
 package zeromem
 
 // Config holds the tunable parameters for the Zero-Mem pipeline. Defaults
@@ -36,6 +37,25 @@ type Config struct {
 	EpisodeBeam int
 	// WindowBeam is how many windows survive the coarse-to-fine pass.
 	WindowBeam int
+	// Semantic controls the optional Jev-assisted selection stage. Disabled is
+	// the default so existing Zero-Mem behavior remains deterministic.
+	Semantic SemanticConfig
+}
+
+// SemanticConfig bounds Jev-assisted evidence selection. Mode may be off,
+// shadow, or active. Shadow evaluates requests and records diagnostics while
+// returning the deterministic result.
+type SemanticConfig struct {
+	Mode                 string
+	CandidateLimit       int
+	MaxPairs             int
+	MaxQuestions         int
+	MaxConcurrent        int
+	MaxTextBytes         int
+	MinConfidence        float64
+	CorrectionConfidence float64
+	QuestionVersion      string
+	ThresholdProfile     string
 }
 
 // DefaultConfig returns the paper/reference defaults.
@@ -54,5 +74,17 @@ func DefaultConfig() Config {
 		PPRIters:            30,
 		EpisodeBeam:         4,
 		WindowBeam:          8,
+		Semantic: SemanticConfig{
+			Mode:                 "off",
+			CandidateLimit:       32,
+			MaxPairs:             8,
+			MaxQuestions:         64,
+			MaxConcurrent:        4,
+			MaxTextBytes:         2000,
+			MinConfidence:        0.55,
+			CorrectionConfidence: 0.80,
+			QuestionVersion:      "zeromem-v1",
+			ThresholdProfile:     "phase1-default",
+		},
 	}
 }

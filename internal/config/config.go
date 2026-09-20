@@ -193,6 +193,9 @@ type ModelsConfig struct {
 type MemoryConfig struct {
 	Enabled   bool                  `yaml:"enabled" json:"enabled"`
 	Retrieval MemoryRetrievalConfig `yaml:"retrieval" json:"retrieval"`
+	// ZeroMem configures optional Jev-assisted selection over the independent
+	// Zero-Mem evidence lane. Its mode defaults to off.
+	ZeroMem ZeroMemConfig `yaml:"zeroMem" json:"zeroMem"`
 	// Specialists assigns a named specialist to each memory LLM job. Empty
 	// falls back to the primary llm_client. The specialist supplies provider,
 	// model, credentials, and (unless overridden below) system instructions.
@@ -204,6 +207,29 @@ type MemoryConfig struct {
 	Evolving     EvolvingMemoryConfig     `yaml:"evolving" json:"evolving"`
 	Belief       BeliefMemoryConfig       `yaml:"belief" json:"belief"`
 	Magma        MagmaConfig              `yaml:"magma" json:"magma"`
+}
+
+// ZeroMemConfig configures the query-time semantic selector. APIKey is never
+// returned in configuration JSON; deployments should prefer an environment
+// expansion or secret-backed configuration.
+type ZeroMemConfig struct {
+	Mode                 string  `yaml:"mode" json:"mode"`
+	Provider             string  `yaml:"provider" json:"provider"`
+	APIKey               string  `yaml:"apiKey" json:"-"`
+	APIKeySecret         string  `yaml:"apiKeySecret" json:"apiKeySecret"`
+	BaseURL              string  `yaml:"baseURL" json:"baseURL"`
+	Model                string  `yaml:"model" json:"model"`
+	TimeoutMs            int     `yaml:"timeoutMs" json:"timeoutMs"`
+	MaxRetries           int     `yaml:"maxRetries" json:"maxRetries"`
+	CandidateLimit       int     `yaml:"candidateLimit" json:"candidateLimit"`
+	MaxPairs             int     `yaml:"maxPairs" json:"maxPairs"`
+	MaxQuestions         int     `yaml:"maxQuestions" json:"maxQuestions"`
+	MaxConcurrent        int     `yaml:"maxConcurrent" json:"maxConcurrent"`
+	MaxTextBytes         int     `yaml:"maxTextBytes" json:"maxTextBytes"`
+	MinConfidence        float64 `yaml:"minConfidence" json:"minConfidence"`
+	CorrectionConfidence float64 `yaml:"correctionConfidence" json:"correctionConfidence"`
+	QuestionVersion      string  `yaml:"questionVersion" json:"questionVersion"`
+	ThresholdProfile     string  `yaml:"thresholdProfile" json:"thresholdProfile"`
 }
 
 type MemoryRetrievalConfig struct {

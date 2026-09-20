@@ -1,0 +1,90 @@
+package agentd
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"manifold/internal/config"
+)
+
+type testLogMetricsProvider struct {
+	source string
+	logs   []LogEntry
+	detail *LogEntry
+}
+
+func (p testLogMetricsProvider) Logs(context.Context, time.Duration, int) ([]LogEntry, time.Duration, error) {
+	return p.logs, time.Hour, nil
+}
+
+func (p testLogMetricsProvider) LogDetail(context.Context, time.Duration, string) (*LogEntry, time.Duration, error) {
+	return p.detail, time.Hour, nil
+}
+
+func (p testLogMetricsProvider) Source() string { return p.source }
+
+func TestMetricsLogsHandlerPrefersLiveProcessLogs(t *testing.T) {
+	t.Parallel()
+
+	liveEntry := LogEntry{ID: "live", Timestamp: time.Now().Unix(), Level: "info", Message: "live event"}
+	app := &app{
+		cfg: &config.Config{},
+		logMetrics: []logMetricsProvider{
+			testLogMetricsProvider{source: "clickhouse", logs: []LogEntry{{ID: "delayed", Message: "delayed event"}}},
+			testLogMetricsProvider{source: "process", logs: []LogEntry{liveEntry}},
+		},
+	}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/metrics/logs?window=1h", nil)
+
+	app.metricsLogsHandler().ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, recorder.Code, recorder.Body.String())
+	}
+	var response logMetricsResponse
+	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.Source != "process" {
+		t.Fatalf("expected live process source, got %q", response.Source)
+	}
+	if len(response.Logs) != 1 || response.Logs[0].ID != liveEntry.ID {
+		t.Fatalf("expected live process logs, got %+v", response.Logs)
+	}
+}
+
+func TestMetricsLogDetailHandlerPrefersLiveProcessLogs(t *testing.T) {
+	t.Parallel()
+
+	liveEntry := &LogEntry{ID: "shared-id", Timestamp: time.Now().Unix(), Level: "info", Message: "live detail"}
+	app := &app{
+		cfg: &config.Config{},
+		logMetrics: []logMetricsProvider{
+			testLogMetricsProvider{source: "clickhouse", detail: &LogEntry{ID: "shared-id", Message: "delayed detail"}},
+			testLogMetricsProvider{source: "process", detail: liveEntry},
+		},
+	}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/metrics/logs/detail?id=shared-id&window=1h", nil)
+
+	app.metricsLogDetailHandler().ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, recorder.Code, recorder.Body.String())
+	}
+	var response logDetailResponse
+	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if response.Source != "process" {
+		t.Fatalf("expected live process source, got %q", response.Source)
+	}
+	if response.Log == nil || response.Log.Message != liveEntry.Message {
+		t.Fatalf("expected live process detail, got %+v", response.Log)
+	}
+}

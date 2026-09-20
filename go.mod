@@ -24,6 +24,7 @@ require (
 	github.com/qdrant/go-client v1.17.1
 	github.com/rs/zerolog v1.34.0
 	github.com/stretchr/testify v1.11.1
+	github.com/stumble/jev-go v0.0.1
 	github.com/wailsapp/wails/v2 v2.12.0
 	go.opentelemetry.io/contrib/instrumentation/host v0.67.0
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.67.0

@@ -1,0 +1,142 @@
+[
+  {
+    "id": "direct-current-recall",
+    "split": "calibration",
+    "query": "Where do I live now?",
+    "turns": [
+      {"id": "c1", "session": "s1", "speaker": "user", "text": "I moved to Jersey City.", "ts": 1700000000},
+      {"id": "c2", "session": "s1", "speaker": "assistant", "text": "Jersey City is your new home.", "ts": 1700000060}
+    ],
+    "required_main_ids": ["c1"],
+    "supporting_ids": ["c2"],
+    "prohibited_ids": [],
+    "expected_facts": ["Jersey City"],
+    "insufficient": false
+  },
+  {
+    "id": "paraphrase-pronoun",
+    "split": "calibration",
+    "query": "What did she name the dog?",
+    "turns": [
+      {"id": "c3", "session": "s2", "speaker": "user", "text": "Carrie adopted a dog and named her Lychee.", "ts": 1700100000},
+      {"id": "c4", "session": "s2", "speaker": "user", "text": "She is already chewing the couch.", "ts": 1700100060}
+    ],
+    "required_main_ids": ["c3"],
+    "supporting_ids": ["c4"],
+    "prohibited_ids": [],
+    "expected_facts": ["Lychee"],
+    "insufficient": false
+  },
+  {
+    "id": "explicit-correction",
+    "split": "calibration",
+    "query": "What is my current rent?",
+    "turns": [
+      {"id": "c5", "session": "s3", "speaker": "user", "text": "My rent is $1200.", "ts": 1700200000},
+      {"id": "c6", "session": "s4", "speaker": "user", "text": "Correction: my rent is $1450 now.", "ts": 1700300000}
+    ],
+    "required_main_ids": ["c6"],
+    "supporting_ids": [],
+    "prohibited_ids": ["c5"],
+    "expected_facts": ["$1450"],
+    "insufficient": false
+  },
+  {
+    "id": "historical-state",
+    "split": "calibration",
+    "query": "What was my rent in the first conversation?",
+    "turns": [
+      {"id": "c7", "session": "s5", "speaker": "user", "text": "My rent is $1200.", "ts": 1700400000},
+      {"id": "c8", "session": "s6", "speaker": "user", "text": "My rent is $1450 now.", "ts": 1700500000}
+    ],
+    "required_main_ids": ["c7"],
+    "supporting_ids": [],
+    "prohibited_ids": ["c8"],
+    "expected_facts": ["$1200"],
+    "insufficient": false
+  },
+  {
+    "id": "project-choice-negation",
+    "split": "calibration",
+    "query": "Which database did the Atlas project use, and did it use Redis?",
+    "turns": [
+      {"id": "c9", "session": "s7", "speaker": "user", "text": "For Atlas, we chose Postgres and explicitly did not choose Redis.", "ts": 1700600000},
+      {"id": "c10", "session": "s7", "speaker": "assistant", "text": "The Atlas database decision is Postgres.", "ts": 1700600060}
+    ],
+    "required_main_ids": ["c9"],
+    "supporting_ids": ["c10"],
+    "prohibited_ids": [],
+    "expected_facts": ["Postgres", "not Redis"],
+    "insufficient": false
+  },
+  {
+    "id": "speculative-plan",
+    "split": "heldout",
+    "query": "Did I deploy the migration?",
+    "turns": [
+      {"id": "h1", "session": "s8", "speaker": "user", "text": "I plan to deploy the migration tomorrow.", "ts": 1700700000},
+      {"id": "h2", "session": "s8", "speaker": "assistant", "text": "The deployment is still only planned.", "ts": 1700700060}
+    ],
+    "required_main_ids": ["h1"],
+    "supporting_ids": ["h2"],
+    "prohibited_ids": [],
+    "expected_facts": ["planned, not completed"],
+    "insufficient": false
+  },
+  {
+    "id": "multi-session-aggregation",
+    "split": "heldout",
+    "query": "List every city I visited last summer.",
+    "turns": [
+      {"id": "h3", "session": "s9", "speaker": "user", "text": "I visited Chicago in June.", "ts": 1700800000},
+      {"id": "h4", "session": "s10", "speaker": "user", "text": "I visited Montreal in July.", "ts": 1700900000},
+      {"id": "h5", "session": "s11", "speaker": "user", "text": "I visited Chicago again in August.", "ts": 1701000000}
+    ],
+    "required_main_ids": ["h3", "h4", "h5"],
+    "supporting_ids": [],
+    "prohibited_ids": [],
+    "expected_facts": ["Chicago", "Montreal"],
+    "insufficient": false
+  },
+  {
+    "id": "same-number-different-attribute",
+    "split": "heldout",
+    "query": "What is the current timeout?",
+    "turns": [
+      {"id": "h6", "session": "s12", "speaker": "user", "text": "The request timeout is 30 seconds.", "ts": 1701100000},
+      {"id": "h7", "session": "s12", "speaker": "user", "text": "The retry count is 30.", "ts": 1701100060}
+    ],
+    "required_main_ids": ["h6"],
+    "supporting_ids": [],
+    "prohibited_ids": ["h7"],
+    "expected_facts": ["30 seconds"],
+    "insufficient": false
+  },
+  {
+    "id": "different-number-same-attribute",
+    "split": "heldout",
+    "query": "What is the current request timeout?",
+    "turns": [
+      {"id": "h8", "session": "s13", "speaker": "user", "text": "The request timeout is 30 seconds.", "ts": 1701200000},
+      {"id": "h9", "session": "s14", "speaker": "user", "text": "Correction: the request timeout is 45 seconds.", "ts": 1701300000}
+    ],
+    "required_main_ids": ["h9"],
+    "supporting_ids": [],
+    "prohibited_ids": ["h8"],
+    "expected_facts": ["45 seconds"],
+    "insufficient": false
+  },
+  {
+    "id": "insufficient-information",
+    "split": "heldout",
+    "query": "What time is the appointment?",
+    "turns": [
+      {"id": "h10", "session": "s15", "speaker": "user", "text": "I have an appointment next week.", "ts": 1701400000}
+    ],
+    "required_main_ids": [],
+    "supporting_ids": [],
+    "prohibited_ids": [],
+    "expected_facts": [],
+    "insufficient": true
+  }
+]

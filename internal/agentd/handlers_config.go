@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -515,6 +516,10 @@ func (a *app) refreshSummaryRuntime() error {
 	if a == nil || a.cfg == nil {
 		return nil
 	}
+	// The settings UI can change the selected Manifold secret without a
+	// restart. Resolve it before rebuilding the Zero-Mem service so the new Jev
+	// selector receives the live credential just like the embedding service.
+	resolveZeroMemAPIKey(context.Background(), a.namedSecretsStore, a.cfg)
 	summaryLLM, summaryModel, err := buildSummaryLLMWithAuth(a.cfg, a.httpClient, a.providerAuth)
 	if err != nil {
 		return err

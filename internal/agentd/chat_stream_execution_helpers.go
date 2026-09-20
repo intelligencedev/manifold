@@ -48,6 +48,29 @@ type streamExecutionContextRequest struct {
 	UserID     *int64
 }
 
+func (a *app) zeroMemAnswerVerification(ctx context.Context, enabled bool, userID *int64, query, answer string) (map[string]any, bool) {
+	if !enabled || a == nil || a.zeroMemSvc == nil || userID == nil {
+		return nil, false
+	}
+	verification, evidenceCount, err := a.zeroMemSvc.VerifyZeroMemAnswerFromIndex(ctx, *userID, query, answer)
+	payload := map[string]any{
+		"type":               "answer_verification",
+		"advisory":           true,
+		"status":             verification.Status,
+		"confidence":         verification.Confidence,
+		"has_confidence":     verification.HasConfidence,
+		"model":              verification.Model,
+		"request_id":         verification.RequestID,
+		"fallback_reason":    verification.FallbackReason,
+		"evidence_count":     evidenceCount,
+		"verification_error": "",
+	}
+	if err != nil {
+		payload["verification_error"] = err.Error()
+	}
+	return payload, true
+}
+
 func (a *app) newStreamActivityCollector(req chatRunRequest, runID string, userID *int64) *chatActivityCollector {
 	if a.activityStore == nil || req.EphemeralSession {
 		return nil
@@ -181,6 +204,7 @@ func writeStreamChatError(stream *chatSSEWriter, err error, structured bool) {
 
 func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurnCollector, eng *agent.Engine, req streamChatSuccessRequest) {
 	result := collector.resultText(req.Result)
+	verificationPayload, hasVerification := a.zeroMemAnswerVerification(req.Context, req.Request.ZeroMemEnabled != nil && *req.Request.ZeroMemEnabled, req.UserID, req.Request.Prompt, result)
 	if err := a.storeStreamChatTurn(req.StoreCtx, collector, eng, req, result); err != nil {
 		log.Error().Err(err).Str("session", req.Request.SessionID).Msg("store_chat_turn_stream")
 		stream.write(map[string]any{"type": "error", "data": "(error) failed to save completed chat turn"})
@@ -188,6 +212,9 @@ func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurn
 		a.publishChatRunEvent(fleet.EventRunFailed, req.RunID, req.Request, req.UserID, err.Error())
 		a.commitWorkspace(req.Context, req.Workspace)
 		return
+	}
+	if hasVerification {
+		stream.write(verificationPayload)
 	}
 	stream.write(buildChatStreamFinalPayload(result, req.DurationMs))
 	a.runs.updateStatus(req.RunID, "completed", 0)

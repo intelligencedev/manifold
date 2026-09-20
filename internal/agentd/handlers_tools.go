@@ -258,6 +258,7 @@ func (a *app) metricsTracesHandler() http.HandlerFunc {
 
 func (a *app) metricsLogsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		if a.cfg.Auth.Enabled {
 			_, ok := auth.CurrentUser(r.Context())
 			if !ok {
@@ -283,7 +284,7 @@ func (a *app) metricsLogsHandler() http.HandlerFunc {
 		logs := []LogEntry{}
 		source := "none"
 		applied := time.Duration(0)
-		for _, provider := range a.logMetrics {
+		for _, provider := range liveLogMetricsFirst(a.logMetrics) {
 			if provider == nil {
 				continue
 			}
@@ -318,6 +319,7 @@ func (a *app) metricsLogsHandler() http.HandlerFunc {
 
 func (a *app) metricsLogDetailHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		if a.cfg.Auth.Enabled {
 			_, ok := auth.CurrentUser(r.Context())
 			if !ok {
@@ -348,13 +350,16 @@ func (a *app) metricsLogDetailHandler() http.HandlerFunc {
 			Timestamp: time.Now().Unix(),
 			Source:    "none",
 		}
-		for _, provider := range a.logMetrics {
+		for _, provider := range liveLogMetricsFirst(a.logMetrics) {
 			if provider == nil {
 				continue
 			}
 			entry, applied, err := provider.LogDetail(r.Context(), window, logID)
 			if err != nil {
 				log.Warn().Err(err).Msg("log detail query failed")
+				continue
+			}
+			if entry == nil {
 				continue
 			}
 			resp.Log = entry
@@ -369,6 +374,28 @@ func (a *app) metricsLogDetailHandler() http.HandlerFunc {
 			log.Warn().Err(err).Msg("failed to encode log detail response")
 		}
 	}
+}
+
+// liveLogMetricsFirst prefers the actual log file, then the process buffer,
+// before exported telemetry. The buffer can miss startup or retained loggers.
+func liveLogMetricsFirst(providers []logMetricsProvider) []logMetricsProvider {
+	ordered := make([]logMetricsProvider, 0, len(providers))
+	for _, provider := range providers {
+		if provider != nil && provider.Source() == "file" {
+			ordered = append(ordered, provider)
+		}
+	}
+	for _, provider := range providers {
+		if provider != nil && provider.Source() == "process" {
+			ordered = append(ordered, provider)
+		}
+	}
+	for _, provider := range providers {
+		if provider != nil && provider.Source() != "process" && provider.Source() != "file" {
+			ordered = append(ordered, provider)
+		}
+	}
+	return ordered
 }
 
 func parseWindowParam(r *http.Request) (time.Duration, error) {

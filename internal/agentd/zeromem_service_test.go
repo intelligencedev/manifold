@@ -2,19 +2,50 @@ package agentd
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"manifold/internal/agent/memory"
+	"manifold/internal/agent/memory/zeromem"
 	"manifold/internal/config"
 	persist "manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 	sqlitep "manifold/internal/persistence/sqlite"
+	"manifold/internal/transit"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type answerVerifierSelector struct{}
+
+type selectiveFailEmbedder struct{}
+
+func (selectiveFailEmbedder) ID() string { return "selective-fail" }
+
+func (selectiveFailEmbedder) Dim() int { return 2 }
+
+func (selectiveFailEmbedder) Embed(_ context.Context, texts []string) ([][]float32, error) {
+	vectors := make([][]float32, len(texts))
+	for i, text := range texts {
+		if strings.Contains(text, "FAIL_EMBED") {
+			return nil, fmt.Errorf("intentional embedding failure")
+		}
+		vectors[i] = []float32{1, 0}
+	}
+	return vectors, nil
+}
+
+func (answerVerifierSelector) Select(context.Context, string, zeromem.QueryProfile, []zeromem.SemanticCandidate, int) (zeromem.SemanticSelection, error) {
+	return zeromem.SemanticSelection{}, nil
+}
+
+func (answerVerifierSelector) VerifyAnswer(context.Context, string, string, []string) (zeromem.AnswerVerification, error) {
+	return zeromem.AnswerVerification{Status: "supported", HasConfidence: true, Confidence: 0.9, Model: "test"}, nil
+}
 
 func TestZeroMemServiceSyncsAndRetrieves(t *testing.T) {
 	t.Parallel()
@@ -39,7 +70,7 @@ func TestZeroMemServiceSyncsAndRetrieves(t *testing.T) {
 
 	ix := svc.indexFor(userID)
 	stats := ix.Stats()
-	assert.Equal(t, 2, stats.Turns, "tool messages must not be indexed")
+	assert.Equal(t, 3, stats.Turns, "tool observations should be indexed for provenance")
 
 	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{
 		Query:  "When did I move to Jersey City?",
@@ -49,10 +80,104 @@ func TestZeroMemServiceSyncsAndRetrieves(t *testing.T) {
 	assert.Greater(t, res.Items, 0)
 	assert.Contains(t, res.Text, "Retrieved Conversation Evidence (Zero-Mem)")
 	assert.Contains(t, res.Text, "February 14, 2022")
+	assert.Equal(t, "ready", res.Diagnostics.IndexSyncStatus)
+	assert.Equal(t, 3, res.Diagnostics.IndexedTurns)
 
 	// Re-sync is idempotent: message ids dedupe.
 	require.NoError(t, svc.syncUser(ctx, userID))
-	assert.Equal(t, 2, svc.indexFor(userID).Stats().Turns)
+	assert.Equal(t, 3, svc.indexFor(userID).Stats().Turns)
+}
+
+func TestZeroMemServicePrunesDeletedChatSessions(t *testing.T) {
+	t.Parallel()
+	store := newPromptHandlerChatStore()
+	ctx := context.Background()
+	userID := int64(8)
+	_, err := store.EnsureSessionKind(ctx, &userID, "deleted-session", "Deleted", persist.ChatSessionKindChat)
+	require.NoError(t, err)
+	require.NoError(t, store.AppendMessages(ctx, &userID, "deleted-session", []persist.ChatMessage{{
+		ID: "deleted-turn", SessionID: "deleted-session", Role: "user", Content: "This should disappear.", CreatedAt: time.Now(),
+	}}, "", ""))
+	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	require.NoError(t, svc.syncUser(ctx, userID))
+	assert.Equal(t, 1, svc.indexFor(userID).Stats().Turns)
+
+	require.NoError(t, store.DeleteSession(ctx, &userID, "deleted-session"))
+	require.NoError(t, svc.syncUser(ctx, userID))
+	assert.Equal(t, 0, svc.indexFor(userID).Stats().Turns)
+}
+
+func TestZeroMemServiceIndexesTransitMemory(t *testing.T) {
+	t.Parallel()
+	store := newPromptHandlerChatStore()
+	transitStore := databases.NewMemoryTransitStore()
+	ctx := context.Background()
+	userID := int64(31)
+	created, err := transitStore.Create(ctx, userID, userID, []transit.CreateMemoryItem{{
+		KeyName:     "people/jax/spouse",
+		Description: "Jax's spouse",
+		Value:       "Kellie",
+	}})
+	require.NoError(t, err)
+	require.Len(t, created, 1)
+
+	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	svc.setTransitStore(transitStore)
+	require.NoError(t, svc.syncUser(ctx, userID))
+	ix := svc.indexFor(userID)
+	assert.True(t, ix.HasSpeaker("transit"))
+	assert.Equal(t, 1, ix.Stats().Turns)
+	res, err := ix.Query(ctx, "Who is Jax's spouse?", 0)
+	require.NoError(t, err)
+	require.NotEmpty(t, res.Evidence)
+	assert.Contains(t, res.Evidence[0].Text, "Kellie")
+
+	_, err = transitStore.Update(ctx, userID, userID, transit.UpdateMemoryRequest{KeyName: "people/jax/spouse", Value: "Maribel", IfVersion: created[0].Version})
+	require.NoError(t, err)
+	require.NoError(t, svc.syncUser(ctx, userID))
+	res, err = ix.Query(ctx, "Who is Jax's spouse?", 0)
+	require.NoError(t, err)
+	require.NotEmpty(t, res.Evidence)
+	assert.Contains(t, res.Evidence[0].Text, "Maribel")
+	assert.NotContains(t, res.Evidence[0].Text, "Kellie")
+
+	require.NoError(t, transitStore.Delete(ctx, userID, []string{"people/jax/spouse"}))
+	require.NoError(t, svc.syncUser(ctx, userID))
+	assert.False(t, ix.HasSpeaker("transit"))
+
+	_, err = transitStore.Create(ctx, userID, userID, []transit.CreateMemoryItem{{
+		KeyName: "people/jax/spouse",
+		Value:   "Recreated",
+	}})
+	require.NoError(t, err)
+	require.NoError(t, svc.syncUser(ctx, userID))
+	res, err = ix.Query(ctx, "Who is Jax's spouse?", 0)
+	require.NoError(t, err)
+	require.NotEmpty(t, res.Evidence)
+	assert.Contains(t, res.Evidence[0].Text, "Recreated")
+}
+
+func TestZeroMemServiceRestoresSnapshotBeforeSync(t *testing.T) {
+	t.Parallel()
+	store := newPromptHandlerChatStore()
+	ctx := context.Background()
+	userID := int64(32)
+	_, err := store.EnsureSessionKind(ctx, &userID, "snapshot-session", "Snapshot", persist.ChatSessionKindChat)
+	require.NoError(t, err)
+	require.NoError(t, store.AppendMessages(ctx, &userID, "snapshot-session", []persist.ChatMessage{
+		{ID: "snapshot-turn", SessionID: "snapshot-session", Role: "user", Content: "My preferred color is blue.", CreatedAt: time.Now()},
+	}, "", ""))
+
+	dir := t.TempDir()
+	first := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	first.setSnapshotDir(dir)
+	require.NoError(t, first.syncUser(ctx, userID))
+	require.Equal(t, 1, first.indexFor(userID).Stats().Turns)
+	require.NoError(t, first.snapshotStore().Save(userID, first.indexFor(userID).Snapshot()))
+
+	second := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	second.setSnapshotDir(dir)
+	assert.Equal(t, 1, second.indexFor(userID).Stats().Turns)
 }
 
 // Regression: with auth disabled, chat rows persist with a NULL user id while
@@ -107,4 +232,75 @@ func TestZeroMemServiceKeepsPerUserIndexes(t *testing.T) {
 	require.NotNil(t, svc)
 	assert.NotSame(t, svc.indexFor(1), svc.indexFor(2))
 	assert.Same(t, svc.indexFor(1), svc.indexFor(1))
+}
+
+func TestZeroMemSyncSkipsFailedTurnAndContinues(t *testing.T) {
+	t.Parallel()
+	store := newPromptHandlerChatStore()
+	ctx := context.Background()
+	userID := int64(11)
+	_, err := store.EnsureSessionKind(ctx, &userID, "sync-partial", "Partial", persist.ChatSessionKindChat)
+	require.NoError(t, err)
+	require.NoError(t, store.AppendMessages(ctx, &userID, "sync-partial", []persist.ChatMessage{
+		{ID: "bad", SessionID: "sync-partial", Role: "user", Content: "FAIL_EMBED", CreatedAt: time.Now()},
+		{ID: "good", SessionID: "sync-partial", Role: "user", Content: "Jax likes fetching sticks.", CreatedAt: time.Now().Add(time.Second)},
+	}, "", ""))
+
+	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	svc.embedder = selectiveFailEmbedder{}
+	report, err := svc.syncUserWithReport(ctx, userID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, report.skippedTurns)
+	assert.Equal(t, 1, report.processedTurns)
+	assert.Error(t, report.firstSkipErr)
+	assert.Equal(t, 1, svc.indexFor(userID).Stats().Turns)
+}
+
+func TestZeroMemAsyncSyncReportsPartialStatus(t *testing.T) {
+	t.Parallel()
+	store := newPromptHandlerChatStore()
+	ctx := context.Background()
+	userID := int64(12)
+	_, err := store.EnsureSessionKind(ctx, &userID, "sync-status", "Partial", persist.ChatSessionKindChat)
+	require.NoError(t, err)
+	require.NoError(t, store.AppendMessages(ctx, &userID, "sync-status", []persist.ChatMessage{
+		{ID: "bad", SessionID: "sync-status", Role: "user", Content: "FAIL_EMBED", CreatedAt: time.Now()},
+		{ID: "good", SessionID: "sync-status", Role: "user", Content: "Jax likes fetching sticks.", CreatedAt: time.Now().Add(time.Second)},
+	}, "", ""))
+
+	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	svc.embedder = selectiveFailEmbedder{}
+	<-svc.syncAsync(userID)
+	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{Query: "What does Jax like?", UserID: userID, SessionID: "new-session"})
+	require.NoError(t, err)
+	assert.Equal(t, "partial", res.Diagnostics.IndexSyncStatus)
+	assert.Equal(t, 1, res.Diagnostics.IndexSkippedTurns)
+	assert.Greater(t, res.Items, 0)
+}
+
+func TestZeroMemInitialSyncWaitPreservesQueryBudget(t *testing.T) {
+	t.Parallel()
+	longCtx, cancelLong := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelLong()
+	assert.InDelta(t, float64(time.Second), float64(zeroMemInitialSyncWait(longCtx)), float64(100*time.Millisecond))
+
+	shortCtx, cancelShort := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelShort()
+	assert.Zero(t, zeroMemInitialSyncWait(shortCtx))
+}
+
+func TestZeroMemServiceVerifiesAnswerFromIndexedEvidence(t *testing.T) {
+	t.Parallel()
+	store := newPromptHandlerChatStore()
+	svc := &zeroMemService{
+		chat:     store,
+		embedder: zeromem.NewHashEmbedder(),
+		selector: answerVerifierSelector{},
+		indexes:  map[int64]*zeromem.Index{},
+		syncDone: map[int64]chan struct{}{},
+	}
+	verification, evidenceCount, err := svc.VerifyZeroMemAnswerFromIndex(context.Background(), 42, "Where do I live?", "Jersey City")
+	require.NoError(t, err)
+	assert.Equal(t, "supported", verification.Status)
+	assert.Equal(t, 0, evidenceCount)
 }

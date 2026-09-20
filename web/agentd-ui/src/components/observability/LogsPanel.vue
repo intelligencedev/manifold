@@ -6,7 +6,7 @@
       <div>
         <h2 class="text-lg font-semibold text-foreground">Logs</h2>
         <p class="text-xs text-faint-foreground">
-          Recent application logs shipped via OpenTelemetry.
+          Live Manifold application logs.
         </p>
       </div>
       <div
@@ -194,14 +194,16 @@ function toDate(value: string | number) {
 
 function formatSource(source?: string) {
   if (source === "clickhouse") return "ClickHouse";
-  if (source === "process") return "Local";
+  if (source === "file" || source === "process") return "Live";
   return "Disabled";
 }
 
 function sourceTooltip(source?: string) {
+  if (source === "file")
+    return "Following Manifold’s log file. Refreshes every second.";
   if (source === "clickhouse") return "Persistent telemetry from ClickHouse.";
   if (source === "process")
-    return "Bounded process-local telemetry. Resets when agentd restarts.";
+    return "Logs captured directly from the running Manifold process.";
   return "No telemetry provider is enabled.";
 }
 </script>

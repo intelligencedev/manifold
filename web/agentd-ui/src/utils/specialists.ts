@@ -1,4 +1,29 @@
-import type { Specialist, SpecialistTeam } from "@/api/client";
+import type {
+  Specialist,
+  SpecialistProviderDefaults,
+  SpecialistTeam,
+} from "@/api/client";
+
+const fallbackProviderNames = [
+  "openai",
+  "openai-account",
+  "anthropic",
+  "anthropic-account",
+  "google",
+  "local",
+];
+
+// providerNames lists the providers a specialist (or any per-feature LLM
+// client) can select: the keys of /specialists/defaults, or a built-in list
+// while those defaults are unavailable.
+export function providerNames(
+  defaults: Record<string, SpecialistProviderDefaults> | undefined | null,
+): string[] {
+  if (defaults && typeof defaults === "object") {
+    return Object.keys(defaults).sort();
+  }
+  return [...fallbackProviderNames];
+}
 
 function normalizedName(name: string): string {
   return name.trim().toLowerCase();

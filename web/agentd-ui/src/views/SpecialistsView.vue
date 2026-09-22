@@ -491,6 +491,7 @@ import {
   removeSpecialistFromTeams,
   removeTeam as removeTeamFromCache,
   removeTeamFromSpecialists,
+  providerNames,
   specialistDeletionBlockReason as getSpecialistDeletionBlockReason,
 } from "@/utils/specialists";
 
@@ -561,20 +562,7 @@ const filteredSpecialists = computed<Specialist[]>(() => {
   return list;
 });
 
-const providerOptions = computed(() => {
-  const defaults = providerDefaultsMap.value;
-  if (defaults && typeof defaults === "object") {
-    return Object.keys(defaults).sort();
-  }
-  return [
-    "openai",
-    "openai-account",
-    "anthropic",
-    "anthropic-account",
-    "google",
-    "local",
-  ];
-});
+const providerOptions = computed(() => providerNames(providerDefaultsMap.value));
 
 const teamNames = computed(() =>
   teams.value

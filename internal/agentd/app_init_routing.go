@@ -35,6 +35,7 @@ func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 
 	specReg := specialists.NewRegistryWithWorkdir(cfg.LLMClient, cfg.Specialists, httpClient, tooling.registry, cfg.Workdir)
 	specReg.SetMaxSteps(cfg.MaxSteps)
+	specReg.SetToolOutputTokenLimit(cfg.ToolOutputTokenLimit)
 	specReg.SetPromptOverrides(promptInstructionOverrides(cfg))
 	specReg.SetRequestInfoEnabled(config.RequestInfoEnabled(cfg.RequestInfoEnabled))
 	agentCallTool := registerSpecialistTools(cfg, httpClient, accessToken, tooling.registry, specReg, wsMgr)
@@ -60,6 +61,7 @@ func registerSpecialistTools(cfg *config.Config, httpClient *http.Client, access
 	agentCallTool.SetDefaultTimeoutSeconds(cfg.AgentRunTimeoutSeconds)
 	level, zones, currentMax := cfg.LexMinify.EngineSettings()
 	agentCallTool.SetLexMinify(level, zones, currentMax)
+	agentCallTool.SetToolOutputTokenLimit(cfg.ToolOutputTokenLimit)
 	toolRegistry.Register(agentCallTool)
 
 	askAgent := agenttools.NewAskAgentTool(httpClient, "", cfg.AgentRunTimeoutSeconds)

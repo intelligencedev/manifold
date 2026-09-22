@@ -68,10 +68,6 @@ func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *prov
 	if err != nil {
 		return appStartupDeps{}, fmt.Errorf("build llm provider: %w", err)
 	}
-	summaryLLM, summaryModel, err := buildSummaryLLMWithAuth(cfg, httpClient, providerAuth)
-	if err != nil {
-		return appStartupDeps{}, fmt.Errorf("build summary llm provider: %w", err)
-	}
 	mgr, err := databases.NewManager(ctx, cfg.Databases)
 	if err != nil {
 		return appStartupDeps{}, fmt.Errorf("init databases: %w", err)
@@ -83,6 +79,13 @@ func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *prov
 	// embedding credential when they are constructed.
 	resolveEmbeddingAPIKey(ctx, mgr.NamedSecrets, cfg)
 	resolveZeroMemAPIKey(ctx, mgr.NamedSecrets, cfg)
+	// The summary client captures its key when built, so resolve its secret
+	// (which needs the database) first.
+	resolveSummaryAPIKey(ctx, mgr.NamedSecrets, cfg)
+	summaryLLM, summaryModel, err := buildSummaryLLMWithAuth(cfg, httpClient, providerAuth)
+	if err != nil {
+		return appStartupDeps{}, fmt.Errorf("build summary llm provider: %w", err)
+	}
 	durableClient := durable.NewClient(mgr.Durable)
 	durableRegistry := durable.NewRegistry()
 	tooling, err := initAppTooling(ctx, cfg, httpClient, llm, mgr)
@@ -348,6 +351,7 @@ func (a *app) initDelegator(cfg *config.Config, toolRegistry tools.Registry, spe
 	delegator.SetDefaultTimeout(cfg.AgentRunTimeoutSeconds)
 	level, zones, currentMax := cfg.LexMinify.EngineSettings()
 	delegator.SetLexMinify(level, zones, currentMax)
+	delegator.SetToolOutputTokenLimit(cfg.ToolOutputTokenLimit)
 	delegator.SetTeamDelegator(a)
 	a.engine.Delegator = delegator
 	a.engine.TeamDelegator = a

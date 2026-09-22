@@ -67,11 +67,14 @@ type agentdSettings struct {
 	LexMinifyZones                  int  `json:"lexMinifyZones"`
 	LexMinifyCurrentRequestMaxLevel int  `json:"lexMinifyCurrentRequestMaxLevel"`
 
-	OpenAISummaryModel                  string `json:"openaiSummaryModel"`
-	OpenAISummaryURL                    string `json:"openaiSummaryUrl"`
-	SummaryProvider                     string `json:"summaryProvider"`
-	SummaryModel                        string `json:"summaryModel"`
-	SummaryURL                          string `json:"summaryUrl"`
+	OpenAISummaryModel string `json:"openaiSummaryModel"`
+	OpenAISummaryURL   string `json:"openaiSummaryUrl"`
+	SummaryProvider    string `json:"summaryProvider"`
+	SummaryModel       string `json:"summaryModel"`
+	SummaryURL         string `json:"summaryUrl"`
+	// SummaryAPIKeySecret names the NamedSecret holding the summary provider's
+	// key. Empty inherits the primary provider's credential.
+	SummaryAPIKeySecret                 string `json:"summaryApiKeySecret"`
 	SummaryEnabled                      bool   `json:"summaryEnabled"`
 	SummaryContextWindowTokens          int    `json:"summaryContextWindowTokens"`
 	SummaryPlainTextContextWindowTokens int    `json:"summaryPlainTextContextWindowTokens"`
@@ -231,8 +234,8 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	var payload agentdSettings
-	if err := json.Unmarshal(sanitizedBody, &payload); err != nil {
+	payload, err := decodeSettingsUpdate(currentAgentdSettings(a.cfg), rawPayload, sanitizedBody)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -276,6 +279,7 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 	// endpoint keeps working without a restart.
 	resolveEmbeddingAPIKey(r.Context(), a.namedSecretsStore, a.cfg)
 	a.refreshLexMinifyRuntime()
+	a.refreshToolOutputRuntime()
 
 	// Rebuild primary LLM when provider credentials changed.
 	if a.httpClient != nil {
@@ -316,6 +320,49 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a.currentAgentdSettings())
+}
+
+// decodeSettingsUpdate overlays a settings request onto the current settings.
+// Views save only the fields they own (the memory panel sends memoryEnabled and
+// a configPatch), and decoding into a zero value applied every omitted field as
+// its zero: summaries switched off and secret selections were cleared.
+//
+// Credentials and DSNs are not seeded. The live config holds their resolved
+// values (a secret's plaintext, an env-expanded DSN), which must not be written
+// to config.yaml, and their apply and persist paths already treat "" as keep.
+// A redacted placeholder echoed back from GET also means keep.
+func decodeSettingsUpdate(current agentdSettings, raw map[string]json.RawMessage, body []byte) (agentdSettings, error) {
+	payload := current
+	payload.ServerConfig = nil
+	payload.ConfigSource = ""
+	payload.ConfigPatch = nil
+	payload.CommandRules = nil
+	payload.LLMAPIKey = ""
+	payload.EmbedAPIKey = ""
+	payload.RerankAPIKey = ""
+	payload.DatabaseURL = ""
+	payload.SearchDSN = ""
+	payload.VectorDSN = ""
+	payload.GraphDSN = ""
+	// json.Unmarshal merges into an existing map; a sent map must replace it.
+	if _, ok := raw["embedApiHeaders"]; ok {
+		payload.EmbedAPIHeaders = nil
+	}
+	if _, ok := raw["rerankApiHeaders"]; ok {
+		payload.RerankAPIHeaders = nil
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return agentdSettings{}, err
+	}
+	for _, field := range []*string{
+		&payload.LLMAPIKey, &payload.EmbedAPIKey, &payload.RerankAPIKey,
+		&payload.DatabaseURL, &payload.SearchDSN, &payload.VectorDSN, &payload.GraphDSN,
+	} {
+		if *field == observability.RedactedValue {
+			*field = ""
+		}
+	}
+	return payload, nil
 }
 
 func hasFocusedSettingsIntent(body []byte) bool {
@@ -520,6 +567,7 @@ func (a *app) refreshSummaryRuntime() error {
 	// restart. Resolve it before rebuilding the Zero-Mem service so the new Jev
 	// selector receives the live credential just like the embedding service.
 	resolveZeroMemAPIKey(context.Background(), a.namedSecretsStore, a.cfg)
+	resolveSummaryAPIKey(context.Background(), a.namedSecretsStore, a.cfg)
 	summaryLLM, summaryModel, err := buildSummaryLLMWithAuth(a.cfg, a.httpClient, a.providerAuth)
 	if err != nil {
 		return err

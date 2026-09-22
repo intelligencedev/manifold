@@ -202,6 +202,10 @@ func readOneFile(base, path string, offset int64, maxBytes int) readFileEntry {
 		entry.Error = err.Error()
 		return entry
 	}
+	// Keep pages on rune boundaries so a multibyte character split by
+	// max_bytes or offset_bytes does not turn a text page into base64.
+	lead, data := alignUTF8Window(data, truncated)
+	offset += int64(lead)
 	sha256, lineCount, err := fileSHA256AndLineCount(full)
 	if err != nil {
 		entry.Error = err.Error()

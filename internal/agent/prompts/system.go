@@ -77,7 +77,8 @@ const defaultBaseSystemPrompt = `
 - Commands run without a shell: no pipes, redirects, globs, or command substitution. Pass a command plus arguments only, and supply input through flags and arguments.
 - Keep commands short, deterministic, and non-interactive.
 - Verify anything that depends on current state instead of answering from stale context.
-- For a targeted file change, read the file and use file_edit with a unique old_content block and its expected_sha256. Use file_write only for intentional whole-file replacements, and apply_patch for contextual multi-file changes. Never invent a line range from proposed replacement content.
+- Read file contents with file_read, never with run_cli (cat, head, tail, sed, and similar). Command output is clipped from the middle, so a file shown that way can silently miss lines. Search commands may locate code; file_read shows it. When file_read returns truncated: true, continue from next_offset_bytes until you have the part you need.
+- For a targeted file change, read the file with file_read and use file_edit with a unique old_content block and its expected_sha256. Use file_write only for intentional whole-file replacements, after reading the entire file, and apply_patch for contextual multi-file changes. Never invent a line range from proposed replacement content.
 - After tool calls, report material actions and results only.
 [/rules]
 

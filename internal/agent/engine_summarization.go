@@ -3,12 +3,15 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
+	"time"
+
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/prompts"
 	"manifold/internal/llm"
+	"manifold/internal/llm/budget"
 	"manifold/internal/observability"
-	"strings"
-	"time"
 )
 
 func (e *Engine) consumeSkipInitialSummarization() bool {
@@ -212,28 +215,7 @@ func (e *Engine) buildSummarizedMessages(
 		maxChunkTokens = 4096
 	}
 
-	var b strings.Builder
-	currentTokens := 0
-	for _, m := range toSummarize {
-		// Approximate token cost per message and cap at maxChunkTokens.
-		msgTokens := e.countTokens(ctx, m.Content) + 8 // overhead for role/formatting
-		if currentTokens+msgTokens > maxChunkTokens {
-			break
-		}
-		b.WriteString("Role: ")
-		b.WriteString(m.Role)
-		b.WriteString("\n")
-		content := m.Content
-		// Hard safety cap in characters as a backstop.
-		if len(content) > maxChunkTokens*4 {
-			content = content[:maxChunkTokens*4] + "\n[TRUNCATED]"
-		}
-		b.WriteString(content)
-		b.WriteString("\n\n")
-		currentTokens += msgTokens
-	}
-
-	summReq := prompts.BuildConversationSummaryMessages(b.String())
+	summReq := prompts.BuildConversationSummaryMessages(e.summaryTranscript(ctx, toSummarize, maxChunkTokens))
 	summReq = e.enforceContextBudget(ctx, summReq)
 	summaryCtx, cancel := memory.AuxiliarySummaryContext(ctx, e.summaryCallTimeout())
 	defer cancel()
@@ -265,6 +247,49 @@ func (e *Engine) buildSummarizedMessages(
 		Int("new_messages", len(newMsgs)).
 		Msg("history_summarized")
 	return newMsgs
+}
+
+const (
+	// summaryMessageOverheadTokens approximates the "Role: ..." framing added
+	// per message in the summary transcript.
+	summaryMessageOverheadTokens = 8
+	// summaryMinMessageTokens is the smallest useful excerpt of a message;
+	// below this the transcript stops and records what it left out.
+	summaryMinMessageTokens = 64
+)
+
+// summaryTranscript renders the messages being summarized into a transcript
+// that fits maxChunkTokens. A message that is too large keeps its head and
+// tail (split on rune boundaries) instead of ending the transcript, and no
+// single message may take more than a quarter of the budget, so one large
+// tool result cannot starve the rest. Messages that no longer fit are counted
+// in a trailing note so the summarizer knows the transcript is incomplete.
+func (e *Engine) summaryTranscript(ctx context.Context, msgs []llm.Message, maxChunkTokens int) string {
+	perMessageCap := max(maxChunkTokens/4, summaryMinMessageTokens)
+	remaining := maxChunkTokens
+	var b strings.Builder
+	for i, m := range msgs {
+		available := min(remaining-summaryMessageOverheadTokens, perMessageCap)
+		if available < summaryMinMessageTokens {
+			fmt.Fprintf(&b, "[%d later messages omitted from this transcript]\n", len(msgs)-i)
+			break
+		}
+		content := m.Content
+		tokens := e.countTokens(ctx, content)
+		if tokens > available {
+			content, _ = budget.TruncateMiddle(content, available*budget.ApproxCharsPerToken, func(removedRunes int) string {
+				return fmt.Sprintf("\n…[~%d tokens truncated]…\n", (removedRunes+budget.ApproxCharsPerToken-1)/budget.ApproxCharsPerToken)
+			})
+			tokens = e.countTokens(ctx, content)
+		}
+		b.WriteString("Role: ")
+		b.WriteString(m.Role)
+		b.WriteString("\n")
+		b.WriteString(content)
+		b.WriteString("\n\n")
+		remaining -= tokens + summaryMessageOverheadTokens
+	}
+	return b.String()
 }
 
 func (e *Engine) summaryCallTimeout() time.Duration {

@@ -36,6 +36,9 @@ type AgentCallTool struct {
 	lexMinifyLevel      int
 	lexMinifyZones      int
 	lexMinifyCurrentMax int
+	// toolOutputTokenLimit is copied into nested engines so they clip tool
+	// results with the configured budget instead of the package default.
+	toolOutputTokenLimit int
 }
 
 type agentCallArgs struct {
@@ -61,6 +64,12 @@ func (t *AgentCallTool) SetLexMinify(level, zones, currentMax int) {
 	t.lexMinifyLevel = level
 	t.lexMinifyZones = zones
 	t.lexMinifyCurrentMax = currentMax
+}
+
+// SetToolOutputTokenLimit sets the per-result tool output budget applied by
+// nested engines. 0 uses the default; a negative value disables clipping.
+func (t *AgentCallTool) SetToolOutputTokenLimit(limit int) {
+	t.toolOutputTokenLimit = limit
 }
 
 // SetDefaultTimeoutSeconds sets a default timeout applied when the parent context
@@ -219,7 +228,7 @@ func (t *AgentCallTool) newEngine(prov llm.Provider, args agentCallArgs) *agent.
 	} else if toolsReg == nil {
 		toolsReg = tools.NewRegistry()
 	}
-	eng := &agent.Engine{LLM: prov, Tools: toolsReg, MaxSteps: maxSteps, System: prompts.EnsureMemoryInstructions(t.defaultSys), LexMinifyLevel: t.lexMinifyLevel, LexMinifyZones: t.lexMinifyZones, LexMinifyCurrentMax: t.lexMinifyCurrentMax}
+	eng := &agent.Engine{LLM: prov, Tools: toolsReg, MaxSteps: maxSteps, System: prompts.EnsureMemoryInstructions(t.defaultSys), LexMinifyLevel: t.lexMinifyLevel, LexMinifyZones: t.lexMinifyZones, LexMinifyCurrentMax: t.lexMinifyCurrentMax, ToolOutputTokenLimit: t.toolOutputTokenLimit}
 	eng.AttachTokenizer(prov, nil)
 	return eng
 }

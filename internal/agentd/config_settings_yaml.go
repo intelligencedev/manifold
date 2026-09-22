@@ -111,14 +111,20 @@ func applySummarySettingsYAML(root map[string]any, settings agentdSettings) {
 	if settings.SummaryProvider != "" {
 		setNestedMapValue(root, []string{"summary", "llm_client", "provider"}, settings.SummaryProvider)
 	}
+	// Model and endpoint belong to the sub-config backing the summary provider;
+	// writing them under openai for an Anthropic or Google provider would lose
+	// them on restart.
+	summaryBackend := config.ProviderBackend(settings.SummaryProvider)
 	summaryModel := firstNonEmptyTrimmed(settings.SummaryModel, settings.OpenAISummaryModel)
 	if summaryModel != "" {
-		setNestedMapValue(root, []string{"summary", "llm_client", "openai", "model"}, summaryModel)
+		setNestedMapValue(root, []string{"summary", "llm_client", summaryBackend, "model"}, summaryModel)
 	}
 	summaryURL := firstNonEmptyTrimmed(settings.SummaryURL, settings.OpenAISummaryURL)
 	if summaryURL != "" {
-		setNestedMapValue(root, []string{"summary", "llm_client", "openai", "baseURL"}, summaryURL)
+		setNestedMapValue(root, []string{"summary", "llm_client", summaryBackend, "baseURL"}, summaryURL)
 	}
+	// Only the secret reference is persisted; the resolved key never is.
+	setNestedMapValue(root, []string{"summary", "apiKeySecret"}, strings.TrimSpace(settings.SummaryAPIKeySecret))
 }
 
 func applyEmbeddingSettingsYAML(root map[string]any, settings agentdSettings) {

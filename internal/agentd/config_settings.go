@@ -43,7 +43,8 @@ func currentSummaryAgentdSettings(cfg *config.Config) agentdSettings {
 		OpenAISummaryURL:                    cfg.Summary.LLMClient.OpenAI.BaseURL,
 		SummaryProvider:                     cfg.Summary.LLMClient.Provider,
 		SummaryModel:                        resolveLLMClientModel(cfg.Summary.LLMClient),
-		SummaryURL:                          cfg.Summary.LLMClient.OpenAI.BaseURL,
+		SummaryURL:                          cfg.Summary.LLMClient.ActiveBaseURL(),
+		SummaryAPIKeySecret:                 cfg.Summary.APIKeySecret,
 		SummaryEnabled:                      cfg.Summary.Enabled || cfg.SummaryEnabled,
 		SummaryContextWindowTokens:          contextWindow,
 		SummaryPlainTextContextWindowTokens: firstPositiveInt(cfg.Summary.PlainTextContextWindowTokens, cfg.SummaryPlainTextContextWindowTokens),
@@ -264,10 +265,14 @@ func applySummarySettings(cfg *config.Config, settings agentdSettings) {
 		applySummaryModel(cfg, settings.OpenAISummaryModel)
 	}
 	if settings.SummaryURL != "" {
-		cfg.Summary.LLMClient.OpenAI.BaseURL = settings.SummaryURL
+		cfg.Summary.LLMClient.SetActiveBaseURL(settings.SummaryURL)
 	} else if settings.OpenAISummaryURL != "" {
 		cfg.Summary.LLMClient.OpenAI.BaseURL = settings.OpenAISummaryURL
 	}
+	// The picker is authoritative, including "None", which falls back to the
+	// credential inherited from the primary provider. The caller resolves the
+	// secret into the live client config.
+	cfg.Summary.APIKeySecret = strings.TrimSpace(settings.SummaryAPIKeySecret)
 	cfg.SummaryEnabled = settings.SummaryEnabled
 	cfg.Summary.Enabled = settings.SummaryEnabled
 	cfg.SummaryContextWindowTokens = settings.SummaryContextWindowTokens

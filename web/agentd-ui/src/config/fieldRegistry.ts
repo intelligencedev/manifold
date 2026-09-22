@@ -118,6 +118,12 @@ const focusedFields: SettingField[] = [
     section: "summarization",
   },
   {
+    key: "summaryApiKeySecret",
+    configPath: "agentdSettings.summaryApiKeySecret",
+    channel: "focused",
+    section: "summarization",
+  },
+  {
     key: "summaryContextWindowTokens",
     configPath: "agentdSettings.summaryContextWindowTokens",
     channel: "focused",

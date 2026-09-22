@@ -38,6 +38,7 @@ func (a *app) specialistsRegistryForUser(ctx context.Context, userID int64) (*sp
 		Workdir:      a.cfg.Workdir,
 	})
 	reg.SetMaxSteps(a.cfg.MaxSteps)
+	reg.SetToolOutputTokenLimit(a.cfg.ToolOutputTokenLimit)
 	reg.SetPromptOverrides(promptInstructionOverrides(a.cfg))
 	reg.SetRequestInfoEnabled(config.RequestInfoEnabled(a.cfg.RequestInfoEnabled))
 	reg.SetToolDiscovery(a.toolIndex, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
@@ -63,6 +64,7 @@ func (a *app) invalidateSpecialistsCache(ctx context.Context, userID int64) {
 				Tools:      a.baseToolRegistry,
 			})
 			a.specRegistry.SetMaxSteps(a.cfg.MaxSteps)
+			a.specRegistry.SetToolOutputTokenLimit(a.cfg.ToolOutputTokenLimit)
 			a.specRegistry.SetPromptOverrides(promptInstructionOverrides(a.cfg))
 			a.specRegistry.SetRequestInfoEnabled(config.RequestInfoEnabled(a.cfg.RequestInfoEnabled))
 			a.specRegistry.SetToolDiscovery(a.toolIndex, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)

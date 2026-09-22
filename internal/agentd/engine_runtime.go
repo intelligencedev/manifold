@@ -52,6 +52,36 @@ func (a *app) refreshLexMinifyRuntime() {
 	}
 }
 
+// refreshToolOutputRuntime pushes the configured tool output budget into the
+// long-lived engine, delegator, agent_call tool and cached specialist
+// registries so a settings change applies without a restart. Per-run engines
+// read a.cfg directly when they are built.
+func (a *app) refreshToolOutputRuntime() {
+	if a == nil || a.cfg == nil {
+		return
+	}
+	limit := a.cfg.ToolOutputTokenLimit
+	if a.engine != nil {
+		a.engine.ToolOutputTokenLimit = limit
+		if delegator, ok := a.engine.Delegator.(*agenttools.Delegator); ok {
+			delegator.SetToolOutputTokenLimit(limit)
+		}
+	}
+	if a.agentCallTool != nil {
+		a.agentCallTool.SetToolOutputTokenLimit(limit)
+	}
+	if a.specRegistry != nil {
+		a.specRegistry.SetToolOutputTokenLimit(limit)
+	}
+	a.specRegMu.RLock()
+	defer a.specRegMu.RUnlock()
+	for _, reg := range a.userSpecRegs {
+		if reg != nil {
+			reg.SetToolOutputTokenLimit(limit)
+		}
+	}
+}
+
 // cloneEngineForUser returns a shallow copy of the base engine with user-specific
 // orchestrator settings applied (particularly the tool allowlist). This enables
 // per-user orchestrator configurations.
@@ -140,6 +170,7 @@ func (a *app) newRunDelegator(ctx context.Context, eng *agent.Engine, userID int
 	delegator.SetDefaultTimeout(a.cfg.AgentRunTimeoutSeconds)
 	level, zones, currentMax := a.cfg.LexMinify.EngineSettings()
 	delegator.SetLexMinify(level, zones, currentMax)
+	delegator.SetToolOutputTokenLimit(a.cfg.ToolOutputTokenLimit)
 	applyChatMemorySettingsToEngine(eng, settings)
 	if eng.DisableEvolvingMemory {
 		em = nil

@@ -25,29 +25,30 @@ import (
 // rather than the tool registry. It supports tracing nested interactions so
 // UIs can render sub-agent activity.
 type Delegator struct {
-	reg             tools.Registry
-	specReg         *specialists.Registry
-	wsMgr           workspaces.WorkspaceManager
-	defaultSys      string
-	defaultMaxStep  int
-	defaultTimeout  time.Duration
+	reg                  tools.Registry
+	specReg              *specialists.Registry
+	wsMgr                workspaces.WorkspaceManager
+	defaultSys           string
+	defaultMaxStep       int
+	defaultTimeout       time.Duration
 	lexMinifyLevel       int
 	lexMinifyZones       int
 	lexMinifyCurrentMax  int
-	memoryRuntime   *memory.Runtime
-	evolvingMemory  *memory.EvolvingMemory
-	reMemLLM        llm.Provider
-	reMemModel      string
-	reMemMaxSteps   int
-	beliefStore     belief.Store
-	beliefDistiller belief.Distiller
-	beliefRetriever belief.Retriever
-	beliefGraph     belief.Graph
-	beliefMaxItems  int
-	beliefMaxTokens int
-	beliefThreshold float64
-	policyEnforcer  policy.Enforcer
-	teamDelegator   agent.TeamDelegator
+	toolOutputTokenLimit int
+	memoryRuntime        *memory.Runtime
+	evolvingMemory       *memory.EvolvingMemory
+	reMemLLM             llm.Provider
+	reMemModel           string
+	reMemMaxSteps        int
+	beliefStore          belief.Store
+	beliefDistiller      belief.Distiller
+	beliefRetriever      belief.Retriever
+	beliefGraph          belief.Graph
+	beliefMaxItems       int
+	beliefMaxTokens      int
+	beliefThreshold      float64
+	policyEnforcer       policy.Enforcer
+	teamDelegator        agent.TeamDelegator
 }
 
 const defaultImagePromptSize = "1K"
@@ -79,6 +80,12 @@ func (d *Delegator) SetLexMinify(level, zones, currentMax int) {
 	d.lexMinifyLevel = level
 	d.lexMinifyZones = zones
 	d.lexMinifyCurrentMax = currentMax
+}
+
+// SetToolOutputTokenLimit sets the per-result tool output budget applied by
+// delegated engines. 0 uses the default; a negative value disables clipping.
+func (d *Delegator) SetToolOutputTokenLimit(limit int) {
+	d.toolOutputTokenLimit = limit
 }
 
 // SetRegistry updates the internal tools registry used by delegated agent runs.
@@ -290,9 +297,10 @@ func (d *Delegator) newEngine(cfg delegateRunConfig, req agent.DelegateRequest, 
 		TeamDelegator:             d.teamDelegator,
 		AgentTracer:               tracer,
 		AgentDepth:                req.Depth,
-		LexMinifyLevel: d.lexMinifyLevel,
-		LexMinifyZones: d.lexMinifyZones,
-		LexMinifyCurrentMax: d.lexMinifyCurrentMax,
+		LexMinifyLevel:            d.lexMinifyLevel,
+		LexMinifyZones:            d.lexMinifyZones,
+		LexMinifyCurrentMax:       d.lexMinifyCurrentMax,
+		ToolOutputTokenLimit:      d.toolOutputTokenLimit,
 	}
 	return eng
 }

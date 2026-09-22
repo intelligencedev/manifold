@@ -66,6 +66,26 @@ func resolveZeroMemAPIKey(ctx context.Context, store persist.NamedSecretsStore, 
 	cfg.Memory.ZeroMem.APIKey = value
 }
 
+// resolveSummaryAPIKey loads the summary credential from its named secret into
+// the sub-config backing the selected summary provider. It must run after the
+// provider is applied and before the summary client is built. A missing or
+// empty secret leaves the inherited key in place.
+func resolveSummaryAPIKey(ctx context.Context, store persist.NamedSecretsStore, cfg *config.Config) {
+	if cfg == nil || store == nil {
+		return
+	}
+	name := strings.TrimSpace(cfg.Summary.APIKeySecret)
+	if name == "" {
+		return
+	}
+	value, ok, err := store.GetValue(ctx, systemUserID, name)
+	if err != nil || !ok || strings.TrimSpace(value) == "" {
+		log.Warn().Str("secret", name).Bool("found", ok).Err(err).Msg("summary_api_key_secret_unresolved")
+		return
+	}
+	cfg.Summary.LLMClient.SetActiveAPIKey(value)
+}
+
 // resolveTTSAPIKey returns the value behind tts.apiKeySecret, or "" when none is
 // selected or the selection no longer resolves. There is no inline alternative:
 // the speech credential is always a reference to a stored secret. Resolution

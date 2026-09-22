@@ -212,6 +212,38 @@ func readLimitedAt(path string, offset int64, maxBytes int) ([]byte, bool, error
 	return data, truncated, nil
 }
 
+// alignUTF8Window moves a byte window read from the middle of a file onto
+// UTF-8 rune boundaries: it skips leading continuation bytes (an offset that
+// landed inside a rune) and, when more data follows, drops an incomplete rune
+// at the end. It returns the number of leading bytes skipped and the aligned
+// window. The adjustment only applies when it makes the window valid text, so
+// binary data is returned byte for byte.
+func alignUTF8Window(data []byte, moreFollows bool) (int, []byte) {
+	lead := 0
+	for lead < len(data) && lead < utf8.UTFMax-1 && !utf8.RuneStart(data[lead]) {
+		lead++
+	}
+	end := len(data)
+	if moreFollows {
+		for i := 1; i < utf8.UTFMax && i <= end-lead; i++ {
+			if utf8.RuneStart(data[end-i]) {
+				if !utf8.FullRune(data[end-i : end]) {
+					end -= i
+				}
+				break
+			}
+		}
+	}
+	if lead == 0 && end == len(data) {
+		return 0, data
+	}
+	// An empty window would stall pagination, so keep the raw bytes instead.
+	if aligned := data[lead:end]; len(aligned) > 0 && isText(aligned) {
+		return lead, aligned
+	}
+	return 0, data
+}
+
 func isText(data []byte) bool {
 	if len(data) == 0 {
 		return true

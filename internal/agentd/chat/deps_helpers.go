@@ -68,6 +68,7 @@ func (d Deps) newTeamDelegator(eng *agent.Engine, teamReg *specialists.Registry,
 		delegator.SetDefaultTimeout(d.Cfg.AgentRunTimeoutSeconds)
 		level, zones, currentMax := d.Cfg.LexMinify.EngineSettings()
 		delegator.SetLexMinify(level, zones, currentMax)
+		delegator.SetToolOutputTokenLimit(d.Cfg.ToolOutputTokenLimit)
 	}
 	delegator.SetMemoryRuntime(eng.Memory)
 	delegator.SetEvolvingMemory(em)
@@ -137,6 +138,7 @@ func (d Deps) buildTeamRegistry(ctx context.Context, owner int64, team persist.S
 	reg := specialists.NewRegistry(baseRegCfg, specialists.ConfigsFromStore(filtered), d.HTTPClient, d.BaseToolRegistry)
 	reg.SetAuthResolver(d.AuthResolver)
 	reg.SetMaxSteps(d.maxSteps())
+	reg.SetToolOutputTokenLimit(d.Cfg.ToolOutputTokenLimit)
 	reg.SetPromptOverrides(promptInstructionOverrides(d.Cfg))
 	reg.SetRequestInfoEnabled(config.RequestInfoEnabled(d.Cfg.RequestInfoEnabled))
 	reg.SetToolDiscovery(d.ToolIndex, true, d.Cfg.MaxDiscoveredTools)

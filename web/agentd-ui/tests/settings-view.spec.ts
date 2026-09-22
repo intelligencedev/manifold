@@ -27,6 +27,16 @@ vi.mock("@/api/client", () => ({
   }),
   updateAgentdSettings: vi.fn(),
   fetchPromptPreview: vi.fn(),
+  listSpecialistDefaults: vi.fn().mockResolvedValue({
+    openai: { baseURL: "https://api.openai.com/v1" },
+    anthropic: { baseURL: "https://api.anthropic.com" },
+  }),
+}));
+
+vi.mock("@/api/secrets", () => ({
+  listNamedSecrets: vi
+    .fn()
+    .mockResolvedValue([{ name: "anthropic-key", description: "Summary" }]),
 }));
 
 vi.mock("@/api/mcp", () => ({
@@ -89,6 +99,35 @@ describe("SettingsView", () => {
 
     expect(wrapper.findAll("#summary-model")).toHaveLength(1);
     expect(wrapper.findAll("#summary-url")).toHaveLength(1);
+  });
+
+  it("offers the specialist provider list and a secret picker for summarization", async () => {
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+
+    await settingsNavButton(wrapper, "Summarization").trigger("click");
+    await flushPromises();
+
+    const optionValues = (id: string) =>
+      wrapper
+        .findAll(`select#${id} option`)
+        .map((option) => (option.element as HTMLOptionElement).value);
+
+    expect(optionValues("summary-provider")).toEqual(
+      expect.arrayContaining(["anthropic", "openai"]),
+    );
+
+    // Switching providers seeds the endpoint with that provider's default.
+    await wrapper.find("select#summary-provider").setValue("anthropic");
+    await flushPromises();
+    expect(
+      (wrapper.find("#summary-url").element as HTMLInputElement).value,
+    ).toBe("https://api.anthropic.com");
+
+    expect(optionValues("summary-api-key-secret")).toEqual([
+      "",
+      "anthropic-key",
+    ]);
   });
 
   // Archaeology is a memory lane, so it lives inside Memory rather than behind

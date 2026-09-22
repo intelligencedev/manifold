@@ -282,6 +282,7 @@ export interface AgentdSettings {
   summaryProvider: string;
   summaryModel: string;
   summaryUrl: string;
+  summaryApiKeySecret: string;
   summaryEnabled: boolean;
   summaryContextWindowTokens: number;
   summaryPlainTextContextWindowTokens: number;

@@ -199,6 +199,7 @@ func newCLIRegistry(cfg *config.Config, specs cliSpecialists, httpClient *http.C
 		Workdir:    cfg.Workdir,
 	})
 	reg.SetMaxSteps(cfg.MaxSteps)
+	reg.SetToolOutputTokenLimit(cfg.ToolOutputTokenLimit)
 	return reg
 }
 

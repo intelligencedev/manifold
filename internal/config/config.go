@@ -624,15 +624,19 @@ type ExecSandboxNetworkConfig struct {
 
 // SummaryConfig controls rolling chat summaries and their dedicated LLM client.
 type SummaryConfig struct {
-	Enabled                      bool            `yaml:"enabled" json:"enabled"`
-	CallTimeoutSeconds           int             `yaml:"callTimeoutSeconds" json:"callTimeoutSeconds"`
-	ContextWindowTokens          int             `yaml:"contextWindowTokens" json:"contextWindowTokens"`
-	PlainTextContextWindowTokens int             `yaml:"plainTextContextWindowTokens" json:"plainTextContextWindowTokens"`
-	ReserveBufferTokens          int             `yaml:"reserveBufferTokens" json:"reserveBufferTokens"`
-	MinKeepLastMessages          int             `yaml:"minKeepLastMessages" json:"minKeepLastMessages"`
-	MaxKeepLastMessages          int             `yaml:"maxKeepLastMessages" json:"maxKeepLastMessages"`
-	MaxSummaryChunkTokens        int             `yaml:"maxSummaryChunkTokens" json:"maxSummaryChunkTokens"`
-	LLMClient                    LLMClientConfig `yaml:"llm_client" json:"llmClient"`
+	Enabled                      bool `yaml:"enabled" json:"enabled"`
+	CallTimeoutSeconds           int  `yaml:"callTimeoutSeconds" json:"callTimeoutSeconds"`
+	ContextWindowTokens          int  `yaml:"contextWindowTokens" json:"contextWindowTokens"`
+	PlainTextContextWindowTokens int  `yaml:"plainTextContextWindowTokens" json:"plainTextContextWindowTokens"`
+	ReserveBufferTokens          int  `yaml:"reserveBufferTokens" json:"reserveBufferTokens"`
+	MinKeepLastMessages          int  `yaml:"minKeepLastMessages" json:"minKeepLastMessages"`
+	MaxKeepLastMessages          int  `yaml:"maxKeepLastMessages" json:"maxKeepLastMessages"`
+	MaxSummaryChunkTokens        int  `yaml:"maxSummaryChunkTokens" json:"maxSummaryChunkTokens"`
+	// APIKeySecret names a NamedSecret holding the summary provider's key. When
+	// set it is resolved into the active sub-config of LLMClient, so the summary
+	// endpoint can use a different provider and credential than chat.
+	APIKeySecret string          `yaml:"apiKeySecret" json:"apiKeySecret"`
+	LLMClient    LLMClientConfig `yaml:"llm_client" json:"llmClient"`
 }
 
 // LLMClientConfig selects the LLM provider and holds provider-specific configs.

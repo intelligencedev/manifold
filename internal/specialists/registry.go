@@ -41,6 +41,9 @@ type Agent struct {
 	ExtraParams                map[string]any
 	Harness                    *config.HarnessConfig
 	MaxSteps                   int
+	// ToolOutputTokenLimit bounds each tool result in the tool loop. 0 uses
+	// budget.DefaultToolOutputTokenLimit; a negative value disables the clip.
+	ToolOutputTokenLimit int
 
 	provider llm.Provider
 	tools    tools.Registry
@@ -71,6 +74,7 @@ type Registry struct {
 	maxDiscovered      int
 	promptOverrides    prompts.InstructionOverrides
 	maxSteps           int
+	toolOutputLimit    int
 }
 
 // AuthResolver supplies OAuth-aware HTTP clients for account-backed providers.
@@ -140,6 +144,15 @@ func (r *Registry) SetMaxSteps(maxSteps int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.maxSteps = maxSteps
+	r.rebuildLocked()
+}
+
+// SetToolOutputTokenLimit sets the per-result tool output budget for every
+// specialist. 0 uses the default; a negative value disables clipping.
+func (r *Registry) SetToolOutputTokenLimit(limit int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.toolOutputLimit = limit
 	r.rebuildLocked()
 }
 
@@ -341,6 +354,7 @@ func (r *Registry) rebuildLocked() {
 			ExtraParams:                sc.ExtraParams,
 			Harness:                    cloneHarnessConfig(sc.Harness),
 			MaxSteps:                   r.maxSteps,
+			ToolOutputTokenLimit:       r.toolOutputLimit,
 			provider:                   prov,
 			tools:                      toolsView,
 		}
@@ -535,8 +549,8 @@ func (a *Agent) Inference(ctx context.Context, user string, history []llm.Messag
 				content := string(payload)
 				// Tool output is bounded once, here at the tool boundary, keeping
 				// head and tail. file_read paginates itself and stays intact.
-				if tc.Name != "file_read" {
-					content, _ = budget.ClipToolOutput(content, budget.DefaultToolOutputTokenLimit)
+				if a.ToolOutputTokenLimit >= 0 && tc.Name != "file_read" {
+					content, _ = budget.ClipToolOutput(content, a.ToolOutputTokenLimit)
 				}
 				msgs = append(msgs, llm.Message{Role: "tool", Content: content, ToolID: tc.ID})
 			}

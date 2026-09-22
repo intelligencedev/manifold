@@ -433,13 +433,19 @@
                 class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
                 >Provider</label
               >
-              <input
-                id="summary-provider"
-                v-model="agentdSettings.summaryProvider"
-                type="text"
-                placeholder="openai"
-                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-              />
+              <!-- Same provider list as the specialist editor. The flex
+                   wrapper keeps the inline-flex dropdown aligned with the
+                   plain inputs beside it. -->
+              <div class="flex">
+                <DropdownSelect
+                  id="summary-provider"
+                  v-model="agentdSettings.summaryProvider"
+                  :options="summaryProviderOptions"
+                  class="w-full text-sm"
+                  aria-label="Summary provider"
+                  @update:modelValue="onSummaryProviderChange"
+                />
+              </div>
             </div>
             <div class="space-y-1">
               <label
@@ -466,6 +472,45 @@
                 type="url"
                 class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
               />
+            </div>
+            <div
+              class="col-span-full flex flex-col gap-2 rounded border border-border/60 bg-surface-muted/20 px-3 py-3"
+            >
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <label
+                    for="summary-api-key-secret"
+                    class="text-sm font-medium text-foreground"
+                    >API key secret</label
+                  >
+                  <p class="text-xs text-subtle-foreground">
+                    {{ summaryCredentialStatus }}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="shrink-0 rounded border border-border/60 bg-surface px-3 py-1 text-xs font-semibold text-subtle-foreground hover:border-border"
+                  @click="goToSecretsSettings"
+                >
+                  Manage secrets…
+                </button>
+              </div>
+              <DropdownSelect
+                id="summary-api-key-secret"
+                v-model="agentdSettings.summaryApiKeySecret"
+                :options="summarySecretOptions"
+                size="sm"
+                class="w-full"
+                aria-label="Named secret for the summary API key"
+                :disabled="namedSecretsLoading"
+              />
+              <p v-if="namedSecretsError" class="text-xs text-danger-foreground">
+                {{ namedSecretsError }}
+              </p>
+              <p v-else class="text-xs text-subtle-foreground">
+                Choose a named secret from Settings → Secrets. Values stay
+                encrypted at rest and are never shown here.
+              </p>
             </div>
             <div class="space-y-1 col-span-2">
               <label
@@ -1801,6 +1846,7 @@ import {
   fetchAgentdSettings,
   fetchProviderOAuthAccounts,
   fetchPromptPreview,
+  listSpecialistDefaults,
   signOutProviderOAuth,
   startProviderOAuth,
   type ProviderAccountStatus,
@@ -1808,7 +1854,9 @@ import {
   type AgentdSettings,
   type PromptDefaults,
   type PromptPreview,
+  type SpecialistProviderDefaults,
 } from "@/api/client";
+import { providerNames } from "@/utils/specialists";
 import { startMCPOAuth } from "@/api/mcp";
 import { llmProviderOptions } from "@/constants/llmProviders";
 import type { MCPServer } from "@/types/mcp";
@@ -1970,6 +2018,7 @@ const defaultAgentdSettings: AgentdSettings = {
   summaryProvider: "",
   summaryModel: "",
   summaryUrl: "",
+  summaryApiKeySecret: "",
   summaryEnabled: false,
   summaryContextWindowTokens: 32000,
   summaryPlainTextContextWindowTokens: 0,
@@ -2702,6 +2751,67 @@ const embedSecretOptions = computed(() => {
   return options;
 });
 
+// Summarization offers the same provider list and secret picker as the
+// specialist editor, so the summary endpoint can run on its own provider.
+const providerDefaults = ref<Record<string, SpecialistProviderDefaults>>();
+
+const summaryProviderOptions = computed(() => {
+  const names = providerNames(providerDefaults.value);
+  const selected = (agentdSettings.value.summaryProvider || "").trim();
+  if (selected && !names.includes(selected)) names.push(selected);
+  return names.map((name) => ({ id: name, label: name, value: name }));
+});
+
+const summarySecretOptions = computed(() => {
+  const options = [
+    { id: "", label: "None (use primary provider key)", value: "" },
+    ...namedSecrets.value
+      .filter((secret) => secret.name)
+      .map((secret) => ({
+        id: secret.name,
+        label: secret.description
+          ? `${secret.name} — ${secret.description}`
+          : secret.name,
+        value: secret.name,
+      })),
+  ];
+  // Keep a stale reference selectable so saving does not silently drop it.
+  const selected = (agentdSettings.value.summaryApiKeySecret || "").trim();
+  if (selected && !options.some((option) => option.value === selected)) {
+    options.push({
+      id: selected,
+      label: `${selected} (missing secret)`,
+      value: selected,
+    });
+  }
+  return options;
+});
+
+const summaryCredentialStatus = computed(() => {
+  const selected = (agentdSettings.value.summaryApiKeySecret || "").trim();
+  if (!selected) return "Inherits the primary provider's key";
+  return namedSecrets.value.some((secret) => secret.name === selected)
+    ? `Using secret “${selected}”`
+    : `Missing secret “${selected}”`;
+});
+
+// onSummaryProviderChange fills the endpoint with the new provider's default,
+// as the specialist editor does, so switching providers does not keep sending
+// requests to the previous provider's URL.
+function onSummaryProviderChange(provider: string) {
+  const baseURL = providerDefaults.value?.[provider]?.baseURL;
+  if (baseURL) agentdSettings.value.summaryUrl = baseURL;
+}
+
+async function loadProviderDefaults() {
+  try {
+    providerDefaults.value = await listSpecialistDefaults();
+  } catch {
+    // The fallback provider list still lets the operator choose.
+    providerDefaults.value = undefined;
+  }
+}
+
 async function loadNamedSecrets() {
   namedSecretsLoading.value = true;
   namedSecretsError.value = "";
@@ -2722,7 +2832,12 @@ function goToSecretsSettings() {
 }
 const activeSection = ref<SectionKey>("general");
 watch(activeSection, (section, previous) => {
-  if (section !== previous && (section === "memory" || section === "secrets")) {
+  if (
+    section !== previous &&
+    (section === "memory" ||
+      section === "secrets" ||
+      section === "summarization")
+  ) {
     void loadNamedSecrets();
   }
 });
@@ -2886,6 +3001,7 @@ onMounted(() => {
   loadAgentdSettings();
   void loadProviderAccounts();
   void loadNamedSecrets();
+  void loadProviderDefaults();
   void loadDesktopNotificationState();
   window.addEventListener("message", handleMessage);
   const runtime = (window as Window & { runtime?: DesktopMCPOAuthRuntime })

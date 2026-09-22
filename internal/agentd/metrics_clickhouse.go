@@ -121,16 +121,35 @@ func (c *clickhouseTokenMetrics) TokenTotals(ctx context.Context, window time.Du
 	}
 
 	start := time.Now().Add(-window)
+
+	// Aggregate per metric series first (the full Attributes map identifies a
+	// counter series), summing positive consecutive deltas within each series,
+	// then sum series deltas per model. max(Value)-min(Value) across merged
+	// series both double-counts interleaved series (e.g. with/without
+	// enduser.id) and under-counts when a counter resets across restarts.
 	query := fmt.Sprintf(`
 SELECT
-    %s AS model,
-		MetricName,
-		greatest(max(%s) - min(%s), 0) AS total_tokens
-FROM %s
-	WHERE MetricName IN (?, ?)
-		AND %s >= ?
-	GROUP BY model, MetricName
-`, c.attributeExpr, c.valueColumn, c.valueColumn, c.table, c.timestampColumn)
+    model,
+    MetricName,
+    sum(series_delta) AS total_tokens
+FROM (
+    SELECT
+        model,
+        MetricName,
+        arraySum(arrayMap(i -> greatest(series_values[i] - series_values[i-1], 0), range(2, length(series_values) + 1))) AS series_delta
+    FROM (
+        SELECT
+            %s AS model,
+            MetricName,
+            arrayMap(p -> p.2, arraySort(groupArray((%s, %s)))) AS series_values
+        FROM %s
+        WHERE MetricName IN (?, ?)
+            AND %s >= ?
+        GROUP BY model, MetricName, Attributes
+    )
+)
+GROUP BY model, MetricName
+`, c.attributeExpr, c.timestampColumn, c.valueColumn, c.table, c.timestampColumn)
 
 	execCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
@@ -196,15 +215,28 @@ func (c *clickhouseTokenMetrics) TokenTotalsForUser(ctx context.Context, userID 
 	start := time.Now().Add(-window)
 	query := fmt.Sprintf(`
 SELECT
-    %s AS model,
-		MetricName,
-		greatest(max(%s) - min(%s), 0) AS total_tokens
-FROM %s
-	WHERE MetricName IN (?, ?)
-		AND %s >= ?
-		AND %s = ?
-	GROUP BY model, MetricName
-`, c.attributeExpr, c.valueColumn, c.valueColumn, c.table, c.timestampColumn, c.userAttributeExpr)
+    model,
+    MetricName,
+    sum(series_delta) AS total_tokens
+FROM (
+    SELECT
+        model,
+        MetricName,
+        arraySum(arrayMap(i -> greatest(series_values[i] - series_values[i-1], 0), range(2, length(series_values) + 1))) AS series_delta
+    FROM (
+        SELECT
+            %s AS model,
+            MetricName,
+            arrayMap(p -> p.2, arraySort(groupArray((%s, %s)))) AS series_values
+        FROM %s
+        WHERE MetricName IN (?, ?)
+            AND %s >= ?
+            AND %s = ?
+        GROUP BY model, MetricName, Attributes
+    )
+)
+GROUP BY model, MetricName
+`, c.attributeExpr, c.timestampColumn, c.valueColumn, c.table, c.timestampColumn, c.userAttributeExpr)
 
 	execCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()

@@ -1,32 +1,30 @@
 package obs
 
 import (
-	"encoding/json"
-	"fmt"
-	"os"
-	"sync"
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 )
 
-// JSONLogger is a minimal structured logger writing one JSON object per line.
-type JSONLogger struct {
-	mu sync.Mutex
-}
+// JSONLogger is a minimal structured logger that routes through the shared
+// zerolog pipeline (file/console sinks, side channels, and the OTLP log
+// bridge) instead of writing to stdout directly, so records keep the same
+// redaction and trace-correlation behavior as the rest of the process.
+type JSONLogger struct{}
 
 func (l *JSONLogger) log(level, msg string, fields map[string]any) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if fields == nil {
-		fields = map[string]any{}
+	var event *zerolog.Event
+	switch level {
+	case "error":
+		event = log.Error()
+	case "debug":
+		event = log.Debug()
+	default:
+		event = log.Info()
 	}
-	fields["level"] = level
-	fields["msg"] = msg
-	enc, err := json.Marshal(fields)
-	if err != nil {
-		// fallback
-		_, _ = fmt.Fprintf(os.Stderr, "log marshal error: %v\n", err)
-		return
+	for key, value := range fields {
+		event = event.Interface(key, value)
 	}
-	_, _ = os.Stdout.Write(append(enc, '\n'))
+	event.Msg(msg)
 }
 
 func (l *JSONLogger) Info(msg string, fields map[string]any)  { l.log("info", msg, fields) }

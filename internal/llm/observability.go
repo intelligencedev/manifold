@@ -60,26 +60,14 @@ func RecordTokenMetricsFromContext(ctx context.Context, model string, promptToke
 	if model == "" || (promptTokens == 0 && completionTokens == 0) {
 		return
 	}
-	// Always update in-process totals (deployment-wide).
-	recordTokenMetrics(model, promptTokens, completionTokens, timeNow())
-
-	uid, ok := userIDFromContext(ctx)
-	if !ok || uid == 0 {
+	// Emit exactly one OTel counter series per call: (llm.model) or
+	// (llm.model, enduser.id). Emitting a second series without the user
+	// attribute double-counted every request in token aggregations.
+	if uid, ok := userIDFromContext(ctx); ok && uid != 0 {
+		recordTokenMetrics(model, promptTokens, completionTokens, timeNow(), attribute.String(endUserIDAttr, fmt.Sprint(uid)))
 		return
 	}
-
-	// Also emit OTel metrics tagged with enduser.id.
-	ensureTokenInstruments()
-	attrs := []attribute.KeyValue{
-		attribute.String("llm.model", model),
-		attribute.String(endUserIDAttr, fmt.Sprint(uid)),
-	}
-	if promptCounter != nil && promptTokens > 0 {
-		promptCounter.Add(ctx, int64(promptTokens), otelmetric.WithAttributes(attrs...))
-	}
-	if completionCounter != nil && completionTokens > 0 {
-		completionCounter.Add(ctx, int64(completionTokens), otelmetric.WithAttributes(attrs...))
-	}
+	recordTokenMetrics(model, promptTokens, completionTokens, timeNow())
 }
 
 var (
@@ -96,7 +84,14 @@ const (
 	tokenBucketResolution = time.Minute
 	tokenBucketRetention  = 45 * 24 * time.Hour
 	traceRetention        = 45 * 24 * time.Hour
-	maxTraceEntries       = 2000
+)
+
+// In-process trace buffer limits. The defaults preserve historical behavior;
+// ConfigureLocalBuffers wires the obs.local.maxTraces / maxSpansPerTrace config
+// knobs in at startup.
+var (
+	maxTraceEntries  = 2000
+	maxSpansPerTrace = 256
 )
 
 type tokenBucket struct {
@@ -125,9 +120,11 @@ type traceRecord struct {
 }
 
 var (
-	traceOnce    sync.Once
 	tracesMu     sync.RWMutex
 	traceRecords []traceRecord
+
+	traceAttachMu         sync.Mutex
+	attachedTraceProvider *sdktrace.TracerProvider
 )
 
 // ensureTokenInstruments lazily initializes OTel instruments once a provider
@@ -146,28 +143,45 @@ func ensureTokenInstruments() {
 	})
 }
 
+// ensureTraceProcessor attaches the in-memory trace recorder to the current
+// TracerProvider. It re-attaches whenever the current SDK provider differs from
+// the one it last attached to, so a provider installed after the first LLM call
+// (e.g. InitOTel running late) still receives the recorder. When no SDK
+// provider exists yet, a private one keeps local trace snapshots working.
 func ensureTraceProcessor() {
-	traceOnce.Do(func() {
-		tp, ok := otel.GetTracerProvider().(*sdktrace.TracerProvider)
-		if !ok {
-			tp = sdktrace.NewTracerProvider()
-			otel.SetTracerProvider(tp)
+	traceAttachMu.Lock()
+	defer traceAttachMu.Unlock()
+	tp, ok := otel.GetTracerProvider().(*sdktrace.TracerProvider)
+	if !ok {
+		if attachedTraceProvider != nil {
+			return
 		}
-		tp.RegisterSpanProcessor(&llmTraceProcessor{})
-	})
+		tp = sdktrace.NewTracerProvider()
+		otel.SetTracerProvider(tp)
+	}
+	if tp == attachedTraceProvider {
+		return
+	}
+	tp.RegisterSpanProcessor(&llmTraceProcessor{})
+	attachedTraceProvider = tp
 }
 
-func recordTokenMetrics(model string, promptTokens, completionTokens int, ts time.Time) {
+// recordTokenMetrics updates in-process token totals and emits the OTel counter
+// series identified by model plus any extra attributes (e.g. enduser.id).
+func recordTokenMetrics(model string, promptTokens, completionTokens int, ts time.Time, extraAttrs ...attribute.KeyValue) {
 	if model == "" || (promptTokens == 0 && completionTokens == 0) {
 		return
 	}
 	ensureTokenInstruments()
 	ctx := context.Background()
+	attrs := make([]attribute.KeyValue, 0, 1+len(extraAttrs))
+	attrs = append(attrs, attribute.String("llm.model", model))
+	attrs = append(attrs, extraAttrs...)
 	if promptCounter != nil && promptTokens > 0 {
-		promptCounter.Add(ctx, int64(promptTokens), otelmetric.WithAttributes(attribute.String("llm.model", model)))
+		promptCounter.Add(ctx, int64(promptTokens), otelmetric.WithAttributes(attrs...))
 	}
 	if completionCounter != nil && completionTokens > 0 {
-		completionCounter.Add(ctx, int64(completionTokens), otelmetric.WithAttributes(attribute.String("llm.model", model)))
+		completionCounter.Add(ctx, int64(completionTokens), otelmetric.WithAttributes(attrs...))
 	}
 	ts = ts.UTC()
 	p := int64(promptTokens)
@@ -291,6 +305,21 @@ func sortTokenTotals(totals []TokenTotal) {
 		}
 		return totals[i].Total > totals[j].Total
 	})
+}
+
+// ConfigureLocalBuffers applies the obs.local buffer limits to the in-process
+// trace buffer: maxTraces caps retained trace snapshots and maxSpansPerTrace
+// caps how many spans are retained for a single trace. Non-positive values
+// leave the corresponding limit unchanged.
+func ConfigureLocalBuffers(maxTraces, maxSpans int) {
+	tracesMu.Lock()
+	defer tracesMu.Unlock()
+	if maxTraces > 0 {
+		maxTraceEntries = maxTraces
+	}
+	if maxSpans > 0 {
+		maxSpansPerTrace = maxSpans
+	}
 }
 
 // ConfigureLogging sets global behavior for prompt/response logging.
@@ -426,9 +455,6 @@ func RecordTokenAttributes(span trace.Span, promptTokens, completionTokens, tota
 		return
 	}
 	span.SetAttributes(attribute.Int("llm.prompt_tokens", promptTokens), attribute.Int("llm.completion_tokens", completionTokens), attribute.Int("llm.total_tokens", totalTokens))
-	// Also record as metrics / aggregate for UI
-	if modelAttr := span.SpanContext().TraceID(); modelAttr.IsValid() {
-	}
 }
 
 // TracesForWindow returns completed LLM traces limited to the requested window,
@@ -477,6 +503,18 @@ func TracesForWindow(window time.Duration, limit int) ([]TraceSnapshot, time.Dur
 func recordTrace(rec traceRecord) {
 	tracesMu.Lock()
 	defer tracesMu.Unlock()
+
+	if rec.snapshot.TraceID != "" {
+		spans := 0
+		for _, existing := range traceRecords {
+			if existing.snapshot.TraceID == rec.snapshot.TraceID {
+				spans++
+			}
+		}
+		if spans >= maxSpansPerTrace {
+			return
+		}
+	}
 
 	traceRecords = append(traceRecords, rec)
 

@@ -2,11 +2,13 @@ package observability
 
 import (
 	"context"
+	cryptorand "crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -105,6 +107,20 @@ func probeOTLPEndpoint(ctx context.Context, endpoint string) error {
 	return nil
 }
 
+// newServiceInstanceID generates a per-process service.instance.id from the
+// hostname, PID, and random entropy.
+func newServiceInstanceID() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "unknown-host"
+	}
+	var buf [8]byte
+	if _, err := cryptorand.Read(buf[:]); err != nil {
+		return fmt.Sprintf("%s-%d", host, os.Getpid())
+	}
+	return fmt.Sprintf("%s-%d-%x", host, os.Getpid(), buf[:])
+}
+
 // InitOTel configures tracing and metrics exporters. Returns a shutdown func.
 func InitOTel(ctx context.Context, obs config.ObsConfig) (func(context.Context) error, error) {
 	if obs.OTLP == "" {
@@ -127,6 +143,17 @@ func InitOTel(ctx context.Context, obs config.ObsConfig) (func(context.Context) 
 	)
 	if err != nil {
 		return nil, fmt.Errorf("init resource: %w", err)
+	}
+
+	// service.instance.id is never derived automatically but is needed for
+	// per-instance telemetry and is part of the ClickHouse trace selector;
+	// generate one unless OTEL_RESOURCE_ATTRIBUTES already provides it.
+	if _, ok := res.Set().Value(semconv.ServiceInstanceIDKey); !ok {
+		withInstance, mergeErr := resource.Merge(res, resource.NewWithAttributes(res.SchemaURL(), semconv.ServiceInstanceID(newServiceInstanceID())))
+		if mergeErr != nil {
+			return nil, fmt.Errorf("init resource: %w", mergeErr)
+		}
+		res = withInstance
 	}
 
 	trExp, err := otlptracehttp.New(ctx, traceExporterOptions(obs.OTLP)...)

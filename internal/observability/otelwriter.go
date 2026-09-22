@@ -7,6 +7,7 @@ import (
 
 	"go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/log/global"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // OTelWriter implements io.Writer and bridges zerolog output to OpenTelemetry logs.
@@ -47,7 +48,11 @@ func (w *OTelWriter) emitRaw(msg string) {
 }
 
 func (w *OTelWriter) emitStructured(entry map[string]any) {
-	ctx := context.Background()
+	// The log SDK copies the span context from the Emit context onto the
+	// record, so recover it from the trace_id/span_id fields LoggerWithTrace
+	// injects. This gives OTLP records native TraceId/SpanId for log->trace
+	// links instead of relying on string attributes alone.
+	ctx := contextWithEntrySpan(entry)
 	var rec log.Record
 
 	if ts, ok := entry["time"].(string); ok {
@@ -88,6 +93,31 @@ func (w *OTelWriter) emitStructured(entry map[string]any) {
 	rec.AddAttributes(attrs...)
 
 	w.logger.Emit(ctx, rec)
+}
+
+// contextWithEntrySpan derives a context carrying the span context encoded in a
+// zerolog entry's trace_id/span_id/trace_sampled fields.
+func contextWithEntrySpan(entry map[string]any) context.Context {
+	var sc trace.SpanContext
+	hasTrace := false
+	if raw, ok := entry["trace_id"].(string); ok {
+		if id, err := trace.TraceIDFromHex(raw); err == nil && id.IsValid() {
+			sc = sc.WithTraceID(id)
+			hasTrace = true
+		}
+	}
+	if raw, ok := entry["span_id"].(string); ok {
+		if id, err := trace.SpanIDFromHex(raw); err == nil && id.IsValid() {
+			sc = sc.WithSpanID(id)
+		}
+	}
+	if sampled, ok := entry["trace_sampled"].(bool); ok && sampled {
+		sc = sc.WithTraceFlags(sc.TraceFlags().WithSampled(true))
+	}
+	if !hasTrace {
+		return context.Background()
+	}
+	return trace.ContextWithSpanContext(context.Background(), sc)
 }
 
 func zerologLevelToSeverity(level string) log.Severity {

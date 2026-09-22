@@ -3,6 +3,7 @@ package agentd
 import (
 	"fmt"
 	"manifold/internal/auth"
+	"manifold/internal/httpapi"
 	"net/http"
 	"os"
 	"os/exec"
@@ -90,7 +91,7 @@ func openBrowser(target string) error {
 	return cmd.Start()
 }
 func (a *app) wrapWithMiddleware(handler http.Handler) http.Handler {
-	next := handler
+	next := httpapi.Tracing(handler)
 	handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setChatCORSHeaders(w, r, "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		if requested := strings.TrimSpace(r.Header.Get("Access-Control-Request-Headers")); requested != "" {

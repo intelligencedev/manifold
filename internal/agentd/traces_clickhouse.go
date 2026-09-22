@@ -20,12 +20,13 @@ import (
 // NOTE: The exporter schema for contrib v0.102.x stores span attributes in
 // SpanAttributes (Map(String,String)) and duration in nanoseconds.
 type clickhouseTraceMetrics struct {
-	conn    clickhouse.Conn
-	table   string
-	timeout time.Duration
+	conn        clickhouse.Conn
+	table       string
+	serviceName string
+	timeout     time.Duration
 }
 
-func newClickHouseTraceMetrics(ctx context.Context, cfg config.ClickHouseConfig) (*clickhouseTraceMetrics, error) {
+func newClickHouseTraceMetrics(ctx context.Context, cfg config.ClickHouseConfig, serviceName string) (*clickhouseTraceMetrics, error) {
 	dsn := strings.TrimSpace(cfg.DSN)
 	if dsn == "" {
 		return nil, nil
@@ -71,11 +72,24 @@ func newClickHouseTraceMetrics(ctx context.Context, cfg config.ClickHouseConfig)
 		return nil, fmt.Errorf("clickhouse ping: %w", err)
 	}
 
-	return &clickhouseTraceMetrics{conn: conn, table: table, timeout: timeout}, nil
+	serviceName = strings.TrimSpace(serviceName)
+	if serviceName == "" {
+		serviceName = "manifold"
+	}
+
+	return &clickhouseTraceMetrics{conn: conn, table: table, serviceName: serviceName, timeout: timeout}, nil
 }
 
 func (c *clickhouseTraceMetrics) Source() string {
 	return "clickhouse"
+}
+
+// serviceSelector scopes trace queries to this Manifold service. ServiceName is
+// stamped from obs.serviceName by InitOTel; the legacy service.instance.id
+// clause preserves rows written by collectors that set that attribute to the
+// service name (the previous selector depended on it).
+func serviceSelector() string {
+	return "(ServiceName = ? OR ResourceAttributes['service.instance.id'] = 'manifold')"
 }
 
 func (c *clickhouseTraceMetrics) Traces(ctx context.Context, window time.Duration, limit int) ([]llmpkg.TraceSnapshot, time.Duration, error) {
@@ -108,7 +122,7 @@ SELECT
   SpanAttributes['llm.total_tokens'] AS total_tokens
 FROM %s
 WHERE Timestamp >= ?
-  AND ResourceAttributes['service.instance.id'] = 'manifold'
+  AND (ServiceName = ? OR ResourceAttributes['service.instance.id'] = 'manifold')
   AND (SpanAttributes['llm.model'] != '' OR SpanName LIKE '%%Chat%%')
 ORDER BY Timestamp DESC
 LIMIT ?
@@ -116,7 +130,7 @@ LIMIT ?
 
 	execCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	rows, err := c.conn.Query(execCtx, query, start, limit)
+	rows, err := c.conn.Query(execCtx, query, start, c.serviceName, limit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -208,7 +222,7 @@ SELECT
 FROM %s
 WHERE Timestamp >= ?
   AND SpanAttributes['enduser.id'] = ?
-  AND ResourceAttributes['service.instance.id'] = 'manifold'
+  AND (ServiceName = ? OR ResourceAttributes['service.instance.id'] = 'manifold')
   AND (SpanAttributes['llm.model'] != '' OR SpanName LIKE '%%Chat%%')
 ORDER BY Timestamp DESC
 LIMIT ?
@@ -216,7 +230,7 @@ LIMIT ?
 
 	execCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	rows, err := c.conn.Query(execCtx, query, start, fmt.Sprint(userID), limit)
+	rows, err := c.conn.Query(execCtx, query, start, fmt.Sprint(userID), c.serviceName, limit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -306,7 +320,7 @@ func (c *clickhouseRunMetrics) RecentRuns(ctx context.Context, window time.Durat
 	window, limit = normalizeRecentRunsArgs(window, limit)
 	execCtx, cancel := context.WithTimeout(ctx, c.traces.timeout)
 	defer cancel()
-	rows, err := c.traces.conn.Query(execCtx, recentRunsQuery(c.traces.table), time.Now().Add(-window), limit)
+	rows, err := c.traces.conn.Query(execCtx, recentRunsQuery(c.traces.table), time.Now().Add(-window), c.traces.serviceName, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +353,7 @@ SELECT
   SpanAttributes['llm.total_tokens'] AS total_tokens
 FROM %s
 WHERE Timestamp >= ?
-  AND ResourceAttributes['service.instance.id'] = 'manifold'
+  AND (ServiceName = ? OR ResourceAttributes['service.instance.id'] = 'manifold')
   AND (SpanAttributes['llm.model'] != '' OR SpanName LIKE '%%Chat%%')
 ORDER BY Timestamp DESC
 LIMIT ?

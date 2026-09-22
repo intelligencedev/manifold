@@ -64,6 +64,7 @@ func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *prov
 		httpClient = observability.WithHeaders(httpClient, cfg.LLMClient.OpenAI.ExtraHeaders)
 	}
 	llmpkg.ConfigureLogging(cfg.LogPayloads, cfg.LogRawPrompts, cfg.OutputTruncateByte)
+	llmpkg.ConfigureLocalBuffers(cfg.Obs.Local.MaxTraces, cfg.Obs.Local.MaxSpansPerTrace)
 	llm, err := llmproviders.BuildWithAuth(cfg.LLMClient, httpClient, providerAuth)
 	if err != nil {
 		return appStartupDeps{}, fmt.Errorf("build llm provider: %w", err)
@@ -623,7 +624,7 @@ func (a *app) initMetrics(ctx context.Context, cfg *config.Config) {
 		a.memoryMetrics = append([]memoryMetricsProvider{mm}, a.memoryMetrics...)
 	}
 
-	if chTraces, err := newClickHouseTraceMetrics(ctx, cfg.Obs.ClickHouse); err != nil {
+	if chTraces, err := newClickHouseTraceMetrics(ctx, cfg.Obs.ClickHouse, cfg.Obs.ServiceName); err != nil {
 		log.Warn().Err(err).Msg("clickhouse trace queries disabled")
 	} else if chTraces != nil {
 		a.traceMetrics = append([]traceMetricsProvider{chTraces}, a.traceMetrics...)

@@ -630,3 +630,152 @@ func TestRemoveTurnIDsReconcilesDeletedSourceRows(t *testing.T) {
 	assert.True(t, ix.HasSpeaker("transit"))
 	assert.False(t, ix.HasSpeaker("assistant"))
 }
+
+// scriptedJudgmentEvaluator records the request and answers each question
+// through answer, falling back to a neutral answer of the question's type.
+type scriptedJudgmentEvaluator struct {
+	state     any
+	questions map[string]judgment.Question
+	answer    func(name string, question judgment.Question) (judgment.Answer, bool)
+}
+
+func (e *scriptedJudgmentEvaluator) Evaluate(_ context.Context, state any, questions map[string]judgment.Question) (judgment.Response, error) {
+	e.state, e.questions = state, questions
+	answers := make(map[string]judgment.Answer, len(questions))
+	for name, question := range questions {
+		if e.answer != nil {
+			if answer, ok := e.answer(name, question); ok {
+				answers[name] = answer
+				continue
+			}
+		}
+		switch question.Type {
+		case judgment.QuestionNoul:
+			answers[name] = judgment.Answer{Type: judgment.QuestionNoul, Noul: 0.1}
+		case judgment.QuestionScore:
+			answers[name] = judgment.Answer{Type: judgment.QuestionScore, Score: 0, Confidence: 0.9, HasConfidence: true}
+		case judgment.QuestionChoice:
+			answers[name] = judgment.Answer{Type: judgment.QuestionChoice, Choice: "unclear", Confidence: 0.9, HasConfidence: true}
+		}
+	}
+	return judgment.Response{Model: "test", Answers: answers}, nil
+}
+
+func budgetCandidates(n int) []SemanticCandidate {
+	candidates := make([]SemanticCandidate, 0, n)
+	for i := range n {
+		candidate := SemanticCandidate{
+			ID:                 uint32(i),
+			Role:               RoleMain,
+			Anchor:             uint32(i),
+			Text:               fmt.Sprintf("candidate text number %d", i),
+			TS:                 int64(i),
+			DeterministicScore: float32(n-i) / float32(n),
+		}
+		if i%3 == 2 {
+			candidate.Role, candidate.Anchor = RoleLocalNeighbor, uint32(i-1)
+		}
+		candidates = append(candidates, candidate)
+	}
+	return candidates
+}
+
+func TestJevSelectorReservesBudgetForBundleQuestions(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		cfg          SemanticConfig
+		candidates   int
+		wantRelevant int
+		wantPairs    int
+	}{
+		{name: "defaults with full candidate pool", cfg: DefaultConfig().Semantic, candidates: 32, wantRelevant: 32, wantPairs: 8},
+		{name: "tight budget keeps half for relevance", cfg: SemanticConfig{Mode: "active", MaxQuestions: 6, MaxPairs: 8}, candidates: 10, wantRelevant: 3, wantPairs: 2},
+		{name: "single question goes to relevance", cfg: SemanticConfig{Mode: "active", MaxQuestions: 1, MaxPairs: 8}, candidates: 4, wantRelevant: 1, wantPairs: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			evaluator := &scriptedJudgmentEvaluator{}
+			selector := NewJevSelector(evaluator, tt.cfg)
+			_, err := selector.Select(context.Background(), "What is my rent?", QueryProfile{Subjects: []string{"rent"}}, budgetCandidates(tt.candidates), 5)
+			require.NoError(t, err)
+			relevance, relations := 0, 0
+			for name := range evaluator.questions {
+				switch {
+				case strings.HasPrefix(name, "relevance_"):
+					relevance++
+				case strings.HasPrefix(name, "relation_"):
+					relations++
+				}
+			}
+			assert.LessOrEqual(t, len(evaluator.questions), normalizeSemanticConfig(tt.cfg).MaxQuestions)
+			assert.Equal(t, tt.wantRelevant, relevance)
+			assert.Equal(t, tt.wantPairs, relations)
+			_, hasSufficiency := evaluator.questions["sufficiency"]
+			assert.Equal(t, tt.wantRelevant < len(evaluator.questions), hasSufficiency)
+		})
+	}
+}
+
+func TestJevSelectorUsesLowConfidenceRelevance(t *testing.T) {
+	t.Parallel()
+	evaluator := &scriptedJudgmentEvaluator{answer: func(name string, question judgment.Question) (judgment.Answer, bool) {
+		if name == "relevance_c2" {
+			return judgment.Answer{Type: judgment.QuestionScore, Score: 2.4, Confidence: 0.2, HasConfidence: true}, true
+		}
+		return judgment.Answer{}, false
+	}}
+	selector := NewJevSelector(evaluator, SemanticConfig{Mode: "active", MaxPairs: 1})
+	selection, err := selector.Select(context.Background(), "What is my rent?", QueryProfile{}, []SemanticCandidate{
+		{ID: 1, Role: RoleMain, Anchor: 1, Text: "Unrelated chatter.", TS: 10, DeterministicScore: 0.9},
+		{ID: 2, Role: RoleMain, Anchor: 2, Text: "My rent is $1450.", TS: 20, DeterministicScore: 0.5},
+	}, 1)
+	require.NoError(t, err)
+	require.True(t, selection.Applied)
+	require.Len(t, selection.Selected, 2)
+	assert.Equal(t, uint32(2), selection.Selected[0].Turn)
+	assert.InDelta(t, 0.35*0.5+0.65*0.8, selection.Selected[0].Score, 1e-6)
+}
+
+func TestJevSelectorRanksUnjudgedCandidatesBelowJudged(t *testing.T) {
+	t.Parallel()
+	evaluator := &scriptedJudgmentEvaluator{}
+	selector := NewJevSelector(evaluator, SemanticConfig{Mode: "active", MaxQuestions: 2, MaxPairs: 1})
+	selection, err := selector.Select(context.Background(), "query", QueryProfile{}, []SemanticCandidate{
+		{ID: 1, Role: RoleMain, Anchor: 1, Text: "judged", DeterministicScore: 0.6},
+		{ID: 2, Role: RoleMain, Anchor: 2, Text: "unjudged", DeterministicScore: 0.55},
+	}, 1)
+	require.NoError(t, err)
+	require.Contains(t, evaluator.questions, "relevance_c1")
+	require.NotContains(t, evaluator.questions, "relevance_c2")
+	require.Len(t, selection.Selected, 2)
+	assert.Equal(t, uint32(1), selection.Selected[0].Turn)
+	assert.InDelta(t, 0.35*0.55, selection.Selected[1].Score, 1e-6)
+}
+
+func TestJevSelectorKeepsCandidateTextInStateOnly(t *testing.T) {
+	t.Parallel()
+	evaluator := &scriptedJudgmentEvaluator{}
+	selector := NewJevSelector(evaluator, SemanticConfig{Mode: "active", MaxPairs: 1})
+	candidates := budgetCandidates(3)
+	_, err := selector.Select(context.Background(), "What is my rent?", QueryProfile{Subjects: []string{"rent"}}, candidates, 1)
+	require.NoError(t, err)
+	for name, question := range evaluator.questions {
+		instructions, ok := question.Instructions.(string)
+		require.True(t, ok, name)
+		for _, candidate := range candidates {
+			assert.NotContains(t, instructions, candidate.Text, name)
+		}
+	}
+	assert.Contains(t, evaluator.questions["relevance_c1"].Instructions, "`candidates[1]` (id c1)")
+	assert.Contains(t, evaluator.questions["dependency_c2"].Instructions, "anchor candidate `candidates[1]` (id c1)")
+	state, ok := evaluator.state.(map[string]any)
+	require.True(t, ok)
+	stateCandidates, ok := state["candidates"].([]map[string]any)
+	require.True(t, ok)
+	require.Len(t, stateCandidates, len(candidates))
+	for i, candidate := range candidates {
+		assert.Equal(t, candidate.Text, stateCandidates[i]["text"])
+	}
+}

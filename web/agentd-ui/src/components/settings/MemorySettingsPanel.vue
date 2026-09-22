@@ -819,7 +819,7 @@ function emptyDraft(): MemoryDraft {
       maxTextBytes: 2000,
       minConfidence: 0.55,
       correctionConfidence: 0.8,
-      questionVersion: "zeromem-v1",
+      questionVersion: "zeromem-v2",
       thresholdProfile: "phase1-default",
     },
   };

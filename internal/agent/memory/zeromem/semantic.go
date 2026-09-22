@@ -104,7 +104,7 @@ func NewJevSelector(evaluator JudgmentEvaluator, cfg SemanticConfig) *JevSelecto
 // Exact dates, identifiers, and access boundaries remain code-owned.
 func (s *JevSelector) Profile(ctx context.Context, query string, base QueryProfile) (QueryProfile, SemanticSelection, error) {
 	started := time.Now()
-	diag := SemanticSelection{QuestionVersion: "zeromem-v1", ThresholdProfile: "phase1-default"}
+	diag := SemanticSelection{QuestionVersion: "zeromem-v2", ThresholdProfile: "phase1-default"}
 	if s == nil || s.evaluator == nil {
 		diag.FallbackReason = "evaluator_unavailable"
 		diag.Duration = time.Since(started)
@@ -325,7 +325,7 @@ func normalizeSemanticConfig(cfg SemanticConfig) SemanticConfig {
 		cfg.CorrectionConfidence = 0.80
 	}
 	if strings.TrimSpace(cfg.QuestionVersion) == "" {
-		cfg.QuestionVersion = "zeromem-v1"
+		cfg.QuestionVersion = "zeromem-v2"
 	}
 	if strings.TrimSpace(cfg.ThresholdProfile) == "" {
 		cfg.ThresholdProfile = "phase1-default"
@@ -419,8 +419,99 @@ func (s *JevSelector) Select(ctx context.Context, query string, profile QueryPro
 		bounded = bounded[:s.cfg.CandidateLimit]
 	}
 
+	// State carries each candidate's text once. Questions refer to candidates
+	// by their position in `candidates` rather than repeating the text, which
+	// keeps input tokens proportional to the candidate set.
 	stateCandidates := make([]map[string]any, 0, len(bounded))
-	questions := make(map[string]judgment.Question, len(bounded)+s.cfg.MaxPairs)
+	position := make(map[uint32]int, len(bounded))
+	for i, candidate := range bounded {
+		position[candidate.ID] = i
+		stateCandidates = append(stateCandidates, map[string]any{
+			"id":                  fmt.Sprintf("c%d", candidate.ID),
+			"session_id":          candidate.SessionID,
+			"speaker":             candidate.Speaker,
+			"text":                clipSemanticText(candidate.Text, s.cfg.MaxTextBytes),
+			"timestamp":           candidate.TS,
+			"role":                string(candidate.Role),
+			"anchor":              fmt.Sprintf("c%d", candidate.Anchor),
+			"deterministic_score": candidate.DeterministicScore,
+		})
+	}
+	ref := func(id uint32) string {
+		return fmt.Sprintf("`candidates[%d]` (id c%d)", position[id], id)
+	}
+
+	var mains []SemanticCandidate
+	for _, candidate := range bounded {
+		if candidate.Role == RoleMain {
+			mains = append(mains, candidate)
+		}
+	}
+	pairs := semanticPairs(mains, s.cfg.MaxPairs)
+
+	// Relation and sufficiency questions judge the bundle as a whole, so their
+	// budget is reserved before per-candidate questions consume it. The
+	// reservation never exceeds half the budget so relevance still covers the
+	// strongest candidates.
+	reserve := min(len(pairs)+1, s.cfg.MaxQuestions/2)
+	questions := make(map[string]judgment.Question, s.cfg.MaxQuestions)
+	for _, candidate := range bounded {
+		if len(questions) >= s.cfg.MaxQuestions-reserve {
+			break
+		}
+		questions[fmt.Sprintf("relevance_c%d", candidate.ID)] = judgment.Score(
+			fmt.Sprintf("How useful is candidate %s for answering `query`? Consider exact subject, scope, time, attribution, and whether it directly answers or materially supports the request.", ref(candidate.ID)),
+			relevanceLevels,
+		)
+	}
+	if len(questions) < s.cfg.MaxQuestions {
+		questions["sufficiency"] = judgment.Choice(
+			"Is the candidate bundle in `candidates` sufficient to answer `query` under its requested scope and time?",
+			map[string]string{
+				"sufficient":             "the bundle contains enough attributable evidence",
+				"missing_context":        "a needed conversational context or reference is missing",
+				"incomplete_aggregation": "the bundle is not enough to support a multi-occurrence answer",
+				"unresolved_conflict":    "competing claims remain unresolved",
+				"no_answer":              "the bundle does not contain an answer",
+			},
+		)
+	}
+	for _, pair := range pairs {
+		if len(questions) >= s.cfg.MaxQuestions {
+			break
+		}
+		questions[relationQuestionName(pair)] = judgment.Choice(
+			fmt.Sprintf("Compare candidate %s to candidate %s, using their text and timestamps. What is the relationship between these two conversation turns for `query`?", ref(pair[0].ID), ref(pair[1].ID)),
+			map[string]string{
+				"same_claim":          "They state the same claim or value.",
+				"explicit_correction": "The later turn explicitly corrects the earlier turn's same claim.",
+				"contradiction":       "They conflict, but neither explicitly corrects the other.",
+				"complementary":       "They provide different pieces needed together.",
+				"different_scope":     "They concern different attributes, subjects, or scopes.",
+				"unrelated":           "They are unrelated to one another.",
+				"unclear":             "The relationship cannot be determined from the supplied text.",
+			},
+		)
+	}
+	// Remaining budget goes to per-candidate context for candidates that have
+	// a relevance question: dependency first because it affects ranking, then
+	// entity and attribution, which are diagnostics.
+	for _, candidate := range bounded {
+		if len(questions) >= s.cfg.MaxQuestions {
+			break
+		}
+		if _, ok := questions[fmt.Sprintf("relevance_c%d", candidate.ID)]; !ok {
+			break
+		}
+		if candidate.Role == RoleMain || candidate.Anchor == candidate.ID {
+			continue
+		}
+		if _, ok := position[candidate.Anchor]; ok {
+			questions[fmt.Sprintf("dependency_c%d", candidate.ID)] = judgment.Noul(
+				fmt.Sprintf("Does candidate %s provide context that is needed to interpret or qualify its anchor candidate %s for `query`?", ref(candidate.ID), ref(candidate.Anchor)),
+			)
+		}
+	}
 	entityOptions := make(map[string]string, len(profile.Subjects)+2)
 	for i, subject := range profile.Subjects {
 		entityOptions[fmt.Sprintf("subject_%d", i)] = subject
@@ -435,99 +526,22 @@ func (s *JevSelector) Select(ctx context.Context, query string, profile QueryPro
 		"tool_result":         "it reports an observed tool or external result",
 		"unclear":             "the source category is unclear",
 	}
-	byCandidateID := make(map[uint32]SemanticCandidate, len(bounded))
 	for _, candidate := range bounded {
-		byCandidateID[candidate.ID] = candidate
-	}
-	for _, candidate := range bounded {
-		id := fmt.Sprintf("c%d", candidate.ID)
-		candidateText := candidate.Text
-		if len(candidateText) > s.cfg.MaxTextBytes {
-			candidateText = candidateText[:s.cfg.MaxTextBytes]
-		}
-		stateCandidates = append(stateCandidates, map[string]any{
-			"id":                  id,
-			"session_id":          candidate.SessionID,
-			"speaker":             candidate.Speaker,
-			"text":                candidateText,
-			"timestamp":           candidate.TS,
-			"role":                string(candidate.Role),
-			"anchor":              candidate.Anchor,
-			"deterministic_score": candidate.DeterministicScore,
-		})
-		if len(questions) >= s.cfg.MaxQuestions {
+		if _, ok := questions[fmt.Sprintf("relevance_c%d", candidate.ID)]; !ok {
 			break
 		}
-		questions["relevance_"+id] = judgment.Score(
-			fmt.Sprintf("Evaluate candidate %s, whose supplied text is %q, for the query. How useful is this conversation turn for answering the query, considering exact subject, scope, time, attribution, and whether it directly answers or materially supports the request?", id, candidateText),
-			[]string{
-				"unrelated or misleading",
-				"same topic but does not help answer",
-				"useful supporting context",
-				"directly answers with matching scope",
-			},
-		)
 		if len(profile.Subjects) > 0 && len(questions) < s.cfg.MaxQuestions {
-			questions["entity_"+id] = judgment.Choice(
-				fmt.Sprintf("Which supplied query entity, if any, is referred to by candidate %s with text %q?", id, candidateText),
+			questions[fmt.Sprintf("entity_c%d", candidate.ID)] = judgment.Choice(
+				fmt.Sprintf("Which entity in `subjects`, if any, does candidate %s refer to?", ref(candidate.ID)),
 				entityOptions,
 			)
 		}
 		if len(questions) < s.cfg.MaxQuestions {
-			questions["attribution_"+id] = judgment.Choice(
-				fmt.Sprintf("What source category does candidate %s with text %q represent? This is a source category, not a truth judgment.", id, candidateText),
+			questions[fmt.Sprintf("attribution_c%d", candidate.ID)] = judgment.Choice(
+				fmt.Sprintf("What source category does candidate %s represent? This is a source category, not a truth judgment.", ref(candidate.ID)),
 				attributionOptions,
 			)
 		}
-		if candidate.Role != RoleMain && candidate.Anchor != candidate.ID && len(questions) < s.cfg.MaxQuestions {
-			if anchor, ok := byCandidateID[candidate.Anchor]; ok {
-				questions["dependency_"+id] = judgment.Noul(
-					fmt.Sprintf("Does candidate %s with text %q provide context that is needed to interpret or qualify its anchor candidate c%d with text %q for the query?", id, candidateText, anchor.ID, clipSemanticText(anchor.Text, s.cfg.MaxTextBytes)),
-				)
-			}
-		}
-	}
-
-	var mains []SemanticCandidate
-	for _, candidate := range bounded {
-		if candidate.Role == RoleMain {
-			mains = append(mains, candidate)
-		}
-	}
-	pairs := 0
-	for i := 0; i < len(mains) && pairs < s.cfg.MaxPairs; i++ {
-		for j := i + 1; j < len(mains) && pairs < s.cfg.MaxPairs; j++ {
-			if len(questions) >= s.cfg.MaxQuestions {
-				break
-			}
-			left, right := mains[i], mains[j]
-			name := fmt.Sprintf("relation_c%d_c%d", left.ID, right.ID)
-			questions[name] = judgment.Choice(
-				fmt.Sprintf("Compare candidate %s with text %q to candidate %s with text %q. What is the relationship between these two supplied conversation turns for the user's query?", "c"+fmt.Sprint(left.ID), clipSemanticText(left.Text, s.cfg.MaxTextBytes), "c"+fmt.Sprint(right.ID), clipSemanticText(right.Text, s.cfg.MaxTextBytes)),
-				map[string]string{
-					"same_claim":          "They state the same claim or value.",
-					"explicit_correction": "The later turn explicitly corrects the earlier turn's same claim.",
-					"contradiction":       "They conflict, but neither explicitly corrects the other.",
-					"complementary":       "They provide different pieces needed together.",
-					"different_scope":     "They concern different attributes, subjects, or scopes.",
-					"unrelated":           "They are unrelated to one another.",
-					"unclear":             "The relationship cannot be determined from the supplied text.",
-				},
-			)
-			pairs++
-		}
-	}
-	if len(questions) < s.cfg.MaxQuestions {
-		questions["sufficiency"] = judgment.Choice(
-			"Is the supplied candidate bundle sufficient to answer the query under its requested scope and time?",
-			map[string]string{
-				"sufficient":             "the bundle contains enough attributable evidence",
-				"missing_context":        "a needed conversational context or reference is missing",
-				"incomplete_aggregation": "the bundle is not enough to support a multi-occurrence answer",
-				"unresolved_conflict":    "competing claims remain unresolved",
-				"no_answer":              "the bundle does not contain an answer",
-			},
-		)
 	}
 	if len(questions) == 0 {
 		out.FallbackReason = "question_budget"
@@ -535,12 +549,10 @@ func (s *JevSelector) Select(ctx context.Context, query string, profile QueryPro
 		return out, nil
 	}
 	state := map[string]any{
-		"query": query,
-		"profile": map[string]any{
-			"answer_type": answerTypeName(profile.AnswerType),
-			"subjects":    append([]string(nil), profile.Subjects...),
-			"candidates":  stateCandidates,
-		},
+		"query":       query,
+		"answer_type": answerTypeName(profile.AnswerType),
+		"subjects":    append([]string(nil), profile.Subjects...),
+		"candidates":  stateCandidates,
 	}
 	out.QuestionCount = len(questions)
 	if err := s.acquire(ctx); err != nil {
@@ -569,40 +581,40 @@ func (s *JevSelector) Select(ctx context.Context, query string, profile QueryPro
 	byID := make(map[uint32]Selected, len(bounded))
 	out.EntityMatches = make(map[uint32]string)
 	out.Attribution = make(map[uint32]string)
+	maxLevel := float64(len(relevanceLevels) - 1)
 	judged := 0
 	for _, candidate := range bounded {
-		byID[candidate.ID] = Selected{Turn: candidate.ID, Score: candidate.DeterministicScore, Role: candidate.Role, Anchor: candidate.Anchor}
 		if entity, ok := response.Answers["entity_c"+fmt.Sprint(candidate.ID)]; ok && entity.Type == judgment.QuestionChoice && (!entity.HasConfidence || entity.Confidence >= s.cfg.MinConfidence) {
 			out.EntityMatches[candidate.ID] = entity.Choice
 		}
 		if attribution, ok := response.Answers["attribution_c"+fmt.Sprint(candidate.ID)]; ok && attribution.Type == judgment.QuestionChoice && (!attribution.HasConfidence || attribution.Confidence >= s.cfg.MinConfidence) {
 			out.Attribution[candidate.ID] = attribution.Choice
 		}
-		answer, ok := response.Answers["relevance_c"+fmt.Sprint(candidate.ID)]
-		if !ok || answer.Type != judgment.QuestionScore {
-			continue
-		}
-		semantic := float32(answer.Score / 3)
-		if semantic < 0 {
-			semantic = 0
-		} else if semantic > 1 {
-			semantic = 1
-		}
-		if answer.HasConfidence && answer.Confidence < s.cfg.MinConfidence {
-			continue
-		}
-		judged++
-		byID[candidate.ID] = Selected{
+		// Every candidate is scored on the same blended scale. One without a
+		// relevance judgment contributes no semantic evidence, so it ranks
+		// below any judged candidate with an equal or higher deterministic score.
+		selected := Selected{
 			Turn:   candidate.ID,
-			Score:  0.35*candidate.DeterministicScore + 0.65*semantic,
+			Score:  0.35 * candidate.DeterministicScore,
 			Role:   candidate.Role,
 			Anchor: candidate.Anchor,
 		}
-		if answer, ok := response.Answers["dependency_c"+fmt.Sprint(candidate.ID)]; ok && answer.Type == judgment.QuestionNoul && answer.Noul >= 0.70 {
-			selected := byID[candidate.ID]
-			selected.Score += 0.15 * (1 - selected.Score)
-			byID[candidate.ID] = selected
+		// Score answers are probability-weighted positions, so low confidence
+		// already pulls the value toward the middle levels; they are used as-is.
+		if answer, ok := response.Answers["relevance_c"+fmt.Sprint(candidate.ID)]; ok && answer.Type == judgment.QuestionScore {
+			semantic := float32(answer.Score / maxLevel)
+			if semantic < 0 {
+				semantic = 0
+			} else if semantic > 1 {
+				semantic = 1
+			}
+			judged++
+			selected.Score += 0.65 * semantic
+			if answer, ok := response.Answers["dependency_c"+fmt.Sprint(candidate.ID)]; ok && answer.Type == judgment.QuestionNoul && answer.Noul >= 0.70 {
+				selected.Score += 0.15 * (1 - selected.Score)
+			}
 		}
+		byID[candidate.ID] = selected
 	}
 	if judged == 0 {
 		out.FallbackReason = "no_valid_judgments"
@@ -610,22 +622,16 @@ func (s *JevSelector) Select(ctx context.Context, query string, profile QueryPro
 		return out, nil
 	}
 
-	pairs = 0
-	for i := 0; i < len(mains) && pairs < s.cfg.MaxPairs; i++ {
-		for j := i + 1; j < len(mains) && pairs < s.cfg.MaxPairs; j++ {
-			left, right := mains[i], mains[j]
-			answer, ok := response.Answers[fmt.Sprintf("relation_c%d_c%d", left.ID, right.ID)]
-			if ok && answer.Type == judgment.QuestionChoice && answer.HasConfidence && answer.Confidence >= s.cfg.CorrectionConfidence && answer.Choice == "explicit_correction" {
-				older := left
-				newer := right
-				if right.TS < left.TS {
-					older, newer = right, left
-				}
-				if newer.TS > older.TS && likelySameClaim(older.Text, newer.Text) {
-					out.Suppressed[older.ID] = true
-				}
+	for _, pair := range pairs {
+		answer, ok := response.Answers[relationQuestionName(pair)]
+		if ok && answer.Type == judgment.QuestionChoice && answer.HasConfidence && answer.Confidence >= s.cfg.CorrectionConfidence && answer.Choice == "explicit_correction" {
+			older, newer := pair[0], pair[1]
+			if newer.TS < older.TS {
+				older, newer = newer, older
 			}
-			pairs++
+			if newer.TS > older.TS && likelySameClaim(older.Text, newer.Text) {
+				out.Suppressed[older.ID] = true
+			}
 		}
 	}
 
@@ -648,6 +654,29 @@ func (s *JevSelector) Select(ctx context.Context, query string, profile QueryPro
 	out.Applied = true
 	out.Duration = time.Since(started)
 	return out, nil
+}
+
+// relevanceLevels are the ordered Score levels for candidate usefulness.
+var relevanceLevels = []string{
+	"unrelated or misleading",
+	"same topic but does not help answer",
+	"useful supporting context",
+	"directly answers with matching scope",
+}
+
+// semanticPairs returns up to limit main-candidate pairs in rank order.
+func semanticPairs(mains []SemanticCandidate, limit int) [][2]SemanticCandidate {
+	var pairs [][2]SemanticCandidate
+	for i := 0; i < len(mains) && len(pairs) < limit; i++ {
+		for j := i + 1; j < len(mains) && len(pairs) < limit; j++ {
+			pairs = append(pairs, [2]SemanticCandidate{mains[i], mains[j]})
+		}
+	}
+	return pairs
+}
+
+func relationQuestionName(pair [2]SemanticCandidate) string {
+	return fmt.Sprintf("relation_c%d_c%d", pair[0].ID, pair[1].ID)
 }
 
 func semanticCandidates(selected []Selected, turns []Turn) []SemanticCandidate {

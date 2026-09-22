@@ -83,7 +83,7 @@ func DefaultConfig() Config {
 			MaxTextBytes:         2000,
 			MinConfidence:        0.55,
 			CorrectionConfidence: 0.80,
-			QuestionVersion:      "zeromem-v1",
+			QuestionVersion:      "zeromem-v2",
 			ThresholdProfile:     "phase1-default",
 		},
 	}

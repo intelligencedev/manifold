@@ -86,7 +86,7 @@ func applyZeroMemDefaults(cfg *Config) {
 		zero.CorrectionConfidence = 0.80
 	}
 	if strings.TrimSpace(zero.QuestionVersion) == "" {
-		zero.QuestionVersion = "zeromem-v1"
+		zero.QuestionVersion = "zeromem-v2"
 	}
 	if strings.TrimSpace(zero.ThresholdProfile) == "" {
 		zero.ThresholdProfile = "phase1-default"

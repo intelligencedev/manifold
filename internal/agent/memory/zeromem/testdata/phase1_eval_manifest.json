@@ -3,7 +3,7 @@
   "cases_file": "phase1_cases.json",
   "calibration_split": "calibration",
   "heldout_split": "heldout",
-  "question_version": "zeromem-v1",
+  "question_version": "zeromem-v2",
   "threshold_profile": "phase1-default",
   "min_confidence": 0.55,
   "correction_confidence": 0.8,

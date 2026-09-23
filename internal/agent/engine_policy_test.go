@@ -10,6 +10,7 @@ import (
 	"manifold/internal/llm"
 	"manifold/internal/policy"
 	"manifold/internal/tools"
+	"manifold/internal/tools/multitool"
 )
 
 type recordingTool struct {
@@ -131,5 +132,61 @@ func TestRunInjectsSoftPolicyContext(t *testing.T) {
 	}
 	if strings.Contains(provider.messages[0].Content, "## Runtime Policy Context") {
 		t.Fatalf("did not expect soft policy context in system prompt, got %#v", provider.messages)
+	}
+}
+
+func TestParallelToolAppliesPolicyToNestedCalls(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		path        string
+		wantCalled  bool
+		wantBlocked bool
+	}{
+		{name: "blocked nested call does not run", path: "secrets/token.txt", wantBlocked: true},
+		{name: "allowed nested call runs", path: "notes/todo.txt", wantCalled: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tool := &recordingTool{}
+			registry := tools.NewRegistry()
+			registry.Register(tool)
+			registry.Register(multitool.NewParallel(registry))
+			eng := &Engine{
+				Tools:     registry,
+				UserID:    7,
+				ProjectID: "project-1",
+				AgentRole: "orchestrator",
+				PolicyEnforcer: policy.NewStaticEnforcer([]policy.Record{{
+					ID:            "no-secret-write",
+					Scope:         policy.ScopeProject,
+					TenantID:      7,
+					ProjectID:     "project-1",
+					Severity:      policy.SeverityHard,
+					Statement:     "Do not write under secrets.",
+					ApprovalState: policy.ApprovalApproved,
+					Targets:       policy.TargetSelector{Tools: []string{"write_file"}, PathPrefixes: []string{"secrets"}},
+				}}),
+			}
+
+			args := `{"tool_uses":[{"recipient_name":"functions.write_file","parameters":{"path":"` + tt.path + `"}}]}`
+			msgs, err := eng.dispatchToolsAtStep(context.Background(), nil, []llm.ToolCall{{Name: multitool.ToolName, ID: "tool-1", Args: json.RawMessage(args)}}, -1)
+			if err != nil {
+				t.Fatalf("dispatch: %v", err)
+			}
+			if len(msgs) != 1 {
+				t.Fatalf("expected one tool result, got %d", len(msgs))
+			}
+			msg := msgs[0]
+			if tool.called != tt.wantCalled {
+				t.Fatalf("nested tool called = %t, want %t (payload %q)", tool.called, tt.wantCalled, msg.Content)
+			}
+			blocked := strings.Contains(msg.Content, "tool call blocked by policy")
+			if blocked != tt.wantBlocked {
+				t.Fatalf("blocked = %t, want %t (payload %q)", blocked, tt.wantBlocked, msg.Content)
+			}
+		})
 	}
 }

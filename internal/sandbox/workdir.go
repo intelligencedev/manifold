@@ -10,6 +10,7 @@ type authorizedRootCtxKey struct{}
 
 // Context keys for session and project identifiers.
 type sessionIDCtxKey struct{}
+type userIDCtxKey struct{}
 type projectIDCtxKey struct{}
 type objectiveIDCtxKey struct{}
 type roomIDCtxKey struct{}
@@ -61,6 +62,26 @@ func WithSessionID(ctx context.Context, id string) context.Context {
 		return context.WithValue(context.Background(), sessionIDCtxKey{}, id)
 	}
 	return context.WithValue(ctx, sessionIDCtxKey{}, id)
+}
+
+// WithUserID attaches the authenticated user a run executes as. Tools that
+// build per-user paths or delegate work must take the user from here, never
+// from model-supplied arguments.
+func WithUserID(ctx context.Context, id int64) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, userIDCtxKey{}, id)
+}
+
+// UserIDFromContext returns the user set with WithUserID. The boolean is
+// false if no value is present; callers then fall back to the system user 0.
+func UserIDFromContext(ctx context.Context) (int64, bool) {
+	if ctx == nil {
+		return 0, false
+	}
+	id, ok := ctx.Value(userIDCtxKey{}).(int64)
+	return id, ok
 }
 
 // WithProjectID attaches a project identifier to ctx.

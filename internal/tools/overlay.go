@@ -85,7 +85,7 @@ func (r *overlayRegistry) ToolOrigin(name string) ToolOrigin {
 func (r *overlayRegistry) Dispatch(ctx context.Context, name string, raw json.RawMessage) ([]byte, error) {
 	ctx = WithDispatchRegistry(ctx, r)
 	if extra := r.extra[name]; extra != nil {
-		val, err := extra.Call(ctx, raw)
+		val, err := Call(ctx, extra, raw)
 		if err != nil {
 			if errors.Is(err, durable.ErrSuspended) {
 				return nil, err

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -124,6 +125,50 @@ func TestHumanizeToolNameUsesFriendlyInternalTitles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if got := HumanizeToolName(name); got != want {
 				t.Fatalf("HumanizeToolName(%s) = %q, want %q", name, got, want)
+			}
+		})
+	}
+}
+
+type panicTool struct{}
+
+func (panicTool) Name() string { return "boom" }
+func (panicTool) JSONSchema() map[string]any {
+	return map[string]any{"description": "panics", "parameters": map[string]any{"type": "object"}}
+}
+func (panicTool) Call(context.Context, json.RawMessage) (any, error) {
+	var m map[string]int
+	m["x"] = 1
+	return nil, nil
+}
+
+func TestDispatchRecoversToolPanic(t *testing.T) {
+	t.Parallel()
+	base := NewRegistry()
+	base.Register(panicTool{})
+	tests := []struct {
+		name string
+		reg  Registry
+	}{
+		{name: "default registry", reg: base},
+		{name: "overlay extra tool", reg: NewOverlayRegistry(NewRegistry(), panicTool{})},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			payload, err := tt.reg.Dispatch(context.Background(), "boom", json.RawMessage(`{}`))
+			if err != nil {
+				t.Fatalf("Dispatch returned error: %v", err)
+			}
+			var result struct {
+				OK    bool   `json:"ok"`
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(payload, &result); err != nil {
+				t.Fatalf("decode payload %q: %v", payload, err)
+			}
+			if result.OK || !strings.Contains(result.Error, "tool boom panicked") || !strings.Contains(result.Error, "nil map") {
+				t.Fatalf("unexpected payload %q", payload)
 			}
 		})
 	}

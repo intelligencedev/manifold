@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -12,8 +13,10 @@ import (
 	"manifold/internal/llm/budget"
 	"manifold/internal/observability"
 	"manifold/internal/policy"
+	"manifold/internal/sandbox"
 	"manifold/internal/tools"
 	"manifold/internal/tools/tts"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -116,13 +119,11 @@ func (e *Engine) recordToolOutcome(tc llm.ToolCall, content string) error {
 	return nil
 }
 
-// dispatchTools executes a batch of tool calls, appending their tool messages to msgs
-// and invoking the appropriate callbacks/logging. It returns the updated msgs slice.
-func (e *Engine) dispatchTools(ctx context.Context, msgs []llm.Message, toolCalls []llm.ToolCall) []llm.Message {
-	msgs, _ = e.dispatchToolsAtStep(ctx, msgs, toolCalls, -1)
-	return msgs
-}
-
+// dispatchToolsAtStep executes a batch of tool calls, appending their tool
+// messages to msgs and invoking the appropriate callbacks/logging. A negative
+// step disables tool checkpoints. On error (a durable suspension or the
+// repeated-tool-error guard) msgs is returned without the batch's results, so
+// callers must stop rather than send the unanswered calls to the provider.
 func (e *Engine) dispatchToolsAtStep(ctx context.Context, msgs []llm.Message, toolCalls []llm.ToolCall, step int) ([]llm.Message, error) {
 	if len(toolCalls) == 0 {
 		return msgs, nil
@@ -209,21 +210,36 @@ func (e *Engine) toolDispatchContext(ctx context.Context, tc llm.ToolCall) conte
 		dispatchCtx = tools.WithProvider(ctx, e.LLM)
 	}
 	dispatchCtx = tools.WithNestedToolDispatcher(dispatchCtx, e.nestedToolDispatcher())
+	// Tools that build per-user paths read the user from here, never from
+	// model-supplied arguments.
+	dispatchCtx = sandbox.WithUserID(dispatchCtx, e.UserID)
 	return e.withStreamingTTSCallback(dispatchCtx, tc)
 }
 
+// nestedToolDispatcher handles tools invoked by composite tools such as
+// multi_tool_use_parallel. Every nested call goes through the same policy
+// check as a top-level call; allowed non-delegation tools fall through to the
+// composite tool's own registry dispatch.
 func (e *Engine) nestedToolDispatcher() tools.NestedToolDispatcher {
 	return func(childCtx context.Context, name string, raw json.RawMessage, toolCallID string) ([]byte, bool) {
-		if !e.canHandleNestedDelegation(name) {
-			return nil, false
-		}
 		id := strings.TrimSpace(toolCallID)
 		if id == "" {
 			id = e.nextToolCallID()
 		}
-		payload := e.runDelegatedTool(childCtx, llm.ToolCall{ID: id, Name: name, Args: raw})
-		return payload, true
+		tc := llm.ToolCall{ID: id, Name: name, Args: raw}
+		if decision := e.evaluateToolPolicy(childCtx, tc); !decision.Allowed {
+			return policyBlockedPayload(decision), true
+		}
+		if !e.canHandleNestedDelegation(name) {
+			return nil, false
+		}
+		return e.runDelegatedTool(childCtx, tc), true
 	}
+}
+
+func policyBlockedPayload(decision policy.Decision) []byte {
+	payload, _ := json.Marshal(map[string]any{"ok": false, "error": "tool call blocked by policy", "policy_id": decision.RecordID, "message": decision.Message})
+	return payload
 }
 
 func (e *Engine) withStreamingTTSCallback(ctx context.Context, tc llm.ToolCall) context.Context {
@@ -305,7 +321,16 @@ func (e *Engine) toolResultMessage(ctx context.Context, tc llm.ToolCall, payload
 	return llm.Message{Role: "tool", Content: content, ToolID: tc.ID}
 }
 
-func (e *Engine) executeToolCallPayload(ctx context.Context, tc llm.ToolCall) ([]byte, error) {
+func (e *Engine) executeToolCallPayload(ctx context.Context, tc llm.ToolCall) (payload []byte, err error) {
+	// Registries already recover tool panics; this also covers delegation and
+	// any registry that calls tools directly. Callers report err as the tool
+	// result, so the run continues.
+	defer func() {
+		if r := recover(); r != nil {
+			observability.LoggerWithTrace(ctx).Error().Str("tool", tc.Name).Interface("panic", r).Str("stack", string(debug.Stack())).Msg("engine_tool_panic")
+			payload, err = nil, fmt.Errorf("tool %s panicked: %v", tc.Name, r)
+		}
+	}()
 	meta := inputrequest.RunMetadataFromContext(ctx)
 	if strings.TrimSpace(meta.ToolID) == "" && strings.TrimSpace(tc.ID) != "" {
 		meta.ToolID = strings.TrimSpace(tc.ID)
@@ -313,8 +338,13 @@ func (e *Engine) executeToolCallPayload(ctx context.Context, tc llm.ToolCall) ([
 	}
 	decision := e.evaluateToolPolicy(ctx, tc)
 	if !decision.Allowed {
-		payload, _ := json.Marshal(map[string]any{"ok": false, "error": "tool call blocked by policy", "policy_id": decision.RecordID, "message": decision.Message})
-		return payload, nil
+		return policyBlockedPayload(decision), nil
+	}
+	// Composite tools dispatch nested calls through this dispatcher, which
+	// applies the same policy check. Attach it here so no entry point can run
+	// a composite tool without it.
+	if tools.NestedToolDispatcherFromContext(ctx) == nil {
+		ctx = tools.WithNestedToolDispatcher(ctx, e.nestedToolDispatcher())
 	}
 	if len(decision.Annotations) > 0 {
 		observability.LoggerWithTrace(ctx).Info().Str("tool", tc.Name).Strs("policy_annotations", decision.Annotations).Strs("policy_ids", decision.MatchedIDs).Msg("policy_tool_call_annotated")
@@ -322,8 +352,7 @@ func (e *Engine) executeToolCallPayload(ctx context.Context, tc llm.ToolCall) ([
 
 	// Handle delegation as a first-class engine feature (not a tool).
 	if e.canHandleNestedDelegation(tc.Name) {
-		payload := e.runDelegatedTool(ctx, tc)
-		return payload, nil
+		return e.runDelegatedTool(ctx, tc), nil
 	}
 
 	redactedArgs := observability.RedactJSON(tc.Args)
@@ -334,11 +363,7 @@ func (e *Engine) executeToolCallPayload(ctx context.Context, tc llm.ToolCall) ([
 		event = event.Str("args", string(redactedArgs)).Bool("args_json_valid", false)
 	}
 	event.Msg("engine_tool_call")
-	payload, err := e.Tools.Dispatch(ctx, tc.Name, tc.Args)
-	if err != nil {
-		return nil, err
-	}
-	return payload, nil
+	return e.Tools.Dispatch(ctx, tc.Name, tc.Args)
 }
 
 func (e *Engine) evaluateToolPolicy(ctx context.Context, tc llm.ToolCall) policy.Decision {
@@ -392,6 +417,23 @@ func (e *Engine) runDelegatedTool(ctx context.Context, tc llm.ToolCall) []byte {
 	return e.runDelegatedAgent(ctx, tc)
 }
 
+// delegatedProjectID resolves the project a delegated run is scoped to. A
+// delegated run always executes as the engine's own user; a model-supplied
+// project_id may only name the engine's current project, or pick one when the
+// engine has none. Rejecting a mismatch, rather than silently replacing it,
+// tells the model why the call did not run where it asked.
+func (e *Engine) delegatedProjectID(requested string) (string, error) {
+	requested = strings.TrimSpace(requested)
+	current := strings.TrimSpace(e.ProjectID)
+	if current == "" {
+		return requested, nil
+	}
+	if requested != "" && requested != current {
+		return "", fmt.Errorf("project_id %q does not match the current project; delegated runs stay in the current project", requested)
+	}
+	return current, nil
+}
+
 // runDelegatedAgent executes an agent-to-agent handoff using the configured
 // Delegator and wraps the output in the legacy tool payload shape so the
 // parent loop can continue unchanged.
@@ -405,7 +447,6 @@ func (e *Engine) runDelegatedAgent(ctx context.Context, tc llm.ToolCall) []byte 
 		MaxSteps       int           `json:"max_steps"`
 		TimeoutSeconds int           `json:"timeout_seconds"`
 		ProjectID      string        `json:"project_id"`
-		UserID         int64         `json:"user_id"`
 	}
 	if err := json.Unmarshal(tc.Args, &args); err != nil {
 		return fmt.Appendf(nil, `{"ok":false,"error":%q}`, err.Error())
@@ -417,13 +458,9 @@ func (e *Engine) runDelegatedAgent(ctx context.Context, tc llm.ToolCall) []byte 
 	if strings.TrimSpace(args.Prompt) == "" {
 		return []byte(`{"ok":false,"error":"prompt is required"}`)
 	}
-	projectID := strings.TrimSpace(args.ProjectID)
-	if projectID == "" {
-		projectID = strings.TrimSpace(e.ProjectID)
-	}
-	userID := args.UserID
-	if userID == 0 {
-		userID = e.UserID
+	projectID, err := e.delegatedProjectID(args.ProjectID)
+	if err != nil {
+		return fmt.Appendf(nil, `{"ok":false,"error":%q}`, err.Error())
 	}
 	callID := tc.ID
 	if strings.TrimSpace(callID) == "" {
@@ -439,7 +476,7 @@ func (e *Engine) runDelegatedAgent(ctx context.Context, tc llm.ToolCall) []byte 
 		ProjectID:             projectID,
 		ObjectiveID:           strings.TrimSpace(e.ObjectiveID),
 		SessionID:             e.SessionID,
-		UserID:                userID,
+		UserID:                e.UserID,
 		CallID:                callID,
 		ParentCallID:          tc.ID,
 		Depth:                 e.AgentDepth + 1,
@@ -470,7 +507,6 @@ func (e *Engine) runDelegatedTeam(ctx context.Context, tc llm.ToolCall) []byte {
 		ProjectID      string        `json:"project_id"`
 		ObjectiveID    string        `json:"objective_id"`
 		SessionID      string        `json:"session_id"`
-		UserID         int64         `json:"user_id"`
 	}
 	if err := json.Unmarshal(tc.Args, &args); err != nil {
 		return fmt.Appendf(nil, `{"ok":false,"error":%q}`, err.Error())
@@ -482,22 +518,13 @@ func (e *Engine) runDelegatedTeam(ctx context.Context, tc llm.ToolCall) []byte {
 	if strings.TrimSpace(args.Prompt) == "" {
 		return []byte(`{"ok":false,"error":"prompt is required"}`)
 	}
-	projectID := strings.TrimSpace(args.ProjectID)
-	if projectID == "" {
-		projectID = strings.TrimSpace(e.ProjectID)
+	projectID, err := e.delegatedProjectID(args.ProjectID)
+	if err != nil {
+		return fmt.Appendf(nil, `{"ok":false,"error":%q}`, err.Error())
 	}
-	objectiveID := strings.TrimSpace(args.ObjectiveID)
-	if objectiveID == "" {
-		objectiveID = strings.TrimSpace(e.ObjectiveID)
-	}
-	sessionID := strings.TrimSpace(args.SessionID)
-	if sessionID == "" {
-		sessionID = strings.TrimSpace(e.SessionID)
-	}
-	userID := args.UserID
-	if userID == 0 {
-		userID = e.UserID
-	}
+	// The engine's own scope wins; arguments only fill values it lacks.
+	objectiveID := cmp.Or(strings.TrimSpace(e.ObjectiveID), strings.TrimSpace(args.ObjectiveID))
+	sessionID := cmp.Or(strings.TrimSpace(e.SessionID), strings.TrimSpace(args.SessionID))
 	callID := strings.TrimSpace(tc.ID)
 	if callID == "" {
 		callID = fmt.Sprintf("team-%d", time.Now().UnixNano())
@@ -511,7 +538,7 @@ func (e *Engine) runDelegatedTeam(ctx context.Context, tc llm.ToolCall) []byte {
 		ProjectID:             projectID,
 		ObjectiveID:           objectiveID,
 		SessionID:             sessionID,
-		UserID:                userID,
+		UserID:                e.UserID,
 		CallID:                callID,
 		ParentCallID:          tc.ID,
 		Depth:                 e.AgentDepth + 1,

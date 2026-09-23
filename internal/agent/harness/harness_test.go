@@ -79,14 +79,14 @@ func (p *scriptedProvider) ChatStream(_ context.Context, msgs []llm.Message, _ [
 type recordingStreamObserver struct {
 	deltas    []string
 	summaries []string
-	resets    []int
+	resets    []string
 }
 
 func (o *recordingStreamObserver) OnDelta(delta string) { o.deltas = append(o.deltas, delta) }
 func (o *recordingStreamObserver) OnThoughtSummary(s string) {
 	o.summaries = append(o.summaries, s)
 }
-func (o *recordingStreamObserver) Reset(chars int) { o.resets = append(o.resets, chars) }
+func (o *recordingStreamObserver) Reset(rejected string) { o.resets = append(o.resets, rejected) }
 
 func TestRunStreamInferenceForwardsDeltasLiveWithoutRetry(t *testing.T) {
 	provider := &scriptedProvider{streamResponses: []streamResponse{
@@ -123,7 +123,7 @@ func TestRunStreamInferenceForwardsRejectedDeltasThenRollsBackBeforeRetry(t *tes
 	// The rejected attempt streams live, then is rolled back, then the accepted
 	// attempt streams live.
 	require.Equal(t, []string{"bad ", "text", "accepted ", "text"}, obs.deltas)
-	require.Equal(t, []int{len("bad text")}, obs.resets)
+	require.Equal(t, []string{"bad text"}, obs.resets)
 	require.Equal(t, "accepted text", result.Message.Content)
 }
 
@@ -548,4 +548,87 @@ func TestToolErrorTrackerResetsOnSuccessAndExhausts(t *testing.T) {
 	require.ErrorAs(t, err, &exhausted)
 	require.Equal(t, "flaky", exhausted.ToolName)
 	require.Equal(t, "third", exhausted.Last.Message)
+}
+
+func TestCompactBudgetMatchesEngineBudget(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		cfg  CompactConfig
+		want int
+	}{
+		{name: "default reserve is clamped on a small window", cfg: CompactConfig{ContextWindowTokens: 32_000, ReserveTokens: 25_000}, want: 24_000},
+		{name: "reserve below the clamp is kept", cfg: CompactConfig{ContextWindowTokens: 128_000, ReserveTokens: 25_000}, want: 103_000},
+		{name: "tool schemas come out of the budget", cfg: CompactConfig{ContextWindowTokens: 32_000, ReserveTokens: 25_000, OverheadTokens: 3_000}, want: 21_000},
+		{name: "no window means no budget", cfg: CompactConfig{ReserveTokens: 25_000}, want: 0},
+	}
+	for _, tt := range tests {
+		require.Equal(t, tt.want, compactBudgetTokens(tt.cfg), tt.name)
+	}
+}
+
+// Reproduces premature compaction: ~14k tokens of history on a 32k model used
+// to exceed the 7k budget and have its tool results rewritten.
+func TestCompactLeavesHistoryThatFitsTheModel(t *testing.T) {
+	t.Parallel()
+	var messages []HarnessMessage
+	messages = append(messages, HarnessMessage{Message: llm.Message{Role: "user", Content: "investigate"}, Meta: MessageMeta{Type: MessageTypePrompt}})
+	for i := range 6 {
+		id := string(rune('a' + i))
+		messages = append(messages,
+			HarnessMessage{Message: llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: id, Name: "search", Args: json.RawMessage(`{}`)}}}, Meta: MessageMeta{Type: MessageTypeAssistant, StepIndex: i + 1}},
+			HarnessMessage{Message: llm.Message{Role: "tool", ToolID: id, Content: strings.Repeat("r", 9_000)}, Meta: MessageMeta{Type: MessageTypeTool, StepIndex: i + 1, ToolName: "search", ToolCallID: id}},
+		)
+	}
+	result := CompactMessages(messages, CompactConfig{Enabled: true, ContextWindowTokens: 32_000, ReserveTokens: 25_000}, NewStepTracker())
+	require.Equal(t, 24_000, result.BudgetTokens)
+	require.Zero(t, result.CompactedToolResults)
+}
+
+func TestRescueOnlyTreatsKnownToolsAsCalls(t *testing.T) {
+	t.Parallel()
+	schemas := []llm.ToolSchema{{Name: "lookup"}}
+	tests := []struct {
+		name     string
+		content  string
+		schemas  []llm.ToolSchema
+		wantCall string
+	}{
+		{name: "bare object naming a tool", content: `{"name":"lookup","arguments":{"q":"forge"}}`, schemas: schemas, wantCall: "lookup"},
+		{name: "fenced object naming a tool", content: "Calling it now:\n```json\n{\"tool\":\"lookup\",\"args\":{}}\n```", schemas: schemas, wantCall: "lookup"},
+		{name: "package.json answer", content: "Here is your package.json:\n```json\n{\"name\":\"my-app\",\"version\":\"1.0.0\"}\n```", schemas: schemas},
+		{name: "inline JSON data", content: `The API returned {"name":"Ada","tool":"lathe"} for that user.`, schemas: schemas},
+		{name: "no tools offered", content: `{"name":"lookup","arguments":{}}`},
+		{name: "explicit tool_calls list is kept for the validator", content: `{"tool_calls":[{"name":"missing","arguments":{}}]}`, schemas: schemas, wantCall: "missing"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			msg, rescued := RescueEmbeddedToolCalls(llm.Message{Role: "assistant", Content: tt.content}, true, tt.schemas)
+			if tt.wantCall == "" {
+				require.False(t, rescued)
+				require.Equal(t, tt.content, msg.Content)
+				require.Empty(t, msg.ToolCalls)
+				return
+			}
+			require.True(t, rescued)
+			require.Len(t, msg.ToolCalls, 1)
+			require.Equal(t, tt.wantCall, msg.ToolCalls[0].Name)
+		})
+	}
+}
+
+// A JSON answer used to be rescued into a call to a tool named after its
+// "name" field, rejected as unknown, and retried until the run failed.
+func TestRunInferenceAcceptsJSONAnswerWithRescueEnabled(t *testing.T) {
+	answer := "Here is your package.json:\n```json\n{\"name\":\"my-app\",\"version\":\"1.0.0\"}\n```"
+	provider := &scriptedProvider{responses: []llm.Message{{Role: "assistant", Content: answer}}}
+	cfg := RunConfig{Mode: ModeGuardedChat, RescueEnabled: true}
+
+	result, err := RunInference(context.Background(), inferenceRequest(provider, WrapMessages([]llm.Message{{Role: "user", Content: "show my package.json"}}), []llm.ToolSchema{{Name: "lookup"}}, cfg))
+
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Attempts)
+	require.Equal(t, answer, result.Message.Content)
+	require.Empty(t, result.Message.ToolCalls)
 }

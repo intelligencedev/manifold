@@ -58,6 +58,20 @@ describe("delta_rollback stream event", () => {
     );
   });
 
+  it("removes only the rejected text when it is not ASCII", () => {
+    const state = makeStreamingState();
+    feed(state, { type: "delta", data: "前の文。" });
+    feed(state, { type: "delta", data: "日本語 👍" });
+
+    // The server counts UTF-16 code units: 3 CJK + 1 space + 2 for the emoji.
+    // A byte count (13) would also delete the earlier, accepted text.
+    feed(state, { type: "delta_rollback", count: 6 });
+
+    expect(state.messagesBySession.value[sessionId][0].content).toBe(
+      "前の文。",
+    );
+  });
+
   it("ignores a rollback with a non-positive count", () => {
     const state = makeStreamingState();
     feed(state, { type: "delta", data: "keep me" });

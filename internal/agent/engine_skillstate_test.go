@@ -336,12 +336,12 @@ func TestSkillStateRunStreamRollsBackRejectedAttempt(t *testing.T) {
 	}}
 	engine := newSkillStateEngine(t, provider, &warehouseTool{})
 
-	var rollbacks []int
-	engine.OnStreamRollback = func(chars int) { rollbacks = append(rollbacks, chars) }
+	var rollbacks []string
+	engine.OnStreamRollback = func(rejected string) { rollbacks = append(rollbacks, rejected) }
 
 	_, err := engine.RunStream(context.Background(), "go", nil)
 	require.NoError(t, err)
-	require.Equal(t, []int{len("bad guess")}, rollbacks)
+	require.Equal(t, []string{"bad guess"}, rollbacks)
 }
 
 // Sigma is the whole checkpoint: a resumed run replays completed steps from

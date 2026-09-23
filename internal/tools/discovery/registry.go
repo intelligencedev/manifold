@@ -110,7 +110,7 @@ func (r *DiscoverableRegistry) ToolOrigin(name string) tools.ToolOrigin {
 func (r *DiscoverableRegistry) Dispatch(ctx context.Context, name string, raw json.RawMessage) ([]byte, error) {
 	ctx = tools.WithDispatchRegistry(ctx, r)
 	if name == r.searchTool.Name() {
-		result, err := r.searchTool.Call(ctx, raw)
+		result, err := tools.Call(ctx, r.searchTool, raw)
 		if err != nil {
 			if errors.Is(err, durable.ErrSuspended) {
 				return nil, err

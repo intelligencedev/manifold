@@ -1,6 +1,9 @@
 package llm
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+)
 
 // Tokenizer provides accurate token counting for a specific provider.
 type Tokenizer interface {
@@ -30,11 +33,36 @@ func EstimateTokens(s string) int {
 }
 
 // EstimateTokensForMessages provides a rough token estimate for a slice
-// of messages by summing EstimateTokens over their content.
+// of messages: their content plus any tool calls they carry.
 func EstimateTokensForMessages(msgs []Message) int {
 	total := 0
 	for _, m := range msgs {
-		total += EstimateTokens(m.Content)
+		total += EstimateTokens(m.Content) + EstimateToolCallTokens(m.ToolCalls)
+	}
+	return total
+}
+
+// EstimateToolCallTokens estimates the tool-call names and arguments an
+// assistant message carries. Providers send them as part of the request, and
+// arguments (for example a file body) can dwarf the message content.
+func EstimateToolCallTokens(calls []ToolCall) int {
+	total := 0
+	for _, call := range calls {
+		total += EstimateTokens(call.Name) + EstimateTokens(string(call.Args))
+	}
+	return total
+}
+
+// EstimateToolSchemaTokens estimates the tool definitions sent alongside the
+// messages of a request.
+func EstimateToolSchemaTokens(schemas []ToolSchema) int {
+	total := 0
+	for _, schema := range schemas {
+		total += EstimateTokens(schema.Name) + EstimateTokens(schema.Description)
+		if len(schema.Parameters) > 0 {
+			params, _ := json.Marshal(schema.Parameters)
+			total += EstimateTokens(string(params))
+		}
 	}
 	return total
 }

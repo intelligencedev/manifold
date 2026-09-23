@@ -28,7 +28,8 @@ func (e *Engine) maybeSummarize(ctx context.Context, msgs []llm.Message) []llm.M
 	}
 
 	cfg := e.summaryBudget()
-	inputTokens := e.countMessagesTokens(ctx, msgs)
+	// The next model request also carries the tool schemas.
+	inputTokens := e.countMessagesTokens(ctx, msgs) + llm.EstimateToolSchemaTokens(e.toolSchemas())
 	if inputTokens <= cfg.tokenBudget {
 		return msgs
 	}
@@ -41,7 +42,10 @@ func (e *Engine) maybeSummarize(ctx context.Context, msgs []llm.Message) []llm.M
 	cutIndex := e.summaryCutIndex(msgs, start, recent)
 	recent = msgs[cutIndex:]
 	toSummarize := msgs[start:cutIndex]
-	if len(toSummarize) == 0 {
+	if !hasUnsummarizedHistory(toSummarize) {
+		// Only an earlier summary sits before the kept tail. Summarizing it
+		// again cannot shrink the request and would degrade it on every step;
+		// enforceContextBudget handles any remaining overflow.
 		return msgs
 	}
 	e.emitSummaryTriggered(inputTokens, cfg.tokenBudget, len(msgs), len(toSummarize))
@@ -68,8 +72,12 @@ func (e *Engine) summaryBudget() summaryBudget {
 	}
 	reserveBuffer := e.SummaryReserveBufferTokens
 	if reserveBuffer <= 0 {
-		reserveBuffer = 25_000
+		reserveBuffer = budget.DefaultReserveBuffer
 	}
+	// Use the same clamped reserve as enforceContextBudget. The unclamped 25k
+	// default left a 32k model a 7k trigger, so summarization fired while the
+	// request still fit comfortably.
+	reserveBuffer = budget.EffectiveReserve(contextSize, reserveBuffer)
 	minTail := e.SummaryMinKeepLastMessages
 	if minTail <= 0 {
 		minTail = 4
@@ -95,7 +103,7 @@ func (e *Engine) recentSummaryTail(ctx context.Context, msgs []llm.Message, star
 	recent := make([]llm.Message, 0, len(msgs))
 	remaining := cfg.tokenBudget / 2
 	for i := len(msgs) - 1; i >= start; i-- {
-		msgTokens := e.countTokens(ctx, msgs[i].Content)
+		msgTokens := e.countTokens(ctx, msgs[i].Content) + llm.EstimateToolCallTokens(msgs[i].ToolCalls)
 		if len(recent) >= cfg.minTail && remaining-msgTokens <= 0 {
 			break
 		}
@@ -216,7 +224,7 @@ func (e *Engine) buildSummarizedMessages(
 	}
 
 	summReq := prompts.BuildConversationSummaryMessages(e.summaryTranscript(ctx, toSummarize, maxChunkTokens))
-	summReq = e.enforceContextBudget(ctx, summReq)
+	summReq = e.enforceContextBudget(ctx, summReq, nil)
 	summaryCtx, cancel := memory.AuxiliarySummaryContext(ctx, e.summaryCallTimeout())
 	defer cancel()
 	sumMsg, err := e.LLM.Chat(summaryCtx, summReq, nil, e.model())
@@ -233,7 +241,7 @@ func (e *Engine) buildSummarizedMessages(
 		return newMsgs
 	}
 
-	summaryContent := "[SUMMARY] " + strings.TrimSpace(sumMsg.Content)
+	summaryContent := summaryPrefix + " " + strings.TrimSpace(sumMsg.Content)
 	summary := llm.Message{Role: "assistant", Content: summaryContent}
 
 	newMsgs := make([]llm.Message, 0, len(prefix)+keep+2)
@@ -258,23 +266,61 @@ const (
 	summaryMinMessageTokens = 64
 )
 
+// summaryPrefix marks the assistant message that holds a conversation summary.
+const summaryPrefix = "[SUMMARY]"
+
+func isSummaryMessage(m llm.Message) bool {
+	return m.Role == "assistant" && strings.HasPrefix(strings.TrimSpace(m.Content), summaryPrefix)
+}
+
+// hasUnsummarizedHistory reports whether msgs holds anything besides earlier
+// summaries.
+func hasUnsummarizedHistory(msgs []llm.Message) bool {
+	for _, m := range msgs {
+		if !isSummaryMessage(m) {
+			return true
+		}
+	}
+	return false
+}
+
+// summaryTranscriptContent renders a message's content together with any tool
+// calls it made, so the summary can record which actions were taken.
+func summaryTranscriptContent(m llm.Message) string {
+	var b strings.Builder
+	b.WriteString(m.Content)
+	for _, call := range m.ToolCalls {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "[tool call %s] %s", call.Name, call.Args)
+	}
+	return b.String()
+}
+
 // summaryTranscript renders the messages being summarized into a transcript
 // that fits maxChunkTokens. A message that is too large keeps its head and
 // tail (split on rune boundaries) instead of ending the transcript, and no
 // single message may take more than a quarter of the budget, so one large
-// tool result cannot starve the rest. Messages that no longer fit are counted
-// in a trailing note so the summarizer knows the transcript is incomplete.
+// tool result cannot starve the rest. An earlier summary is exempt from that
+// cap: it already condenses everything before it, and cutting its middle
+// would drop facts on every re-summarization. Messages that no longer fit are
+// counted in a trailing note so the summarizer knows the transcript is
+// incomplete.
 func (e *Engine) summaryTranscript(ctx context.Context, msgs []llm.Message, maxChunkTokens int) string {
 	perMessageCap := max(maxChunkTokens/4, summaryMinMessageTokens)
 	remaining := maxChunkTokens
 	var b strings.Builder
 	for i, m := range msgs {
-		available := min(remaining-summaryMessageOverheadTokens, perMessageCap)
+		available := remaining - summaryMessageOverheadTokens
+		if !isSummaryMessage(m) {
+			available = min(available, perMessageCap)
+		}
 		if available < summaryMinMessageTokens {
 			fmt.Fprintf(&b, "[%d later messages omitted from this transcript]\n", len(msgs)-i)
 			break
 		}
-		content := m.Content
+		content := summaryTranscriptContent(m)
 		tokens := e.countTokens(ctx, content)
 		if tokens > available {
 			content, _ = budget.TruncateMiddle(content, available*budget.ApproxCharsPerToken, func(removedRunes int) string {

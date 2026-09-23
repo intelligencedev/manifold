@@ -44,7 +44,10 @@ type CompactConfig struct {
 	PhaseThresholds     []float64
 	ContextWindowTokens int
 	ReserveTokens       int
-	PerMessageRunes     int
+	// OverheadTokens is request content sent outside the history, such as
+	// tool schemas; it is subtracted from the compaction budget.
+	OverheadTokens  int
+	PerMessageRunes int
 }
 
 // Prerequisite requires a prior successful call before a tool can run.

@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -14,6 +15,8 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/embedding"
 	"manifold/internal/judgment"
+	"manifold/internal/llm"
+	"manifold/internal/llm/budget"
 	persist "manifold/internal/persistence"
 	"manifold/internal/transit"
 
@@ -165,7 +168,7 @@ func (s *zeroMemService) RetrieveZeroMemEvidence(ctx context.Context, req memory
 		}
 	}
 
-	res, err := ix.Query(ctx, req.Query, 0)
+	res, err := ix.QueryWith(ctx, req.Query, zeromem.QueryOptions{Exclude: inPromptExcluder(req.SessionID, req.InPrompt)})
 	if err != nil {
 		log.Warn().
 			Err(err).
@@ -186,15 +189,55 @@ func (s *zeroMemService) RetrieveZeroMemEvidence(ctx context.Context, req memory
 	s.mu.Unlock()
 	res.IndexSyncStatus = indexSyncStatus
 	logZeroMemQuery(req.UserID, req.SessionID, s.semanticCfg.Mode, s.semanticProvider, res)
-	text := ""
+	text, items := "", 0
 	if len(res.Evidence) > 0 {
-		text = renderZeroMemSection(res)
+		text, items = renderZeroMemSection(res, req.MaxTokens)
 	}
 	return memory.ZeroMemContext{
 		Text:        text,
-		Items:       len(res.Evidence),
+		Items:       items,
 		Diagnostics: zeroMemDiagnostics(res),
 	}, nil
+}
+
+// inPromptExcluder matches turns of the querying session whose text is already
+// quoted in the live prompt, so the evidence budget goes to history the model
+// cannot already see. Turns dropped from the prompt by summarization stay
+// retrievable. It returns nil when there is nothing to exclude.
+func inPromptExcluder(sessionID string, inPrompt []string) func(*zeromem.Turn) bool {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" || len(inPrompt) == 0 {
+		return nil
+	}
+	texts := make(map[string]bool, len(inPrompt))
+	for _, text := range inPrompt {
+		if text = strings.TrimSpace(text); text != "" {
+			texts[text] = true
+		}
+	}
+	return func(t *zeromem.Turn) bool {
+		if t.SessionID != sessionID {
+			return false
+		}
+		text := strings.TrimSpace(t.Text)
+		return texts[text] || texts[storedMessageContent(text)]
+	}
+}
+
+// storedMessageContent returns the content field of a chat message persisted as
+// a JSON envelope (assistant tool calls, tool results), which is how the
+// message reaches the prompt. Other text is returned unchanged.
+func storedMessageContent(text string) string {
+	if !strings.HasPrefix(text, "{") {
+		return text
+	}
+	var envelope struct {
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal([]byte(text), &envelope); err != nil {
+		return text
+	}
+	return strings.TrimSpace(envelope.Content)
 }
 
 // VerifyZeroMemAnswer is an explicit post-reader hook. It checks a completed
@@ -232,37 +275,52 @@ func (s *zeroMemService) VerifyZeroMemAnswerFromIndex(ctx context.Context, userI
 
 func (s *zeroMemService) indexFor(userID int64) *zeromem.Index {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	ix, ok := s.indexes[userID]
-	if !ok {
-		cfg := zeromem.DefaultConfig()
-		cfg.Semantic = s.semanticCfg
-		ix = zeromem.NewIndex(cfg, s.embedder, nil)
-		ix.SetSemanticSelector(s.selector)
-		if profiler, ok := s.selector.(zeromem.SemanticProfiler); ok {
-			ix.SetSemanticProfiler(profiler)
-		}
-		if verifier, ok := s.selector.(zeromem.AnswerVerifier); ok {
-			ix.SetAnswerVerifier(verifier)
-		}
-		if s.snapshots != nil {
-			if snapshot, found, err := s.snapshots.Load(userID, s.embedder.ID()); err != nil {
-				log.Warn().Err(err).Int64("user", userID).Msg("zeromem_snapshot_load_failed")
-			} else if found {
-				if err := ix.Restore(snapshot); err != nil {
-					log.Warn().Err(err).Int64("user", userID).Msg("zeromem_snapshot_restore_failed")
-				} else {
-					if snapshot.SourceVersions != nil {
-						if s.transitVers == nil {
-							s.transitVers = map[int64]map[string]string{}
-						}
-						s.transitVers[userID] = cloneTransitVersions(snapshot.SourceVersions)
-					}
-					log.Info().Int64("user", userID).Int("turns", ix.Stats().Turns).Msg("zeromem_snapshot_restored")
-				}
+	if ix, ok := s.indexes[userID]; ok {
+		s.mu.Unlock()
+		return ix
+	}
+	snapshots := s.snapshots
+	s.mu.Unlock()
+
+	// Build and restore outside s.mu: reading and decoding a snapshot is disk
+	// I/O, and holding the service-wide lock across it stalled every other
+	// user's Zero-Mem lane. Concurrent first requests for the same user may
+	// both build an index; the first one stored wins.
+	cfg := zeromem.DefaultConfig()
+	cfg.Semantic = s.semanticCfg
+	ix := zeromem.NewIndex(cfg, s.embedder, nil)
+	ix.SetSemanticSelector(s.selector)
+	if profiler, ok := s.selector.(zeromem.SemanticProfiler); ok {
+		ix.SetSemanticProfiler(profiler)
+	}
+	if verifier, ok := s.selector.(zeromem.AnswerVerifier); ok {
+		ix.SetAnswerVerifier(verifier)
+	}
+	var sourceVersions map[string]string
+	if snapshots != nil {
+		if snapshot, found, err := snapshots.Load(userID, s.embedder.ID()); err != nil {
+			log.Warn().Err(err).Int64("user", userID).Msg("zeromem_snapshot_load_failed")
+		} else if found {
+			if err := ix.Restore(snapshot); err != nil {
+				log.Warn().Err(err).Int64("user", userID).Msg("zeromem_snapshot_restore_failed")
+			} else {
+				sourceVersions = snapshot.SourceVersions
+				log.Info().Int64("user", userID).Int("turns", ix.Stats().Turns).Msg("zeromem_snapshot_restored")
 			}
 		}
-		s.indexes[userID] = ix
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if existing, ok := s.indexes[userID]; ok {
+		return existing
+	}
+	s.indexes[userID] = ix
+	if sourceVersions != nil {
+		if s.transitVers == nil {
+			s.transitVers = map[int64]map[string]string{}
+		}
+		s.transitVers[userID] = cloneTransitVersions(sourceVersions)
 	}
 	return ix
 }
@@ -589,9 +647,17 @@ func stopAndDrainTimer(timer *time.Timer) {
 	}
 }
 
-// renderZeroMemSection formats the evidence set with provenance. Raw trace
-// text is quoted verbatim; nothing is summarized or rewritten.
-func renderZeroMemSection(res zeromem.QueryResult) string {
+// zeroMemMinExcerptTokens is the smallest excerpt worth rendering; below it
+// the section stops and notes how many excerpts it left out.
+const zeroMemMinExcerptTokens = 32
+
+// renderZeroMemSection formats the evidence set with provenance and returns it
+// with the number of excerpts rendered. Raw trace text is quoted verbatim;
+// nothing is summarized or rewritten. With maxTokens > 0 the section stays
+// within that budget: each excerpt is capped at a third of it, so one long
+// message cannot crowd out the rest, an excerpt over its share keeps its head
+// and tail, and excerpts that no longer fit are counted in a closing note.
+func renderZeroMemSection(res zeromem.QueryResult, maxTokens int) (string, int) {
 	var b strings.Builder
 	b.WriteString("## Retrieved Conversation Evidence (Zero-Mem)\n\n")
 	fmt.Fprintf(&b, "Route: %s. Verbatim excerpts from prior conversations, most relevant first.\n", res.Route)
@@ -601,11 +667,32 @@ func renderZeroMemSection(res zeromem.QueryResult) string {
 	if res.Semantic.CandidateCount > 0 {
 		fmt.Fprintf(&b, "Semantic selection: candidates=%d questions=%d applied=%t fallback=%s sufficiency=%s entity_matches=%d duration_ms=%d model=%s question_version=%s threshold_profile=%s usage=%d/%d.\n", res.Semantic.CandidateCount, res.Semantic.QuestionCount, res.Semantic.Applied, res.Semantic.FallbackReason, res.Semantic.Sufficiency, len(res.Semantic.EntityMatches), res.Semantic.Duration.Milliseconds(), res.Semantic.Model, res.Semantic.QuestionVersion, res.Semantic.ThresholdProfile, res.Semantic.InputTokens, res.Semantic.OutputTokens)
 	}
-	for _, e := range res.Evidence {
-		ts := time.Unix(e.TS, 0).UTC().Format("2006-01-02")
-		fmt.Fprintf(&b, "- [%s] (%s, session %s, %s): %s\n", e.Role, ts, shortSessionID(e.SessionID), e.Speaker, e.Text)
+	omittedNote := func(n int) string {
+		return fmt.Sprintf("[%d more excerpts omitted to fit the memory budget]\n", n)
 	}
-	return b.String()
+	// Keep room for the closing note so adding it never overshoots the budget.
+	remaining := maxTokens - llm.EstimateTokens(b.String()) - llm.EstimateTokens(omittedNote(len(res.Evidence)))
+	perExcerpt := maxTokens / 3
+	for i, e := range res.Evidence {
+		ts := time.Unix(e.TS, 0).UTC().Format("2006-01-02")
+		prefix := fmt.Sprintf("- [%s] (%s, session %s, %s): ", e.Role, ts, shortSessionID(e.SessionID), e.Speaker)
+		text := e.Text
+		if maxTokens > 0 {
+			available := min(remaining, perExcerpt) - llm.EstimateTokens(prefix)
+			if available < zeroMemMinExcerptTokens {
+				b.WriteString(omittedNote(len(res.Evidence) - i))
+				return b.String(), i
+			}
+			text, _ = budget.TruncateMiddle(text, available*budget.ApproxCharsPerToken, func(removedRunes int) string {
+				return fmt.Sprintf(" ...[~%d tokens omitted]... ", (removedRunes+budget.ApproxCharsPerToken-1)/budget.ApproxCharsPerToken)
+			})
+			remaining -= llm.EstimateTokens(prefix + text)
+		}
+		b.WriteString(prefix)
+		b.WriteString(text)
+		b.WriteString("\n")
+	}
+	return b.String(), len(res.Evidence)
 }
 
 func zeroMemDiagnostics(res zeromem.QueryResult) memory.ZeroMemDiagnostics {
@@ -704,6 +791,7 @@ func logZeroMemQuery(userID int64, sessionID, mode, provider string, res zeromem
 		Int("indexed_turns", diagnostics.IndexedTurns).
 		Str("index_sync_status", diagnostics.IndexSyncStatus).
 		Int("index_skipped_turns", diagnostics.IndexSkippedTurns).
+		Int("in_prompt_excluded_turns", res.ExcludedTurns).
 		Msg("zeromem_query")
 }
 

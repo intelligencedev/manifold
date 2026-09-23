@@ -95,7 +95,7 @@ func TestEnforceContextBudgetLeavesBoundedToolResultsIntact(t *testing.T) {
 		{Role: "tool", ToolID: "call_1", Content: blob},
 		{Role: "user", Content: "and now?"},
 	}
-	out := eng.enforceContextBudget(context.Background(), msgs)
+	out := eng.enforceContextBudget(context.Background(), msgs, nil)
 	require.Len(t, out, len(msgs))
 	require.Equal(t, blob, out[3].Content)
 }

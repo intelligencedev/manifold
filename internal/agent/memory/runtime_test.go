@@ -89,6 +89,29 @@ func TestRuntimePrepareContextZeroMemLane(t *testing.T) {
 	}
 }
 
+func TestRuntimePrepareContextPassesPromptTextsToZeroMem(t *testing.T) {
+	t.Parallel()
+
+	requests := make(chan ZeroMemRequest, 1)
+	runtime := &Runtime{
+		Config:  RuntimeConfig{Enabled: true, MaxTokensPerPrompt: 2200, Timeout: time.Second},
+		ZeroMem: recordingZeroMemRetriever{requests: requests},
+	}
+	promptTexts := []string{"When did I move?", "I moved on February 14, 2022."}
+	if _, _, err := runtime.PrepareContext(context.Background(), Request{
+		UserInput:   "When did I move?",
+		UserID:      42,
+		SessionID:   "s1",
+		PromptTexts: promptTexts,
+	}); err != nil {
+		t.Fatalf("PrepareContext() error = %v", err)
+	}
+	req := <-requests
+	if req.SessionID != "s1" || strings.Join(req.InPrompt, "|") != strings.Join(promptTexts, "|") {
+		t.Fatalf("unexpected zeromem request %#v", req)
+	}
+}
+
 func TestRuntimePrepareContextCarriesZeroMemDiagnostics(t *testing.T) {
 	t.Parallel()
 
@@ -316,5 +339,101 @@ func assertOrder(t *testing.T, text string, needles ...string) {
 			t.Fatalf("expected %q after previous section in context:\n%s", needle, text)
 		}
 		last = idx
+	}
+}
+
+// stuckZeroMemRetriever ignores its context, like a lane blocked on a lock.
+type stuckZeroMemRetriever struct {
+	release <-chan struct{}
+}
+
+func (r stuckZeroMemRetriever) RetrieveZeroMemEvidence(context.Context, ZeroMemRequest) (ZeroMemContext, error) {
+	<-r.release
+	return ZeroMemContext{Text: "late evidence", Items: 1}, nil
+}
+
+type recordingZeroMemRetriever struct {
+	requests chan ZeroMemRequest
+}
+
+func (r recordingZeroMemRetriever) RetrieveZeroMemEvidence(_ context.Context, req ZeroMemRequest) (ZeroMemContext, error) {
+	r.requests <- req
+	return ZeroMemContext{}, nil
+}
+
+func TestRuntimePrepareContextAbandonsLanesThatIgnoreTheirTimeout(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		ctx     func() (context.Context, context.CancelFunc)
+		wantErr string
+	}{
+		{name: "lane deadline", ctx: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) }, wantErr: "did not return within its timeout"},
+		{name: "caller cancels", ctx: func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), 20*time.Millisecond)
+		}, wantErr: "context deadline exceeded"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			release := make(chan struct{})
+			defer close(release)
+			runtime := &Runtime{
+				Config:  RuntimeConfig{Enabled: true, MaxTokensPerPrompt: 2200, Timeout: 50 * time.Millisecond},
+				ZeroMem: stuckZeroMemRetriever{release: release},
+				Magma:   fakeMagmaRetriever{ctx: MagmaContext{Text: "## Graph Memory\n- Carrie lives in Jersey City."}},
+			}
+			ctx, cancel := tt.ctx()
+			defer cancel()
+
+			started := time.Now()
+			block, diag, err := runtime.PrepareContext(ctx, Request{UserInput: "where does Carrie live?"})
+
+			if err != nil {
+				t.Fatalf("PrepareContext() error = %v", err)
+			}
+			if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
+				t.Fatalf("PrepareContext waited %s for a stuck lane", elapsed)
+			}
+			lane := diag.Lanes["zeromem"]
+			if !lane.TimedOut || !strings.Contains(lane.Error, tt.wantErr) {
+				t.Fatalf("expected zeromem lane abandoned with %q, got %+v", tt.wantErr, lane)
+			}
+			if tt.name == "lane deadline" && !strings.Contains(block.Text, "Jersey City") {
+				t.Fatalf("expected the magma lane to still contribute, got %q", block.Text)
+			}
+			if strings.Contains(block.Text, "late evidence") {
+				t.Fatalf("abandoned lane output leaked into the block: %q", block.Text)
+			}
+		})
+	}
+}
+
+func TestRuntimePassesZeroMemTokenBudget(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		runtime   Runtime
+		wantLimit int
+	}{
+		{name: "half of the default prompt budget", wantLimit: 1100},
+		{name: "half of a configured prompt budget", runtime: Runtime{Config: RuntimeConfig{MaxTokensPerPrompt: 4000}}, wantLimit: 2000},
+		{name: "explicit lane budget", runtime: Runtime{ZeroMemPromptTokenBudget: 600}, wantLimit: 600},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			requests := make(chan ZeroMemRequest, 1)
+			runtime := tt.runtime
+			runtime.Config.Enabled = true
+			runtime.Config.Timeout = time.Second
+			runtime.ZeroMem = recordingZeroMemRetriever{requests: requests}
+			if _, _, err := runtime.PrepareContext(context.Background(), Request{UserInput: "q"}); err != nil {
+				t.Fatalf("PrepareContext() error = %v", err)
+			}
+			if got := (<-requests).MaxTokens; got != tt.wantLimit {
+				t.Fatalf("MaxTokens = %d, want %d", got, tt.wantLimit)
+			}
+		})
 	}
 }

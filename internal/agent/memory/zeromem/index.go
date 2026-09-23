@@ -3,6 +3,7 @@ package zeromem
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -32,6 +33,20 @@ type QueryResult struct {
 	CandidateTurnIDs  []string
 	IndexSyncStatus   string
 	IndexSkippedTurns int
+	// ExcludedTurns counts turns dropped by QueryOptions.Exclude.
+	ExcludedTurns int
+}
+
+// QueryOptions tunes one retrieval.
+type QueryOptions struct {
+	// TopK overrides the configured evidence budget when positive.
+	TopK int
+	// Exclude reports turns the caller already has, such as turns quoted
+	// verbatim in the live prompt. Excluded turns never enter the evidence
+	// set, so the budget goes to evidence the caller does not already hold.
+	// It is called under the index read lock and must not call back into
+	// the index.
+	Exclude func(*Turn) bool
 }
 
 // Stats summarizes index state.
@@ -223,6 +238,12 @@ func (ix *Index) VerifyAnswer(ctx context.Context, query, answer string, evidenc
 // Query runs the full zero-token pipeline: profile, route, dual-view
 // retrieval, fusion, evidence closure, and deterministic calibration.
 func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult, error) {
+	return ix.QueryWith(ctx, query, QueryOptions{TopK: topK})
+}
+
+// QueryWith runs Query with per-call options.
+func (ix *Index) QueryWith(ctx context.Context, query string, opts QueryOptions) (QueryResult, error) {
+	topK := opts.TopK
 	profile := ix.Profile(query)
 	ix.mu.RLock()
 	baseCfg := ix.cfg
@@ -243,15 +264,38 @@ func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult
 	}
 	route := RouteQuery(&profile)
 
+	// One batch: query vector plus per-subject vectors for eq 8 alignment.
+	// Embedding is a network call on the configured embedder and needs no
+	// index state, so it runs before the read lock: holding the lock across it
+	// would stall ingestion and rebuilds, and every reader queued behind them.
+	var vecs [][]float32
+	if hasTurns {
+		inputs := append([]string{query}, profile.Subjects...)
+		embedded, err := ix.embedder.Embed(ctx, inputs)
+		if err != nil {
+			return QueryResult{Route: route, Profile: profile, SemanticProfile: profileDiag}, fmt.Errorf("zeromem: embed query: %w", err)
+		}
+		if len(embedded) != len(inputs) {
+			return QueryResult{Route: route, Profile: profile, SemanticProfile: profileDiag}, fmt.Errorf("zeromem: embedding returned %d vectors for %d inputs", len(embedded), len(inputs))
+		}
+		vecs = embedded
+	}
+
 	ix.mu.RLock()
 
+	// Turn IDs chosen below are positions in ix.turns. A concurrent Restore or
+	// removal replaces that slice (IngestTurn only appends), so the query keeps
+	// this view and resolves every position against it, even after the lock is
+	// released for semantic selection.
+	turns := ix.turns
+	sessionOrder := ix.sessionOrder
 	cfg := ix.cfg
 	snapshotRevision := ix.revision
 	if topK > 0 {
 		cfg.TopK = topK
 	}
-	result := QueryResult{Route: route, Profile: profile, SemanticProfile: profileDiag, SnapshotRevision: snapshotRevision, SnapshotFresh: true, IndexedTurns: len(ix.turns)}
-	if len(ix.turns) == 0 {
+	result := QueryResult{Route: route, Profile: profile, SemanticProfile: profileDiag, SnapshotRevision: snapshotRevision, SnapshotFresh: true, IndexedTurns: len(turns)}
+	if len(turns) == 0 || vecs == nil {
 		result.Semantic = SemanticSelection{
 			FallbackReason:   "empty_index",
 			QuestionVersion:  cfg.Semantic.QuestionVersion,
@@ -263,13 +307,6 @@ func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult
 		return result, nil
 	}
 
-	// One batch: query vector plus per-subject vectors for eq 8 alignment.
-	inputs := append([]string{query}, profile.Subjects...)
-	vecs, err := ix.embedder.Embed(ctx, inputs)
-	if err != nil {
-		ix.mu.RUnlock()
-		return result, fmt.Errorf("zeromem: embed query: %w", err)
-	}
 	queryVec := vecs[0]
 	subjectVecs := make(map[string][]float32, len(profile.Subjects))
 	for i, s := range profile.Subjects {
@@ -279,7 +316,7 @@ func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult
 	gw, hw := ViewWeights(route, cfg.Rho)
 	graphScores := graphRetrieve(&graphViewInput{
 		graph:       ix.graph,
-		turns:       ix.turns,
+		turns:       turns,
 		turnVecs:    ix.turnVecs,
 		entityVecs:  ix.entityVecs,
 		queryVec:    queryVec,
@@ -289,13 +326,18 @@ func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult
 	hierScores := hierRetrieve(&hierViewInput{
 		hier:         ix.hier,
 		graph:        ix.graph,
-		turns:        ix.turns,
+		turns:        turns,
 		turnVecs:     ix.turnVecs,
 		queryVec:     queryVec,
 		bm25:         ix.bm25,
 		profile:      &profile,
-		sessionOrder: ix.sessionOrder,
+		sessionOrder: sessionOrder,
 	}, &cfg)
+	excluded := map[uint32]bool{}
+	if opts.Exclude != nil {
+		dropExcluded(graphScores, turns, opts.Exclude, excluded)
+		dropExcluded(hierScores, turns, opts.Exclude, excluded)
+	}
 
 	keep := cfg.CandidateK
 	if keep < cfg.TopK {
@@ -306,7 +348,7 @@ func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult
 	if len(closureMain) > cfg.TopK {
 		closureMain = closureMain[:cfg.TopK]
 	}
-	closed := closeEvidence(closureMain, ix.graph, ix.turns, &cfg)
+	closed := closeEvidence(closureMain, ix.graph, turns, &cfg)
 	// Keep the wider fused pool available for semantic reranking while limiting
 	// deterministic closure expansion to the original TopK mains. This preserves
 	// supporting context in the baseline path and avoids turning every nearby
@@ -314,12 +356,21 @@ func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult
 	for _, candidate := range main[len(closureMain):] {
 		closed = append(closed, Selected{Turn: candidate.Turn, Score: candidate.Score, Role: RoleMain, Anchor: candidate.Turn})
 	}
-	candidates := semanticCandidates(closed, ix.turns)
+	if opts.Exclude != nil {
+		// Closure can pull in bridges and neighbors the caller already holds.
+		closed = slices.DeleteFunc(closed, func(s Selected) bool {
+			if opts.Exclude(&turns[s.Turn]) {
+				excluded[s.Turn] = true
+				return true
+			}
+			return false
+		})
+	}
+	result.ExcludedTurns = len(excluded)
+	candidates := semanticCandidates(closed, turns)
 	result.CandidateTurnIDs = make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
-		if int(candidate.ID) < len(ix.turns) {
-			result.CandidateTurnIDs = append(result.CandidateTurnIDs, ix.turns[candidate.ID].ID)
-		}
+		result.CandidateTurnIDs = append(result.CandidateTurnIDs, turns[candidate.ID].ID)
 	}
 	selector := ix.selector
 	ix.mu.RUnlock()
@@ -333,23 +384,24 @@ func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult
 		selection, selectErr := selector.Select(ctx, query, profile, candidates, cfg.TopK)
 		selected = selection
 		if selectErr == nil && selection.Applied && strings.EqualFold(strings.TrimSpace(cfg.Semantic.Mode), "active") {
-			semanticSet = selection.Selected
+			semanticSet = inRangeSelections(selection.Selected, len(turns))
 		} else if selectErr != nil {
 			selected.FallbackReason = "evaluation_error"
 		}
 	}
 
 	ix.mu.RLock()
-	result.SnapshotRevision = snapshotRevision
 	result.SnapshotFresh = ix.revision == snapshotRevision
 	result.IndexedTurns = len(ix.turns)
+	ix.mu.RUnlock()
+	result.SnapshotRevision = snapshotRevision
 	selected.SnapshotRevision = snapshotRevision
 	selected.SnapshotFresh = result.SnapshotFresh
-	finalSet := calibrateEvidence(semanticSet, ix.turns, &profile, ix.sessionOrder, &cfg)
+	finalSet := calibrateEvidence(semanticSet, turns, &profile, sessionOrder, &cfg)
 
 	result.Evidence = make([]Evidence, 0, len(finalSet))
 	for _, s := range finalSet {
-		t := &ix.turns[s.Turn]
+		t := &turns[s.Turn]
 		result.Evidence = append(result.Evidence, Evidence{
 			TurnID:      t.ID,
 			SessionID:   t.SessionID,
@@ -361,9 +413,31 @@ func (ix *Index) Query(ctx context.Context, query string, topK int) (QueryResult
 			Role:        s.Role,
 		})
 	}
-	ix.mu.RUnlock()
 	result.Semantic = selected
 	return result, nil
+}
+
+// dropExcluded removes excluded turns from one view's scores before fusion,
+// recording each dropped turn in seen.
+func dropExcluded(scores map[uint32]float32, turns []Turn, exclude func(*Turn) bool, seen map[uint32]bool) {
+	for d := range scores {
+		if exclude(&turns[d]) {
+			delete(scores, d)
+			seen[d] = true
+		}
+	}
+}
+
+// inRangeSelections drops selections that do not name a turn in the query's
+// view. Selectors are pluggable, so their output is not trusted as an index.
+func inRangeSelections(selected []Selected, turnCount int) []Selected {
+	out := make([]Selected, 0, len(selected))
+	for _, s := range selected {
+		if int(s.Turn) < turnCount {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // CalibrateAnswer applies post-reader answer calibration (eq 16) against the

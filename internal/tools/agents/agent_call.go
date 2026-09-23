@@ -49,7 +49,6 @@ type agentCallArgs struct {
 	MaxSteps       int           `json:"max_steps"`
 	TimeoutSeconds int           `json:"timeout_seconds"`
 	ProjectID      string        `json:"project_id"`
-	UserID         int64         `json:"user_id"`
 }
 
 func NewAgentCallTool(reg tools.Registry, specReg *specialists.Registry, wsMgr workspaces.WorkspaceManager) *AgentCallTool {
@@ -126,11 +125,7 @@ func (t *AgentCallTool) JSONSchema() map[string]any {
 				},
 				"project_id": map[string]any{
 					"type":        "string",
-					"description": "Optional project ID to scope the agent's sandbox (must match projects/<id> under workdir; not the display name).",
-				},
-				"user_id": map[string]any{
-					"type":        "integer",
-					"description": "Optional user ID (defaults to system user 0) used with project_id to build sandbox path.",
+					"description": "Optional project ID to scope the agent's sandbox (must match projects/<id> under workdir; not the display name). Within a project, only the current project is allowed.",
 				},
 			},
 			"required": []string{"prompt"},
@@ -154,12 +149,20 @@ func (t *AgentCallTool) Call(ctx context.Context, raw json.RawMessage) (any, err
 	return t.callLocalAgent(ctx, dispatchCtx, args)
 }
 
+// dispatchContext scopes the delegated run's sandbox. Without project_id the
+// run inherits the caller's sandbox. The user always comes from the caller's
+// context, never from arguments, and project_id may only name the current
+// project, or pick one when the caller has none.
 func (t *AgentCallTool) dispatchContext(ctx context.Context, args agentCallArgs) (context.Context, any, error) {
 	pid := strings.TrimSpace(args.ProjectID)
+	if current, ok := sandbox.ProjectIDFromContext(ctx); ok && pid != "" && pid != current {
+		return ctx, map[string]any{"ok": false, "error": fmt.Sprintf("project_id %q does not match the current project; delegated runs stay in the current project", pid)}, nil
+	}
 	if pid == "" || t.wsMgr == nil {
 		return ctx, nil, nil
 	}
-	ws, err := t.wsMgr.Checkout(ctx, args.UserID, pid, "")
+	userID, _ := sandbox.UserIDFromContext(ctx)
+	ws, err := t.wsMgr.Checkout(ctx, userID, pid, "")
 	if err != nil {
 		return ctx, workspaceCheckoutError(err), nil
 	}

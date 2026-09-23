@@ -11,6 +11,7 @@ import (
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/zeromem"
 	"manifold/internal/config"
+	"manifold/internal/llm"
 	persist "manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 	sqlitep "manifold/internal/persistence/sqlite"
@@ -86,6 +87,76 @@ func TestZeroMemServiceSyncsAndRetrieves(t *testing.T) {
 	// Re-sync is idempotent: message ids dedupe.
 	require.NoError(t, svc.syncUser(ctx, userID))
 	assert.Equal(t, 3, svc.indexFor(userID).Stats().Turns)
+}
+
+func TestZeroMemServiceSkipsTurnsAlreadyInPrompt(t *testing.T) {
+	t.Parallel()
+	store := newPromptHandlerChatStore()
+	ctx := context.Background()
+	userID := int64(8)
+	base := time.Date(2022, 2, 14, 12, 0, 0, 0, time.UTC)
+	toolCall := `{"content":"Checking the Jersey City lease.","tool_calls":[{"id":"c1","name":"lookup","args":{}}]}`
+	for _, sess := range []struct {
+		id   string
+		msgs []persist.ChatMessage
+	}{
+		{id: "old", msgs: []persist.ChatMessage{
+			{ID: "o1", SessionID: "old", Role: "user", Content: "I signed my Jersey City lease on February 14, 2022.", CreatedAt: base},
+		}},
+		{id: "live", msgs: []persist.ChatMessage{
+			{ID: "l1", SessionID: "live", Role: "user", Content: "My Jersey City lease renews every February.", CreatedAt: base.Add(time.Hour)},
+			{ID: "l2", SessionID: "live", Role: "assistant", Content: toolCall, CreatedAt: base.Add(time.Hour + time.Minute)},
+			{ID: "l3", SessionID: "live", Role: "user", Content: "When did I sign my Jersey City lease?", CreatedAt: base.Add(time.Hour + 2*time.Minute)},
+		}},
+	} {
+		_, err := store.EnsureSessionKind(ctx, &userID, sess.id, sess.id, persist.ChatSessionKindChat)
+		require.NoError(t, err)
+		require.NoError(t, store.AppendMessages(ctx, &userID, sess.id, sess.msgs, "", ""))
+	}
+	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	require.NoError(t, svc.syncUser(ctx, userID))
+
+	query := "When did I sign my Jersey City lease?"
+	baseline, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{Query: query, UserID: userID, SessionID: "live"})
+	require.NoError(t, err)
+	require.Contains(t, baseline.Text, "renews every February", "fixture should retrieve live turns without exclusion")
+
+	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{
+		Query:     query,
+		UserID:    userID,
+		SessionID: "live",
+		// The prompt carries the decoded tool-call content, not the stored envelope.
+		InPrompt: []string{query, "My Jersey City lease renews every February.", "Checking the Jersey City lease."},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, res.Text, "February 14, 2022")
+	assert.NotContains(t, res.Text, "renews every February")
+	assert.NotContains(t, res.Text, "Checking the Jersey City lease")
+	assert.NotContains(t, res.Text, "session live")
+}
+
+func TestInPromptExcluder(t *testing.T) {
+	t.Parallel()
+	exclude := inPromptExcluder("live", []string{" held text ", "decoded content"})
+	tests := []struct {
+		name string
+		turn zeromem.Turn
+		want bool
+	}{
+		{name: "held turn in session", turn: zeromem.Turn{SessionID: "live", Text: "held text"}, want: true},
+		{name: "json envelope content", turn: zeromem.Turn{SessionID: "live", Text: `{"content":"decoded content","tool_id":"t1"}`}, want: true},
+		{name: "same text other session", turn: zeromem.Turn{SessionID: "old", Text: "held text"}, want: false},
+		{name: "unheld turn", turn: zeromem.Turn{SessionID: "live", Text: "summarized away"}, want: false},
+		{name: "malformed json", turn: zeromem.Turn{SessionID: "live", Text: "{not json"}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, exclude(&tt.turn))
+		})
+	}
+	assert.Nil(t, inPromptExcluder("", []string{"x"}))
+	assert.Nil(t, inPromptExcluder("live", nil))
 }
 
 func TestZeroMemServicePrunesDeletedChatSessions(t *testing.T) {
@@ -303,4 +374,54 @@ func TestZeroMemServiceVerifiesAnswerFromIndexedEvidence(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "supported", verification.Status)
 	assert.Equal(t, 0, evidenceCount)
+}
+
+func TestRenderZeroMemSectionStaysWithinBudget(t *testing.T) {
+	t.Parallel()
+	excerpt := func(id, text string) zeromem.Evidence {
+		return zeromem.Evidence{TurnID: id, SessionID: "session-" + id, Speaker: "assistant", Text: text, TS: 1_700_000_000, Role: zeromem.RoleMain}
+	}
+	longFirst := []zeromem.Evidence{excerpt("a", strings.Repeat("A", 12_000)+"END-A")}
+	for _, id := range []string{"b", "c", "d", "e"} {
+		longFirst = append(longFirst, excerpt(id, "short fact "+id))
+	}
+	many := make([]zeromem.Evidence, 0, 10)
+	for i := range 10 {
+		many = append(many, excerpt(fmt.Sprint(i), strings.Repeat("x", 800)))
+	}
+	tests := []struct {
+		name        string
+		evidence    []zeromem.Evidence
+		maxTokens   int
+		wantItems   int
+		wantContain []string
+	}{
+		{name: "unbounded renders everything verbatim", evidence: longFirst, wantItems: 5, wantContain: []string{"END-A", "short fact e"}},
+		{name: "one long excerpt cannot crowd out the rest", evidence: longFirst, maxTokens: 1100, wantItems: 5, wantContain: []string{"tokens omitted", "END-A", "short fact e"}},
+		{name: "excess excerpts are counted, not silently dropped", evidence: many, maxTokens: 300, wantContain: []string{"more excerpts omitted to fit the memory budget"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			res := zeromem.QueryResult{Route: zeromem.RouteRelational, Evidence: tt.evidence}
+			res.SemanticProfile.FallbackReason = "disabled"
+			text, items := renderZeroMemSection(res, tt.maxTokens)
+			for _, want := range tt.wantContain {
+				if !strings.Contains(text, want) {
+					t.Fatalf("expected %q in section:\n%s", want, text)
+				}
+			}
+			if tt.wantItems > 0 && items != tt.wantItems {
+				t.Fatalf("rendered %d excerpts, want %d", items, tt.wantItems)
+			}
+			if tt.maxTokens > 0 {
+				if got := llm.EstimateTokens(text); got > tt.maxTokens {
+					t.Fatalf("section is %d tokens, budget %d", got, tt.maxTokens)
+				}
+				if tt.wantItems == 0 && (items == 0 || items >= len(tt.evidence)) {
+					t.Fatalf("expected a partial section, rendered %d of %d", items, len(tt.evidence))
+				}
+			}
+		})
+	}
 }

@@ -10,13 +10,23 @@ import (
 
 // RescueEmbeddedToolCalls converts structured tool-call JSON embedded in text
 // into provider-native tool calls. It is intentionally conservative: only
-// valid JSON shapes are rescued, and normal prose is left untouched.
-func RescueEmbeddedToolCalls(msg llm.Message, enabled bool) (llm.Message, bool) {
+// valid JSON shapes are rescued, and normal prose is left untouched. A bare
+// object such as {"name": ...} is also what ordinary JSON answers look like
+// (a package.json, an API payload), so it is rescued only when the name is one
+// of the offered tools. An explicit "tool_calls" list signals intent on its
+// own and is rescued as-is; the validator reports any unknown names in it.
+func RescueEmbeddedToolCalls(msg llm.Message, enabled bool, schemas []llm.ToolSchema) (llm.Message, bool) {
 	if !enabled || len(msg.ToolCalls) > 0 {
 		return msg, false
 	}
+	known := make(map[string]bool, len(schemas))
+	for _, schema := range schemas {
+		if name := normalizeName(schema.Name); name != "" {
+			known[name] = true
+		}
+	}
 	for _, candidate := range embeddedJSONCandidates(msg.Content) {
-		calls := parseEmbeddedToolCalls(candidate)
+		calls := parseEmbeddedToolCalls(candidate, known)
 		if len(calls) == 0 {
 			continue
 		}
@@ -67,7 +77,7 @@ func firstJSONObject(content string) string {
 	return strings.TrimSpace(content[start : end+1])
 }
 
-func parseEmbeddedToolCalls(raw string) []llm.ToolCall {
+func parseEmbeddedToolCalls(raw string, known map[string]bool) []llm.ToolCall {
 	rawBytes := bytes.TrimSpace([]byte(raw))
 	if len(rawBytes) == 0 || rawBytes[0] != '{' {
 		return nil
@@ -83,7 +93,7 @@ func parseEmbeddedToolCalls(raw string) []llm.ToolCall {
 			return parseEmbeddedToolCallList(entries)
 		}
 	}
-	if call := parseEmbeddedToolCall(root); call.Name != "" {
+	if call := parseEmbeddedToolCall(root); call.Name != "" && known[normalizeName(call.Name)] {
 		return []llm.ToolCall{call}
 	}
 	return nil

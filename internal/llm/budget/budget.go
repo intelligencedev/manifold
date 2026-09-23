@@ -29,6 +29,11 @@ const DefaultReserveBuffer = 25_000
 // to clip pathological tool blobs (multi-megabyte dumps), not normal content.
 const DefaultPerMsgRunes = 64_000
 
+// OmittedToolResult replaces a tool result evicted to fit the context window.
+// The result message stays so its tool call remains answered, and the model
+// can see the output was dropped rather than never produced.
+const OmittedToolResult = "[tool result omitted to fit the context window]"
+
 // Fit enforces a context budget on msgs (returns a new slice; does not mutate
 // the input). It performs three passes:
 //
@@ -39,15 +44,20 @@ const DefaultPerMsgRunes = 64_000
 //     and tail of normal messages, but trims the head of the final user message
 //     so prepended runtime context is sacrificed before the current request.
 //  2. If the total estimated token count still exceeds (ctxWindow -
-//     reserveBuffer), drop the oldest tool/assistant messages until it fits,
-//     preserving the leading system message (if any) and the last user
-//     message.
+//     reserveBuffer), evict the oldest history until it fits, preserving the
+//     leading system message (if any) and the last user message. Providers
+//     reject a tool result without its call and a call without its results,
+//     so tool pairs are never split: the oldest tool results are first
+//     replaced with OmittedToolResult, one at a time, and an assistant
+//     message with tool calls is dropped together with its results only once
+//     all of them are already omitted.
 //  3. As a final fallback, hard-truncate the head of the protected last user
 //     message so the request always fits. Runtime context is commonly prepended
 //     to that message, so trimming from the head preserves the current request
 //     at the tail before sacrificing user text.
 //
-// Token estimation is heuristic (rune-count / 4 + 1 per message). It will
+// Token estimation is heuristic (rune-count / 4 + 1 per message, plus tool-call
+// names and arguments). It will
 // under-estimate for some tokenizers, so callers that talk to small-context
 // servers should pass a conservative reserveBuffer.
 //
@@ -58,14 +68,15 @@ func Fit(msgs []llm.Message, ctxWindow, reserveBuffer, perMsgRunes int) []llm.Me
 	if len(msgs) > 0 && msgs[0].Role == "system" {
 		protectedPrefixEnd = 1
 	}
-	return FitWithProtectedPrefix(msgs, protectedPrefixEnd, ctxWindow, reserveBuffer, perMsgRunes)
+	return FitWithProtectedPrefix(msgs, protectedPrefixEnd, ctxWindow, reserveBuffer, 0, perMsgRunes)
 }
 
 // FitWithProtectedPrefix is Fit with an explicit prefix that must not be
 // dropped during the oldest-message eviction pass. Callers use this for
 // cache-boundary prompt layouts where static messages must remain before
-// conversation/tool history.
-func FitWithProtectedPrefix(msgs []llm.Message, protectedPrefixEnd, ctxWindow, reserveBuffer, perMsgRunes int) []llm.Message {
+// conversation/tool history. overheadTokens is request content sent outside
+// msgs, such as tool schemas; it is subtracted from the message budget.
+func FitWithProtectedPrefix(msgs []llm.Message, protectedPrefixEnd, ctxWindow, reserveBuffer, overheadTokens, perMsgRunes int) []llm.Message {
 	if len(msgs) == 0 {
 		return msgs
 	}
@@ -110,7 +121,7 @@ func FitWithProtectedPrefix(msgs []llm.Message, protectedPrefixEnd, ctxWindow, r
 	}
 
 	reserveBuffer = EffectiveReserve(ctxWindow, reserveBuffer)
-	budget := ctxWindow - reserveBuffer
+	budget := ctxWindow - reserveBuffer - max(overheadTokens, 0)
 	if budget <= 0 {
 		budget = ctxWindow / 2
 	}
@@ -127,22 +138,27 @@ func FitWithProtectedPrefix(msgs []llm.Message, protectedPrefixEnd, ctxWindow, r
 		}
 	}
 
-	for EstimateTokens(out) > budget && len(out) > start+1 {
-		dropIdx := -1
-		for i := start; i < len(out); i++ {
-			if i == lastUser {
+	for EstimateTokens(out) > budget {
+		stub, drop := nextEviction(out, start, lastUser)
+		if stub >= 0 {
+			out[stub].Content = OmittedToolResult
+			continue
+		}
+		if len(drop) == 0 {
+			break
+		}
+		kept := out[:0]
+		newLastUser := -1
+		for i, m := range out {
+			if drop[i] {
 				continue
 			}
-			dropIdx = i
-			break
+			if i == lastUser {
+				newLastUser = len(kept)
+			}
+			kept = append(kept, m)
 		}
-		if dropIdx < 0 {
-			break
-		}
-		out = append(out[:dropIdx], out[dropIdx+1:]...)
-		if lastUser > dropIdx {
-			lastUser--
-		}
+		out, lastUser = kept, newLastUser
 	}
 
 	if EstimateTokens(out) > budget && lastUser >= 0 && lastUser < len(out) {
@@ -154,12 +170,82 @@ func FitWithProtectedPrefix(msgs []llm.Message, protectedPrefixEnd, ctxWindow, r
 	return out
 }
 
+// nextEviction picks the oldest evictable history at or after start. It
+// returns either the index of a tool result to replace with OmittedToolResult,
+// or the set of messages to drop: a single message, or an assistant message
+// with tool calls together with every result answering them once those
+// results are all omitted. It returns -1 and nil when nothing can be evicted.
+// The last user message is never evicted.
+func nextEviction(msgs []llm.Message, start, lastUser int) (int, map[int]bool) {
+	for i := start; i < len(msgs); i++ {
+		if i == lastUser {
+			continue
+		}
+		m := msgs[i]
+		switch {
+		case m.Role == "tool":
+			// Results are normally reached through their assistant message
+			// below. Landing here means the call sits in the protected prefix
+			// or is missing entirely.
+			owner := toolCallOwner(msgs, i)
+			if owner < 0 {
+				return -1, map[int]bool{i: true}
+			}
+			if omittable(m) {
+				return i, nil
+			}
+		case m.Role == "assistant" && len(m.ToolCalls) > 0:
+			ids := make(map[string]bool, len(m.ToolCalls))
+			for _, call := range m.ToolCalls {
+				ids[call.ID] = true
+			}
+			unit := map[int]bool{i: true}
+			for j := i + 1; j < len(msgs); j++ {
+				if msgs[j].Role != "tool" || !ids[msgs[j].ToolID] {
+					continue
+				}
+				if omittable(msgs[j]) {
+					return j, nil
+				}
+				unit[j] = true
+			}
+			return -1, unit
+		default:
+			return -1, map[int]bool{i: true}
+		}
+	}
+	return -1, nil
+}
+
+// omittable reports whether replacing a tool result with OmittedToolResult
+// would make it smaller.
+func omittable(m llm.Message) bool {
+	return len([]rune(m.Content)) > len([]rune(OmittedToolResult))
+}
+
+// toolCallOwner returns the index of the assistant message that issued the
+// tool call answered by msgs[i], or -1 if there is none.
+func toolCallOwner(msgs []llm.Message, i int) int {
+	for j := i - 1; j >= 0; j-- {
+		if msgs[j].Role != "assistant" {
+			continue
+		}
+		for _, call := range msgs[j].ToolCalls {
+			if call.ID == msgs[i].ToolID {
+				return j
+			}
+		}
+	}
+	return -1
+}
+
 // EstimateTokens returns a heuristic token count for a slice of messages. It
 // matches the chars/4+1 heuristic used elsewhere in the codebase so behaviour
-// is consistent across callers.
+// is consistent across callers, and counts tool-call names and arguments.
 func EstimateTokens(msgs []llm.Message) int {
 	total := 0
 	for _, m := range msgs {
+		total += llm.EstimateToolCallTokens(m.ToolCalls)
 		c := strings.TrimSpace(m.Content)
 		if c == "" {
 			total++

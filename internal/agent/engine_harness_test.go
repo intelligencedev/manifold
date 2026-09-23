@@ -553,7 +553,7 @@ func TestRunStreamHarnessStreamsRejectedDeltasThenRollsBack(t *testing.T) {
 	registry.Register(utility.NewAgentResponseTool())
 
 	var deltas []string
-	var rollbacks []int
+	var rollbacks []string
 	eng := &Engine{
 		LLM:            provider,
 		Tools:          registry,
@@ -567,7 +567,7 @@ func TestRunStreamHarnessStreamsRejectedDeltasThenRollsBack(t *testing.T) {
 			},
 		},
 		OnDelta:          func(delta string) { deltas = append(deltas, delta) },
-		OnStreamRollback: func(chars int) { rollbacks = append(rollbacks, chars) },
+		OnStreamRollback: func(rejected string) { rollbacks = append(rollbacks, rejected) },
 	}
 
 	final, err := eng.RunStream(context.Background(), "go", nil)
@@ -576,7 +576,7 @@ func TestRunStreamHarnessStreamsRejectedDeltasThenRollsBack(t *testing.T) {
 	require.Equal(t, "done", final)
 	// The rejected bare-text attempt streams live, then is rolled back.
 	require.Equal(t, []string{"too ", "soon"}, deltas)
-	require.Equal(t, []int{len("too soon")}, rollbacks)
+	require.Equal(t, []string{"too soon"}, rollbacks)
 }
 
 func TestRunStreamHarnessWorkflowRollsBackInvalidTextAndNudges(t *testing.T) {
@@ -591,7 +591,7 @@ func TestRunStreamHarnessWorkflowRollsBackInvalidTextAndNudges(t *testing.T) {
 	registry.Register(utility.NewAgentResponseTool())
 
 	var deltas []string
-	var rollbacks []int
+	var rollbacks []string
 	var turnMessages []llm.Message
 	eng := &Engine{
 		LLM:            provider,
@@ -608,8 +608,8 @@ func TestRunStreamHarnessWorkflowRollsBackInvalidTextAndNudges(t *testing.T) {
 		OnDelta: func(delta string) {
 			deltas = append(deltas, delta)
 		},
-		OnStreamRollback: func(chars int) {
-			rollbacks = append(rollbacks, chars)
+		OnStreamRollback: func(rejected string) {
+			rollbacks = append(rollbacks, rejected)
 		},
 		OnTurnMessage: func(message llm.Message) {
 			turnMessages = append(turnMessages, message)
@@ -623,7 +623,7 @@ func TestRunStreamHarnessWorkflowRollsBackInvalidTextAndNudges(t *testing.T) {
 	// The invalid bare-text attempt streams live, then is rolled back so
 	// downstream consumers discard it before the workflow continues.
 	require.Equal(t, []string{"too soon"}, deltas)
-	require.Equal(t, []int{len("too soon")}, rollbacks)
+	require.Equal(t, []string{"too soon"}, rollbacks)
 	require.Equal(t, 1, search.called)
 	require.Len(t, provider.streamCalls, 3)
 	require.Contains(t, provider.streamCalls[1][len(provider.streamCalls[1])-1].Content, "Do not answer with bare text")
@@ -715,4 +715,39 @@ func providerSchemasIncludeTool(schemas []llm.ToolSchema, name string) bool {
 		}
 	}
 	return false
+}
+
+type failingHarnessTool struct{}
+
+func (failingHarnessTool) Name() string { return "flaky" }
+func (failingHarnessTool) JSONSchema() map[string]any {
+	return map[string]any{"description": "always fails", "parameters": map[string]any{"type": "object"}}
+}
+func (failingHarnessTool) Call(context.Context, json.RawMessage) (any, error) {
+	return nil, errors.New("upstream unavailable")
+}
+
+// The engine's repeated-tool-error guard used to be discarded on the harness
+// path, leaving the assistant's tool calls unanswered in the next request.
+func TestRunHarnessStopsWhenToolDispatchFails(t *testing.T) {
+	t.Parallel()
+	registry := tools.NewRegistry()
+	registry.Register(failingHarnessTool{})
+	provider := &harnessScriptedProvider{responses: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1", Name: "flaky", Args: json.RawMessage(`{"value":"bad"}`)}}},
+		{Role: "assistant", Content: "done"},
+	}}
+	eng := &Engine{
+		LLM:                   provider,
+		Tools:                 registry,
+		MaxSteps:              4,
+		MaxRepeatedToolErrors: 1,
+		HarnessEnabled:        true,
+		HarnessConfig:         harness.RunConfig{Mode: "guarded_chat"},
+	}
+
+	_, err := eng.Run(context.Background(), "use the tool", nil)
+
+	require.ErrorIs(t, err, ErrRepeatedToolErrors)
+	require.Len(t, provider.calls, 1, "the run must stop instead of sending the unanswered tool call")
 }

@@ -58,13 +58,13 @@ func (p *scriptedProvider) ChatStream(_ context.Context, msgs []llm.Message, sch
 
 type recordingObserver struct {
 	deltas   []string
-	resets   []int
+	resets   []string
 	thoughts []string
 }
 
 func (o *recordingObserver) OnDelta(text string)          { o.deltas = append(o.deltas, text) }
 func (o *recordingObserver) OnThoughtSummary(text string) { o.thoughts = append(o.thoughts, text) }
-func (o *recordingObserver) Reset(chars int)              { o.resets = append(o.resets, chars) }
+func (o *recordingObserver) Reset(rejected string)        { o.resets = append(o.resets, rejected) }
 
 func stepRequest(provider llm.Provider, state State, observation string) StepRequest {
 	return StepRequest{
@@ -229,7 +229,7 @@ func TestRunStepStreamsAndRollsBackRejectedText(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, []string{rejected, "better"}, observer.deltas)
-	require.Equal(t, []int{len(rejected)}, observer.resets, "only the rejected attempt is rolled back")
+	require.Equal(t, []string{rejected}, observer.resets, "only the rejected attempt is rolled back")
 	require.Equal(t, "ls", result.Next.Snapshot()["cmd_summary"])
 }
 

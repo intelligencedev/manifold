@@ -9,12 +9,12 @@ import (
 )
 
 // StreamObserver receives streaming output while a step generates. Text from a
-// rejected attempt is rolled back through Reset, which reports how many
-// characters were already forwarded.
+// rejected attempt is rolled back through Reset, which receives the text that
+// was already forwarded; each consumer measures it in its own unit.
 type StreamObserver interface {
 	OnDelta(string)
 	OnThoughtSummary(string)
-	Reset(chars int)
+	Reset(rejected string)
 }
 
 // StepRequest describes one turn of the SKILL.state loop.
@@ -89,7 +89,7 @@ func RunStep(ctx context.Context, req StepRequest) (StepResult, error) {
 
 		// The attempt was rejected: drop any text already streamed for it so
 		// consumers never see a discarded patch.
-		if req.Live != nil && forwarded > 0 {
+		if req.Live != nil && forwarded != "" {
 			req.Live.Reset(forwarded)
 		}
 		if attempt == cfg.MaxRetriesPerStep {
@@ -102,18 +102,18 @@ func RunStep(ctx context.Context, req StepRequest) (StepResult, error) {
 		RetryExhaustedError{Attempts: cfg.MaxRetriesPerStep + 1, Diagnostics: lastDiags}
 }
 
-// call runs one model turn and reports how many characters were streamed live,
-// so a rejected attempt can be rolled back.
-func call(ctx context.Context, req StepRequest, prompt []llm.Message, schemas []llm.ToolSchema) (llm.Message, int, error) {
+// call runs one model turn and returns the text it streamed live, so a
+// rejected attempt can be rolled back.
+func call(ctx context.Context, req StepRequest, prompt []llm.Message, schemas []llm.ToolSchema) (llm.Message, string, error) {
 	if req.Live == nil {
 		msg, err := req.Provider.Chat(ctx, prompt, schemas, req.Model)
-		return msg, 0, err
+		return msg, "", err
 	}
 	capture := &streamCapture{live: req.Live}
 	if err := req.Provider.ChatStream(ctx, prompt, schemas, req.Model, capture); err != nil {
-		return llm.Message{}, len(capture.content), err
+		return llm.Message{}, capture.content, err
 	}
-	return capture.message(), len(capture.content), nil
+	return capture.message(), capture.content, nil
 }
 
 // rejectionNotice tells the model its patch was not applied and why. It is

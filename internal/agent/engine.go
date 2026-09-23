@@ -158,9 +158,10 @@ type Engine struct {
 	OnThoughtSummary func(string)
 	// OnStreamRollback, if set, is called when the guarded harness rejects an
 	// attempt whose delta output was already streamed live. The argument is the
-	// number of trailing characters previously sent via OnDelta that must be
-	// discarded before the retried (or final) attempt streams.
-	OnStreamRollback func(chars int)
+	// trailing text previously sent via OnDelta that must be discarded before
+	// the retried (or final) attempt streams; callers measure it in whatever
+	// unit their consumer counts in.
+	OnStreamRollback func(rejected string)
 	// OnTool, if set, is called after each tool execution with tool name, args, result, and tool ID.
 	OnTool               func(toolName string, args []byte, result []byte, toolID string)
 	OnToolWithTitle      func(toolName string, toolTitle string, args []byte, result []byte, toolID string)

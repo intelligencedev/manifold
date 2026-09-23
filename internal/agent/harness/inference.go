@@ -16,7 +16,10 @@ import (
 type StreamObserver interface {
 	OnDelta(string)
 	OnThoughtSummary(string)
-	Reset(chars int)
+	// Reset receives the text of a rejected attempt that was already
+	// forwarded through OnDelta, so the consumer can discard it. Each
+	// consumer measures it in its own unit (bytes, runes, UTF-16 units).
+	Reset(rejected string)
 }
 
 // InferenceResult contains the first validated assistant response and the
@@ -65,7 +68,7 @@ func RunInference(ctx context.Context, req InferenceRequest) (InferenceResult, e
 		if err != nil {
 			return InferenceResult{Attempts: attempt + 1, History: history}, err
 		}
-		msg, rescued := RescueEmbeddedToolCalls(msg, cfg.RescueEnabled)
+		msg, rescued := RescueEmbeddedToolCalls(msg, cfg.RescueEnabled, schemas)
 		if rescued {
 			msg.ToolCalls = llm.NormalizeToolCalls(msg.ToolCalls)
 		}
@@ -135,7 +138,7 @@ func RunStreamInference(ctx context.Context, req InferenceRequest) (InferenceRes
 			return InferenceResult{Attempts: attempt + 1, History: history}, err
 		}
 		msg := capture.message()
-		msg, rescued := RescueEmbeddedToolCalls(msg, cfg.RescueEnabled)
+		msg, rescued := RescueEmbeddedToolCalls(msg, cfg.RescueEnabled, schemas)
 		if rescued {
 			msg.ToolCalls = llm.NormalizeToolCalls(msg.ToolCalls)
 		}
@@ -166,7 +169,7 @@ func RunStreamInference(ctx context.Context, req InferenceRequest) (InferenceRes
 		// before the next attempt (or the error return) so downstream consumers
 		// discard the rejected text.
 		if req.Live != nil {
-			req.Live.Reset(len(capture.content))
+			req.Live.Reset(capture.content)
 		}
 
 		if attempt == cfg.MaxRetriesPerStep {

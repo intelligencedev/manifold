@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"manifold/internal/agent/inputrequest"
 	"manifold/internal/durable"
+	"manifold/internal/observability"
 	"manifold/internal/tools"
 )
 
@@ -232,6 +234,18 @@ func (e parallelExecution) run(ctx context.Context) (any, error) {
 		wg.Add(1)
 		go func(i int, call preparedParallelCall) {
 			defer wg.Done()
+			// Registry tools recover their own panics, but nested delegation
+			// runs through the engine's dispatcher in this goroutine.
+			defer func() {
+				if r := recover(); r != nil {
+					observability.LoggerWithTrace(ctx).Error().Str("tool", call.toolName).Interface("panic", r).Str("stack", string(debug.Stack())).Msg("parallel_tool_panic")
+					errMsg := fmt.Sprintf("tool panicked: %v", r)
+					results[i] = callResult{RecipientName: call.spec.RecipientName, ToolName: call.toolName, ToolCallID: call.toolCallID, Error: errMsg}
+					mu.Lock()
+					errs = append(errs, fmt.Sprintf("%s: %s", call.toolName, errMsg))
+					mu.Unlock()
+				}
+			}()
 			result, errText, err := e.executeOne(ctx, sem, call)
 			results[i] = result
 			if err != nil {
@@ -522,7 +536,7 @@ var reservedEnvelopeKeys = map[string]struct{}{
 	"name":           {},
 	"tool":           {},
 	"tool_name":      {},
-	"parameters":      {},
+	"parameters":     {},
 	"arguments":      {},
 	"tool_call_id":   {},
 	"id":             {},

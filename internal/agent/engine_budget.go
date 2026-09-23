@@ -16,7 +16,10 @@ import (
 // This complements maybeSummarize, which decides what to summarize but always
 // keeps a configured tail. A single oversized tool message in that tail can
 // still overflow the provider; this helper guarantees it cannot.
-func (e *Engine) enforceContextBudget(ctx context.Context, msgs []llm.Message) []llm.Message {
+//
+// schemas are the tool definitions sent with the same request; their size is
+// taken out of the message budget.
+func (e *Engine) enforceContextBudget(ctx context.Context, msgs []llm.Message, schemas []llm.ToolSchema) []llm.Message {
 	if len(msgs) == 0 {
 		return msgs
 	}
@@ -42,8 +45,9 @@ func (e *Engine) enforceContextBudget(ctx context.Context, msgs []llm.Message) [
 	// Summary chunk sizing is not a limit on live tool results.
 	perMsgRunes := budget.DefaultPerMsgRunes
 
+	schemaTokens := llm.EstimateToolSchemaTokens(schemas)
 	before := budget.EstimateTokens(msgs)
-	out := budget.FitWithProtectedPrefix(msgs, cacheBoundaryPrefixEnd(msgs), ctxSize, reserve, perMsgRunes)
+	out := budget.FitWithProtectedPrefix(msgs, budgetProtectedPrefixEnd(msgs), ctxSize, reserve, schemaTokens, perMsgRunes)
 	after := budget.EstimateTokens(out)
 
 	if after < before {
@@ -54,8 +58,29 @@ func (e *Engine) enforceContextBudget(ctx context.Context, msgs []llm.Message) [
 			Int("tokens_after", after).
 			Int("context_window", ctxSize).
 			Int("reserve_buffer", reserve).
+			Int("tool_schema_tokens", schemaTokens).
 			Int("per_msg_runes", perMsgRunes).
 			Msg("context_budget_enforced")
 	}
 	return out
+}
+
+// toolSchemas returns the tool definitions the next model request will carry.
+func (e *Engine) toolSchemas() []llm.ToolSchema {
+	if e.Tools == nil {
+		return nil
+	}
+	return e.Tools.Schemas()
+}
+
+// budgetProtectedPrefixEnd extends the static prompt prefix over a
+// conversation summary that directly follows it. The summary is the only
+// record of everything before it, so eviction must not treat it as the oldest
+// expendable message.
+func budgetProtectedPrefixEnd(msgs []llm.Message) int {
+	end := cacheBoundaryPrefixEnd(msgs)
+	if end < len(msgs) && isSummaryMessage(msgs[end]) {
+		end++
+	}
+	return end
 }

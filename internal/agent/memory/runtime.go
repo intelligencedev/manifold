@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +56,10 @@ type Runtime struct {
 	// ZeroMemTimeout gives the semantic Zero-Mem lane its own total budget.
 	// Zero means the shared memory timeout applies.
 	ZeroMemTimeout time.Duration
+	// ZeroMemPromptTokenBudget bounds the rendered Zero-Mem evidence section.
+	// Zero means half of MaxTokensPerPrompt, leaving the lanes rendered after
+	// it room in the shared memory block.
+	ZeroMemPromptTokenBudget int
 
 	RecordEvolving func(ctx context.Context, record EpisodeRecord) (string, error)
 	RecordBeliefs  func(ctx context.Context, record EpisodeRecord, evolvingEntryID string) error
@@ -87,6 +92,11 @@ type ZeroMemRequest struct {
 	Query     string
 	UserID    int64
 	SessionID string
+	// MaxTokens bounds the rendered evidence section. Zero means unbounded.
+	MaxTokens int
+	// InPrompt holds the verbatim message contents already in the live
+	// prompt. Turns of SessionID that match one are not returned as evidence.
+	InPrompt []string
 }
 
 // ZeroMemContext is the rendered evidence section.
@@ -143,6 +153,9 @@ type Request struct {
 	ProjectID   string
 	ObjectiveID string
 	Role        string
+	// PromptTexts are the verbatim message contents already in the prompt,
+	// including UserInput. Lanes that quote raw history skip these.
+	PromptTexts []string
 }
 
 type ContextBlock struct {
@@ -201,11 +214,23 @@ type runtimeLaneStart struct {
 	wg       *sync.WaitGroup
 	results  chan<- runtimeLaneResult
 	diag     *Diagnostics
+	windows  map[string]laneWindow
 	name     string
 	enabled  bool
 	fn       runtimeLaneFunc
 	detailed runtimeLaneDetailedFunc
 }
+
+// laneWindow records when a lane started and when the collector stops
+// waiting for it.
+type laneWindow struct {
+	start    time.Time
+	deadline time.Time
+}
+
+// laneGracePeriod lets a lane that honours its context report its own timeout
+// before the collector abandons it.
+const laneGracePeriod = 50 * time.Millisecond
 
 func (r *Runtime) Enabled() bool {
 	return r != nil && r.Config.Enabled
@@ -237,32 +262,33 @@ func (r *Runtime) PrepareContext(ctx context.Context, req Request) (ContextBlock
 func (r *Runtime) collectContextSections(ctx context.Context, req Request, timeout time.Duration, diag *Diagnostics) map[string]string {
 	results := make(chan runtimeLaneResult, 8)
 	var wg sync.WaitGroup
-	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, name: "policy", enabled: r.PolicyProvider != nil, fn: func(laneCtx context.Context) (string, int, error) {
+	windows := map[string]laneWindow{}
+	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, windows: windows, name: "policy", enabled: r.PolicyProvider != nil, fn: func(laneCtx context.Context) (string, int, error) {
 		return r.retrievePolicyContext(laneCtx, req)
 	}})
-	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, name: "decision", enabled: r.Decision != nil, fn: func(laneCtx context.Context) (string, int, error) {
+	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, windows: windows, name: "decision", enabled: r.Decision != nil, fn: func(laneCtx context.Context) (string, int, error) {
 		return r.retrieveDecisionContext(laneCtx, req)
 	}})
-	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, name: "belief", enabled: r.Belief != nil, fn: func(laneCtx context.Context) (string, int, error) {
+	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, windows: windows, name: "belief", enabled: r.Belief != nil, fn: func(laneCtx context.Context) (string, int, error) {
 		return r.retrieveBeliefContext(laneCtx, req)
 	}})
-	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: r.zeroMemLaneTimeout(timeout), wg: &wg, results: results, diag: diag, name: "zeromem", enabled: r.ZeroMem != nil, fn: func(laneCtx context.Context) (string, int, error) {
+	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: r.zeroMemLaneTimeout(timeout), wg: &wg, results: results, diag: diag, windows: windows, name: "zeromem", enabled: r.ZeroMem != nil, fn: func(laneCtx context.Context) (string, int, error) {
 		return r.retrieveZeroMemContext(laneCtx, req)
 	}, detailed: func(laneCtx context.Context) (runtimeLaneOutput, error) {
 		return r.retrieveZeroMemDetailedContext(laneCtx, req)
 	}})
-	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, name: "magma", enabled: r.Magma != nil, fn: func(laneCtx context.Context) (string, int, error) {
+	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, windows: windows, name: "magma", enabled: r.Magma != nil, fn: func(laneCtx context.Context) (string, int, error) {
 		return r.retrieveMagmaContext(laneCtx, req)
 	}})
-	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, name: "evolving", enabled: r.Evolving != nil, fn: func(laneCtx context.Context) (string, int, error) {
+	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, windows: windows, name: "evolving", enabled: r.Evolving != nil, fn: func(laneCtx context.Context) (string, int, error) {
 		return r.retrieveEvolvingContext(laneCtx, req)
 	}})
-	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, name: "recent", enabled: r.Evolving != nil && r.Config.IncludeRecent, fn: r.retrieveRecentContext})
+	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, windows: windows, name: "recent", enabled: r.Evolving != nil && r.Config.IncludeRecent, fn: r.retrieveRecentContext})
 	go func() {
 		wg.Wait()
 		close(results)
 	}()
-	return collectRuntimeSections(results, diag)
+	return collectRuntimeSections(ctx, results, windows, diag)
 }
 
 func (r *Runtime) startRuntimeLane(opts runtimeLaneStart) {
@@ -270,8 +296,9 @@ func (r *Runtime) startRuntimeLane(opts runtimeLaneStart) {
 		opts.diag.Lanes[opts.name] = LaneDiagnostics{Enabled: false}
 		return
 	}
+	laneStart := time.Now()
+	opts.windows[opts.name] = laneWindow{start: laneStart, deadline: laneStart.Add(opts.timeout)}
 	opts.wg.Go(func() {
-		laneStart := time.Now()
 		laneCtx, cancel := context.WithTimeout(opts.ctx, opts.timeout)
 		defer cancel()
 		var text string
@@ -300,12 +327,58 @@ func (r *Runtime) startRuntimeLane(opts runtimeLaneStart) {
 	})
 }
 
-func collectRuntimeSections(results <-chan runtimeLaneResult, diag *Diagnostics) map[string]string {
+// collectRuntimeSections gathers lane results until every lane has reported
+// or passed its deadline. A lane that ignores its context (for example one
+// blocked on a lock) is recorded as timed out and abandoned rather than
+// holding up the turn; the buffered results channel lets it finish later
+// without blocking.
+func collectRuntimeSections(ctx context.Context, results <-chan runtimeLaneResult, windows map[string]laneWindow, diag *Diagnostics) map[string]string {
 	sections := map[string]string{}
-	for res := range results {
-		diag.Lanes[res.name] = res.diag
-		if strings.TrimSpace(res.text) != "" {
-			sections[res.name] = strings.TrimSpace(res.text)
+	pending := maps.Clone(windows)
+	abandon := func(name string, err string) {
+		window := pending[name]
+		delete(pending, name)
+		diag.Lanes[name] = LaneDiagnostics{
+			Enabled:    true,
+			TimedOut:   true,
+			DurationMs: time.Since(window.start).Milliseconds(),
+			Error:      err,
+		}
+	}
+	for len(pending) > 0 {
+		var next time.Time
+		for _, window := range pending {
+			if next.IsZero() || window.deadline.Before(next) {
+				next = window.deadline
+			}
+		}
+		timer := time.NewTimer(time.Until(next.Add(laneGracePeriod)))
+		select {
+		case res, ok := <-results:
+			timer.Stop()
+			if !ok {
+				return sections
+			}
+			if _, waiting := pending[res.name]; !waiting {
+				continue
+			}
+			delete(pending, res.name)
+			diag.Lanes[res.name] = res.diag
+			if text := strings.TrimSpace(res.text); text != "" {
+				sections[res.name] = text
+			}
+		case <-timer.C:
+			now := time.Now()
+			for name, window := range pending {
+				if !now.Before(window.deadline.Add(laneGracePeriod)) {
+					abandon(name, "lane did not return within its timeout")
+				}
+			}
+		case <-ctx.Done():
+			timer.Stop()
+			for name := range pending {
+				abandon(name, ctx.Err().Error())
+			}
 		}
 	}
 	return sections
@@ -425,6 +498,8 @@ func (r *Runtime) retrieveZeroMemDetailedContext(ctx context.Context, req Reques
 		Query:     req.UserInput,
 		UserID:    req.UserID,
 		SessionID: req.SessionID,
+		MaxTokens: firstPositive(r.ZeroMemPromptTokenBudget, maxRuntimeTokens(r.Config.MaxTokensPerPrompt)/2),
+		InPrompt:  req.PromptTexts,
 	})
 	if err != nil {
 		return runtimeLaneOutput{}, err

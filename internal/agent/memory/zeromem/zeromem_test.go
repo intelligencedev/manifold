@@ -3,6 +3,7 @@ package zeromem
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -178,6 +179,56 @@ func TestQueryReleasesIndexLockBeforeSemanticSelection(t *testing.T) {
 	require.NotZero(t, outcome.result.SnapshotRevision)
 }
 
+func TestIndexQueryResolvesEvidenceAgainstItsOwnViewWhenTurnsAreRemoved(t *testing.T) {
+	t.Parallel()
+	cfg := DefaultConfig()
+	cfg.Semantic.Mode = "active"
+	ix := NewIndex(cfg, NewHashEmbedder(), nil)
+	for i := range 30 {
+		session := "sess-a"
+		if i >= 25 {
+			session = "sess-b"
+		}
+		require.NoError(t, ix.IngestTurn(context.Background(), fmt.Sprintf("m%d", i), session, "user", fmt.Sprintf("Carrie visited museum number %d in Jersey City.", i), int64(i)))
+	}
+	selector := &blockingSemanticSelector{started: make(chan struct{}), release: make(chan struct{})}
+	ix.SetSemanticSelector(selector)
+
+	type queryOutcome struct {
+		result QueryResult
+		err    error
+	}
+	queryDone := make(chan queryOutcome, 1)
+	go func() {
+		result, err := ix.Query(context.Background(), "Which museum did Carrie visit?", 0)
+		queryDone <- queryOutcome{result: result, err: err}
+	}()
+	select {
+	case <-selector.started:
+	case <-time.After(time.Second):
+		t.Fatal("semantic selector was not called")
+	}
+	// Deleting a session rebuilds the index and renumbers the surviving
+	// turns while the query is between its two read locks.
+	removeIDs := make(map[string]bool, 25)
+	for i := range 25 {
+		removeIDs[fmt.Sprintf("m%d", i)] = true
+	}
+	require.Equal(t, 25, ix.RemoveTurnIDs(removeIDs))
+	close(selector.release)
+
+	outcome := <-queryDone
+	require.NoError(t, outcome.err)
+	require.False(t, outcome.result.SnapshotFresh)
+	require.NotEmpty(t, outcome.result.Evidence)
+	for _, evidence := range outcome.result.Evidence {
+		var n int
+		_, err := fmt.Sscanf(evidence.TurnID, "m%d", &n)
+		require.NoError(t, err)
+		assert.Equal(t, fmt.Sprintf("Carrie visited museum number %d in Jersey City.", n), evidence.Text, "evidence %s resolved to another turn's text", evidence.TurnID)
+	}
+}
+
 func TestQueryIntegratesSemanticProfileAndSelection(t *testing.T) {
 	t.Parallel()
 	cfg := DefaultConfig()
@@ -193,6 +244,42 @@ func TestQueryIntegratesSemanticProfileAndSelection(t *testing.T) {
 	require.Greater(t, result.SemanticProfile.QuestionCount, 0)
 	require.True(t, result.Semantic.Applied)
 	require.Greater(t, result.Semantic.QuestionCount, 0)
+}
+
+func TestQueryWithExcludeSkipsHeldTurns(t *testing.T) {
+	t.Parallel()
+	ix := NewIndex(DefaultConfig(), NewHashEmbedder(), nil)
+	ctx := context.Background()
+	for i := range 6 {
+		require.NoError(t, ix.IngestTurn(ctx, fmt.Sprintf("old%d", i), "old", "user", fmt.Sprintf("Carrie visited museum number %d in Jersey City.", i), int64(i)))
+	}
+	for i := range 6 {
+		require.NoError(t, ix.IngestTurn(ctx, fmt.Sprintf("live%d", i), "live", "user", fmt.Sprintf("Carrie toured museum number %d in Jersey City.", i), int64(100+i)))
+	}
+	const query = "Which museum did Carrie visit in Jersey City?"
+
+	baseline, err := ix.Query(ctx, query, 0)
+	require.NoError(t, err)
+	require.Zero(t, baseline.ExcludedTurns)
+	require.True(t, slices.ContainsFunc(baseline.Evidence, func(e Evidence) bool { return e.SessionID == "live" }), "fixture should retrieve live turns without exclusion")
+
+	result, err := ix.QueryWith(ctx, query, QueryOptions{Exclude: func(turn *Turn) bool { return turn.SessionID == "live" }})
+	require.NoError(t, err)
+	require.NotEmpty(t, result.Evidence)
+	assert.Positive(t, result.ExcludedTurns)
+	for _, e := range result.Evidence {
+		assert.Equal(t, "old", e.SessionID, "excluded turn %s returned as evidence", e.TurnID)
+	}
+	mains := func(res QueryResult) int {
+		n := 0
+		for _, e := range res.Evidence {
+			if e.Role == RoleMain {
+				n++
+			}
+		}
+		return n
+	}
+	assert.Equal(t, mains(baseline), mains(result), "excluded mains should be replaced from the remaining turns")
 }
 
 func TestQueryReportsEmptyIndexSeparately(t *testing.T) {
@@ -778,4 +865,52 @@ func TestJevSelectorKeepsCandidateTextInStateOnly(t *testing.T) {
 	for i, candidate := range candidates {
 		assert.Equal(t, candidate.Text, stateCandidates[i]["text"])
 	}
+}
+
+// gatedEmbedder blocks while embedding one specific text, like a slow network
+// embedder, and embeds everything else immediately.
+type gatedEmbedder struct {
+	Embedder
+	gate    string
+	started chan struct{}
+	release chan struct{}
+}
+
+func (e *gatedEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	if len(texts) > 0 && texts[0] == e.gate {
+		close(e.started)
+		<-e.release
+	}
+	return e.Embedder.Embed(ctx, texts)
+}
+
+func TestIndexQueryDoesNotBlockIngestionWhileEmbedding(t *testing.T) {
+	t.Parallel()
+	embedder := &gatedEmbedder{Embedder: NewHashEmbedder(), gate: "Where did Carrie move?", started: make(chan struct{}), release: make(chan struct{})}
+	ix := NewIndex(DefaultConfig(), embedder, nil)
+	require.NoError(t, ix.IngestTurn(context.Background(), "m1", "s1", "user", "Carrie moved to Jersey City.", 1))
+
+	queryDone := make(chan error, 1)
+	go func() {
+		_, err := ix.Query(context.Background(), "Where did Carrie move?", 0)
+		queryDone <- err
+	}()
+	select {
+	case <-embedder.started:
+	case <-time.After(time.Second):
+		t.Fatal("query never started embedding")
+	}
+
+	ingestDone := make(chan error, 1)
+	go func() {
+		ingestDone <- ix.IngestTurn(context.Background(), "m2", "s1", "user", "She moved last week.", 2)
+	}()
+	select {
+	case err := <-ingestDone:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("ingestion blocked behind a query's embedding call")
+	}
+	close(embedder.release)
+	require.NoError(t, <-queryDone)
 }

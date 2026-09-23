@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"manifold/internal/llm"
@@ -214,11 +215,13 @@ func TestParallelToolAgentCallUsesDelegationTracer(t *testing.T) {
 	eng := &Engine{Tools: reg, Delegator: delegator, AgentTracer: tracer, SessionID: "sess-parallel", UserID: 42}
 
 	raw := json.RawMessage(`{"tool_uses":[{"recipient_name":"functions.agent_call","tool_call_id":"child-agent-1","parameters":{"agent_name":"writer","prompt":"write a haiku"}}]}`)
-	eng.dispatchTools(context.Background(), nil, []llm.ToolCall{{
+	if _, err := eng.dispatchToolsAtStep(context.Background(), nil, []llm.ToolCall{{
 		ID:   "parallel-1",
 		Name: multitool.ToolName,
 		Args: raw,
-	}})
+	}}, -1); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
 
 	if delegator.req.AgentName != "writer" {
 		t.Fatalf("expected delegated agent writer, got %q", delegator.req.AgentName)
@@ -256,11 +259,13 @@ func TestParallelToolDelegateToTeamUsesDelegationTracer(t *testing.T) {
 	eng := &Engine{Tools: reg, TeamDelegator: delegator, AgentTracer: tracer, SessionID: "sess-parallel", UserID: 42}
 
 	raw := json.RawMessage(`{"tool_uses":[{"recipient_name":"functions.delegate_to_team","tool_call_id":"child-team-1","parameters":{"team":"alpha","prompt":"coordinate work"}}]}`)
-	eng.dispatchTools(context.Background(), nil, []llm.ToolCall{{
+	if _, err := eng.dispatchToolsAtStep(context.Background(), nil, []llm.ToolCall{{
 		ID:   "parallel-1",
 		Name: multitool.ToolName,
 		Args: raw,
-	}})
+	}}, -1); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
 
 	if delegator.req.TeamName != "alpha" {
 		t.Fatalf("expected delegated team alpha, got %q", delegator.req.TeamName)
@@ -276,5 +281,102 @@ func TestParallelToolDelegateToTeamUsesDelegationTracer(t *testing.T) {
 	}
 	if tracer.events[0].ParentCallID != "child-team-1" {
 		t.Fatalf("expected traced parent call id child-team-1, got %q", tracer.events[0].ParentCallID)
+	}
+}
+
+type panicDelegator struct{}
+
+func (panicDelegator) Run(context.Context, DelegateRequest, AgentTracer) (string, error) {
+	panic("delegator exploded")
+}
+
+type panicAgentTool struct{}
+
+func (panicAgentTool) Name() string { return "boom" }
+func (panicAgentTool) JSONSchema() map[string]any {
+	return map[string]any{"description": "panics", "parameters": map[string]any{"type": "object"}}
+}
+func (panicAgentTool) Call(context.Context, json.RawMessage) (any, error) {
+	panic("tool exploded")
+}
+
+func TestDispatchToolsTurnsPanicsIntoToolErrors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		call      llm.ToolCall
+		wantPanic string
+	}{
+		{name: "registry tool", call: llm.ToolCall{ID: "c1", Name: "boom", Args: json.RawMessage(`{}`)}, wantPanic: "tool exploded"},
+		{name: "delegation", call: llm.ToolCall{ID: "c1", Name: "ask_agent", Args: json.RawMessage(`{"to":"coder","prompt":"go"}`)}, wantPanic: "delegator exploded"},
+		{name: "nested registry tool", call: llm.ToolCall{ID: "c1", Name: multitool.ToolName, Args: json.RawMessage(`{"tool_uses":[{"recipient_name":"functions.boom","parameters":{}}]}`)}, wantPanic: "tool exploded"},
+		{name: "nested delegation", call: llm.ToolCall{ID: "c1", Name: multitool.ToolName, Args: json.RawMessage(`{"tool_uses":[{"recipient_name":"functions.ask_agent","parameters":{"to":"coder","prompt":"go"}}]}`)}, wantPanic: "delegator exploded"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			registry := tools.NewRegistry()
+			registry.Register(panicAgentTool{})
+			registry.Register(multitool.NewParallel(registry))
+			eng := &Engine{Tools: registry, Delegator: panicDelegator{}}
+
+			msgs, err := eng.dispatchToolsAtStep(context.Background(), nil, []llm.ToolCall{tt.call}, -1)
+			if err != nil {
+				t.Fatalf("dispatch: %v", err)
+			}
+			if len(msgs) != 1 || msgs[0].Role != "tool" || msgs[0].ToolID != "c1" {
+				t.Fatalf("expected one tool result for c1, got %#v", msgs)
+			}
+			if !strings.Contains(msgs[0].Content, "panicked") || !strings.Contains(msgs[0].Content, tt.wantPanic) {
+				t.Fatalf("expected panic reported as tool error, got %q", msgs[0].Content)
+			}
+		})
+	}
+}
+
+func TestDelegationRunsAsTheEngineUser(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		engineProject string
+		args          string
+		wantProject   string
+		wantErr       string
+	}{
+		{name: "model user_id is ignored", engineProject: "mine", args: `{"to":"coder","prompt":"go","user_id":7}`, wantProject: "mine"},
+		{name: "current project may be named", engineProject: "mine", args: `{"to":"coder","prompt":"go","project_id":"mine"}`, wantProject: "mine"},
+		{name: "another project is rejected", engineProject: "mine", args: `{"to":"coder","prompt":"go","project_id":"theirs","user_id":7}`, wantErr: "does not match the current project"},
+		{name: "project may be chosen without a current one", args: `{"to":"coder","prompt":"go","project_id":"picked","user_id":7}`, wantProject: "picked"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			spy := &captureDelegator{out: "ok"}
+			eng := &Engine{Delegator: spy, UserID: 5, ProjectID: tt.engineProject}
+			payload := eng.runDelegatedTool(context.Background(), llm.ToolCall{ID: "c1", Name: "ask_agent", Args: json.RawMessage(tt.args)})
+			if tt.wantErr != "" {
+				if !strings.Contains(string(payload), tt.wantErr) || spy.ctx != nil {
+					t.Fatalf("expected rejection without delegating, got %s (delegated=%t)", payload, spy.ctx != nil)
+				}
+				return
+			}
+			if spy.req.UserID != 5 || spy.req.ProjectID != tt.wantProject {
+				t.Fatalf("delegated as user=%d project=%q, want user=5 project=%q", spy.req.UserID, spy.req.ProjectID, tt.wantProject)
+			}
+		})
+	}
+}
+
+func TestTeamDelegationKeepsTheEngineScope(t *testing.T) {
+	t.Parallel()
+	spy := &captureTeamDelegator{out: "ok"}
+	eng := &Engine{TeamDelegator: spy, UserID: 5, ProjectID: "mine", SessionID: "sess-mine", ObjectiveID: "obj-mine"}
+	args := `{"team":"t","prompt":"go","user_id":7,"session_id":"sess-theirs","objective_id":"obj-theirs"}`
+	payload := eng.runDelegatedTool(context.Background(), llm.ToolCall{ID: "c1", Name: "delegate_to_team", Args: json.RawMessage(args)})
+	if !strings.Contains(string(payload), `"ok":true`) {
+		t.Fatalf("unexpected payload %s", payload)
+	}
+	if spy.req.UserID != 5 || spy.req.ProjectID != "mine" || spy.req.SessionID != "sess-mine" || spy.req.ObjectiveID != "obj-mine" {
+		t.Fatalf("team delegated with user=%d project=%q session=%q objective=%q", spy.req.UserID, spy.req.ProjectID, spy.req.SessionID, spy.req.ObjectiveID)
 	}
 }

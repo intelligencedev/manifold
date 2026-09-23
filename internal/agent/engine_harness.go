@@ -106,7 +106,7 @@ func (e *Engine) runHarnessStep(ctx context.Context, state *harnessLoopState, st
 	schemas := e.Tools.Schemas()
 	log.Info().Strs(harnessToolsLogField(stream), toolSchemaNames(schemas)).Msg(harnessToolsLogEvent(stream))
 
-	state.history = e.prepareHarnessHistory(ctx, state.history, state.cfg, state.tracker)
+	state.history = e.prepareHarnessHistory(ctx, state.history, state.cfg, state.tracker, schemas)
 	priorHistory := state.history
 	// Permanent harness history stays uncompressed. Inference / emitLLMRequest
 	// see a provider-visible minified content view only.
@@ -193,9 +193,9 @@ func (o engineStreamObserver) OnThoughtSummary(summary string) {
 	}
 }
 
-func (o engineStreamObserver) Reset(chars int) {
-	if chars > 0 && o.engine.OnStreamRollback != nil {
-		o.engine.OnStreamRollback(chars)
+func (o engineStreamObserver) Reset(rejected string) {
+	if rejected != "" && o.engine.OnStreamRollback != nil {
+		o.engine.OnStreamRollback(rejected)
 	}
 }
 
@@ -224,7 +224,10 @@ func (e *Engine) handleHarnessTools(ctx context.Context, state *harnessLoopState
 	log.Info().Int("step", step).Int("tool_calls", len(msg.ToolCalls)).Msg(harnessToolCallsEvent(stream))
 	providerHistory := harness.SerializeMessages(state.history)
 	beforeTools := len(providerHistory)
-	providerHistory = e.dispatchTools(ctx, providerHistory, msg.ToolCalls)
+	providerHistory, err := e.dispatchToolsAtStep(ctx, providerHistory, msg.ToolCalls, -1)
+	if err != nil {
+		return "", false, err
+	}
 	toolMessages := providerHistory[beforeTools:]
 	final, terminal, nudges, err := processHarnessToolMessages(state, toolMessages, msg.ToolCalls, step, stream, log)
 	if err != nil {
@@ -359,8 +362,9 @@ func (e *Engine) withHarnessToolRegistry(cfg harness.RunConfig) func() {
 	}
 }
 
-func (e *Engine) prepareHarnessHistory(ctx context.Context, history []harness.HarnessMessage, cfg harness.RunConfig, tracker *harness.StepTracker) []harness.HarnessMessage {
+func (e *Engine) prepareHarnessHistory(ctx context.Context, history []harness.HarnessMessage, cfg harness.RunConfig, tracker *harness.StepTracker, schemas []llm.ToolSchema) []harness.HarnessMessage {
 	if cfg.Compact.Enabled {
+		cfg.Compact.OverheadTokens = llm.EstimateToolSchemaTokens(schemas)
 		result := harness.CompactMessages(history, cfg.Compact, tracker)
 		if result.Changed {
 			observability.LoggerWithTrace(ctx).Info().
@@ -377,7 +381,7 @@ func (e *Engine) prepareHarnessHistory(ctx context.Context, history []harness.Ha
 		}
 		return result.Messages
 	}
-	return harness.WrapMessages(e.enforceContextBudget(ctx, harness.SerializeMessages(history)))
+	return harness.WrapMessages(e.enforceContextBudget(ctx, harness.SerializeMessages(history), schemas))
 }
 
 func markHarnessStep(messages []harness.HarnessMessage, step int) {

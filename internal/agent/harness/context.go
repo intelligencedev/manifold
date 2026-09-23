@@ -107,18 +107,16 @@ func normalizeThresholds(thresholds []float64) []float64 {
 	return out[:3]
 }
 
+// compactBudgetTokens mirrors the engine's context budget: the output reserve
+// is clamped to a quarter of the window, and request overhead such as tool
+// schemas is taken out. The unclamped 25k default reserve left a 32k model a
+// 7k budget, so compaction rewrote history that fit the model comfortably.
 func compactBudgetTokens(cfg CompactConfig) int {
 	if cfg.ContextWindowTokens <= 0 {
 		return 0
 	}
-	reserve := cfg.ReserveTokens
-	if reserve < 0 {
-		reserve = 0
-	}
-	if reserve >= cfg.ContextWindowTokens {
-		reserve = cfg.ContextWindowTokens / 2
-	}
-	budgetTokens := cfg.ContextWindowTokens - reserve
+	reserve := budget.EffectiveReserve(cfg.ContextWindowTokens, cfg.ReserveTokens)
+	budgetTokens := cfg.ContextWindowTokens - reserve - max(cfg.OverheadTokens, 0)
 	if budgetTokens <= 0 {
 		budgetTokens = cfg.ContextWindowTokens / 2
 	}

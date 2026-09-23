@@ -26,6 +26,7 @@ func (e *Engine) augmentWithUnifiedMemory(ctx context.Context, userInput string,
 		ProjectID:   e.ProjectID,
 		ObjectiveID: e.ObjectiveID,
 		Role:        e.AgentRole,
+		PromptTexts: promptTexts(userInput, msgs),
 	})
 	if err != nil {
 		log.Warn().Err(err).Msg("unified_memory_prepare_failed")
@@ -44,6 +45,26 @@ func (e *Engine) augmentWithUnifiedMemory(ctx context.Context, userInput string,
 	msgs = AddRuntimeContextToCurrentUserMessage(msgs, block.Text)
 	e.emitContextMetrics(ctx, msgs, ContextMetricPhaseMemoryAdded, []ContextMetricSegment{{Kind: ContextMetricKindMemory, Tokens: block.TokenEstimate}}, 0)
 	return msgs
+}
+
+// promptTexts lists the message contents already in the prompt, without the
+// annotations BuildInitialLLMMessages adds, so memory lanes that quote raw
+// history can skip them. The current request is represented by userInput
+// because its message also carries request and runtime-context markers.
+func promptTexts(userInput string, msgs []llm.Message) []string {
+	texts := make([]string, 0, len(msgs)+1)
+	if s := strings.TrimSpace(userInput); s != "" {
+		texts = append(texts, s)
+	}
+	for _, m := range msgs {
+		if m.Role == "system" || strings.Contains(m.Content, currentRequestMarker) || strings.HasPrefix(strings.TrimSpace(m.Content), runtimeContextMarker) {
+			continue
+		}
+		if s := strings.TrimSpace(strings.TrimPrefix(m.Content, historyContextPrefix)); s != "" {
+			texts = append(texts, s)
+		}
+	}
+	return texts
 }
 
 func (e *Engine) emitMemoryContext(block memory.ContextBlock, diag memory.Diagnostics) {

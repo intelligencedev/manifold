@@ -26,27 +26,42 @@ func (w *recordingChatEventWriter) writeText(string)  {}
 func TestConfigureCommonStreamCallbacksEmitsDeltaRollback(t *testing.T) {
 	t.Parallel()
 
-	eng := &agent.Engine{}
-	writer := &recordingChatEventWriter{}
-	configureCommonStreamCallbacks(eng, writer, false, false)
+	// count is what the UI passes to JavaScript string slicing, so it must be
+	// the rejected text's length in UTF-16 code units.
+	tests := []struct {
+		name      string
+		rejected  string
+		wantCount int
+	}{
+		{name: "ascii", rejected: "too soon", wantCount: 8},
+		{name: "cjk", rejected: "日本語x", wantCount: 4},
+		{name: "astral emoji", rejected: "ok 👍", wantCount: 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			eng := &agent.Engine{}
+			writer := &recordingChatEventWriter{}
+			configureCommonStreamCallbacks(eng, writer, false, false)
 
-	if eng.OnStreamRollback == nil {
-		t.Fatal("expected OnStreamRollback to be wired")
-	}
-	eng.OnStreamRollback(7)
+			if eng.OnStreamRollback == nil {
+				t.Fatal("expected OnStreamRollback to be wired")
+			}
+			eng.OnStreamRollback(tt.rejected)
 
-	if len(writer.payloads) != 1 {
-		t.Fatalf("expected one payload, got %#v", writer.payloads)
-	}
-	payload, ok := writer.payloads[0].(map[string]any)
-	if !ok {
-		t.Fatalf("expected map payload, got %#v", writer.payloads[0])
-	}
-	if payload["type"] != "delta_rollback" {
-		t.Fatalf("expected delta_rollback event, got %#v", payload)
-	}
-	if payload["count"] != 7 {
-		t.Fatalf("expected count 7, got %#v", payload["count"])
+			if len(writer.payloads) != 1 {
+				t.Fatalf("expected one payload, got %#v", writer.payloads)
+			}
+			payload, ok := writer.payloads[0].(map[string]any)
+			if !ok {
+				t.Fatalf("expected map payload, got %#v", writer.payloads[0])
+			}
+			if payload["type"] != "delta_rollback" {
+				t.Fatalf("expected delta_rollback event, got %#v", payload)
+			}
+			if payload["count"] != tt.wantCount {
+				t.Fatalf("expected count %d, got %#v", tt.wantCount, payload["count"])
+			}
+		})
 	}
 }
 

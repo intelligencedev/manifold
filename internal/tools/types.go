@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"runtime/debug"
 
 	"manifold/internal/durable"
 	"manifold/internal/llm"
@@ -15,6 +17,19 @@ type Tool interface {
 	Name() string
 	JSONSchema() map[string]any
 	Call(ctx context.Context, raw json.RawMessage) (any, error)
+}
+
+// Call invokes t and converts a panic into an error, so one faulty tool fails
+// its own call instead of crashing the process. Registries call tools only
+// through this function.
+func Call(ctx context.Context, t Tool, raw json.RawMessage) (val any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			observability.LoggerWithTrace(ctx).Error().Str("tool", t.Name()).Interface("panic", r).Str("stack", string(debug.Stack())).Msg("tool_panic")
+			err = fmt.Errorf("tool %s panicked: %v", t.Name(), r)
+		}
+	}()
+	return t.Call(ctx, raw)
 }
 
 // Registry keeps track of tools and dispatches calls by name.
@@ -321,7 +336,7 @@ func (r *defaultRegistry) Dispatch(ctx context.Context, name string, raw json.Ra
 		}
 		event.Msg("tool_dispatch")
 	}
-	val, err := t.Call(ctx, raw)
+	val, err := Call(ctx, t, raw)
 	if err != nil {
 		if errors.Is(err, durable.ErrSuspended) {
 			return nil, err

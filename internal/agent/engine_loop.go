@@ -27,7 +27,7 @@ func (e *Engine) runLoop(ctx context.Context, msgs []llm.Message) (string, error
 		}
 		log.Info().Strs("tools_sent_to_llm", toolNames).Msg("engine_tools_before_chat")
 
-		msgs = e.enforceContextBudget(ctx, msgs)
+		msgs = e.enforceContextBudget(ctx, msgs, schemas)
 		e.emitContextMetrics(ctx, msgs, ContextMetricPhasePreModel, nil, 0)
 		var (
 			msg llm.Message
@@ -123,7 +123,7 @@ func (e *Engine) runStreamStep(ctx context.Context, msgs []llm.Message, step int
 	schemas := e.Tools.Schemas()
 	log.Info().Strs("tools_sent_to_llm_stream", toolSchemaNames(schemas)).Msg("engine_tools_before_stream")
 
-	msgs = e.enforceContextBudget(ctx, msgs)
+	msgs = e.enforceContextBudget(ctx, msgs, schemas)
 	e.emitContextMetrics(ctx, msgs, ContextMetricPhasePreModel, nil, 0)
 	var msg llm.Message
 	if found, err := e.loadCheckpoint(ctx, assistantCheckpointKey(step), &msg); err != nil {

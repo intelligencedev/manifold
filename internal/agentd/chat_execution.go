@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/rs/zerolog/log"
 
@@ -194,8 +195,10 @@ func configureCommonStreamCallbacks(eng *agent.Engine, stream chatEventWriter, e
 	eng.OnDelta = func(d string) {
 		stream.write(map[string]string{"type": "delta", "data": d})
 	}
-	eng.OnStreamRollback = func(chars int) {
-		stream.write(map[string]any{"type": "delta_rollback", "count": chars})
+	eng.OnStreamRollback = func(rejected string) {
+		// The UI removes count characters with JavaScript string slicing,
+		// which counts UTF-16 code units, not bytes or runes.
+		stream.write(map[string]any{"type": "delta_rollback", "count": len(utf16.Encode([]rune(rejected)))})
 	}
 	eng.OnMemoryContext = func(block agentmemory.ContextBlock, diag agentmemory.Diagnostics) {
 		text := strings.TrimSpace(block.Text)

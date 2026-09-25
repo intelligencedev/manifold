@@ -182,18 +182,9 @@ func (t *tool) Name() string { return "run_cli" }
 func (t *tool) JSONSchema() map[string]any { return buildSchema(t) }
 
 func (t *tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		Command        string   `json:"command"`
-		Args           []string `json:"args"`
-		TimeoutSeconds int      `json:"timeout_seconds"`
-		Stdin          string   `json:"stdin"`
-	}
-	// Handle empty or nil JSON gracefully
-	if len(raw) == 0 {
-		return nil, fmt.Errorf("empty arguments: command and args are required")
-	}
-	if err := json.Unmarshal(raw, &args); err != nil {
-		return nil, fmt.Errorf("invalid arguments: %w", err)
+	args, err := decodeRunArgs(raw)
+	if err != nil {
+		return nil, err
 	}
 	res, err := t.exec.Run(ctx, ExecRequest{
 		Command: args.Command,

@@ -14,8 +14,8 @@ func TestSeedsOpenRouterDefaultsWhenEmpty(t *testing.T) {
 	if got := cfg.LLMClient.OpenAI.API; got != "responses" {
 		t.Errorf("OpenAI.API = %q, want responses", got)
 	}
-	if got := cfg.LLMClient.OpenAI.ExtraParams["max_output_tokens"]; got != 16384 {
-		t.Errorf("OpenAI.ExtraParams[max_output_tokens] = %v, want 16384", got)
+	if got, ok := cfg.LLMClient.OpenAI.ExtraParams["max_output_tokens"]; ok {
+		t.Errorf("OpenAI.ExtraParams[max_output_tokens] = %v, want provider default (omitted)", got)
 	}
 	if _, ok := cfg.LLMClient.OpenAI.ExtraParams["reasoning"]; !ok {
 		t.Errorf("expected openrouter reasoning param to be seeded; got %v", cfg.LLMClient.OpenAI.ExtraParams)
@@ -66,5 +66,16 @@ func TestSeedsOpenAIDefaultsKeepsV1BaseURL(t *testing.T) {
 	}
 	if got := cfg.LLMClient.OpenAI.ExtraParams["reasoning_effort"]; got != "medium" {
 		t.Errorf("OpenAI.ExtraParams[reasoning_effort] = %v, want medium", got)
+	}
+}
+
+func TestPreservesOpenRouterOutputLimit(t *testing.T) {
+	t.Parallel()
+	cfg := &Config{}
+	cfg.LLMClient.Provider = "openrouter"
+	cfg.LLMClient.OpenAI.ExtraParams = map[string]any{"max_output_tokens": 32768}
+	applyLLMDefaults(cfg)
+	if got := cfg.LLMClient.OpenAI.ExtraParams["max_output_tokens"]; got != 32768 {
+		t.Fatalf("configured output limit changed: %v", got)
 	}
 }

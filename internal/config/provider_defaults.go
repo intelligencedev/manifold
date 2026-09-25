@@ -83,7 +83,6 @@ var providerDefaults = map[string]ProviderDefault{
 		API:     "responses",
 		BaseURL: "https://openrouter.ai/api/v1",
 		ExtraParams: map[string]any{
-			"max_output_tokens":   16384,
 			"parallel_tool_calls": true,
 			"reasoning":           map[string]any{"effort": "medium"},
 		},

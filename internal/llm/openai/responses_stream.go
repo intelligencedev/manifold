@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"strings"
@@ -14,18 +15,22 @@ import (
 	sdk "github.com/openai/openai-go/v3"
 	rs "github.com/openai/openai-go/v3/responses"
 	"github.com/rs/zerolog"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"manifold/internal/llm"
 	"manifold/internal/observability"
 )
 
+const responsesStreamMaxAttempts = 3
+
 // chatStreamResponses streams output via the Responses API.
 func (c *Client) chatStreamResponses(ctx context.Context, msgs []llm.Message, tools []llm.ToolSchema, model string, h llm.StreamHandler) error {
-	log := observability.LoggerWithTrace(ctx)
 	effectiveModel := firstNonEmpty(model, c.model)
 	ctx, span := llm.StartRequestSpan(ctx, "OpenAI Responses ChatStream", effectiveModel, len(tools), len(msgs))
 	defer span.End()
+	log := observability.LoggerWithTrace(ctx)
 	llm.LogRedactedPrompt(ctx, msgs)
 
 	policy := c.responsesContextPolicy(effectiveModel)
@@ -45,6 +50,7 @@ func (c *Client) chatStreamResponses(ctx context.Context, msgs []llm.Message, to
 		}
 		if lastErr != nil {
 			span.RecordError(lastErr)
+			span.SetStatus(codes.Error, lastErr.Error())
 			return lastErr
 		}
 	}
@@ -112,16 +118,35 @@ func (c *Client) runResponsesStreamAttempts(
 	span trace.Span,
 ) (bool, error) {
 	var lastErr error
-	for attempt := range 2 {
-		if attempt > 0 && ctx.Err() != nil {
-			return false, ctx.Err()
+	for attempt := range responsesStreamMaxAttempts {
+		if attempt > 0 {
+			if err := waitResponsesStreamRetry(ctx, time.Second<<uint(attempt-1)); err != nil {
+				state := newResponsesStreamState()
+				_ = state.streamError(ctx, err)
+				state.recordOutcome(span)
+				span.RecordError(err)
+				span.SetStatus(codes.Error, err.Error())
+				log.Warn().Err(err).Int("attempt", attempt+1).Msg("responses_stream_retry_canceled")
+				return false, err
+			}
 		}
 		state, err, dur := c.runResponsesStreamOnce(ctx, params, h)
+		state.recordOutcome(span)
+		span.SetAttributes(attribute.Int("llm.stream.retry_count", attempt))
+		span.AddEvent("responses_stream_attempt", trace.WithAttributes(
+			attribute.Int("attempt", attempt+1),
+			attribute.String("response_id", state.responseID),
+			attribute.String("stop_reason", state.stopReason),
+			attribute.String("last_event", state.lastEvent),
+			attribute.Int64("duration_ms", dur.Milliseconds()),
+		))
 		base := state.logger(log, effectiveModel, len(tools), dur)
+		base = base.With().Int("attempt", attempt+1).Int("max_attempts", responsesStreamMaxAttempts).Logger()
 		if err != nil {
 			lastErr = err
-			if state.shouldRetryAfterReset(ctx, attempt, err) {
-				base.Warn().Err(err).Msg("responses_stream_retry")
+			llm.RecordTokenMetricsFromContext(ctx, effectiveModel, state.promptTokens, state.completionTokens)
+			if state.shouldRetryStream(ctx, attempt, err) {
+				base.Warn().Err(err).Dur("retry_delay", time.Second<<uint(attempt)).Msg("responses_stream_retry")
 				continue
 			}
 			if policy.Enabled && isContextLengthExceededErr(err) {
@@ -130,9 +155,11 @@ func (c *Client) runResponsesStreamAttempts(
 			}
 			base.Error().Err(err).Msg("responses_stream_error")
 			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
 			return false, err
 		}
 		c.recordResponsesStreamSuccess(ctx, span, managedMsgs, effectiveModel, state)
+		span.SetAttributes(attribute.Bool("llm.stream.recovered", attempt > 0))
 		base.Debug().Msg("responses_stream_ok")
 		return true, nil
 	}
@@ -145,8 +172,11 @@ func (c *Client) runResponsesStreamOnce(ctx context.Context, params rs.ResponseN
 	state := newResponsesStreamState()
 	for stream.Next() {
 		state.handleEvent(stream.Current(), h)
+		if state.terminalEvent != "" {
+			break
+		}
 	}
-	err := stream.Err()
+	err := state.streamError(ctx, stream.Err())
 	_ = stream.Close()
 	return state, err, time.Since(start)
 }
@@ -159,25 +189,40 @@ type responsesStreamCallAcc struct {
 }
 
 type responsesStreamState struct {
-	acc                map[int64]*responsesStreamCallAcc
-	promptTokens       int
-	completionTokens   int
-	totalTokens        int
-	assistantContent   strings.Builder
-	summaryIndex       int64
-	summaryText        strings.Builder
-	sawDelta           bool
-	sawToolCall        bool
-	sawSummary         bool
-	reasoningSignature string
+	acc                  map[int64]*responsesStreamCallAcc
+	promptTokens         int
+	completionTokens     int
+	totalTokens          int
+	assistantContent     strings.Builder
+	summaryIndex         int64
+	summaryText          strings.Builder
+	sawDelta             bool
+	sawToolCall          bool
+	sawSummary           bool
+	reasoningSignature   string
+	responseID           string
+	responseStatus       string
+	terminalEvent        string
+	lastEvent            string
+	stopReason           string
+	terminalErr          error
+	eventCount           int
+	eventTypes           map[string]int
+	reasoningTokens      int
+	reasoningTokensKnown bool
 }
 
 func newResponsesStreamState() *responsesStreamState {
-	return &responsesStreamState{acc: make(map[int64]*responsesStreamCallAcc), summaryIndex: -1}
+	return &responsesStreamState{acc: make(map[int64]*responsesStreamCallAcc), summaryIndex: -1, eventTypes: make(map[string]int)}
 }
 
 func (s *responsesStreamState) handleEvent(ev rs.ResponseStreamEventUnion, h llm.StreamHandler) {
+	s.eventCount++
+	s.eventTypes[ev.Type]++
+	s.lastEvent = ev.Type
 	switch v := ev.AsAny().(type) {
+	case rs.ResponseCreatedEvent:
+		s.captureResponse(v.Response)
 	case rs.ResponseTextDeltaEvent:
 		s.handleTextDelta(v, h)
 	case rs.ResponseReasoningSummaryTextDeltaEvent:
@@ -197,11 +242,81 @@ func (s *responsesStreamState) handleEvent(ev rs.ResponseStreamEventUnion, h llm
 	case rs.ResponseCustomToolCallInputDoneEvent:
 		s.finishToolCall(v.OutputIndex, v.Input, h)
 	case rs.ResponseCompletedEvent:
+		s.terminalEvent = ev.Type
+		s.stopReason = "completed"
+		s.captureResponse(v.Response)
 		s.captureCompletedReasoning(v, h)
-		s.promptTokens = int(v.Response.Usage.InputTokens)
-		s.completionTokens = int(v.Response.Usage.OutputTokens)
-		s.totalTokens = int(v.Response.Usage.TotalTokens)
+	case rs.ResponseFailedEvent:
+		s.terminalEvent = ev.Type
+		s.captureResponse(v.Response)
+		s.stopReason = firstNonEmpty(string(v.Response.Error.Code), "provider_failed")
+		s.terminalErr = fmt.Errorf("responses stream failed (%s): %s: %s", s.responseID, s.stopReason, v.Response.Error.Message)
+	case rs.ResponseIncompleteEvent:
+		s.terminalEvent = ev.Type
+		s.captureResponse(v.Response)
+		s.stopReason = firstNonEmpty(v.Response.IncompleteDetails.Reason, "unknown")
+		s.terminalErr = fmt.Errorf("responses stream incomplete (%s): %s", s.responseID, s.stopReason)
+	case rs.ResponseErrorEvent:
+		s.terminalEvent = ev.Type
+		s.stopReason = firstNonEmpty(v.Code, "provider_error")
+		s.terminalErr = fmt.Errorf("responses stream error (%s): %s: %s", s.responseID, s.stopReason, v.Message)
 	}
+}
+
+func (s *responsesStreamState) captureResponse(response rs.Response) {
+	s.responseID = firstNonEmpty(response.ID, s.responseID)
+	s.responseStatus = string(response.Status)
+	s.promptTokens = int(response.Usage.InputTokens)
+	s.completionTokens = int(response.Usage.OutputTokens)
+	s.totalTokens = int(response.Usage.TotalTokens)
+	s.reasoningTokens = int(response.Usage.OutputTokensDetails.ReasoningTokens)
+	s.reasoningTokensKnown = response.Usage.OutputTokensDetails.JSON.ReasoningTokens.Valid()
+}
+
+// A clean transport EOF is not a successful Responses API completion. In
+// particular, a proxy can close an HTTP 200 stream without an SDK error.
+func (s *responsesStreamState) streamError(ctx context.Context, err error) error {
+	if s.terminalErr != nil {
+		return s.terminalErr
+	}
+	if ctx.Err() != nil {
+		s.stopReason = "canceled"
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			s.stopReason = "deadline_exceeded"
+		}
+		return ctx.Err()
+	}
+	if err != nil {
+		s.stopReason = "stream_error"
+		return err
+	}
+	if s.terminalEvent != "response.completed" {
+		s.stopReason = "missing_terminal_event"
+		return fmt.Errorf("responses stream ended without response.completed (response_id=%q, last_event=%q): %w", s.responseID, s.lastEvent, io.ErrUnexpectedEOF)
+	}
+	return nil
+}
+
+func (s *responsesStreamState) recordOutcome(span trace.Span) {
+	pendingCalls, argumentBytes := s.pendingToolOutput()
+	eventTypes, _ := json.Marshal(s.eventTypes)
+	span.SetAttributes(
+		attribute.String("llm.response_id", s.responseID),
+		attribute.String("llm.response_status", s.responseStatus),
+		attribute.String("llm.stop_reason", s.stopReason),
+		attribute.String("llm.stream.terminal_event", s.terminalEvent),
+		attribute.String("llm.stream.last_event", s.lastEvent),
+		attribute.Int("llm.stream.event_count", s.eventCount),
+		attribute.String("llm.stream.event_types", string(eventTypes)),
+		attribute.Int("llm.stream.pending_tool_calls", pendingCalls),
+		attribute.Int("llm.stream.tool_argument_bytes", argumentBytes),
+		attribute.Int("llm.reasoning_tokens", s.reasoningTokens),
+		attribute.Bool("llm.reasoning_tokens_reported", s.reasoningTokensKnown),
+		attribute.Bool("llm.stream.saw_text", s.sawDelta),
+		attribute.Bool("llm.stream.saw_tool_call", s.sawToolCall),
+		attribute.Bool("llm.stream.saw_summary", s.sawSummary),
+	)
+	llm.RecordTokenAttributes(span, s.promptTokens, s.completionTokens, s.totalTokens)
 }
 
 func (s *responsesStreamState) handleOutputItemDone(v rs.ResponseOutputItemDoneEvent, h llm.StreamHandler) {
@@ -311,15 +426,52 @@ func (s *responsesStreamState) finishToolCall(outputIndex int64, args string, h 
 }
 
 func (s *responsesStreamState) logger(log *zerolog.Logger, model string, toolCount int, dur time.Duration) zerolog.Logger {
+	pendingCalls, argumentBytes := s.pendingToolOutput()
 	return log.With().Str("model", model).Int("tools", toolCount).Dur("duration", dur).
+		Str("response_id", s.responseID).
+		Str("response_status", s.responseStatus).
+		Str("stop_reason", s.stopReason).
+		Str("terminal_event", s.terminalEvent).
+		Str("last_event", s.lastEvent).
+		Int("event_count", s.eventCount).
+		Interface("event_types", s.eventTypes).
+		Int("pending_tool_calls", pendingCalls).
+		Int("tool_argument_bytes", argumentBytes).
+		Int("reasoning_tokens", s.reasoningTokens).
+		Bool("reasoning_tokens_reported", s.reasoningTokensKnown).
+		Bool("saw_text", s.sawDelta).
+		Bool("saw_tool_call", s.sawToolCall).
+		Bool("saw_summary", s.sawSummary).
 		Int("prompt_tokens", s.promptTokens).
 		Int("completion_tokens", s.completionTokens).
 		Int("total_tokens", s.totalTokens).
 		Logger()
 }
 
-func (s *responsesStreamState) shouldRetryAfterReset(ctx context.Context, attempt int, err error) bool {
-	return attempt == 0 && isConnectionReset(err) && !s.sawDelta && !s.sawToolCall && !s.sawSummary && ctx.Err() == nil
+func (s *responsesStreamState) shouldRetryStream(ctx context.Context, attempt int, err error) bool {
+	// Retry only this inference request, before anything has reached the caller.
+	// Partial tool arguments remain local to this attempt and can be discarded;
+	// emitted text, reasoning, signatures, or tool calls cannot be replayed safely.
+	if attempt+1 >= responsesStreamMaxAttempts || ctx.Err() != nil || err == nil ||
+		s.sawDelta || s.sawToolCall || s.sawSummary || s.reasoningSignature != "" {
+		return false
+	}
+	if s.terminalEvent == "response.incomplete" {
+		return s.stopReason == "max_output_tokens"
+	}
+	return s.terminalEvent == "" &&
+		(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || isConnectionReset(err))
+}
+
+func waitResponsesStreamRetry(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return ctx.Err()
+	}
 }
 
 func (c *Client) recordResponsesStreamSuccess(ctx context.Context, span trace.Span, managedMsgs []llm.Message, effectiveModel string, state *responsesStreamState) {
@@ -356,4 +508,15 @@ func isConnectionReset(err error) bool {
 		return true
 	}
 	return strings.Contains(strings.ToLower(err.Error()), "connection reset by peer")
+}
+
+// pendingToolOutput describes generated arguments without logging their contents.
+func (s *responsesStreamState) pendingToolOutput() (pendingCalls, argumentBytes int) {
+	for _, call := range s.acc {
+		argumentBytes += call.args.Len()
+		if !call.done {
+			pendingCalls++
+		}
+	}
+	return pendingCalls, argumentBytes
 }

@@ -27,7 +27,7 @@ func TestProviderDefaultsShape(t *testing.T) {
 		{"anthropic", "anthropic", "", "https://api.anthropic.com", "max_tokens", 16384},
 		{"anthropic-account", "anthropic", "", "https://api.anthropic.com", "max_tokens", 16384},
 		{"google", "google", "", "https://generativelanguage.googleapis.com/", "generation_config", nil},
-		{"openrouter", "openai", "responses", "https://openrouter.ai/api/v1", "max_output_tokens", 16384},
+		{"openrouter", "openai", "responses", "https://openrouter.ai/api/v1", "parallel_tool_calls", true},
 		{"llamacpp", "openai", "responses", "", "cache_prompt", true},
 		{"local", "openai", "completions", "", "", nil},
 	}

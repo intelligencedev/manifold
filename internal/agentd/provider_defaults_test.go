@@ -19,8 +19,8 @@ func TestProviderDefaultsReturnsStaticPerProvider(t *testing.T) {
 		if baseURL != "https://openrouter.ai/api/v1" {
 			t.Errorf("baseURL = %q, want openrouter responses endpoint", baseURL)
 		}
-		if params["max_output_tokens"] != 16384 {
-			t.Errorf("params[max_output_tokens] = %v, want 16384; got %v", params["max_output_tokens"], params)
+		if _, ok := params["max_output_tokens"]; ok {
+			t.Errorf("expected no default output cap; got %v", params)
 		}
 	})
 

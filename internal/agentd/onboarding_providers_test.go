@@ -56,11 +56,11 @@ func TestSetupCompleteOpenRouterAppliesDefaults(t *testing.T) {
 	if got := a.cfg.LLMClient.OpenAI.API; got != "responses" {
 		t.Errorf("OpenAI.API = %q, want responses", got)
 	}
-	if got := a.cfg.LLMClient.OpenAI.ExtraParams["max_output_tokens"]; got != 16384 {
-		t.Errorf("OpenAI.ExtraParams[max_output_tokens] = %v, want 16384", got)
+	if got, ok := a.cfg.LLMClient.OpenAI.ExtraParams["max_output_tokens"]; ok {
+		t.Errorf("unexpected default output cap: %v", got)
 	}
 	raw, _ := os.ReadFile(cfgPath)
-	if !strings.Contains(string(raw), "max_output_tokens") || !strings.Contains(string(raw), "openrouter.ai") {
+	if strings.Contains(string(raw), "max_output_tokens") || !strings.Contains(string(raw), "openrouter.ai") {
 		t.Fatalf("expected extraParams + baseURL persisted, got:\n%s", raw)
 	}
 	if !strings.Contains(string(raw), "openai") || !strings.Contains(string(raw), "api: responses") {
@@ -85,7 +85,7 @@ func TestSetupCompleteSeedsAllDependentLLMClients(t *testing.T) {
 	if client.OpenAI.APIKey != "sk-shared" || client.OpenAI.Model != "anthropic/claude-sonnet-4" {
 		t.Errorf("summary did not inherit credentials/model: %+v", client.OpenAI)
 	}
-	if client.OpenAI.API != "responses" || client.OpenAI.BaseURL != "https://openrouter.ai/api/v1" || client.OpenAI.ExtraParams["max_output_tokens"] != 16384 {
+	if client.OpenAI.API != "responses" || client.OpenAI.BaseURL != "https://openrouter.ai/api/v1" || client.OpenAI.ExtraParams["parallel_tool_calls"] != true {
 		t.Errorf("summary did not inherit Responses endpoint/params: %+v", client.OpenAI)
 	}
 	if a.cfg.Summary.Enabled || a.cfg.Memory.Enabled {

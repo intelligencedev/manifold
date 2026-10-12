@@ -17,6 +17,7 @@ const routes = [
   "/durable/tasks/example-task",
   "/codeqa",
   "/beliefs",
+  "/decisions",
   "/settings",
   "/playground",
   "/playground/prompts",

@@ -176,6 +176,7 @@ func newAppShell(deps appShellDeps) *app {
 		warpp:              newWarppService(deps.mgr.Warpp, deps.durableClient),
 		codeQARuntime:      newCodeQARuntime(),
 		codeQAService:      deps.tooling.codeQAService,
+		massRuntime:        newMassRuntime(),
 		cliExecutor:        deps.tooling.cliExecutor,
 		terminalManager:    deps.tooling.terminalManager,
 		evolvingSessionTTL: defaultEvolvingSessionTTL,

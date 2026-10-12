@@ -163,9 +163,9 @@ func buildTags(tagSet map[string]struct{}) []map[string]any {
 		"Fleet":        "Fleet state and event stream APIs.",
 		"Trust":        "Trust and attestation APIs.",
 		"Constitution": "Constitution and policy APIs.",
-		"Durable":      "Postgres-backed durable task APIs.",
-		"Debug":        "Memory and observability debugging endpoints.",
-		"Playground":   "Prompt, dataset, and experiment playground APIs.",
+
+		"Debug":      "Memory and observability debugging endpoints.",
+		"Playground": "Prompt, dataset, and experiment playground APIs.",
 	}
 
 	order := []string{
@@ -185,7 +185,7 @@ func buildTags(tagSet map[string]struct{}) []map[string]any {
 		"Fleet",
 		"Trust",
 		"Constitution",
-		"Durable",
+
 		"Debug",
 		"Playground",
 	}
@@ -249,15 +249,15 @@ func buildParameters(path string, query []paramSpec) []map[string]any {
 
 func pathParamDescription(name string) string {
 	descriptions := map[string]string{
-		"project_id":   "Project identifier.",
-		"session_id":   "Chat session identifier.",
-		"message_id":   "Chat message identifier.",
-		"name":         "Resource name.",
-		"id":           "Resource identifier.",
-		"intent":       "Workflow intent name.",
-		"workflow_id":  "Flow workflow identifier.",
-		"run_id":       "Run identifier.",
-		"task_id":      "Durable task identifier.",
+		"project_id":  "Project identifier.",
+		"session_id":  "Chat session identifier.",
+		"message_id":  "Chat message identifier.",
+		"name":        "Resource name.",
+		"id":          "Resource identifier.",
+		"intent":      "Workflow intent name.",
+		"workflow_id": "Flow workflow identifier.",
+		"run_id":      "Run identifier.",
+
 		"specialist":   "Specialist name.",
 		"promptID":     "Prompt identifier.",
 		"datasetID":    "Dataset identifier.",

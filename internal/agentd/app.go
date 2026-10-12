@@ -77,6 +77,7 @@ type app struct {
 	warppPublishedToolNames []string
 	codeQARuntime           *codeQARuntime
 	codeQAService           *codeqaservice.Service
+	massRuntime             *massRuntime
 	cliExecutor             *clitool.ExecutorImpl
 	terminalManager         *terminaltool.Manager
 	commandPolicyMu         sync.Mutex

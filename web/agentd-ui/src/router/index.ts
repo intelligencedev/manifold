@@ -154,6 +154,19 @@ const router = createRouter({
       component: () => import("@/views/CodeQaView.vue"),
     },
     {
+      path: "/mass/:studyId?",
+      name: "mass",
+      meta: {
+        nav: true,
+        order: 12,
+        label: "MASS",
+        glyph: "MA",
+        title: "MASS",
+        purpose: "Multi-agent self-supervision studies",
+      },
+      component: () => import("@/views/MassView.vue"),
+    },
+    {
       path: "/beliefs",
       name: "beliefs",
       meta: {
@@ -176,6 +189,19 @@ const router = createRouter({
         purpose: "First-run provider configuration",
       },
       component: () => import("@/views/SetupView.vue"),
+    },
+    {
+      path: "/decisions",
+      name: "decisions",
+      meta: {
+        nav: true,
+        order: 13,
+        label: "Decisions",
+        glyph: "DC",
+        title: "Decisions",
+        purpose: "Decision model playground",
+      },
+      component: () => import("@/views/DecisionsView.vue"),
     },
     {
       path: "/settings",

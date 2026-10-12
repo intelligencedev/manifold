@@ -32,7 +32,7 @@ ifeq ($(shell go env GOOS),darwin)
 DESKTOP_CGO_LDFLAGS += -framework UniformTypeIdentifiers
 endif
 
-.PHONY: all help fmt fmt-check imports-check vet lint test test-forge-harness modernize modernize-diff ci build cross checksums tools clean build-tui frontend openapi
+.PHONY: all help fmt fmt-check imports-check vet lint test test-forge-harness test-mass modernize modernize-diff ci build cross checksums tools clean build-tui frontend openapi
 .PHONY: sonar sonar-up sonar-down sonar-scan
 .PHONY: dev dev-backend dev-frontend dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
 
@@ -48,6 +48,7 @@ help:
 	@echo "  make lint               # run golangci-lint"
 	@echo "  make test               # run tests with -race and generate coverage.out"
 	@echo "  make test-forge-harness # run deterministic Forge harness scenario tests"
+	@echo "  make test-mass          # run deterministic MASS loop tests (internal/mass)"
 	@echo "  make modernize-diff     # preview Go modernizer changes"
 	@echo "  make modernize          # apply Go modernizer changes"
 	@echo "  make sonar-up            # start local SonarQube (http://localhost:19000)"
@@ -117,6 +118,10 @@ test:
 test-forge-harness:
 	@echo "Running deterministic Forge harness scenario tests"
 	go test ./internal/agent -run TestForgeHarnessScenarios
+
+test-mass:
+	@echo "Running deterministic MASS loop tests"
+	go test ./internal/mass/...
 
 modernize-diff:
 	go fix -diff ./...

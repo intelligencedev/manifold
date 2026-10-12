@@ -109,3 +109,4 @@ docs/superpowers/plans/2026-07-17-windows-native-sandbox.md
 Library/
 # Studio worklet bundle, built by `pnpm -C web/agentd-ui build:worklet`
 web/agentd-ui/src/generated/
+docs/jev-memory-consumers-implementation-plan.md

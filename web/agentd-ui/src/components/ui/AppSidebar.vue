@@ -155,6 +155,8 @@ const allGroups = computed<Array<{ label: string; items: NavItem[] }>>(() => [
         glyph: "PL",
         icon: PlaygroundButton,
       },
+      { name: "mass", label: "MASS", glyph: "MA" },
+      { name: "decisions", label: "Decisions", glyph: "DC" },
       { name: "flow", label: "Flow", glyph: "FL", icon: FlowButton },
       { name: "studio", label: "Studio", glyph: "ST", icon: StudioButton },
     ],

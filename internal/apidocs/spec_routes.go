@@ -59,6 +59,12 @@ func routeCatalogPart1() []routeSpec {
 
 func routeCatalogPart2() []routeSpec {
 	return []routeSpec{
+		{path: "/api/decisions/defaults", operations: []operationSpec{
+			jsonOp(http.MethodGet, "Decisions", "Decision endpoint presets", true),
+		}},
+		{path: "/api/decisions/run", operations: []operationSpec{
+			jsonOp(http.MethodPost, "Decisions", "Run a decision request", true, withRequestBody("json"), withDescription("Send protocol, endpoint, optional apiKeySecret, and the exact provider payload. Returns upstream status, elapsedMs, and body; provider errors retain their upstream status in this envelope.")),
+		}},
 		{path: "/auth/logout", operations: []operationSpec{
 			jsonOp(http.MethodGet, "Auth", "Logout", false, withDescription("Ends local session and may redirect to upstream IdP logout."), withSuccess(http.StatusFound), withResponseMode("none")),
 		}},
@@ -365,9 +371,7 @@ func routeCatalogPart8() []routeSpec {
 
 func routeCatalogPart9() []routeSpec {
 	return []routeSpec{
-		{path: "/api/durable/queues", operations: []operationSpec{
-			jsonOp(http.MethodGet, "Durable", "Get durable queue health", true),
-		}},
+
 		{path: "/api/mcp/servers", operations: []operationSpec{
 			jsonOp(http.MethodGet, "MCP", "List MCP servers", true),
 			jsonOp(http.MethodPost, "MCP", "Create MCP server", true, withRequestBody("json"), withSuccess(http.StatusCreated)),

@@ -358,8 +358,8 @@ const focusedFields: SettingField[] = [
     section: "timeouts",
   },
   {
-    key: "sandboxEnabled",
-    configPath: "agentdSettings.sandboxEnabled",
+    key: "sandboxModePending",
+    configPath: "agentdSettings.sandboxModePending",
     channel: "focused",
     section: "timeouts",
   },

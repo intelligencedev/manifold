@@ -208,8 +208,18 @@ func applyExecSettingsYAML(root map[string]any, settings agentdSettings) {
 			setNestedMapValue(root, []string{"exec", "blockBinaries"}, parts)
 		}
 	}
-	if settings.SandboxEnabled != nil {
-		setNestedMapValue(root, []string{"exec", "sandbox", "enabled"}, *settings.SandboxEnabled)
+	// The running sandbox mode is launch-owned and never mutated here. The
+	// focused channel persists only the next-start mode requested through
+	// sandboxModePending (Settings > Timeouts & Safety): it is written to
+	// exec.sandbox.mode and applies on the next launch, after --sandbox and
+	// MANIFOLD_SANDBOX_MODE overrides. The deprecated enabled alias is written
+	// alongside in its canonical derived form. Raw configSource/configPatch
+	// edits persist a mode the same way.
+	if pending := strings.TrimSpace(settings.SandboxModePending); pending != "" {
+		if mode, err := config.ParseSandboxMode(pending); err == nil {
+			setNestedMapValue(root, []string{"exec", "sandbox", "mode"}, string(mode))
+			setNestedMapValue(root, []string{"exec", "sandbox", "enabled"}, mode == config.SandboxModeEnforced)
+		}
 	}
 	if settings.SandboxFailIfUnavailable != nil {
 		setNestedMapValue(root, []string{"exec", "sandbox", "failIfUnavailable"}, *settings.SandboxFailIfUnavailable)

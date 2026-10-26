@@ -26,12 +26,15 @@ type sandboxNetwork struct {
 	cleanupFiles  []string
 }
 
-func prepareSandboxNetwork(cfg config.ExecConfig, workdir string, env []string) (sandboxNetwork, []string, error) {
+func prepareSandboxNetwork(mode config.SandboxMode, cfg config.ExecConfig, workdir string, env []string) (sandboxNetwork, []string, error) {
+	if len(cfg.Sandbox.Network.AllowedDomains) > 0 && !mode.OSSandboxEnabled() {
+		// Domain-limited egress needs the OS network boundary that only the
+		// enforced mode provides. Fail closed before any broker, socket, or
+		// helper is created rather than degrading to unrestricted egress.
+		return sandboxNetwork{}, nil, policyDeny("allowedDomains requires exec.sandbox.mode=enforced (the deprecated exec.sandbox.enabled=true maps to enforced; permissive and off cannot confine egress)", "", false)
+	}
 	if !boolDefault(cfg.Sandbox.Network.Enabled, false) || len(cfg.Sandbox.Network.AllowedDomains) == 0 {
 		return sandboxNetwork{mode: networkModeNone}, env, nil
-	}
-	if !boolDefault(cfg.Sandbox.Enabled, true) {
-		return sandboxNetwork{}, nil, policyDeny("allowedDomains requires exec.sandbox.enabled=true", "", false)
 	}
 	if _, err := egress.NewDomainAllowlist(cfg.Sandbox.Network.AllowedDomains); err != nil {
 		return sandboxNetwork{}, nil, policyDeny(err.Error(), "", false)

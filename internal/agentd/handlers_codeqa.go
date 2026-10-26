@@ -208,7 +208,9 @@ func writeCodeQASSE(w http.ResponseWriter, fl http.Flusher, event codeqa.RunEven
 }
 
 func (a *app) executeCodeQARun(userID int64, req codeqa.RunRequest) {
-	runCtx, cancel := context.WithTimeout(context.Background(), codeQARunTimeout)
+	// Fresh root: re-attach the launch-resolved sandbox mode explicitly so the
+	// background run cannot loosen the process restriction.
+	runCtx, cancel := context.WithTimeout(sandbox.WithSandboxMode(context.Background(), a.cfg.Exec.Sandbox.EffectiveMode()), codeQARunTimeout)
 	defer cancel()
 	_, err := a.codeQAService.Run(runCtx, userID, req, func(event codeqa.RunEvent) {
 		if a.codeQARuntime != nil {
@@ -239,9 +241,9 @@ func (a *app) resolveCodeQARepositoryPath(ctx context.Context, userID int64, req
 	if strings.TrimSpace(req.RepositoryPath) == "" {
 		return baseDir, nil
 	}
-	rel, err := sandbox.SanitizeArg(baseDir, req.RepositoryPath)
+	resolved, err := sandbox.ResolveToolPath(ctx, a.cfg.Exec.Sandbox.EffectiveMode(), baseDir, req.RepositoryPath, false)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(baseDir, rel), nil
+	return resolved.Full, nil
 }

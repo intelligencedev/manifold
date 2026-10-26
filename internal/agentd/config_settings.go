@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"manifold/internal/agent/memory"
@@ -115,7 +116,12 @@ func projectRuntimeAgentdSettings(settings *agentdSettings, cfg *config.Config) 
 	settings.WorkflowTimeoutSeconds = cfg.WorkflowTimeoutSeconds
 	settings.BlockBinaries = strings.Join(cfg.Exec.BlockBinaries, ",")
 	settings.CommandRules = append([]config.ExecCommandRule(nil), cfg.Exec.CommandRules...)
-	settings.SandboxEnabled = cfg.Exec.Sandbox.Enabled
+	// SandboxMode is the resolved launch mode: read-only status. The deprecated
+	// SandboxEnabled alias is derived from it so old UIs show a consistent pair.
+	settings.SandboxMode = string(cfg.Exec.Sandbox.EffectiveMode())
+	settings.SandboxModeEffective = string(cfg.Exec.Sandbox.EffectiveMode())
+	settings.SandboxModeSource = string(cfg.Exec.Sandbox.Resolution.Source)
+	settings.SandboxEnabled = cfg.Exec.Sandbox.EffectiveMode().LegacyEnabled()
 	settings.SandboxFailIfUnavailable = cfg.Exec.Sandbox.FailIfUnavailable
 	settings.SandboxReadPaths = append([]string{}, cfg.Exec.Sandbox.ReadPaths...)
 	settings.SandboxNetworkEnabled = cfg.Exec.Sandbox.Network.Enabled
@@ -209,6 +215,9 @@ func applySummaryModel(cfg *config.Config, model string) {
 func applyAgentdSettings(cfg *config.Config, settings agentdSettings) error {
 	settings = normalizeAgentdSettings(settings)
 	if err := validateEmbeddingInstructionSettings(settings); err != nil {
+		return err
+	}
+	if err := validateSandboxModeSettings(settings); err != nil {
 		return err
 	}
 	if settings.RerankEnabled && strings.TrimSpace(settings.RerankBaseURL) == "" {
@@ -375,9 +384,12 @@ func applyExecSettings(cfg *config.Config, settings agentdSettings) error {
 		}
 		cfg.Exec.CommandRules = append([]config.ExecCommandRule(nil), settings.CommandRules...)
 	}
-	if settings.SandboxEnabled != nil {
-		cfg.Exec.Sandbox.Enabled = boolPtr(*settings.SandboxEnabled)
-	}
+	// The running sandbox mode is resolved once at launch (flag > env > YAML)
+	// and is immutable for the process lifetime: a settings write must not
+	// change what the running sandbox does. SandboxEnabled/SandboxMode are
+	// reported for visibility only and never applied here. The next-start mode
+	// a focused save requests via SandboxModePending is persisted to
+	// config.yaml by applyExecSettingsYAML and applies on the next launch.
 	if settings.SandboxFailIfUnavailable != nil {
 		cfg.Exec.Sandbox.FailIfUnavailable = boolPtr(*settings.SandboxFailIfUnavailable)
 	}
@@ -496,6 +508,80 @@ func validateEmbeddingInstructionSettings(settings agentdSettings) error {
 	return nil
 }
 
+// validateSandboxModeSettings validates the sandbox mode enums in a settings
+// payload. SandboxMode is the read-only running-mode echo; SandboxModePending
+// is the requested next-start mode, persisted to exec.sandbox.mode and applied
+// on the next launch. The deprecated sandboxEnabled alias is a derived echo
+// whenever an explicit mode is present (false also covers off, which the
+// boolean cannot express), so it never contradicts the mode in a focused
+// payload: an explicit mode wins and the alias is ignored. A lone alias is
+// valid by construction — it maps to enforced/permissive only. Attempted live
+// mode changes are rejected earlier in handleUpdateAgentdConfig; invalid
+// config-file modes are rejected by config.ValidateSandboxModePair on the
+// config-source path.
+func validateSandboxModeSettings(settings agentdSettings) error {
+	if raw := strings.TrimSpace(settings.SandboxMode); raw != "" {
+		if _, err := config.ParseSandboxMode(raw); err != nil {
+			return err
+		}
+	}
+	if pending := strings.TrimSpace(settings.SandboxModePending); pending != "" {
+		if _, err := config.ParseSandboxMode(pending); err != nil {
+			return fmt.Errorf("sandboxModePending: %w", err)
+		}
+	}
+	return nil
+}
+
+// ErrSandboxModeLocked is returned when a settings payload tries to change the
+// running process's sandbox mode. The mode is resolved once at launch and is
+// immutable for the process lifetime; changing it requires a restart with
+// different launch inputs.
+var ErrSandboxModeLocked = fmt.Errorf("the sandbox mode is fixed for the running process (resolved at launch: flag > MANIFOLD_SANDBOX_MODE > exec.sandbox.mode); set sandboxModePending to choose the next-start mode, then restart")
+
+// rejectLiveSandboxModeChange returns ErrSandboxModeLocked when the payload
+// asks for a sandbox mode different from the running one. An identical echoed
+// value is harmless — including the deprecated alias echo, which is compared
+// against the running mode's derived alias so an off-mode process (alias false,
+// which the boolean cannot distinguish from permissive) does not trip an echo
+// of its own GET payload. A value matching the pending on-disk configuration
+// is reported separately. Full configSource/configPatch saves are next-start
+// configuration and are handled on their own paths.
+func rejectLiveSandboxModeChange(payload agentdSettings, running config.SandboxMode) error {
+	allowed := map[config.SandboxMode]bool{running: true}
+	if raw := strings.TrimSpace(payload.SandboxMode); raw != "" {
+		requested, err := config.ParseSandboxMode(raw)
+		if err != nil {
+			return err
+		}
+		if !allowed[requested] {
+			return fmt.Errorf("%w (running: %s, requested: %s)", ErrSandboxModeLocked, running, requested)
+		}
+		return nil
+	}
+	if payload.SandboxEnabled != nil {
+		// The deprecated alias is lossy: false covers both permissive and off.
+		// Reject only when the alias cannot possibly describe the running or
+		// mode, so a GET echo never trips an unrelated settings save.
+		var candidates []config.SandboxMode
+		if *payload.SandboxEnabled {
+			candidates = []config.SandboxMode{config.SandboxModeEnforced}
+		} else {
+			candidates = []config.SandboxMode{config.SandboxModePermissive, config.SandboxModeOff}
+		}
+		matched := false
+		for _, candidate := range candidates {
+			if allowed[candidate] {
+				matched = true
+			}
+		}
+		if !matched {
+			return fmt.Errorf("%w (running: %s; deprecated sandboxEnabled=%v cannot select that mode)", ErrSandboxModeLocked, running, *payload.SandboxEnabled)
+		}
+	}
+	return nil
+}
+
 func parseBlockBinaries(raw string) ([]string, error) {
 	parts := strings.Split(raw, ",")
 	out := make([]string, 0, len(parts))
@@ -522,8 +608,14 @@ func validateCommandRulesSettings(rules []config.ExecCommandRule) error {
 		if len(rule.Pattern) == 0 {
 			return fmt.Errorf("commandRules[%d].pattern must contain at least one token", i)
 		}
-		if strings.TrimSpace(rule.Pattern[0]) == "" || strings.Contains(rule.Pattern[0], "/") || strings.Contains(rule.Pattern[0], "\\") {
-			return fmt.Errorf("commandRules[%d].pattern[0] must be a bare binary name", i)
+		first := strings.TrimSpace(rule.Pattern[0])
+		if first == "" {
+			return fmt.Errorf("commandRules[%d].pattern[0] must not be empty", i)
+		}
+		if strings.Contains(first, "/") || strings.Contains(first, "\\") {
+			if !filepath.IsAbs(first) {
+				return fmt.Errorf("commandRules[%d].pattern[0] must be a bare binary name or an absolute path", i)
+			}
 		}
 		for j, token := range rule.Pattern {
 			if strings.TrimSpace(token) == "" {

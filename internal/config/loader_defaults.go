@@ -426,12 +426,13 @@ func ApplyExecDefaults(execCfg *ExecConfig) {
 	if execCfg.TerminalOutputBufferBytes <= 0 {
 		execCfg.TerminalOutputBufferBytes = 256 * 1024
 	}
-	if execCfg.Sandbox.Enabled == nil {
-		execCfg.Sandbox.Enabled = boolPtr(true)
-	}
 	if execCfg.Sandbox.FailIfUnavailable == nil {
 		execCfg.Sandbox.FailIfUnavailable = boolPtr(true)
 	}
+	// NormalizeSandboxMode fills the mode/legacy-alias pair without hiding
+	// malformed values: validation of the enum and any explicit contradiction
+	// happens in validateConfigExec, and runtime lookups fail closed.
+	NormalizeSandboxMode(&execCfg.Sandbox)
 	if execCfg.Sandbox.Network.Enabled == nil {
 		execCfg.Sandbox.Network.Enabled = boolPtr(false)
 	}

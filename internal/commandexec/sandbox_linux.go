@@ -12,8 +12,8 @@ import (
 	"manifold/internal/egress"
 )
 
-func wrapSandbox(cfg config.ExecConfig, workdir, resolvedCommand string, args, env []string, network *sandboxNetwork) (string, []string, bool, error) {
-	if !boolDefault(cfg.Sandbox.Enabled, true) {
+func wrapSandbox(mode config.SandboxMode, cfg config.ExecConfig, workdir, resolvedCommand string, args, env []string, network *sandboxNetwork) (string, []string, bool, error) {
+	if !mode.OSSandboxEnabled() {
 		return resolvedCommand, append([]string(nil), args...), false, nil
 	}
 	bwrap, err := lookPath("bwrap", pathFromEnv(env))

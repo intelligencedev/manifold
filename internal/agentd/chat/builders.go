@@ -108,7 +108,7 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 	systemPrompt := sp.System
 	override := strings.TrimSpace(req.SystemPromptOverride)
 	if override != "" {
-		systemPrompt = prompts.DefaultSystemPrompt(d.Cfg.Workdir, override, promptInstructionOverrides(d.Cfg))
+		systemPrompt = prompts.DefaultSystemPromptForMode(d.Cfg.Workdir, d.Cfg.Exec.Sandbox.EffectiveMode(), override, promptInstructionOverrides(d.Cfg))
 	}
 	layers := PromptLayers{
 		Memory:       req.MemorySettings.EvolvingMemoryEnabled,

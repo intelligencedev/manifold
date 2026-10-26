@@ -3,10 +3,11 @@ package codeqa
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
 
+	"manifold/internal/commandexec"
+	"manifold/internal/config"
 	"manifold/internal/sandbox"
 	"manifold/internal/tools/cli"
 )
@@ -35,6 +36,10 @@ type CommandRunner interface {
 type CLICommandRunner struct {
 	exec    cli.Executor
 	allowed map[string]struct{}
+	// mode is the effective sandbox mode used for capability probes so LookPath
+	// agrees with how execution resolves binaries (inherited parent PATH and
+	// explicit paths in off mode; the secure synthetic PATH otherwise).
+	mode config.SandboxMode
 }
 
 func NewCLICommandRunner(executor cli.Executor, allowedCommands []string) *CLICommandRunner {
@@ -47,14 +52,21 @@ func NewCLICommandRunner(executor cli.Executor, allowedCommands []string) *CLICo
 		allowed[command] = struct{}{}
 	}
 	allowed["git"] = struct{}{}
-	return &CLICommandRunner{exec: executor, allowed: allowed}
+	return &CLICommandRunner{exec: executor, allowed: allowed, mode: config.SandboxModeEnforced}
+}
+
+// WithSandboxMode sets the effective sandbox mode used by LookPath probes.
+// Chained at construction time by the host that resolved the launch mode.
+func (r *CLICommandRunner) WithSandboxMode(mode config.SandboxMode) *CLICommandRunner {
+	r.mode = mode
+	return r
 }
 
 func (r *CLICommandRunner) LookPath(file string) (string, error) {
 	if !r.isAllowed(file) {
 		return "", fmt.Errorf("command %q is not allowed", file)
 	}
-	return exec.LookPath(file)
+	return commandexec.LookPathWithMode(context.Background(), file, r.mode)
 }
 
 func (r *CLICommandRunner) Run(ctx context.Context, dir string, req CommandRequest) (CommandResult, error) {

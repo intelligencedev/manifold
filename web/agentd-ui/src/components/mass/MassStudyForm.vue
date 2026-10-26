@@ -113,6 +113,8 @@
       </div>
     </details>
 
+    <MassDecisionSettings v-if="decision" v-model="decision" :disabled="busy" />
+
     <div class="flex items-center gap-3">
       <button
         class="min-h-[38px] rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground transition hover:bg-accent/90 disabled:opacity-50"
@@ -137,11 +139,9 @@
 import { computed, reactive, ref } from "vue";
 import { RouterLink } from "vue-router";
 import DropdownSelect from "@/components/DropdownSelect.vue";
+import MassDecisionSettings from "@/components/mass/MassDecisionSettings.vue";
 import MassRoleBinding from "@/components/mass/MassRoleBinding.vue";
-import type {
-  MassCreateStudyRequest,
-  MassPipelineConfig,
-} from "@/api/mass";
+import type { MassCreateStudyRequest, MassPipelineConfig } from "@/api/mass";
 import type { DropdownOption } from "@/types/dropdown";
 
 interface MassRoleBindingValue {
@@ -203,17 +203,20 @@ const form = reactive({
   humanReviewOnRegression: props.defaults.humanReviewOnRegression,
 });
 
-const numberFields = computed(() => [
-  { key: "maxIterations", label: "Max iterations", step: 1 },
-  { key: "comparisonsPerMatch", label: "Comparisons / match", step: 1 },
-  { key: "stepDecay", label: "Step decay", step: 0.05 },
-  { key: "initialTemperature", label: "Initial temperature", step: 0.1 },
-  { key: "maxOptimizerRetries", label: "Optimizer retries", step: 1 },
-  { key: "seedsPerTask", label: "Seeds / task", step: 1 },
-  { key: "maxConcurrency", label: "Collect concurrency", step: 1 },
-  { key: "trainPerTask", label: "Train / task", step: 1 },
-  { key: "valPerTask", label: "Val / task", step: 1 },
-] as const);
+const numberFields = computed(
+  () =>
+    [
+      { key: "maxIterations", label: "Max iterations", step: 1 },
+      { key: "comparisonsPerMatch", label: "Comparisons / match", step: 1 },
+      { key: "stepDecay", label: "Step decay", step: 0.05 },
+      { key: "initialTemperature", label: "Initial temperature", step: 0.1 },
+      { key: "maxOptimizerRetries", label: "Optimizer retries", step: 1 },
+      { key: "seedsPerTask", label: "Seeds / task", step: 1 },
+      { key: "maxConcurrency", label: "Collect concurrency", step: 1 },
+      { key: "trainPerTask", label: "Train / task", step: 1 },
+      { key: "valPerTask", label: "Val / task", step: 1 },
+    ] as const,
+);
 
 const hopPolicyOptions: DropdownOption[] = [
   {
@@ -226,6 +229,9 @@ const hopPolicyOptions: DropdownOption[] = [
 
 const specialistNames = computed(() => props.specialists);
 const error = ref("");
+const decision = ref(
+  props.defaults.decision ? { ...props.defaults.decision } : undefined,
+);
 
 function bindingPayload(b: MassRoleBindingValue) {
   switch (b.mode) {
@@ -248,6 +254,7 @@ function submit() {
     id: form.id.trim(),
     task: { id: form.taskId.trim() || "task-1", prompt: form.prompt.trim() },
     config: {
+      decision: decision.value,
       search: {
         maxIterations: form.maxIterations,
         comparisonsPerMatch: form.comparisonsPerMatch,

@@ -6,25 +6,87 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 func TestDSNEncodesLocalFilePath(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "manifold.db")
-	got, err := url.Parse(dsn(path, 2500))
+	for _, name := range []string{"manifold.db", "with space.db", "hash#percent%.db"} {
+		path := filepath.Join(t.TempDir(), name)
+		got, err := url.Parse(dsn(path, 2500))
+		if err != nil {
+			t.Fatalf("parse dsn: %v", err)
+		}
+		if got.Scheme != "file" {
+			t.Fatalf("dsn scheme = %q, want file", got.Scheme)
+		}
+		parsedPath := got.Path
+		if got.Opaque != "" {
+			// Drive-letter paths parse as opaque file URIs on Windows.
+			parsedPath, err = url.PathUnescape(got.Opaque)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if parsedPath != filepath.ToSlash(path) {
+			t.Fatalf("dsn path = %q, want %q", parsedPath, filepath.ToSlash(path))
+		}
+		if got.Fragment != "" {
+			t.Fatalf("filename became URI fragment: %q", got.Fragment)
+		}
+		if got.Query().Get("_txlock") != "immediate" || got.Query().Get("_timefmt") != "rfc3339" {
+			t.Fatalf("dsn query = %q", got.RawQuery)
+		}
+	}
+}
+
+func TestOpenPreservesFilenameCharacters(t *testing.T) {
+	t.Parallel()
+	names := []string{"with space.db", "hash#percent%.db"}
+	if runtime.GOOS != "windows" {
+		names = append(names, "question?mode=memory.db")
+	}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), name)
+			db, err := Open(t.Context(), Config{Path: path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			if _, err := db.ExecContext(t.Context(), `CREATE TABLE filename_check(value TEXT)`); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Fatalf("database was not created at requested filename: %v", err)
+			}
+			reopened, err := Open(t.Context(), Config{Path: path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reopened.Close()
+			if _, err := reopened.ExecContext(t.Context(), `SELECT value FROM filename_check`); err != nil {
+				t.Fatalf("reopen did not preserve database: %v", err)
+			}
+		})
+	}
+}
+
+func TestOpenRelativeFilename(t *testing.T) {
+	t.Chdir(t.TempDir())
+	path := "relative #%.db"
+	db, err := Open(t.Context(), Config{Path: path})
 	if err != nil {
-		t.Fatalf("parse dsn: %v", err)
+		t.Fatal(err)
 	}
-	if got.Scheme != "file" {
-		t.Fatalf("dsn scheme = %q, want file", got.Scheme)
-	}
-	if got.Opaque != filepath.ToSlash(path) {
-		t.Fatalf("dsn opaque path = %q, want %q", got.Opaque, filepath.ToSlash(path))
-	}
-	if got.Query().Get("_txlock") != "immediate" || got.Query().Get("_timefmt") != "rfc3339" {
-		t.Fatalf("dsn query = %q", got.RawQuery)
+	defer db.Close()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("relative database path was not preserved: %v", err)
 	}
 }
 

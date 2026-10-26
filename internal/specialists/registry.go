@@ -17,6 +17,7 @@ import (
 	"manifold/internal/llm"
 	"manifold/internal/llm/budget"
 	llmproviders "manifold/internal/llm/providers"
+	"manifold/internal/sandbox"
 	"manifold/internal/tools"
 	tooldiscovery "manifold/internal/tools/discovery"
 	inputrequesttool "manifold/internal/tools/inputrequest"
@@ -45,8 +46,9 @@ type Agent struct {
 	// budget.DefaultToolOutputTokenLimit; a negative value disables the clip.
 	ToolOutputTokenLimit int
 
-	provider llm.Provider
-	tools    tools.Registry
+	provider    llm.Provider
+	tools       tools.Registry
+	sandboxMode config.SandboxMode
 }
 
 type chatWithOptionsProvider interface {
@@ -75,6 +77,7 @@ type Registry struct {
 	promptOverrides    prompts.InstructionOverrides
 	maxSteps           int
 	toolOutputLimit    int
+	sandboxMode        config.SandboxMode
 }
 
 // AuthResolver supplies OAuth-aware HTTP clients for account-backed providers.
@@ -114,6 +117,20 @@ func (r *Registry) SetWorkdir(workdir string) {
 		return
 	}
 	r.workdir = workdir
+	r.rebuildLocked()
+}
+
+// SetSandboxMode records the resolved launch sandbox mode so specialist system
+// prompts describe the real working-directory rules (off disables path
+// confinement). It is a process-level fact set at startup; changing it
+// requires a rebuild like SetWorkdir.
+func (r *Registry) SetSandboxMode(mode config.SandboxMode) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sandboxMode == mode.Effective() {
+		return
+	}
+	r.sandboxMode = mode.Effective()
 	r.rebuildLocked()
 }
 
@@ -329,7 +346,7 @@ func (r *Registry) rebuildLocked() {
 		}
 
 		// Prefix shared base prompt before specialist-specific instructions.
-		specialistSystem := prompts.DefaultSystemPrompt(r.workdir, sc.System, r.promptOverrides)
+		specialistSystem := prompts.DefaultSystemPromptForMode(r.workdir, r.sandboxMode, sc.System, r.promptOverrides)
 		if sc.EnableTools && resolvedAutoDiscover {
 			specialistSystem = prompts.EnsureToolDiscoveryInstructions(specialistSystem, r.promptOverrides)
 			specialistSystem = tools.AppendDiscoveryCatalog(specialistSystem, r.toolsReg, sc.AllowTools)
@@ -357,6 +374,7 @@ func (r *Registry) rebuildLocked() {
 			ToolOutputTokenLimit:       r.toolOutputLimit,
 			provider:                   prov,
 			tools:                      toolsView,
+			sandboxMode:                r.sandboxMode.Effective(),
 		}
 		if a.Name != "" {
 			agents[a.Name] = a
@@ -500,6 +518,7 @@ func (a *Agent) ToolsRegistry() tools.Registry { return a.tools }
 // If tools are disabled, no tool schema is sent at all.
 // If ReasoningEffort is set, a provider-specific reasoning block is attached.
 func (a *Agent) Inference(ctx context.Context, user string, history []llm.Message) (string, error) {
+	ctx = sandbox.WithSandboxMode(ctx, sandbox.EffectiveSandboxMode(ctx, a.sandboxMode))
 	if a.provider == nil {
 		return "", errors.New("provider not configured")
 	}

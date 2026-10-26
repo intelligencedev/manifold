@@ -15,6 +15,13 @@ import (
 // Load reads configuration from YAML files, with optional ${VAR} expansion from
 // the current environment or a loaded .env file.
 func Load() (Config, error) {
+	return LoadWithSandboxMode("")
+}
+
+// LoadWithSandboxMode loads configuration with an optional launch flag override.
+// Applying the flag before validation preserves flag > env > YAML precedence,
+// including when a lower-priority mode value is invalid.
+func LoadWithSandboxMode(launchMode string) (Config, error) {
 	_ = LoadEnv()
 
 	cfg := Config{}
@@ -32,7 +39,12 @@ func Load() (Config, error) {
 	} else {
 		cfg.ConfigPath = DefaultConfigPath()
 	}
+
 	if err := loadExternalConfigs(&cfg); err != nil {
+		return Config{}, err
+	}
+
+	if err := resolveSandboxLaunchLayerWithOverride(&cfg, launchMode); err != nil {
 		return Config{}, err
 	}
 
@@ -43,6 +55,34 @@ func Load() (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// resolveSandboxLaunchLayerWithOverride applies the central environment override for the
+// sandbox mode and canonicalizes the YAML/legacy pair. MANIFOLD_SANDBOX_MODE
+// supersedes the file mode. An explicit mode always wins over the deprecated
+// alias. The resulting resolution is recorded
+// on cfg.Exec.Sandbox.Resolution for launch/status reporting; the mode itself
+// is immutable for the process lifetime.
+func resolveSandboxLaunchLayerWithOverride(cfg *Config, launchMode string) error {
+	if strings.TrimSpace(launchMode) != "" {
+		_, err := ApplySandboxModeOverride(&cfg.Exec, launchMode, SandboxSourceFlag)
+		return err
+	}
+	if raw := strings.TrimSpace(os.Getenv(SandboxModeEnvVar)); raw != "" {
+		_, err := ApplySandboxModeOverride(&cfg.Exec, raw, SandboxSourceEnv)
+		return err
+	}
+	if err := ValidateSandboxModePair(cfg.Exec.Sandbox); err != nil {
+		return err
+	}
+	explicit := strings.TrimSpace(string(cfg.Exec.Sandbox.Mode)) != "" || cfg.Exec.Sandbox.Enabled != nil
+	NormalizeSandboxMode(&cfg.Exec.Sandbox)
+	source := SandboxSourceDefault
+	if explicit {
+		source = SandboxSourceConfig
+	}
+	cfg.Exec.Sandbox.Resolution = SandboxResolution{Mode: cfg.Exec.Sandbox.EffectiveMode(), Source: source}
+	return nil
 }
 
 // LoadEnv loads the desktop environment file first and the current-working
@@ -453,6 +493,9 @@ func defaultWorkdir() (string, error) {
 }
 
 func validateConfigExec(cfg *Config) error {
+	if err := ValidateSandboxMode(cfg.Exec.Sandbox); err != nil {
+		return err
+	}
 	for _, binary := range cfg.Exec.BlockBinaries {
 		if strings.Contains(binary, "/") || strings.Contains(binary, "\\") {
 			return fmt.Errorf("exec.blockBinaries must contain bare binary names only (no paths): %q", binary)
@@ -472,8 +515,8 @@ func validateConfigExec(cfg *Config) error {
 		if binary == "" {
 			return fmt.Errorf("exec.commandRules[%d].pattern[0] must not be empty", i)
 		}
-		if strings.Contains(binary, "/") || strings.Contains(binary, "\\") || binary == "." || binary == ".." {
-			return fmt.Errorf("exec.commandRules[%d].pattern[0] must be a bare binary name (got %q)", i, rule.Pattern[0])
+		if binary == "." || binary == ".." || strings.HasPrefix(binary, "-") || strings.ContainsAny(binary, `/\`) && !filepath.IsAbs(binary) {
+			return fmt.Errorf("exec.commandRules[%d].pattern[0] must be a bare binary name or an absolute path (got %q)", i, rule.Pattern[0])
 		}
 		for j, token := range rule.Pattern {
 			if strings.TrimSpace(token) == "" {

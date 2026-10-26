@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"manifold/internal/filelock"
+	"manifold/internal/sandbox"
 )
 
 type editTool struct {
@@ -47,11 +48,11 @@ func (t *editTool) Name() string { return "file_edit" }
 func (t *editTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Replace one uniquely matching text block in an existing project file. Read the file first and copy old_content exactly, including enough surrounding context to make it unique. Use file_write only for intentional whole-file replacement; use apply_patch for multi-file or structured changes.",
+		"description": "Replace one uniquely matching text block in an existing file. " + sandbox.SchemaPathHint() + " Read the file first and copy old_content exactly, including enough surrounding context to make it unique. Use file_write only for intentional whole-file replacement; use apply_patch for multi-file or structured changes.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":            map[string]any{"type": "string", "description": "File path relative to the project root."},
+				"path":            map[string]any{"type": "string", "description": "File path."},
 				"old_content":     map[string]any{"type": "string", "description": "Existing text to replace. It must occur exactly once unless replace_all is true."},
 				"new_content":     map[string]any{"type": "string", "description": "Replacement text. Use an empty string to delete the matched text."},
 				"replace_all":     map[string]any{"type": "boolean", "description": "Replace every exact occurrence of old_content. Defaults to false."},
@@ -81,7 +82,7 @@ func (t *editTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return editResult{OK: false, Error: err.Error()}, nil
 	}
-	rel, full, err := resolvePath(base, args.Path)
+	rel, full, err := t.guard.resolvePath(ctx, base, args.Path)
 	if err != nil {
 		return editResult{OK: false, Error: fmt.Sprintf("invalid path: %v", err)}, nil
 	}

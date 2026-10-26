@@ -13,7 +13,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"manifold/internal/llm"
@@ -42,11 +41,11 @@ func (t *DescribeTool) Name() string { return "describe_image" }
 func (t *DescribeTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Describe an image file located under the locked working directory. The image will be sent to the LLM as an inline data URL.",
+		"description": "Describe an image file. " + sandbox.SchemaPathHint() + " The image will be sent to the LLM as an inline data URL.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":     map[string]any{"type": "string", "description": "Relative path to an image file under WORKDIR (e.g., images/photo.jpg)"},
+				"path":     map[string]any{"type": "string", "description": "Path to an image file."},
 				"prompt":   map[string]any{"type": "string", "description": "Optional additional instruction or question about the image"},
 				"model":    map[string]any{"type": "string", "description": "Optional model override"},
 				"base_url": map[string]any{"type": "string", "description": "Optional API base URL override"},
@@ -106,11 +105,11 @@ type describeImageData struct {
 
 func readDescribeImage(ctx context.Context, workdir, path string) (describeImageData, error) {
 	base := sandbox.ResolveBaseDir(ctx, workdir)
-	rel, err := sandbox.SanitizeArg(base, path)
+	resolved, err := sandbox.ResolveToolPath(ctx, "", base, path, false)
 	if err != nil {
 		return describeImageData{}, err
 	}
-	content, mime, err := readImageFile(filepath.Join(base, rel))
+	content, mime, err := readImageFile(resolved.Full)
 	if err != nil {
 		return describeImageData{}, err
 	}

@@ -14,6 +14,7 @@ import (
 
 	"manifold/internal/config"
 	"manifold/internal/filelock"
+	"manifold/internal/sandbox"
 )
 
 const (
@@ -85,12 +86,12 @@ func (t *readTool) Name() string { return "file_read" }
 func (t *readTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Read one or more files from the current project workspace. Paths are relative to the project root. Text responses include a SHA-256 digest and total line count; pass the digest as expected_sha256 when editing a file you just read.",
+		"description": "Read one or more files. " + sandbox.SchemaPathHint() + " Text responses include a SHA-256 digest and total line count; pass the digest as expected_sha256 when editing a file you just read.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":         map[string]any{"type": "string", "description": "Single file path relative to the project root."},
-				"paths":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Multiple file paths relative to the project root."},
+				"path":         map[string]any{"type": "string", "description": "Single file path."},
+				"paths":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Multiple file paths."},
 				"offset_bytes": map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based byte offset to begin reading. Use next_offset_bytes from a prior response to page through a large file."},
 				"max_bytes":    map[string]any{"type": "integer", "minimum": 1, "maximum": maxReadBytes, "description": "Maximum bytes to read per file (defaults to output truncation limit)."},
 			},
@@ -121,7 +122,7 @@ func (t *readTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	results := make([]readFileEntry, 0, len(paths))
 	anyOK := false
 	for _, p := range paths {
-		entry := readOneFile(base, p, args.OffsetBytes, maxBytes)
+		entry := readOneFile(ctx, t.guard, base, p, args.OffsetBytes, maxBytes)
 		results = append(results, entry)
 		anyOK = anyOK || entry.OK
 	}
@@ -175,9 +176,9 @@ func (t *readTool) effectiveMaxBytes(requested int) int {
 	return maxBytes
 }
 
-func readOneFile(base, path string, offset int64, maxBytes int) readFileEntry {
-	entry := readFileEntry{Path: cleanInputPath(path)}
-	rel, full, err := resolvePath(base, path)
+func readOneFile(ctx context.Context, guard rootGuard, base, path string, offset int64, maxBytes int) readFileEntry {
+	entry := readFileEntry{Path: strings.TrimSpace(path)}
+	rel, full, err := guard.resolvePath(ctx, base, path)
 	if err != nil {
 		entry.Error = fmt.Sprintf("invalid path: %v", err)
 		return entry
@@ -212,7 +213,7 @@ func readOneFile(base, path string, offset int64, maxBytes int) readFileEntry {
 		return entry
 	}
 	content, encoding := encodeContent(data)
-	entry.Path = filepath.ToSlash(rel)
+	entry.Path = rel
 	entry.OK = true
 	entry.Content = content
 	entry.Encoding = encoding
@@ -262,11 +263,11 @@ func (t *writeTool) Name() string { return "file_write" }
 func (t *writeTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Create a file or intentionally replace an entire file in the current project workspace. For a targeted edit, use file_edit or apply_patch instead.",
+		"description": "Create a file or intentionally replace an entire file. " + sandbox.SchemaPathHint() + " For a targeted edit, use file_edit or apply_patch instead.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":            map[string]any{"type": "string", "description": "File path relative to the project root."},
+				"path":            map[string]any{"type": "string", "description": "File path."},
 				"content":         map[string]any{"type": "string", "description": "File contents."},
 				"encoding":        map[string]any{"type": "string", "description": "Content encoding: utf-8 (default) or base64."},
 				"expected_sha256": map[string]any{"type": "string", "description": "Optional SHA-256 from file_read. The write fails if an existing file changed after it was read."},
@@ -289,7 +290,7 @@ func (t *writeTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 	if err != nil {
 		return writeResult{OK: false, Error: err.Error()}, nil
 	}
-	rel, full, err := resolvePath(base, args.Path)
+	rel, full, err := t.guard.resolvePath(ctx, base, args.Path)
 	if err != nil {
 		return writeResult{OK: false, Error: fmt.Sprintf("invalid path: %v", err)}, nil
 	}
@@ -336,7 +337,7 @@ func (t *writeTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 
 	return writeResult{
 		OK:      true,
-		Path:    filepath.ToSlash(rel),
+		Path:    rel,
 		Bytes:   len(data),
 		Created: created,
 		SHA256:  sha256Hex(data),
@@ -383,7 +384,7 @@ func (t *patchTool) JSONSchema() map[string]any {
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":            map[string]any{"type": "string", "description": "File path relative to the project root."},
+				"path":            map[string]any{"type": "string", "description": "File path."},
 				"start_line":      map[string]any{"type": "integer", "minimum": 1, "description": "1-based start line (inclusive)."},
 				"end_line":        map[string]any{"type": "integer", "minimum": 1, "description": "1-based end line (inclusive)."},
 				"content":         map[string]any{"type": "string", "description": "Replacement text for the specified line range."},
@@ -410,7 +411,7 @@ func (t *patchTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 	if err != nil {
 		return patchResult{OK: false, Error: err.Error()}, nil
 	}
-	rel, full, err := resolvePath(base, args.Path)
+	rel, full, err := t.guard.resolvePath(ctx, base, args.Path)
 	if err != nil {
 		return patchResult{OK: false, Error: fmt.Sprintf("invalid path: %v", err)}, nil
 	}
@@ -458,7 +459,7 @@ func (t *patchTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 
 	return patchResult{
 		OK:           true,
-		Path:         filepath.ToSlash(rel),
+		Path:         rel,
 		StartLine:    args.StartLine,
 		EndLine:      args.EndLine,
 		LineCount:    span.lineCount,
@@ -600,11 +601,11 @@ func (t *deleteTool) Name() string { return "file_delete" }
 func (t *deleteTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Delete a file or directory from the current project workspace. Directories require recursive=true.",
+		"description": "Delete a file or directory. " + sandbox.SchemaPathHint() + " Directories require recursive=true.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":      map[string]any{"type": "string", "description": "File or directory path relative to the project root."},
+				"path":      map[string]any{"type": "string", "description": "File or directory path."},
 				"recursive": map[string]any{"type": "boolean", "description": "Allow deleting directories and their contents."},
 			},
 			"required": []string{"path"},
@@ -625,7 +626,7 @@ func (t *deleteTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 	if err != nil {
 		return deleteResult{OK: false, Error: err.Error()}, nil
 	}
-	rel, full, err := resolvePath(base, args.Path)
+	rel, full, err := t.guard.resolvePath(ctx, base, args.Path)
 	if err != nil {
 		return deleteResult{OK: false, Error: fmt.Sprintf("invalid path: %v", err)}, nil
 	}
@@ -653,7 +654,7 @@ func (t *deleteTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 
 	return deleteResult{
 		OK:      true,
-		Path:    filepath.ToSlash(rel),
+		Path:    rel,
 		Deleted: true,
 		WasDir:  wasDir,
 	}, nil

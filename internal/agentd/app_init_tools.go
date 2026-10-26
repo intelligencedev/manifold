@@ -118,7 +118,7 @@ func initCodeQAService(ctx context.Context, cfg *config.Config, exec cli.Executo
 			}
 		}
 	}
-	codeQARunner := appcodeqa.NewCLICommandRunner(exec, codeQAOpts.AllowedCommands)
+	codeQARunner := appcodeqa.NewCLICommandRunner(exec, codeQAOpts.AllowedCommands).WithSandboxMode(cfg.Exec.Sandbox.EffectiveMode())
 	return codeqaservice.New(codeQAOpts, codeQARunner, llm, codeQAStore)
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/skills"
 )
@@ -73,7 +74,7 @@ const defaultBaseSystemPrompt = `
 [rules]
 - Answer directly when no tool call or file inspection would change the answer.
 - Reach for a tool when it materially improves correctness, currency, or verification. Choose the smallest sufficient call and do not repeat work already done.
-- The working directory is locked to %s. Use paths relative to it; never use an absolute path and never traverse outside it.
+- %s
 - Commands run without a shell: no pipes, redirects, globs, or command substitution. Pass a command plus arguments only, and supply input through flags and arguments.
 - Keep commands short, deterministic, and non-interactive.
 - Verify anything that depends on current state instead of answering from stale context.
@@ -311,8 +312,17 @@ func EnsureRequestInfoInstructions(systemPrompt string) string {
 // The override parameter, when non-empty, is appended after the hard-coded
 // default so custom orchestrator guidance preserves the shared base rules.
 func DefaultSystemPrompt(workdir, override string, overrides ...InstructionOverrides) string {
+	return DefaultSystemPromptForMode(workdir, config.SandboxModeEnforced, override, overrides...)
+}
+
+// DefaultSystemPromptForMode renders the base system prompt for the resolved
+// sandbox mode. The mode only changes the working-directory rule: off disables
+// path confinement, so the agent is told absolute and outside paths are usable
+// instead of being instructed to stay inside the workdir. Everything else,
+// including command policy and approval language, is identical.
+func DefaultSystemPromptForMode(workdir string, mode config.SandboxMode, override string, overrides ...InstructionOverrides) string {
 	promptOverrides := firstOverride(overrides)
-	base := renderDefaultBaseSystemPrompt(workdir)
+	base := renderDefaultBaseSystemPrompt(workdir, mode)
 	if customBase := strings.TrimSpace(promptOverrides.BaseSystem); customBase != "" {
 		base = renderPromptOverride(customBase, workdir)
 	}
@@ -322,8 +332,18 @@ func DefaultSystemPrompt(workdir, override string, overrides ...InstructionOverr
 	return base
 }
 
-func renderDefaultBaseSystemPrompt(workdir string) string {
-	return fmt.Sprintf(defaultBaseSystemPrompt, workdir)
+func renderDefaultBaseSystemPrompt(workdir string, mode config.SandboxMode) string {
+	return fmt.Sprintf(defaultBaseSystemPrompt, workdirRule(workdir, mode))
+}
+
+// workdirRule renders the working-directory instruction for a mode. Confined
+// modes keep the historical locked-workdir rule verbatim; off replaces it with
+// the accurate statement that path confinement is disabled.
+func workdirRule(workdir string, mode config.SandboxMode) string {
+	if mode.PathConfinementEnabled() {
+		return fmt.Sprintf("The working directory is locked to %s. Use paths relative to it; never use an absolute path and never traverse outside it.", workdir)
+	}
+	return fmt.Sprintf("The working directory is %s, but path confinement is disabled in this launch mode (sandbox mode off): file and command tools accept absolute paths and paths outside it. Prefer paths relative to %s when practical. Command policy and approval rules still apply, and a sandbox-off process is configured deliberately by the operator.", workdir, workdir)
 }
 
 // WorkdirPlaceholder is substituted with the locked working directory whenever
@@ -338,7 +358,7 @@ const WorkdirPlaceholder = "{{workdir}}"
 // override empty keeps the agent following this package as it evolves.
 func DefaultInstructionBlocks() InstructionOverrides {
 	return InstructionOverrides{
-		BaseSystem:                 strings.TrimSpace(renderDefaultBaseSystemPrompt(WorkdirPlaceholder)),
+		BaseSystem:                 strings.TrimSpace(renderDefaultBaseSystemPrompt(WorkdirPlaceholder, config.SandboxModeEnforced)),
 		MemoryInstructions:         strings.TrimSpace(memoryInstructions),
 		ToolDiscoveryInstructions:  strings.TrimSpace(toolDiscoveryInstructions),
 		SkillDiscoveryInstructions: strings.TrimSpace(skillDiscoveryInstructions),

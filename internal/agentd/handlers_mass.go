@@ -170,6 +170,10 @@ func (a *app) massStudiesHandler() http.HandlerFunc {
 			if req.Config != nil {
 				cfg = *req.Config
 			}
+			if err := validateMassDecision(cfg.Decision); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 			if req.Task.ID == "" {
 				req.Task.ID = "task-1"
 			}
@@ -242,6 +246,8 @@ func (a *app) massStudyDetailHandler() http.HandlerFunc {
 		switch {
 		case suffix == "" && r.Method == http.MethodGet:
 			a.serveMassStudyDetail(w, r, userID, studyID)
+		case suffix == "decision" && r.Method == http.MethodPost:
+			a.serveMassDecisionConfig(w, r, userID, studyID)
 		case suffix == "advance" && r.Method == http.MethodPost:
 			a.serveMassAdvance(w, r, userID, studyID)
 		case suffix == "export" && r.Method == http.MethodGet:
@@ -427,8 +433,13 @@ func (a *app) massPipelineFor(ctx context.Context, userID int64, studyID string)
 		return nil, err
 	}
 	cfg := mass.DefaultPipelineConfig()
+	cfg.Decision = study.Decision
 	cfg.Search, cfg.Collect, cfg.Select, cfg.Budget = study.Search, study.Collect, study.Select, study.Budget
 	p, err := a.buildMassPipeline(ctx, userID, &study, cfg)
+	if err != nil {
+		return nil, err
+	}
+	p.Runs, err = store.ListRuns(ctx, studyID)
 	if err != nil {
 		return nil, err
 	}
@@ -454,6 +465,7 @@ func (a *app) buildMassPipeline(ctx context.Context, userID int64, study *mass.S
 		return nil, err
 	}
 	deps := mass.SearchDeps{
+		Decision: a.massDecisionCall(userID),
 		Executor: &mass.TeamExecutor{
 			Runner:    &mass.ProviderRunner{Provider: execProv, Model: execModel},
 			HopPolicy: cfg.Search.HopPolicy,

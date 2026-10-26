@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"log"
 	"os"
 	"strings"
@@ -22,6 +23,8 @@ import (
 )
 
 func main() {
+	sandboxMode := flag.String("sandbox", "", "Sandbox mode for this launch: enforced | permissive | off (overrides MANIFOLD_SANDBOX_MODE and exec.sandbox.mode; immutable for the process)")
+	flag.Parse()
 	if err := configureDesktopRuntime(); err != nil {
 		log.Fatal(err)
 	}
@@ -45,6 +48,9 @@ func main() {
 	desktopBrowser := desktop.NewBrowser()
 
 	backendURL := strings.TrimSpace(os.Getenv("MANIFOLD_DESKTOP_BACKEND_URL"))
+	if backendURL != "" && strings.TrimSpace(*sandboxMode) != "" {
+		log.Fatal("--sandbox cannot change the sandbox mode of a remote backend at MANIFOLD_DESKTOP_BACKEND_URL; launch that backend with --sandbox instead")
+	}
 	accessToken := ""
 	var backend *agentd.Server
 	if backendURL == "" {
@@ -62,6 +68,7 @@ func main() {
 			AccessToken:            accessToken,
 			PrimaryCredentialStore: credentialStore,
 			SingleUser:             true,
+			SandboxMode:            strings.TrimSpace(*sandboxMode),
 			MCPOAuthCompleted: func(serverID int64) {
 				nativeShell.emit(mcpOAuthCompletedEvent, serverID)
 			},

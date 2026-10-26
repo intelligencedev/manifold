@@ -38,13 +38,17 @@ func TestApplyStateSupportsMoveAndWrite(t *testing.T) {
 	src := filepath.Join(dir, "src.txt")
 	require.NoError(t, os.WriteFile(src, []byte("line\n"), 0o644))
 
-	state := newApplyState(dir)
+	state := newApplyState()
 	chunk := UpdateChunk{
 		ChangeContext: nil,
 		OldLines:      []string{"line"},
 		NewLines:      []string{"line moved"},
 	}
-	require.NoError(t, state.updateFile("src.txt", "dst.txt", []UpdateChunk{chunk}))
+	require.NoError(t, state.updateFile(
+		"src.txt", filepath.Join(dir, "src.txt"),
+		"dst.txt", filepath.Join(dir, "dst.txt"),
+		[]UpdateChunk{chunk},
+	))
 
 	added, modified, deleted, moves := state.summarize()
 	require.Empty(t, added)
@@ -65,14 +69,14 @@ func TestApplyStateSupportsMoveAndWrite(t *testing.T) {
 
 func TestApplyStateAddAndDelete(t *testing.T) {
 	dir := t.TempDir()
-	state := newApplyState(dir)
+	state := newApplyState()
 
-	require.NoError(t, state.addFile("new.txt", "value\n"))
+	require.NoError(t, state.addFile("new.txt", filepath.Join(dir, "new.txt"), "value\n"))
 
 	old := filepath.Join(dir, "old.txt")
 	require.NoError(t, os.WriteFile(old, []byte("old\n"), 0o644))
-	require.NoError(t, state.deleteFile("old.txt", true))
-	require.Error(t, state.deleteFile("missing.txt", true))
+	require.NoError(t, state.deleteFile("old.txt", old, true))
+	require.Error(t, state.deleteFile("missing.txt", filepath.Join(dir, "missing.txt"), true))
 
 	require.NoError(t, state.writeToDisk())
 

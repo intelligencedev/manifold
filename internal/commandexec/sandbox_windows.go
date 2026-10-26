@@ -8,8 +8,9 @@ import "manifold/internal/config"
 // Command policy, binary validation, workspace selection, and path-like argument
 // sanitization have already run before this function is called, so execute the
 // approved command in that constrained working directory and report it as
-// unsandboxed.
-func wrapSandbox(_ config.ExecConfig, _ string, resolvedCommand string, args, _ []string, _ *sandboxNetwork) (string, []string, bool, error) {
+// unsandboxed. Every mode behaves the same here because there is no OS wrapper
+// to enable; the enforced profile tests still assert command/path policy.
+func wrapSandbox(_ config.SandboxMode, _ config.ExecConfig, _ string, resolvedCommand string, args, _ []string, _ *sandboxNetwork) (string, []string, bool, error) {
 	return resolvedCommand, append([]string(nil), args...), false, nil
 }
 

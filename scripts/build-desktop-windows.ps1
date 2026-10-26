@@ -21,7 +21,6 @@ $desktopBuildDir = Join-Path $desktopDir "build"
 $desktopBinDir = Join-Path $desktopBuildDir "bin"
 $distDir = Join-Path $projectRoot "dist"
 $appIcon = Join-Path $projectRoot "web\agentd-ui\src\assets\images\manifold_logo.png"
-$wailsVersion = "v2.12.0"
 
 if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
     throw "Go is required and must be available on PATH."
@@ -69,7 +68,7 @@ if (Test-Path -LiteralPath $desktopBinDir) {
 }
 
 $wailsArgs = @(
-    "run", "github.com/wailsapp/wails/v2/cmd/wails@$wailsVersion",
+    "tool", "wails",
     "build", "-s", "-m", "-nosyncgomod", "-skipbindings",
     "-platform", "windows/$Architecture", "-tags", $BuildTags, "-trimpath",
     "-webview2", "embed"

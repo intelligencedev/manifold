@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,7 +44,7 @@ func (t *Tool) JSONSchema() map[string]any {
 			"properties": map[string]any{
 				"file_path": map[string]any{
 					"type":        "string",
-					"description": "Path to the source file to evolve, relative to WORKDIR.",
+					"description": "Path to the source file to evolve. " + sandbox.SchemaPathHint(),
 				},
 				"context": map[string]any{
 					"type":        "string",
@@ -110,14 +109,15 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 		args.Generations = 1
 	}
 
-	// Resolve per-call base directory and sanitize the file path so evolution
-	// always happens inside the sandboxed WORKDIR.
+	// Resolve per-call base directory and the file path for the effective
+	// sandbox mode: confined modes keep evolution inside the WORKDIR; off mode
+	// accepts absolute and outside paths.
 	base := sandbox.ResolveBaseDir(ctx, t.Cfg.Workdir)
-	rel, err := sandbox.SanitizeArg(base, args.FilePath)
+	resolved, err := sandbox.ResolveToolPath(ctx, t.Cfg.Exec.Sandbox.EffectiveMode(), base, args.FilePath, false)
 	if err != nil {
 		return callResult{OK: false, Error: err.Error()}, nil
 	}
-	fullPath := filepath.Join(base, rel)
+	fullPath := resolved.Full
 
 	// Prefer provider/model from context when available so the tool matches
 	// the invoking agent/specialist configuration.

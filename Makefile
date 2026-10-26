@@ -18,9 +18,13 @@ DIST := dist
 PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
 
 GOLANGCI_LINT_VERSION := v2.12.2
+# Match the module's declared Go version: the pinned lint package loader cannot
+# decode export data emitted by a newer host compiler (for example Go 1.27).
+LINT_GOTOOLCHAIN ?= go$(shell go list -m -f '{{.GoVersion}}')
 FORGE_BUILD_TAGS ?= forge
-WAILS_VERSION := v2.12.0
-WAILS := go run github.com/wailsapp/wails/v2/cmd/wails@$(WAILS_VERSION)
+# Use the module's Wails tool and x/tools version so its package loader supports
+# the Go compiler's export data. A version-suffixed go run bypasses go.mod.
+WAILS := go tool wails
 DESKTOP_PROJECT_DIR := cmd/manifold-desktop
 DESKTOP_APP_ICON := web/agentd-ui/src/assets/images/manifold_logo.png
 DESKTOP_PLATFORM ?= darwin/arm64
@@ -109,7 +113,7 @@ lint:
 	@if ! command -v golangci-lint >/dev/null 2>&1; then \
 		echo "golangci-lint not found; run 'make tools' or install it in CI"; exit 1; \
 	fi
-	golangci-lint run --timeout=5m
+	GOTOOLCHAIN=$(LINT_GOTOOLCHAIN) golangci-lint run --timeout=5m
 
 test:
 	@echo "Running tests with race detector and coverage"

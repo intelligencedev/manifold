@@ -78,6 +78,7 @@ export interface MassBudget {
 }
 
 export interface MassPipelineConfig {
+  decision?: MassDecisionConfig;
   search: MassSearchConfig;
   collect: MassCollectConfig;
   select: MassSelectConfig;
@@ -108,6 +109,7 @@ export interface MassFeedback {
 }
 
 export interface MassJudgmentRecord {
+  decision?: MassDecisionObservation;
   id: string;
   studyId: string;
   kind: string;
@@ -119,6 +121,7 @@ export interface MassJudgmentRecord {
 }
 
 export interface MassStudy {
+  decision?: MassDecisionConfig;
   id: string;
   task: MassTask;
   generation: number;
@@ -237,9 +240,7 @@ export async function advanceMassStudy(
   return data;
 }
 
-export async function fetchMassExport(
-  id: string,
-): Promise<MassExportManifest> {
+export async function fetchMassExport(id: string): Promise<MassExportManifest> {
   const { data } = await apiClient.get<MassExportManifest>(
     `/mass/studies/${encodeURIComponent(id)}/export`,
   );
@@ -251,4 +252,42 @@ export async function fetchMassEvents(id: string): Promise<MassEvents> {
     `/mass/studies/${encodeURIComponent(id)}/events`,
   );
   return data;
+}
+
+export interface MassDecisionConfig {
+  mode: "off" | "shadow";
+  protocol: "systemone" | "openai";
+  endpoint: string;
+  model: string;
+  apiKeySecret?: string;
+  timeoutSeconds: number;
+  maxComparisons: number;
+  maxInputBytes: number;
+}
+
+export interface MassDecisionObservation {
+  stage: string;
+  config: MassDecisionConfig;
+  status: "ok" | "error" | "skipped";
+  error?: string;
+  inputHash: string;
+  inputBytes: number;
+  request?: unknown;
+  response?: unknown;
+  winner?: MassPreference["winner"];
+  probability?: number;
+  primaryMs: number;
+  elapsedMs: number;
+}
+
+export async function saveMassDecision(
+  id: string,
+  config: MassDecisionConfig,
+): Promise<MassDecisionConfig> {
+  return (
+    await apiClient.post<MassDecisionConfig>(
+      `/mass/studies/${encodeURIComponent(id)}/decision`,
+      config,
+    )
+  ).data;
 }

@@ -59,6 +59,7 @@ type PreparedCommand struct {
 	Decision         string
 	PolicyID         string
 	Sandboxed        bool
+	SandboxMode      config.SandboxMode
 	UserInstructions string
 }
 
@@ -149,7 +150,8 @@ func CommandSessionScopeFromContext(ctx context.Context) (CommandSessionScope, b
 
 func Prepare(ctx context.Context, cfg config.ExecConfig, req PrepareRequest) (PreparedCommand, error) {
 	config.ApplyExecDefaults(&cfg)
-	command, safeArgs, base, err := normalizePrepareRequest(ctx, req)
+	mode := sandbox.EffectiveSandboxMode(ctx, cfg.Sandbox.EffectiveMode())
+	command, safeArgs, base, err := normalizePrepareRequest(ctx, mode, cfg, req)
 	if err != nil {
 		return PreparedCommand{}, err
 	}
@@ -160,7 +162,7 @@ func Prepare(ctx context.Context, cfg config.ExecConfig, req PrepareRequest) (Pr
 		return PreparedCommand{}, err
 	}
 
-	launch, err := prepareLaunch(cfg, base, command, safeArgs, result.policyID)
+	launch, err := prepareLaunch(mode, cfg, base, command, safeArgs, result.policyID)
 	if err != nil {
 		return PreparedCommand{}, err
 	}
@@ -175,11 +177,12 @@ func Prepare(ctx context.Context, cfg config.ExecConfig, req PrepareRequest) (Pr
 		Decision:         result.decision,
 		PolicyID:         firstNonEmpty(approval.policyID, result.policyID),
 		Sandboxed:        launch.sandboxed,
+		SandboxMode:      mode,
 		UserInstructions: approval.userInstructions,
 	}, nil
 }
 
-func normalizePrepareRequest(ctx context.Context, req PrepareRequest) (string, []string, string, error) {
+func normalizePrepareRequest(ctx context.Context, mode config.SandboxMode, cfg config.ExecConfig, req PrepareRequest) (string, []string, string, error) {
 	command, args, err := NormalizeCommandArgs(req.Command, req.Args)
 	if err != nil {
 		return "", nil, "", err
@@ -187,7 +190,7 @@ func normalizePrepareRequest(ctx context.Context, req PrepareRequest) (string, [
 	if command == "" {
 		return "", nil, "", errors.New("command is required")
 	}
-	if err := validateBinaryName(command); err != nil {
+	if err := validateBinaryName(command, mode, hasExplicitAbsoluteCommandRule(cfg, command)); err != nil {
 		return "", nil, "", policyDeny(err.Error(), "", false)
 	}
 
@@ -205,6 +208,12 @@ func normalizePrepareRequest(ctx context.Context, req PrepareRequest) (string, [
 
 	safeArgs := make([]string, 0, len(args))
 	for _, arg := range args {
+		if !mode.PathConfinementEnabled() {
+			// No argv rewriting in off mode: tokens may be URLs, expressions,
+			// or option values as well as paths.
+			safeArgs = append(safeArgs, arg)
+			continue
+		}
 		safeArg, err := sandbox.SanitizeArg(base, arg)
 		if err != nil {
 			return "", nil, "", err
@@ -212,6 +221,46 @@ func normalizePrepareRequest(ctx context.Context, req PrepareRequest) (string, [
 		safeArgs = append(safeArgs, safeArg)
 	}
 	return command, safeArgs, base, nil
+}
+
+// isAbsoluteOrDrive reports whether p names an absolute filesystem location,
+// including a Windows drive-qualified path.
+func isAbsoluteOrDrive(p string) bool {
+	if filepath.IsAbs(p) {
+		return true
+	}
+	if runtime.GOOS == "windows" {
+		if len(p) >= 2 && p[1] == ':' {
+			return true
+		}
+	}
+	return false
+}
+
+// hasExplicitAbsoluteCommandRule reports whether the operator configured an
+// exact command rule whose first token is this absolute executable path. Only
+// such a rule may name an absolute binary; model-supplied absolute commands are
+// rejected in confined modes.
+func hasExplicitAbsoluteCommandRule(cfg config.ExecConfig, command string) bool {
+	command = strings.TrimSpace(command)
+	if !isAbsoluteOrDrive(command) {
+		return false
+	}
+	for _, rule := range cfg.CommandRules {
+		if len(rule.Pattern) == 0 {
+			continue
+		}
+		first := strings.TrimSpace(rule.Pattern[0])
+		if first == command {
+			return true
+		}
+		if filepath.IsAbs(first) || strings.ContainsAny(first, `/\`) {
+			if cleaned := filepath.Clean(first); cleaned == filepath.Clean(command) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func evaluateAndApprove(ctx context.Context, cfg config.ExecConfig, execContext string, argv []string) (evaluation, approvalResult, error) {
@@ -232,12 +281,20 @@ func evaluateAndApprove(ctx context.Context, cfg config.ExecConfig, execContext 
 	return result, approval, nil
 }
 
-func prepareLaunch(cfg config.ExecConfig, base, command string, safeArgs []string, policyID string) (preparedLaunch, error) {
-	if err := ensureRuntimeDirs(base); err != nil {
-		return preparedLaunch{}, err
+func prepareLaunch(mode config.SandboxMode, cfg config.ExecConfig, base, command string, safeArgs []string, policyID string) (preparedLaunch, error) {
+	var env []string
+	if mode.InheritParentEnv() {
+		// off: inherit the real parent environment, including PATH and HOME.
+		// This is an explicit, documented consequence of the mode and can
+		// expose user-level tool configuration and credentials to children.
+		env = append([]string(nil), os.Environ()...)
+	} else {
+		if err := ensureRuntimeDirs(base); err != nil {
+			return preparedLaunch{}, err
+		}
+		env = secureEnv(base)
 	}
-	env := secureEnv(base)
-	network, env, err := prepareSandboxNetwork(cfg, base, env)
+	network, env, err := prepareSandboxNetwork(mode, cfg, base, env)
 	if err != nil {
 		return preparedLaunch{}, err
 	}
@@ -247,12 +304,12 @@ func prepareLaunch(cfg config.ExecConfig, base, command string, safeArgs []strin
 			runCleanup(network.cleanup)
 		}
 	}()
-	resolved, err := lookPath(command, pathFromEnv(env))
+	resolved, err := resolveCommand(command, base, pathFromEnv(env))
 	if err != nil {
 		return preparedLaunch{}, policyDeny(fmt.Sprintf("command is not available: %q", command), policyID, false)
 	}
 
-	execCommand, execArgs, sandboxed, err := wrapSandbox(cfg, base, resolved, safeArgs, env, &network)
+	execCommand, execArgs, sandboxed, err := wrapSandbox(mode, cfg, base, resolved, safeArgs, env, &network)
 	if err != nil {
 		var policyErr *PolicyError
 		if errors.As(err, &policyErr) {
@@ -268,6 +325,44 @@ func prepareLaunch(cfg config.ExecConfig, base, command string, safeArgs []strin
 		cleanup:     network.cleanup,
 		sandboxed:   sandboxed,
 	}, nil
+}
+
+// resolveCommand resolves the executable. Bare names resolve against the
+// effective PATH (the inherited parent PATH in off, the secure synthetic PATH
+// otherwise). A command containing a path separator is resolved directly —
+// relative paths against the active base — and must be an executable file.
+func resolveCommand(command, base, pathValue string) (string, error) {
+	if !strings.ContainsAny(command, `/\`) {
+		return lookPath(command, pathValue)
+	}
+	candidate := command
+	if !isAbsoluteOrDrive(command) {
+		candidate = filepath.Join(base, command)
+	}
+	if abs, err := filepath.Abs(candidate); err == nil {
+		candidate = abs
+	}
+	info, err := os.Stat(candidate)
+	if err != nil {
+		return "", fmt.Errorf("%s not found", command)
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("%s is a directory", command)
+	}
+	if !isExecutableFile(info) {
+		return "", fmt.Errorf("%s is not executable", command)
+	}
+	return candidate, nil
+}
+
+// isExecutableFile reports whether a resolved command file can be executed.
+// On Windows any regular file is treated as potentially executable (extension
+// and PATHEXT resolution happen elsewhere); on Unix the execute bits count.
+func isExecutableFile(info os.FileInfo) bool {
+	if runtime.GOOS == "windows" {
+		return info.Mode().IsRegular()
+	}
+	return info.Mode().IsRegular() && info.Mode()&0o111 != 0
 }
 
 func NormalizeCommandArgs(command string, args []string) (string, []string, error) {
@@ -295,7 +390,7 @@ func hasInlineShellSyntax(command string) bool {
 	return strings.ContainsAny(command, "'\"`$;&|<>(){}[]*?\n\r")
 }
 
-func validateBinaryName(command string) error {
+func validateBinaryName(command string, mode config.SandboxMode, commandPathAllowed bool) error {
 	command = strings.TrimSpace(command)
 	if command == "" {
 		return errors.New("command is required")
@@ -304,6 +399,16 @@ func validateBinaryName(command string) error {
 		return fmt.Errorf("binary is blocked or invalid: %q", command)
 	}
 	if strings.Contains(command, "/") || strings.Contains(command, "\\") {
+		// Absolute executables are only accepted when the operator configured
+		// an exact absolute command rule for them. In off mode a relative
+		// command path resolves against the active base; confined modes only
+		// reject path-based commands even if an absolute rule exists.
+		if !mode.PathConfinementEnabled() && commandPathAllowed && isAbsoluteOrDrive(command) {
+			return nil
+		}
+		if !mode.PathConfinementEnabled() && !isAbsoluteOrDrive(command) {
+			return nil
+		}
 		return fmt.Errorf("binary is blocked or invalid: %q", command)
 	}
 	if filepath.IsAbs(command) {
@@ -387,13 +492,30 @@ func normalizeRule(rule config.ExecCommandRule, index int) (config.ExecCommandRu
 			return rule, fmt.Errorf("command policy rule %s has an empty pattern token", ruleID(rule, index))
 		}
 	}
-	if err := validateBinaryName(rule.Pattern[0]); err != nil {
+	if err := validateRuleBinary(rule.Pattern[0]); err != nil {
 		return rule, fmt.Errorf("command policy rule %s has invalid binary: %w", ruleID(rule, index), err)
 	}
 	for i := range rule.Contexts {
 		rule.Contexts[i] = strings.ToLower(strings.TrimSpace(rule.Contexts[i]))
 	}
 	return rule, nil
+}
+
+// validateRuleBinary accepts a bare binary name, an absolute path, or (for off
+// mode's relative command paths) a relative path with separators. Only an
+// absolute or relative command path may name an executable by path; a rule with
+// a path pattern matches that exact cleaned path only — it is never a basename
+// wildcard. Path confinement in enforced/permissive modes still prevents the
+// binary's use with outside paths.
+func validateRuleBinary(pattern string) error {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" {
+		return errors.New("binary is required")
+	}
+	if pattern == "." || pattern == ".." || strings.HasPrefix(pattern, "-") {
+		return fmt.Errorf("binary is blocked or invalid: %q", pattern)
+	}
+	return nil
 }
 
 func ruleID(rule config.ExecCommandRule, index int) string {
@@ -408,6 +530,16 @@ func prefixMatch(argv, pattern []string) bool {
 		return false
 	}
 	for i := range pattern {
+		if i == 0 {
+			if strings.ContainsAny(pattern[i], `/\`) {
+				if filepath.Clean(argv[i]) != filepath.Clean(pattern[i]) {
+					return false
+				}
+			} else if filepath.Base(argv[i]) != pattern[i] {
+				return false
+			}
+			continue
+		}
 		if argv[i] != pattern[i] {
 			return false
 		}
@@ -783,16 +915,31 @@ func lookPath(command, pathValue string) (string, error) {
 }
 
 // LookPath resolves command against the same PATH the sandbox gives a prepared
-// command, so a capability probe agrees with what execution will actually find.
-// os/exec.LookPath consults the process environment, which is the wrong answer
-// for a Finder-launched desktop app: it inherits a bare
-// /usr/bin:/bin:/usr/sbin:/sbin and would miss /opt/homebrew/bin, reporting a
-// tool as absent that Prepare would go on to run.
+// command in the enforced mode, so a capability probe agrees with what
+// execution will actually find. os/exec.LookPath consults the process
+// environment, which is the wrong answer for a Finder-launched desktop app: it
+// inherits a bare /usr/bin:/bin:/usr/sbin:/sbin and would miss
+// /opt/homebrew/bin, reporting a tool as absent that Prepare would go on to
+// run. Callers with an effective sandbox mode should use LookPathWithMode.
 func LookPath(command string) (string, error) {
+	if strings.ContainsRune(command, os.PathSeparator) {
+		return exec.LookPath(command)
+	}
+	return lookPath(command, securePath())
+}
+
+// LookPathWithMode resolves command the same way Prepare would for the given
+// context/mode: the inherited parent PATH in off mode, the secure synthetic
+// PATH otherwise. Explicit paths resolve directly.
+func LookPathWithMode(ctx context.Context, command string, mode config.SandboxMode) (string, error) {
+	effective := sandbox.EffectiveSandboxMode(ctx, mode)
 	// An explicit path (absolute or relative) names the file directly and must
 	// not be joined onto PATH entries, matching os/exec.LookPath's contract.
 	if strings.ContainsRune(command, os.PathSeparator) {
 		return exec.LookPath(command)
+	}
+	if effective.InheritParentEnv() {
+		return lookPath(command, os.Getenv("PATH"))
 	}
 	return lookPath(command, securePath())
 }

@@ -61,7 +61,7 @@ func TestWrapSandboxWindowsAllowsCommandExecution(t *testing.T) {
 	cfg := config.ExecConfig{Sandbox: config.ExecSandboxConfig{Enabled: &enabled}}
 	args := []string{"test", "./..."}
 
-	command, gotArgs, sandboxed, err := wrapSandbox(cfg, t.TempDir(), `C:\Go\bin\go.exe`, args, nil, nil)
+	command, gotArgs, sandboxed, err := wrapSandbox(config.SandboxModeEnforced, cfg, t.TempDir(), `C:\Go\bin\go.exe`, args, nil, nil)
 	if err != nil {
 		t.Fatalf("wrapSandbox() error = %v", err)
 	}

@@ -1,24 +1,36 @@
 package terminal
 
+import "manifold/internal/sandbox"
+
+// sandboxSchemaCommandHint reports command-arg path phrasing for the resolved
+// process sandbox mode so the terminal schema stays truthful in every mode.
+func sandboxSchemaCommandHint() string {
+	return sandbox.SchemaCommandHint()
+}
+
 func startSchema(manager *Manager) map[string]any {
+	commandHint := "Bare binary name, or a command with inline args. No shell is inserted automatically."
+	if !sandbox.ProcessSandboxMode().PathConfinementEnabled() {
+		commandHint = "Binary name or path to an executable, with optional inline args. Absolute and outside paths are allowed; absolute executables require an explicit command rule. No shell is inserted automatically."
+	}
 	maxRuntime := defaultTerminalRuntimeSeconds
 	if manager != nil && manager.cfg.MaxTerminalRuntimeSeconds > 0 {
 		maxRuntime = manager.cfg.MaxTerminalRuntimeSeconds
 	}
 	return map[string]any{
 		"name":        "terminal_start",
-		"description": "Start a policy-controlled and sandboxed PTY-backed terminal in the current project workspace. Use run_cli for short foreground commands.",
+		"description": "Start a policy-controlled PTY-backed terminal in the current project workspace. " + sandboxSchemaCommandHint() + " Use run_cli for short foreground commands.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"command": map[string]any{
 					"type":        "string",
-					"description": "Bare binary name, or a command with inline args. No shell is inserted automatically.",
+					"description": commandHint,
 				},
 				"args": map[string]any{
 					"type":        "array",
 					"items":       map[string]any{"type": "string"},
-					"description": "Additional command arguments. Path-like args must stay inside the project workspace.",
+					"description": "Additional command arguments. " + sandboxSchemaCommandHint(),
 				},
 				"stdin": map[string]any{
 					"type":        "string",

@@ -98,7 +98,10 @@ func dsn(path string, busyTimeoutMs int) string {
 	if path == ":memory:" {
 		return fmt.Sprintf("file:%s?mode=memory&cache=shared&_txlock=immediate&_timefmt=rfc3339&_pragma=busy_timeout(%d)", url.QueryEscape("manifold"), busyTimeoutMs)
 	}
-	u := url.URL{Scheme: "file", Opaque: filepath.ToSlash(path)}
+	// Use Path so URL.String escapes filename characters such as ?, #, and %.
+	// Opaque bypasses that escaping and can turn part of a filename into URI
+	// options or a fragment before SQLite opens it.
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), OmitHost: true}
 	return fmt.Sprintf("%s?_txlock=immediate&_timefmt=rfc3339&_pragma=busy_timeout(%d)", u.String(), busyTimeoutMs)
 }
 

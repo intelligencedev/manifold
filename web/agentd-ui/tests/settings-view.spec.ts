@@ -44,7 +44,11 @@ vi.mock("@/api/mcp", () => ({
 }));
 
 import SettingsView from "@/views/SettingsView.vue";
-import { fetchAgentdSettings, fetchPromptPreview } from "@/api/client";
+import {
+  fetchAgentdSettings,
+  fetchPromptPreview,
+  updateAgentdSettings,
+} from "@/api/client";
 
 afterEach(() => {
   document.documentElement.removeAttribute("data-host");
@@ -64,6 +68,98 @@ function settingsNavButton(wrapper: ReturnType<typeof mount>, label: string) {
 }
 
 describe("SettingsView", () => {
+  it("lets the operator choose the next-start sandbox mode while reporting the running one", async () => {
+    vi.mocked(fetchAgentdSettings).mockResolvedValueOnce({
+      sandboxMode: "off",
+      sandboxModeEffective: "off",
+      sandboxModePending: "enforced",
+      sandboxModeSource: "flag",
+      sandboxEnabled: false,
+    } as Awaited<ReturnType<typeof fetchAgentdSettings>>);
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await settingsNavButton(wrapper, "Timeouts & Safety").trigger("click");
+    const mode = wrapper.find<HTMLSelectElement>("#sandbox-mode");
+    // The select edits the next-start mode; it starts from the persisted
+    // next-start value and is enabled for editing.
+    expect(mode.element.disabled).toBe(false);
+    expect(mode.element.value).toBe("enforced");
+    expect(wrapper.text()).toContain("source: flag");
+    expect(wrapper.text()).toContain("Running now: off");
+    expect(wrapper.text()).toContain("Saved next-start configuration: enforced");
+    expect(wrapper.text()).toContain("Restart required");
+
+    await mode.setValue("permissive");
+    expect(wrapper.text()).toContain("Unsaved mode: permissive");
+    vi.mocked(updateAgentdSettings).mockResolvedValueOnce({
+      openaiSummaryModel: "",
+      sandboxMode: "off",
+      sandboxModeEffective: "off",
+      sandboxModePending: "permissive",
+      sandboxModeSource: "flag",
+    } as Awaited<ReturnType<typeof updateAgentdSettings>>);
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Save Changes")
+      ?.trigger("click");
+    await flushPromises();
+
+    // The running-mode echo is untouched; the choice travels as the pending
+    // next-start mode that the server persists to exec.sandbox.mode.
+    expect(updateAgentdSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sandboxMode: "off",
+        sandboxModePending: "permissive",
+      }),
+    );
+    expect(mode.element.value).toBe("permissive");
+    expect(wrapper.text()).toContain("Saved next-start configuration: permissive");
+    expect(wrapper.text()).toContain("Restart required");
+    expect(wrapper.text()).toContain("Running now: off");
+    expect(wrapper.text()).not.toContain("Unsaved mode");
+    wrapper.unmount();
+  });
+
+  it("warns when off is selected and keeps a failed save unsaved", async () => {
+    vi.mocked(fetchAgentdSettings).mockResolvedValueOnce({
+      sandboxMode: "enforced",
+      sandboxModeEffective: "enforced",
+      sandboxModePending: "enforced",
+    } as Awaited<ReturnType<typeof fetchAgentdSettings>>);
+    vi.mocked(updateAgentdSettings).mockRejectedValueOnce(new Error("Save failed"));
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await settingsNavButton(wrapper, "Timeouts & Safety").trigger("click");
+    const mode = wrapper.find<HTMLSelectElement>("#sandbox-mode");
+    await mode.setValue("off");
+    expect(wrapper.find('[role="alert"]').text()).toContain(
+      "agents can modify any file this OS user can access",
+    );
+    expect(wrapper.find('[role="alert"]').text()).toContain("including credentials");
+    await wrapper.findAll("button").find((button) => button.text() === "Save Changes")?.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Unsaved mode: off");
+    expect(wrapper.text()).toContain("Running now: enforced");
+    wrapper.unmount();
+  });
+
+  it("uses the config default when launch flags selected off and leaves an untouched mode out of saves", async () => {
+    vi.mocked(fetchAgentdSettings).mockResolvedValueOnce({
+      sandboxMode: "off",
+      sandboxModeEffective: "off",
+      sandboxModeSource: "flag",
+    } as Awaited<ReturnType<typeof fetchAgentdSettings>>);
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    await settingsNavButton(wrapper, "Timeouts & Safety").trigger("click");
+    expect(wrapper.find<HTMLSelectElement>("#sandbox-mode").element.value).toBe("enforced");
+    await wrapper.findAll("button").find((button) => button.text() === "Save Changes")?.trigger("click");
+    await flushPromises();
+    expect(updateAgentdSettings).toHaveBeenCalled();
+    expect(vi.mocked(updateAgentdSettings).mock.calls[0]?.[0]).not.toHaveProperty("sandboxModePending");
+    wrapper.unmount();
+  });
+
   it("keeps runtime execution controls together in the safety section", async () => {
     const wrapper = mount(SettingsView);
     await flushPromises();

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"manifold/internal/config"
 	"manifold/internal/sandbox"
 )
 
@@ -80,6 +81,10 @@ func fileSHA256AndLineCount(path string) (string, int, error) {
 
 type rootGuard struct {
 	roots []string
+	// mode is the resolved launch sandbox mode for path resolution. Empty
+	// resolves to enforced; off disables root confinement. It is set once at
+	// registration from the process config and is immutable for the process.
+	mode config.SandboxMode
 }
 
 func newRootGuard(roots []string) rootGuard {
@@ -101,6 +106,12 @@ func newRootGuard(roots []string) rootGuard {
 		cleaned = append(cleaned, abs)
 	}
 	return rootGuard{roots: cleaned}
+}
+
+// pathMode returns the mode used for path resolution: the guard's recorded mode
+// when set, otherwise the context restriction, otherwise enforced.
+func (g rootGuard) pathMode(ctx context.Context) config.SandboxMode {
+	return sandbox.EffectiveSandboxMode(ctx, g.mode)
 }
 
 func (g rootGuard) baseDir(ctx context.Context) (string, error) {
@@ -164,24 +175,26 @@ func cleanInputPath(p string) string {
 	return p
 }
 
-func resolvePath(base, input string) (string, string, error) {
-	cleaned := cleanInputPath(input)
-	if cleaned == "" {
-		return "", "", fmt.Errorf("empty path")
+// resolvePath resolves user-supplied tool path input against base for the
+// effective sandbox mode carried on ctx or recorded on the guard. It returns a
+// display path and the actual full filesystem path. Confined modes keep the
+// historical sanitization and containment; off mode disables root confinement
+// and accepts absolute and escaping paths, as the plan requires. Command
+// policy and approval rules are unaffected by this path resolution.
+func (g rootGuard) resolvePath(ctx context.Context, base, input string) (string, string, error) {
+	if g.pathMode(ctx).PathConfinementEnabled() {
+		// Preserve filetool's historical handling of leading separators;
+		// other path consumers reject absolute confined paths directly.
+		input = cleanInputPath(input)
 	}
-	candidate := cleaned
-	if !strings.HasPrefix(candidate, ".") && !strings.ContainsAny(candidate, `/\`) {
-		candidate = "./" + candidate
-	}
-	rel, err := sandbox.SanitizeArg(base, candidate)
+	resolved, err := sandbox.ResolveToolPath(ctx, g.pathMode(ctx), base, input, false)
 	if err != nil {
 		return "", "", err
 	}
-	if rel == "." || rel == "" {
-		return "", "", fmt.Errorf("invalid path")
+	if resolved.Full == filepath.Clean(base) {
+		return "", "", errors.New("path resolves to workdir root")
 	}
-	full := filepath.Join(base, rel)
-	return rel, full, nil
+	return resolved.Display, resolved.Full, nil
 }
 
 func readLimitedAt(path string, offset int64, maxBytes int) ([]byte, bool, error) {

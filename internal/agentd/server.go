@@ -17,6 +17,7 @@ import (
 	"manifold/internal/llm"
 	"manifold/internal/observability"
 	"manifold/internal/providerauth"
+	"manifold/internal/sandbox"
 	"manifold/internal/secrets"
 )
 
@@ -30,6 +31,12 @@ type ServerOptions struct {
 	PrimaryCredentialStore PrimaryCredentialStore
 	SingleUser             bool
 	MCPOAuthCompleted      func(serverID int64)
+	// SandboxMode is an explicit launch override for the execution sandbox
+	// mode (enforced | permissive | off). Empty means "not supplied": the
+	// process then uses MANIFOLD_SANDBOX_MODE or exec.sandbox.mode. Like every
+	// other launch input it is resolved once at startup and cannot change for
+	// the process lifetime.
+	SandboxMode string
 }
 
 // PrimaryCredentialStore persists the active primary-provider credential for
@@ -247,10 +254,19 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 		}
 	}
 
-	cfg, err := config.Load()
+	cfg, err := config.LoadWithSandboxMode(opts.SandboxMode)
 	if err != nil {
 		return nil, nil, fmt.Errorf("agentd: load config: %w", err)
 	}
+	// Resolve and freeze the sandbox mode once, before anything constructs
+	// tools, registries, or background workers. An invalid launch value fails
+	// startup here rather than warning and continuing in a different mode.
+	sandboxRes := cfg.Exec.Sandbox.Resolution
+	if err := sandbox.SetProcessSandboxMode(sandboxRes.Mode); err != nil {
+		return nil, nil, fmt.Errorf("agentd: sandbox mode: %w", err)
+	}
+	sandbox.LogLaunch(sandboxRes)
+	ctx = sandbox.WithSandboxMode(ctx, sandboxRes.Mode)
 	if opts.PrimaryCredentialStore != nil {
 		if err := hydratePrimaryCredential(&cfg, opts.PrimaryCredentialStore); err != nil {
 			return nil, nil, fmt.Errorf("agentd: load primary credential: %w", err)

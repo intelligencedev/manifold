@@ -611,6 +611,17 @@ type ExecCommandRule struct {
 }
 
 type ExecSandboxConfig struct {
+	// Mode is the canonical sandbox mode: enforced | permissive | off. It is
+	// resolved once at process launch (flag > env > YAML) and is immutable for
+	// the process lifetime; changing it requires a restart.
+	Mode SandboxMode `yaml:"mode,omitempty" json:"mode,omitempty"`
+	// Resolution records the effective mode and where it came from. It is not
+	// serialized to YAML; launch code sets it and runtime status reads it.
+	Resolution SandboxResolution `yaml:"-" json:"-"`
+	// Enabled is the deprecated compatibility alias for Mode. Omitted/true
+	// maps to enforced, false maps to permissive. Explicit mode always wins.
+	//
+	// Deprecated: use Mode.
 	Enabled           *bool                    `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	FailIfUnavailable *bool                    `yaml:"failIfUnavailable,omitempty" json:"failIfUnavailable,omitempty"`
 	ReadPaths         []string                 `yaml:"readPaths,omitempty" json:"readPaths,omitempty"`

@@ -26,7 +26,7 @@ func promptInstructionOverrides(cfg *config.Config) prompts.InstructionOverrides
 // if present). Dynamic specialist catalogs are inserted after the static prompt
 // boundary so provider system-prompt caches remain effective.
 func (a *app) composeSystemPrompt() string {
-	systemPrompt := prompts.DefaultSystemPrompt(a.cfg.Workdir, a.orchestratorSystemPrompt(), promptInstructionOverrides(a.cfg))
+	systemPrompt := prompts.DefaultSystemPromptForMode(a.cfg.Workdir, a.cfg.Exec.Sandbox.EffectiveMode(), a.orchestratorSystemPrompt(), promptInstructionOverrides(a.cfg))
 	if a.cfg.EnableTools && config.RequestInfoEnabled(a.cfg.RequestInfoEnabled) {
 		systemPrompt = prompts.EnsureRequestInfoInstructions(systemPrompt)
 	}
@@ -44,7 +44,7 @@ func (a *app) composeSystemPromptForUser(ctx context.Context, userID int64) stri
 }
 
 func (a *app) composeSystemPromptForUserWithOverride(ctx context.Context, userID int64, systemPrompt string) string {
-	return prompts.DefaultSystemPrompt(a.cfg.Workdir, systemPrompt, promptInstructionOverrides(a.cfg))
+	return prompts.DefaultSystemPromptForMode(a.cfg.Workdir, a.cfg.Exec.Sandbox.EffectiveMode(), systemPrompt, promptInstructionOverrides(a.cfg))
 }
 
 func (a *app) orchestratorSystemPrompt() string {

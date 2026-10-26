@@ -196,7 +196,10 @@
                   {{ phase }}
                 </button>
               </div>
-              <p v-if="selected.lastError" class="mt-2 text-sm text-destructive">
+              <p
+                v-if="selected.lastError"
+                class="mt-2 text-sm text-destructive"
+              >
                 {{ selected.lastError }}
               </p>
               <p
@@ -230,6 +233,14 @@
               </div>
             </div>
           </section>
+
+          <MassDecisionPanel
+            :key="selected.study.id"
+            :study-id="selected.study.id"
+            :config="selected.study.decision"
+            :running="!!selected.running"
+            @saved="selectStudy(selected.study.id)"
+          />
 
           <section
             v-if="selected.study.champion"
@@ -272,9 +283,7 @@
                   >{{ check.kind }}</span
                 >
                 <span>{{ check.name }}</span>
-                <span v-if="check.description"
-                  >— {{ check.description }}</span
-                >
+                <span v-if="check.description">— {{ check.description }}</span>
               </div>
             </div>
             <div
@@ -318,7 +327,10 @@
                   }}
                 </span>
               </div>
-              <p v-if="fb.rationale" class="mt-1 text-xs text-subtle-foreground">
+              <p
+                v-if="fb.rationale"
+                class="mt-1 text-xs text-subtle-foreground"
+              >
                 {{ fb.rationale }}
               </p>
               <p
@@ -350,6 +362,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
+import MassDecisionPanel from "@/components/mass/MassDecisionPanel.vue";
 import MassStudyForm from "@/components/mass/MassStudyForm.vue";
 import { alertDialog } from "@/lib/dialogs";
 import {
@@ -393,7 +406,11 @@ const route = useRoute();
 
 onMounted(async () => {
   const fromRoute = String(route.params.studyId ?? "");
-  await Promise.all([loadStudies(fromRoute), loadDefaults(), loadSpecialists()]);
+  await Promise.all([
+    loadStudies(fromRoute),
+    loadDefaults(),
+    loadSpecialists(),
+  ]);
 });
 
 onBeforeUnmount(stopPolling);

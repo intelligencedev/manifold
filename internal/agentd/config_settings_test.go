@@ -192,8 +192,11 @@ func TestApplyAgentdSettings_UsesNormalizedAliases(t *testing.T) {
 	if len(cfg.Exec.CommandRules) != 1 || cfg.Exec.CommandRules[0].ID != "allow-go-test" {
 		t.Fatalf("expected command rules to apply, got %+v", cfg.Exec.CommandRules)
 	}
-	if cfg.Exec.Sandbox.Enabled == nil || *cfg.Exec.Sandbox.Enabled {
-		t.Fatalf("expected sandbox enabled=false, got %+v", cfg.Exec.Sandbox.Enabled)
+	// The settings API reports the sandbox mode but must not change it: this
+	// config's mode stays whatever it was before the save (enforced default
+	// here), even though the payload carried the deprecated enabled=false.
+	if got := cfg.Exec.Sandbox.EffectiveMode(); got != config.SandboxModeEnforced {
+		t.Fatalf("settings save must not change the live sandbox mode, got %q", got)
 	}
 	if !reflect.DeepEqual(cfg.Exec.Sandbox.ReadPaths, []string{"/private/etc/ssl", "readonly-cache"}) {
 		t.Fatalf("expected sandbox read paths to apply, got %+v", cfg.Exec.Sandbox.ReadPaths)
@@ -201,7 +204,7 @@ func TestApplyAgentdSettings_UsesNormalizedAliases(t *testing.T) {
 	if cfg.Exec.Sandbox.Network.Enabled == nil || *cfg.Exec.Sandbox.Network.Enabled || len(cfg.Exec.Sandbox.Network.AllowedDomains) != 1 {
 		t.Fatalf("expected sandbox network settings, got %+v", cfg.Exec.Sandbox.Network)
 	}
-	if got := currentAgentdSettings(cfg); len(got.CommandRules) != 1 || got.CommandRules[0].ID != "allow-go-test" || got.SandboxEnabled == nil || *got.SandboxEnabled || !reflect.DeepEqual(got.SandboxReadPaths, []string{"/private/etc/ssl", "readonly-cache"}) {
+	if got := currentAgentdSettings(cfg); len(got.CommandRules) != 1 || got.CommandRules[0].ID != "allow-go-test" || got.SandboxEnabled == nil || !*got.SandboxEnabled || !reflect.DeepEqual(got.SandboxReadPaths, []string{"/private/etc/ssl", "readonly-cache"}) {
 		t.Fatalf("expected GET projection to include exec security settings, got %+v", got)
 	}
 }
@@ -281,8 +284,19 @@ func TestApplyAgentdSettingsYAML_UsesNormalizedAliases(t *testing.T) {
 		t.Fatalf("command rules should not be written to YAML map, got %#v", execCfg["commandRules"])
 	}
 	sandboxCfg, ok := execCfg["sandbox"].(map[string]any)
-	if !ok || sandboxCfg["enabled"] != false || sandboxCfg["failIfUnavailable"] != true {
+	if !ok || sandboxCfg["failIfUnavailable"] != true {
 		t.Fatalf("expected sandbox config in YAML map, got %#v", execCfg["sandbox"])
+	}
+	// Sandbox mode is launch-owned: focused settings saves write
+	// exec.sandbox.mode/enabled only when the payload explicitly requests a
+	// next-start mode via sandboxModePending (Settings > Timeouts & Safety).
+	// A plain focused save without that request leaves the file untouched.
+	// Raw configSource/configPatch edits persist a mode the same way.
+	if _, ok := sandboxCfg["enabled"]; ok {
+		t.Fatalf("focused settings must not persist sandbox enabled, got %#v", sandboxCfg)
+	}
+	if _, ok := sandboxCfg["mode"]; ok {
+		t.Fatalf("focused settings must not persist sandbox mode, got %#v", sandboxCfg)
 	}
 	networkCfg, ok := sandboxCfg["network"].(map[string]any)
 	if !ok || networkCfg["enabled"] != false {

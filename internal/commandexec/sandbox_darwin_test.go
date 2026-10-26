@@ -73,7 +73,7 @@ func TestMacOSSandboxUnavailableFailsClosedEvenWhenConfiguredFailOpen(t *testing
 	cfg := testExecConfig()
 	cfg.Sandbox.Enabled = testBool(true)
 	cfg.Sandbox.FailIfUnavailable = testBool(false)
-	_, _, sandboxed, err := wrapSandbox(cfg, t.TempDir(), "/usr/bin/true", nil, nil, nil)
+	_, _, sandboxed, err := wrapSandbox(config.SandboxModeEnforced, cfg, t.TempDir(), "/usr/bin/true", nil, nil, nil)
 	if err == nil {
 		t.Fatalf("expected missing sandbox-exec to fail closed")
 	}
@@ -226,4 +226,51 @@ func runPreparedCommand(t *testing.T, prepared PreparedCommand) (string, string,
 	cmd.Stderr = &stderr
 	err := cmd.Run()
 	return stdout.String(), stderr.String(), err
+}
+
+func TestMacOSDeveloperReadPaths(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	developer := filepath.Join(root, "Renamed Xcode.app", "Contents", "Developer")
+	if err := os.MkdirAll(developer, 0700); err != nil {
+		t.Fatal(err)
+	}
+	paths := developerReadPaths(developer)
+	for _, want := range []string{developer, filepath.Dir(developer)} {
+		found := false
+		for _, path := range paths {
+			if path == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("developer paths %q missing %q", paths, want)
+		}
+	}
+	if paths := developerReadPaths("relative/developer"); len(paths) != 0 {
+		t.Fatalf("relative path accepted: %q", paths)
+	}
+	if paths := developerReadPaths(filepath.Join(root, "missing")); len(paths) != 0 {
+		t.Fatalf("missing path accepted: %q", paths)
+	}
+}
+
+func TestMacOSSandboxSelectedDeveloperToolsAreReadOnly(t *testing.T) {
+	t.Parallel()
+	paths := selectedDeveloperReadPaths()
+	if len(paths) == 0 {
+		t.Skip("developer tools are not installed")
+	}
+	profile, err := macOSSandboxProfile(testExecConfig(), t.TempDir(), "/usr/bin/git", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if !strings.Contains(profile, fmt.Sprintf("(allow file-read* (subpath %q))", path)) {
+			t.Fatalf("profile missing developer read access for %q", path)
+		}
+		if strings.Contains(profile, fmt.Sprintf("(allow file-write* (subpath %q))", path)) {
+			t.Fatalf("profile allows developer writes to %q", path)
+		}
+	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 
 	appcodeqa "manifold/internal/codeqa"
 	"manifold/internal/codeqa/service"
@@ -55,7 +54,7 @@ func (t *Tool) JSONSchema() map[string]any {
 			"required": []string{},
 			"properties": map[string]any{
 				"mode":                 map[string]any{"type": "string", "enum": []string{string(appcodeqa.ModeJudge), string(appcodeqa.ModeGate), string(appcodeqa.ModeOptimize)}},
-				"repository_path":      map[string]any{"type": "string", "description": "Optional repo path relative to WORKDIR. Defaults to the current workdir."},
+				"repository_path":      map[string]any{"type": "string", "description": "Optional repo path. " + sandbox.SchemaPathHint() + " Defaults to the current workdir."},
 				"base_ref":             map[string]any{"type": "string", "description": "Optional git base ref. Defaults to HEAD~1."},
 				"head_ref":             map[string]any{"type": "string", "description": "Optional git head ref. Defaults to HEAD."},
 				"objective":            map[string]any{"type": "string", "description": "Goal for optimize mode. Preserve behavior unless this explicitly requests a behavior change."},
@@ -84,11 +83,11 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	base := sandbox.ResolveBaseDir(ctx, t.cfg.Workdir)
 	repoPath := base
 	if args.RepositoryPath != "" {
-		rel, err := sandbox.SanitizeArg(base, args.RepositoryPath)
+		resolved, err := sandbox.ResolveToolPath(ctx, t.cfg.Exec.Sandbox.EffectiveMode(), base, args.RepositoryPath, false)
 		if err != nil {
 			return nil, err
 		}
-		repoPath = filepath.Join(base, rel)
+		repoPath = resolved.Full
 	}
 	args.RepositoryPath = repoPath
 	return t.service.Run(ctx, 0, args, nil)

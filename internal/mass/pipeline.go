@@ -9,10 +9,11 @@ import (
 // PipelineConfig is the full study configuration, the operator-facing shape
 // used by the CLI and HTTP API (mirrors the `mass:` YAML block in the plan).
 type PipelineConfig struct {
-	Search  SearchConfig  `json:"search"`
-	Collect CollectConfig `json:"collect"`
-	Select  SelectConfig  `json:"select"`
-	Budget  Budget        `json:"budget"`
+	Decision DecisionConfig `json:"decision"`
+	Search   SearchConfig   `json:"search"`
+	Collect  CollectConfig  `json:"collect"`
+	Select   SelectConfig   `json:"select"`
+	Budget   Budget         `json:"budget"`
 	// RequireExternalAudit blocks promotion when the external audit gate fails.
 	RequireExternalAudit bool `json:"requireExternalAudit"`
 	// HumanReviewOnRegression routes champion regressions to human review.
@@ -22,6 +23,7 @@ type PipelineConfig struct {
 // DefaultPipelineConfig mirrors the plan's reference config.
 func DefaultPipelineConfig() PipelineConfig {
 	return PipelineConfig{
+		Decision: DefaultDecisionConfig(),
 		Search: SearchConfig{
 			MaxIterations:       15,
 			ComparisonsPerMatch: 3,
@@ -55,6 +57,10 @@ type Pipeline struct {
 
 // NewPipeline wires a study to its collaborators.
 func NewPipeline(study *Study, deps SearchDeps, cfg PipelineConfig) *Pipeline {
+	if cfg.Decision.Mode == "" {
+		cfg.Decision = DefaultDecisionConfig()
+	}
+	study.Decision = cfg.Decision
 	study.Search = cfg.Search
 	study.Collect = cfg.Collect
 	study.Select = cfg.Select
@@ -76,22 +82,29 @@ func (p *Pipeline) Plan() (map[string]any, error) {
 	collectRuns := p.Config.Collect.SeedsPerTask
 	rankPairs := collectRuns * (collectRuns - 1) / 2
 	est := map[string]any{
-		"studyId":           p.Study.ID,
-		"taskId":            p.Study.Task.ID,
-		"searchRuns":        searchRuns,
-		"searchComparisons": searchRuns * comparisons,
-		"collectRuns":       collectRuns,
-		"rankPairs":         rankPairs,
-		"selectedTrain":     p.Config.Select.TrainPerTask,
-		"selectedVal":       p.Config.Select.ValPerTask,
-		"note":              "estimate only; run `mass export` after search/collect for exact usage",
+		"decisionMode":             p.Config.Decision.Mode,
+		"decisionMaxCallsPerStage": p.Config.Decision.MaxComparisons,
+		"studyId":                  p.Study.ID,
+		"taskId":                   p.Study.Task.ID,
+		"searchRuns":               searchRuns,
+		"searchComparisons":        searchRuns * comparisons,
+		"collectRuns":              collectRuns,
+		"rankPairs":                rankPairs,
+		"selectedTrain":            p.Config.Select.TrainPerTask,
+		"selectedVal":              p.Config.Select.ValPerTask,
+		"note":                     "estimate only; run `mass export` after search/collect for exact usage",
 	}
 	return est, nil
 }
 
 // SearchStage runs the inner loop and persists the outcome.
 func (p *Pipeline) SearchStage(ctx context.Context, initial WorkflowSpec) (SearchOutcome, error) {
-	return RunSearch(ctx, p.Study, initial, p.Deps)
+	if err := p.Config.Decision.Validate(); err != nil {
+		return SearchOutcome{}, err
+	}
+	deps := p.Deps
+	deps.Evaluator = p.stageEvaluator("search")
+	return RunSearch(ctx, p.Study, initial, deps)
 }
 
 // CollectStage runs the champion sweep.
@@ -114,7 +127,10 @@ func (p *Pipeline) RankStage(ctx context.Context) ([]PairResult, error) {
 	if len(p.Runs) == 0 {
 		return nil, fmt.Errorf("mass: rank needs collected runs; run the collect stage first")
 	}
-	pairs, err := RankCollect(ctx, p.Deps.Evaluator, p.Study.Task, p.Runs)
+	if err := p.Config.Decision.Validate(); err != nil {
+		return nil, err
+	}
+	pairs, err := RankCollect(ctx, p.stageEvaluator("rank"), p.Study.Task, p.Runs)
 	if err != nil {
 		return pairs, err
 	}

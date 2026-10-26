@@ -53,7 +53,7 @@ func (t *Tool) Name() string { return "apply_patch" }
 func (t *Tool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "OpenAI models only. Apply one or more unified diff patches to files under the locked WORKDIR. Supports add, delete, update, and move semantics.",
+		"description": "OpenAI models only. Apply one or more unified diff patches to files. " + sandbox.SchemaPathHint() + " Supports add, delete, update, and move semantics.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -88,10 +88,19 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 		}
 	}
 
-	// Resolve per-request base directory from context, defaulting to configured workdir.
-	base, err := filepath.Abs(sandbox.ResolveBaseDir(ctx, t.Workdir))
+	// Resolve per-request base directory from context, defaulting to configured
+	// workdir. A base must be established even in off mode: the launch mode
+	// removes path containment after a valid base exists, not the need for one.
+	resolvedBase := sandbox.ResolveBaseDir(ctx, t.Workdir)
+	if strings.TrimSpace(resolvedBase) == "" {
+		return callResult{OK: false, Error: "no project base directory in context; patch tool must run inside a project"}, nil
+	}
+	base, err := filepath.Abs(resolvedBase)
 	if err != nil {
 		return callResult{OK: false, Error: fmt.Sprintf("resolve project root: %v", err)}, nil
+	}
+	resolver := func(path string) (string, string, error) {
+		return t.resolvePath(ctx, base, path)
 	}
 	parsedPatches := make([]*Patch, 0, len(patches))
 	paths := make([]string, 0, len(patches))
@@ -101,17 +110,17 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 			return callResult{OK: false, Error: err.Error()}, nil
 		}
 		for _, h := range parsed.Hunks {
-			path, err := t.normalizePath(base, h.Path)
+			_, full, err := resolver(h.Path)
 			if err != nil {
 				return callResult{OK: false, Error: err.Error()}, nil
 			}
-			paths = append(paths, filepath.Join(base, path))
+			paths = append(paths, full)
 			if h.MovePath != "" {
-				movePath, err := t.normalizePath(base, h.MovePath)
+				_, moveFull, err := resolver(h.MovePath)
 				if err != nil {
 					return callResult{OK: false, Error: err.Error()}, nil
 				}
-				paths = append(paths, filepath.Join(base, movePath))
+				paths = append(paths, moveFull)
 			}
 		}
 		parsedPatches = append(parsedPatches, parsed)
@@ -120,7 +129,7 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	unlock := filelock.Lock(paths...)
 	defer unlock()
 
-	state := newApplyState(base)
+	state := newApplyState()
 	touched := make(map[string]struct{})
 	for idx, parsed := range parsedPatches {
 		if len(parsed.Hunks) == 0 {
@@ -155,39 +164,39 @@ func (t *Tool) applyParsedPatch(ctx context.Context, base string, state *applySt
 	for _, h := range patch.Hunks {
 		switch h.Kind {
 		case hunkAdd:
-			path, err := t.normalizePath(base, h.Path)
+			path, full, err := t.resolvePath(ctx, base, h.Path)
 			if err != nil {
 				return err
 			}
 			if !t.AllowCreate {
 				return fmt.Errorf("file creation disabled: %s", path)
 			}
-			if err := state.addFile(path, h.Contents); err != nil {
+			if err := state.addFile(path, full, h.Contents); err != nil {
 				return err
 			}
 			touched[path] = struct{}{}
 		case hunkDelete:
-			path, err := t.normalizePath(base, h.Path)
+			path, full, err := t.resolvePath(ctx, base, h.Path)
 			if err != nil {
 				return err
 			}
-			if err := state.deleteFile(path, true); err != nil {
+			if err := state.deleteFile(path, full, true); err != nil {
 				return err
 			}
 			touched[path] = struct{}{}
 		case hunkUpdate:
-			path, err := t.normalizePath(base, h.Path)
+			path, full, err := t.resolvePath(ctx, base, h.Path)
 			if err != nil {
 				return err
 			}
-			movePath := ""
+			movePath, moveFull := "", ""
 			if h.MovePath != "" {
-				movePath, err = t.normalizePath(base, h.MovePath)
+				movePath, moveFull, err = t.resolvePath(ctx, base, h.MovePath)
 				if err != nil {
 					return err
 				}
 			}
-			if err := state.updateFile(path, movePath, h.Chunks); err != nil {
+			if err := state.updateFile(path, full, movePath, moveFull, h.Chunks); err != nil {
 				return err
 			}
 			touched[path] = struct{}{}
@@ -201,39 +210,32 @@ func (t *Tool) applyParsedPatch(ctx context.Context, base string, state *applySt
 	return nil
 }
 
-func (t *Tool) normalizePath(base, path string) (string, error) {
+// resolvePath normalizes a unified-diff path (including a/ and b/ prefixes and
+// move destinations) and resolves it through the shared mode-aware resolver,
+// so off mode accepts absolute and escaping paths that the confined resolver
+// would reject. It returns a display path and the full filesystem path.
+func (t *Tool) resolvePath(ctx context.Context, base, path string) (string, string, error) {
 	candidate := strings.TrimSpace(path)
 	if candidate == "" {
-		return "", fmt.Errorf("empty path")
+		return "", "", fmt.Errorf("empty path")
 	}
 	if strings.HasPrefix(candidate, "a/") || strings.HasPrefix(candidate, "b/") {
 		candidate = candidate[2:]
 	}
 	candidate = strings.TrimPrefix(candidate, "./")
-
-	if filepath.IsAbs(candidate) {
-		abs := filepath.Clean(candidate)
-		rel, err := filepath.Rel(base, abs)
-		if err != nil {
-			return "", fmt.Errorf("path %s outside workdir", path)
-		}
-		if strings.HasPrefix(rel, "..") || rel == "." && abs != base {
-			return "", fmt.Errorf("path %s escapes workdir", path)
-		}
-		candidate = rel
+	if candidate == "" {
+		return "", "", fmt.Errorf("empty path")
 	}
-
-	cleaned := filepath.Clean(candidate)
-	rel, err := sandbox.SanitizeArg(base, cleaned)
+	resolved, err := sandbox.ResolveToolPath(ctx, "", base, candidate, true)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	rel = filepath.Clean(rel)
-	rel = filepath.FromSlash(rel)
-	if rel == "." {
-		return "", fmt.Errorf("path resolves to workdir root")
+	if resolved.Full == filepath.Clean(base) {
+		return "", "", fmt.Errorf("path resolves to workdir root")
 	}
-	return rel, nil
+	// Patch paths are stable keys (reports, dedupe, move tracking): clean the
+	// sanitized form so "./x" and "x" cannot both appear under different keys.
+	return filepath.FromSlash(filepath.Clean(resolved.Display)), resolved.Full, nil
 }
 
 func collectFiles(added, modified, deleted []string, moves []moveSummary) []string {

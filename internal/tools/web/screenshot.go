@@ -46,7 +46,7 @@ func (t *screenshotTool) JSONSchema() map[string]any {
 				"height":          map[string]any{"type": "integer", "minimum": 1080, "maximum": 8192, "default": defaultScreenshotHeight},
 				"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 120, "default": 15},
 				"full_page":       map[string]any{"type": "boolean", "description": "If true (default), capture full page; otherwise capture viewport area."},
-				"output_path":     map[string]any{"type": "string", "description": "Filesystem path (relative to current project) to save PNG. Defaults to web_screenshot.png.", "default": "web_screenshot.png"},
+				"output_path":     map[string]any{"type": "string", "description": "Filesystem path to save PNG. " + sandbox.SchemaPathHint() + " Defaults to web_screenshot.png.", "default": "web_screenshot.png"},
 			},
 			"required": []string{"url"},
 		},
@@ -72,7 +72,7 @@ func (t *screenshotTool) Call(ctx context.Context, raw json.RawMessage) (any, er
 	if err != nil {
 		return map[string]any{"ok": false, "error": err.Error()}, nil
 	}
-	path, err := saveScreenshot(base, args.OutputPath, png)
+	path, err := saveScreenshot(ctx, base, args.OutputPath, png)
 	if err != nil {
 		return map[string]any{"ok": false, "error": err.Error()}, nil
 	}
@@ -172,16 +172,19 @@ func screenshotTasks(args screenshotArgs, png *[]byte) chromedp.Tasks {
 	return append(tasks, chromedp.CaptureScreenshot(png))
 }
 
-func saveScreenshot(base, outputPath string, png []byte) (string, error) {
+// saveScreenshot writes the captured PNG through the shared mode-aware path
+// resolver, so off mode accepts absolute and escaping output paths while
+// enforced/permissive keep the output inside the project root.
+func saveScreenshot(ctx context.Context, base, outputPath string, png []byte) (string, error) {
 	out := outputPath
 	if out == "" {
 		out = "web_screenshot.png"
 	}
-	rel, err := sandbox.SanitizeArg(base, out)
+	resolved, err := sandbox.ResolveToolPath(ctx, "", base, out, false)
 	if err != nil {
 		return "", fmt.Errorf("invalid output_path: %v", err)
 	}
-	fullPath := filepath.Clean(filepath.Join(base, rel))
+	fullPath := resolved.Full
 	if dir := filepath.Dir(fullPath); dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return "", fmt.Errorf("failed to create dirs: %v", err)

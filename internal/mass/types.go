@@ -215,27 +215,29 @@ type RunRecord struct {
 
 // JudgmentRecord is one persisted pairwise judgment, kept for audit.
 type JudgmentRecord struct {
-	ID         string     `json:"id"`
-	StudyID    string     `json:"studyId"`
-	Kind       string     `json:"kind"` // "pairwise" | "fixed_reference" | "external_audit"
-	LeftRunID  string     `json:"leftRunId,omitempty"`
-	RightRunID string     `json:"rightRunId,omitempty"`
-	Preference Preference `json:"preference"`
-	Judge      string     `json:"judge"` // "self" | "external"
-	CreatedAt  time.Time  `json:"createdAt"`
+	Decision   *DecisionObservation `json:"decision,omitempty"`
+	ID         string               `json:"id"`
+	StudyID    string               `json:"studyId"`
+	Kind       string               `json:"kind"` // "pairwise" | "fixed_reference" | "external_audit"
+	LeftRunID  string               `json:"leftRunId,omitempty"`
+	RightRunID string               `json:"rightRunId,omitempty"`
+	Preference Preference           `json:"preference"`
+	Judge      string               `json:"judge"` // "self" | "external"
+	CreatedAt  time.Time            `json:"createdAt"`
 }
 
 // Study is one persisted MASS study: a task, a generation, the loop state, and
 // the lineage needed to audit every trajectory it exports.
 type Study struct {
-	ID         string        `json:"id"`
-	Task       Task          `json:"task"`
-	Generation int           `json:"generation"`
-	Models     ModelRoles    `json:"models"`
-	Search     SearchConfig  `json:"search"`
-	Collect    CollectConfig `json:"collect"`
-	Select     SelectConfig  `json:"select"`
-	Budget     Budget        `json:"budget"`
+	Decision   DecisionConfig `json:"decision"`
+	ID         string         `json:"id"`
+	Task       Task           `json:"task"`
+	Generation int            `json:"generation"`
+	Models     ModelRoles     `json:"models"`
+	Search     SearchConfig   `json:"search"`
+	Collect    CollectConfig  `json:"collect"`
+	Select     SelectConfig   `json:"select"`
+	Budget     Budget         `json:"budget"`
 
 	Champion    *WorkflowSpec `json:"champion,omitempty"`
 	ChampionRun *RunRecord    `json:"championRun,omitempty"`

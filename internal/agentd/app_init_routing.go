@@ -38,6 +38,7 @@ func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	specReg.SetToolOutputTokenLimit(cfg.ToolOutputTokenLimit)
 	specReg.SetPromptOverrides(promptInstructionOverrides(cfg))
 	specReg.SetRequestInfoEnabled(config.RequestInfoEnabled(cfg.RequestInfoEnabled))
+	specReg.SetSandboxMode(cfg.Exec.Sandbox.EffectiveMode())
 	agentCallTool := registerSpecialistTools(cfg, httpClient, accessToken, tooling.registry, specReg, wsMgr)
 
 	mcpMgr := registerSharedMCPServers(ctx, cfg, mgr, tooling.baseRegistry)

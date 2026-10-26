@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"manifold/internal/judgment"
@@ -92,7 +93,13 @@ func renderWorkspace(ws Workspace) string {
 	}
 	if len(ws.Checks) > 0 {
 		b.WriteString("Contract checks:\n")
-		for name, result := range ws.Checks {
+		names := make([]string, 0, len(ws.Checks))
+		for name := range ws.Checks {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			result := ws.Checks[name]
 			status := "pass"
 			if !result.Passed {
 				status = "FAIL"

@@ -21,6 +21,7 @@ import (
 	"manifold/internal/observability"
 	"manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
+	"manifold/internal/sandbox"
 	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	"manifold/internal/tools/cli"
@@ -40,19 +41,37 @@ const (
 )
 
 func main() {
-	cfg, err := config.Load()
+	q := flag.String("q", "", "User request")
+	maxSteps := flag.Int("max-steps", 0, "Max reasoning steps; defaults to config; 0 means unbounded")
+	specialist := flag.String("specialist", "", "Name of specialist agent to use (inference-only; no tool calls unless enabled)")
+	sandboxMode := flag.String("sandbox", "", "Sandbox mode for this launch: enforced | permissive | off (overrides MANIFOLD_SANDBOX_MODE and exec.sandbox.mode; immutable for the process)")
+	flag.Parse()
+	cfg, err := config.LoadWithSandboxMode(*sandboxMode)
 	if err != nil {
 		log.Fatal().Err(err).Msg("config")
 	}
-
-	q := flag.String("q", "", "User request")
-	maxSteps := flag.Int("max-steps", cfg.MaxSteps, "Max reasoning steps; 0 means unbounded")
-	specialist := flag.String("specialist", "", "Name of specialist agent to use (inference-only; no tool calls unless enabled)")
-	flag.Parse()
+	maxStepsSet := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "max-steps" {
+			maxStepsSet = true
+		}
+	})
+	if !maxStepsSet {
+		*maxSteps = cfg.MaxSteps
+	}
 	if *q == "" {
 		fmt.Fprintln(os.Stderr, "usage: agent -q \"...\"")
 		os.Exit(2)
 	}
+
+	// Resolve and freeze the launch sandbox mode before any tool, registry, or
+	// specialist is constructed: an invalid value fails startup here rather
+	// than warning and continuing in a different mode.
+	res := cfg.Exec.Sandbox.Resolution
+	if err := sandbox.SetProcessSandboxMode(res.Mode); err != nil {
+		log.Fatal().Err(err).Msg("sandbox mode")
+	}
+	sandbox.LogLaunch(res)
 
 	if err := run(&cfg, *q, *maxSteps, *specialist); err != nil {
 		log.Fatal().Err(err).Msg("agent")
@@ -64,7 +83,7 @@ func run(cfg *config.Config, query string, maxSteps int, specialistName string) 
 		return fmt.Errorf("config is nil")
 	}
 
-	baseCtx := context.Background()
+	baseCtx := sandbox.WithSandboxMode(context.Background(), cfg.Exec.Sandbox.EffectiveMode())
 	shutdown := initObservability(baseCtx, cfg)
 	if shutdown != nil {
 		defer func() { _ = shutdown(context.Background()) }()
@@ -200,6 +219,7 @@ func newCLIRegistry(cfg *config.Config, specs cliSpecialists, httpClient *http.C
 	})
 	reg.SetMaxSteps(cfg.MaxSteps)
 	reg.SetToolOutputTokenLimit(cfg.ToolOutputTokenLimit)
+	reg.SetSandboxMode(cfg.Exec.Sandbox.EffectiveMode())
 	return reg
 }
 
@@ -240,7 +260,7 @@ type orchestratorRunRequest struct {
 
 func runOrchestrator(ctx context.Context, req orchestratorRunRequest) error {
 	cfg := req.Config
-	systemPrompt := prompts.DefaultSystemPrompt(cfg.Workdir, cfg.SystemPrompt)
+	systemPrompt := prompts.DefaultSystemPromptForMode(cfg.Workdir, cfg.Exec.Sandbox.EffectiveMode(), cfg.SystemPrompt)
 	// Specialists are discovered through the tool surface rather than named in
 	// the prompt, so the CLI orchestrator needs the catalog tool bound to its
 	// registry.

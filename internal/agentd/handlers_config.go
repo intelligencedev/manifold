@@ -133,20 +133,34 @@ type agentdSettings struct {
 	StreamRunTimeoutSeconds int `json:"streamRunTimeoutSeconds"`
 	WorkflowTimeoutSeconds  int `json:"workflowTimeoutSeconds"`
 
-	BlockBinaries                string                   `json:"blockBinaries"`
-	CommandRules                 []config.ExecCommandRule `json:"commandRules"`
-	SandboxEnabled               *bool                    `json:"sandboxEnabled,omitempty"`
-	SandboxFailIfUnavailable     *bool                    `json:"sandboxFailIfUnavailable,omitempty"`
-	SandboxReadPaths             []string                 `json:"sandboxReadPaths"`
-	SandboxNetworkEnabled        *bool                    `json:"sandboxNetworkEnabled,omitempty"`
-	SandboxNetworkAllowedDomains []string                 `json:"sandboxNetworkAllowedDomains,omitempty"`
-	MaxCommandSeconds            int                      `json:"maxCommandSeconds"`
-	OutputTruncateBytes          int                      `json:"outputTruncateBytes"`
-	ToolOutputTokenLimit         int                      `json:"toolOutputTokenLimit"`
-	MaxTerminalSessions          int                      `json:"maxTerminalSessions"`
-	MaxTerminalRuntimeSeconds    int                      `json:"maxTerminalRuntimeSeconds"`
-	TerminalIdleTTLSeconds       int                      `json:"terminalIdleTTLSeconds"`
-	TerminalOutputBufferBytes    int                      `json:"terminalOutputBufferBytes"`
+	BlockBinaries string                   `json:"blockBinaries"`
+	CommandRules  []config.ExecCommandRule `json:"commandRules"`
+	// SandboxMode reports the immutable running mode. SandboxModePending is
+	// the next-start mode: focused settings saves (Settings > Timeouts &
+	// Safety) set it to persist exec.sandbox.mode for the next launch, and
+	// config source/patch saves report it the same way. It never alters the
+	// running process.
+	SandboxMode        string `json:"sandboxMode,omitempty"`
+	SandboxModePending string `json:"sandboxModePending,omitempty"`
+	// SandboxModeEffective/SandboxModeSource report the resolved launch mode
+	// and where it came from. Read-only status: values sent here are ignored.
+	SandboxModeEffective string `json:"sandboxModeEffective,omitempty"`
+	SandboxModeSource    string `json:"sandboxModeSource,omitempty"`
+	// SandboxEnabled is the deprecated alias for SandboxMode. Omitted/true
+	// maps to enforced, false maps to permissive. Reported for compatibility;
+	// focused settings cannot change or persist it.
+	SandboxEnabled               *bool    `json:"sandboxEnabled,omitempty"`
+	SandboxFailIfUnavailable     *bool    `json:"sandboxFailIfUnavailable,omitempty"`
+	SandboxReadPaths             []string `json:"sandboxReadPaths"`
+	SandboxNetworkEnabled        *bool    `json:"sandboxNetworkEnabled,omitempty"`
+	SandboxNetworkAllowedDomains []string `json:"sandboxNetworkAllowedDomains,omitempty"`
+	MaxCommandSeconds            int      `json:"maxCommandSeconds"`
+	OutputTruncateBytes          int      `json:"outputTruncateBytes"`
+	ToolOutputTokenLimit         int      `json:"toolOutputTokenLimit"`
+	MaxTerminalSessions          int      `json:"maxTerminalSessions"`
+	MaxTerminalRuntimeSeconds    int      `json:"maxTerminalRuntimeSeconds"`
+	TerminalIdleTTLSeconds       int      `json:"terminalIdleTTLSeconds"`
+	TerminalOutputBufferBytes    int      `json:"terminalOutputBufferBytes"`
 
 	OTELServiceName string `json:"otelServiceName"`
 	ServiceVersion  string `json:"serviceVersion"`
@@ -239,6 +253,16 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	// Validate mode choices before any config-source/group persistence. A bad
+	// next-launch choice must not leave a partially saved configuration.
+	if err := validateSandboxModeSettings(payload); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := rejectLiveSandboxModeChange(payload, a.cfg.Exec.Sandbox.EffectiveMode()); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 	if !focusedSettings && strings.TrimSpace(payload.ConfigSource) != "" {
 		if err := persistConfigSource(payload.ConfigSource); err != nil {
 			writeError(w, http.StatusBadRequest, err)
@@ -267,6 +291,11 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 	payload = normalizeAgentdSettings(payload)
 	payload.CommandRules = nil
 
+	// The running sandbox mode is launch-owned: a focused settings save may
+	// echo it but must not change it. The next-start mode is edited through
+	// sandboxModePending (Settings > Timeouts & Safety) and persisted to
+	// config.yaml below. Config source/patch saves are also next-start
+	// configuration and are handled on their own paths above.
 	if err := applyAgentdSettings(a.cfg, payload); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -354,6 +383,24 @@ func decodeSettingsUpdate(current agentdSettings, raw map[string]json.RawMessage
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return agentdSettings{}, err
 	}
+	if rawMode, supplied := raw["sandboxModePending"]; supplied {
+		var requested string
+		if err := json.Unmarshal(rawMode, &requested); err != nil {
+			return agentdSettings{}, fmt.Errorf("sandboxModePending must be enforced, permissive, or off")
+		}
+		mode, err := config.ParseSandboxMode(requested)
+		if err != nil {
+			return agentdSettings{}, fmt.Errorf("sandboxModePending: %w", err)
+		}
+		payload.SandboxModePending = string(mode)
+	}
+	if _, hasAlias := raw["sandboxEnabled"]; hasAlias {
+		if _, hasMode := raw["sandboxMode"]; !hasMode {
+			// Validate a legacy-only request against the running mode rather
+			// than letting the seeded explicit mode mask an attempted change.
+			payload.SandboxMode = ""
+		}
+	}
 	for _, field := range []*string{
 		&payload.LLMAPIKey, &payload.EmbedAPIKey, &payload.RerankAPIKey,
 		&payload.DatabaseURL, &payload.SearchDSN, &payload.VectorDSN, &payload.GraphDSN,
@@ -384,6 +431,7 @@ func (a *app) currentAgentdSettings() agentdSettings {
 	settings := currentAgentdSettings(a.cfg)
 	settings.ServerConfig = a.cfg
 	settings.ConfigSource = currentConfigSource()
+	settings.SandboxModePending = configuredSandboxMode(settings.ConfigSource)
 	return settings
 }
 
@@ -405,7 +453,43 @@ func (a *app) persistedAgentdSettings() agentdSettings {
 	settings := currentAgentdSettings(&cfg)
 	settings.ServerConfig = &cfg
 	settings.ConfigSource = currentConfigSource()
+	// The sandbox mode here comes from the re-read config: it is the pending
+	// next-start value. The running process's mode and source stay attached to
+	// a.cfg (resolved at launch), so the settings view can tell them apart and
+	// show a restart notice when disk and runtime differ.
+	settings.SandboxModePending = configuredSandboxMode(settings.ConfigSource)
+	settings.SandboxMode = a.cfg.Exec.Sandbox.EffectiveMode().String()
+	settings.SandboxEnabled = a.cfg.Exec.Sandbox.EffectiveMode().LegacyEnabled()
+	settings.SandboxModeEffective = a.cfg.Exec.Sandbox.EffectiveMode().String()
+	settings.SandboxModeSource = string(a.cfg.Exec.Sandbox.Resolution.Source)
 	return settings
+}
+
+// configuredSandboxMode reports disk configuration independently of launch
+// flags/environment. A config file that never mentions the sandbox expresses no
+// next-start preference, so this returns empty and the UI falls back to the
+// running mode instead of presenting the default as an explicit selection. It
+// is display-only and never enters the runtime config.
+func configuredSandboxMode(source string) string {
+	if strings.TrimSpace(source) == "" {
+		return ""
+	}
+	var cfg struct {
+		Exec struct {
+			Sandbox config.ExecSandboxConfig `yaml:"sandbox"`
+		} `yaml:"exec"`
+	}
+	if err := yaml.Unmarshal([]byte(source), &cfg); err != nil {
+		return ""
+	}
+	if strings.TrimSpace(string(cfg.Exec.Sandbox.Mode)) == "" && cfg.Exec.Sandbox.Enabled == nil {
+		return ""
+	}
+	if err := config.ValidateSandboxMode(cfg.Exec.Sandbox); err != nil {
+		return ""
+	}
+	config.NormalizeSandboxMode(&cfg.Exec.Sandbox)
+	return string(cfg.Exec.Sandbox.Mode)
 }
 
 func currentConfigSource() string {
@@ -537,6 +621,20 @@ func validateConfigSource(source string) error {
 	}
 	if len(root) == 0 {
 		return fmt.Errorf("configuration must contain a top-level mapping")
+	}
+	// Validate the sandbox mode early so an invalid file
+	// produces a useful 400 here instead of a cryptic startup failure on the
+	// next restart.
+	var sandboxProbe struct {
+		Exec struct {
+			Sandbox config.ExecSandboxConfig `yaml:"sandbox"`
+		} `yaml:"exec"`
+	}
+	if err := yaml.Unmarshal([]byte(source), &sandboxProbe); err != nil {
+		return fmt.Errorf("invalid YAML: %w", err)
+	}
+	if err := config.ValidateSandboxModePair(sandboxProbe.Exec.Sandbox); err != nil {
+		return err
 	}
 	return nil
 }

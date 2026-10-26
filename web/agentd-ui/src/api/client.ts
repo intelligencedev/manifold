@@ -333,6 +333,18 @@ export interface AgentdSettings {
   workflowTimeoutSeconds: number;
 
   blockBinaries: string;
+  /** Resolved launch sandbox mode (enforced | permissive | off) for the running
+   * process. Read-only: send sandboxModePending to select a different mode for
+   * the next launch. */
+  sandboxMode?: string;
+  /** Next-start sandbox mode selection. Sending this persists
+   * exec.sandbox.mode to config.yaml; it applies after restart, and launch
+   * inputs (--sandbox, MANIFOLD_SANDBOX_MODE) still take precedence. */
+  sandboxModePending?: string;
+  /** Resolved running-mode source (default | config | env | flag). Read-only. */
+  sandboxModeEffective?: string;
+  sandboxModeSource?: string;
+  /** Deprecated alias for sandboxMode, derived for compatibility. */
   sandboxEnabled: boolean | null;
   sandboxFailIfUnavailable: boolean | null;
   sandboxReadPaths: string[];

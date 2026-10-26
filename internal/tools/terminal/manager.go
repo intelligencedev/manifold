@@ -71,6 +71,10 @@ type StartResult struct {
 	Chunks           []outputChunk `json:"chunks,omitempty"`
 	NextSeq          int64         `json:"next_seq,omitempty"`
 	Truncated        bool          `json:"truncated,omitempty"`
+	// Sandboxed reports whether the session command was actually wrapped by an
+	// OS sandbox; SandboxMode is the effective launch mode for this session.
+	Sandboxed   bool               `json:"sandboxed"`
+	SandboxMode config.SandboxMode `json:"sandbox_mode"`
 }
 
 type ReadResult struct {
@@ -136,20 +140,22 @@ type session struct {
 	policyID         string
 	userInstructions string
 	sandboxed        bool
+	sandboxMode      config.SandboxMode
 	cleanup          func()
-	cmd              *exec.Cmd
-	pty              *os.File
-	pid              int
-	startedAt        time.Time
-	endedAt          *time.Time
-	lastUsed         time.Time
-	exitCode         *int
-	exitError        string
-	buffer           *outputBuffer
-	done             chan struct{}
-	stopOnce         sync.Once
-	cleanupOnce      sync.Once
-	timer            *time.Timer
+
+	cmd         *exec.Cmd
+	pty         *os.File
+	pid         int
+	startedAt   time.Time
+	endedAt     *time.Time
+	lastUsed    time.Time
+	exitCode    *int
+	exitError   string
+	buffer      *outputBuffer
+	done        chan struct{}
+	stopOnce    sync.Once
+	cleanupOnce sync.Once
+	timer       *time.Timer
 }
 
 type Manager struct {

@@ -13,6 +13,7 @@ var ErrBudgetExhausted = errors.New("mass: study budget exhausted")
 // SearchDeps bundles the inner loop's collaborators. All of them sit behind
 // seams so the loop runs identically on scripted providers and production.
 type SearchDeps struct {
+	Decision  DecisionCall
 	Executor  Executor
 	Evaluator Evaluator
 	Optimizer Optimizer
@@ -162,11 +163,11 @@ func arbitrate(ctx context.Context, study *Study, deps SearchDeps, candidate *Ru
 	var prefs []Preference
 
 	if study.Search.FixedReferenceMode && reference != nil {
-		candPrefs, err := majority(ctx, deps.Evaluator, study.Task, candidate.Workspace, *reference, comparisons)
+		candPrefs, err := majority(comparisonContext(ctx, candidate.ID, "", "candidate_reference"), deps.Evaluator, study.Task, candidate.Workspace, *reference, comparisons)
 		if err != nil {
 			return Preference{}, nil, err
 		}
-		champPrefs, err := majority(ctx, deps.Evaluator, study.Task, study.ChampionRun.Workspace, *reference, comparisons)
+		champPrefs, err := majority(comparisonContext(ctx, study.ChampionRun.ID, "", "champion_reference"), deps.Evaluator, study.Task, study.ChampionRun.Workspace, *reference, comparisons)
 		if err != nil {
 			return Preference{}, nil, err
 		}
@@ -183,7 +184,7 @@ func arbitrate(ctx context.Context, study *Study, deps SearchDeps, candidate *Ru
 		// Equal standing against the reference: arbitrate directly.
 	}
 
-	direct, err := majority(ctx, deps.Evaluator, study.Task, candidate.Workspace, study.ChampionRun.Workspace, comparisons)
+	direct, err := majority(comparisonContext(ctx, candidate.ID, study.ChampionRun.ID, "candidate_champion"), deps.Evaluator, study.Task, candidate.Workspace, study.ChampionRun.Workspace, comparisons)
 	if err != nil {
 		return Preference{}, nil, err
 	}

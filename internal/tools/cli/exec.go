@@ -39,6 +39,10 @@ type ExecResult struct {
 	PolicyID         string `json:"policy_id,omitempty"`
 	RequiresApproval bool   `json:"requires_approval,omitempty"`
 	UserInstructions string `json:"user_instructions,omitempty"`
+	// Sandboxed reports whether the command was actually wrapped by an OS
+	// sandbox. SandboxMode is the effective launch mode for this execution.
+	Sandboxed   bool               `json:"sandboxed"`
+	SandboxMode config.SandboxMode `json:"sandbox_mode"`
 }
 
 type Executor interface {
@@ -168,7 +172,7 @@ func (e *ExecutorImpl) Run(ctx context.Context, req ExecRequest) (ExecResult, er
 		}
 	}
 
-	return ExecResult{OK: err == nil, ExitCode: exit, Stdout: outS, Stderr: errS, Duration: dur.Milliseconds(), Truncated: trunc, Decision: prepared.Decision, PolicyID: prepared.PolicyID, UserInstructions: prepared.UserInstructions}, nil
+	return ExecResult{OK: err == nil, ExitCode: exit, Stdout: outS, Stderr: errS, Duration: dur.Milliseconds(), Truncated: trunc, Decision: prepared.Decision, PolicyID: prepared.PolicyID, UserInstructions: prepared.UserInstructions, Sandboxed: prepared.Sandboxed, SandboxMode: prepared.SandboxMode}, nil
 }
 
 // Tool adapter ---------------------------------------------------------------

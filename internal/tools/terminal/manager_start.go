@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"manifold/internal/commandexec"
+	"manifold/internal/config"
 )
 
 type preparedStart struct {
@@ -27,6 +28,7 @@ type preparedStart struct {
 	policyID         string
 	userInstructions string
 	sandboxed        bool
+	sandboxMode      config.SandboxMode
 	cleanup          func()
 }
 
@@ -64,6 +66,7 @@ func (m *Manager) prepareStart(ctx context.Context, req StartRequest) (preparedS
 		policyID:         prepared.PolicyID,
 		userInstructions: prepared.UserInstructions,
 		sandboxed:        prepared.Sandboxed,
+		sandboxMode:      prepared.SandboxMode,
 		cleanup:          prepared.Cleanup,
 	}, nil
 }
@@ -106,6 +109,7 @@ func (m *Manager) startSessionLocked(prepared preparedStart, req StartRequest, n
 		policyID:         prepared.policyID,
 		userInstructions: prepared.userInstructions,
 		sandboxed:        prepared.sandboxed,
+		sandboxMode:      prepared.sandboxMode,
 		cleanup:          prepared.cleanup,
 		cmd:              cmd,
 		pty:              tty,
@@ -124,6 +128,8 @@ func (m *Manager) startResult(s *session) StartResult {
 		Decision:         s.decision,
 		PolicyID:         s.policyID,
 		UserInstructions: s.userInstructions,
+		Sandboxed:        s.sandboxed,
+		SandboxMode:      s.sandboxMode,
 		TerminalID:       s.id,
 		Name:             s.name,
 		PID:              s.pid,

@@ -1,6 +1,7 @@
 package prompts
 
 import (
+	"manifold/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -190,5 +191,22 @@ func TestDefaultInstructionBlocks_RoundTripAsOverrides(t *testing.T) {
 	}
 	if got, want := ToolDiscoveryUserDirective(blocks), ToolDiscoveryUserDirective(); got != want {
 		t.Fatalf("directive default did not round-trip:\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
+func TestDefaultSystemPromptForSandboxModes(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []config.SandboxMode{config.SandboxModeEnforced, config.SandboxModePermissive, config.SandboxModeOff} {
+		prompt := DefaultSystemPromptForMode("/project", mode, "")
+		if mode == config.SandboxModeOff {
+			if !strings.Contains(prompt, "path confinement is disabled") || strings.Contains(prompt, "never use an absolute path") {
+				t.Fatal("off prompt misrepresents capabilities")
+			}
+			if !strings.Contains(prompt, "Command policy and approval rules still apply") {
+				t.Fatal("missing command policy instruction")
+			}
+		} else if !strings.Contains(prompt, "never use an absolute path") {
+			t.Fatal("confined prompt lost path rules")
+		}
 	}
 }

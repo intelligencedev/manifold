@@ -19,7 +19,7 @@ func RankRoundRobin(ctx context.Context, evaluator Evaluator, task Task, runs []
 	var results []PairResult
 	for i := 0; i < len(runs); i++ {
 		for j := i + 1; j < len(runs); j++ {
-			pref, err := evaluator.Compare(ctx, task, runs[i].Workspace, runs[j].Workspace)
+			pref, err := evaluator.Compare(comparisonContext(ctx, runs[i].ID, runs[j].ID, "round_robin"), task, runs[i].Workspace, runs[j].Workspace)
 			if err != nil {
 				return results, err
 			}

@@ -2,6 +2,9 @@ package agentd
 
 import (
 	"context"
+	"errors"
+	"flag"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -38,7 +41,14 @@ func Run() {
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	server, err := Start(sigCtx, ServerOptions{OpenBrowser: true})
+	opts, err := parseLaunchOptions(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if err != nil {
+		log.Fatal().Err(err).Msg("invalid launch options")
+	}
+	server, err := Start(sigCtx, opts)
 	if err != nil {
 		log.Fatal().Err(err).Msg("initialization failed")
 	}
@@ -58,6 +68,25 @@ func Run() {
 	if runErr != nil {
 		log.Fatal().Err(runErr).Msg("server failed")
 	}
+}
+
+func parseLaunchOptions(args []string) (ServerOptions, error) {
+	flags := flag.NewFlagSet("agentd", flag.ContinueOnError)
+	mode := flags.String("sandbox", "", "Sandbox mode for this launch: enforced | permissive | off (overrides MANIFOLD_SANDBOX_MODE and exec.sandbox.mode; requires restart to change)")
+	if err := flags.Parse(args); err != nil {
+		return ServerOptions{}, err
+	}
+	if flags.NArg() != 0 {
+		return ServerOptions{}, fmt.Errorf("unexpected launch arguments: %v", flags.Args())
+	}
+	if *mode != "" {
+		parsed, err := config.ParseSandboxMode(*mode)
+		if err != nil {
+			return ServerOptions{}, err
+		}
+		*mode = string(parsed)
+	}
+	return ServerOptions{OpenBrowser: true, SandboxMode: *mode}, nil
 }
 
 func (a *app) openOnboardingBrowser(baseURL string) {

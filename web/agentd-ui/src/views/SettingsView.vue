@@ -1338,14 +1338,57 @@
               Constrain terminal commands and explicitly control network access.
             </p>
             <div class="mt-3 grid gap-4 md:grid-cols-3">
-              <label class="flex items-center gap-2 text-sm text-foreground"
-                ><input
-                  v-model="agentdSettings.sandboxEnabled"
-                  type="checkbox"
-                  class="h-4 w-4"
-                />
-                Enable sandbox</label
+              <label class="flex items-center gap-2 text-sm text-foreground">
+                <select
+                  id="sandbox-mode"
+                  v-model="sandboxModeSelection"
+                  class="h-8 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                >
+                  <option value="enforced">enforced</option>
+                  <option value="permissive">permissive</option>
+                  <option value="off">off</option>
+                </select>
+                Sandbox mode (next launch)</label
               >
+              <p class="text-xs text-subtle-foreground md:col-span-3">
+                The selected mode is saved as
+                <code class="font-mono text-[11px]">exec.sandbox.mode</code> in
+                config.yaml and applies on the next launch; the running process
+                keeps its launch-resolved mode.
+                <template v-if="agentdSettings.sandboxModeEffective">
+                  Running now: {{ agentdSettings.sandboxModeEffective }} - path confinement
+                  {{ agentdSettings.sandboxModeEffective === 'off' ? 'disabled' : 'active' }}.
+                  OS command wrapper
+                  {{ agentdSettings.sandboxModeEffective === 'enforced' ? 'required on supported platforms' : 'disabled' }}.
+                </template>
+                <template v-if="agentdSettings.sandboxModeSource"
+                  >Launch source: {{ agentdSettings.sandboxModeSource }}.
+                  <code class="font-mono text-[11px]">--sandbox=enforced|permissive|off</code>
+                  and
+                  <code class="font-mono text-[11px]">MANIFOLD_SANDBOX_MODE</code>
+                  override config.yaml.</template
+                >
+              </p>
+              <p class="text-xs text-subtle-foreground md:col-span-3" role="status">
+                <template v-if="sandboxModeSelection !== savedSandboxModeSelection">
+                  Unsaved mode: {{ sandboxModeSelection }}. Save Changes, then restart to apply.
+                </template>
+                <template v-else-if="sandboxModeSelection !== agentdSettings.sandboxModeEffective">
+                  Saved next-start configuration: {{ sandboxModeSelection }}. Restart required;
+                  launch flags and environment take precedence.
+                </template>
+                <template v-else>
+                  Next-start configuration: {{ sandboxModeSelection }}. The running process already uses this mode.
+                </template>
+              </p>
+              <p
+                v-if="sandboxModeSelection === 'off'"
+                role="alert"
+                class="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive md:col-span-3"
+              >
+                WARNING: sandbox mode off — agents can modify any file this OS user can access,
+                and child processes inherit the parent environment (including credentials).
+              </p>
               <label class="flex items-center gap-2 text-sm text-foreground"
                 ><input
                   v-model="agentdSettings.sandboxFailIfUnavailable"
@@ -2072,6 +2115,10 @@ const defaultAgentdSettings: AgentdSettings = {
   streamRunTimeoutSeconds: 0,
   workflowTimeoutSeconds: 0,
   blockBinaries: "rm,sudo,chown,chmod,dd,mkfs,mount,umount",
+  sandboxMode: "",
+  sandboxModePending: "",
+  sandboxModeEffective: "",
+  sandboxModeSource: "",
   sandboxEnabled: null,
   sandboxFailIfUnavailable: null,
   sandboxReadPaths: [],
@@ -2112,6 +2159,25 @@ const agentdSaving = ref(false);
 const agentdLoadError = ref("");
 const agentdSaveError = ref("");
 const agentdSuccess = ref("");
+const savedSandboxModeSelection = ref("enforced");
+
+// The sandbox select edits the next-start mode. It shows the persisted
+// next-start value when one is set, falling back to the config default; writing
+// it records the choice in sandboxModePending, which the save persists as
+// exec.sandbox.mode for the next launch (the running process keeps its
+// launch-resolved mode).
+const sandboxModeSelection = computed({
+  get: () =>
+    agentdSettings.value.sandboxModePending || "enforced",
+  set: (value: string) => {
+    agentdSettings.value.sandboxModePending = value;
+  },
+});
+
+function acceptAgentdSettings(data: Partial<AgentdSettings>) {
+  agentdSettings.value = normalizeAgentdSettings(data);
+  savedSandboxModeSelection.value = sandboxModeSelection.value;
+}
 
 function removeEmbedHeader(key: string) {
   const h = { ...agentdSettings.value.embedApiHeaders };
@@ -2521,7 +2587,7 @@ async function loadAgentdSettings() {
   agentdLoadError.value = "";
   try {
     const data = await fetchAgentdSettings();
-    agentdSettings.value = normalizeAgentdSettings(data);
+    acceptAgentdSettings(data);
   } catch (error: any) {
     console.warn("Failed to load agentd settings", error);
     agentdLoadError.value =
@@ -2542,7 +2608,7 @@ async function saveConfigGroup(group: string, value: unknown) {
     const saved = await updateAgentdSettings({
       configPatch: { [group]: value },
     } as Partial<AgentdSettings> as AgentdSettings);
-    agentdSettings.value = normalizeAgentdSettings(saved);
+    acceptAgentdSettings(saved);
     agentdSuccess.value = `${group} saved. Restart required.`;
   } catch (error: any) {
     agentdSaveError.value =
@@ -2564,7 +2630,7 @@ async function saveMemorySettings(payload: {
       memoryEnabled: payload.memoryEnabled,
       configPatch: payload.configPatch,
     } as Partial<AgentdSettings> as AgentdSettings);
-    agentdSettings.value = normalizeAgentdSettings(saved);
+    acceptAgentdSettings(saved);
     agentdSuccess.value = "Memory settings saved. Restart required.";
   } catch (error: any) {
     agentdSaveError.value =
@@ -2583,6 +2649,11 @@ async function saveAgentdSettings() {
   agentdSuccess.value = "";
   try {
     const payload = normalizeAgentdSettings(agentdSettings.value);
+    // Only send an edited next-launch mode. An unrelated settings save must
+    // preserve disk configuration even if another client has changed it.
+    if (sandboxModeSelection.value === savedSandboxModeSelection.value) {
+      delete payload.sandboxModePending;
+    }
     const saved = await updateAgentdSettings(payload);
     // Some servers respond to PUT with 204 No Content. In that case, `saved` will
     // be undefined/empty and we were previously resetting the form back to defaults.
@@ -2593,7 +2664,7 @@ async function saveAgentdSettings() {
       typeof saved === "object" &&
       "openaiSummaryModel" in (saved as any);
     if (looksLikeSettings) {
-      agentdSettings.value = normalizeAgentdSettings(
+      acceptAgentdSettings(
         saved as Partial<AgentdSettings>,
       );
     } else {

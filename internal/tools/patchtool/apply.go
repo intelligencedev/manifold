@@ -11,6 +11,7 @@ import (
 
 type pendingFile struct {
 	Path            string
+	Full            string
 	Content         string
 	Exists          bool
 	OriginalExists  bool
@@ -22,21 +23,21 @@ type pendingFile struct {
 	ModeSet         bool
 }
 
+// applyState accumulates pending file operations. Entries are keyed by the
+// display path reported to the caller and carry the already-resolved full
+// filesystem path, so the apply path never re-derives locations by joining a
+// key onto the workdir (which would reject the absolute/escaping paths the
+// resolver accepts in off mode).
 type applyState struct {
-	workdir string
-	files   map[string]*pendingFile
+	files map[string]*pendingFile
 }
 
-func newApplyState(workdir string) *applyState {
-	abs, err := filepath.Abs(workdir)
-	if err != nil {
-		abs = filepath.Clean(workdir)
-	}
-	return &applyState{workdir: abs, files: make(map[string]*pendingFile)}
+func newApplyState() *applyState {
+	return &applyState{files: make(map[string]*pendingFile)}
 }
 
-func (s *applyState) addFile(path, contents string) error {
-	entry, err := s.ensureEntry(path)
+func (s *applyState) addFile(path, full, contents string) error {
+	entry, err := s.ensureEntry(path, full)
 	if err != nil {
 		return err
 	}
@@ -60,8 +61,8 @@ func (s *applyState) addFile(path, contents string) error {
 	return nil
 }
 
-func (s *applyState) deleteFile(path string, report bool) error {
-	entry, err := s.ensureEntry(path)
+func (s *applyState) deleteFile(path, full string, report bool) error {
+	entry, err := s.ensureEntry(path, full)
 	if err != nil {
 		return err
 	}
@@ -80,8 +81,8 @@ func (s *applyState) deleteFile(path string, report bool) error {
 	return nil
 }
 
-func (s *applyState) updateFile(path, movePath string, chunks []UpdateChunk) error {
-	entry, err := s.ensureEntry(path)
+func (s *applyState) updateFile(path, full, movePath, moveFull string, chunks []UpdateChunk) error {
+	entry, err := s.ensureEntry(path, full)
 	if err != nil {
 		return err
 	}
@@ -98,7 +99,7 @@ func (s *applyState) updateFile(path, movePath string, chunks []UpdateChunk) err
 	}
 
 	if movePath != "" && movePath != path {
-		dest, err := s.ensureEntry(movePath)
+		dest, err := s.ensureEntry(movePath, moveFull)
 		if err != nil {
 			return err
 		}
@@ -132,18 +133,21 @@ func (s *applyState) updateFile(path, movePath string, chunks []UpdateChunk) err
 	return nil
 }
 
-func (s *applyState) ensureEntry(path string) (*pendingFile, error) {
+func (s *applyState) ensureEntry(path, full string) (*pendingFile, error) {
 	if entry, ok := s.files[path]; ok {
 		return entry, nil
 	}
-	full, err := resolveUnderRoot(s.workdir, path)
-	if err != nil {
-		return nil, err
+	full = strings.TrimSpace(full)
+	if full == "" {
+		return nil, fmt.Errorf("empty path")
+	}
+	if abs, err := filepath.Abs(full); err == nil {
+		full = abs
 	}
 	data, err := os.ReadFile(full)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			entry := &pendingFile{Path: path, Exists: false, OriginalExists: false}
+			entry := &pendingFile{Path: path, Full: full, Exists: false, OriginalExists: false}
 			s.files[path] = entry
 			return entry, nil
 		}
@@ -156,6 +160,7 @@ func (s *applyState) ensureEntry(path string) (*pendingFile, error) {
 	}
 	entry := &pendingFile{
 		Path:           path,
+		Full:           full,
 		Content:        string(data),
 		Exists:         true,
 		OriginalExists: true,
@@ -197,11 +202,7 @@ func (s *applyState) removeFile(entry *pendingFile) error {
 		// Nothing to remove on disk.
 		return nil
 	}
-	target, err := resolveUnderRoot(s.workdir, entry.Path)
-	if err != nil {
-		return err
-	}
-	err = os.Remove(target)
+	err := os.Remove(entry.Full)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			if entry.OriginalExists {
@@ -215,62 +216,17 @@ func (s *applyState) removeFile(entry *pendingFile) error {
 }
 
 func (s *applyState) writeFile(entry *pendingFile) error {
-	target, err := resolveUnderRoot(s.workdir, entry.Path)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(entry.Full), 0o755); err != nil {
 		return fmt.Errorf("failed to create directories for %s: %w", entry.Path, err)
 	}
 	mode := entry.Mode
 	if !entry.ModeSet {
 		mode = 0o644
 	}
-	if err := os.WriteFile(target, []byte(entry.Content), mode); err != nil {
+	if err := os.WriteFile(entry.Full, []byte(entry.Content), mode); err != nil {
 		return fmt.Errorf("failed to write %s: %w", entry.Path, err)
 	}
 	return nil
-}
-
-func resolveUnderRoot(absRoot, relPath string) (string, error) {
-	relPath = strings.TrimSpace(relPath)
-	if relPath == "" {
-		return "", fmt.Errorf("empty path")
-	}
-	if filepath.IsAbs(relPath) {
-		return "", fmt.Errorf("absolute paths are not allowed: %s", relPath)
-	}
-
-	cleanRel := filepath.Clean(relPath)
-	if cleanRel == "." {
-		return "", fmt.Errorf("path resolves to root")
-	}
-	if cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(os.PathSeparator)) {
-		return "", fmt.Errorf("path escapes root: %s", relPath)
-	}
-
-	// absRoot is expected to already be absolute, but enforce it defensively.
-	root, err := filepath.Abs(absRoot)
-	if err != nil {
-		root = filepath.Clean(absRoot)
-	}
-
-	candidate, err := filepath.Abs(filepath.Join(root, cleanRel))
-	if err != nil {
-		return "", fmt.Errorf("resolve path %s: %w", relPath, err)
-	}
-	relToRoot, err := filepath.Rel(root, candidate)
-	if err != nil {
-		return "", fmt.Errorf("resolve path %s: %w", relPath, err)
-	}
-	if relToRoot == "." {
-		return "", fmt.Errorf("path resolves to root")
-	}
-	if relToRoot == ".." || strings.HasPrefix(relToRoot, ".."+string(os.PathSeparator)) {
-		return "", fmt.Errorf("path escapes root: %s", relPath)
-	}
-
-	return candidate, nil
 }
 
 func (s *applyState) summarize() (added, modified, deleted []string, moves []moveSummary) {

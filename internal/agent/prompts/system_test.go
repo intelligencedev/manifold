@@ -1,11 +1,12 @@
 package prompts
 
 import (
-	"manifold/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"manifold/internal/config"
 )
 
 func TestDefaultSystemPrompt_IncludesHTMLRenderingInstructions(t *testing.T) {
@@ -65,7 +66,7 @@ func TestDefaultSystemPrompt_UsesConfiguredBaseOverride(t *testing.T) {
 	prompt := DefaultSystemPrompt("/tmp/workdir", "custom", InstructionOverrides{
 		BaseSystem: "Base at {{workdir}}.",
 	})
-	if prompt != "Base at /tmp/workdir.\n\ncustom" {
+	if prompt != EnsureCurrentDate("Base at /tmp/workdir.\n\ncustom") {
 		t.Fatalf("unexpected prompt override: %q", prompt)
 	}
 }

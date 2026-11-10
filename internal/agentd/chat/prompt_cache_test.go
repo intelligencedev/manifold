@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"manifold/internal/agent/prompts"
 	"manifold/internal/config"
 	"manifold/internal/tools"
 )
@@ -115,4 +116,21 @@ func TestComposeSystemPromptSkipsTheCatalogWhenToolsAreOff(t *testing.T) {
 	layers := cacheTestLayers(cacheTestRegistry("mcp_remote"))
 	layers.EnableTools = false
 	require.Nil(t, tools.DiscoveryCatalogNames(ComposeSystemPrompt(&config.Config{}, "base", layers)))
+}
+
+func TestComposeSystemPromptRefreshesDateBeforeCatalog(t *testing.T) {
+	t.Parallel()
+
+	for _, base := range []string{"base", "base\n\n[current_date]\nCurrent date: 2000-01-01\n[/current_date]"} {
+		layers := cacheTestLayers(cacheTestRegistry("mcp_remote"))
+		stored := ComposeSystemPrompt(&config.Config{}, base, layers)
+		again := ComposeSystemPrompt(&config.Config{}, stored, layers)
+		require.Equal(t, stored, again)
+		require.Equal(t, 1, strings.Count(again, "[current_date]"))
+		require.NotContains(t, again, "2000-01-01")
+		prefix, catalog := tools.SplitAtDiscoveryCatalog(again)
+		require.Contains(t, prefix, "Current date: ")
+		require.NotContains(t, catalog, "[current_date]")
+		require.True(t, strings.HasPrefix(prefix, prompts.EnsureCurrentDate(base)))
+	}
 }

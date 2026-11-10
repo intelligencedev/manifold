@@ -1,8 +1,11 @@
 package agentd
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"manifold/internal/auth"
 	"manifold/internal/llm"
@@ -141,7 +144,15 @@ func (a *app) ensureTemporaryChatProject(r *http.Request, userID *int64, owner i
 	if err != nil {
 		return persist.ChatSession{}, err
 	}
-	return a.chatStore.SetSessionProject(r.Context(), userID, sess.ID, project.ID)
+	updated, err := a.chatStore.SetSessionProject(r.Context(), userID, sess.ID, project.ID)
+	if err != nil {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer cancel()
+		if cleanupErr := a.projectsService.DeleteTemporaryProject(ctx, owner, project.ID); cleanupErr != nil {
+			err = errors.Join(err, cleanupErr)
+		}
+	}
+	return updated, err
 }
 
 func applySessionProject(w http.ResponseWriter, req chatRunRequest, sessionProjectID string) (chatRunRequest, bool) {

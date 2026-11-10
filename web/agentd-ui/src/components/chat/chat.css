@@ -1921,7 +1921,15 @@
    Pinned between the transcript and the composer so a blocked run is visible
    wherever the transcript is scrolled, and sits next to the input it locks. */
 .approval-dock {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  /* This card is outside the scrolling transcript, inside a clipped flex
+     column. Bound it to the pane and scroll the entire approval so long tool
+     payloads cannot push the choices and submit button out of reach. */
+  min-height: 0;
+  max-height: 50%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   /* .chat-content-column centers and caps the width to match the transcript
      and composer; this only adds the outer spacing and the card chrome. */
   margin-bottom: 0.5rem;

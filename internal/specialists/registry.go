@@ -668,7 +668,7 @@ func (a *Agent) buildMessages(history []llm.Message, user string) []llm.Message 
 	}
 	msgs := make([]llm.Message, 0, len(history)+2)
 	if sys := strings.TrimSpace(a.System); sys != "" {
-		msgs = append(msgs, llm.Message{Role: "system", Content: sys})
+		msgs = append(msgs, llm.Message{Role: "system", Content: prompts.EnsureCurrentDate(sys)})
 	}
 	msgs = append(msgs, history...)
 	if strings.TrimSpace(user) != "" {

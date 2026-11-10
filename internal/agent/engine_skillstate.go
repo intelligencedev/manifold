@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"manifold/internal/agent/prompts"
 	"manifold/internal/agent/skillstate"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
@@ -47,6 +48,7 @@ func (e *Engine) skillStateSpec() skillstate.Spec {
 	if strings.TrimSpace(spec.Instructions) == "" {
 		spec.Instructions = e.System
 	}
+	spec.Instructions = prompts.EnsureCurrentDate(spec.Instructions)
 	if len(spec.Actions) == 0 && e.Tools != nil {
 		spec.Actions = e.Tools.Schemas()
 	}

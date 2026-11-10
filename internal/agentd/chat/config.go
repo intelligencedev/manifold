@@ -68,13 +68,14 @@ type PromptLayers struct {
 // The catalog goes last, after the instruction blocks. It is the agent's tool
 // reference, and it belongs in the cached prefix: the loaded tools it defines in
 // full are fixed for the life of the process, and the names it lists for the
-// rest are cheap. What the prefix must never carry is anything that changes
-// per turn, which is what ComposeUserPromptContext is for.
+// rest are cheap. The system date is refreshed once per day; context that
+// changes per turn belongs in ComposeUserPromptContext.
 //
 // The skill-discovery block is not included here: it depends on a checked-out
 // project and is applied by applySkillsMode after this layering.
 func ComposeSystemPrompt(cfg *config.Config, base string, layers PromptLayers) string {
-	systemPrompt := ensureMemoryInstructions(cfg, base, layers.Memory)
+	systemPrompt := prompts.EnsureCurrentDate(base)
+	systemPrompt = ensureMemoryInstructions(cfg, systemPrompt, layers.Memory)
 	systemPrompt = ensureDiscoveryInstructions(cfg, systemPrompt, layers.EnableTools, layers.AutoDiscover)
 	systemPrompt = ensureRequestInfoInstructions(systemPrompt, layers.EnableTools, layers.RequestInfo)
 	return ensureToolCatalog(systemPrompt, layers)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -160,6 +161,13 @@ func TestDeleteChatSessionDeletesTemporaryProject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateProjectKind: %v", err)
 	}
+	root, err := projectService.ContentRoot(ctx, systemUserID, project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := projectService.UploadFile(ctx, systemUserID, project.ID, "nested", "output.txt", strings.NewReader("session output")); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := chatStore.EnsureSession(ctx, nil, "sess-temp", "Chat"); err != nil {
 		t.Fatalf("EnsureSession: %v", err)
 	}
@@ -181,6 +189,9 @@ func TestDeleteChatSessionDeletesTemporaryProject(t *testing.T) {
 	}
 	if len(temporaryProjects) != 0 {
 		t.Fatalf("expected temporary project to be deleted, got %#v", temporaryProjects)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatalf("expected temporary project folder to be removed, got %v", err)
 	}
 }
 

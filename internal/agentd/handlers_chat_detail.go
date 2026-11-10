@@ -368,32 +368,8 @@ func (a *app) handleChatSession(
 	case http.MethodPatch:
 		a.patchChatSession(w, r, currentUser, userID, sessionID)
 	case http.MethodDelete:
-		sess, err := a.chatStore.GetSession(r.Context(), userID, sessionID)
-		if err != nil {
-			writeChatDetailStoreError(w, r, err, sessionID, "get_chat_session")
-			return
-		}
-		deleteProject, err := a.shouldDeleteTemporaryChatProject(r.Context(), chatRequestOwner(currentUser, userID), sess)
-		if err != nil {
-			log.Error().Err(err).Str("session", sessionID).Str("project_id", sess.ProjectID).Msg("check_temporary_chat_project")
-			http.Error(w, "internal server error", http.StatusInternalServerError)
-			return
-		}
-		if err := a.chatStore.DeleteSession(r.Context(), userID, sessionID); err != nil {
+		if err := a.deleteChatSession(r.Context(), userID, chatRequestOwner(currentUser, userID), sessionID); err != nil {
 			writeChatDetailStoreError(w, r, err, sessionID, "delete_chat_session")
-			return
-		}
-		if err := a.deleteCommandPolicySessionOverride(r.Context(), userID, sessionID); err != nil {
-			log.Error().Err(err).Str("session", sessionID).Msg("delete_command_policy_session_override")
-			http.Error(w, "internal server error", http.StatusInternalServerError)
-			return
-		}
-		if deleteProject {
-			err = a.projectsService.DeleteTemporaryProject(r.Context(), chatRequestOwner(currentUser, userID), strings.TrimSpace(sess.ProjectID))
-		}
-		if err != nil {
-			log.Error().Err(err).Str("session", sessionID).Str("project_id", sess.ProjectID).Msg("delete_temporary_chat_project")
-			http.Error(w, "internal server error", http.StatusInternalServerError)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

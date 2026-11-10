@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,9 +20,11 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/persistence/databases"
+	"manifold/internal/projects"
 	"manifold/internal/testhelpers"
 	"manifold/internal/tools"
 	"manifold/internal/tools/cli"
+	"manifold/internal/workspaces"
 )
 
 type agentRunScriptedProvider struct {
@@ -157,12 +161,13 @@ func TestAgentRunHandlerUsesSharedDevMockFallback(t *testing.T) {
 func TestAgentRunHandlerDeletesEphemeralSessionAfterSuccess(t *testing.T) {
 	t.Parallel()
 
+	workdir := t.TempDir()
 	chatStore := newPromptHandlerChatStore()
 	baseProvider := &testhelpers.FakeProvider{Resp: llm.Message{Role: "assistant", Content: "temporary response"}}
 	baseTools := tools.NewRegistry()
 	a := &app{
 		cfg: &config.Config{
-			Workdir:  ".",
+			Workdir:  workdir,
 			MaxSteps: 2,
 			LLMClient: config.LLMClientConfig{
 				Provider: "openai",
@@ -175,6 +180,8 @@ func TestAgentRunHandlerDeletesEphemeralSessionAfterSuccess(t *testing.T) {
 		llm:              baseProvider,
 		baseToolRegistry: baseTools,
 		chatStore:        chatStore,
+		projectsService:  projects.NewService(workdir, ""),
+		workspaceManager: workspaces.NewManager(&config.Config{Workdir: workdir}),
 		chatMemory:       memory.NewManager(chatStore, baseProvider, memory.Config{}),
 		runs:             newRunStore(),
 		engine: &agent.Engine{
@@ -201,6 +208,13 @@ func TestAgentRunHandlerDeletesEphemeralSessionAfterSuccess(t *testing.T) {
 	}
 	if msgs := chatStore.messages[sessionID]; len(msgs) != 0 {
 		t.Fatalf("expected ephemeral session messages to be removed, got %d", len(msgs))
+	}
+	entries, err := os.ReadDir(filepath.Join(workdir, "users", "0", "projects"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected ephemeral project folders to be removed, got %v", entries)
 	}
 }
 

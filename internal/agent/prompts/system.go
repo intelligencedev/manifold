@@ -320,6 +320,7 @@ func DefaultSystemPrompt(workdir, override string, overrides ...InstructionOverr
 // path confinement, so the agent is told absolute and outside paths are usable
 // instead of being instructed to stay inside the workdir. Everything else,
 // including command policy and approval language, is identical.
+// The current system date is added after both base and specialist overrides.
 func DefaultSystemPromptForMode(workdir string, mode config.SandboxMode, override string, overrides ...InstructionOverrides) string {
 	promptOverrides := firstOverride(overrides)
 	base := renderDefaultBaseSystemPrompt(workdir, mode)
@@ -329,7 +330,7 @@ func DefaultSystemPromptForMode(workdir string, mode config.SandboxMode, overrid
 	if trimmed := strings.TrimSpace(override); trimmed != "" {
 		base = combinePromptSections(base, trimmed)
 	}
-	return base
+	return EnsureCurrentDate(base)
 }
 
 func renderDefaultBaseSystemPrompt(workdir string, mode config.SandboxMode) string {

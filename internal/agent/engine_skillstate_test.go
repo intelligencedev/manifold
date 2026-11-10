@@ -285,6 +285,7 @@ func TestSkillStateRunUsesToolRegistryAsActionSpace(t *testing.T) {
 	require.Contains(t, provider.calls[0][0].Content, "shelf_op",
 		"registry tools are described in the specification instead")
 	require.Contains(t, provider.calls[0][0].Content, "Track shelf occupancy.")
+	require.Contains(t, provider.calls[0][0].Content, "Current date: ")
 }
 
 func TestSkillStateSpecFallsBackToEngineSystemPrompt(t *testing.T) {
@@ -299,6 +300,7 @@ func TestSkillStateSpecFallsBackToEngineSystemPrompt(t *testing.T) {
 	_, err := engine.Run(context.Background(), "go", nil)
 	require.NoError(t, err)
 	require.Contains(t, provider.calls[0][0].Content, "You are a warehouse agent.")
+	require.Contains(t, provider.calls[0][0].Content, "Current date: ")
 }
 
 func TestSkillStateRunStreamsReasoning(t *testing.T) {

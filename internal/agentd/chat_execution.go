@@ -570,7 +570,7 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 	userID := exec.UserID
 	checkedOutWorkspace := exec.CheckedOutWorkspace
 	if req.EphemeralSession {
-		defer cleanupEphemeralChatSession(a.chatStore, userID, req.SessionID)
+		defer a.cleanupEphemeralChatSession(runCtx, userID, req.SessionID)
 	}
 	stream, err := newChatSSEWriter(w)
 	if err != nil {
@@ -674,7 +674,7 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 	userID := exec.UserID
 	checkedOutWorkspace := exec.CheckedOutWorkspace
 	if req.EphemeralSession {
-		defer cleanupEphemeralChatSession(a.chatStore, userID, req.SessionID)
+		defer a.cleanupEphemeralChatSession(runCtx, userID, req.SessionID)
 	}
 	attachChatEngineRuntime(a.chatDeps(), chatEngineAttachConfig{
 		Engine: eng,

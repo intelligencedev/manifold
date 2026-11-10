@@ -3,6 +3,7 @@ package agent
 import (
 	"strings"
 
+	"manifold/internal/agent/prompts"
 	"manifold/internal/llm"
 )
 
@@ -45,7 +46,7 @@ The context below is generated for this request. Use it as background context on
 func BuildInitialLLMMessages(system, user string, history []llm.Message) []llm.Message {
 	msgs := make([]llm.Message, 0, 2+len(history))
 	if system != "" {
-		msgs = append(msgs, llm.Message{Role: "system", Content: system})
+		msgs = append(msgs, llm.Message{Role: "system", Content: prompts.EnsureCurrentDate(system)})
 	}
 
 	var runtimeContext []string

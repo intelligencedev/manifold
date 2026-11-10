@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"manifold/internal/agent/prompts"
 	"manifold/internal/llm"
 )
 
@@ -13,7 +14,7 @@ func TestBuildInitialLLMMessages(t *testing.T) {
 	if len(msgs) != 3 {
 		t.Fatalf("expected 3 messages, got %d", len(msgs))
 	}
-	if msgs[0].Role != "system" || msgs[0].Content != "sys" {
+	if msgs[0].Role != "system" || msgs[0].Content != prompts.EnsureCurrentDate("sys") {
 		t.Fatalf("unexpected system msg: %#v", msgs[0])
 	}
 	// History message should be annotated with [CONVERSATION HISTORY]
@@ -55,6 +56,15 @@ func TestBuildInitialLLMMessagesAlwaysAnnotatesCurrentRequest(t *testing.T) {
 	}
 	if !strings.HasSuffix(msgs[1].Content, "hello") {
 		t.Fatalf("user typed body must remain intact: %s", msgs[1].Content)
+	}
+}
+
+func TestBuildInitialLLMMessagesRefreshesSystemDate(t *testing.T) {
+	t.Parallel()
+	const stored = "instructions\n\n[current_date]\nCurrent date: 2000-01-01\n[/current_date]"
+	msgs := BuildInitialLLMMessages(stored, "hello", nil)
+	if msgs[0].Content != prompts.EnsureCurrentDate(stored) || strings.Count(msgs[0].Content, "[current_date]") != 1 {
+		t.Fatalf("expected one refreshed system date, got %q", msgs[0].Content)
 	}
 }
 
@@ -103,7 +113,7 @@ func TestBuildInitialLLMMessagesMovesHistorySystemContextToCurrentRequest(t *tes
 	if len(msgs) != 4 {
 		t.Fatalf("expected 4 messages after moving synthetic system context, got %d: %#v", len(msgs), msgs)
 	}
-	if msgs[0].Role != "system" || msgs[0].Content != "stable system" {
+	if msgs[0].Role != "system" || msgs[0].Content != prompts.EnsureCurrentDate("stable system") {
 		t.Fatalf("expected stable system message unchanged, got %#v", msgs[0])
 	}
 	for _, msg := range msgs[1:] {

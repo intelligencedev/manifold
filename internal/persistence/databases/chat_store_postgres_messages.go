@@ -407,3 +407,17 @@ WHERE id = $1`
 	}
 	return persistence.ErrNotFound
 }
+
+// precedingUserID is called after the session access check.
+func (s *pgChatStore) precedingUserID(ctx context.Context, sessionID, assistantID string) (string, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, `
+SELECT id FROM chat_messages
+WHERE session_id = $1 AND lower(btrim(role)) = 'user'
+  AND (created_at, id) < (SELECT created_at, id FROM chat_messages WHERE session_id = $1 AND id = $2)
+ORDER BY created_at DESC, id DESC LIMIT 1`, sessionID, assistantID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}

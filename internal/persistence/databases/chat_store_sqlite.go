@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 	duration_ms INTEGER NULL
 );
 CREATE INDEX IF NOT EXISTS chat_messages_session_created_idx ON chat_messages(session_id, created_at);
+CREATE INDEX IF NOT EXISTS chat_messages_session_julian_idx ON chat_messages(session_id, julianday(created_at));
+CREATE INDEX IF NOT EXISTS chat_messages_previous_user_idx ON chat_messages(session_id, julianday(created_at)) WHERE lower(trim(role)) = 'user';
 CREATE INDEX IF NOT EXISTS chat_sessions_user_updated_idx ON chat_sessions(user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS chat_sessions_user_created_idx ON chat_sessions(user_id, created_at DESC);
 `)
@@ -292,6 +294,7 @@ func (s *sqliteChatStore) ListMessagesBefore(ctx context.Context, userID *int64,
 		FROM chat_messages m
 		JOIN chat_messages cursor ON cursor.session_id = ? AND cursor.id = ?
 		WHERE m.session_id = ?
+			AND julianday(m.created_at) <= julianday(cursor.created_at)
 			AND (julianday(m.created_at) < julianday(cursor.created_at)
 				OR (julianday(m.created_at) = julianday(cursor.created_at) AND m.rowid < cursor.rowid))
 		ORDER BY julianday(m.created_at) DESC, m.rowid DESC
@@ -600,4 +603,20 @@ func scanSQLiteChatSession(row interface {
 		session.UserID = &v
 	}
 	return session, nil
+}
+
+// precedingUserID is called after the session access check.
+func (s *sqliteChatStore) precedingUserID(ctx context.Context, sessionID, assistantID string) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `
+SELECT m.id FROM chat_messages cursor
+JOIN chat_messages m ON m.session_id = cursor.session_id
+WHERE cursor.session_id = ?1 AND cursor.id = ?2 AND lower(trim(m.role)) = 'user'
+  AND julianday(m.created_at) <= julianday(cursor.created_at)
+  AND (julianday(m.created_at), m.rowid) < (julianday(cursor.created_at), cursor.rowid)
+ORDER BY julianday(m.created_at) DESC, m.rowid DESC LIMIT 1`, sessionID, assistantID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
 }

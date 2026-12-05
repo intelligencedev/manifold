@@ -3,6 +3,7 @@ package databases
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -80,6 +81,26 @@ func (s *pgLLMRequestStore) AppendLLMRequest(ctx context.Context, req persistenc
 		payload, req.Redacted, createdAt,
 	)
 	return err
+}
+
+func (s *pgLLMRequestStore) CountPageRequests(ctx context.Context, userID *int64, sessionID string, page []persistence.ChatMessage) (map[string]int, error) {
+	parents, err := pageRequestParents(ctx, s.chat, userID, sessionID, page)
+	if err != nil || len(parents) == 0 {
+		return nil, err
+	}
+	if err := s.Init(ctx); err != nil {
+		return nil, err
+	}
+	input, err := json.Marshal(parents)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `WITH page AS (SELECT key AS id, value AS parent FROM jsonb_each_text($1::jsonb)) `+pageRequestCountSQL, string(input), sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanPageRequestCounts(rows)
 }
 
 func (s *pgLLMRequestStore) ListLLMRequestsForMessage(ctx context.Context, userID *int64, sessionID string, messageID string) ([]persistence.LLMRequest, error) {

@@ -48,3 +48,71 @@ func sortLLMRequestsByCreatedAt(out []persistence.LLMRequest) {
 		return out[i].CreatedAt.Before(out[j].CreatedAt)
 	})
 }
+
+// Directly linked requests take precedence over legacy parent-only snapshots.
+const pageRequestCountSQL = `
+SELECT id, COALESCE(NULLIF((
+	SELECT COUNT(*) FROM llm_requests WHERE session_id = $2 AND message_id = page.id
+), 0), (
+	SELECT COUNT(*) FROM llm_requests WHERE session_id = $2 AND message_id = ''
+	AND page.parent <> '' AND parent_user_message_id = page.parent
+)) FROM page`
+
+func scanPageRequestCounts(rows interface {
+	Next() bool
+	Scan(...any) error
+	Err() error
+}) (map[string]int, error) {
+	counts := make(map[string]int)
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		counts[id] = n
+	}
+	return counts, rows.Err()
+}
+
+func pageRequestParents(ctx context.Context, chat persistence.ChatStore, userID *int64, sessionID string, page []persistence.ChatMessage) (map[string]string, error) {
+	if chat != nil {
+		if _, err := chat.GetSession(ctx, userID, sessionID); err != nil {
+			return nil, err
+		}
+	}
+	parents := make(map[string]string)
+	parent := ""
+	known := chat == nil
+	for _, msg := range page {
+		switch strings.ToLower(strings.TrimSpace(msg.Role)) {
+		case "user":
+			if chat != nil {
+				parent = msg.ID
+			}
+			known = true
+		case "assistant":
+			// Only the first group of replies can have its parent outside the page.
+			if !known {
+				id, err := pageBoundaryParent(ctx, chat, userID, sessionID, msg.ID)
+				if err != nil {
+					return nil, err
+				}
+				parent = id
+				known = true
+			}
+			parents[msg.ID] = parent
+		}
+	}
+	return parents, nil
+}
+
+func pageBoundaryParent(ctx context.Context, chat persistence.ChatStore, userID *int64, sessionID, assistantID string) (string, error) {
+	if lookup, ok := chat.(interface {
+		precedingUserID(context.Context, string, string) (string, error)
+	}); ok {
+		return lookup.precedingUserID(ctx, sessionID, assistantID)
+	}
+	id, _, err := parentUserMessageIDForAssistantMessage(ctx, chat, userID, sessionID, assistantID)
+	return id, err
+}

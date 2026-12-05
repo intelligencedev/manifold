@@ -132,3 +132,31 @@ func cloneInt64Ptr(v *int64) *int64 {
 	out := *v
 	return &out
 }
+
+func (s *memLLMRequestStore) CountPageRequests(ctx context.Context, userID *int64, sessionID string, page []persistence.ChatMessage) (map[string]int, error) {
+	parents, err := pageRequestParents(ctx, s.chat, userID, sessionID, page)
+	if err != nil || len(parents) == 0 {
+		return nil, err
+	}
+	counts := make(map[string]int)
+	legacy := make(map[string]int)
+	s.mu.RLock()
+	for _, req := range s.records {
+		if req.SessionID != sessionID {
+			continue
+		}
+		if _, visible := parents[req.MessageID]; visible {
+			counts[req.MessageID]++
+		}
+		if strings.TrimSpace(req.MessageID) == "" && req.ParentUserMessageID != "" {
+			legacy[req.ParentUserMessageID]++
+		}
+	}
+	s.mu.RUnlock()
+	for id, parent := range parents {
+		if counts[id] == 0 {
+			counts[id] = legacy[parent]
+		}
+	}
+	return counts, nil
+}

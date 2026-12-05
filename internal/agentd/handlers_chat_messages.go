@@ -14,13 +14,12 @@ func (a *app) hydrateChatMessagesForRequest(ctx context.Context, userID *int64, 
 	if a == nil || a.llmRequestStore == nil || len(msgs) == 0 {
 		return msgs
 	}
-	for i := range msgs {
-		if msgs[i].Role != "assistant" {
-			continue
-		}
-		reqs, err := a.llmRequestStore.ListLLMRequestsForMessage(ctx, userID, sessionID, msgs[i].ID)
-		if err == nil {
-			msgs[i].LLMRequestCount = len(reqs)
+	counts, err := a.llmRequestStore.CountPageRequests(ctx, userID, sessionID, raw)
+	if err == nil {
+		for i := range msgs {
+			if msgs[i].Role == "assistant" {
+				msgs[i].LLMRequestCount = counts[msgs[i].ID]
+			}
 		}
 	}
 	return msgs

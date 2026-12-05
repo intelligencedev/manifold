@@ -312,6 +312,8 @@ type LLMRequest struct {
 
 // LLMRequestStore persists inspectable LLM request snapshots for chat sessions.
 type LLMRequestStore interface {
+	// CountPageRequests counts requests for assistant turns in a contiguous, oldest-first page.
+	CountPageRequests(ctx context.Context, userID *int64, sessionID string, page []ChatMessage) (map[string]int, error)
 	Init(ctx context.Context) error
 	AppendLLMRequest(ctx context.Context, req LLMRequest) error
 	ListLLMRequestsForMessage(ctx context.Context, userID *int64, sessionID string, messageID string) ([]LLMRequest, error)

@@ -599,3 +599,19 @@ func uniqueChatMessageIDs(primaryID string, extraIDs []string) []string {
 	}
 	return ids
 }
+
+// precedingUserID reads the in-memory message order without copying the history.
+func (s *memChatStore) precedingUserID(_ context.Context, sessionID, assistantID string) (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	parent := ""
+	for _, m := range s.messages[sessionID] {
+		if m.ID == assistantID {
+			return parent, nil
+		}
+		if strings.EqualFold(strings.TrimSpace(m.Role), "user") {
+			parent = m.ID
+		}
+	}
+	return "", nil
+}

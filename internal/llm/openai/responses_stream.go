@@ -189,27 +189,30 @@ type responsesStreamCallAcc struct {
 }
 
 type responsesStreamState struct {
-	acc                  map[int64]*responsesStreamCallAcc
-	promptTokens         int
-	completionTokens     int
-	totalTokens          int
-	assistantContent     strings.Builder
-	summaryIndex         int64
-	summaryText          strings.Builder
-	sawDelta             bool
-	sawToolCall          bool
-	sawSummary           bool
-	reasoningSignature   string
-	responseID           string
-	responseStatus       string
-	terminalEvent        string
-	lastEvent            string
-	stopReason           string
-	terminalErr          error
-	eventCount           int
-	eventTypes           map[string]int
-	reasoningTokens      int
-	reasoningTokensKnown bool
+	acc                   map[int64]*responsesStreamCallAcc
+	promptTokens          int
+	completionTokens      int
+	totalTokens           int
+	assistantContent      strings.Builder
+	reasoningText         strings.Builder
+	reasoningOutputIndex  int64
+	reasoningContentIndex int64
+	summaryIndex          int64
+	summaryText           strings.Builder
+	sawDelta              bool
+	sawToolCall           bool
+	sawSummary            bool
+	reasoningSignature    string
+	responseID            string
+	responseStatus        string
+	terminalEvent         string
+	lastEvent             string
+	stopReason            string
+	terminalErr           error
+	eventCount            int
+	eventTypes            map[string]int
+	reasoningTokens       int
+	reasoningTokensKnown  bool
 }
 
 func newResponsesStreamState() *responsesStreamState {
@@ -225,6 +228,16 @@ func (s *responsesStreamState) handleEvent(ev rs.ResponseStreamEventUnion, h llm
 		s.captureResponse(v.Response)
 	case rs.ResponseTextDeltaEvent:
 		s.handleTextDelta(v, h)
+	case rs.ResponseReasoningTextDeltaEvent:
+		if v.Delta != "" && !s.sawSummary {
+			if v.OutputIndex != s.reasoningOutputIndex || v.ContentIndex != s.reasoningContentIndex {
+				s.reasoningText.Reset()
+				s.reasoningOutputIndex = v.OutputIndex
+				s.reasoningContentIndex = v.ContentIndex
+			}
+			s.reasoningText.WriteString(v.Delta)
+			h.OnThoughtSummary(s.reasoningText.String())
+		}
 	case rs.ResponseReasoningSummaryTextDeltaEvent:
 		s.handleSummaryDelta(v, h)
 	case rs.ResponseReasoningSummaryTextDoneEvent:
@@ -460,7 +473,7 @@ func (s *responsesStreamState) shouldRetryStream(ctx context.Context, attempt in
 	// Partial tool arguments remain local to this attempt and can be discarded;
 	// emitted text, reasoning, signatures, or tool calls cannot be replayed safely.
 	if attempt+1 >= responsesStreamMaxAttempts || ctx.Err() != nil || err == nil ||
-		s.sawDelta || s.sawToolCall || s.sawSummary || s.reasoningSignature != "" {
+		s.sawDelta || s.sawToolCall || s.sawSummary || s.reasoningText.Len() > 0 || s.reasoningSignature != "" {
 		return false
 	}
 	if s.terminalEvent == "response.incomplete" {

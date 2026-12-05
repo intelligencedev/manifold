@@ -177,3 +177,33 @@ func TestResponsesStreamCompletedFunctionItem(t *testing.T) {
 		})
 	}
 }
+
+func TestResponsesStreamReasoningDisplay(t *testing.T) {
+	t.Parallel()
+	raw := `{"type":"response.reasoning_text.delta","delta":"go"}`
+	summary := `{"type":"response.reasoning_summary_text.delta","summary_index":0,"delta":"Checking"}`
+	summaryDone := `{"type":"response.reasoning_summary_text.done","summary_index":0,"text":"Checked"}`
+	for _, tc := range []struct {
+		name   string
+		events []string
+		want   []string
+	}{
+		{"raw deltas", []string{raw, raw}, []string{"go", "gogo"}},
+		{"new output item", []string{raw, `{"type":"response.reasoning_text.delta","output_index":1,"delta":"next"}`}, []string{"go", "next"}},
+		{"summary only", []string{summary, summaryDone}, []string{"Checking", "Checked"}},
+		{"summary takes precedence", []string{raw, summary, raw, summaryDone}, []string{"go", "Checking", "Checked"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newResponsesStreamState()
+			h := &testStreamHandler{}
+			for _, event := range tc.events {
+				var v rs.ResponseStreamEventUnion
+				require.NoError(t, json.Unmarshal([]byte(event), &v))
+				s.handleEvent(v, h)
+			}
+			require.Equal(t, tc.want, h.thoughts)
+			require.Empty(t, h.deltas)
+			require.False(t, s.shouldRetryStream(t.Context(), 0, io.ErrUnexpectedEOF))
+		})
+	}
+}

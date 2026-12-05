@@ -7,6 +7,3 @@ dist/
 coverage
 playwright-report
 .vite
-
-# Browser probe bundles, built on demand by scripts/studio/build-probes.mjs
-dist-probes/

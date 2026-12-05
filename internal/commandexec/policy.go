@@ -914,20 +914,6 @@ func lookPath(command, pathValue string) (string, error) {
 	return "", fmt.Errorf("%s not found on secure PATH", command)
 }
 
-// LookPath resolves command against the same PATH the sandbox gives a prepared
-// command in the enforced mode, so a capability probe agrees with what
-// execution will actually find. os/exec.LookPath consults the process
-// environment, which is the wrong answer for a Finder-launched desktop app: it
-// inherits a bare /usr/bin:/bin:/usr/sbin:/sbin and would miss
-// /opt/homebrew/bin, reporting a tool as absent that Prepare would go on to
-// run. Callers with an effective sandbox mode should use LookPathWithMode.
-func LookPath(command string) (string, error) {
-	if strings.ContainsRune(command, os.PathSeparator) {
-		return exec.LookPath(command)
-	}
-	return lookPath(command, securePath())
-}
-
 // LookPathWithMode resolves command the same way Prepare would for the given
 // context/mode: the inherited parent PATH in off mode, the secure synthetic
 // PATH otherwise. Explicit paths resolve directly.

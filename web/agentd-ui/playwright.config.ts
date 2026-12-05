@@ -20,10 +20,7 @@ export default defineConfig({
     {
       name: "webkit",
       use: { ...devices["Desktop Safari"] },
-      // The renderer seam runs here too: the desktop app ships on WebKit, and
-      // a GPU path that works in Chromium and draws nothing in WebKit is
-      // exactly the gap this project cannot afford to find late.
-      testMatch: /(wkwebview-routes|studio-renderer|studio-graph)\.spec\.ts/,
+      testMatch: /wkwebview-routes\.spec\.ts/,
     },
   ],
   webServer: process.env.CI

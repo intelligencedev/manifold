@@ -412,32 +412,7 @@ func initializeWorkflowDefaultStores(ctx context.Context, m *Manager, cfg config
 	if err := initStore(ctx, "warpp store", m.Warpp); err != nil {
 		return err
 	}
-	if err := initStore(ctx, "durable store", m.Durable); err != nil {
-		return err
-	}
-	return initializeStudioStores(ctx, m, cfg, defaultBackend)
-}
-
-// initializeStudioStores wires the Studio project store onto the same default
-// backend the workflow stores use. It is unconditional rather than gated on
-// studio.enabled: the table is created lazily by Init, costs nothing when the
-// feature is off, and keeping the store present means toggling the feature does
-// not require a restart-ordering dance in the composition root.
-func initializeStudioStores(ctx context.Context, m *Manager, cfg config.DBConfig, defaultBackend string) error {
-	if defaultBackend == "sqlite" {
-		m.Studio = NewSQLiteStudioStore(m.SQLite)
-		m.StudioAssets = NewSQLiteStudioAssetStore(m.SQLite)
-	} else {
-		m.Studio = newStoreWithOptionalPool(ctx, cfg.DefaultDSN, NewPostgresStudioStore)
-		// Postgres asset rows land with the Postgres project store; until then
-		// the in-memory store keeps the feature usable rather than nil-panicking
-		// a deployment that happens to be on Postgres.
-		m.StudioAssets = NewMemoryStudioAssetStore()
-	}
-	if err := initStore(ctx, "studio store", m.Studio); err != nil {
-		return err
-	}
-	return initStore(ctx, "studio asset store", m.StudioAssets)
+	return initStore(ctx, "durable store", m.Durable)
 }
 
 func initializePlaygroundDefaultStore(ctx context.Context, m *Manager, cfg config.DBConfig, chatDSN string, defaultBackend string) error {

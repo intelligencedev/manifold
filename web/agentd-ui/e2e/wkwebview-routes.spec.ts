@@ -12,7 +12,6 @@ const routes = [
   "/pulse",
   "/realtime",
   "/flow",
-  "/studio",
   "/durable",
   "/durable/tasks/example-task",
   "/codeqa",

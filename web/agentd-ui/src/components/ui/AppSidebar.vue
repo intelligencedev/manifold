@@ -109,7 +109,6 @@ import PulseButton from "@/components/icons/PulseButton.vue";
 import Realtime from "@/components/icons/Realtime.vue";
 import SettingsButton from "@/components/icons/SettingsButton.vue";
 import SpecialistsButton from "@/components/icons/SpecialistsButton.vue";
-import StudioButton from "@/components/icons/StudioButton.vue";
 import { betaGateEnabled, isNamedRouteGateOpen } from "@/router/gates";
 import MIconButton from "./MIconButton.vue";
 import SidebarItem from "./SidebarItem.vue";
@@ -158,7 +157,6 @@ const allGroups = computed<Array<{ label: string; items: NavItem[] }>>(() => [
       { name: "mass", label: "MASS", glyph: "MA" },
       { name: "decisions", label: "Decisions", glyph: "DC" },
       { name: "flow", label: "Flow", glyph: "FL", icon: FlowButton },
-      { name: "studio", label: "Studio", glyph: "ST", icon: StudioButton },
     ],
   },
   {

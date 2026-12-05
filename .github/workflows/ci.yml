@@ -122,10 +122,6 @@ jobs:
         working-directory: web/agentd-ui
         run: pnpm run lint
 
-      - name: Build worklet for unit tests
-        working-directory: web/agentd-ui
-        run: pnpm run build:worklet
-
       - name: Unit tests
         working-directory: web/agentd-ui
         run: pnpm run test:unit -- --run

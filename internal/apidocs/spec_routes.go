@@ -295,47 +295,6 @@ func routeCatalogPart7() []routeSpec {
 		{path: "/api/warpp/validate", operations: []operationSpec{
 			jsonOp(http.MethodPost, "Warpp", "Validate WARPP workflow", true, withRequestBody("json"), withSuccess(http.StatusOK)),
 		}},
-		{path: "/api/studio/status", operations: []operationSpec{
-			jsonOp(http.MethodGet, "Studio", "Get Studio capabilities", true,
-				withDescription("Reports whether Studio is usable, available export formats, ffmpeg availability, upload limits and the resolved host GPU adapter.")),
-		}},
-		{path: "/api/studio/projects", operations: []operationSpec{
-			jsonOp(http.MethodGet, "Studio", "List Studio projects", true),
-			jsonOp(http.MethodPost, "Studio", "Create Studio project", true, withRequestBody("json"), withSuccess(http.StatusCreated)),
-		}},
-		{path: "/api/studio/projects/{project_id}", operations: []operationSpec{
-			jsonOp(http.MethodGet, "Studio", "Get Studio project", true),
-			jsonOp(http.MethodPut, "Studio", "Replace Studio project document", true,
-				withRequestBody("json"), withSuccess(http.StatusOK),
-				withDescription("Optimistic concurrency: supply base_version in the body or If-Match. Returns 409 when the stored version has moved on, meaning refetch and replay.")),
-			jsonOp(http.MethodDelete, "Studio", "Delete Studio project", true, withSuccess(http.StatusNoContent), withResponseMode("none")),
-		}},
-		{path: "/api/studio/projects/{project_id}/assets", operations: []operationSpec{
-			jsonOp(http.MethodGet, "Studio", "List song assets", true),
-			jsonOp(http.MethodPost, "Studio", "Upload a song asset", true,
-				withRequestBody("json"), withSuccess(http.StatusCreated),
-				withDescription("Accepts either multipart/form-data with a `file` part, or JSON {name, data} where data is standard base64. The JSON form exists because the packaged desktop webview forwards only a request's HTTPBody to its custom-scheme handler, so a binary body arrives empty. Both paths converge on one store call: content is identified by its own bytes rather than by the declared name or type, capped, and addressed by SHA-256, so re-uploading identical content returns the existing asset with deduplicated=true. 415 means the bytes are not a format Studio stores; 413 means the file exceeds studio.assets.maxBytes.")),
-		}},
-		{path: "/api/studio/projects/{project_id}/assets/{asset_id}", operations: []operationSpec{
-			jsonOp(http.MethodDelete, "Studio", "Delete a song asset", true,
-				withSuccess(http.StatusNoContent), withResponseMode("none"),
-				withDescription("Removes the asset row, and its file once no other asset in the song references the same content.")),
-		}},
-		{path: "/api/studio/projects/{project_id}/assets/{asset_id}/content", operations: []operationSpec{
-			jsonOp(http.MethodGet, "Studio", "Download a song asset", true,
-				withResponseMode("none"),
-				withDescription("Streams the stored bytes with Range support, which is what lets a waveform view fetch only the span it is about to draw. Content-addressed bytes never change, so the response is cacheable indefinitely and the content hash is the ETag.")),
-		}},
-		{path: "/api/studio/projects/{project_id}/events", operations: []operationSpec{
-			jsonOp(http.MethodGet, "Studio", "Stream Studio document events", true,
-				withResponseMode("sse"),
-				withDescription("Server-sent events for one song. The stream opens with a snapshot carrying the current version, then delivers op_applied events as they are written, each echoing the writer's origin so a client can skip its own edit. There is no replay: a client that misses events, or that falls behind far enough to be disconnected, recovers by refetching the document.")),
-		}},
-		{path: "/api/studio/projects/{project_id}/ops", operations: []operationSpec{
-			jsonOp(http.MethodPost, "Studio", "Apply an operation batch", true,
-				withRequestBody("json"), withSuccess(http.StatusOK),
-				withDescription("The incremental editor write path. The body carries base_version, the operation batch and an optional origin. Batches are atomic and validated: 409 means the stored version moved on (refetch and replay), 422 means the edit was well-formed but inapplicable to this document. The response returns the new version and the inverse batch, which the caller pushes onto its undo stack.")),
-		}},
 	}
 }
 

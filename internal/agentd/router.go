@@ -130,19 +130,6 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/warpp/runs/", a.warppRunEventsHandler())
 	mux.HandleFunc("/api/warpp/catalog", a.warppCatalogHandler())
 	mux.HandleFunc("/api/tools/catalog", a.toolsCatalogHandler())
-	registerStudioRoutes(mux, a)
-}
-
-// registerStudioRoutes mounts Studio only when it is enabled, so an operator who
-// has not turned it on gets 404s rather than a half-configured surface that
-// fails at the point of use.
-func registerStudioRoutes(mux *http.ServeMux, a *app) {
-	if a == nil || a.cfg == nil || !a.cfg.Studio.IsEnabled() {
-		return
-	}
-	mux.HandleFunc("/api/studio/status", a.studioStatusHandler())
-	mux.HandleFunc("/api/studio/projects", a.studioProjectsHandler())
-	mux.HandleFunc("/api/studio/projects/", a.studioProjectDetailHandler())
 }
 
 func registerAgentRoutes(mux *http.ServeMux, a *app) {

@@ -99,29 +99,6 @@ const router = createRouter({
       component: () => import("@/views/WarppView.vue"),
     },
     {
-      path: "/studio",
-      name: "studio",
-      meta: {
-        nav: true,
-        order: 9,
-        label: "Studio",
-        glyph: "ST",
-        title: "Studio",
-        purpose: "Music production workspace",
-      },
-      component: () => import("@/views/studio/StudioHomeView.vue"),
-    },
-    {
-      // The workstation is reached from the browser, so it stays out of the nav.
-      path: "/studio/:projectId",
-      name: "studio-project",
-      meta: {
-        title: "Studio",
-        purpose: "Music production workspace",
-      },
-      component: () => import("@/views/studio/StudioProjectView.vue"),
-    },
-    {
       path: "/durable",
       name: "durable",
       meta: {

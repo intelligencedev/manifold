@@ -77,8 +77,6 @@ type Manager struct {
 	EvolvingMemory     memory.EvolvingMemoryStore
 	Playground         *PlaygroundStore
 	Warpp              persistence.WarppWorkflowStore
-	Studio             persistence.StudioProjectStore
-	StudioAssets       persistence.StudioAssetStore
 	Durable            durable.Store
 	MCP                persistence.MCPStore
 	Projects           persistence.ProjectsStore
@@ -106,7 +104,6 @@ func (m Manager) Close() {
 	closeIfPossible(m.EvolvingMemory)
 	closeIfPossible(m.Playground)
 	closeIfPossible(m.Warpp)
-	closeIfPossible(m.Studio)
 	closeIfPossible(m.MCP)
 	closeIfPossible(m.Durable)
 	closeIfPossible(m.Projects)

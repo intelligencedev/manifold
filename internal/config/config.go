@@ -166,8 +166,6 @@ type Config struct {
 	Projects ProjectsConfig `yaml:"projects" json:"projects"`
 	// CodeQA configures deterministic and LLM-assisted code quality evaluation.
 	CodeQA CodeQAConfig `yaml:"codeQA" json:"codeQA"`
-	// Studio configures the DAG-first music production workspace.
-	Studio StudioConfig `yaml:"studio" json:"studio"`
 	// Tokenization configures accurate token counting for summarization.
 	Tokenization TokenizationConfig `yaml:"tokenization" json:"tokenization"`
 	// Models describes model metadata that Manifold cannot infer reliably,

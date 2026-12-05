@@ -16,6 +16,9 @@ import (
 // deleteChatSession removes session-owned resources before dropping the session
 // record. If cleanup fails, the project association remains available to retry.
 func (a *app) deleteChatSession(ctx context.Context, userID *int64, owner int64, sessionID string) error {
+	if sessionID == pulseAgentSessionID() {
+		return persist.ErrForbidden
+	}
 	sess, err := a.chatStore.GetSession(ctx, userID, sessionID)
 	if err != nil {
 		return err

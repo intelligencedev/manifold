@@ -214,6 +214,7 @@ export interface SummaryEvent {
 export interface ChatSessionMeta {
   id: string;
   name: string;
+  kind?: "chat" | "pulse";
   createdAt: string;
   updatedAt: string;
   lastMessagePreview?: string;

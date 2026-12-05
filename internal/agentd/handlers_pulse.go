@@ -66,6 +66,7 @@ type pulseTaskPatchRequest struct {
 // pulseTasksHandler serves scheduled agent runs.
 func (a *app) pulseTasksHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		setChatCORSHeaders(w, r, "GET, POST, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

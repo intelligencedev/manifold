@@ -259,7 +259,7 @@ func (a *app) runDurablePulseTask(ctx context.Context, params map[string]any) (m
 	prompt := buildSingleTaskPulsePrompt(now, room, task, run.routeTarget)
 
 	recordDurablePulseStarted(ctx, run, task)
-	result, runErr := a.runPulseScope(ctx, run.roomID, run.routeTarget, run.projectID, prompt)
+	result, runErr := a.runPulseScope(ctx, run.roomID, run.routeTarget, run.projectID, prompt, task.Title)
 	recordDurablePulseFinished(ctx, run, result, runErr)
 	if err := a.completeDurablePulseRun(context.WithoutCancel(ctx), tc.Task.ID, run, result, runErr); err != nil {
 		if runErr != nil {
@@ -341,6 +341,11 @@ func recordDurablePulseFinished(ctx context.Context, run durablePulseRunParams, 
 }
 
 func (a *app) completeDurablePulseRun(ctx context.Context, durableTaskID string, run durablePulseRunParams, result string, runErr error) error {
+	if runErr != nil {
+		if err := a.recordPulseRunFailure(ctx, durableTaskID, run, runErr); err != nil {
+			return fmt.Errorf("record pulse failure in chat: %w", err)
+		}
+	}
 	completion := persistence.RoomPulseCompletion{
 		RoomID:        run.roomID,
 		RouteTarget:   run.routeTarget,
@@ -353,4 +358,21 @@ func (a *app) completeDurablePulseRun(ctx context.Context, durableTaskID string,
 		completion.Error = runErr.Error()
 	}
 	return a.pulseRuntime.store.CompleteRoomPulse(ctx, completion)
+}
+
+func (a *app) recordPulseRunFailure(ctx context.Context, durableTaskID string, run durablePulseRunParams, runErr error) error {
+	if _, err := ensurePulseChatSession(ctx, a.chatStore, run.roomID, pulseAgentSessionID()); err != nil {
+		return err
+	}
+	title := run.taskID
+	if task, err := a.pulseTaskInRoute(ctx, run.roomID, run.routeTarget, run.taskID); err == nil {
+		title = task.Title
+	}
+	content := fmt.Sprintf("**Pulse run failed: %s**\n\n%s", title, runErr.Error())
+	return a.chatStore.AppendMessagesOnce(ctx, nil, pulseAgentSessionID(), []persistence.ChatMessage{{
+		ID:        "pulse-failure-" + durableTaskID,
+		Role:      "assistant",
+		Content:   content,
+		CreatedAt: time.Now().UTC(),
+	}}, previewSnippet(content), "")
 }

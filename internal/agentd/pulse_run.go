@@ -4,24 +4,31 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
 	"manifold/internal/llm"
 	persist "manifold/internal/persistence"
+	"manifold/internal/pulse"
 	"manifold/internal/sandbox"
 	"manifold/internal/workspaces"
 )
 
 // runPulseScope executes one scheduled agent run and returns its log summary.
-func (a *app) runPulseScope(ctx context.Context, scopeID, target, projectID, prompt string) (string, error) {
+func (a *app) runPulseScope(ctx context.Context, scopeID, target, projectID, prompt, taskTitle string) (string, error) {
+	displayPrompt := "Pulse run"
+	if strings.TrimSpace(taskTitle) != "" {
+		displayPrompt += ": " + strings.TrimSpace(taskTitle)
+	}
 	result, err := a.executeScopedRun(ctx, chatRunRequest{
-		Prompt:      prompt,
-		SessionID:   pulseSessionID(scopeID),
-		RoomID:      scopeID,
-		RouteTarget: target,
-		ProjectID:   projectID,
+		Prompt:        prompt,
+		DisplayPrompt: displayPrompt,
+		SessionID:     pulseAgentSessionID(),
+		RoomID:        scopeID,
+		RouteTarget:   target,
+		ProjectID:     projectID,
 	}, target)
 	if err != nil {
 		return "", err
@@ -72,6 +79,7 @@ func (a *app) executeScopedRun(ctx context.Context, req chatRunRequest, targetNa
 func (a *app) preparePulseScopedRequest(ctx context.Context, req chatRunRequest) (chatRunRequest, error) {
 	request := chatRunRequest{
 		Prompt:           req.Prompt,
+		DisplayPrompt:    req.DisplayPrompt,
 		SessionID:        req.SessionID,
 		EphemeralSession: req.EphemeralSession,
 		ProjectID:        req.ProjectID,
@@ -144,8 +152,30 @@ func pulseJSONOptions(jsonOpts chatJSONOptions, build chatEngineBuildResult) cha
 	return jsonOpts
 }
 
-func ensurePulseChatSession(ctx context.Context, store persist.ChatStore, scopeID, sessionID string) (persist.ChatSession, error) {
-	return store.EnsureSessionKind(ctx, nil, sessionID, pulseScopeProjectName(scopeID), persist.ChatSessionKindPulse)
+func ensurePulseChatSession(ctx context.Context, store persist.ChatStore, _ string, sessionID string) (persist.ChatSession, error) {
+	if store == nil {
+		return persist.ChatSession{}, fmt.Errorf("pulse chat store unavailable")
+	}
+	sess, err := store.EnsureSessionKind(ctx, nil, sessionID, pulseAgentSessionName, persist.ChatSessionKindPulse)
+	if err != nil {
+		return sess, err
+	}
+	if sess.Name != pulseAgentSessionName {
+		sess, err = store.RenameSession(ctx, nil, sessionID, pulseAgentSessionName)
+		if err != nil {
+			return sess, err
+		}
+	}
+	if !sess.Pinned {
+		return store.SetSessionPinned(ctx, nil, sessionID, true)
+	}
+	return sess, nil
+}
+
+const pulseAgentSessionName = "Pulse Agent"
+
+func pulseAgentSessionID() string {
+	return pulseSessionID(pulse.LocalRoomID)
 }
 
 // pulseSessionID derives a stable session identifier for a pulse scope.

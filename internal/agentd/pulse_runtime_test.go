@@ -93,13 +93,16 @@ func TestPulseRuntimePollOnceEnqueuesDurableTaskAndWorkerCompletesWithoutPosting
 		t.Fatalf("expected empty pulse error, got %q", updatedRoom.LastPulseError)
 	}
 	chatStore := a.chatStore.(*promptHandlerChatStore)
-	scopeSessionID := pulseSessionID(room.RoomID)
+	scopeSessionID := pulseAgentSessionID()
 	if _, ok := chatStore.sessions[scopeSessionID]; !ok {
-		t.Fatalf("expected scope-bound pulse chat session %q to exist", scopeSessionID)
+		t.Fatalf("expected reserved pulse chat session %q to exist", scopeSessionID)
 	}
 	storeMessages := chatStore.messages[scopeSessionID]
 	if len(storeMessages) < 2 {
-		t.Fatalf("expected stored pulse chat turn in scope-bound pulse session, got %#v", storeMessages)
+		t.Fatalf("expected stored pulse chat turn in reserved session, got %#v", storeMessages)
+	}
+	if got := storeMessages[len(storeMessages)-2].Content; got != "Pulse run: Check updates" {
+		t.Fatalf("expected readable Pulse run label, got %q", got)
 	}
 	if got := storeMessages[len(storeMessages)-1].Content; got != "specialist response" {
 		t.Fatalf("expected stored pulse assistant response, got %q", got)
@@ -384,7 +387,7 @@ func TestRunPulseScopeDoesNotIncludeScopeChatHistory(t *testing.T) {
 		t.Fatalf("AppendMessages() error = %v", err)
 	}
 
-	result, err := a.runPulseScope(ctx, pulse.LocalRoomID, "weather", "", "run the scheduled pulse")
+	result, err := a.runPulseScope(ctx, pulse.LocalRoomID, "weather", "", "run the scheduled pulse", "Weather")
 	if err != nil {
 		t.Fatalf("runPulseScope() error = %v", err)
 	}

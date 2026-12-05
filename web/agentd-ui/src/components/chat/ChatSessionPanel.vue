@@ -82,7 +82,7 @@
         "
       >
         <input
-          v-if="model.sessionDropdownOpen"
+          v-if="model.sessionDropdownOpen && session.kind !== 'pulse'"
           type="checkbox"
           class="session-checkbox ml-1"
           :aria-label="`Select conversation ${session.name}`"
@@ -126,7 +126,7 @@
             session.id === model.activeSessionId ? 'page' : undefined
           "
           @click="model.selectSession(session.id)"
-          @dblclick="model.startRename(session)"
+          @dblclick="session.kind !== 'pulse' && model.startRename(session)"
         >
           <span class="flex min-w-0 items-center gap-1.5">
             <span
@@ -153,6 +153,7 @@
             {{ messageCountLabel(session.id) }}
           </span>
           <button
+            v-if="session.kind !== 'pulse'"
             type="button"
             class="session-icon-button h-6 w-6"
             :title="
@@ -172,6 +173,7 @@
             <SolarPinBold class="h-3 w-3" />
           </button>
           <button
+            v-if="session.kind !== 'pulse'"
             type="button"
             class="session-icon-button session-icon-button--danger h-6 w-6"
             :title="`Delete conversation ${session.name}`"
@@ -187,6 +189,7 @@
     <div v-if="model.activeSession" class="border-t border-border px-3 py-2">
       <div class="flex items-center gap-1">
         <button
+          v-if="model.activeSession.kind !== 'pulse'"
           type="button"
           class="session-action-button"
           @click="model.startRename(model.activeSession)"
@@ -214,22 +217,14 @@ import { computed } from "vue";
 import SolarChatSquareAddBoldIcon from "@/components/icons/SolarChatSquareAddBold.vue";
 import SolarPinBold from "@/components/icons/SolarPinBold.vue";
 import SolarTrashIcon from "@/components/icons/SolarTrash.vue";
+import { sortChatSessions } from "@/stores/chatHelpers";
 import type { ChatSessionPanelModel } from "@/composables/chat/useChatViewController";
 
 const props = defineProps<{
   model: ChatSessionPanelModel;
 }>();
 
-const orderedSessions = computed(() =>
-  [...props.model.sessions].sort((left, right) => {
-    const pinOrder =
-      Number(Boolean(right.pinned)) - Number(Boolean(left.pinned));
-    if (pinOrder !== 0) return pinOrder;
-    return String(right.updatedAt ?? "").localeCompare(
-      String(left.updatedAt ?? ""),
-    );
-  }),
-);
+const orderedSessions = computed(() => sortChatSessions([...props.model.sessions]));
 
 function messageCountLabel(sessionId: string) {
   const count = props.model.messageCountFor?.(sessionId) ?? 0;

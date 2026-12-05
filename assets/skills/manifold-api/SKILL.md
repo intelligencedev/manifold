@@ -1,41 +1,23 @@
 ---
 name: manifold-api
-description: Use when an agent needs to inspect or call the local Manifold HTTP API. Provides guidelines and scripts to filter specs before reading and handle payloads safely.
+description: Discover the live Manifold Desktop HTTP API, inspect its OpenAPI routes, or invoke a named specialist from an agent or terminal.
 ---
 
 # Manifold API Skill
 
-## Purpose
+## Find the live desktop port first
 
-The Manifold API skill is designed to interact safely with the local Manifold HTTP API running on an ephemeral loopback port. It provides helper scripts to inspect the OpenAPI spec (`/openapi.json`) safely without dumping large documents into context, and rules for avoiding destructive operations and redacting sensitive information.
+Run `bash /path/to/manifold-api/main.sh discover` before inspecting routes or invoking a specialist. Use the copy of `main.sh` beside this file. The command reads `~/.manifold/desktop-api.json`, checks the recorded PID, and calls `GET /healthz` with the desktop token. It prints the verified base URL, including the port, on stdout.
 
-## Usage
+Desktop chooses a new loopback port at launch. Use fresh discovery after a restart or a failed connection. If discovery fails, check that Manifold Desktop is running. For an explicitly selected standalone server, set `MANIFOLD_DESKTOP_BACKEND_URL` to its known base URL. This override bypasses desktop discovery and sends no desktop token.
 
-Use the provided shell script to interact with the Manifold API spec or health endpoints safely:
+The helper requires Bash, `curl`, and `jq`. It resolves discovery on every call and sends the token in `X-Manifold-Desktop-Token`. When making direct requests, use the discovered loopback URL and keep the token out of stdout, command arguments, and logs.
 
-```bash
-# Check if the API is running
-./manifold-api/main.sh healthz
+## Inspect or invoke the API
 
-# Get the OpenAPI definition for a specific path (e.g., /api/projects)
-./manifold-api/main.sh spec-path "/api/projects"
-```
+- Use `bash main.sh spec-path /api/specialists` with the helper's actual path to retrieve one route from the running server's `/openapi.json`. Inspect only the routes needed for the task. If the schema uses a generic object, check a live read response before constructing a write payload.
+- Discover target names with `GET /api/specialists` and `GET /api/teams`. Return the names or fields needed for the task. Redact credentials, cookies, auth headers, and secret values.
+- Invoke a named specialist with `bash main.sh run-specialist <name> '<prompt>'`. The helper posts JSON to `/agent/run?specialist=<name>` with `Accept: application/json` and prints the raw `result` text to stdout. For a direct team run, use `POST /agent/run?team=<name>` with the same request and response format. Omitting the target uses the default orchestrator.
+- For a run that must survive a client disconnect, use `POST /api/chat/runs` when durable chat is available. Pass the target as a query parameter and use the returned `run_id` with `GET /api/chat/runs/{run_id}/events`. For an answer-only result from the stream, extract `data` from the `final` event.
 
-## Configuration
-
-- **Dependencies**: `curl`, `jq`
-- **Discovery**: `main.sh` reads `~/.manifold/desktop-api.json` (written atomically by the desktop app) to find the live loopback URL and process-local token, sending `X-Manifold-Desktop-Token` on every request.
-- **Override**: Set `MANIFOLD_DESKTOP_BACKEND_URL` to bypass file discovery (unauthenticated).
-- **Fallback**: `http://127.0.0.1:32180` is used when no discovery file exists (non-desktop path).
-
-## File Structure
-
-- `manifold-api/SKILL.md`: This documentation template and skill rules.
-- `manifold-api/main.sh`: Entry point script for interacting with the API safely.
-
-## Best Practices & Rules
-
-1. **Filter Specs**: Never dump the full `openapi.json` into context. Use the `main.sh spec-path` script to inspect one path at a time.
-2. **Redaction**: Redact `apiKey`, bearer tokens, cookies, auth headers, and `extraHeaders` values in API responses.
-3. **Safety First**: Always ask before modifying `/api/config/agentd` or deleting objects like specialists, teams, sessions, workflows, datasets, experiments, or prompt versions.
-4. **Data Shapes**: Use live `GET` requests to discover the structure of `GenericObject` fields before sending `POST`/`PUT`/`PATCH` requests. Do not invent request fields.
+Confirm before destructive deletes or changes to `/api/config/agentd`, unless the user already authorized the specific action.

@@ -730,11 +730,15 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 	if verificationPayload, ok := a.zeroMemAnswerVerification(ctx, req.ZeroMemEnabled != nil && *req.ZeroMemEnabled, userID, req.Prompt, result); ok {
 		payload["zero_mem_answer_verification"] = verificationPayload
 	}
+	displayPrompt := req.Prompt
+	if req.DisplayPrompt != "" {
+		displayPrompt = req.DisplayPrompt
+	}
 	if err := storeChatTurnWithHistory(storeCtx, a.chatStore, chatTurnHistoryRecord{
 		UserID:             userID,
 		SessionID:          req.SessionID,
 		UserMessageID:      req.UserMessageID,
-		UserContent:        req.Prompt,
+		UserContent:        displayPrompt,
 		TurnMessages:       collector.turnMessages,
 		FinalContent:       result,
 		AssistantMessageID: req.AssistantMessageID,

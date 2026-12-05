@@ -258,13 +258,13 @@ const createMutation = useMutation({
 
 const patchMutation = useMutation({
   mutationFn: ({ id, patch }: { id: string; patch: PulseTaskPatchInput }) =>
-    updatePulseTask(id, taskPayload(patch) as PulseTaskPatchInput),
+    updatePulseTask(id, patch),
   // The detail pane stays open on the saved task, so the draft is kept and
   // only refreshed from the server copy.
-  onSuccess: (task) => {
+  onSuccess: async (task) => {
+    await qc.cancelQueries({ queryKey: ["pulse-tasks"] });
     writeTaskToCache(task);
     startEditTask(task);
-    invalidateTasks();
   },
 });
 
@@ -389,6 +389,35 @@ function taskPayload(input: PulseTaskUpsertInput | PulseTaskPatchInput) {
   return payload;
 }
 
+function changedTaskFields(task: PulseTask, input: PulseTaskPatchInput) {
+  const patch: PulseTaskPatchInput = {};
+  if ((input.routeTarget || "").trim() !== (task.routeTarget || "").trim()) {
+    patch.routeTarget = (input.routeTarget || "").trim();
+  }
+  if (input.title !== task.title) patch.title = input.title;
+  if (input.prompt !== task.prompt) patch.prompt = input.prompt;
+  if (input.enabled !== task.enabled) patch.enabled = input.enabled;
+
+  const scheduleType = input.scheduleType || "interval";
+  if (scheduleType !== task.scheduleType) patch.scheduleType = scheduleType;
+  if (scheduleType === "interval") {
+    if (input.intervalSeconds !== task.intervalSeconds) {
+      patch.intervalSeconds = input.intervalSeconds;
+    }
+  } else if (scheduleType === "daily_time") {
+    if (input.specificTime !== task.specificTime || patch.scheduleType) {
+      patch.specificTime = input.specificTime || "09:00";
+    }
+  } else if (
+    input.specificAt !==
+      (task.specificAt ? toLocalDatetimeInput(task.specificAt) : "") ||
+    patch.scheduleType
+  ) {
+    patch.specificAt = input.specificAt || defaultSpecificAt();
+  }
+  return patch;
+}
+
 const mutErr = ref<string | null>(null);
 
 async function submitCreate() {
@@ -403,7 +432,10 @@ async function submitCreate() {
 async function submitPatch(id: string) {
   mutErr.value = null;
   try {
-    await patchMutation.mutateAsync({ id, patch: editDraft.value });
+    if (!selectedTask.value) return;
+    const patch = changedTaskFields(selectedTask.value, editDraft.value);
+    if (Object.keys(patch).length === 0) return;
+    await patchMutation.mutateAsync({ id, patch });
   } catch (e: unknown) {
     mutErr.value = e instanceof Error ? e.message : "Failed";
   }
@@ -923,6 +955,13 @@ async function doDelete(id: string) {
             >
               Edit task
             </p>
+            <p
+              v-if="mutErr"
+              role="alert"
+              class="mb-3 text-xs text-danger-foreground"
+            >
+              {{ mutErr }}
+            </p>
             <div class="grid grid-cols-1 gap-3">
               <label
                 class="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
@@ -1033,6 +1072,12 @@ async function doDelete(id: string) {
               >
                 Latest result
               </p>
+              <RouterLink
+                :to="{ name: 'chat', query: { session: 'pulse' } }"
+                class="text-[11px] font-semibold text-accent transition hover:text-accent/80"
+              >
+                Open Pulse Agent chat
+              </RouterLink>
               <RouterLink
                 v-if="selectedRunId"
                 :to="{

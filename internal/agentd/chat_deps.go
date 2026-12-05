@@ -9,6 +9,7 @@ import (
 	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/auth"
 	persist "manifold/internal/persistence"
+	"manifold/internal/pulse"
 	"manifold/internal/specialists"
 	"manifold/internal/tools"
 )
@@ -90,6 +91,13 @@ func (a *app) chatSessionHandlerDeps() chatpkg.SessionHandlerDeps {
 			return chatpkg.SessionAccess{UserID: userID, CurrentUser: u, IsAdmin: isAdmin}, nil
 		},
 		SetCORS: setChatCORSHeaders,
+		ReservedSessions: func(ctx context.Context, userID *int64) ([]persist.ChatSession, error) {
+			sess, err := ensurePulseChatSession(ctx, a.chatStore, pulse.LocalRoomID, pulseAgentSessionID())
+			if err != nil {
+				return nil, err
+			}
+			return []persist.ChatSession{sess}, nil
+		},
 		OverlaySessions: func(ctx context.Context, userID *int64, sessions []persist.ChatSession) []persist.ChatSession {
 			return a.overlayCommandPolicySessionStates(ctx, userID, sessions)
 		},

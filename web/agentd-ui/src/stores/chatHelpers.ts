@@ -187,6 +187,9 @@ export function sortChatSessions(
   sessions: ChatSessionMeta[],
 ): ChatSessionMeta[] {
   return [...sessions].sort((a, b) => {
+    if (a.kind === "pulse" || b.kind === "pulse") {
+      if (a.kind !== b.kind) return a.kind === "pulse" ? -1 : 1;
+    }
     const aPinned = Boolean(a.pinned);
     const bPinned = Boolean(b.pinned);
     if (aPinned !== bPinned) return aPinned ? -1 : 1;

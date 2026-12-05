@@ -67,6 +67,7 @@ export function useChatSessionPanel({
   }
 
   function startRename(session: ChatSessionMeta) {
+    if (session.kind === "pulse") return;
     renamingSessionId.value = session.id;
     renamingName.value = session.name;
   }
@@ -124,6 +125,7 @@ export function useChatSessionPanel({
   }
 
   async function toggleSessionPinned(session: ChatSessionMeta) {
+    if (session.kind === "pulse") return;
     if (!session?.id || sessionPinPending(session.id)) return;
     const nextPinned = !Boolean(session.pinned);
     setSessionPinPending(session.id, true);
@@ -141,6 +143,7 @@ export function useChatSessionPanel({
   const sessionDropdownOpen = ref(false);
 
   function toggleSessionChecked(sessionId: string) {
+    if (sessions.value.some((session) => session.id === sessionId && session.kind === "pulse")) return;
     const next = new Set(checkedSessionIds.value);
     if (next.has(sessionId)) next.delete(sessionId);
     else next.add(sessionId);
@@ -152,7 +155,7 @@ export function useChatSessionPanel({
   }
 
   function selectAllSessions() {
-    checkedSessionIds.value = new Set(sessions.value.map((s) => s.id));
+    checkedSessionIds.value = new Set(sessions.value.filter((s) => s.kind !== "pulse").map((s) => s.id));
   }
 
   function clearCheckedSessions() {
@@ -163,8 +166,8 @@ export function useChatSessionPanel({
 
   const allSessionsChecked = computed(
     () =>
-      sessions.value.length > 0 &&
-      sessions.value.every((s) => checkedSessionIds.value.has(s.id)),
+      sessions.value.some((s) => s.kind !== "pulse") &&
+      sessions.value.filter((s) => s.kind !== "pulse").every((s) => checkedSessionIds.value.has(s.id)),
   );
 
   function toggleSelectAll() {

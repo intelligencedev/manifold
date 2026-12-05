@@ -103,6 +103,15 @@ function createSessionLoadActions(state: ChatStoreState) {
     await refreshSessionsFromServerImpl(state, initial, loadMessagesFromServer);
   }
 
+  async function refreshPulseSession() {
+    const pulse = (await listChatSessions()).find((session) => session.kind === "pulse");
+    if (!pulse) return;
+    state.upsertSessionMeta(normalizeSessionMeta(pulse));
+    if (state.activeSessionId.value === pulse.id && !state.isSessionStreaming(pulse.id)) {
+      await loadMessagesFromServer(pulse.id, { force: true });
+    }
+  }
+
   async function loadMessagesFromServer(
     sessionId: string,
     options: LoadMessagesOptions = {},
@@ -123,6 +132,7 @@ function createSessionLoadActions(state: ChatStoreState) {
   return {
     init,
     refreshSessionsFromServer,
+    refreshPulseSession,
     loadMessagesFromServer,
     loadOlderMessages,
   };
@@ -453,6 +463,7 @@ function createSessionCrudActions(
   }
 
   async function deleteSession(sessionId: string) {
+    if (state.sessions.value.some((session) => session.id === sessionId && session.kind === "pulse")) return;
     await apiDeleteChatSession(sessionId);
     state.sessionsError.value = null;
     const nextSessions = state.sessions.value.filter((s) => s.id !== sessionId);
@@ -482,6 +493,7 @@ function createSessionCrudActions(
   }
 
   async function renameSession(sessionId: string, name: string) {
+    if (state.sessions.value.some((session) => session.id === sessionId && session.kind === "pulse")) return;
     const updated = await apiRenameChatSession(sessionId, name);
     state.sessionsError.value = null;
     state.upsertSessionMeta(updated);

@@ -59,6 +59,50 @@ func TestHydrateChatMessages_ToolMetadata(t *testing.T) {
 	}
 }
 
+func TestPulseAgentConversationIsVisibleAndProtected(t *testing.T) {
+	t.Parallel()
+	a := newSpecialistTestApp(t, "http://example.test", nil)
+	store := a.chatStore
+	ctx := t.Context()
+	if _, err := store.CreateSession(ctx, nil, "Regular chat"); err != nil {
+		t.Fatalf("create regular chat: %v", err)
+	}
+	list := httptest.NewRecorder()
+	a.chatSessionsHandler().ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/api/chat/sessions", nil))
+	if list.Code != http.StatusOK {
+		t.Fatalf("list status = %d: %s", list.Code, list.Body.String())
+	}
+	var sessions []persist.ChatSession
+	if err := json.NewDecoder(list.Body).Decode(&sessions); err != nil {
+		t.Fatalf("decode sessions: %v", err)
+	}
+	if len(sessions) != 2 || sessions[0].ID != pulseAgentSessionID() || sessions[0].Name != "Pulse Agent" || sessions[0].Kind != persist.ChatSessionKindPulse || !sessions[0].Pinned {
+		t.Fatalf("reserved conversation not first: %#v", sessions)
+	}
+
+	id := pulseAgentSessionID()
+	for _, test := range []struct{ method, body string }{
+		{http.MethodDelete, ""},
+		{http.MethodPatch, `{"name":"Renamed"}`},
+		{http.MethodPatch, `{"pinned":false}`},
+	} {
+		req := httptest.NewRequest(test.method, "/api/chat/sessions/"+id, strings.NewReader(test.body))
+		response := httptest.NewRecorder()
+		a.chatSessionDetailHandler().ServeHTTP(response, req)
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("%s %q status = %d: %s", test.method, test.body, response.Code, response.Body.String())
+		}
+	}
+	sess, err := store.GetSession(ctx, nil, id)
+	if err != nil || sess.Name != "Pulse Agent" || !sess.Pinned {
+		t.Fatalf("reserved conversation changed: %#v, %v", sess, err)
+	}
+	runRequest := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
+	if _, ok := a.prepareChatSession(httptest.NewRecorder(), runRequest, chatRunRequest{SessionID: id}, nil, systemUserID); !ok {
+		t.Fatal("reserved conversation did not accept a normal chat session request")
+	}
+}
+
 func TestHydrateChatMessages_SkipsToolCallOnlyAssistant(t *testing.T) {
 	now := time.Now().UTC()
 	raw := []persist.ChatMessage{

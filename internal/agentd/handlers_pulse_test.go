@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -40,6 +41,9 @@ func TestPulseTaskHandlersLifecycle(t *testing.T) {
 	a.pulseTasksHandler().ServeHTTP(listResp, listReq)
 	if listResp.Code != http.StatusOK {
 		t.Fatalf("list status = %d, body = %s", listResp.Code, listResp.Body.String())
+	}
+	if got := listResp.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("list Cache-Control = %q, want no-store", got)
 	}
 	var listBody struct {
 		Tasks []pulseTaskResponse `json:"tasks"`
@@ -85,6 +89,61 @@ func TestPulseTaskHandlersLifecycle(t *testing.T) {
 	a.pulseTaskDetailHandler().ServeHTTP(deleteResp, deleteReq)
 	if deleteResp.Code != http.StatusNoContent {
 		t.Fatalf("delete status = %d, body = %s", deleteResp.Code, deleteResp.Body.String())
+	}
+}
+
+func TestPulseTaskReceiverChangePersists(t *testing.T) {
+	t.Parallel()
+	a := newSpecialistTestApp(t, "http://example.test", nil)
+	a.pulseRuntime = newPulseRuntime(a, databases.NewPulseStore(nil))
+
+	created, err := a.upsertPulseTask(t.Context(), "", pulseTaskUpsertRequest{
+		RouteTarget: "orchestrator", Title: "Daily digest", Prompt: "Summarize status", ScheduleType: pulse.ScheduleDailyTime, SpecificTime: "09:00",
+	})
+	if err != nil {
+		t.Fatalf("create pulse task: %v", err)
+	}
+	newReceiver := "news-specialist"
+	title, prompt, scheduleType, specificTime := created.Title, created.Prompt, created.ScheduleType, created.SpecificTime
+	patched, err := a.patchPulseTask(t.Context(), created.ID, pulseTaskPatchRequest{
+		RouteTarget: &newReceiver, Title: &title, Prompt: &prompt, ScheduleType: &scheduleType, SpecificTime: &specificTime,
+	})
+	if err != nil {
+		t.Fatalf("change receiver: %v", err)
+	}
+	if patched.RouteTarget != newReceiver {
+		t.Fatalf("patched receiver = %q, want %q", patched.RouteTarget, newReceiver)
+	}
+	tasks, err := a.pulseTaskResponses(t.Context())
+	if err != nil {
+		t.Fatalf("list pulse tasks: %v", err)
+	}
+	if len(tasks) != 1 || tasks[0].ID != created.ID || tasks[0].RouteTarget != newReceiver {
+		t.Fatalf("receiver change not persisted: %#v", tasks)
+	}
+}
+
+func TestPulseFailureAppearsInReservedConversation(t *testing.T) {
+	t.Parallel()
+	a := newSpecialistTestApp(t, "http://example.test", nil)
+	a.pulseRuntime = newPulseRuntime(a, databases.NewPulseStore(nil))
+	ctx := t.Context()
+	if _, err := a.pulseRuntime.store.EnsureRoom(ctx, pulse.LocalRoomID, ""); err != nil {
+		t.Fatalf("ensure pulse room: %v", err)
+	}
+	task, err := a.pulseRuntime.store.UpsertTask(ctx, persistence.PulseTask{
+		RoomID: pulse.LocalRoomID, Title: "Digest", Prompt: "Summarize", IntervalSeconds: 300, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("create pulse task: %v", err)
+	}
+	run := durablePulseRunParams{roomID: pulse.LocalRoomID, taskID: task.ID}
+	if err := a.recordPulseRunFailure(ctx, "run-1", run, errors.New("provider unavailable")); err != nil {
+		t.Fatalf("record failure: %v", err)
+	}
+	messages, err := a.chatStore.ListMessages(ctx, nil, pulseAgentSessionID(), 0)
+	if err != nil || len(messages) != 1 || !strings.Contains(messages[0].Content, "Digest") || !strings.Contains(messages[0].Content, "provider unavailable") {
+		t.Fatalf("Pulse Agent failure message = %#v, error = %v", messages, err)
 	}
 }
 

@@ -36,6 +36,7 @@ type SessionHandlerDeps struct {
 	SetCORS       func(http.ResponseWriter, *http.Request, string)
 
 	OverlaySessions        func(context.Context, *int64, []persist.ChatSession) []persist.ChatSession
+	ReservedSessions       func(context.Context, *int64) ([]persist.ChatSession, error)
 	OverlaySession         func(context.Context, *int64, persist.ChatSession) persist.ChatSession
 	EnsureTemporaryProject func(*http.Request, *int64, int64, persist.ChatSession) (persist.ChatSession, error)
 	RequestOwner           func(*auth.User, *int64) int64
@@ -44,6 +45,7 @@ type SessionHandlerDeps struct {
 // SessionsHandler returns the collection handler for chat sessions.
 func SessionsHandler(deps SessionHandlerDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		access, ok := resolveSessionAccess(w, r, deps)
 		if !ok {
 			return
@@ -67,6 +69,15 @@ func SessionsHandler(deps SessionHandlerDeps) http.HandlerFunc {
 				log.Error().Err(err).Msg("list_chat_sessions")
 				http.Error(w, "internal server error", http.StatusInternalServerError)
 				return
+			}
+			if deps.ReservedSessions != nil {
+				reserved, err := deps.ReservedSessions(r.Context(), access.UserID)
+				if err != nil {
+					log.Error().Err(err).Msg("list_reserved_chat_sessions")
+					http.Error(w, "internal server error", http.StatusInternalServerError)
+					return
+				}
+				sessions = append(reserved, sessions...)
 			}
 			if deps.OverlaySessions != nil {
 				sessions = deps.OverlaySessions(r.Context(), access.UserID, sessions)

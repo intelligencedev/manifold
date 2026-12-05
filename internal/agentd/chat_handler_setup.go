@@ -45,6 +45,9 @@ func (a *app) prepareChatHandlerState(w http.ResponseWriter, r *http.Request, re
 	if !ok {
 		return nil, false
 	}
+	if req.SessionID == pulseAgentSessionID() {
+		authState.UserID = nil
+	}
 
 	if !validateChatProjectID(w, req.ProjectID) {
 		return nil, false
@@ -121,7 +124,7 @@ func (a *app) prepareChatSession(w http.ResponseWriter, r *http.Request, req cha
 		writeChatStoreError(w, err, "ensure_chat_session", req.SessionID)
 		return persist.ChatSession{}, false
 	}
-	if sess.ProjectID == "" && req.ProjectID == "" {
+	if sess.ProjectID == "" && req.ProjectID == "" && req.SessionID != pulseAgentSessionID() {
 		sess, err = a.ensureTemporaryChatProject(r, userID, owner, sess)
 		if err != nil {
 			log.Error().Err(err).Str("session", req.SessionID).Msg("ensure_temporary_chat_project")

@@ -340,6 +340,41 @@ describe("PulseView detail pane", () => {
     });
   });
 
+  it("saves a receiver edit without resubmitting the schedule", async () => {
+    const original = taskFixture({
+      id: "digest",
+      title: "Daily digest",
+      scheduleType: "daily_time",
+      specificTime: "09:00",
+      intervalSeconds: 0,
+    });
+    pulseApiMocks.listPulseTasks.mockResolvedValue([original]);
+    pulseApiMocks.updatePulseTask.mockImplementation(async (_id, patch) => ({
+      ...original,
+      ...patch,
+    }));
+
+    renderPulseView();
+    await screen.findByText("Daily digest");
+    const card = taskCard("Daily digest");
+    await fireEvent.click(card);
+    const pane = await screen.findByRole("complementary");
+    await fireEvent.update(
+      within(pane).getByPlaceholderText("specialist slug"),
+      "news-specialist",
+    );
+    await fireEvent.click(within(pane).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(pulseApiMocks.updatePulseTask).toHaveBeenCalledWith("digest", {
+        routeTarget: "news-specialist",
+      });
+      expect(within(pane).getByText("news-specialist")).toBeInTheDocument();
+      expect(within(card).getByText("→ news-specialist")).toBeInTheDocument();
+    });
+    expect(pulseApiMocks.listPulseTasks).toHaveBeenCalledTimes(1);
+  });
+
   it("falls back to the stored summary when the run carries no output", async () => {
     durableApiMocks.fetchDurableTask.mockResolvedValue({
       id: "durable-completed",

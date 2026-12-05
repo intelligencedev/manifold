@@ -49,7 +49,7 @@ export function useChatModals({
   }
 
   function openDeleteSessionDialog(session: ChatSessionMeta) {
-    if (!session?.id) return;
+    if (!session?.id || session.kind === "pulse") return;
     deleteSessionTarget.value = session;
     deleteSessionPending.value = false;
     deleteSessionError.value = "";

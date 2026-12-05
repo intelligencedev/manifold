@@ -9,6 +9,7 @@ import {
 import type { ComponentPublicInstance } from "vue";
 import axios from "axios";
 import { useQuery } from "@tanstack/vue-query";
+import { useRoute } from "vue-router";
 import { fetchAgentdSettings, listTeams, listSpecialists } from "@/api/client";
 import { fetchChatMessages } from "@/api/chat";
 import { renderMarkdown } from "@/utils/markdown";
@@ -67,8 +68,11 @@ export function chatMessageRenderSignature(message: ChatMessage) {
 export function useChatViewController() {
   const isBrowser = typeof window !== "undefined";
   let previousBodyOverflow: string | null = null;
+  let pulseRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  let pulseRefreshPending = false;
 
   const chat = useChatStore();
+  const route = useRoute();
   const proj = useProjectsStore();
   const summarySettingsQuery = useQuery({
     queryKey: ["agentd-summary-settings"],
@@ -549,7 +553,19 @@ export function useChatViewController() {
   onMounted(() => {
     void loadCurrentUser();
     void proj.refresh({ includeUsage: false });
-    void chat.init();
+    void chat.init().then(async () => {
+      if (route.query.session !== "pulse") return;
+      await chat.refreshPulseSession();
+      const pulse = chat.sessions.find((session) => session.kind === "pulse");
+      if (pulse) chat.selectSession(pulse.id);
+    });
+    pulseRefreshTimer = setInterval(() => {
+      if (document.hidden || pulseRefreshPending) return;
+      pulseRefreshPending = true;
+      void chat.refreshPulseSession().catch(() => {}).finally(() => {
+        pulseRefreshPending = false;
+      });
+    }, 5_000);
     if (isBrowser) {
       previousBodyOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
@@ -561,6 +577,7 @@ export function useChatViewController() {
   });
 
   onBeforeUnmount(() => {
+    if (pulseRefreshTimer) clearInterval(pulseRefreshTimer);
     responseTimers.stopAllResponseTimers();
     stopCockpitTimelineLiveUpdates();
     voiceRecording.cleanupRecording();

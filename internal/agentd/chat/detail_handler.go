@@ -25,6 +25,7 @@ type DetailHandlerDeps struct {
 // DetailHandler returns the router for a chat session and its subresources.
 func DetailHandler(deps DetailHandlerDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		if deps.Access == nil {
 			http.Error(w, "chat handler unavailable", http.StatusServiceUnavailable)
 			return

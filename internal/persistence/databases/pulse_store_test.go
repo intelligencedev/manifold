@@ -94,6 +94,33 @@ func TestSQLitePulseStoreTracksDurableTaskRunState(t *testing.T) {
 	exercisePulseStoreDurableTaskRunState(t, store)
 }
 
+func TestSQLitePulseStoreRetargetsTask(t *testing.T) {
+	t.Parallel()
+	store := NewSQLitePulseStore(openTestSQLite(t))
+	ctx := t.Context()
+	if _, err := store.EnsureRoom(ctx, "local", "orchestrator"); err != nil {
+		t.Fatalf("ensure original room: %v", err)
+	}
+	task, err := store.UpsertTask(ctx, persistence.PulseTask{
+		RoomID: "local", RouteTarget: "orchestrator", Title: "Digest", Prompt: "Summarize", IntervalSeconds: 300, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	task.RouteTarget = "news-specialist"
+	if _, err := store.UpsertTask(ctx, task); err != nil {
+		t.Fatalf("retarget task: %v", err)
+	}
+	oldTasks, err := store.ListTasks(ctx, "local", "orchestrator")
+	if err != nil || len(oldTasks) != 0 {
+		t.Fatalf("original room tasks = %#v, err = %v", oldTasks, err)
+	}
+	newTasks, err := store.ListTasks(ctx, "local", "news-specialist")
+	if err != nil || len(newTasks) != 1 || newTasks[0].ID != task.ID || newTasks[0].RouteTarget != "news-specialist" {
+		t.Fatalf("new room tasks = %#v, err = %v", newTasks, err)
+	}
+}
+
 func TestPostgresPulseStoreTracksDurableTaskRunState(t *testing.T) {
 	t.Parallel()
 

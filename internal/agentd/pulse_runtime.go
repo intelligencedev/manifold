@@ -53,6 +53,11 @@ func (r *pulseRuntime) Start(ctx context.Context) error {
 	if r.cancel != nil {
 		return nil
 	}
+	if r.app.chatStore != nil {
+		if _, err := ensurePulseChatSession(ctx, r.app.chatStore, pulsecore.LocalRoomID, pulseAgentSessionID()); err != nil {
+			return err
+		}
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	r.cancel = cancel
 	r.done = make(chan struct{})

@@ -47,6 +47,9 @@ func (a *app) chatDetailAccess(w http.ResponseWriter, r *http.Request) (*int64, 
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return nil, nil, false
 	}
+	if sessionID, _, _, ok := chatpkg.ParseDetailPath(r); ok && sessionID == pulseAgentSessionID() {
+		return nil, u, true
+	}
 	return userID, u, true
 }
 
@@ -311,6 +314,15 @@ func isTruthyQueryValue(value string) bool {
 }
 
 func (a *app) handleChatTitle(w http.ResponseWriter, r *http.Request, userID *int64, sessionID string) {
+	if sessionID == pulseAgentSessionID() {
+		sess, err := a.chatStore.GetSession(r.Context(), nil, sessionID)
+		if err != nil {
+			writeChatDetailStoreError(w, r, err, sessionID, "get_pulse_agent_session")
+			return
+		}
+		writeChatJSON(w, sess, "encode_pulse_agent_session")
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -465,6 +477,10 @@ func (a *app) patchChatSession(
 		return
 	}
 	projectID, memoryEnabled, evolvingMemoryEnabled, beliefMemoryEnabled, zeroMemEnabled, commandPolicyAllowAll, activeSpecialist, activeTeam, pinned := body.normalized()
+	if sessionID == pulseAgentSessionID() && (body.Name != nil || (pinned != nil && !*pinned)) {
+		http.Error(w, "Pulse Agent conversation is reserved", http.StatusForbidden)
+		return
+	}
 	if body.Name == nil && projectID == nil && memoryEnabled == nil && evolvingMemoryEnabled == nil && beliefMemoryEnabled == nil && zeroMemEnabled == nil && commandPolicyAllowAll == nil && activeSpecialist == nil && activeTeam == nil && pinned == nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return

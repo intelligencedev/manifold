@@ -34,6 +34,7 @@ export const useChatStore = defineStore("chat", () => {
     isSessionStreaming: state.isSessionStreaming,
     init: sessionActions.init,
     refreshSessionsFromServer: sessionActions.refreshSessionsFromServer,
+    refreshPulseSession: sessionActions.refreshPulseSession,
     loadMessagesFromServer: sessionActions.loadMessagesFromServer,
     loadOlderMessages: sessionActions.loadOlderMessages,
     selectSession: sessionActions.selectSession,

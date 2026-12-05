@@ -320,10 +320,17 @@ func (s *responsesStreamState) recordOutcome(span trace.Span) {
 }
 
 func (s *responsesStreamState) handleOutputItemDone(v rs.ResponseOutputItemDoneEvent, h llm.StreamHandler) {
-	if v.Item.Type != "reasoning" {
-		return
+	switch v.Item.Type {
+	case "reasoning":
+		s.emitReasoningSignature(v.Item.AsReasoning(), h)
+	case "function_call":
+		fn := v.Item.AsFunctionCall()
+		if fn.Status != "completed" {
+			return
+		}
+		s.startToolCall(v.OutputIndex, fn.Name, firstNonEmpty(fn.CallID, fn.ID), "")
+		s.finishToolCall(v.OutputIndex, fn.Arguments, h)
 	}
-	s.emitReasoningSignature(v.Item.AsReasoning(), h)
 }
 
 func (s *responsesStreamState) captureCompletedReasoning(v rs.ResponseCompletedEvent, h llm.StreamHandler) {
@@ -417,12 +424,12 @@ func (s *responsesStreamState) finishToolCall(outputIndex int64, args string, h 
 	if ca == nil || ca.done {
 		return
 	}
-	if ca.args.Len() == 0 && args != "" {
-		ca.args.WriteString(args)
+	if args == "" {
+		args = ca.args.String()
 	}
 	ca.done = true
 	s.sawToolCall = true
-	h.OnToolCall(llm.ToolCall{Name: ca.name, Args: json.RawMessage(ca.args.String()), ID: ca.id})
+	h.OnToolCall(llm.ToolCall{Name: ca.name, Args: json.RawMessage(args), ID: ca.id})
 }
 
 func (s *responsesStreamState) logger(log *zerolog.Logger, model string, toolCount int, dur time.Duration) zerolog.Logger {

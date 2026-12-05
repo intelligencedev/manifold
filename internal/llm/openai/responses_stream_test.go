@@ -149,3 +149,31 @@ func TestResponsesStreamReportsUnfinishedOutput(t *testing.T) {
 	state.captureResponse(rs.Response{})
 	require.False(t, state.reasoningTokensKnown, "missing reasoning usage must not be reported as known zero")
 }
+
+func TestResponsesStreamCompletedFunctionItem(t *testing.T) {
+	t.Parallel()
+	added := `{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"lookup","call_id":"call_1","arguments":""}}`
+	delta := `{"type":"response.function_call_arguments.delta","output_index":1,"delta":"{"}`
+	argsDone := `{"type":"response.function_call_arguments.done","output_index":1,"arguments":"{\"label\":\"birch\"}"}`
+	itemDone := `{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","status":"completed","id":"fc_1","call_id":"call_1","name":"lookup","arguments":"{\"label\":\"birch\"}"}}`
+	for name, events := range map[string][]string{
+		"item after delta":     {added, delta, itemDone},
+		"both terminal events": {added, delta, argsDone, itemDone},
+		"item only":            {itemDone},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := newResponsesStreamState()
+			handler := &recoveryStreamHandler{}
+			for _, raw := range events {
+				var event rs.ResponseStreamEventUnion
+				require.NoError(t, json.Unmarshal([]byte(raw), &event))
+				state.handleEvent(event, handler)
+			}
+			require.Len(t, handler.calls, 1)
+			call := handler.calls[0]
+			require.Equal(t, "lookup", call.Name)
+			require.Equal(t, "call_1", call.ID)
+			require.JSONEq(t, `{"label":"birch"}`, string(call.Args))
+		})
+	}
+}

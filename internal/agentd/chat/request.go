@@ -11,6 +11,7 @@ import (
 // durable execution.
 type RunRequest struct {
 	Prompt             string `json:"prompt"`
+	DisplayPrompt      string `json:"-"`
 	SessionID          string `json:"session_id,omitempty"`
 	UserMessageID      string `json:"user_message_id,omitempty"`
 	AssistantMessageID string `json:"assistant_message_id,omitempty"`

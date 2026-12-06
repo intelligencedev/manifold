@@ -30,14 +30,14 @@
     "@vue-flow/core": "^1.46.4",
     "@vue-flow/minimap": "^1.5.4",
     "@vue-flow/node-resizer": "^1.5.0",
-    "axios": "^1.18.0",
+    "axios": "^1.20.0",
     "dagre": "^0.8.5",
-    "dompurify": "^3.4.12",
+    "dompurify": "^3.5.0",
     "highlight.js": "^11.11.1",
-    "markdown-it": "^14.2.0",
+    "markdown-it": "^14.3.3",
     "mermaid": "^11.16.1",
     "pinia": "^2.1.7",
-    "vue": "^3.4.25",
+    "vue": "^3.5.42",
     "vue-router": "^4.3.2",
     "vue3-grid-layout-next": "^1.0.7"
   },
@@ -60,21 +60,26 @@
     "prettier": "^3.2.5",
     "tailwindcss": "^3.4.1",
     "typescript": "^5.4.3",
-    "vite": "^6.4.3",
+    "vite": "^6.4.4",
     "vitest": "^4.0.17",
     "vue-tsc": "^2.0.7"
   },
   "pnpm": {
     "overrides": {
       "@babel/core": "7.29.7",
-      "brace-expansion": "5.0.8",
+      "brace-expansion": "5.0.11",
+      "browserslist@^4.0.0": "4.28.7",
+      "cross-spawn@^7.0.0": "7.1.1",
+      "follow-redirects@^1.16.0": "1.16.2",
       "form-data": "4.0.6",
       "js-cookie": "3.0.8",
       "js-yaml": "4.3.0",
       "linkify-it": "5.0.2",
       "minimatch@^9.0.0": "9.0.9",
+      "nanoid@^3.3.0": "3.3.18",
       "rollup": "npm:@rollup/wasm-node@^4.50.2",
-      "ws": "8.21.1"
+      "source-map-js@^1.0.0": "1.2.2",
+      "ws": "8.23.0"
     },
     "packageExtensions": {
       "@testing-library/vue": {

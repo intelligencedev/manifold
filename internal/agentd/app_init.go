@@ -17,6 +17,7 @@ func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.
 		return nil, err
 	}
 	app := newAppShell(startup.shellDeps(cfg))
+	app.publishSummaryInstructions(cfg.Summary.Instructions)
 	app.accessToken = accessToken
 	app.providerAuth = providerAuth
 	// Only when non-nil: assigning a nil *Manager would leave the registry

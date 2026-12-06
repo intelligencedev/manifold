@@ -8,6 +8,7 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/agent/harness"
 	"manifold/internal/agent/memory"
+	"manifold/internal/agent/prompts"
 	"manifold/internal/agent/skillstate"
 	"manifold/internal/config"
 	"manifold/internal/durable"
@@ -64,13 +65,14 @@ type BuildResult struct {
 // deliberately free of agentd types so the chat package can be moved again
 // without importing the HTTP server package.
 type Deps struct {
-	Cfg              *config.Config
-	HTTPClient       *http.Client
-	AuthResolver     specialists.AuthResolver
-	BaseToolRegistry tools.Registry
-	ToolIndex        *tooldiscovery.ToolIndex
-	SpecStore        persist.SpecialistsStore
-	TeamStore        persist.SpecialistTeamsStore
+	SummaryInstructions prompts.SummaryInstructions
+	Cfg                 *config.Config
+	HTTPClient          *http.Client
+	AuthResolver        specialists.AuthResolver
+	BaseToolRegistry    tools.Registry
+	ToolIndex           *tooldiscovery.ToolIndex
+	SpecStore           persist.SpecialistsStore
+	TeamStore           persist.SpecialistTeamsStore
 	// ResolveSpecialistAPIKey fills APIKey from a named secret when configured.
 	ResolveSpecialistAPIKey func(context.Context, int64, persist.Specialist) persist.Specialist
 	MCPPool                 *mcpclient.MCPServerPool

@@ -168,8 +168,8 @@ func TestApplyAgentdSettings_UsesNormalizedAliases(t *testing.T) {
 	if cfg.Summary.MaxSummaryChunkTokens != 4096 || cfg.SummaryMaxSummaryChunkTokens != 4096 {
 		t.Fatalf("expected summary chunk tokens to sync, nested=%d top=%d", cfg.Summary.MaxSummaryChunkTokens, cfg.SummaryMaxSummaryChunkTokens)
 	}
-	if got := currentAgentdSettings(cfg); got.SummaryTokenBudget != 7000 {
-		t.Fatalf("expected projected summary token budget 7000, got %d", got.SummaryTokenBudget)
+	if got := currentAgentdSettings(cfg); got.SummaryTokenBudget != 24000 {
+		t.Fatalf("expected projected summary token budget 24000, got %d", got.SummaryTokenBudget)
 	}
 	if cfg.Embedding.Instructions.Mode != "enabled" || cfg.Embedding.Instructions.RAGQuery != "Retrieve relevant passages." {
 		t.Fatalf("expected embedding instruction settings, got %+v", cfg.Embedding.Instructions)

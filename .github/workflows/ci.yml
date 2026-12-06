@@ -44,7 +44,7 @@ jobs:
           go-version: ${{ matrix.go-version }}
 
       - name: Ensure modules tidy
-        run: go mod tidy
+        run: go mod tidy -diff
 
       - name: Check formatting (gofmt)
         run: |
@@ -54,12 +54,9 @@ jobs:
             exit 1
           fi
 
-      - name: Install goimports
-        run: go install golang.org/x/tools/cmd/goimports@latest
-
       - name: Check imports (goimports)
         run: |
-          bad=$(goimports -l .)
+          bad=$(go tool goimports -l .)
           if [ -n "$bad" ]; then
             echo "goimports found files with import issues:" && echo "$bad"
             exit 1
@@ -99,7 +96,7 @@ jobs:
       - name: Enable pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 9.15.9
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -121,6 +118,10 @@ jobs:
       - name: Lint
         working-directory: web/agentd-ui
         run: pnpm run lint
+
+      - name: Typecheck
+        working-directory: web/agentd-ui
+        run: pnpm run typecheck
 
       - name: Unit tests
         working-directory: web/agentd-ui
@@ -175,6 +176,10 @@ jobs:
       - name: Verify Windows command execution fallback
         shell: pwsh
         run: go test ./internal/commandexec -run 'Test(PrepareWindows|WrapSandboxWindows)' -count=1
+
+      - name: Verify Windows command process-tree cleanup
+        shell: pwsh
+        run: go test ./internal/tools/cli -run '^TestWindowsCommandJob' -count=1
 
       - name: Verify Windows SQLite paths
         shell: pwsh

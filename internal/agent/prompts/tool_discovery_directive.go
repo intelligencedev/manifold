@@ -23,9 +23,9 @@ const toolDiscoveryDirectiveMarker = "[tool_discovery_directive]"
 // other, and both reach the model on the same request.
 const toolDiscoveryDirective = `
 [tool_discovery_directive]
-- Before answering, name the capabilities this request needs (for example: web or news search, reading files, running code, fetching a URL).
-- For each one no loaded tool clearly provides, call tool_search first, then use what it loads.
-- Do not answer from memory, refuse, or call a capability unavailable until tool_search has returned no suitable tool.
+- Answer directly when the supplied information is sufficient.
+- When the task needs a tool, use a loaded tool that covers it. If the needed capability is missing, call tool_search and use a suitable match.
+- Before reporting that a needed capability is unavailable, search for it. Report any limitation that affects the result.
 [/tool_discovery_directive]`
 
 // ToolDiscoveryUserDirective returns the per-turn tool-discovery directive,

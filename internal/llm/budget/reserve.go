@@ -17,3 +17,21 @@ func EffectiveReserve(ctxWindow, reserve int) int {
 	}
 	return reserve
 }
+
+// UsableInput returns the input budget after reserving output capacity and
+// applying an optional input-only ceiling.
+func UsableInput(window, reserve, ceiling int) int {
+	usable := max(0, window-EffectiveReserve(window, reserve))
+	if ceiling > 0 {
+		usable = min(usable, ceiling)
+	}
+	return usable
+}
+
+// SummaryTailTokens budgets the verbatim tail after fixed overhead and summary.
+func SummaryTailTokens(usable, overhead, summary, percent int) int {
+	if percent <= 0 || percent >= 100 {
+		percent = 35
+	}
+	return max(0, usable*percent/100-overhead-summary)
+}

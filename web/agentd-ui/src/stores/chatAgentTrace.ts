@@ -54,6 +54,7 @@ export function handleAgentTraceEvent(
 
   if (!parentCallId?.trim()) {
     handleDirectAgentTraceEvent(state, event, sessionId, assistantId, {
+      callId,
       agentName,
       model,
       contentText,
@@ -188,6 +189,7 @@ function handleDirectAgentTraceEvent(
   sessionId: string,
   assistantId: string,
   values: {
+    callId: string;
     agentName?: string;
     model?: string;
     contentText?: string;
@@ -245,7 +247,7 @@ function handleDirectAgentTraceEvent(
               : m.activityToolTitle,
         activityToolEntries: [...(m.activityToolEntries || []), entry],
         responseParts: upsertResponseTool(responsePartsForMessage(m), {
-          id: directResponseToolID(event, callId),
+          id: directResponseToolID(event, values.callId),
           type: "tool",
           title: toolDisplayTitle(event),
           status: isResult ? "done" : "running",

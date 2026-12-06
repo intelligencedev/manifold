@@ -46,12 +46,8 @@ type Config struct {
 	// SummaryMinKeepLastMessages is the minimum number of recent messages to preserve
 	// in raw form, even if the token budget is small. Default: 4.
 	SummaryMinKeepLastMessages int `yaml:"summaryMinKeepLastMessages" json:"summaryMinKeepLastMessages"`
-	// SummaryMaxKeepLastMessages caps the number of recent messages preserved in raw
-	// form. When the chat exceeds this many messages, earlier messages will be
-	// summarized even if they still fit within the model context budget.
-	//
-	// This helps keep the orchestrator focused on the latest user turn, while still
-	// retaining prior context via a rolling summary.
+	// SummaryMaxKeepLastMessages optionally limits the tail after compaction.
+	// The latest user turn and tool dependencies may extend it.
 	SummaryMaxKeepLastMessages int `yaml:"summaryMaxKeepLastMessages" json:"summaryMaxKeepLastMessages"`
 	// SummaryMaxSummaryChunkTokens caps the size of the summary prompt in tokens.
 	SummaryMaxSummaryChunkTokens int `yaml:"summaryMaxSummaryChunkTokens" json:"summaryMaxSummaryChunkTokens"`
@@ -633,14 +629,17 @@ type ExecSandboxNetworkConfig struct {
 
 // SummaryConfig controls rolling chat summaries and their dedicated LLM client.
 type SummaryConfig struct {
-	Enabled                      bool `yaml:"enabled" json:"enabled"`
-	CallTimeoutSeconds           int  `yaml:"callTimeoutSeconds" json:"callTimeoutSeconds"`
-	ContextWindowTokens          int  `yaml:"contextWindowTokens" json:"contextWindowTokens"`
-	PlainTextContextWindowTokens int  `yaml:"plainTextContextWindowTokens" json:"plainTextContextWindowTokens"`
-	ReserveBufferTokens          int  `yaml:"reserveBufferTokens" json:"reserveBufferTokens"`
-	MinKeepLastMessages          int  `yaml:"minKeepLastMessages" json:"minKeepLastMessages"`
-	MaxKeepLastMessages          int  `yaml:"maxKeepLastMessages" json:"maxKeepLastMessages"`
-	MaxSummaryChunkTokens        int  `yaml:"maxSummaryChunkTokens" json:"maxSummaryChunkTokens"`
+	Instructions                 string `yaml:"instructions,omitempty" json:"instructions,omitempty"`
+	Enabled                      bool   `yaml:"enabled" json:"enabled"`
+	CallTimeoutSeconds           int    `yaml:"callTimeoutSeconds" json:"callTimeoutSeconds"`
+	ContextWindowTokens          int    `yaml:"contextWindowTokens" json:"contextWindowTokens"`
+	PlainTextContextWindowTokens int    `yaml:"plainTextContextWindowTokens" json:"plainTextContextWindowTokens"`
+	ReserveBufferTokens          int    `yaml:"reserveBufferTokens" json:"reserveBufferTokens"`
+	MinKeepLastMessages          int    `yaml:"minKeepLastMessages" json:"minKeepLastMessages"`
+	MaxKeepLastMessages          int    `yaml:"maxKeepLastMessages" json:"maxKeepLastMessages"`
+	MaxSummaryChunkTokens        int    `yaml:"maxSummaryChunkTokens" json:"maxSummaryChunkTokens"`
+	InputTokenCeiling            int    `yaml:"inputTokenCeiling,omitempty" json:"inputTokenCeiling,omitempty"`
+	PostCompactionPercent        int    `yaml:"postCompactionPercent,omitempty" json:"postCompactionPercent,omitempty"`
 	// APIKeySecret names a NamedSecret holding the summary provider's key. When
 	// set it is resolved into the active sub-config of LLMClient, so the summary
 	// endpoint can use a different provider and credential than chat.

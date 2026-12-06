@@ -133,14 +133,18 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 		LexMinifyZones:               lexMinifyZones(d.Cfg),
 		LexMinifyCurrentMax:          lexMinifyCurrentMax(d.Cfg),
 		ToolOutputTokenLimit:         d.Cfg.ToolOutputTokenLimit,
+		SummaryInstructions:          d.SummaryInstructions,
 		SummaryEnabled:               d.Cfg.SummaryEnabled,
 		SummaryReserveBufferTokens:   d.Cfg.SummaryReserveBufferTokens,
 		SummaryMinKeepLastMessages:   d.Cfg.SummaryMinKeepLastMessages,
 		SummaryMaxSummaryChunkTokens: d.Cfg.SummaryMaxSummaryChunkTokens,
+		SummaryInputTokenCeiling:     d.Cfg.Summary.InputTokenCeiling,
+		SummaryPostCompactionPercent: d.Cfg.Summary.PostCompactionPercent,
 		SummaryCallTimeout:           summaryCallTimeout(d),
 		HarnessEnabled:               harnessCfg.Enabled,
 		HarnessConfig:                harnessRunConfig(d, harnessCfg),
 	}
+	eng.AttachTokenizer(prov, nil)
 	if d.ConfigureBeliefRunState != nil {
 		d.ConfigureBeliefRunState(eng, req.Owner, req.SessionID, req.ProjectID, req.ObjectiveID, req.Name)
 	}
@@ -228,10 +232,13 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 		LexMinifyZones:               lexMinifyZones(d.Cfg),
 		LexMinifyCurrentMax:          lexMinifyCurrentMax(d.Cfg),
 		ToolOutputTokenLimit:         d.Cfg.ToolOutputTokenLimit,
+		SummaryInstructions:          d.SummaryInstructions,
 		SummaryEnabled:               d.Cfg.SummaryEnabled,
 		SummaryReserveBufferTokens:   d.Cfg.SummaryReserveBufferTokens,
 		SummaryMinKeepLastMessages:   d.Cfg.SummaryMinKeepLastMessages,
 		SummaryMaxSummaryChunkTokens: d.Cfg.SummaryMaxSummaryChunkTokens,
+		SummaryInputTokenCeiling:     d.Cfg.Summary.InputTokenCeiling,
+		SummaryPostCompactionPercent: d.Cfg.Summary.PostCompactionPercent,
 		SummaryCallTimeout:           summaryCallTimeout(d),
 		HarnessEnabled:               harnessCfg.Enabled,
 		HarnessConfig:                harnessRunConfig(d, harnessCfg),

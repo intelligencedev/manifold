@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"manifold/internal/llm/budget"
 	"net/http"
 	"strconv"
 	"strings"
@@ -421,14 +422,9 @@ func (a *app) deriveMemoryPlan(_ any, msgs []llm.Message, policy memory.SummaryP
 	if reserveBuffer <= 0 {
 		reserveBuffer = 25_000
 	}
-	tokenBudget := ctxTokens - reserveBuffer
-	if tokenBudget <= 0 {
-		tokenBudget = ctxTokens / 2
-	}
-	tailBudget := tokenBudget / 2
-	if tailBudget <= 0 {
-		tailBudget = tokenBudget
-	}
+	reserveBuffer = budget.EffectiveReserve(ctxTokens, reserveBuffer)
+	tokenBudget := budget.UsableInput(ctxTokens, reserveBuffer, policy.InputTokenCeiling)
+	tailBudget := budget.SummaryTailTokens(tokenBudget, policy.OverheadTokens, estTotal-estTail, policy.PostCompactionPercent)
 
 	return memoryPlanResponse{
 		ContextWindowTokens:    ctxTokens,

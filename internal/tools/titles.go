@@ -20,6 +20,7 @@ var friendlyToolTitles = map[string]string{
 	"file_delete":              "Deleting a file",
 	"file_edit":                "Editing a uniquely matched section of a file",
 	"file_patch":               "Editing a legacy line range in a file",
+	"file_list":                "Listing project files",
 	"file_read":                "Reading project files for context",
 	"file_write":               "Writing a file to the workspace",
 	"llm_parallel_completions": "Asking several models at once",

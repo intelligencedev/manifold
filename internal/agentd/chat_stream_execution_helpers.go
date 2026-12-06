@@ -107,17 +107,19 @@ func (a *app) publishChatRunEvent(kind fleet.EventKind, runID string, req chatRu
 }
 
 func writeInitialSummaryEvent(stream chatEventWriter, summary *agentmemory.SummaryResult) {
-	if summary == nil || !summary.Triggered {
+	if summary == nil || !summary.Committed {
 		return
 	}
 	stream.write(map[string]any{
-		"type":             "summary",
-		"input_tokens":     summary.EstimatedTokens,
-		"token_budget":     summary.TokenBudget,
-		"context_window":   summary.ContextWindowTokens,
-		"reserve_tokens":   summary.ReserveBufferTokens,
-		"message_count":    summary.MessageCount,
-		"summarized_count": summary.SummarizedCount,
+		"type":               "summary",
+		"committed":          summary.Committed,
+		"input_tokens_after": summary.EstimatedTokensAfter,
+		"input_tokens":       summary.EstimatedTokens,
+		"token_budget":       summary.TokenBudget,
+		"context_window":     summary.ContextWindowTokens,
+		"reserve_tokens":     summary.ReserveBufferTokens,
+		"message_count":      summary.MessageCount,
+		"summarized_count":   summary.SummarizedCount,
 	})
 }
 

@@ -10,6 +10,7 @@ import (
 	"manifold/internal/agent/memory/artifact"
 	"manifold/internal/agent/memory/belief"
 	"manifold/internal/agent/memory/decision"
+	"manifold/internal/agent/prompts"
 	"manifold/internal/agent/skillstate"
 	"manifold/internal/llm"
 	"manifold/internal/policy"
@@ -31,10 +32,11 @@ type RunCheckpointer interface {
 }
 
 type Engine struct {
-	LLM      llm.Provider
-	Tools    tools.Registry
-	MaxSteps int
-	System   string
+	SummaryInstructions prompts.SummaryInstructions
+	LLM                 llm.Provider
+	Tools               tools.Registry
+	MaxSteps            int
+	System              string
 	// UserPromptContext is inserted into the current user request as dynamic
 	// runtime context.
 	UserPromptContext string
@@ -138,6 +140,8 @@ type Engine struct {
 	// MaxSummaryChunkTokens caps the size of the summary prompt (older
 	// conversation) in tokens.
 	SummaryMaxSummaryChunkTokens int
+	SummaryInputTokenCeiling     int
+	SummaryPostCompactionPercent int
 	// SummaryCallTimeout bounds best-effort summarization passes. When unset,
 	// the engine falls back to the summary runtime default.
 	SummaryCallTimeout time.Duration

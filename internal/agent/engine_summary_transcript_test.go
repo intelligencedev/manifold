@@ -2,67 +2,75 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"manifold/internal/llm"
 )
 
-func TestSummaryTranscriptKeepsMessagesAfterOversizedOne(t *testing.T) {
+func TestEngineSummarizesAllSelectedHistory(t *testing.T) {
 	t.Parallel()
-
-	e := &Engine{}
-	msgs := []llm.Message{
-		{Role: "user", Content: "please edit main.go"},
-		// Far larger than the whole chunk budget; previously this ended the
-		// transcript and everything after it was lost.
-		{Role: "tool", Content: "HEAD-" + strings.Repeat("日本語", 20_000) + "-TAIL"},
-		{Role: "assistant", Content: "I replaced the handler in main.go"},
+	ctx := t.Context()
+	msgs := []llm.Message{{Role: "system", Content: "static"}}
+	for i := 1; i <= 100; i++ {
+		msgs = append(msgs, llm.Message{Role: "assistant", Content: fmt.Sprintf("FACT-%03d ", i) + strings.Repeat("data", 500)})
 	}
-
-	out := e.summaryTranscript(context.Background(), msgs, 4096)
-
-	assert.True(t, utf8.ValidString(out), "transcript must not split runes")
-	assert.Contains(t, out, "please edit main.go")
-	assert.Contains(t, out, "HEAD-")
-	assert.Contains(t, out, "-TAIL")
-	assert.Contains(t, out, "tokens truncated")
-	assert.Contains(t, out, "I replaced the handler in main.go")
-	assert.NotContains(t, out, "omitted")
-	assert.LessOrEqual(t, llm.EstimateTokens(out), 4096+64)
+	msgs = append(msgs, llm.Message{Role: "user", Content: "latest user"})
+	var prompts []string
+	provider := &summaryRecordingProvider{respond: func(messages []llm.Message) string {
+		t.Helper()
+		require.Less(t, llm.EstimateTokensForMessages(messages), 6_500)
+		prompt := messages[len(messages)-1].Content
+		prompts = append(prompts, prompt)
+		var facts []string
+		for _, fact := range []string{"FACT-001", "FACT-050", "FACT-100"} {
+			if strings.Contains(prompt, fact) {
+				facts = append(facts, fact)
+			}
+		}
+		return "summary " + strings.Join(facts, " ")
+	}}
+	e := &Engine{LLM: provider, ContextWindowTokens: 40_000, SummaryMinKeepLastMessages: 1, SummaryMaxSummaryChunkTokens: 4096}
+	out := e.buildSummarizedMessages(ctx, msgs[:1], msgs[1:101], msgs[101:], 1)
+	require.Len(t, out, 3)
+	require.Equal(t, "latest user", out[2].Content)
+	for _, fact := range []string{"FACT-001", "FACT-050", "FACT-100"} {
+		require.Contains(t, out[1].Content, fact)
+	}
+	require.Greater(t, len(prompts), 1)
 }
 
-func TestSummaryTranscriptBudget(t *testing.T) {
+type summaryRecordingProvider struct {
+	summaryOnlyProvider
+	respond func([]llm.Message) string
+}
+
+func (p *summaryRecordingProvider) Chat(_ context.Context, msgs []llm.Message, _ []llm.ToolSchema, _ string) (llm.Message, error) {
+	return llm.Message{Role: "assistant", Content: p.respond(msgs)}, nil
+}
+
+func TestEngineSnapshotsInstructionsForEachReduction(t *testing.T) {
 	t.Parallel()
-
-	tests := []struct {
-		name         string
-		msgs         int
-		size         int
-		chunk        int
-		wantOmitted  bool
-		wantTruncate bool
-	}{
-		{name: "small messages fit", msgs: 5, size: 100, chunk: 4096},
-		{name: "each clipped to a quarter", msgs: 3, size: 40_000, chunk: 4096, wantTruncate: true},
-		{name: "budget exhausted records omission", msgs: 20, size: 40_000, chunk: 4096, wantOmitted: true, wantTruncate: true},
+	current := "Keep release identifiers."
+	expected := current
+	calls := 0
+	engine := &Engine{ContextWindowTokens: 16000, SummaryMaxSummaryChunkTokens: 512,
+		SummaryInstructions: func() string { return current },
+		LLM: &summaryRecordingProvider{respond: func(messages []llm.Message) string {
+			require.True(t, strings.HasPrefix(messages[0].Content, expected+"\n"))
+			calls++
+			current = "Keep verification results."
+			return "concise result"
+		}},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			msgs := make([]llm.Message, tt.msgs)
-			for i := range msgs {
-				msgs[i] = llm.Message{Role: "user", Content: strings.Repeat("a", tt.size)}
-			}
-			out := (&Engine{}).summaryTranscript(context.Background(), msgs, tt.chunk)
-
-			assert.Equal(t, tt.wantOmitted, strings.Contains(out, "later messages omitted from this transcript"))
-			assert.Equal(t, tt.wantTruncate, strings.Contains(out, "tokens truncated"))
-			assert.LessOrEqual(t, llm.EstimateTokens(out), tt.chunk+64)
-		})
-	}
+	input := []llm.Message{{Role: "user", Content: strings.Repeat("release ", 2500)}}
+	engine.buildSummarizedMessages(t.Context(), nil, input, nil, 0)
+	require.Greater(t, calls, 1)
+	expected = current
+	calls = 0
+	engine.buildSummarizedMessages(t.Context(), nil, input, nil, 0)
+	require.Greater(t, calls, 1)
 }

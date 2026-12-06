@@ -122,20 +122,21 @@ export function handleStreamEvent(
       break;
     }
     case "delta": {
-      if (typeof event.data === "string" && event.data) {
+      const delta = event.data;
+      if (typeof delta === "string" && delta) {
         state.updateMessage(sessionId, assistantId, (m) => ({
           ...m,
-          content: m.content + event.data,
+          content: m.content + delta,
           responseParts: appendResponseText(
             responsePartsForMessage(m),
-            event.data,
+            delta,
           ),
           contextMetrics: withEstimatedAssistantTokens(
             m.contextMetrics,
-            m.content + event.data,
+            m.content + delta,
           ),
         }));
-        emitAssistantDelta(sessionId, assistantId, event.data);
+        emitAssistantDelta(sessionId, assistantId, delta);
       }
       break;
     }

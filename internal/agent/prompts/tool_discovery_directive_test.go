@@ -53,17 +53,17 @@ func TestToolDiscoveryGuidanceIsCompleteAndUnduplicated(t *testing.T) {
 
 	// Every rule the pair is responsible for, regardless of which block owns it.
 	for name, probe := range map[string]string{
-		"loaded tools are callable now":     "call those directly",
-		"loaded tools carry full schemas":   "each with its full schema",
-		"unloaded tools need a search":      "not loaded and are not callable yet",
-		"do not re-search a loaded tool":    "never call tool_search for a tool that is already in your tool list",
-		"search by capability":              "pass a capability description",
-		"exact names come from the catalog": "[available_tools]",
-		"search returns the schema":         "returns each match's description and schema",
-		"loaded tools persist for the run":  "stays callable for the rest of the run",
-		"enumerate needed capabilities":     "name the capabilities this request needs",
-		"search before giving up":           "call tool_search first",
-		"do not refuse before searching":    "do not answer from memory, refuse",
+		"loaded tools are callable now":       "call those directly",
+		"loaded tools carry full schemas":     "each with its full schema",
+		"unloaded tools need a search":        "not loaded and are not callable yet",
+		"do not re-search a loaded tool":      "never call tool_search for a tool that is already in your tool list",
+		"search by capability":                "pass a capability description",
+		"exact names come from the catalog":   "[available_tools]",
+		"search returns the schema":           "returns each match's description and schema",
+		"loaded tools persist for the run":    "stays callable for the rest of the run",
+		"direct answer for sufficient input":  "answer directly when the supplied information is sufficient",
+		"search for missing capability":       "if the needed capability is missing, call tool_search",
+		"search before reporting unavailable": "before reporting that a needed capability is unavailable",
 	} {
 		if !strings.Contains(combined, probe) {
 			t.Fatalf("discovery guidance lost the %q rule (probe %q missing from both blocks)", name, probe)
@@ -84,8 +84,8 @@ func TestToolDiscoveryGuidanceIsCompleteAndUnduplicated(t *testing.T) {
 
 	// The converse: the per-turn procedure belongs to the directive alone.
 	for name, probe := range map[string]string{
-		"do not refuse before searching": "answer from memory",
-		"enumerate needed capabilities":  "capabilities this request needs",
+		"search before reporting unavailable": "before reporting that a needed capability is unavailable",
+		"direct answer for sufficient input":  "answer directly when the supplied information is sufficient",
 	} {
 		if strings.Contains(strings.ToLower(system), probe) {
 			t.Fatalf("per-turn rule %q leaked into the system block; it already lives in the directive", name)

@@ -299,6 +299,8 @@ func (a *app) loadVisionHistory(w http.ResponseWriter, r *http.Request, req visi
 	history, _, err := a.chatMemory.BuildContextForProvider(r.Context(), req.UserID, req.SessionID, req.Client.provider(), req.Client.Model, memory.SummaryPolicy{
 		TargetContextWindowTokens:    a.chatSummaryContextSize(0, req.Client.Model),
 		PlainTextContextWindowTokens: a.cfg.Summary.PlainTextContextWindowTokens,
+		InputTokenCeiling:            a.cfg.Summary.InputTokenCeiling,
+		PostCompactionPercent:        a.cfg.Summary.PostCompactionPercent,
 	})
 	if err != nil {
 		if errors.Is(err, persist.ErrForbidden) {

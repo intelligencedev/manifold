@@ -20,21 +20,18 @@ type CompactResult struct {
 	DroppedNudges              int
 	CompactedToolResults       int
 	CompactedAssistantMessages int
-	InsertedHints              int
 }
 
 // CompactMessages applies deterministic, metadata-aware context compaction.
-// Workflow progress remains authoritative in StepTracker; the injected hint is
-// only model-visible context, never enforcement state.
+// The step tracker keeps workflow progress and the next compaction threshold.
 func CompactMessages(messages []HarnessMessage, cfg CompactConfig, tracker *StepTracker) CompactResult {
 	cfg = cfg.normalized()
 	out, removedHints := stripCompactHints(messages)
 	result := CompactResult{
-		Messages:      out,
-		Changed:       removedHints > 0,
-		TokensBefore:  budget.EstimateTokens(SerializeMessages(messages)),
-		BudgetTokens:  compactBudgetTokens(cfg),
-		InsertedHints: 0,
+		Messages:     out,
+		Changed:      removedHints > 0,
+		TokensBefore: budget.EstimateTokens(SerializeMessages(messages)),
+		BudgetTokens: compactBudgetTokens(cfg),
 	}
 	if !cfg.Enabled || len(out) == 0 {
 		result.TokensAfter = budget.EstimateTokens(SerializeMessages(out))
@@ -42,7 +39,18 @@ func CompactMessages(messages []HarnessMessage, cfg CompactConfig, tracker *Step
 	}
 
 	result.Phase = compactPhase(result.TokensBefore, result.BudgetTokens, cfg.PhaseThresholds)
-	if result.Phase == 0 {
+	high := int(float64(result.BudgetTokens) * cfg.PhaseThresholds[1])
+	low := high * 2 / 3
+	next := high
+	if tracker != nil {
+		next = max(next, tracker.nextCompactionTokens)
+	}
+	if result.Phase < 2 || result.TokensBefore < next {
+		if result.TokensBefore > result.BudgetTokens && result.BudgetTokens > 0 {
+			out, result.Changed = enforceCompactBudget(out, result.BudgetTokens, cfg.PerMessageRunes,
+				protectedMessageIndexes(out), recentStepIndexes(out, cfg.KeepRecentSteps))
+			result.Messages = out
+		}
 		result.TokensAfter = budget.EstimateTokens(SerializeMessages(out))
 		return result
 	}
@@ -78,14 +86,11 @@ func CompactMessages(messages []HarnessMessage, cfg CompactConfig, tracker *Step
 		}
 	}
 
-	if result.Changed || len(tracker.Completed()) > 0 {
-		out = insertCompactHint(out, result.Phase, tracker)
-		result.InsertedHints = 1
-		result.Changed = true
-	}
-
 	result.Messages = out
 	result.TokensAfter = budget.EstimateTokens(SerializeMessages(out))
+	if tracker != nil {
+		tracker.nextCompactionTokens = max(high, result.TokensAfter+max(high-low, 1))
+	}
 	return result
 }
 
@@ -329,53 +334,6 @@ func enforceCompactBudget(messages []HarnessMessage, budgetTokens, perMessageRun
 		}
 	}
 	return out, changed
-}
-
-func insertCompactHint(messages []HarnessMessage, phase int, tracker *StepTracker) []HarnessMessage {
-	hint := HarnessMessage{
-		Message: llm.Message{
-			Role:    "user",
-			Content: compactHintContent(phase, tracker),
-		},
-		Meta: MessageMeta{Type: MessageTypeCompact, StepIndex: -1},
-	}
-	insertAt := 0
-	if len(messages) > 0 && messages[0].Message.Role == "system" {
-		insertAt = 1
-	}
-	for i, message := range messages {
-		if message.Meta.Type == MessageTypePrompt && message.Message.Role == "user" {
-			insertAt = i + 1
-		}
-	}
-	out := make([]HarnessMessage, 0, len(messages)+1)
-	out = append(out, messages[:insertAt]...)
-	out = append(out, hint)
-	out = append(out, messages[insertAt:]...)
-	return out
-}
-
-func compactHintContent(phase int, tracker *StepTracker) string {
-	parts := []string{fmt.Sprintf("[Harness compacted context: phase %d]", phase)}
-	completed := tracker.Completed()
-	if len(completed) == 0 {
-		return strings.Join(parts, "\n")
-	}
-	names := make([]string, 0, len(completed))
-	for _, step := range completed {
-		if step.ToolName == "" {
-			continue
-		}
-		if step.ToolCallID != "" {
-			names = append(names, fmt.Sprintf("%s(%s)", step.ToolName, step.ToolCallID))
-			continue
-		}
-		names = append(names, step.ToolName)
-	}
-	if len(names) > 0 {
-		parts = append(parts, "Steps completed: "+strings.Join(names, ", "))
-	}
-	return strings.Join(parts, "\n")
 }
 
 func compactedToolResult(message HarnessMessage) string {

@@ -320,3 +320,20 @@ func TestFitSubtractsOverheadFromBudget(t *testing.T) {
 		t.Fatalf("expected tool-schema overhead to force eviction, got %d messages", len(out))
 	}
 }
+
+func TestToolSafeCutKeepsInterleavedExchangesTogether(t *testing.T) {
+	t.Parallel()
+	msgs := []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "outer"}}},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "inner"}}},
+		{Role: "tool", ToolID: "outer"},
+		{Role: "tool", ToolID: "inner"},
+		{Role: "user", Content: "follow up"},
+	}
+	if got := ToolSafeCut(msgs, 0, 3); got != 0 {
+		t.Fatalf("expected both complete exchanges, cut at %d", got)
+	}
+	if got := ToolSafeCut(msgs, 0, 4); got != 4 {
+		t.Fatalf("expected the independent user turn, cut at %d", got)
+	}
+}

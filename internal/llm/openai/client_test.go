@@ -333,7 +333,7 @@ func TestCompactResponses(t *testing.T) {
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"cmp_1","object":"response.compaction","created_at":1,"output":[{"type":"compaction","id":"c1","encrypted_content":"enc"}]}`))
+		_, _ = w.Write([]byte(`{"id":"cmp_1","object":"response.compaction","created_at":1,"output":[{"type":"message","id":"retained","role":"user","status":"completed","content":[{"type":"input_text","text":"keep this request"}]},{"type":"compaction","id":"c1","encrypted_content":"enc"}]}`))
 	})
 	srv := httptest.NewServer(h)
 	defer srv.Close()
@@ -354,6 +354,25 @@ func TestCompactResponses(t *testing.T) {
 	if item.EncryptedContent != "enc" {
 		t.Fatalf("expected encrypted content, got %q", item.EncryptedContent)
 	}
+	continuation, _ := adaptResponsesInputWithLimit([]llm.Message{
+		{Role: "assistant", Compaction: item},
+		{Role: "user", Content: "follow-up"},
+	}, 0)
+	chained, _ := buildCompactionInputWithLimit([]llm.Message{{Role: "user", Content: "follow-up"}}, item, 0)
+	for _, next := range [][]rs.ResponseInputItemUnionParam{continuation, chained} {
+		wire, err := json.Marshal(next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var items []struct{ ID string }
+		if err := json.Unmarshal(wire, &items); err != nil {
+			t.Fatal(err)
+		}
+		if len(items) != 3 || items[0].ID != "retained" || items[1].ID != "c1" {
+			t.Fatalf("expected the full ordered compacted window followed by the new user turn: %s", wire)
+		}
+	}
+
 	if gotModel != "m" {
 		t.Fatalf("expected model m, got %q", gotModel)
 	}

@@ -2,6 +2,7 @@ package openai
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -25,8 +26,7 @@ func (c *Client) Compact(ctx context.Context, msgs []llm.Message, model string, 
 	defer span.End()
 	llm.LogRedactedPrompt(ctx, msgs)
 
-	policy := c.responsesContextPolicy(effectiveModel)
-	input, instructions := buildCompactionInputWithLimit(msgs, previous, policy.ToolOutputMaxChars)
+	input, instructions := buildCompactionInputWithLimit(msgs, previous, 0)
 	req := rs.ResponseCompactParams{Model: rs.ResponseCompactParamsModel(effectiveModel)}
 	if len(input) > 0 {
 		req.Input.OfResponseInputItemArray = input
@@ -44,12 +44,21 @@ func (c *Client) Compact(ctx context.Context, msgs []llm.Message, model string, 
 		return nil, err
 	}
 
+	var compacted llm.CompactionItem
 	for _, item := range resp.Output {
-		if item.Type == "compaction" && strings.TrimSpace(item.EncryptedContent) != "" {
-			return &llm.CompactionItem{ID: item.ID, EncryptedContent: item.EncryptedContent}, nil
+		raw := json.RawMessage(item.RawJSON())
+		if !json.Valid(raw) {
+			return nil, errors.New("responses compact returned an invalid output item")
+		}
+		compacted.OutputItems = append(compacted.OutputItems, raw)
+		if compacted.EncryptedContent == "" && item.Type == "compaction" {
+			compacted.ID, compacted.EncryptedContent = item.ID, strings.TrimSpace(item.EncryptedContent)
 		}
 	}
-	return nil, errors.New("responses compact returned no compaction item")
+	if compacted.EncryptedContent == "" {
+		return nil, errors.New("responses compact returned no compaction item")
+	}
+	return &compacted, nil
 }
 
 func applyResponseCompactExtraFields(params *rs.ResponseCompactParams, extra map[string]any) {
@@ -82,7 +91,7 @@ func compactExtraString(extra map[string]any, keys ...string) (string, bool) {
 func buildCompactionInputWithLimit(msgs []llm.Message, previous *llm.CompactionItem, toolOutputMaxChars int) ([]rs.ResponseInputItemUnionParam, string) {
 	items := make([]rs.ResponseInputItemUnionParam, 0, len(msgs)+1)
 	if previous != nil && strings.TrimSpace(previous.EncryptedContent) != "" {
-		items = append(items, previousCompactionPayload(previous))
+		items = appendResponseCompaction(items, *previous)
 	}
 
 	toolCallIDs, toolOutputIDs := compactionToolIDs(msgs)
@@ -115,10 +124,6 @@ type compactionInputState struct {
 	toolCallIDs    map[string]string
 	toolOutputIDs  map[string]struct{}
 	assistantIndex int
-}
-
-func previousCompactionPayload(previous *llm.CompactionItem) rs.ResponseInputItemUnionParam {
-	return responseCompactionItemParam(*previous)
 }
 
 func compactionToolIDs(msgs []llm.Message) (map[string]string, map[string]struct{}) {

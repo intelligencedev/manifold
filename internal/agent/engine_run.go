@@ -130,9 +130,6 @@ func (e *Engine) prepareRunMessages(ctx context.Context, userInput string, histo
 
 	msgs = BuildInitialLLMMessages(e.System, userInput, history)
 	e.emitContextMetrics(ctx, msgs, ContextMetricPhaseAssembled, nil, 0)
-	if e.SummaryEnabled && !e.consumeSkipInitialSummarization() {
-		msgs = e.maybeSummarize(ctx, msgs)
-	}
 	msgs = AddRuntimeContextToCurrentUserMessage(msgs, e.UserPromptContext)
 	e.emitContextMetrics(ctx, msgs, ContextMetricPhaseRuntimeAdded, nil, 0)
 	if e.Memory != nil && !e.DisableMemory {
@@ -147,6 +144,9 @@ func (e *Engine) prepareRunMessages(ctx context.Context, userInput string, histo
 		} else {
 			log.Debug().Bool("enabled", false).Bool("stream", stream).Msg("evolving_memory_disabled")
 		}
+	}
+	if e.SummaryEnabled && !e.consumeSkipInitialSummarization() {
+		msgs = e.maybeSummarize(ctx, msgs)
 	}
 	if err := e.savePreparedContext(ctx, msgs); err != nil {
 		return nil, err

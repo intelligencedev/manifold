@@ -263,7 +263,8 @@ func (a *app) initAgentRuntime(deps agentRuntimeDeps) error {
 }
 
 func (a *app) initEngine(cfg *config.Config, llm llmpkg.Provider, toolRegistry tools.Registry) {
-	ctxSize, _ := llmpkg.ContextSize(cfg.LLMClient.OpenAI.Model)
+	model := resolveLLMClientModel(cfg.LLMClient)
+	ctxSize := llmpkg.ResolveContextWindow(model, firstPositiveInt(cfg.Summary.ContextWindowTokens, cfg.SummaryContextWindowTokens))
 	a.engine = &agent.Engine{
 		LLM:                          llm,
 		Tools:                        toolRegistry,
@@ -271,15 +272,18 @@ func (a *app) initEngine(cfg *config.Config, llm llmpkg.Provider, toolRegistry t
 		MaxToolParallelism:           cfg.MaxToolParallelism,
 		ToolOutputTokenLimit:         cfg.ToolOutputTokenLimit,
 		System:                       a.composeSystemPrompt(),
-		Model:                        cfg.LLMClient.OpenAI.Model,
+		Model:                        model,
 		ContextWindowTokens:          ctxSize,
 		LexMinifyLevel:               cfg.LexMinify.EffectiveLevel(),
 		LexMinifyZones:               cfg.LexMinify.Zones,
 		LexMinifyCurrentMax:          cfg.LexMinify.CurrentRequestMaxLevel,
+		SummaryInstructions:          a.currentSummaryInstructions,
 		SummaryEnabled:               cfg.SummaryEnabled,
 		SummaryReserveBufferTokens:   cfg.SummaryReserveBufferTokens,
 		SummaryMinKeepLastMessages:   cfg.SummaryMinKeepLastMessages,
 		SummaryMaxSummaryChunkTokens: cfg.SummaryMaxSummaryChunkTokens,
+		SummaryInputTokenCeiling:     cfg.Summary.InputTokenCeiling,
+		SummaryPostCompactionPercent: cfg.Summary.PostCompactionPercent,
 		SummaryCallTimeout:           summaryCallTimeout(cfg),
 		HarnessEnabled:               cfg.Harness.Enabled,
 		HarnessConfig:                harnessRunConfig(cfg.Harness),
@@ -504,16 +508,8 @@ func (a *app) initChatMemory(cfg *config.Config, mgr databases.Manager, summaryL
 		}
 	}
 
-	summaryCtxSize, _ := llmpkg.ContextSize(summaryModel)
-	if cfg.Summary.ContextWindowTokens > 0 {
-		summaryCtxSize = cfg.Summary.ContextWindowTokens
-	} else {
-		const defaultSummaryContextWindowCap = 32_000
-		if summaryCtxSize <= 0 || summaryCtxSize > defaultSummaryContextWindowCap {
-			summaryCtxSize = defaultSummaryContextWindowCap
-		}
-	}
 	a.chatMemory = memory.NewManager(a.chatStore, summaryLLM, memory.Config{
+		SummaryInstructions:          a.currentSummaryInstructions,
 		Enabled:                      cfg.Summary.Enabled,
 		CallTimeoutSeconds:           cfg.Summary.CallTimeoutSeconds,
 		ReserveBufferTokens:          cfg.Summary.ReserveBufferTokens,
@@ -521,7 +517,7 @@ func (a *app) initChatMemory(cfg *config.Config, mgr databases.Manager, summaryL
 		MaxKeepLastMessages:          cfg.Summary.MaxKeepLastMessages,
 		MaxSummaryChunkTokens:        cfg.Summary.MaxSummaryChunkTokens,
 		PlainTextContextWindowTokens: cfg.Summary.PlainTextContextWindowTokens,
-		ContextWindowTokens:          summaryCtxSize,
+		ContextWindowTokens:          cfg.Summary.ContextWindowTokens,
 		SummaryModel:                 summaryModel,
 	})
 	return nil

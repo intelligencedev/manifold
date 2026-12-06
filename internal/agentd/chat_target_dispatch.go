@@ -279,7 +279,7 @@ func (a *app) loadBuiltChatTarget(w http.ResponseWriter, r *http.Request, opts c
 	}
 	build = sanitizeImageGenerationBuild(build)
 
-	history, summary, err := a.prepareChatHistoryForBuild(r.Context(), opts.UserID, opts.SessionID, &build)
+	history, summary, err := a.prepareChatHistoryForBuild(r.Context(), opts.UserID, opts.SessionID, &build, opts.Prompt, false)
 	if err != nil {
 		if err == persist.ErrForbidden {
 			http.Error(w, "forbidden", http.StatusForbidden)

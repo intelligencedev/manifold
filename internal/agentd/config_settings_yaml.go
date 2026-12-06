@@ -12,6 +12,10 @@ import (
 
 func persistToConfigYAML(cfg *config.Config, settings agentdSettings) error {
 	settings = normalizeAgentdSettings(settings)
+	return editSettingsYAML(cfg, func(root map[string]any) { applyAgentdSettingsYAML(root, settings) })
+}
+
+func editSettingsYAML(cfg *config.Config, edit func(map[string]any)) error {
 	path := resolveConfigYAMLPath(cfg)
 	if err := ensureConfigParentDir(path); err != nil {
 		return err
@@ -19,10 +23,17 @@ func persistToConfigYAML(cfg *config.Config, settings agentdSettings) error {
 
 	root := map[string]any{}
 	if b, err := os.ReadFile(path); err == nil {
-		_ = yaml.Unmarshal(b, &root)
+		if err := yaml.Unmarshal(b, &root); err != nil {
+			return err
+		}
+		if root == nil {
+			root = map[string]any{}
+		}
+	} else if !os.IsNotExist(err) {
+		return err
 	}
 
-	applyAgentdSettingsYAML(root, settings)
+	edit(root)
 
 	b, err := yaml.Marshal(root)
 	if err != nil {
@@ -84,7 +95,7 @@ func applyPrimaryLLMSettingsYAML(root map[string]any, settings agentdSettings) {
 // internal/agent/prompts rather than freezing a copy of today's text.
 func applyPromptOverrideSettingsYAML(root map[string]any, settings agentdSettings) {
 	builtin := prompts.DefaultInstructionBlocks()
-	setNestedMapValue(root, []string{"promptOverrides", "baseSystem"}, discardRedundantPromptOverride(settings.PromptBaseSystem, builtin.BaseSystem))
+	setNestedMapValue(root, []string{"promptOverrides", "baseSystem"}, prompts.BasePromptOverride(settings.PromptBaseSystem))
 	setNestedMapValue(root, []string{"promptOverrides", "memoryInstructions"}, discardRedundantPromptOverride(settings.PromptMemoryInstructions, builtin.MemoryInstructions))
 	setNestedMapValue(root, []string{"promptOverrides", "toolDiscoveryInstructions"}, discardRedundantPromptOverride(settings.PromptToolDiscoveryInstructions, builtin.ToolDiscoveryInstructions))
 	setNestedMapValue(root, []string{"promptOverrides", "toolDiscoveryDirective"}, discardRedundantPromptOverride(settings.PromptToolDiscoveryDirective, builtin.ToolDiscoveryDirective))
@@ -92,10 +103,13 @@ func applyPromptOverrideSettingsYAML(root map[string]any, settings agentdSetting
 }
 
 func applySummarySettingsYAML(root map[string]any, settings agentdSettings) {
+	setNestedMapValue(root, []string{"summary", "instructions"}, normalizedSummaryInstructions(settings.SummaryInstructions))
 	setNestedMapValue(root, []string{"summaryEnabled"}, settings.SummaryEnabled)
 	setNestedMapValue(root, []string{"summary", "enabled"}, settings.SummaryEnabled)
 	setNestedMapValue(root, []string{"summaryContextWindowTokens"}, settings.SummaryContextWindowTokens)
 	setNestedMapValue(root, []string{"summary", "contextWindowTokens"}, settings.SummaryContextWindowTokens)
+	setNestedMapValue(root, []string{"summary", "inputTokenCeiling"}, settings.SummaryInputTokenCeiling)
+	setNestedMapValue(root, []string{"summary", "postCompactionPercent"}, settings.SummaryPostCompactionPercent)
 	setNestedMapValue(root, []string{"summaryPlainTextContextWindowTokens"}, settings.SummaryPlainTextContextWindowTokens)
 	setNestedMapValue(root, []string{"summary", "plainTextContextWindowTokens"}, settings.SummaryPlainTextContextWindowTokens)
 	setNestedMapValue(root, []string{"summaryReserveBufferTokens"}, settings.SummaryReserveBufferTokens)

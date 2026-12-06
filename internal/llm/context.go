@@ -108,6 +108,21 @@ func ContextSize(model string) (tokens int, known bool) {
 	return 32_000, false
 }
 
+// ResolveContextWindow applies a chat-specific window within known model capacity.
+func ResolveContextWindow(model string, configured int) int {
+	capacity, known := ContextSize(model)
+	if configured > 0 {
+		if known {
+			return min(configured, capacity)
+		}
+		return configured
+	}
+	if capacity > 0 {
+		return capacity
+	}
+	return 32_000
+}
+
 // knownContextWindows holds approximate context sizes for common model
 // families. Values are intentionally approximate; they are used only for
 // memory budgeting, not for provider feature gating.

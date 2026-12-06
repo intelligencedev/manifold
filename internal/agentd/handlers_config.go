@@ -12,6 +12,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"manifold/internal/agent/prompts"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
@@ -24,6 +25,7 @@ import (
 // block, letting the settings UI present the real default instead of an empty
 // textarea an operator has to guess at.
 type promptDefaults struct {
+	SummaryInstructions        string `json:"summaryInstructions"`
 	BaseSystem                 string `json:"baseSystem"`
 	MemoryInstructions         string `json:"memoryInstructions"`
 	ToolDiscoveryInstructions  string `json:"toolDiscoveryInstructions"`
@@ -42,6 +44,7 @@ type memoryPromptDefaults struct {
 }
 
 type agentdSettings struct {
+	SummaryInstructions string `json:"summaryInstructions"`
 	// ServerConfig exposes the complete effective configuration for inspection.
 	// It is intentionally read-only here; the focused settings above remain the
 	// supported live-edit surface and secrets are redacted by writeJSON.
@@ -83,6 +86,8 @@ type agentdSettings struct {
 	SummaryMaxKeepLastMessages          int    `json:"summaryMaxKeepLastMessages"`
 	SummaryMaxSummaryChunkTokens        int    `json:"summaryMaxSummaryChunkTokens"`
 	SummaryCallTimeoutSeconds           int    `json:"summaryCallTimeoutSeconds"`
+	SummaryInputTokenCeiling            int    `json:"summaryInputTokenCeiling"`
+	SummaryPostCompactionPercent        int    `json:"summaryPostCompactionPercent"`
 	SummaryTokenBudget                  int    `json:"summaryTokenBudget"`
 	// RequestInfoEnabled reports the effective global state. Read-only: the
 	// global gate is retired (always on) and request_info is disabled per
@@ -194,8 +199,26 @@ type agentdSettings struct {
 	GraphDSN     string `json:"graphDsn"`
 }
 
+func normalizedSummaryInstructions(value string) string {
+	return discardRedundantPromptOverride(strings.TrimSpace(value), prompts.DefaultSummaryInstructions)
+}
+
+func (a *app) currentSummaryInstructions() string {
+	if value := a.summaryInstructions.Load(); value != nil {
+		return *value
+	}
+	return ""
+}
+
+func (a *app) publishSummaryInstructions(value string) {
+	a.cfg.Summary.Instructions = value
+	a.summaryInstructions.Store(&value)
+}
+
 func (a *app) agentdConfigHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		a.settingsMu.Lock()
+		defer a.settingsMu.Unlock()
 		switch r.Method {
 		case http.MethodGet:
 			a.handleGetAgentdConfig(w, r)
@@ -251,6 +274,18 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 	payload, err := decodeSettingsUpdate(currentAgentdSettings(a.cfg), rawPayload, sanitizedBody)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if _, ok := rawPayload["summaryInstructions"]; ok && len(rawPayload) == 1 {
+		value := normalizedSummaryInstructions(payload.SummaryInstructions)
+		if err := editSettingsYAML(a.cfg, func(root map[string]any) {
+			setNestedMapValue(root, []string{"summary", "instructions"}, value)
+		}); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		a.publishSummaryInstructions(value)
+		writeJSON(w, http.StatusOK, a.currentAgentdSettings())
 		return
 	}
 	// Validate mode choices before any config-source/group persistence. A bad
@@ -330,6 +365,7 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("persist config.yaml: %w", err))
 		return
 	}
+	a.publishSummaryInstructions(normalizedSummaryInstructions(payload.SummaryInstructions))
 	if err := a.refreshSummaryRuntime(); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("refresh summary runtime: %w", err))
 		return
@@ -451,6 +487,7 @@ func (a *app) persistedAgentdSettings() agentdSettings {
 	llm.SetContextWindowOverrides(cfg.Models.ContextWindows, cfg.Models.DefaultContextWindowTokens)
 
 	settings := currentAgentdSettings(&cfg)
+	projectPromptAgentdSettings(&settings, &cfg, a.cfg.Exec.Sandbox.EffectiveMode())
 	settings.ServerConfig = &cfg
 	settings.ConfigSource = currentConfigSource()
 	// The sandbox mode here comes from the re-read config: it is the pending
@@ -682,6 +719,9 @@ func (a *app) refreshSummaryRuntime() error {
 		a.engine.SummaryMinKeepLastMessages = firstPositiveInt(a.cfg.Summary.MinKeepLastMessages, a.cfg.SummaryMinKeepLastMessages)
 		a.engine.SummaryMaxSummaryChunkTokens = firstPositiveInt(a.cfg.Summary.MaxSummaryChunkTokens, a.cfg.SummaryMaxSummaryChunkTokens)
 		a.engine.SummaryCallTimeout = summaryCallTimeout(a.cfg)
+		a.engine.ContextWindowTokens = a.chatSummaryContextSize(0, a.engine.Model)
+		a.engine.SummaryInputTokenCeiling = a.cfg.Summary.InputTokenCeiling
+		a.engine.SummaryPostCompactionPercent = a.cfg.Summary.PostCompactionPercent
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -377,7 +378,7 @@ func TestCompactMessagesDropsOldNudgesAndKeepsRecentStep(t *testing.T) {
 	require.Equal(t, 1, result.CompactedAssistantMessages)
 	require.Equal(t, "system", result.Messages[0].Message.Content)
 	require.Equal(t, "current request", result.Messages[1].Message.Content)
-	require.Contains(t, result.Messages[2].Message.Content, "Steps completed: search(call-search)")
+	require.NotEqual(t, MessageTypeCompact, result.Messages[2].Meta.Type)
 
 	var sawOldNudge bool
 	var sawCompactedTool bool
@@ -631,4 +632,33 @@ func TestRunInferenceAcceptsJSONAnswerWithRescueEnabled(t *testing.T) {
 	require.Equal(t, 1, result.Attempts)
 	require.Equal(t, answer, result.Message.Content)
 	require.Empty(t, result.Message.ToolCalls)
+}
+
+func TestCompactMessagesKeepsPrefixBetweenBatches(t *testing.T) {
+	t.Parallel()
+	tracker := NewStepTracker()
+	history := WrapMessages([]llm.Message{
+		{Role: "system", Content: strings.Repeat("s", 2600)},
+		{Role: "user", Content: "current request"},
+	})
+	appendStep := func(msgs []HarnessMessage, step, size int) []HarnessMessage {
+		id := fmt.Sprintf("step-%d", step)
+		call := llm.ToolCall{ID: id, Name: "lookup"}
+		tracker.RecordSuccess(call)
+		return append(msgs,
+			HarnessMessage{Message: llm.Message{Role: "assistant", ToolCalls: []llm.ToolCall{call}}, Meta: MessageMeta{Type: MessageTypeAssistant, StepIndex: step}},
+			HarnessMessage{Message: llm.Message{Role: "tool", ToolID: id, Content: strings.Repeat("r", size)}, Meta: MessageMeta{Type: MessageTypeTool, StepIndex: step, ToolName: "lookup", ToolCallID: id}},
+		)
+	}
+	for step := range 5 {
+		history = appendStep(history, step, 700)
+	}
+	cfg := CompactConfig{Enabled: true, ContextWindowTokens: 2000}
+	first := CompactMessages(history, cfg, tracker)
+	require.Equal(t, 1, first.CompactedToolResults)
+
+	second := CompactMessages(appendStep(first.Messages, 5, 700), cfg, tracker)
+	require.Equal(t, 2, second.Phase, "the second call still has high-watermark pressure")
+	require.False(t, second.Changed)
+	require.Equal(t, first.Messages, second.Messages[:len(first.Messages)])
 }

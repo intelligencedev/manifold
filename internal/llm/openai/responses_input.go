@@ -47,7 +47,7 @@ func adaptResponsesInputWithLimit(msgs []llm.Message, toolOutputMaxChars int) (i
 	var sys []string
 	for _, m := range msgs {
 		if m.Compaction != nil {
-			items = append(items, responseCompactionItemParam(*m.Compaction))
+			items = appendResponseCompaction(items, *m.Compaction)
 			continue
 		}
 		items, sys = appendResponsesInputMessage(items, sys, m, false, nil, toolCallNames, toolOutputMaxChars)
@@ -68,7 +68,7 @@ func adaptResponsesInputWithImagesAndLimit(msgs []llm.Message, images []ImageAtt
 	var sys []string
 	for i, m := range msgs {
 		if m.Compaction != nil {
-			items = append(items, responseCompactionItemParam(*m.Compaction))
+			items = appendResponseCompaction(items, *m.Compaction)
 			continue
 		}
 		items, sys = appendResponsesInputMessage(items, sys, m, i == lastUserIdx, images, toolCallNames, toolOutputMaxChars)
@@ -203,6 +203,16 @@ func responseInputImageContentParam(dataURL string) rs.ResponseInputContentUnion
 			ImageURL: param.NewOpt(dataURL),
 		},
 	}
+}
+
+func appendResponseCompaction(items []rs.ResponseInputItemUnionParam, item llm.CompactionItem) []rs.ResponseInputItemUnionParam {
+	if len(item.OutputItems) == 0 {
+		return append(items, responseCompactionItemParam(item))
+	}
+	for _, raw := range item.OutputItems {
+		items = append(items, param.Override[rs.ResponseInputItemUnionParam](raw))
+	}
+	return items
 }
 
 func responseCompactionItemParam(item llm.CompactionItem) rs.ResponseInputItemUnionParam {

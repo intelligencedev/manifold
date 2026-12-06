@@ -43,10 +43,14 @@ func (e *Engine) enforceContextBudget(ctx context.Context, msgs []llm.Message, s
 	reserve = budget.EffectiveReserve(ctxSize, reserve)
 
 	// Summary chunk sizing is not a limit on live tool results.
-	perMsgRunes := budget.DefaultPerMsgRunes
+	perMsgRunes := 0
 
 	schemaTokens := llm.EstimateToolSchemaTokens(schemas)
 	before := budget.EstimateTokens(msgs)
+	// Leave fitting requests verbatim, including large recent messages.
+	if before+schemaTokens <= budget.UsableInput(ctxSize, reserve, 0) {
+		return msgs
+	}
 	out := budget.FitWithProtectedPrefix(msgs, budgetProtectedPrefixEnd(msgs), ctxSize, reserve, schemaTokens, perMsgRunes)
 	after := budget.EstimateTokens(out)
 
@@ -79,7 +83,7 @@ func (e *Engine) toolSchemas() []llm.ToolSchema {
 // expendable message.
 func budgetProtectedPrefixEnd(msgs []llm.Message) int {
 	end := cacheBoundaryPrefixEnd(msgs)
-	if end < len(msgs) && isSummaryMessage(msgs[end]) {
+	for end < len(msgs) && (msgs[end].Compaction != nil || isSummaryMessage(msgs[end])) {
 		end++
 	}
 	return end

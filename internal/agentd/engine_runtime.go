@@ -142,6 +142,9 @@ func (a *app) applyUserOrchestratorLLM(eng *agent.Engine, sp persistence.Special
 	if currentModel := currentSpecialistModel(sp, llmCfg, provider); currentModel != "" {
 		eng.Model = currentModel
 	}
+	eng.ContextWindowTokens = a.chatSummaryContextSize(sp.SummaryContextWindowTokens, eng.Model)
+	eng.Tokenizer = nil
+	eng.AttachTokenizer(eng.LLM, nil)
 }
 
 func currentSpecialistModel(sp persistence.Specialist, llmCfg config.LLMClientConfig, provider string) string {

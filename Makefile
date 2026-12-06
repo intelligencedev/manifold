@@ -90,7 +90,7 @@ help:
 tools:
 	@echo "Installing goimports and golangci-lint..."
 	@echo "Installing goimports"
-	GOFLAGS= go install golang.org/x/tools/cmd/goimports@latest
+	go install golang.org/x/tools/cmd/goimports
 	@echo "Installing golangci-lint $(GOLANGCI_LINT_VERSION)"
 	GOFLAGS= go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 	@echo "Done"
@@ -102,7 +102,7 @@ fmt-check:
 	@unformatted=$$(gofmt -l .); if [ -n "$$unformatted" ]; then echo "gofmt needs to be run on:"; echo "$$unformatted"; exit 1; fi
 
 imports-check:
-	@missing=$$(goimports -l .); if [ -n "$$missing" ]; then echo "goimports needs to be run on:"; echo "$$missing"; exit 1; fi
+	@missing=$$(go tool goimports -l .) || exit $$?; if [ -n "$$missing" ]; then echo "goimports needs to be run on:"; echo "$$missing"; exit 1; fi
 
 vet:
 	@echo "Running go vet (excluding tmp/)..."

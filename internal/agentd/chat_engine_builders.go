@@ -42,18 +42,7 @@ func combineUserPromptContext(parts ...string) string {
 }
 
 func (a *app) chatSummaryContextSize(configured int, model string) int {
-	if configured > 0 {
-		return configured
-	}
-	if a.cfg.SummaryContextWindowTokens > 0 {
-		return a.cfg.SummaryContextWindowTokens
-	}
-	ctxSize, _ := llm.ContextSize(model)
-	const defaultSummaryContextWindowCap = 32000
-	if ctxSize <= 0 || ctxSize > defaultSummaryContextWindowCap {
-		ctxSize = defaultSummaryContextWindowCap
-	}
-	return ctxSize
+	return llm.ResolveContextWindow(model, firstPositiveInt(configured, a.cfg.Summary.ContextWindowTokens, a.cfg.SummaryContextWindowTokens))
 }
 
 func (a *app) chatToolRegistry(enableTools bool, allowTools []string, autoDiscover, requestInfoEnabled *bool) tools.Registry {

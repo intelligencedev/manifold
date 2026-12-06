@@ -29,6 +29,10 @@ func (s *pgChatStore) DeleteMessageWithRelated(ctx context.Context, userID *int6
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	boundary, err := lockPGSummaryBoundary(ctx, tx, sessionID)
+	if err != nil {
+		return err
+	}
 
 	cmd, err := tx.Exec(ctx, `DELETE FROM chat_messages WHERE session_id = $1 AND id = $2`, sessionID, messageID)
 	if err != nil {
@@ -40,7 +44,11 @@ func (s *pgChatStore) DeleteMessageWithRelated(ctx context.Context, userID *int6
 	if err := s.deleteRelatedMessagesTx(ctx, tx, sessionID, relatedMessageIDs); err != nil {
 		return err
 	}
-	if err := s.finalizeChatDeleteTx(ctx, tx, userID, sessionID, resetSummary); err != nil {
+	changed, err := boundary.pgChanged(ctx, tx, sessionID)
+	if err != nil {
+		return err
+	}
+	if err := s.finalizeChatDeleteTx(ctx, tx, userID, sessionID, resetSummary || changed); err != nil {
 		return err
 	}
 
@@ -48,33 +56,7 @@ func (s *pgChatStore) DeleteMessageWithRelated(ctx context.Context, userID *int6
 }
 
 func (s *pgChatStore) DeleteMessage(ctx context.Context, userID *int64, sessionID string, messageID string) error {
-	if strings.TrimSpace(messageID) == "" {
-		return persistence.ErrNotFound
-	}
-	if _, err := s.GetSession(ctx, userID, sessionID); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	cmd, err := tx.Exec(ctx, `DELETE FROM chat_messages WHERE session_id = $1 AND id = $2`, sessionID, messageID)
-	if err != nil {
-		return err
-	}
-	if cmd.RowsAffected() == 0 {
-		return persistence.ErrNotFound
-	}
-	if err := s.updatePreviewAfterDeleteTx(ctx, tx, userID, sessionID); err != nil {
-		return err
-	}
-
-	return tx.Commit(ctx)
+	return s.DeleteMessageWithRelated(ctx, userID, sessionID, messageID, nil, false)
 }
 
 func (s *pgChatStore) DeleteMessagesAfterWithRelated(ctx context.Context, req persistence.ChatDeleteAfterRequest) error {
@@ -92,6 +74,10 @@ func (s *pgChatStore) DeleteMessagesAfterWithRelated(ctx context.Context, req pe
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	boundary, err := lockPGSummaryBoundary(ctx, tx, req.SessionID)
+	if err != nil {
+		return err
+	}
 
 	if err := s.deleteMessagesAfterTx(ctx, tx, req.SessionID, req.MessageID, req.Inclusive); err != nil {
 		return err
@@ -99,7 +85,11 @@ func (s *pgChatStore) DeleteMessagesAfterWithRelated(ctx context.Context, req pe
 	if err := s.deleteRelatedMessagesTx(ctx, tx, req.SessionID, req.RelatedMessageIDs); err != nil {
 		return err
 	}
-	if err := s.finalizeChatDeleteTx(ctx, tx, req.UserID, req.SessionID, req.ResetSummary); err != nil {
+	changed, err := boundary.pgChanged(ctx, tx, req.SessionID)
+	if err != nil {
+		return err
+	}
+	if err := s.finalizeChatDeleteTx(ctx, tx, req.UserID, req.SessionID, req.ResetSummary || changed); err != nil {
 		return err
 	}
 
@@ -107,29 +97,9 @@ func (s *pgChatStore) DeleteMessagesAfterWithRelated(ctx context.Context, req pe
 }
 
 func (s *pgChatStore) DeleteMessagesAfter(ctx context.Context, userID *int64, sessionID string, messageID string, inclusive bool) error {
-	if strings.TrimSpace(messageID) == "" {
-		return persistence.ErrNotFound
-	}
-	if _, err := s.GetSession(ctx, userID, sessionID); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	if err := s.deleteMessagesAfterTx(ctx, tx, sessionID, messageID, inclusive); err != nil {
-		return err
-	}
-	if err := s.updatePreviewAfterDeleteTx(ctx, tx, userID, sessionID); err != nil {
-		return err
-	}
-
-	return tx.Commit(ctx)
+	return s.DeleteMessagesAfterWithRelated(ctx, persistence.ChatDeleteAfterRequest{
+		UserID: userID, SessionID: sessionID, MessageID: messageID, Inclusive: inclusive,
+	})
 }
 
 func (s *pgChatStore) ListMessages(ctx context.Context, userID *int64, sessionID string, limit int) ([]persistence.ChatMessage, error) {

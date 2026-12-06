@@ -211,3 +211,23 @@ func TestDefaultSystemPromptForSandboxModes(t *testing.T) {
 		}
 	}
 }
+
+func TestBasePromptOverrideFollowsSandboxMode(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []config.SandboxMode{config.SandboxModeEnforced, config.SandboxModePermissive, config.SandboxModeOff} {
+		editor := BasePromptForMode(DefaultInstructionBlocks().BaseSystem, mode)
+		if !strings.Contains(editor, workdirRule(WorkdirPlaceholder, mode)) || BasePromptOverride(editor) != "" {
+			t.Fatalf("wrong editor default for %s", mode)
+		}
+		edited := editor + "\nKeep release IDs."
+		for _, override := range []string{edited, BasePromptOverride(edited)} {
+			for _, next := range []config.SandboxMode{config.SandboxModeEnforced, config.SandboxModeOff} {
+				got := DefaultSystemPromptForMode("/project", next, "", InstructionOverrides{BaseSystem: override})
+				want := DefaultSystemPromptForMode("/project", next, "Keep release IDs.")
+				if !strings.Contains(got, workdirRule("/project", next)) || !strings.Contains(got, "Keep release IDs.") || strings.Contains(got, workdirRulePlaceholder) || strings.Contains(got, "never use an absolute path") != strings.Contains(want, "never use an absolute path") {
+					t.Fatalf("edited prompt failed to follow %s after editing in %s", next, mode)
+				}
+			}
+		}
+	}
+}

@@ -415,6 +415,13 @@
           <legend class="text-sm font-semibold text-foreground">
             Conversation Summarization
           </legend>
+          <button
+            type="button"
+            class="text-sm text-accent hover:underline"
+            @click="editSummaryInstructions"
+          >
+            Edit summary instructions
+          </button>
           <div class="flex items-center gap-2">
             <input
               id="summary-enabled"
@@ -550,6 +557,43 @@
                 available for the model response.
               </p>
             </div>
+            <div class="space-y-1">
+              <label
+                for="summary-input-ceiling"
+                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+              >
+                Input Token Ceiling
+              </label>
+              <input
+                id="summary-input-ceiling"
+                type="number"
+                min="0"
+                v-model.number="agentdSettings.summaryInputTokenCeiling"
+                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+              />
+              <p class="text-xs text-subtle-foreground">
+                Enter 0 to use the chat budget.
+              </p>
+            </div>
+            <div class="space-y-1">
+              <label
+                for="summary-post-compaction-percent"
+                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+              >
+                Target After Compaction (%)
+              </label>
+              <input
+                id="summary-post-compaction-percent"
+                type="number"
+                min="0"
+                max="99"
+                v-model.number="agentdSettings.summaryPostCompactionPercent"
+                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+              />
+              <p class="text-xs text-subtle-foreground">
+                Enter 0 for the 35% default.
+              </p>
+            </div>
             <div class="space-y-1 col-span-2">
               <label
                 for="summary-plain-text-context-window"
@@ -566,10 +610,8 @@
                 class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
               />
               <p class="text-xs text-subtle-foreground">
-                Optional global trigger budget for portable plain-text
-                summaries. Lower values force earlier summarization for
-                summary-only models; 0 falls back to the summary model context
-                size.
+                Context window for the model that writes portable summaries.
+                Enter 0 to use that model’s configured window.
               </p>
             </div>
             <div class="space-y-1">
@@ -599,6 +641,9 @@
                 v-model.number="agentdSettings.summaryMaxKeepLastMessages"
                 class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
               />
+              <p class="text-xs text-subtle-foreground">
+                Applies after compaction. Enter 0 for no count cap.
+              </p>
             </div>
             <div class="space-y-1">
               <label
@@ -1883,7 +1928,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, provide, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   fetchAgentdSettings,
@@ -2067,17 +2112,21 @@ const defaultAgentdSettings: AgentdSettings = {
   summaryPlainTextContextWindowTokens: 0,
   summaryReserveBufferTokens: 25000,
   summaryMinKeepLastMessages: 4,
-  summaryMaxKeepLastMessages: 12,
+  summaryMaxKeepLastMessages: 0,
   summaryMaxSummaryChunkTokens: 4096,
   summaryCallTimeoutSeconds: 120,
-  summaryTokenBudget: 7000,
+  summaryTokenBudget: 24000,
+  summaryInputTokenCeiling: 0,
+  summaryPostCompactionPercent: 0,
   requestInfoEnabled: true,
   promptBaseSystem: "",
+  summaryInstructions: "",
   promptMemoryInstructions: "",
   promptToolDiscoveryInstructions: "",
   promptToolDiscoveryDirective: "",
   promptSkillDiscoveryInstructions: "",
   promptDefaults: {
+    summaryInstructions: "",
     baseSystem: "",
     memoryInstructions: "",
     toolDiscoveryInstructions: "",
@@ -2174,9 +2223,18 @@ const sandboxModeSelection = computed({
   },
 });
 
+let savedSummaryInstructions = "";
+let savedOtherSettings = "";
+
+function otherSettingsSnapshot({ summaryInstructions, ...rest }: AgentdSettings) {
+  return JSON.stringify(rest);
+}
+
 function acceptAgentdSettings(data: Partial<AgentdSettings>) {
   agentdSettings.value = normalizeAgentdSettings(data);
   savedSandboxModeSelection.value = sandboxModeSelection.value;
+  savedSummaryInstructions = agentdSettings.value.summaryInstructions;
+  savedOtherSettings = otherSettingsSnapshot(agentdSettings.value);
 }
 
 function removeEmbedHeader(key: string) {
@@ -2224,6 +2282,8 @@ type NumericSettingKey =
   | "summaryMaxSummaryChunkTokens"
   | "summaryCallTimeoutSeconds"
   | "summaryTokenBudget"
+  | "summaryInputTokenCeiling"
+  | "summaryPostCompactionPercent"
   | "agentRunTimeoutSeconds"
   | "streamRunTimeoutSeconds"
   | "workflowTimeoutSeconds"
@@ -2257,6 +2317,8 @@ const numericSettingKeys: NumericSettingKey[] = [
   "summaryMaxSummaryChunkTokens",
   "summaryCallTimeoutSeconds",
   "summaryTokenBudget",
+  "summaryInputTokenCeiling",
+  "summaryPostCompactionPercent",
   "agentRunTimeoutSeconds",
   "streamRunTimeoutSeconds",
   "workflowTimeoutSeconds",
@@ -2312,6 +2374,7 @@ function toBoolean(value: unknown, fallback: boolean): boolean {
 // equal to its default as "no override", so an untouched form stays on the
 // built-in prompt and keeps tracking future releases.
 const promptOverrideFields = [
+  { key: "summaryInstructions", builtin: "summaryInstructions" },
   { key: "promptBaseSystem", builtin: "baseSystem" },
   { key: "promptMemoryInstructions", builtin: "memoryInstructions" },
   {
@@ -2357,10 +2420,22 @@ const promptOverrideGroups: Array<{
         id: "prompt-base-system",
         label: "Base System",
         placeholder: "Leave empty to use the built-in base system prompt.",
-        hint: "{{workdir}} is replaced with the locked working directory when the prompt is rendered.",
+        hint: "{{workdir}} expands to the working directory. The built-in path rule follows the active sandbox mode.",
         wide: true,
       },
     ],
+  },
+  {
+    id: "summarization",
+    title: "Conversation summarization",
+    description: "Applies to the next plaintext summary and all its merge steps. Existing summaries are retained.",
+    editors: [{
+      key: "summaryInstructions",
+      id: "prompt-summary-instructions",
+      label: "Summary instructions",
+      placeholder: "Leave empty to use the built-in summary instructions.",
+      wide: true,
+    }],
   },
   {
     id: "memory",
@@ -2561,7 +2636,9 @@ function normalizeStringList(
 function effectiveSummaryTokenBudget(
   settings: Pick<
     AgentdSettings,
-    "summaryContextWindowTokens" | "summaryReserveBufferTokens"
+    | "summaryContextWindowTokens"
+    | "summaryReserveBufferTokens"
+    | "summaryInputTokenCeiling"
   >,
 ): number {
   const contextWindow = Math.max(
@@ -2573,8 +2650,13 @@ function effectiveSummaryTokenBudget(
     toNumber(settings.summaryReserveBufferTokens, 0),
   );
   if (contextWindow <= 0) return 0;
-  const budget = contextWindow - reserveTokens;
-  return budget > 0 ? budget : Math.floor(contextWindow / 2);
+  const reserve = Math.min(
+    reserveTokens || 25_000,
+    Math.floor(contextWindow / 4),
+  );
+  const ceiling = toNumber(settings.summaryInputTokenCeiling, 0);
+  const usable = contextWindow - reserve;
+  return ceiling > 0 ? Math.min(usable, ceiling) : usable;
 }
 
 const summaryTokenBudgetLabel = computed(() => {
@@ -2649,12 +2731,18 @@ async function saveAgentdSettings() {
   agentdSuccess.value = "";
   try {
     const payload = normalizeAgentdSettings(agentdSettings.value);
+    const summaryChanged = payload.summaryInstructions !== savedSummaryInstructions;
+    const summaryOnly = summaryChanged && otherSettingsSnapshot(payload) === savedOtherSettings;
+    const changes: Partial<AgentdSettings> = summaryOnly
+      ? { summaryInstructions: payload.summaryInstructions }
+      : { ...payload };
+    if (!summaryChanged) delete changes.summaryInstructions;
     // Only send an edited next-launch mode. An unrelated settings save must
     // preserve disk configuration even if another client has changed it.
     if (sandboxModeSelection.value === savedSandboxModeSelection.value) {
-      delete payload.sandboxModePending;
+      delete changes.sandboxModePending;
     }
-    const saved = await updateAgentdSettings(payload);
+    const saved = await updateAgentdSettings(changes);
     // Some servers respond to PUT with 204 No Content. In that case, `saved` will
     // be undefined/empty and we were previously resetting the form back to defaults.
     // Prefer the server echo when present; otherwise reload from GET, and finally
@@ -2895,6 +2983,13 @@ async function loadNamedSecrets() {
   } finally {
     namedSecretsLoading.value = false;
   }
+}
+
+async function editSummaryInstructions() {
+  activeSection.value = "prompts";
+  await router.replace({ path: "/settings", query: { section: "prompts" } });
+  await nextTick();
+  document.getElementById("prompt-summary-instructions")?.focus();
 }
 
 function goToSecretsSettings() {

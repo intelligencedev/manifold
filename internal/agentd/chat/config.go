@@ -276,18 +276,10 @@ func modelLabel(name, model string) string {
 }
 
 func summaryContextSize(deps Deps, configured int, model string) int {
-	if configured > 0 {
-		return configured
+	if configured <= 0 && deps.Cfg != nil {
+		configured = deps.Cfg.SummaryContextWindowTokens
 	}
-	if deps.Cfg != nil && deps.Cfg.SummaryContextWindowTokens > 0 {
-		return deps.Cfg.SummaryContextWindowTokens
-	}
-	ctxSize, _ := llm.ContextSize(model)
-	const defaultSummaryContextWindowCap = 32000
-	if ctxSize <= 0 || ctxSize > defaultSummaryContextWindowCap {
-		ctxSize = defaultSummaryContextWindowCap
-	}
-	return ctxSize
+	return llm.ResolveContextWindow(model, configured)
 }
 
 func harnessRunConfig(deps Deps, cfg config.HarnessConfig) harness.RunConfig {

@@ -277,6 +277,7 @@ func runOrchestrator(ctx context.Context, req orchestratorRunRequest) error {
 		LexMinifyLevel:             cfg.LexMinify.EffectiveLevel(),
 		LexMinifyZones:             cfg.LexMinify.Zones,
 		LexMinifyCurrentMax:        cfg.LexMinify.CurrentRequestMaxLevel,
+		SummaryInstructions:        func() string { return cfg.Summary.Instructions },
 		SummaryEnabled:             cfg.SummaryEnabled,
 		SummaryReserveBufferTokens: cfg.SummaryReserveBufferTokens,
 	}

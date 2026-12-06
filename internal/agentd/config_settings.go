@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"fmt"
+	"manifold/internal/llm/budget"
 	"path/filepath"
 	"strings"
 
@@ -15,7 +16,7 @@ import (
 func currentAgentdSettings(cfg *config.Config) agentdSettings {
 	settings := currentSummaryAgentdSettings(cfg)
 	projectPrimaryLLMAgentdSettings(&settings, cfg)
-	projectPromptAgentdSettings(&settings, cfg)
+	projectPromptAgentdSettings(&settings, cfg, cfg.Exec.Sandbox.EffectiveMode())
 	projectEmbeddingAgentdSettings(&settings, cfg)
 	projectRerankAgentdSettings(&settings, cfg)
 	projectRuntimeAgentdSettings(&settings, cfg)
@@ -54,13 +55,16 @@ func currentSummaryAgentdSettings(cfg *config.Config) agentdSettings {
 		SummaryMaxKeepLastMessages:          firstPositiveInt(cfg.Summary.MaxKeepLastMessages, cfg.SummaryMaxKeepLastMessages),
 		SummaryMaxSummaryChunkTokens:        firstPositiveInt(cfg.Summary.MaxSummaryChunkTokens, cfg.SummaryMaxSummaryChunkTokens),
 		SummaryCallTimeoutSeconds:           cfg.Summary.CallTimeoutSeconds,
-		SummaryTokenBudget:                  effectiveSummaryTokenBudget(contextWindow, reserveTokens),
+		SummaryTokenBudget:                  effectiveSummaryTokenBudget(contextWindow, reserveTokens, cfg.Summary.InputTokenCeiling),
+		SummaryInputTokenCeiling:            cfg.Summary.InputTokenCeiling,
+		SummaryPostCompactionPercent:        cfg.Summary.PostCompactionPercent,
 		RequestInfoEnabled:                  config.RequestInfoEnabled(cfg.RequestInfoEnabled),
 	}
 }
 
-func projectPromptAgentdSettings(settings *agentdSettings, cfg *config.Config) {
-	settings.PromptBaseSystem = cfg.PromptOverrides.BaseSystem
+func projectPromptAgentdSettings(settings *agentdSettings, cfg *config.Config, mode config.SandboxMode) {
+	settings.PromptBaseSystem = prompts.BasePromptForMode(cfg.PromptOverrides.BaseSystem, mode)
+	settings.SummaryInstructions = cfg.Summary.Instructions
 	settings.PromptMemoryInstructions = cfg.PromptOverrides.MemoryInstructions
 	settings.PromptToolDiscoveryInstructions = cfg.PromptOverrides.ToolDiscoveryInstructions
 	settings.PromptToolDiscoveryDirective = cfg.PromptOverrides.ToolDiscoveryDirective
@@ -68,7 +72,8 @@ func projectPromptAgentdSettings(settings *agentdSettings, cfg *config.Config) {
 
 	builtin := prompts.DefaultInstructionBlocks()
 	settings.PromptDefaults = promptDefaults{
-		BaseSystem:                 builtin.BaseSystem,
+		SummaryInstructions:        prompts.DefaultSummaryInstructions,
+		BaseSystem:                 prompts.BasePromptForMode(builtin.BaseSystem, mode),
 		MemoryInstructions:         builtin.MemoryInstructions,
 		ToolDiscoveryInstructions:  builtin.ToolDiscoveryInstructions,
 		ToolDiscoveryDirective:     builtin.ToolDiscoveryDirective,
@@ -169,18 +174,14 @@ func firstPositiveInt(values ...int) int {
 	return 0
 }
 
-func effectiveSummaryTokenBudget(contextWindow, reserveTokens int) int {
+func effectiveSummaryTokenBudget(contextWindow, reserveTokens, ceiling int) int {
 	if contextWindow <= 0 {
 		contextWindow = 32_000
 	}
 	if reserveTokens <= 0 {
 		reserveTokens = 25_000
 	}
-	budget := contextWindow - reserveTokens
-	if budget <= 0 {
-		return contextWindow / 2
-	}
-	return budget
+	return budget.UsableInput(contextWindow, reserveTokens, ceiling)
 }
 
 func normalizeAgentdSettings(settings agentdSettings) agentdSettings {
@@ -188,6 +189,9 @@ func normalizeAgentdSettings(settings agentdSettings) agentdSettings {
 	settings.DatabaseURL = strings.TrimSpace(settings.DatabaseURL)
 
 	settings.BlockBinaries = strings.TrimSpace(settings.BlockBinaries)
+	if settings.SummaryPostCompactionPercent < 0 || settings.SummaryPostCompactionPercent >= 100 {
+		settings.SummaryPostCompactionPercent = 0
+	}
 	if strings.TrimSpace(settings.EmbedInstructionMode) == "" {
 		settings.EmbedInstructionMode = "auto"
 	} else {
@@ -245,7 +249,7 @@ func applyAgentdSettings(cfg *config.Config, settings agentdSettings) error {
 
 func applyPromptOverrideSettings(cfg *config.Config, settings agentdSettings) {
 	builtin := prompts.DefaultInstructionBlocks()
-	cfg.PromptOverrides.BaseSystem = discardRedundantPromptOverride(settings.PromptBaseSystem, builtin.BaseSystem)
+	cfg.PromptOverrides.BaseSystem = prompts.BasePromptOverride(settings.PromptBaseSystem)
 	cfg.PromptOverrides.MemoryInstructions = discardRedundantPromptOverride(settings.PromptMemoryInstructions, builtin.MemoryInstructions)
 	cfg.PromptOverrides.ToolDiscoveryInstructions = discardRedundantPromptOverride(settings.PromptToolDiscoveryInstructions, builtin.ToolDiscoveryInstructions)
 	cfg.PromptOverrides.ToolDiscoveryDirective = discardRedundantPromptOverride(settings.PromptToolDiscoveryDirective, builtin.ToolDiscoveryDirective)
@@ -286,6 +290,8 @@ func applySummarySettings(cfg *config.Config, settings agentdSettings) {
 	cfg.Summary.Enabled = settings.SummaryEnabled
 	cfg.SummaryContextWindowTokens = settings.SummaryContextWindowTokens
 	cfg.Summary.ContextWindowTokens = settings.SummaryContextWindowTokens
+	cfg.Summary.InputTokenCeiling = max(0, settings.SummaryInputTokenCeiling)
+	cfg.Summary.PostCompactionPercent = settings.SummaryPostCompactionPercent
 	cfg.SummaryPlainTextContextWindowTokens = settings.SummaryPlainTextContextWindowTokens
 	cfg.Summary.PlainTextContextWindowTokens = settings.SummaryPlainTextContextWindowTokens
 	cfg.SummaryReserveBufferTokens = settings.SummaryReserveBufferTokens

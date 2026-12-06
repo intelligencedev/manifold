@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -45,6 +46,8 @@ const (
 )
 
 type app struct {
+	settingsMu              sync.Mutex
+	summaryInstructions     atomic.Pointer[string]
 	cfg                     *config.Config
 	primaryCredentialStore  PrimaryCredentialStore
 	providerAuth            *providerauth.Manager

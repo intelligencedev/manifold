@@ -18,7 +18,8 @@ type CompletedStep struct {
 
 // StepTracker keeps authoritative workflow progress outside prompt context.
 type StepTracker struct {
-	completed []CompletedStep
+	completed            []CompletedStep
+	nextCompactionTokens int
 }
 
 // NewStepTracker creates an empty workflow progress tracker.

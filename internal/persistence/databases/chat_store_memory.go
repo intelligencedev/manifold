@@ -273,10 +273,11 @@ func (s *memChatStore) DeleteMessageWithRelated(ctx context.Context, userID *int
 	for _, id := range deleteIDs {
 		msgSet[id] = struct{}{}
 	}
-	filtered := msgs[:0]
+	filtered := make([]persistence.ChatMessage, 0, len(msgs))
 	deletedTarget := false
-	for _, msg := range msgs {
+	for i, msg := range msgs {
 		if _, ok := msgSet[msg.ID]; ok {
+			resetSummary = resetSummary || i < sess.SummarizedCount
 			if msg.ID == messageID {
 				deletedTarget = true
 			}
@@ -293,40 +294,7 @@ func (s *memChatStore) DeleteMessageWithRelated(ctx context.Context, userID *int
 }
 
 func (s *memChatStore) DeleteMessage(ctx context.Context, userID *int64, sessionID string, messageID string) error {
-	if strings.TrimSpace(messageID) == "" {
-		return persistence.ErrNotFound
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess, ok := s.sessions[sessionID]
-	if !ok {
-		return persistence.ErrNotFound
-	}
-	if !hasAccess(userID, sess.UserID) {
-		return persistence.ErrForbidden
-	}
-	msgs := s.messages[sessionID]
-	idx := -1
-	for i, m := range msgs {
-		if m.ID == messageID {
-			idx = i
-			break
-		}
-	}
-	if idx == -1 {
-		return persistence.ErrNotFound
-	}
-	msgs = append(msgs[:idx], msgs[idx+1:]...)
-	s.messages[sessionID] = msgs
-
-	preview := ""
-	if len(msgs) > 0 {
-		preview = snippetForPreview(msgs[len(msgs)-1].Content)
-	}
-	sess.LastMessagePreview = preview
-	sess.UpdatedAt = time.Now().UTC()
-	s.sessions[sessionID] = sess
-	return nil
+	return s.DeleteMessageWithRelated(ctx, userID, sessionID, messageID, nil, false)
 }
 
 func (s *memChatStore) DeleteMessagesAfterWithRelated(ctx context.Context, req persistence.ChatDeleteAfterRequest) error {
@@ -361,6 +329,7 @@ func (s *memChatStore) DeleteMessagesAfterWithRelated(ctx context.Context, req p
 	if cut > len(msgs) {
 		cut = len(msgs)
 	}
+	resetSummary := req.ResetSummary || cut < sess.SummarizedCount
 	filtered := append([]persistence.ChatMessage(nil), msgs[:cut]...)
 	if len(req.RelatedMessageIDs) > 0 {
 		relatedSet := make(map[string]struct{}, len(req.RelatedMessageIDs))
@@ -371,8 +340,9 @@ func (s *memChatStore) DeleteMessagesAfterWithRelated(ctx context.Context, req p
 			}
 		}
 		remaining := filtered[:0]
-		for _, msg := range filtered {
+		for i, msg := range filtered {
 			if _, ok := relatedSet[msg.ID]; ok {
+				resetSummary = resetSummary || i < sess.SummarizedCount
 				continue
 			}
 			remaining = append(remaining, msg)
@@ -380,55 +350,14 @@ func (s *memChatStore) DeleteMessagesAfterWithRelated(ctx context.Context, req p
 		filtered = remaining
 	}
 	s.messages[req.SessionID] = filtered
-	s.finalizeDeleteLocked(req.SessionID, sess, filtered, req.ResetSummary)
+	s.finalizeDeleteLocked(req.SessionID, sess, filtered, resetSummary)
 	return nil
 }
 
 func (s *memChatStore) DeleteMessagesAfter(ctx context.Context, userID *int64, sessionID string, messageID string, inclusive bool) error {
-	if strings.TrimSpace(messageID) == "" {
-		return persistence.ErrNotFound
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess, ok := s.sessions[sessionID]
-	if !ok {
-		return persistence.ErrNotFound
-	}
-	if !hasAccess(userID, sess.UserID) {
-		return persistence.ErrForbidden
-	}
-	msgs := s.messages[sessionID]
-	idx := -1
-	for i, m := range msgs {
-		if m.ID == messageID {
-			idx = i
-			break
-		}
-	}
-	if idx == -1 {
-		return persistence.ErrNotFound
-	}
-	cut := idx + 1
-	if inclusive {
-		cut = idx
-	}
-	if cut < 0 {
-		cut = 0
-	}
-	if cut > len(msgs) {
-		cut = len(msgs)
-	}
-	msgs = msgs[:cut]
-	s.messages[sessionID] = msgs
-
-	preview := ""
-	if len(msgs) > 0 {
-		preview = snippetForPreview(msgs[len(msgs)-1].Content)
-	}
-	sess.LastMessagePreview = preview
-	sess.UpdatedAt = time.Now().UTC()
-	s.sessions[sessionID] = sess
-	return nil
+	return s.DeleteMessagesAfterWithRelated(ctx, persistence.ChatDeleteAfterRequest{
+		UserID: userID, SessionID: sessionID, MessageID: messageID, Inclusive: inclusive,
+	})
 }
 
 func (s *memChatStore) ListMessages(ctx context.Context, userID *int64, sessionID string, limit int) ([]persistence.ChatMessage, error) {
@@ -614,4 +543,20 @@ func (s *memChatStore) precedingUserID(_ context.Context, sessionID, assistantID
 		}
 	}
 	return "", nil
+}
+
+func (s *memChatStore) CommitSummary(_ context.Context, userID *int64, sessionID string, update persistence.ChatSummaryCommit) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, msgs, err := s.mustAccessSessionLocked(userID, sessionID)
+	if err != nil {
+		return err
+	}
+	if sess.Summary != update.PreviousSummary || sess.SummarizedCount != update.PreviousCount ||
+		update.Count <= 0 || update.Count > len(msgs) || msgs[update.Count-1].ID != update.LastCoveredID {
+		return errSummaryHistoryChanged
+	}
+	sess.Summary, sess.SummarizedCount, sess.UpdatedAt = update.Summary, update.Count, time.Now().UTC()
+	s.sessions[sessionID] = sess
+	return nil
 }

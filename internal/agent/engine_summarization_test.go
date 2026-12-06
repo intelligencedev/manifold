@@ -111,7 +111,7 @@ func TestMaybeSummarizeIgnoresParentCancellationDuringSummary(t *testing.T) {
 	eng := &Engine{
 		LLM:                             &cancelParentEngineSummaryProvider{cancel: cancel},
 		SummaryEnabled:                  true,
-		ContextWindowTokens:             120,
+		ContextWindowTokens:             4096,
 		SummaryReserveBufferTokens:      40,
 		SummaryMinKeepLastMessages:      2,
 		SummaryMaxSummaryChunkTokens:    256,
@@ -120,8 +120,8 @@ func TestMaybeSummarizeIgnoresParentCancellationDuringSummary(t *testing.T) {
 
 	msgs := []llm.Message{
 		{Role: "system", Content: "static system"},
-		{Role: "user", Content: historyContextPrefix + "Older request " + strings.Repeat("x", 300)},
-		{Role: "assistant", Content: "Older answer " + strings.Repeat("y", 300)},
+		{Role: "user", Content: historyContextPrefix + "Older request " + strings.Repeat("x", 9_000)},
+		{Role: "assistant", Content: "Older answer " + strings.Repeat("y", 9_000)},
 		{Role: "user", Content: currentRequestPrefix + "Current request"},
 		{Role: "assistant", Content: "Using a tool", ToolCalls: []llm.ToolCall{{Name: "lookup", ID: "call_1"}}},
 		{Role: "tool", ToolID: "call_1", Content: "tool result"},
@@ -143,7 +143,7 @@ func TestMaybeSummarizeKeepsRuntimeContextWithCurrentRequest(t *testing.T) {
 	eng := &Engine{
 		LLM:                             &summaryOnlyProvider{},
 		SummaryEnabled:                  true,
-		ContextWindowTokens:             120,
+		ContextWindowTokens:             4096,
 		SummaryReserveBufferTokens:      40,
 		SummaryMinKeepLastMessages:      2,
 		SummaryMaxSummaryChunkTokens:    256,
@@ -152,8 +152,8 @@ func TestMaybeSummarizeKeepsRuntimeContextWithCurrentRequest(t *testing.T) {
 
 	msgs := []llm.Message{
 		{Role: "system", Content: "static system"},
-		{Role: "user", Content: historyContextPrefix + "Older request " + strings.Repeat("x", 300)},
-		{Role: "assistant", Content: "Older answer " + strings.Repeat("y", 300)},
+		{Role: "user", Content: historyContextPrefix + "Older request " + strings.Repeat("x", 9_000)},
+		{Role: "assistant", Content: "Older answer " + strings.Repeat("y", 9_000)},
 		{Role: "user", Content: currentRequestPrefix + "Current request"},
 		{Role: "assistant", Content: "Using a tool", ToolCalls: []llm.ToolCall{{Name: "lookup", ID: "call_1"}}},
 		{Role: "tool", ToolID: "call_1", Content: "tool result"},

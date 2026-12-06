@@ -1,11 +1,28 @@
 package llm
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+)
 
 // CompactionItem represents the opaque state returned by the Responses compaction endpoint.
 type CompactionItem struct {
-	ID               string `json:"id,omitempty"`
-	EncryptedContent string `json:"encrypted_content"`
+	ID               string            `json:"id,omitempty"`
+	EncryptedContent string            `json:"encrypted_content"`
+	Model            string            `json:"model,omitempty"`
+	OutputItems      []json.RawMessage `json:"output_items,omitempty"`
+}
+
+// EstimatedTokens approximates the provider input carried by the compacted window.
+func (c CompactionItem) EstimatedTokens() int {
+	if len(c.OutputItems) == 0 {
+		return EstimateTokens(c.EncryptedContent)
+	}
+	total := 0
+	for _, item := range c.OutputItems {
+		total += EstimateTokens(string(item))
+	}
+	return total
 }
 
 // CompactionProvider exposes Responses API compaction for compatible providers.

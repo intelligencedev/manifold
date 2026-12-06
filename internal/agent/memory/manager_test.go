@@ -381,8 +381,8 @@ func TestManagerBuildContextWithSummary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}
-	if len(history) != 1 {
-		t.Fatalf("expected 1 message (summary replaces prior history), got %d: %+v", len(history), history)
+	if len(history) != 3 {
+		t.Fatalf("expected 3 messages (summary and recent turn), got %d: %+v", len(history), history)
 	}
 	if history[0].Role != "system" || history[0].Content == "" {
 		t.Fatalf("expected system summary message, got %#v", history[0])
@@ -398,8 +398,8 @@ func TestManagerBuildContextWithSummary(t *testing.T) {
 	if session.Summary == "" {
 		t.Fatalf("expected summary to be stored")
 	}
-	if session.SummarizedCount != 6 {
-		t.Fatalf("expected summarized count 6, got %d", session.SummarizedCount)
+	if session.SummarizedCount != 4 {
+		t.Fatalf("expected summarized count 4, got %d", session.SummarizedCount)
 	}
 }
 
@@ -472,8 +472,8 @@ func TestManagerBuildContextWithCompaction(t *testing.T) {
 	// Use longer content to ensure proper token counting
 	for i := range 3 {
 		messages := []persistence.ChatMessage{
-			{Role: "user", Content: "user message with enough content to trigger summarization", CreatedAt: now.Add(time.Duration(i*2) * time.Second)},
-			{Role: "assistant", Content: "assistant message with enough content to trigger summarization", CreatedAt: now.Add(time.Duration(i*2+1) * time.Second)},
+			{Role: "user", Content: strings.Repeat("u", 120), CreatedAt: now.Add(time.Duration(i*2) * time.Second)},
+			{Role: "assistant", Content: strings.Repeat("a", 120), CreatedAt: now.Add(time.Duration(i*2+1) * time.Second)},
 		}
 		if err := store.AppendMessages(ctx, nil, "sess", messages, "a", "model"); err != nil {
 			t.Fatalf("AppendMessages: %v", err)
@@ -488,7 +488,7 @@ func TestManagerBuildContextWithCompaction(t *testing.T) {
 		Enabled:             true,
 		ReserveBufferTokens: 5,
 		MinKeepLastMessages: 2,
-		ContextWindowTokens: 50, // Smaller than total tokens to trigger summarization
+		ContextWindowTokens: 180, // Smaller than total tokens to trigger summarization
 		SummaryModel:        "stub",
 	})
 
@@ -496,8 +496,8 @@ func TestManagerBuildContextWithCompaction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}
-	if len(history) != 2 {
-		t.Fatalf("expected 2 messages (system rule + compaction), got %d", len(history))
+	if len(history) != 4 {
+		t.Fatalf("expected 4 messages (system rule, compaction, raw tail), got %d", len(history))
 	}
 	if history[0].Role != "system" {
 		t.Fatalf("expected system continuation rule message, got %#v", history[0])
@@ -516,8 +516,8 @@ func TestManagerBuildContextWithCompaction(t *testing.T) {
 	if session.Summary == "" {
 		t.Fatalf("expected summary to be stored")
 	}
-	if session.SummarizedCount != 6 {
-		t.Fatalf("expected summarized count 6, got %d", session.SummarizedCount)
+	if session.SummarizedCount != 4 {
+		t.Fatalf("expected summarized count 4, got %d", session.SummarizedCount)
 	}
 	if compactor.calls == 0 {
 		t.Fatalf("expected compaction provider to be called")
@@ -531,7 +531,7 @@ func TestSummarizeChunkFormatsToolMessages(t *testing.T) {
 	manager := NewManager(store, recorder, Config{
 		Enabled:               true,
 		SummaryModel:          "stub",
-		MaxSummaryChunkTokens: 40,
+		MaxSummaryChunkTokens: 128,
 	})
 
 	assistantPayload := map[string]any{
@@ -557,7 +557,7 @@ func TestSummarizeChunkFormatsToolMessages(t *testing.T) {
 	_, err = manager.summarizeChunk(ctx, "", []persistence.ChatMessage{
 		{Role: "assistant", Content: string(assistantRaw)},
 		{Role: "tool", Content: string(toolRaw)},
-	}, nil, "")
+	}, nil, "", SummaryPolicy{})
 	if err != nil {
 		t.Fatalf("summarizeChunk: %v", err)
 	}
@@ -565,14 +565,14 @@ func TestSummarizeChunkFormatsToolMessages(t *testing.T) {
 		t.Fatalf("expected summarizer prompt messages, got %d", len(recorder.lastMsgs))
 	}
 	prompt := recorder.lastMsgs[1].Content
-	if !strings.Contains(prompt, "Tool calls: run_cli") {
+	if !strings.Contains(prompt, "[tool call run_cli]") {
 		t.Fatalf("expected tool call summary in prompt, got %q", prompt)
 	}
 	if !strings.Contains(prompt, "Tool ID: call_1") {
 		t.Fatalf("expected tool id in prompt, got %q", prompt)
 	}
-	if !strings.Contains(prompt, "[TRUNCATED]") {
-		t.Fatalf("expected truncation marker in prompt, got %q", prompt)
+	if !strings.Contains(prompt, "MIDDLE") {
+		t.Fatalf("expected full tool content in prompt, got %q", prompt)
 	}
 	if !strings.Contains(prompt, "AAAAA") || !strings.Contains(prompt, "BBBBB") {
 		t.Fatalf("expected head and tail content in prompt, got %q", prompt)
@@ -593,7 +593,7 @@ func TestSummarizeChunkDisablesUnavailableCompactionEndpoint(t *testing.T) {
 		{Role: "user", Content: "remember that local summary providers do not implement compact"},
 	}
 
-	summary, err := manager.summarizeChunk(ctx, "", chunk, compactor, "stub")
+	summary, err := manager.summarizeChunk(ctx, "", chunk, compactor, "stub", SummaryPolicy{})
 	if err != nil {
 		t.Fatalf("summarizeChunk: %v", err)
 	}
@@ -604,7 +604,7 @@ func TestSummarizeChunkDisablesUnavailableCompactionEndpoint(t *testing.T) {
 		t.Fatalf("expected one compaction attempt, got %d", compactor.calls)
 	}
 
-	summary, err = manager.summarizeChunk(ctx, summary, chunk, compactor, "stub")
+	summary, err = manager.summarizeChunk(ctx, summary, chunk, compactor, "stub", SummaryPolicy{})
 	if err != nil {
 		t.Fatalf("summarizeChunk after disable: %v", err)
 	}
@@ -632,13 +632,13 @@ func TestSummarizeChunkRecursivelyReducesOversizedExistingSummary(t *testing.T) 
 		MaxSummaryChunkTokens:        4096,
 	})
 
-	existing := strings.Repeat("existing summary detail ", 240)
+	existing := strings.Repeat("existing summary detail ", 800)
 	chunk := []persistence.ChatMessage{
 		{Role: "user", Content: "Investigate the latest failure from the summary worker and keep the root cause."},
 		{Role: "assistant", Content: "The worker overflowed the summary model context while trying to resummarize prior state."},
 	}
 
-	summary, err := manager.summarizeChunk(ctx, existing, chunk, nil, "")
+	summary, err := manager.summarizeChunk(ctx, existing, chunk, nil, "", SummaryPolicy{})
 	if err != nil {
 		t.Fatalf("summarizeChunk: %v", err)
 	}
@@ -653,7 +653,7 @@ func TestSummarizeChunkRecursivelyReducesOversizedExistingSummary(t *testing.T) 
 	}
 }
 
-func TestSummarizeChunkFallsBackWhenPromptInstructionsExceedBudget(t *testing.T) {
+func TestSummarizeChunkKeepsPriorWhenPromptInstructionsExceedBudget(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -671,14 +671,12 @@ func TestSummarizeChunkFallsBackWhenPromptInstructionsExceedBudget(t *testing.T)
 		MaxSummaryChunkTokens:        64,
 	})
 
-	summary, err := manager.summarizeChunk(ctx, strings.Repeat("existing summary detail ", 20), []persistence.ChatMessage{
+	existing := strings.Repeat("existing summary detail ", 20)
+	summary, err := manager.summarizeChunk(ctx, existing, []persistence.ChatMessage{
 		{Role: "user", Content: strings.Repeat("new detail ", 20)},
-	}, nil, "")
-	if err != nil {
-		t.Fatalf("summarizeChunk: %v", err)
-	}
-	if strings.TrimSpace(summary) == "" {
-		t.Fatal("expected deterministic fallback summary")
+	}, nil, "", SummaryPolicy{})
+	if err == nil || summary != existing {
+		t.Fatal("expected the existing summary and a budget error")
 	}
 	if provider.calls != 0 {
 		t.Fatalf("expected no LLM calls when instructions exceed budget, got %d", provider.calls)
@@ -701,13 +699,13 @@ func TestSummarizeChunkUsesSinglePassWhenInputFitsPromptBudget(t *testing.T) {
 		MaxSummaryChunkTokens:        4096,
 	})
 
-	existing := strings.Repeat("existing summary detail ", 1000)
+	existing := strings.Repeat("existing summary detail ", 120)
 	chunk := []persistence.ChatMessage{
 		{Role: "user", Content: strings.Repeat("The user asks for a detailed update about the current investigation and wants the exact cause preserved. ", 40)},
 		{Role: "assistant", Content: strings.Repeat("The assistant reports intermediate findings, tool outputs, and unresolved questions that still fit in the summary prompt budget. ", 40)},
 	}
 
-	summary, err := manager.summarizeChunk(ctx, existing, chunk, nil, "")
+	summary, err := manager.summarizeChunk(ctx, existing, chunk, nil, "", SummaryPolicy{})
 	if err != nil {
 		t.Fatalf("summarizeChunk: %v", err)
 	}
@@ -781,7 +779,7 @@ func TestBuildContextForProvider_SummaryTimeoutKeepsPriorState(t *testing.T) {
 		ReserveBufferTokens:          5,
 		MinKeepLastMessages:          2,
 		MaxKeepLastMessages:          2,
-		ContextWindowTokens:          5000,
+		ContextWindowTokens:          500,
 		PlainTextContextWindowTokens: 5000,
 		SummaryModel:                 "stub",
 	})
@@ -794,7 +792,7 @@ func TestBuildContextForProvider_SummaryTimeoutKeepsPriorState(t *testing.T) {
 	if len(history) == 0 {
 		t.Fatalf("expected raw history fallback after summary timeout")
 	}
-	if summaryResult == nil || !summaryResult.Triggered {
+	if summaryResult == nil || !summaryResult.Triggered || summaryResult.Committed {
 		t.Fatalf("expected summary attempt metadata on timeout")
 	}
 
@@ -834,7 +832,7 @@ func TestBuildContextForProvider_SummaryIgnoresParentCancellation(t *testing.T) 
 		ReserveBufferTokens:          5,
 		MinKeepLastMessages:          2,
 		MaxKeepLastMessages:          2,
-		ContextWindowTokens:          5000,
+		ContextWindowTokens:          500,
 		PlainTextContextWindowTokens: 5000,
 		SummaryModel:                 "stub",
 	})
@@ -856,7 +854,7 @@ func TestBuildContextForProvider_SummaryIgnoresParentCancellation(t *testing.T) 
 	}
 }
 
-func TestBuildContextForProvider_UsesStricterPlainTextBudgetForNonCompaction(t *testing.T) {
+func TestBuildContextForProvider_PlainWindowDoesNotTriggerCompaction(t *testing.T) {
 	ctx := context.Background()
 	store := newStubChatStore()
 
@@ -891,19 +889,16 @@ func TestBuildContextForProvider_UsesStricterPlainTextBudgetForNonCompaction(t *
 	if err != nil {
 		t.Fatalf("BuildContextForProvider: %v", err)
 	}
-	if summaryResult == nil || !summaryResult.Triggered {
-		t.Fatalf("expected summary to trigger using the stricter plain-text budget")
-	}
-	if summaryResult.TokenBudget != 45 {
-		t.Fatalf("expected token budget 45 from plain-text trigger, got %d", summaryResult.TokenBudget)
+	if summaryResult != nil {
+		t.Fatal("plain summarizer window must not trigger compaction")
 	}
 
 	session, err := store.GetSession(ctx, nil, "sess")
 	if err != nil {
 		t.Fatalf("GetSession: %v", err)
 	}
-	if session.SummarizedCount == 0 {
-		t.Fatalf("expected summarized count to advance")
+	if session.SummarizedCount != 0 {
+		t.Fatalf("expected the cursor to stay at zero")
 	}
 }
 
@@ -951,7 +946,7 @@ func TestBuildContextForProvider_CompactionIgnoresIndependentPlainTextTrigger(t 
 	}
 }
 
-func TestManagerBuildContextForcesSummaryWhenTailTooLong(t *testing.T) {
+func TestManagerBuildContextPreservesAllFittingHistory(t *testing.T) {
 	ctx := context.Background()
 	store := newStubChatStore()
 
@@ -974,8 +969,8 @@ func TestManagerBuildContextForcesSummaryWhenTailTooLong(t *testing.T) {
 	manager := NewManager(store, &stubLLM{response: "summary"}, Config{
 		Enabled:             true,
 		ReserveBufferTokens: 1,
-		MinKeepLastMessages: 2,
-		MaxKeepLastMessages: 4,
+		MinKeepLastMessages: 1,
+		MaxKeepLastMessages: 1,
 		ContextWindowTokens: 50_000,
 		SummaryModel:        "stub",
 	})
@@ -984,23 +979,16 @@ func TestManagerBuildContextForcesSummaryWhenTailTooLong(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildContext: %v", err)
 	}
-	if summaryResult == nil || !summaryResult.Triggered {
-		t.Fatalf("expected summaryResult.Triggered to be true")
-	}
-	// Expect: summary only; it replaces all previous raw history.
-	if len(history) != 1 {
-		t.Fatalf("expected 1 message (summary replaces prior history), got %d", len(history))
-	}
-	if history[0].Role != "system" {
-		t.Fatalf("expected system summary message, got %#v", history[0])
+	if summaryResult != nil || len(history) != 12 {
+		t.Fatalf("expected all 12 messages and no compaction, got %d messages and %+v", len(history), summaryResult)
 	}
 
 	session, err := store.GetSession(ctx, nil, "sess")
 	if err != nil {
 		t.Fatalf("GetSession: %v", err)
 	}
-	if session.SummarizedCount != 12 {
-		t.Fatalf("expected summarized count 12, got %d", session.SummarizedCount)
+	if session.SummarizedCount != 0 {
+		t.Fatalf("expected summarized count 0, got %d", session.SummarizedCount)
 	}
 }
 
@@ -1015,8 +1003,8 @@ func TestBuildContextForProvider_DoesNotResummarizeAfterReplacingHistory(t *test
 	now := time.Now().UTC()
 	for i := range 6 {
 		messages := []persistence.ChatMessage{
-			{Role: "user", Content: "u", CreatedAt: now.Add(time.Duration(i*2) * time.Second)},
-			{Role: "assistant", Content: "a", CreatedAt: now.Add(time.Duration(i*2+1) * time.Second)},
+			{Role: "user", Content: strings.Repeat("u", 40), CreatedAt: now.Add(time.Duration(i*2) * time.Second)},
+			{Role: "assistant", Content: strings.Repeat("a", 40), CreatedAt: now.Add(time.Duration(i*2+1) * time.Second)},
 		}
 		if err := store.AppendMessages(ctx, nil, "sess", messages, "a", "model"); err != nil {
 			t.Fatalf("AppendMessages: %v", err)
@@ -1029,7 +1017,7 @@ func TestBuildContextForProvider_DoesNotResummarizeAfterReplacingHistory(t *test
 		ReserveBufferTokens: 1,
 		MinKeepLastMessages: 2,
 		MaxKeepLastMessages: 4,
-		ContextWindowTokens: 50_000,
+		ContextWindowTokens: 130,
 		SummaryModel:        "stub",
 	})
 
@@ -1062,13 +1050,13 @@ func TestBuildContextForProvider_DoesNotResummarizeAfterReplacingHistory(t *test
 	if provider.calls != 1 {
 		t.Fatalf("expected no additional summary call after second build, got %d", provider.calls)
 	}
-	if len(history) != 3 {
+	if len(history) != 6 {
 		t.Fatalf("expected summary plus follow-up tail, got %d messages", len(history))
 	}
 	if history[0].Role != "system" || !strings.Contains(history[0].Content, "summary") {
 		t.Fatalf("expected prior summary in history, got %#v", history[0])
 	}
-	if history[1].Content != "follow up" || history[2].Content != "answer" {
+	if history[len(history)-2].Content != "follow up" || history[len(history)-1].Content != "answer" {
 		t.Fatalf("unexpected follow-up tail: %#v", history[1:])
 	}
 }

@@ -355,6 +355,10 @@ func (s *sqliteChatStore) DeleteMessageWithRelated(ctx context.Context, userID *
 		return err
 	}
 	defer rollbackQuietly(tx)
+	boundary, err := lockSQLiteSummaryBoundary(ctx, tx, sessionID)
+	if err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM chat_messages WHERE session_id = ? AND id = ?`, sessionID, messageID)
 	if err != nil {
 		return err
@@ -365,7 +369,11 @@ func (s *sqliteChatStore) DeleteMessageWithRelated(ctx context.Context, userID *
 	if err := sqliteDeleteRelatedMessages(ctx, tx, sessionID, relatedMessageIDs); err != nil {
 		return err
 	}
-	if err := s.finalizeSQLiteChatDeleteTx(ctx, tx, userID, sessionID, resetSummary); err != nil {
+	changed, err := boundary.sqliteChanged(ctx, tx, sessionID)
+	if err != nil {
+		return err
+	}
+	if err := s.finalizeSQLiteChatDeleteTx(ctx, tx, userID, sessionID, resetSummary || changed); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -383,13 +391,21 @@ func (s *sqliteChatStore) DeleteMessagesAfterWithRelated(ctx context.Context, re
 		return err
 	}
 	defer rollbackQuietly(tx)
+	boundary, err := lockSQLiteSummaryBoundary(ctx, tx, req.SessionID)
+	if err != nil {
+		return err
+	}
 	if err := sqliteDeleteMessagesAfter(ctx, tx, req.SessionID, req.MessageID, req.Inclusive); err != nil {
 		return err
 	}
 	if err := sqliteDeleteRelatedMessages(ctx, tx, req.SessionID, req.RelatedMessageIDs); err != nil {
 		return err
 	}
-	if err := s.finalizeSQLiteChatDeleteTx(ctx, tx, req.UserID, req.SessionID, req.ResetSummary); err != nil {
+	changed, err := boundary.sqliteChanged(ctx, tx, req.SessionID)
+	if err != nil {
+		return err
+	}
+	if err := s.finalizeSQLiteChatDeleteTx(ctx, tx, req.UserID, req.SessionID, req.ResetSummary || changed); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -1013,10 +1013,10 @@ function saveAll() {
       graphs: { ...(draft.magma.graphs || {}) },
       lifecycle: { ...(draft.magma.lifecycle || {}) },
     },
+    ...(serializeZeroMem(draft.zeroMem) !== zeroMemBaseline.value
+      ? { zeroMem: cloneWithout(draft.zeroMem, ["apiKey"]) }
+      : {}),
   };
-  if (serializeZeroMem(draft.zeroMem) !== zeroMemBaseline.value) {
-    memoryPayload.zeroMem = cloneWithout(draft.zeroMem, ["apiKey"]);
-  }
 
   emit("save", {
     memoryEnabled: memoryEnabled.value,
@@ -1031,11 +1031,7 @@ function saveAll() {
 }
 
 function builtinInstruction(key: InstructionKey): string {
-  const defaults = (props.settings?.memoryPromptDefaults ?? {}) as Record<
-    string,
-    unknown
-  >;
-  return str(defaults[key]);
+  return str(props.settings?.memoryPromptDefaults?.[key]);
 }
 
 function isBuiltinInstruction(key: InstructionKey): boolean {

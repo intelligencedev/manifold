@@ -123,10 +123,6 @@ func (e *ExecutorImpl) Run(ctx context.Context, req ExecRequest) (ExecResult, er
 	defer cancel()
 
 	c := exec.CommandContext(ctx, prepared.ExecCommand, prepared.ExecArgs...)
-	configureCommandProcess(c)
-	c.Cancel = func() error {
-		return terminateCommandProcess(c)
-	}
 	c.WaitDelay = time.Second
 	c.Dir = prepared.Dir
 	c.Env = prepared.Env
@@ -138,7 +134,7 @@ func (e *ExecutorImpl) Run(ctx context.Context, req ExecRequest) (ExecResult, er
 	}
 
 	start := time.Now()
-	err = c.Run()
+	err = runCommandProcess(ctx, c)
 	dur := time.Since(start)
 	cmdCounter.Add(ctx, 1, otelmetric.WithAttributes(attribute.String("command", prepared.Command), attribute.String("decision", prepared.Decision), attribute.Bool("sandboxed", prepared.Sandboxed)))
 	durHist.Record(ctx, dur.Milliseconds(), otelmetric.WithAttributes(attribute.String("command", prepared.Command)))

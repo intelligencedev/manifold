@@ -247,6 +247,7 @@ export async function deleteUser(id: number): Promise<void> {
 }
 
 export interface PromptDefaults {
+  summaryInstructions: string;
   baseSystem: string;
   memoryInstructions: string;
   toolDiscoveryInstructions: string;
@@ -292,9 +293,12 @@ export interface AgentdSettings {
   summaryMaxSummaryChunkTokens: number;
   summaryCallTimeoutSeconds: number;
   summaryTokenBudget: number;
+  summaryInputTokenCeiling: number;
+  summaryPostCompactionPercent: number;
   requestInfoEnabled: boolean;
 
   promptBaseSystem: string;
+  summaryInstructions: string;
   promptMemoryInstructions: string;
   promptToolDiscoveryInstructions: string;
   promptToolDiscoveryDirective: string;
@@ -352,6 +356,7 @@ export interface AgentdSettings {
   sandboxNetworkAllowedDomains: string[];
   outputTruncateBytes: number;
   toolOutputTokenLimit: number;
+  maxCommandSeconds: number;
   maxTerminalSessions: number;
   maxTerminalRuntimeSeconds: number;
   terminalIdleTTLSeconds: number;
@@ -419,7 +424,7 @@ export async function fetchAgentdSettings(): Promise<AgentdSettings> {
 }
 
 export async function updateAgentdSettings(
-  payload: AgentdSettings,
+  payload: Partial<AgentdSettings>,
 ): Promise<AgentdSettings> {
   const tryCall = async (method: "patch" | "put" | "post") => {
     switch (method) {

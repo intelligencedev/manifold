@@ -508,7 +508,7 @@ func TestRunHarnessCompactsOldStepBeforeProviderCall(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "done", final)
 	require.Len(t, provider.calls, 3)
-	require.True(t, messagesContain(provider.calls[2], "Harness compacted context"), "expected compact hint in provider call: %#v", provider.calls[2])
+	require.False(t, messagesContain(provider.calls[2], "Harness compacted context"), "a dynamic compaction hint would change the prompt prefix")
 	require.True(t, messagesContain(provider.calls[2], "[COMPACTED tool result: search"), "expected compacted old tool result in provider call: %#v", provider.calls[2])
 	require.True(t, messagesContain(provider.calls[2], `"value":"good"`), "expected recent step to remain visible: %#v", provider.calls[2])
 }

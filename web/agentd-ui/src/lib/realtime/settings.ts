@@ -93,7 +93,10 @@ export function buildRealtimeAudioConstraints(
   capabilities: RealtimeCaptureCapabilities,
 ): MediaTrackConstraints {
   const strong = settings.suppressionMode === "strong";
-  const constraints: MediaTrackConstraints & { voiceIsolation?: boolean } = {
+  const constraints: MediaTrackConstraints & {
+    latency?: ConstrainDouble;
+    voiceIsolation?: boolean;
+  } = {
     channelCount: { ideal: 2 },
     latency: { ideal: 0.01 },
   };

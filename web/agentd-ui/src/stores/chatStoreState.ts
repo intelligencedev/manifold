@@ -391,7 +391,7 @@ function createSessionMetaActions(
       const existing = refs.messagesBySession.value[sessionId] || [];
       return existing.some((m) => m.role === "user");
     },
-    upsertSessionMeta: (meta: ChatSessionMeta) => upsertSessionMeta(refs, meta),
+    upsertSessionMeta: (meta: Pick<ChatSessionMeta, "id"> & Partial<ChatSessionMeta>) => upsertSessionMeta(refs, meta),
   };
 }
 
@@ -424,7 +424,7 @@ function ensureSession(
   return refs.activeSessionId.value;
 }
 
-function upsertSessionMeta(refs: ChatStoreRefs, meta: ChatSessionMeta) {
+function upsertSessionMeta(refs: ChatStoreRefs, meta: Pick<ChatSessionMeta, "id"> & Partial<ChatSessionMeta>) {
   const idx = refs.sessions.value.findIndex((s) => s.id === meta.id);
   if (idx === -1) return;
   const existing = refs.sessions.value[idx];

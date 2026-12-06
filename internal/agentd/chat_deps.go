@@ -23,6 +23,7 @@ func (a *app) chatDeps() chatpkg.Deps {
 		return chatpkg.Deps{}
 	}
 	return chatpkg.Deps{
+		SummaryInstructions:                    a.currentSummaryInstructions,
 		Cfg:                                    a.cfg,
 		HTTPClient:                             a.httpClient,
 		AuthResolver:                           a.providerAuth,

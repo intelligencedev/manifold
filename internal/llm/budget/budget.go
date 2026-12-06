@@ -245,13 +245,7 @@ func toolCallOwner(msgs []llm.Message, i int) int {
 func EstimateTokens(msgs []llm.Message) int {
 	total := 0
 	for _, m := range msgs {
-		total += llm.EstimateToolCallTokens(m.ToolCalls)
-		c := strings.TrimSpace(m.Content)
-		if c == "" {
-			total++
-			continue
-		}
-		total += len([]rune(c))/4 + 1
+		total += EstimateMessageTokens(m)
 	}
 	return total
 }
@@ -299,4 +293,13 @@ func trimContentHead(content string, runesToRemove int) string {
 	}
 	keepStart := min(runesToRemove, len(runes)-1)
 	return "[TRUNCATED]\n" + string(runes[keepStart:])
+}
+
+// EstimateMessageTokens includes text, tool-call metadata and opaque context.
+func EstimateMessageTokens(m llm.Message) int {
+	total := max(1, llm.EstimateTokens(strings.TrimSpace(m.Content))) + llm.EstimateToolCallTokens(m.ToolCalls)
+	if m.Compaction != nil {
+		total += m.Compaction.EstimatedTokens()
+	}
+	return total
 }

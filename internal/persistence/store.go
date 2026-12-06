@@ -523,3 +523,17 @@ type ProjectsStore interface {
 	// GetFile retrieves a single file index entry by exact path.
 	GetFile(ctx context.Context, projectID, path string) (ProjectFile, error)
 }
+
+// ChatSummaryCommit holds the expected checkpoint and source boundary for a summary write.
+type ChatSummaryCommit struct {
+	PreviousSummary string
+	PreviousCount   int
+	LastCoveredID   string
+	Summary         string
+	Count           int
+}
+
+// ChatSummaryCommitter conditionally saves a summary and its covered message count.
+type ChatSummaryCommitter interface {
+	CommitSummary(context.Context, *int64, string, ChatSummaryCommit) error
+}

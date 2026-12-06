@@ -43,6 +43,7 @@ vi.mock("@/api/mcp", () => ({
   ...mcpMocks,
 }));
 
+import { routerKey } from "vue-router";
 import SettingsView from "@/views/SettingsView.vue";
 import {
   fetchAgentdSettings,
@@ -388,6 +389,32 @@ describe("SettingsView", () => {
     expect(memory.element.value).toContain("[memory]");
     expect(wrapper.text()).toContain("Built-in default");
     expect(wrapper.text()).not.toContain("Overridden");
+  });
+
+  it("opens the summary editor and saves just its instructions", async () => {
+    vi.mocked(fetchAgentdSettings).mockResolvedValueOnce({
+      promptDefaults: { summaryInstructions: "Built-in summary" },
+    } as never);
+    const replace = vi.fn();
+    const wrapper = mount(SettingsView, {
+      attachTo: document.body,
+      global: { provide: { [routerKey as symbol]: { replace } } },
+    });
+    try {
+      await flushPromises();
+      await settingsNavButton(wrapper, "Summarization").trigger("click");
+      await wrapper.get("button[type=button].text-accent").trigger("click");
+      await flushPromises();
+      const editor = wrapper.get<HTMLTextAreaElement>("#prompt-summary-instructions");
+      expect(document.activeElement).toBe(editor.element);
+      expect(editor.element.value).toBe("Built-in summary");
+      await editor.setValue("Keep release IDs");
+      await wrapper.findAll("button").find(b => b.text() === "Save Changes")!.trigger("click");
+      await flushPromises();
+      expect(updateAgentdSettings).toHaveBeenCalledWith({ summaryInstructions: "Keep release IDs" });
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it("marks an edited prompt as overridden and restores the default on reset", async () => {

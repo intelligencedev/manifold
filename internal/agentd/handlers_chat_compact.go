@@ -68,6 +68,8 @@ func (a *app) handleChatCompact(w http.ResponseWriter, r *http.Request, userID *
 	policy := memory.SummaryPolicy{
 		TargetContextWindowTokens:    targetContextWindowTokens,
 		PlainTextContextWindowTokens: a.cfg.Summary.PlainTextContextWindowTokens,
+		InputTokenCeiling:            a.cfg.Summary.InputTokenCeiling,
+		PostCompactionPercent:        a.cfg.Summary.PostCompactionPercent,
 	}
 	result, err := a.chatMemory.CompactSession(r.Context(), userID, sessionID, targetProvider, targetModel, policy)
 	if err != nil {

@@ -263,3 +263,34 @@ func TestSandboxLaunchOptions(t *testing.T) {
 	_, err = parseLaunchOptions([]string{"unexpected"})
 	require.Error(t, err)
 }
+
+func TestPromptEditorUsesRunningModeAcrossSaves(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	t.Setenv(config.EnvConfigPath, path)
+	require.NoError(t, os.WriteFile(path, []byte("workdir: .\nexec:\n  sandbox:\n    mode: enforced\n"), 0600))
+	cfg, err := config.LoadWithSandboxMode("off")
+	require.NoError(t, err)
+	a := &app{cfg: &cfg}
+	for _, view := range []agentdSettings{a.currentAgentdSettings(), a.persistedAgentdSettings()} {
+		require.Contains(t, view.PromptDefaults.BaseSystem, "path confinement is disabled")
+		require.NotContains(t, view.PromptDefaults.BaseSystem, "never use an absolute path")
+	}
+	editor := a.currentAgentdSettings().PromptDefaults.BaseSystem
+	for _, value := range []string{editor + "\nKeep release IDs.", editor} {
+		body, err := json.Marshal(map[string]string{"promptBaseSystem": value})
+		require.NoError(t, err)
+		putAgentdSettings(t, a, string(body))
+		stored, err := config.LoadWithSandboxMode("enforced")
+		require.NoError(t, err)
+		require.Equal(t, cfg.PromptOverrides.BaseSystem, stored.PromptOverrides.BaseSystem)
+		if value == editor {
+			require.Empty(t, stored.PromptOverrides.BaseSystem)
+			continue
+		}
+		require.Equal(t, value, a.currentAgentdSettings().PromptBaseSystem)
+		next := currentAgentdSettings(&stored)
+		require.Contains(t, next.PromptBaseSystem, "never use an absolute path")
+		require.Contains(t, next.PromptBaseSystem, "Keep release IDs.")
+		require.NotContains(t, next.PromptBaseSystem, "path confinement is disabled")
+	}
+}

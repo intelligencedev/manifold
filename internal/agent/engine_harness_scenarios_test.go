@@ -263,7 +263,7 @@ func TestForgeHarnessScenarios(t *testing.T) {
 		})
 
 		require.Equal(t, "compacted complete", final)
-		require.True(t, metrics.providerCallContains("Harness compacted context"))
+		require.False(t, metrics.providerCallContains("Harness compacted context"))
 		require.True(t, metrics.providerCallContains("[COMPACTED tool result"))
 		require.Equal(t, []string{"search", "fetch", "summarize", "agent_response"}, metrics.toolStarts)
 	})

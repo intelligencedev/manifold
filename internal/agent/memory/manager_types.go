@@ -1,9 +1,10 @@
 package memory
 
 import (
-	"sync/atomic"
+	"sync"
 	"time"
 
+	"manifold/internal/agent/prompts"
 	"manifold/internal/llm"
 	"manifold/internal/persistence"
 )
@@ -12,19 +13,6 @@ const (
 	defaultReserveBuffer  = 25000
 	maxSummarizeChunkSize = 4096
 	compactionSummaryType = "compaction"
-
-	// Compaction best-practice knobs. We avoid compacting every single turn unless
-	// we must (budget overflow), and we treat tool-heavy phases as milestones.
-	compactionMinDeltaMessages     = 6
-	compactionToolMilestoneOutputs = 2
-
-	// minForceCountBatch is the minimum number of unsummarized messages that must
-	// have accumulated before a force-by-count summarization fires.  Without
-	// this guard the system tries to summarize a single new message on every
-	// user turn (once the raw tail fills up), which causes a full LLM round-trip
-	// — and up to 120 s of latency with thinking-enabled local models — for
-	// every single request.
-	minForceCountBatch = 4
 )
 
 const compactionContinuationRule = "When continuing from prior context (including compacted context), do not restate prior final answers unless the user asks. Only provide new information, the next steps, or the requested delta."
@@ -41,6 +29,9 @@ type dualSummary struct {
 type SummaryResult struct {
 	// Triggered is true if summarization occurred during this BuildContext call.
 	Triggered bool
+	// Committed reports that the new summary and cursor were saved.
+	Committed            bool
+	EstimatedTokensAfter int
 	// EstimatedTokens is the estimated token count that triggered summarization.
 	EstimatedTokens int
 	// TokenBudget is the available token budget.
@@ -80,12 +71,16 @@ type CompactSessionResult struct {
 type SummaryPolicy struct {
 	TargetContextWindowTokens    int
 	PlainTextContextWindowTokens int
+	OverheadTokens               int
+	InputTokenCeiling            int
+	PostCompactionPercent        int
 }
 
 // Config tunes how chat history should be summarized before being sent to the LLM.
 // All summarization is now token-based using a reserve buffer pattern.
 type Config struct {
-	Enabled bool `yaml:"enabled" json:"enabled"`
+	SummaryInstructions prompts.SummaryInstructions `yaml:"-" json:"-"`
+	Enabled             bool                        `yaml:"enabled" json:"enabled"`
 
 	// ReserveBufferTokens reserves tokens for output (including reasoning tokens
 	// for reasoning models). OpenAI recommends ~25,000 for reasoning models.
@@ -105,9 +100,11 @@ type Config struct {
 // Manager coordinates persistence-backed chat memory with rolling summaries so that
 // orchestrator runs reuse prior turns without resending the full transcript.
 type Manager struct {
-	store        persistence.ChatStore
-	summary      llm.Provider
-	summaryModel string
+	summaryInstructions prompts.SummaryInstructions
+	store               persistence.ChatStore
+	summary             llm.Provider
+	summaryModel        string
+	summaryTokenizer    llm.Tokenizer
 
 	enabled bool
 
@@ -119,7 +116,7 @@ type Manager struct {
 	summaryCallTimeout           time.Duration
 	plainTextContextWindowTokens int
 	contextWindowTokens          int
-	compactionUnavailable        atomic.Bool
+	compactionUnavailable        sync.Map
 }
 
 // ContextWindowTokens returns the approximate context window size (in tokens)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
+	"manifold/internal/persistence"
 	"strings"
 )
 
@@ -24,18 +25,18 @@ func (m *Manager) CompactSession(ctx context.Context, userID *int64, sessionID s
 		return nil, fmt.Errorf("chat memory summarization is unavailable")
 	}
 
-	messages, err := m.listContextMessages(ctx, userID, sessionID)
+	session, err := m.contextSession(ctx, userID, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	session, err := m.contextSession(ctx, userID, sessionID)
+	messages, err := m.listContextMessages(ctx, userID, sessionID)
 	if err != nil {
 		return nil, err
 	}
 
 	targetCompactor, compactionSupported := llm.ProviderCompactor(targetProvider)
 	mode := "plain"
-	if m.responsesCompactionEnabled(targetCompactor) {
+	if m.responsesCompactionEnabled(targetCompactor, targetModel) {
 		mode = "native+plain"
 	}
 
@@ -50,7 +51,7 @@ func (m *Manager) CompactSession(ctx context.Context, userID *int64, sessionID s
 
 	base := &CompactSessionResult{
 		Mode:                    mode,
-		CompactionSupported:     compactionSupported && m.responsesCompactionEnabled(targetCompactor),
+		CompactionSupported:     compactionSupported && m.responsesCompactionEnabled(targetCompactor, targetModel),
 		MessageCount:            len(messages),
 		PreviousSummarizedCount: session.SummarizedCount,
 		SummarizedCount:         session.SummarizedCount,
@@ -61,8 +62,8 @@ func (m *Manager) CompactSession(ctx context.Context, userID *int64, sessionID s
 		SummaryPreview:          PlainTextSummary(session.Summary),
 	}
 
-	chunk, target, summarizedCount, ok := summaryChunk(messages, session.SummarizedCount)
-	if !ok {
+	target, summarizedCount := len(messages), plan.cursor
+	if target <= summarizedCount {
 		base.Triggered = false
 		base.NothingToCompact = true
 		base.PreviousSummarizedCount = summarizedCount
@@ -70,6 +71,7 @@ func (m *Manager) CompactSession(ctx context.Context, userID *int64, sessionID s
 		return base, nil
 	}
 
+	chunk := messages[summarizedCount:target]
 	log := observability.LoggerWithTrace(ctx)
 	log.Info().
 		Str("session", sessionID).
@@ -81,15 +83,18 @@ func (m *Manager) CompactSession(ctx context.Context, userID *int64, sessionID s
 	summaryCtx, cancel := AuxiliarySummaryContext(ctx, m.summaryCallTimeout)
 	defer cancel()
 
-	summary, err := m.summarizeChunk(summaryCtx, session.Summary, chunk, targetCompactor, targetModel)
+	summary, err := m.summarizeChunk(summaryCtx, summaryAtCursor(session.Summary, summarizedCount), chunk, targetCompactor, targetModel, policy)
 	if err != nil {
 		return nil, fmt.Errorf("compact session: %w", err)
 	}
-	if err := m.store.UpdateSummary(summaryCtx, userID, sessionID, summary, target); err != nil {
+	if err := m.commitSummary(summaryCtx, userID, session, messages, summary, target); err != nil {
 		return nil, fmt.Errorf("persist compact summary: %w", err)
 	}
 
 	base.Triggered = true
+	if !usableNativeSummary(decodeDualSummary(summary).Compaction, targetModel) {
+		base.Mode = "plain"
+	}
 	base.PreviousSummarizedCount = summarizedCount
 	base.SummarizedCount = target
 	base.SummaryPreview = PlainTextSummary(summary)
@@ -99,4 +104,14 @@ func (m *Manager) CompactSession(ctx context.Context, userID *int64, sessionID s
 		Str("mode", mode).
 		Msg("manual_compaction_completed")
 	return base, nil
+}
+
+func (m *Manager) commitSummary(ctx context.Context, userID *int64, session persistence.ChatSession, messages []persistence.ChatMessage, summary string, target int) error {
+	if store, ok := m.store.(persistence.ChatSummaryCommitter); ok {
+		return store.CommitSummary(ctx, userID, session.ID, persistence.ChatSummaryCommit{
+			PreviousSummary: session.Summary, PreviousCount: session.SummarizedCount,
+			LastCoveredID: messages[target-1].ID, Summary: summary, Count: target,
+		})
+	}
+	return m.store.UpdateSummary(ctx, userID, session.ID, summary, target)
 }

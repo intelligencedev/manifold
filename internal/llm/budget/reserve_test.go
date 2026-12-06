@@ -47,3 +47,13 @@ func TestEffectiveReserveHandlesNonPositiveInputs(t *testing.T) {
 	require.Equal(t, 0, EffectiveReserve(32_000, 0))
 	require.Equal(t, 0, EffectiveReserve(32_000, -5))
 }
+
+func TestUsableInputAndSummaryTail(t *testing.T) {
+	t.Parallel()
+	require.Equal(t, 24_000, UsableInput(32_000, 25_000, 0))
+	require.Equal(t, 175_000, UsableInput(200_000, 25_000, 0))
+	require.Equal(t, 100_000, UsableInput(200_000, 25_000, 100_000))
+	require.Equal(t, 20_000, SummaryTailTokens(100_000, 10_000, 5_000, 0))
+	require.Equal(t, 15_000, SummaryTailTokens(100_000, 10_000, 5_000, 30))
+	require.Zero(t, SummaryTailTokens(100_000, 40_000, 5_000, 0))
+}

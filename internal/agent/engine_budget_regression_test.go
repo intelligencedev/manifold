@@ -252,18 +252,3 @@ func TestSummaryIsNotResummarizedOrEvicted(t *testing.T) {
 		})
 	}
 }
-
-func TestSummaryTranscriptKeepsPriorSummaryAndToolCalls(t *testing.T) {
-	t.Parallel()
-	engine := &Engine{}
-	longSummary := "[SUMMARY] " + strings.Repeat("fact ", 2_000) + "FINAL-FACT"
-	transcript := engine.summaryTranscript(context.Background(), []llm.Message{
-		{Role: "assistant", Content: longSummary},
-		{Role: "user", Content: "delete the prod branch"},
-		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "d", Name: "delete_branch", Args: json.RawMessage(`{"name":"prod"}`)}}},
-		{Role: "tool", ToolID: "d", Content: "done"},
-	}, 4096)
-	require.Contains(t, transcript, "FINAL-FACT")
-	require.NotContains(t, transcript, "tokens truncated")
-	require.Contains(t, transcript, `[tool call delete_branch] {"name":"prod"}`)
-}

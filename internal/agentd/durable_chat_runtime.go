@@ -375,7 +375,7 @@ func durableChatBuild(prepared durableChatPreparedRequest, descriptor chatTarget
 }
 
 func (a *app) loadDurableChatHistory(ctx context.Context, prepared durableChatPreparedRequest, build *chatEngineBuildResult) ([]llm.Message, *memory.SummaryResult, error) {
-	history, summary, err := a.prepareChatHistoryForBuild(ctx, prepared.userID, prepared.req.SessionID, build)
+	history, summary, err := a.prepareChatHistoryForBuild(ctx, prepared.userID, prepared.req.SessionID, build, prepared.req.Prompt, true)
 	if err != nil {
 		if err == persist.ErrForbidden {
 			return nil, nil, err

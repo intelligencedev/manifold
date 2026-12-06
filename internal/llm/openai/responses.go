@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"manifold/internal/llm"
+	"manifold/internal/llm/budget"
 	"manifold/internal/observability"
 )
 
@@ -71,7 +72,7 @@ func defaultResponsesContextPolicy(model string) responsesContextPolicy {
 	if ctxWindow <= 0 {
 		ctxWindow = 32_000
 	}
-	reserve := defaultResponsesReserveOutputTokens
+	reserve := budget.EffectiveReserve(ctxWindow, defaultResponsesReserveOutputTokens)
 	maxInput := max(ctxWindow-reserve, responsesMinInputBudgetTokens)
 	// Tool output is bounded once by the engine; the adapter does not clip it
 	// unless tool_output_char_limit / tool_output_token_limit is set explicitly.
@@ -499,7 +500,7 @@ func (c *Client) trimResponsesMessagesToBudget(ctx context.Context, msgs []llm.M
 	systems := make([]llm.Message, 0, 2)
 	nonSystem := make([]llm.Message, 0, len(msgs))
 	for _, m := range msgs {
-		if m.Role == "system" {
+		if m.Role == "system" || m.Compaction != nil {
 			systems = append(systems, m)
 			continue
 		}
@@ -528,7 +529,7 @@ func (c *Client) trimResponsesMessagesToBudget(ctx context.Context, msgs []llm.M
 		}
 		low = mid + 1
 	}
-	trimmed := append(append(make([]llm.Message, 0, len(systems)+len(nonSystem)-best), systems...), nonSystem[best:]...)
+	trimmed := append(append(make([]llm.Message, 0, len(systems)+len(nonSystem)-best), systems...), nonSystem[budget.ToolSafeCut(nonSystem, 0, best):]...)
 	return trimmed
 }
 
@@ -539,7 +540,7 @@ func trimOldestNonSystem(msgs []llm.Message, dropCount int) []llm.Message {
 	systems := make([]llm.Message, 0, 2)
 	nonSystem := make([]llm.Message, 0, len(msgs))
 	for _, m := range msgs {
-		if m.Role == "system" {
+		if m.Role == "system" || m.Compaction != nil {
 			systems = append(systems, m)
 			continue
 		}
@@ -551,6 +552,6 @@ func trimOldestNonSystem(msgs []llm.Message, dropCount int) []llm.Message {
 	if dropCount >= len(nonSystem) {
 		dropCount = len(nonSystem) - 1
 	}
-	trimmed := append(append(make([]llm.Message, 0, len(systems)+len(nonSystem)-dropCount), systems...), nonSystem[dropCount:]...)
+	trimmed := append(append(make([]llm.Message, 0, len(systems)+len(nonSystem)-dropCount), systems...), nonSystem[budget.ToolSafeCut(nonSystem, 0, dropCount):]...)
 	return trimmed
 }

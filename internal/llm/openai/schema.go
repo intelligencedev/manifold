@@ -75,11 +75,17 @@ func isGemini3Model(model string) bool {
 
 // AdaptMessages converts portable llm.Message history to OpenAI SDK message params.
 func AdaptMessages(model string, msgs []llm.Message) []sdk.ChatCompletionMessageParamUnion {
+	return adaptMessagesWithUserImages(model, msgs, nil)
+}
+
+func adaptMessagesWithUserImages(model string, msgs []llm.Message, images []ImageAttachment) []sdk.ChatCompletionMessageParamUnion {
 	out := make([]sdk.ChatCompletionMessageParamUnion, 0, len(msgs))
 	// Note: Gemini 3 thought_signature injection is NOT handled here
 	// because the SDK doesn't preserve extra_content fields. For Gemini models,
 	// use AdaptMessagesRaw to build the raw JSON payload.
-	for _, m := range msgs {
+	var pending []sdk.ChatCompletionContentPartUnionParam
+	lastUser := lastResponsesUserIndex(msgs)
+	for i, m := range msgs {
 		switch m.Role {
 		case "system":
 			// Ensure system messages always have content
@@ -94,7 +100,18 @@ func AdaptMessages(model string, msgs []llm.Message) []sdk.ChatCompletionMessage
 			if content == "" {
 				content = " " // Use a space instead of empty string
 			}
-			out = append(out, sdk.UserMessage(content))
+			user := sdk.UserMessage(content)
+			var userImages []ImageAttachment
+			if i == lastUser {
+				userImages = append(userImages, images...)
+			}
+			for _, img := range m.Images {
+				userImages = append(userImages, inlineImageAttachment(img))
+			}
+			if len(userImages) > 0 {
+				user = sdk.UserMessage(imageChatContentParts(user.OfUser, userImages))
+			}
+			out = append(out, user)
 		case "assistant":
 			if len(m.ToolCalls) == 0 {
 				// Ensure assistant messages always have content, even if empty
@@ -131,6 +148,20 @@ func AdaptMessages(model string, msgs []llm.Message) []sdk.ChatCompletionMessage
 				content = `{"error": "empty tool response"}` // Provide a default JSON response
 			}
 			out = append(out, sdk.ToolMessage(content, m.ToolID))
+			if len(m.Images) > 0 {
+				pending = append(pending, sdk.TextContentPart("Images from tool call "+m.ToolID))
+				for _, img := range m.Images {
+					part, ok := imageChatContentPart(inlineImageAttachment(img))
+					if ok {
+						pending = append(pending, part)
+					}
+				}
+			}
+			// Keep the reply to every parallel tool call before the synthetic user turn.
+			if len(pending) > 0 && (i+1 == len(msgs) || msgs[i+1].Role != "tool") {
+				out = append(out, sdk.UserMessage(pending))
+				pending = nil
+			}
 		}
 	}
 	return out

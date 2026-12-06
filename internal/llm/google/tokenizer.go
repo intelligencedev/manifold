@@ -47,7 +47,7 @@ func (t *Tokenizer) CountMessagesTokens(ctx context.Context, msgs []llm.Message)
 	if t == nil || t.client == nil || t.client.client == nil {
 		return llm.EstimateTokensForMessages(msgs), nil
 	}
-	contents, err := toContents(msgs)
+	contents, err := toContents(msgs, t.client.pickModel(t.model))
 	if err != nil {
 		return 0, err
 	}

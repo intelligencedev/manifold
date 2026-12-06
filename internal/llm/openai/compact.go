@@ -145,15 +145,7 @@ func addCompactionToolOutputID(ids map[string]struct{}, msg llm.Message) {
 }
 
 func (s *compactionInputState) appendUserMessage(msg llm.Message) {
-	content := strings.TrimSpace(msg.Content)
-	if content == "" {
-		content = " "
-	}
-	part := rs.ResponseInputContentParamOfInputText(content)
-	s.items = append(s.items, rs.ResponseInputItemUnionParam{OfInputMessage: &rs.ResponseInputItemMessageParam{
-		Content: rs.ResponseInputMessageContentListParam{part},
-		Role:    "user",
-	}})
+	s.items = append(s.items, responsesUserInputMessage(msg, false, nil))
 }
 
 func (s *compactionInputState) appendAssistantMessage(msg llm.Message) {
@@ -183,14 +175,5 @@ func (s *compactionInputState) appendAssistantToolCalls(msg llm.Message) {
 }
 
 func (s *compactionInputState) appendToolMessage(msg llm.Message, toolOutputMaxChars int) {
-	toolID := strings.TrimSpace(msg.ToolID)
-	if toolID == "" {
-		return
-	}
-	toolName, ok := s.toolCallIDs[toolID]
-	if !ok {
-		return
-	}
-	out := responsesToolOutput(msg.Content, toolName, toolOutputMaxChars)
-	s.items = append(s.items, rs.ResponseInputItemParamOfFunctionCallOutput(toolID, out))
+	s.items = appendResponsesToolOutput(s.items, msg, s.toolCallIDs, toolOutputMaxChars)
 }

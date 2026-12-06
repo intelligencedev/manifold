@@ -103,7 +103,7 @@ func appendResponsesInputMessage(
 			sys = append(sys, m.Content)
 		}
 	case "user":
-		items = append(items, responsesUserInputMessage(m.Content, withImages, images))
+		items = append(items, responsesUserInputMessage(m, withImages, images))
 	case "assistant":
 		items = appendResponsesAssistantCalls(items, m)
 	case "tool":
@@ -112,14 +112,17 @@ func appendResponsesInputMessage(
 	return items, sys
 }
 
-func responsesUserInputMessage(content string, withImages bool, images []ImageAttachment) rs.ResponseInputItemUnionParam {
-	content = strings.TrimSpace(content)
+func responsesUserInputMessage(m llm.Message, withImages bool, images []ImageAttachment) rs.ResponseInputItemUnionParam {
+	content := strings.TrimSpace(m.Content)
 	if content == "" {
 		content = " "
 	}
 	parts := rs.ResponseInputMessageContentListParam{rs.ResponseInputContentParamOfInputText(content)}
 	if withImages {
 		parts = responsesImageContentParts(content, images)
+	}
+	for _, img := range m.Images {
+		parts = append(parts, responseInputImageContentParam(inlineImageAttachment(img).dataURL()))
 	}
 	return rs.ResponseInputItemUnionParam{OfInputMessage: &rs.ResponseInputItemMessageParam{
 		Content: parts,
@@ -136,7 +139,7 @@ func responsesImageContentParts(content string, images []ImageAttachment) rs.Res
 		if strings.TrimSpace(img.MimeType) == "" || strings.TrimSpace(img.Base64Data) == "" {
 			continue
 		}
-		parts = append(parts, responseInputImageContentParam("data:"+img.MimeType+";base64,"+img.Base64Data))
+		parts = append(parts, responseInputImageContentParam(img.dataURL()))
 	}
 	if len(parts) == 0 {
 		parts = append(parts, rs.ResponseInputContentParamOfInputText(" "))
@@ -193,7 +196,15 @@ func appendResponsesToolOutput(
 		return items
 	}
 	out := responsesToolOutput(m.Content, toolName, toolOutputMaxChars)
-	return append(items, rs.ResponseInputItemParamOfFunctionCallOutput(toolID, out))
+	if len(m.Images) == 0 {
+		return append(items, rs.ResponseInputItemParamOfFunctionCallOutput(toolID, out))
+	}
+	parts := rs.ResponseFunctionCallOutputItemListParam{rs.ResponseFunctionCallOutputItemParamOfInputText(out)}
+	for _, img := range m.Images {
+		url := inlineImageAttachment(img).dataURL()
+		parts = append(parts, rs.ResponseFunctionCallOutputItemUnionParam{OfInputImage: &rs.ResponseInputImageContentParam{ImageURL: param.NewOpt(url), Detail: "auto"}})
+	}
+	return append(items, rs.ResponseInputItemParamOfFunctionCallOutput(toolID, parts))
 }
 
 func responseInputImageContentParam(dataURL string) rs.ResponseInputContentUnionParam {

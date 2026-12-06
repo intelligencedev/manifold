@@ -173,11 +173,11 @@ func shouldIncludeThoughtSummaries(model string) bool {
 	return strings.Contains(m, "gemini-2.5") || strings.Contains(m, "gemini-3")
 }
 
-func toContents(msgs []llm.Message) ([]*genai.Content, error) {
+func toContents(msgs []llm.Message, model string) ([]*genai.Content, error) {
 	if len(msgs) == 0 {
 		return nil, fmt.Errorf("messages required")
 	}
-	state := googleContentState{toolNamesByID: map[string]string{}}
+	state := googleContentState{nestedMedia: strings.Contains(strings.ToLower(model), "gemini-3"), toolNamesByID: map[string]string{}}
 	contents := make([]*genai.Content, 0, len(msgs))
 	for _, m := range msgs {
 		content, ok, err := contentFromMessage(m, &state)
@@ -193,6 +193,7 @@ func toContents(msgs []llm.Message) ([]*genai.Content, error) {
 }
 
 type googleContentState struct {
+	nestedMedia   bool
 	toolNamesByID map[string]string
 	lastFuncName  string
 }
@@ -249,7 +250,15 @@ func toolResponseContent(m llm.Message, state *googleContentState) *genai.Conten
 	}
 	part := genai.NewPartFromFunctionResponse(name, respMap)
 	part.FunctionResponse.ID = m.ToolID
-	return genai.NewContentFromParts([]*genai.Part{part}, genai.RoleUser)
+	parts := []*genai.Part{part}
+	for _, img := range m.Images {
+		if state.nestedMedia {
+			part.FunctionResponse.Parts = append(part.FunctionResponse.Parts, genai.NewFunctionResponsePartFromBytes(img.Data, img.MIMEType))
+		} else {
+			parts = append(parts, genai.NewPartFromBytes(img.Data, img.MIMEType))
+		}
+	}
+	return genai.NewContentFromParts(parts, genai.RoleUser)
 }
 
 func googleMessageParts(m llm.Message, role string) []*genai.Part {
@@ -266,6 +275,11 @@ func googleMessageParts(m llm.Message, role string) []*genai.Part {
 			}
 		}
 		parts = append(parts, textPart)
+	}
+	if role == genai.RoleUser {
+		for _, img := range m.Images {
+			parts = append(parts, genai.NewPartFromBytes(img.Data, img.MIMEType))
+		}
 	}
 	if role == genai.RoleModel {
 		parts = append(parts, googleToolCallParts(m.ToolCalls)...)

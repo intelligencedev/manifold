@@ -305,6 +305,7 @@ func (e *Engine) executeToolCall(ctx context.Context, tc llm.ToolCall) llm.Messa
 // corrupt its JSON and next_offset_bytes contract. Downstream budget passes
 // and provider adapters rely on this bound and do not clip tool results again.
 func (e *Engine) toolResultMessage(ctx context.Context, tc llm.ToolCall, payload []byte) llm.Message {
+	payload, images := splitToolImages(tc.Name, payload)
 	content := string(payload)
 	if e.ToolOutputTokenLimit >= 0 && tc.Name != "file_read" {
 		if clipped, ok := budget.ClipToolOutput(content, e.ToolOutputTokenLimit); ok {
@@ -318,7 +319,7 @@ func (e *Engine) toolResultMessage(ctx context.Context, tc llm.ToolCall, payload
 			content = clipped
 		}
 	}
-	return llm.Message{Role: "tool", Content: content, ToolID: tc.ID}
+	return llm.Message{Role: "tool", Content: content, ToolID: tc.ID, Images: images}
 }
 
 func (e *Engine) executeToolCallPayload(ctx context.Context, tc llm.ToolCall) (payload []byte, err error) {

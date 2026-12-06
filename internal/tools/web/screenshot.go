@@ -37,7 +37,7 @@ func (t *screenshotTool) Name() string { return "web_screenshot" }
 func (t *screenshotTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Take a PNG screenshot of a web page using a real Chrome/Chromium browser controlled by chromedp. Returns base64-encoded PNG.",
+		"description": "Take a PNG screenshot of a web page using a real Chrome/Chromium browser controlled by chromedp. Saves the PNG and returns the screenshot for visual inspection.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{

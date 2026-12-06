@@ -237,7 +237,7 @@ func (c *Client) Chat(ctx context.Context, msgs []llm.Message, tools []llm.ToolS
 	llm.LogRedactedPrompt(ctx, msgs)
 	log := observability.LoggerWithTrace(ctx)
 
-	contents, err := toContents(msgs)
+	contents, err := toContents(msgs, effectiveModel)
 	if err != nil {
 		span.RecordError(err)
 		log.Error().Err(err).Msg("google_chat_toContents_error")
@@ -292,7 +292,7 @@ func (c *Client) ChatWithImageAttachments(ctx context.Context, msgs []llm.Messag
 	llm.LogRedactedPrompt(ctx, msgs)
 	log := observability.LoggerWithTrace(ctx)
 
-	contents, err := toContents(msgs)
+	contents, err := toContents(msgs, effectiveModel)
 	if err != nil {
 		span.RecordError(err)
 		log.Error().Err(err).Msg("google_chat_with_images_toContents_error")
@@ -453,7 +453,7 @@ func (c *Client) ChatStream(ctx context.Context, msgs []llm.Message, tools []llm
 	llm.LogRedactedPrompt(ctx, msgs)
 	log := observability.LoggerWithTrace(ctx)
 
-	contents, err := toContents(msgs)
+	contents, err := toContents(msgs, effectiveModel)
 	if err != nil {
 		span.RecordError(err)
 		log.Error().Err(err).Msg("google_stream_toContents_error")

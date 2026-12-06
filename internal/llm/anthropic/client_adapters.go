@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -164,6 +165,7 @@ func adaptMessagesWithOAuth(msgs []llm.Message, cacheCfg config.AnthropicPromptC
 			if strings.TrimSpace(m.Content) != "" {
 				blocks = append(blocks, newTextBlock(m.Content))
 			}
+			blocks = appendUserImages(blocks, m.Images)
 			if len(blocks) > 0 {
 				out = append(out, anthropic.NewUserMessage(blocks...))
 			}
@@ -198,7 +200,7 @@ func adaptMessagesWithOAuth(msgs []llm.Message, cacheCfg config.AnthropicPromptC
 				toolResultCount++
 				id = fmt.Sprintf("tool-result-%d", toolResultCount)
 			}
-			out = append(out, anthropic.NewUserMessage(anthropic.NewToolResultBlock(id, m.Content, false)))
+			out = append(out, anthropic.NewUserMessage(toolResultBlock(id, m)))
 		default:
 			return nil, nil, fmt.Errorf("unsupported role for anthropic provider: %s", m.Role)
 		}
@@ -221,6 +223,22 @@ func adaptMessagesWithOAuth(msgs []llm.Message, cacheCfg config.AnthropicPromptC
 		lastMessageText.CacheControl = cacheControl
 	}
 	return system, out, nil
+}
+
+func appendUserImages(blocks []anthropic.ContentBlockParamUnion, images []llm.GeneratedImage) []anthropic.ContentBlockParamUnion {
+	for _, img := range images {
+		blocks = append(blocks, anthropic.NewImageBlockBase64(img.MIMEType, base64.StdEncoding.EncodeToString(img.Data)))
+	}
+	return blocks
+}
+
+func toolResultBlock(id string, m llm.Message) anthropic.ContentBlockParamUnion {
+	block := anthropic.NewToolResultBlock(id, m.Content, false)
+	for _, img := range m.Images {
+		image := anthropic.NewImageBlockBase64(img.MIMEType, base64.StdEncoding.EncodeToString(img.Data))
+		block.OfToolResult.Content = append(block.OfToolResult.Content, anthropic.ToolResultBlockParamContentUnion{OfImage: image.OfImage})
+	}
+	return block
 }
 
 func decodeArgs(raw json.RawMessage) any {

@@ -34,11 +34,12 @@ func skillStateCheckpointKey(step int) string {
 // state is the whole checkpoint: unlike a transcript run there is no message
 // history to replay, so a resumed run picks up from the state alone.
 type skillStateCheckpoint struct {
-	State       map[string]any `json:"state"`
-	Version     int            `json:"version"`
-	Observation string         `json:"observation"`
-	Done        bool           `json:"done"`
-	Final       string         `json:"final"`
+	State       map[string]any       `json:"state"`
+	Version     int                  `json:"version"`
+	Observation string               `json:"observation"`
+	Images      []llm.GeneratedImage `json:"images,omitempty"`
+	Done        bool                 `json:"done"`
+	Final       string               `json:"final"`
 }
 
 // skillStateSpec fills the specification's optional fields from the engine, so
@@ -76,7 +77,7 @@ func (e *Engine) runSkillStateLoop(ctx context.Context, userInput string, stream
 	maxSteps := e.skillStateMaxSteps()
 
 	state := skillstate.NewState(spec.InitialState)
-	observation := userInput
+	observation := llm.Message{Content: userInput}
 
 	var live skillstate.StreamObserver
 	if stream {
@@ -91,7 +92,7 @@ func (e *Engine) runSkillStateLoop(ctx context.Context, userInput string, stream
 		if found {
 			log.Info().Int("step", step).Msg("engine_skillstate_replay_checkpoint")
 			state = skillstate.RestoreState(checkpoint.State, checkpoint.Version)
-			observation = checkpoint.Observation
+			observation = llm.Message{Content: checkpoint.Observation, Images: checkpoint.Images}
 			if checkpoint.Done {
 				return checkpoint.Final, nil
 			}
@@ -101,13 +102,14 @@ func (e *Engine) runSkillStateLoop(ctx context.Context, userInput string, stream
 		log.Debug().Int("step", step).Int("state_keys", state.Len()).Msg("engine_skillstate_step_start")
 
 		result, err := skillstate.RunStep(ctx, skillstate.StepRequest{
-			Provider:    e.LLM,
-			Model:       e.model(),
-			Spec:        spec,
-			State:       state,
-			Observation: observation,
-			Config:      e.SkillStateConfig,
-			Live:        live,
+			Provider:          e.LLM,
+			Model:             e.model(),
+			Spec:              spec,
+			State:             state,
+			Observation:       observation.Content,
+			ObservationImages: observation.Images,
+			Config:            e.SkillStateConfig,
+			Live:              live,
 		})
 		if err != nil {
 			log.Error().Err(err).Int("step", step).Msg("engine_skillstate_step_error")
@@ -154,7 +156,7 @@ func (e *Engine) runSkillStateLoop(ctx context.Context, userInput string, stream
 // path, so policy checks, delegation, checkpointing, and tool callbacks behave
 // exactly as they do in a transcript run. The result becomes the next
 // observation and replaces the previous one rather than accumulating.
-func (e *Engine) executeSkillStateAction(ctx context.Context, step int, action *skillstate.Action) (string, error) {
+func (e *Engine) executeSkillStateAction(ctx context.Context, step int, action *skillstate.Action) (llm.Message, error) {
 	call := llm.ToolCall{
 		Name: action.Tool,
 		Args: action.Args,
@@ -174,15 +176,15 @@ func (e *Engine) executeSkillStateAction(ctx context.Context, step int, action *
 	// observation; only a durable suspension surfaces as an error here.
 	toolMsg, err := e.executeToolCallForStep(e.toolDispatchContext(ctx, call), call, step)
 	if err != nil {
-		return "", err
+		return llm.Message{}, err
 	}
 	if e.OnTurnMessage != nil {
 		e.OnTurnMessage(toolMsg)
 	}
 	if guardErr := e.recordToolOutcome(call, toolMsg.Content); guardErr != nil {
-		return "", guardErr
+		return llm.Message{}, guardErr
 	}
-	return toolMsg.Content, nil
+	return toolMsg, nil
 }
 
 // skillStateAssistantMessage synthesizes the assistant turn for observability
@@ -235,11 +237,12 @@ func (e *Engine) loadSkillStateCheckpoint(ctx context.Context, step int) (skillS
 	return checkpoint, found, err
 }
 
-func (e *Engine) saveSkillStateCheckpoint(ctx context.Context, step int, state skillstate.State, observation string, done bool, final string) error {
+func (e *Engine) saveSkillStateCheckpoint(ctx context.Context, step int, state skillstate.State, observation llm.Message, done bool, final string) error {
 	return e.saveCheckpoint(ctx, skillStateCheckpointKey(step), skillStateCheckpoint{
 		State:       state.Snapshot(),
 		Version:     state.Version(),
-		Observation: observation,
+		Observation: observation.Content,
+		Images:      observation.Images,
 		Done:        done,
 		Final:       final,
 	})

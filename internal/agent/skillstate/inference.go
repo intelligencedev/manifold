@@ -19,12 +19,13 @@ type StreamObserver interface {
 
 // StepRequest describes one turn of the SKILL.state loop.
 type StepRequest struct {
-	Provider    llm.Provider
-	Model       string
-	Spec        Spec
-	State       State
-	Observation string
-	Config      RunConfig
+	Provider          llm.Provider
+	Model             string
+	Spec              Spec
+	State             State
+	Observation       string
+	ObservationImages []llm.GeneratedImage
+	Config            RunConfig
 	// Live streams output as it generates. When nil, the step is a single
 	// blocking call.
 	Live StreamObserver
@@ -60,6 +61,7 @@ func RunStep(ctx context.Context, req StepRequest) (StepResult, error) {
 	var lastDiags []Diagnostic
 	for attempt := 0; attempt <= cfg.MaxRetriesPerStep; attempt++ {
 		prompt := Render(req.Spec, req.State, observation, cfg)
+		prompt[len(prompt)-1].Images = req.ObservationImages
 
 		msg, forwarded, err := call(ctx, req, prompt, schemas)
 		if err != nil {

@@ -42,7 +42,7 @@ type Message struct {
 	ToolID  string
 	// ToolCalls are only set on assistant messages
 	ToolCalls []ToolCall
-	// Images captures inline image payloads returned by the provider.
+	// Images carries inline image payloads from a provider or a tool.
 	Images []GeneratedImage
 	// Videos captures video payloads returned by the provider.
 	Videos []GeneratedVideo

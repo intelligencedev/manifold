@@ -106,10 +106,13 @@ func (t *MessagesTokenizer) buildMessageParams(msgs []llm.Message) ([]anthropic.
 			// System messages are handled separately in Anthropic API
 			system = m.Content
 		case "user":
+			var blocks []anthropic.ContentBlockParamUnion
 			if strings.TrimSpace(m.Content) != "" {
-				params = append(params, anthropic.NewUserMessage(
-					anthropic.NewTextBlock(m.Content),
-				))
+				blocks = append(blocks, anthropic.NewTextBlock(m.Content))
+			}
+			blocks = appendUserImages(blocks, m.Images)
+			if len(blocks) > 0 {
+				params = append(params, anthropic.NewUserMessage(blocks...))
 			}
 		case "assistant":
 			if len(m.ToolCalls) > 0 {
@@ -135,7 +138,7 @@ func (t *MessagesTokenizer) buildMessageParams(msgs []llm.Message) ([]anthropic.
 			}
 		case "tool":
 			params = append(params, anthropic.NewUserMessage(
-				anthropic.NewToolResultBlock(m.ToolID, m.Content, false),
+				toolResultBlock(m.ToolID, m),
 			))
 		}
 	}

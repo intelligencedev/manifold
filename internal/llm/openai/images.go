@@ -584,8 +584,7 @@ func (c *Client) chatCompletionWithImages(
 
 func (c *Client) imageChatCompletionParams(msgs []llm.Message, images []ImageAttachment, tools []llm.ToolSchema, model string) sdk.ChatCompletionNewParams {
 	params := sdk.ChatCompletionNewParams{Model: sdk.ChatModel(firstNonEmpty(model, c.model))}
-	adaptedMsgs := AdaptMessages(model, c.chatCompletionMessages(msgs))
-	params.Messages = imageChatMessages(adaptedMsgs, images)
+	params.Messages = adaptMessagesWithUserImages(model, c.chatCompletionMessages(msgs), images)
 	actualTools := configureChatCompletionTools(&params, tools, c.isSelfHosted())
 	if len(c.extra) > 0 {
 		if !actualTools {
@@ -598,23 +597,6 @@ func (c *Client) imageChatCompletionParams(msgs []llm.Message, images []ImageAtt
 		}
 	}
 	return params
-}
-
-func imageChatMessages(adaptedMsgs []sdk.ChatCompletionMessageParamUnion, images []ImageAttachment) []sdk.ChatCompletionMessageParamUnion {
-	for i := len(adaptedMsgs) - 1; i >= 0; i-- {
-		if adaptedMsgs[i].OfUser == nil {
-			continue
-		}
-		adaptedMsgs[i] = sdk.ChatCompletionMessageParamUnion{
-			OfUser: &sdk.ChatCompletionUserMessageParam{
-				Content: sdk.ChatCompletionUserMessageParamContentUnion{
-					OfArrayOfContentParts: imageChatContentParts(adaptedMsgs[i].OfUser, images),
-				},
-			},
-		}
-		break
-	}
-	return adaptedMsgs
 }
 
 func imageChatContentParts(userMsg *sdk.ChatCompletionUserMessageParam, images []ImageAttachment) []sdk.ChatCompletionContentPartUnionParam {
@@ -632,11 +614,19 @@ func imageChatContentParts(userMsg *sdk.ChatCompletionUserMessageParam, images [
 	return contentParts
 }
 
+func inlineImageAttachment(img llm.GeneratedImage) ImageAttachment {
+	return ImageAttachment{MimeType: img.MIMEType, Base64Data: base64.StdEncoding.EncodeToString(img.Data)}
+}
+
+func (img ImageAttachment) dataURL() string {
+	return "data:" + img.MimeType + ";base64," + img.Base64Data
+}
+
 func imageChatContentPart(img ImageAttachment) (sdk.ChatCompletionContentPartUnionParam, bool) {
 	if strings.TrimSpace(img.MimeType) == "" || strings.TrimSpace(img.Base64Data) == "" {
 		return sdk.ChatCompletionContentPartUnionParam{}, false
 	}
-	dataURL := "data:" + img.MimeType + ";base64," + img.Base64Data
+	dataURL := img.dataURL()
 	return sdk.ChatCompletionContentPartUnionParam{
 		OfImageURL: &sdk.ChatCompletionContentPartImageParam{
 			ImageURL: sdk.ChatCompletionContentPartImageImageURLParam{

@@ -2,11 +2,14 @@ package agentd
 
 import (
 	"bufio"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -153,42 +156,58 @@ func TestTTSHandlerAgainstLiveSidecar(t *testing.T) {
 	t.Logf("live sidecar: %d chunks, %d PCM bytes (%.2fs audio)", chunks, totalPCM, float64(totalPCM/2)/44100.0)
 }
 
-func TestTTSBornEngineRequiresModelDir(t *testing.T) {
+func TestBornFirstUseFailureAndRetry(t *testing.T) {
 	isolateModelDirCandidates(t)
-	a := &app{
-		cfg:        &config.Config{TTS: config.TTSConfig{Engine: "born"}},
-		httpClient: http.DefaultClient,
-	}
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	a := &app{cfg: &config.Config{TTS: config.TTSConfig{Engine: "born"}}, bornInstaller: bornInstaller{source: server.URL + "/"}}
 	req := httptest.NewRequest(http.MethodPost, "/tts", strings.NewReader(`{"text":"hi"}`))
 	rec := httptest.NewRecorder()
 	a.ttsHandler()(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503 (body: %s)", rec.Code, rec.Body.String())
+	if rec.Code != 503 || !strings.Contains(rec.Body.String(), "404") {
+		t.Fatalf("unexpected failure: %d %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "tts.modelDir") {
-		t.Fatalf("the 503 should name the setting to fix, got: %s", rec.Body.String())
+	first := a.bornInstaller.job
+	if a.bornInstaller.prepare("", false) != first {
+		t.Fatal("speech requests retried failed download")
+	}
+	retry := a.bornInstaller.prepare("", true)
+	<-retry.done
+	if retry == first || retry.err == nil {
+		t.Fatal("explicit enable should retry failed preparation")
 	}
 }
 
-// An empty tts.modelDir with a model directory sitting in a conventional
-// location used to 503 before loading anything, which reached the user as
-// silence in chat with no visible reason. Discovery must run first.
-func TestTTSBornEngineDiscoversModelDir(t *testing.T) {
-	isolateModelDirCandidates(t)
-	t.Setenv("SUPERTONIC_MODEL_DIR", writeBornModelDir(t, "M1"))
-	a := &app{
-		cfg:        &config.Config{TTS: config.TTSConfig{Engine: "born"}},
-		httpClient: http.DefaultClient,
+func TestBornInstallerResumesAfterTruncatedDownload(t *testing.T) {
+	dir := t.TempDir()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/onnx/model" {
+			io.WriteString(w, "graph")
+			return
+		}
+		if r.URL.Path == "/voice_styles/M1.json" {
+			io.WriteString(w, "M1")
+			return
+		}
+		io.WriteString(w, "F")
+	}))
+	defer server.Close()
+	assets := []bornAsset{{"onnx/model", 5, ""}, {"voice_styles/M1.json", 2, ""}, {"voice_styles/F1.json", 2, ""}}
+	if err := installBornAssets(context.Background(), dir, server.URL+"/", assets, &bornPreparation{}); err == nil {
+		t.Fatal("truncated response accepted")
 	}
-	req := httptest.NewRequest(http.MethodPost, "/tts", strings.NewReader(`{"text":"hi"}`))
-	rec := httptest.NewRecorder()
-	a.ttsHandler()(rec, req)
-
-	// The stub directory has no real ONNX graphs, so loading still fails — but
-	// it must fail at load, proving the discovered path was used rather than
-	// rejected as unconfigured.
-	if strings.Contains(rec.Body.String(), "no Supertonic model directory") {
-		t.Fatalf("discovery was skipped: %s", rec.Body.String())
+	if _, err := os.Stat(filepath.Join(dir, "voice_styles/F1.json")); !os.IsNotExist(err) {
+		t.Fatal("incomplete asset was published")
+	}
+	fixed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/voice_styles/F1.json" {
+			t.Errorf("re-fetched %s", r.URL.Path)
+		}
+		io.WriteString(w, "F1")
+	}))
+	defer fixed.Close()
+	if err := installBornAssets(context.Background(), dir, fixed.URL+"/", assets, &bornPreparation{}); err != nil {
+		t.Fatal(err)
 	}
 }
 

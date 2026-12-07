@@ -56,6 +56,7 @@ type app struct {
 	singleUser              bool
 	accessToken             string
 	httpClient              *http.Client
+	bornInstaller           bornInstaller
 	bornTTS                 bornTTSHolder
 	moonshineSTT            moonshineHolder
 	mgr                     *databases.Manager

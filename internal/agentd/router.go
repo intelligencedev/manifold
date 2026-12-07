@@ -144,6 +144,7 @@ func registerAgentRoutes(mux *http.ServeMux, a *app) {
 	// Under /api because the UI reads it through apiClient; /tts itself stays
 	// unprefixed for the external speech clients (the Reachy Mini bot).
 	mux.HandleFunc("/api/tts/settings", a.ttsSettingsHandler())
+	mux.HandleFunc("/api/tts/born/prepare", a.bornPrepareHandler)
 	mux.HandleFunc("/api/tts/born", a.ttsBornHandler())
 }
 

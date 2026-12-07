@@ -27,6 +27,13 @@ export async function fetchTtsSettings(): Promise<TtsSettings> {
  * `born` engine: where a Supertonic model directory is and which voices it
  * ships. Discovery is server-side because the path is a server-local path.
  */
+export async function prepareBorn(start: boolean) {
+  type Preparation = { state: "idle" | "downloading" | "ready" | "error"; error?: string; received: number; total: number };
+  const path = "/tts/born/prepare";
+  const response = start ? await apiClient.post<Preparation>(path) : await apiClient.get<Preparation>(path);
+  return response.data;
+}
+
 export type TtsBornInfo = {
   modelDir: string;
   /** "configured" (tts.modelDir), "discovered", or "" when none was found. */

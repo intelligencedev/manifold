@@ -292,17 +292,9 @@ export function useChatViewController() {
   const ttsEnabled = computed(() =>
     ttsStore.isEnabledForSession(activeSessionId.value),
   );
-  const ttsBusy = computed(
-    () =>
-      ttsStore.engineStatus === "downloading" ||
-      ttsStore.engineStatus === "loading",
-  );
-  const ttsStatusTitle = computed(() => {
-    const base =
-      "Speak assistant replies in this conversation with browser Supertonic (WebGPU/ONNX)";
-    if (ttsStore.engineStatus === "idle") return base;
-    return `${base}. ${ttsStore.statusLabel}`;
-  });
+  const ttsNotice = computed(() => ttsStore.preparationLabel ||
+    (ttsStore.engineStatus === "error" ? ttsStore.statusLabel : ""));
+  const ttsStatusTitle = "Speak assistant replies in this conversation";
 
   // Every unanswered request across the conversation, oldest first. Parallel
   // tool calls can block on several at once, so the dock works through them as
@@ -822,8 +814,8 @@ export function useChatViewController() {
     setSessionMemorySetting,
     setSessionZeroMemSetting,
     ttsEnabled: ttsEnabled.value,
-    ttsBusy: ttsBusy.value,
-    ttsStatusTitle: ttsStatusTitle.value,
+    ttsNotice: ttsNotice.value,
+    ttsStatusTitle,
     setSessionTtsSetting,
   }));
 

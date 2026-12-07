@@ -634,7 +634,7 @@ function applyBornDefaults({ replaceForeignVoice = false } = {}) {
   const voiceUnusable =
     !next.voice.trim() ||
     (replaceForeignVoice && !bornInfo.value.voices.includes(next.voice));
-  if (voiceUnusable) next.voice = bornInfo.value.voices[0] ?? next.voice;
+  if (voiceUnusable) next.voice = bornInfo.value.voices[0] ?? "M1";
   if (!next.lang.trim()) next.lang = BORN_DEFAULTS.lang;
   if (!next.totalSteps) next.totalSteps = BORN_DEFAULTS.totalSteps;
   if (!next.speed) next.speed = BORN_DEFAULTS.speed;

@@ -102,7 +102,7 @@
               type="checkbox"
               class="sr-only"
               :checked="model.ttsEnabled"
-              :disabled="!model.activeSession?.id || model.ttsBusy"
+              :disabled="!model.activeSession?.id"
               aria-label="Text to speech"
               @change="model.setSessionTtsSetting($event)"
             />
@@ -123,6 +123,7 @@
             </span>
             <span>TTS</span>
           </label>
+          <span v-if="model.ttsEnabled && model.ttsNotice" role="status" class="text-xs break-words">{{ model.ttsNotice }}</span>
         </div>
       </div>
     </div>

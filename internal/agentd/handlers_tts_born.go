@@ -12,30 +12,29 @@ import (
 	"manifold/internal/config"
 )
 
-// bornTTSHolder lazily loads the in-process pure-Go Supertonic engine once per
-// process. The zero value is usable; failures are cached so every request does
-// not retry a broken model directory.
+// Cache a successful load. Corrected assets can be retried in the same process.
 type bornTTSHolder struct {
-	once sync.Once
-	tts  *supertonic.TTS
-	err  error
+	mu  sync.Mutex
+	tts *supertonic.TTS
 }
 
-func (h *bornTTSHolder) get(modelDir string) (*supertonic.TTS, error) {
-	h.once.Do(func() {
-		h.tts, h.err = supertonic.New(modelDir)
-		if h.err == nil {
-			log.Info().
-				Str("backend", h.tts.BackendName()).
-				Str("model_dir", modelDir).
-				Msg("born_tts_loaded")
-		}
-	})
-	return h.tts, h.err
+func (h *bornTTSHolder) get(dir string) (*supertonic.TTS, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.tts != nil {
+		return h.tts, nil
+	}
+	tts, err := supertonic.New(dir)
+	if err == nil {
+		h.tts = tts
+		log.Info().Str("backend", tts.BackendName()).Str("model_dir", dir).Msg("born_tts_loaded")
+	}
+	return tts, err
 }
-
 func (h *bornTTSHolder) close() {
-	if h != nil && h.tts != nil {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.tts != nil {
 		h.tts.Close()
 	}
 }
@@ -45,18 +44,21 @@ func (h *bornTTSHolder) close() {
 // frames (base64 PCM16 + rate) the sidecar proxy path emits, so clients like
 // the Reachy Mini bot cannot tell the engines apart.
 func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsRequest) {
-	modelDir := resolveBornModelDir(a.cfg.TTS.ModelDir)
-	if modelDir == "" {
-		http.Error(w, "born engine has no Supertonic model directory: set tts.modelDir "+
-			"(Settings > Integrations > Text to speech), or place one at "+
-			"$SUPERTONIC_MODEL_DIR or ~/.cache/manifold/supertonic-models",
-			http.StatusServiceUnavailable)
+	job := a.bornInstaller.prepare(a.cfg.TTS.ModelDir, false)
+	select {
+	case <-r.Context().Done():
+		return
+	case <-job.done:
+	}
+	if job.err != nil {
+		http.Error(w, job.err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	modelDir := job.dir
 	tts, err := a.bornTTS.get(modelDir)
 	if err != nil {
 		log.Warn().Err(err).Str("model_dir", modelDir).Msg("born_tts_load_failed")
-		http.Error(w, "born tts engine failed to load", http.StatusServiceUnavailable)
+		http.Error(w, "born tts engine failed to load: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
 

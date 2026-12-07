@@ -1,35 +1,13 @@
 <template>
-  <section
-    ref="dock"
-    class="terminal-dock chat-content-column"
-    aria-label="Chat terminal"
-    :style="{ height: expanded ? '70%' : height + 'px' }"
-  >
-    <div
-      class="terminal-grip"
-      role="separator"
-      aria-label="Terminal height"
-      aria-orientation="horizontal"
-      :aria-valuenow="height"
-      tabindex="0"
-      @pointerdown="startDrag"
-      @pointermove="drag"
-      @pointerup="dragging = false"
-      @lostpointercapture="dragging = false"
-      @keydown.up.prevent="setHeight(height + 24)"
-      @keydown.down.prevent="setHeight(height - 24)"
-    />
+  <section id="chat-terminal" class="terminal-dock" aria-label="Chat terminal">
     <div class="terminal-toolbar">
       <strong>Local terminal</strong>
       <span class="truncate" :title="info?.directory">{{
         info ? info.shell + " · " + info.directory : error ? "" : "Opening…"
       }}</span>
       <span class="flex-1"></span>
-      <button v-if="selected" @click="attachSelection">
+      <button :disabled="!selected" @click="attachSelection">
         Add selection to chat
-      </button>
-      <button @click="expanded = !expanded">
-        {{ expanded ? "Restore" : "Expand" }}
       </button>
       <button @click="emit('hide')">Hide</button>
       <button v-if="info" @click="end">
@@ -54,35 +32,13 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ hide: []; attach: [text: string] }>();
 const screen = ref<HTMLElement>();
-const dock = ref<HTMLElement>();
 const info = ref<TerminalInfo>();
-const height = ref(270),
-  expanded = ref(false),
-  selected = ref(false),
-  done = ref(false),
-  error = ref("");
-let dragging = false,
-  startY = 0,
-  startHeight = 0;
+const selected = ref(false);
+const done = ref(false);
+const error = ref("");
 let disposed = false,
   observer: ResizeObserver | undefined;
 let term: Terminal | undefined;
-function setHeight(value: number) {
-  expanded.value = false;
-  height.value = Math.max(
-    120,
-    Math.min(value, (dock.value?.parentElement?.clientHeight ?? 640) * 0.7),
-  );
-}
-function startDrag(event: PointerEvent) {
-  dragging = true;
-  startY = event.clientY;
-  startHeight = dock.value?.clientHeight ?? height.value;
-  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-}
-function drag(event: PointerEvent) {
-  if (dragging) setHeight(startHeight + startY - event.clientY);
-}
 function report(reason: unknown) {
   if (!disposed) error.value = String(reason);
 }
@@ -188,35 +144,30 @@ onBeforeUnmount(() => {
 .terminal-dock {
   display: flex;
   flex-direction: column;
-  flex-shrink: 0;
-  min-height: 120px;
-  max-height: 70%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   padding: 0 0.75rem 0.5rem;
   background: #111318;
   color: #edece8;
-  border: 1px solid rgb(var(--color-border));
-  border-radius: 0.5rem;
-}
-.terminal-grip {
-  height: 6px;
-  cursor: ns-resize;
-  touch-action: none;
-}
-.terminal-grip:hover,
-.terminal-grip:focus-visible {
-  background: #a38957;
 }
 .terminal-toolbar {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  min-height: 30px;
+  flex-wrap: wrap;
+  padding-block: 0.5rem;
+  border-bottom: 1px solid rgb(var(--color-border));
+  margin-bottom: 0.5rem;
   font-size: 0.75rem;
 }
 .terminal-toolbar button {
   white-space: nowrap;
 }
-.terminal-toolbar button:hover {
+.terminal-toolbar button:disabled {
+  opacity: 0.45;
+}
+.terminal-toolbar button:enabled:hover {
   text-decoration: underline;
 }
 .terminal-screen {

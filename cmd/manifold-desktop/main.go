@@ -105,6 +105,10 @@ func main() {
 	}
 	microphonePermissions := desktop.NewMicrophonePermissions()
 
+	bindings := []interface{}{projectMounts, chatAttachments, microphonePermissions, desktopNavigation, desktopNotifications, desktopBrowser, streams}
+	if backend != nil {
+		bindings = append(bindings, backend.ChatTerminals())
+	}
 	err = wails.Run(&options.App{
 		Title:       "Manifold",
 		Width:       windowState.Width,
@@ -171,7 +175,7 @@ func main() {
 			DisablePinchZoom:     true,
 			IsZoomControlEnabled: false,
 		},
-		Bind: []interface{}{projectMounts, chatAttachments, microphonePermissions, desktopNavigation, desktopNotifications, desktopBrowser, streams},
+		Bind: bindings,
 	})
 	if err != nil {
 		log.Fatal(err)

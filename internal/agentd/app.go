@@ -46,6 +46,8 @@ const (
 )
 
 type app struct {
+	chatTerminals           *ChatTerminals
+	chatProjectMu           sync.Mutex
 	settingsMu              sync.Mutex
 	summaryInstructions     atomic.Pointer[string]
 	cfg                     *config.Config

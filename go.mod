@@ -5,6 +5,7 @@ go 1.26.3
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.43.0
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.0
+	github.com/UserExistsError/conpty v0.1.4
 	github.com/anthropics/anthropic-sdk-go v1.26.0
 	github.com/chromedp/cdproto v0.0.0-20250724212937-08a3db8b4327
 	github.com/chromedp/chromedp v0.14.2

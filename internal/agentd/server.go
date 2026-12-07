@@ -305,6 +305,9 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 	a.primaryCredentialStore = opts.PrimaryCredentialStore
 	a.providerAuth = providerAuth
 	a.singleUser = opts.SingleUser
+	if opts.SingleUser {
+		a.chatTerminals = newChatTerminals(a)
+	}
 	a.mcpOAuthCompleted = opts.MCPOAuthCompleted
 	return a, shutdownOTel, nil
 }

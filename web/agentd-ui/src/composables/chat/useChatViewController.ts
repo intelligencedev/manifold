@@ -226,10 +226,8 @@ export function useChatViewController() {
       value: p.id,
     }));
     const lockedProjectID = selectedProjectId.value;
-    if (
-      lockedProjectID &&
-      !projectEntries.some((p) => p.value === lockedProjectID)
-    ) {
+    const temporarySelected = Boolean(lockedProjectID && !projectEntries.some((p) => p.value === lockedProjectID));
+    if (temporarySelected) {
       projectEntries.unshift({
         id: lockedProjectID,
         label: "Temporary project",
@@ -238,10 +236,10 @@ export function useChatViewController() {
       });
     }
     if (!projectEntries.length) {
-      return [{ id: "", label: "no project available", value: "" }];
+      return [{ id: "", label: "Temporary project", value: "" }];
     }
     return [
-      { id: "", label: "Select a project", value: "", disabled: true },
+      { id: "", label: "Use temporary project", value: "", disabled: temporarySelected },
       ...projectEntries,
     ];
   });
@@ -811,6 +809,9 @@ export function useChatViewController() {
 
   const headerPanel = computed(() => ({
     activeSession: activeSession.value,
+    projectSaving: Boolean(
+      activeSessionId.value && hasSelectedProjectOverride(activeSessionId.value),
+    ),
     projectOptions: projectOptions.value,
     selectedProjectId: selectedProjectId.value,
     setSelectedProjectId,

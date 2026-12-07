@@ -17,6 +17,7 @@
           <DropdownSelect
             :model-value="model.selectedProjectId"
             :options="model.projectOptions"
+            :disabled="model.projectSaving"
             size="xs"
             title="Project for this conversation"
             aria-label="Project"
@@ -24,6 +25,7 @@
             @update:model-value="model.setSelectedProjectId"
           />
         </div>
+        <slot name="terminal" />
         <span class="h-4 w-px bg-border/60" aria-hidden="true"></span>
         <div class="flex items-center gap-3" aria-label="Memory controls">
           <label

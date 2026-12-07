@@ -148,7 +148,7 @@ func TestEnsureTemporaryChatProjectRollsBackUnattachedFolder(t *testing.T) {
 	a := &app{chatStore: newPromptHandlerChatStore(), projectsService: service}
 
 	// Attachment fails because the session has already been deleted.
-	_, err := a.ensureTemporaryChatProject(httptest.NewRequest(http.MethodPost, "/", nil), nil, systemUserID, persist.ChatSession{ID: "deleted"})
+	_, err := a.createTemporaryChatProject(t.Context(), nil, systemUserID, persist.ChatSession{ID: "deleted"})
 	require.ErrorIs(t, err, persist.ErrNotFound)
 	entries, err := os.ReadDir(filepath.Join(workdir, "users", "0", "projects"))
 	require.NoError(t, err)

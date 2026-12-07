@@ -136,6 +136,20 @@ func (a *app) prepareChatSession(w http.ResponseWriter, r *http.Request, req cha
 }
 
 func (a *app) ensureTemporaryChatProject(r *http.Request, userID *int64, owner int64, sess persist.ChatSession) (persist.ChatSession, error) {
+	a.chatProjectMu.Lock()
+	defer a.chatProjectMu.Unlock()
+	// Another open or chat run may already have attached the temporary project.
+	current, err := a.chatStore.GetSession(r.Context(), userID, sess.ID)
+	if err != nil {
+		return persist.ChatSession{}, err
+	}
+	if current.ProjectID != "" {
+		return current, nil
+	}
+	return a.createTemporaryChatProject(r.Context(), userID, owner, current)
+}
+
+func (a *app) createTemporaryChatProject(ctx context.Context, userID *int64, owner int64, sess persist.ChatSession) (persist.ChatSession, error) {
 	if a.projectsService == nil {
 		return sess, nil
 	}
@@ -143,13 +157,13 @@ func (a *app) ensureTemporaryChatProject(r *http.Request, userID *int64, owner i
 	if trimmed := strings.TrimSpace(sess.Name); trimmed != "" && !isDefaultSessionName(trimmed) {
 		name = "Temporary " + trimmed
 	}
-	project, err := a.projectsService.CreateProjectKind(r.Context(), owner, name, projects.ProjectKindTemporary)
+	project, err := a.projectsService.CreateProjectKind(ctx, owner, name, projects.ProjectKindTemporary)
 	if err != nil {
 		return persist.ChatSession{}, err
 	}
-	updated, err := a.chatStore.SetSessionProject(r.Context(), userID, sess.ID, project.ID)
+	updated, err := a.chatStore.SetSessionProject(ctx, userID, sess.ID, project.ID)
 	if err != nil {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if cleanupErr := a.projectsService.DeleteTemporaryProject(ctx, owner, project.ID); cleanupErr != nil {
 			err = errors.Join(err, cleanupErr)
@@ -239,6 +253,16 @@ func writePrepareChatRunError(w http.ResponseWriter, statusCode int, err error) 
 func (a *app) lockChatSessionProject(w http.ResponseWriter, r *http.Request, req chatRunRequest, sessionProjectID string, userID *int64) (chatRunRequest, bool) {
 	if sessionProjectID != "" || req.ProjectID == "" {
 		return req, true
+	}
+	a.chatProjectMu.Lock()
+	defer a.chatProjectMu.Unlock()
+	current, err := a.chatStore.GetSession(r.Context(), userID, req.SessionID)
+	if err != nil {
+		writeChatStoreError(w, err, "get_chat_session", req.SessionID)
+		return req, false
+	}
+	if current.ProjectID != "" {
+		return applySessionProject(w, req, current.ProjectID)
 	}
 	updated, err := a.chatStore.SetSessionProject(r.Context(), userID, req.SessionID, req.ProjectID)
 	if err != nil {

@@ -570,14 +570,14 @@ func (a *app) applyChatSessionPatch(
 	if projectID == nil {
 		return sess, true
 	}
-	currentSess := sess
-	if currentSess.ID == "" {
-		currentSess, err = a.chatStore.GetSession(r.Context(), userID, sessionID)
-		if err != nil {
-			writeChatDetailStoreError(w, r, err, sessionID, "get_chat_session")
-			return persist.ChatSession{}, false
-		}
+	a.chatProjectMu.Lock()
+	defer a.chatProjectMu.Unlock()
+	currentSess, err := a.chatStore.GetSession(r.Context(), userID, sessionID)
+	if err != nil {
+		writeChatDetailStoreError(w, r, err, sessionID, "get_chat_session")
+		return persist.ChatSession{}, false
 	}
+
 	cleanProjectID, err := a.validateChatSessionProject(r.Context(), chatRequestOwner(currentUser, userID), *projectID)
 	if err != nil {
 		writeChatProjectError(w, err, sessionID, *projectID)
@@ -599,6 +599,7 @@ func (a *app) applyChatSessionPatch(
 		return persist.ChatSession{}, false
 	}
 	if deletePreviousProject {
+		a.chatTerminals.closeProject(sessionID, previousProjectID)
 		err = a.projectsService.DeleteTemporaryProject(r.Context(), chatRequestOwner(currentUser, userID), previousProjectID)
 		if err != nil {
 			log.Error().Err(err).Str("session", sessionID).Str("project_id", previousProjectID).Msg("delete_previous_temporary_chat_project")

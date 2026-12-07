@@ -19,6 +19,8 @@ func (a *app) deleteChatSession(ctx context.Context, userID *int64, owner int64,
 	if sessionID == pulseAgentSessionID() {
 		return persist.ErrForbidden
 	}
+	a.chatProjectMu.Lock()
+	defer a.chatProjectMu.Unlock()
 	sess, err := a.chatStore.GetSession(ctx, userID, sessionID)
 	if err != nil {
 		return err
@@ -30,6 +32,7 @@ func (a *app) deleteChatSession(ctx context.Context, userID *int64, owner int64,
 	if err := a.deleteCommandPolicySessionOverride(ctx, userID, sessionID); err != nil {
 		return fmt.Errorf("delete command policy session override: %w", err)
 	}
+	a.chatTerminals.closeProject(sessionID, "")
 	if deleteProject {
 		if err := a.projectsService.DeleteTemporaryProject(ctx, owner, strings.TrimSpace(sess.ProjectID)); err != nil {
 			return fmt.Errorf("delete temporary chat project: %w", err)

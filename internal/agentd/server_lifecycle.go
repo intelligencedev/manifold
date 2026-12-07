@@ -18,6 +18,7 @@ func (a *app) close() {
 	if a == nil {
 		return
 	}
+	a.chatTerminals.shutdown()
 	a.bornTTS.close()
 	a.moonshineSTT.close()
 	if a.mcpManager != nil {

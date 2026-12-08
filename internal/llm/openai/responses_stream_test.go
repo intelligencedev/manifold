@@ -21,7 +21,31 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"manifold/internal/config"
+	"manifold/internal/llm"
 )
+
+func TestChatStreamResponsesLlamaKeepalive(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/responses", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, ":\n\n")
+		w.(http.Flusher).Flush()
+		fmt.Fprintln(w, `data: {"type":"response.output_text.delta","delta":"Hello"}`)
+		fmt.Fprint(w, "\n: keepalive\r\n\r\n")
+		fmt.Fprintln(w, `data: {"type":"response.output_text.delta","delta":" there."}`)
+		fmt.Fprint(w, "\n")
+		fmt.Fprintln(w, `data: {"type":"response.completed","response":{"id":"resp_local","status":"completed"}}`)
+		fmt.Fprint(w, "\n")
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client := New(config.OpenAIConfig{BaseURL: server.URL + "/v1", Model: "local", API: "responses"}, server.Client())
+	handler := &testStreamHandler{}
+	err := client.ChatStream(t.Context(), []llm.Message{{Role: "user", Content: "Hello"}}, nil, "local", handler)
+	require.NoError(t, err)
+	require.Equal(t, "Hello there.", strings.Join(handler.deltas, ""))
+}
 
 func TestResponsesStreamTerminalOutcome(t *testing.T) {
 	t.Parallel()

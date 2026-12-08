@@ -8,11 +8,14 @@ import (
 	"io"
 	"maps"
 	"net"
+	"net/http"
 	"strings"
 	"syscall"
 	"time"
 
 	sdk "github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v3/packages/ssestream"
 	rs "github.com/openai/openai-go/v3/responses"
 	"github.com/rs/zerolog"
 	"go.opentelemetry.io/otel/attribute"
@@ -166,17 +169,35 @@ func (c *Client) runResponsesStreamAttempts(
 	return false, lastErr
 }
 
+// llama-server sends comment-only SSE blocks during prompt evaluation. The SDK
+// decoder returns those as events with no data. Skip them before JSON decoding.
+type responsesDataDecoder struct{ ssestream.Decoder }
+
+func (d responsesDataDecoder) Next() bool {
+	for d.Decoder.Next() {
+		if len(d.Event().Data) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Client) runResponsesStreamOnce(ctx context.Context, params rs.ResponseNewParams, h llm.StreamHandler) (*responsesStreamState, error, time.Duration) {
 	start := time.Now()
-	stream := c.sdk.Responses.NewStreaming(ctx, params)
 	state := newResponsesStreamState()
+	var raw *http.Response
+	_, err := c.sdk.Responses.New(ctx, params, option.WithJSONSet("stream", true), option.WithResponseBodyInto(&raw))
+	if err != nil {
+		return state, state.streamError(ctx, err), time.Since(start)
+	}
+	stream := ssestream.NewStream[rs.ResponseStreamEventUnion](responsesDataDecoder{ssestream.NewDecoder(raw)}, nil)
 	for stream.Next() {
 		state.handleEvent(stream.Current(), h)
 		if state.terminalEvent != "" {
 			break
 		}
 	}
-	err := state.streamError(ctx, stream.Err())
+	err = state.streamError(ctx, stream.Err())
 	_ = stream.Close()
 	return state, err, time.Since(start)
 }

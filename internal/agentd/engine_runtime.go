@@ -227,7 +227,7 @@ func (a *app) configureUnifiedMemoryRuntime(eng *agent.Engine, em *memory.Evolvi
 		policyProvider = provider
 	}
 	var magmaRetriever memory.MagmaRetriever
-	if magmaService := a.ragServiceMagma(); magmaService != nil {
+	if magmaService := a.ragServiceMagma(); magmaService != nil && !a.cfg.Memory.Retrieval.ExcludeUserGraph {
 		magmaRetriever = runtimeMagmaRetriever{service: magmaService}
 	}
 	eng.Memory = &memory.Runtime{

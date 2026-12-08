@@ -160,6 +160,7 @@ func storeChatTurn(ctx context.Context, store persist.ChatStore, record chatTurn
 // storeChatTurnWithHistory stores a complete conversation turn including all intermediate
 // assistant messages (with tool calls) and tool response messages.
 type chatTurnHistoryRecord struct {
+	ProjectID          string
 	UserID             *int64
 	SessionID          string
 	UserMessageID      string
@@ -191,7 +192,7 @@ func storeChatTurnWithHistory(ctx context.Context, store persist.ChatStore, reco
 
 	// Add user message
 	if strings.TrimSpace(record.UserContent) != "" {
-		messages = append(messages, persist.ChatMessage{
+		messages = append(messages, persist.ChatMessage{ProjectID: record.ProjectID,
 			ID:        strings.TrimSpace(record.UserMessageID),
 			SessionID: record.SessionID,
 			Role:      "user",
@@ -236,7 +237,7 @@ func storeChatTurnWithHistory(ctx context.Context, store persist.ChatStore, reco
 		} else if strings.TrimSpace(record.AssistantMessageID) != "" || strings.TrimSpace(record.UserMessageID) != "" {
 			messageID = stableTurnMessageID(record, msg.Role, i)
 		}
-		messages = append(messages, persist.ChatMessage{
+		messages = append(messages, persist.ChatMessage{ProjectID: record.ProjectID,
 			ID:         messageID,
 			SessionID:  record.SessionID,
 			Role:       msg.Role,

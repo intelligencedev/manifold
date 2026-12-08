@@ -75,6 +75,10 @@
           />
           <span class="text-sm text-foreground">Include recent window</span>
         </label>
+        <label class="flex items-end gap-2 pb-2">
+          <input v-model="draft.retrieval.excludeUserGraph" type="checkbox" class="h-4 w-4" />
+          <span class="text-sm text-foreground">Exclude user-wide graph memory from chat</span>
+        </label>
       </div>
     </section>
 
@@ -94,7 +98,16 @@
       </header>
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label class="space-y-1">
-          <span class="field-label">Mode</span>
+          <span class="field-label">Evidence retrieval</span>
+          <DropdownSelect
+            id="zeromem-retrieval-policy"
+            v-model="draft.zeroMem.retrievalPolicy"
+            :options="zeroMemRetrievalOptions"
+            aria-label="Zero-Mem evidence retrieval policy"
+          />
+        </label>
+        <label v-if="!draft.zeroMem.retrievalPolicy" class="space-y-1">
+          <span class="field-label">Semantic selector mode</span>
           <DropdownSelect
             id="zeromem-mode"
             v-model="draft.zeroMem.mode"
@@ -243,6 +256,10 @@
                     class="h-4 w-4"
                   />
                   <span class="text-sm">Enable RAG retrieval</span>
+                </label>
+                <label class="flex items-center gap-2">
+                  <input v-model="draft.evolving.projectReuse" type="checkbox" class="h-4 w-4" />
+                  <span class="text-sm">Reuse verified build checks in this project</span>
                 </label>
                 <label class="inline-flex items-center gap-2 sm:col-span-2">
                   <input
@@ -611,6 +628,7 @@ type MemoryDraft = {
     maxTokensPerPrompt: number;
     timeoutMs: number;
     includeRecent: boolean;
+    excludeUserGraph: boolean;
   };
   specialists: Record<SpecialistKey, string>;
   instructions: Record<InstructionKey, string>;
@@ -658,6 +676,13 @@ const memoryEnabled = ref(false);
 const specialists = ref<Specialist[]>([]);
 const zeroMemBaseline = ref("");
 const draft = reactive<MemoryDraft>(emptyDraft());
+
+const zeroMemRetrievalOptions = [
+  { id: "existing", label: "Use existing configuration", value: "" },
+  { id: "retrieval-only", label: "Retrieval only", value: "retrieval-only" },
+  { id: "shadow", label: "Shadow relevance check", value: "shadow" },
+  { id: "active", label: "Active relevance check", value: "active" },
+];
 
 const zeroMemModeOptions = [
   { id: "off", label: "Off", value: "off" },
@@ -744,6 +769,7 @@ function emptyDraft(): MemoryDraft {
       maxTokensPerPrompt: 2200,
       timeoutMs: 700,
       includeRecent: true,
+      excludeUserGraph: false,
     },
     specialists: {
       evolving: DEFAULT_MEMORY_SPECIALIST,
@@ -759,6 +785,7 @@ function emptyDraft(): MemoryDraft {
     evolving: {
       model: "",
       enableRAG: true,
+      projectReuse: false,
       reMemEnabled: false,
       topK: 4,
       windowSize: 20,
@@ -807,6 +834,7 @@ function emptyDraft(): MemoryDraft {
       enableVectorSearch: true,
     },
     zeroMem: {
+      retrievalPolicy: "",
       mode: "off",
       provider: "typesafe",
       model: "jev-latest",
@@ -867,6 +895,7 @@ function hydrate(settings: AgentdSettings) {
     ),
     timeoutMs: num(retrieval.timeoutMs, next.retrieval.timeoutMs),
     includeRecent: bool(retrieval.includeRecent, next.retrieval.includeRecent),
+    excludeUserGraph: bool(retrieval.excludeUserGraph, false),
   };
   next.specialists = {
     evolving: specialistOrDefault(specialistsCfg.evolving),

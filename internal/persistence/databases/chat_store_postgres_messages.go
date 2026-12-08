@@ -111,15 +111,15 @@ func (s *pgChatStore) ListMessages(ctx context.Context, userID *int64, sessionID
 	}
 	log.Debug().Str("session_id", sessionID).Msg("list_messages_session_ok")
 	query := `
-SELECT id, session_id, role, content, created_at, duration_ms
+SELECT id, session_id, project_id, role, content, created_at, duration_ms
 FROM chat_messages
 WHERE session_id = $1
 ORDER BY created_at ASC, id ASC`
 	args := []any{sessionID}
 	if limit > 0 {
 		query = `
-SELECT id, session_id, role, content, created_at, duration_ms FROM (
-    SELECT id, session_id, role, content, created_at, duration_ms
+SELECT id, session_id, project_id, role, content, created_at, duration_ms FROM (
+    SELECT id, session_id, project_id, role, content, created_at, duration_ms
     FROM chat_messages
     WHERE session_id = $1
     ORDER BY created_at DESC, id DESC
@@ -137,7 +137,7 @@ ORDER BY created_at ASC, id ASC`
 	for rows.Next() {
 		var msg persistence.ChatMessage
 		var duration sql.NullInt64
-		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &msg.CreatedAt, &duration); err != nil {
+		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.ProjectID, &msg.Role, &msg.Content, &msg.CreatedAt, &duration); err != nil {
 			return nil, err
 		}
 		msg.DurationMs = int64PtrFromNull(duration)
@@ -166,8 +166,8 @@ WITH cursor AS (
     FROM chat_messages
     WHERE session_id = $1 AND id = $2
 )
-SELECT id, session_id, role, content, created_at, duration_ms FROM (
-    SELECT m.id, m.session_id, m.role, m.content, m.created_at, m.duration_ms
+SELECT id, session_id, project_id, role, content, created_at, duration_ms FROM (
+    SELECT m.id, m.session_id, m.project_id, m.role, m.content, m.created_at, m.duration_ms
     FROM chat_messages m, cursor c
     WHERE m.session_id = $1
       AND (m.created_at < c.created_at OR (m.created_at = c.created_at AND m.id < c.id))
@@ -184,7 +184,7 @@ ORDER BY created_at ASC, id ASC`
 	for rows.Next() {
 		var msg persistence.ChatMessage
 		var duration sql.NullInt64
-		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &msg.CreatedAt, &duration); err != nil {
+		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.ProjectID, &msg.Role, &msg.Content, &msg.CreatedAt, &duration); err != nil {
 			return nil, err
 		}
 		msg.DurationMs = int64PtrFromNull(duration)
@@ -231,13 +231,13 @@ func (s *pgChatStore) appendMessages(req chatAppendMessagesRequest) error {
 			createdAt = time.Now().UTC()
 		}
 		query := `
-		INSERT INTO chat_messages (id, session_id, role, content, created_at, duration_ms)
-	VALUES ($1, $2, $3, $4, $5, $6)`
+		INSERT INTO chat_messages (id, session_id, project_id, role, content, created_at, duration_ms)
+	VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		if req.skipExisting {
 			query += `
 	ON CONFLICT (id) DO NOTHING`
 		}
-		if _, err := tx.Exec(ctx, query, id, req.sessionID, message.Role, message.Content, createdAt, nullableInt64Value(message.DurationMs)); err != nil {
+		if _, err := tx.Exec(ctx, query, id, req.sessionID, message.ProjectID, message.Role, message.Content, createdAt, nullableInt64Value(message.DurationMs)); err != nil {
 			return err
 		}
 	}

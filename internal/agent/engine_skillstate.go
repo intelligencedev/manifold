@@ -71,7 +71,7 @@ func (e *Engine) skillStateMaxSteps() int {
 //
 // Summarization and context-budget trimming are deliberately not called here:
 // there is no accumulating history for them to compact.
-func (e *Engine) runSkillStateLoop(ctx context.Context, userInput string, stream bool) (string, error) {
+func (e *Engine) runSkillStateLoop(ctx context.Context, userInput string, stream bool, history ...llm.Message) (string, error) {
 	log := observability.LoggerWithTrace(ctx)
 	spec := e.skillStateSpec()
 	maxSteps := e.skillStateMaxSteps()
@@ -99,6 +99,12 @@ func (e *Engine) runSkillStateLoop(ctx context.Context, userInput string, stream
 			continue
 		}
 
+		if step == 0 && e.Memory != nil && !e.DisableMemory {
+			msgs := e.augmentWithUnifiedMemory(ctx, userInput, BuildInitialLLMMessages(e.System, userInput, history))
+			if len(msgs) > 0 && msgs[len(msgs)-1].Role == "user" {
+				observation.Content = msgs[len(msgs)-1].Content
+			}
+		}
 		log.Debug().Int("step", step).Int("state_keys", state.Len()).Msg("engine_skillstate_step_start")
 
 		result, err := skillstate.RunStep(ctx, skillstate.StepRequest{

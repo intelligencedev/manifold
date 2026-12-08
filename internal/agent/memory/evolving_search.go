@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"manifold/internal/observability"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -47,7 +48,9 @@ func (em *EvolvingMemory) SearchWithDiagnostics(ctx context.Context, query strin
 
 func (em *EvolvingMemory) searchWithScores(ctx context.Context, query string, updateAccess bool) ([]ScoredMemoryEntry, SearchDiagnostics, error) {
 	start := time.Now()
+	ctx = context.WithValue(ctx, projectReuseKey{}, em.reuseEnabled())
 	entries, cb, ragEnabled := em.searchSnapshot()
+	entries = slices.DeleteFunc(entries, func(e *MemoryEntry) bool { return !projectVisible(ctx, e) })
 	diag := SearchDiagnostics{
 		EnableRAG: ragEnabled,
 		Mode:      "none",
@@ -106,9 +109,28 @@ func (em *EvolvingMemory) searchWithScores(ctx context.Context, query string, up
 		return nil, diag, nil
 	}
 
+	candidates = slices.DeleteFunc(candidates, func(c ScoredMemoryEntry) bool {
+		return !projectVisible(ctx, c.Entry) || c.Entry.Scope == MemoryScopeUser && isUnverifiedCompletion(c.Entry.StructuredFeedback)
+	})
+	candidates = em.validateProjectSources(ctx, candidates)
+	// Only a tool observation is reusable across sessions. Do not pass the
+	// originating assistant's explanation to a reranker or specialist as a verified procedure.
+	for i, c := range candidates {
+		if c.Entry.Scope == MemoryScopeProject {
+			e := *c.Entry
+			summary := projectCheckSummary(e.StructuredFeedback)
+			e.Input = summary
+			e.Output = ""
+			e.Summary = summary
+			e.StrategyCard = summary
+			e.RawTrace = ""
+			candidates[i].Entry = &e
+		}
+	}
 	ranked := em.scoreMemoryCandidates(candidates)
 	ranked = em.rerankMemoryCandidates(ctx, query, ranked, &diag, log)
 	out := applyMMR(ranked, min(em.topK, len(ranked)), em.mmrLambda)
+	out = em.validateProjectSources(ctx, out)
 	retrievedIDs := scoredMemoryIDs(out)
 	if updateAccess && diag.Mode != "keyword" {
 		go em.updateAccessMetrics(retrievedIDs)
@@ -456,13 +478,7 @@ func (em *EvolvingMemory) updateAccessMetrics(ids []string) {
 		if idSet[e.ID] {
 			e.AccessCount++
 			e.LastAccessedAt = now
-			if em.shouldPromoteToUserScopeLocked(e) {
-				e.Scope = MemoryScopeUser
-				em.markDirtyLocked(e.ID)
-				if promotionStore, ok := em.store.(EvolvingMemoryPromotionStore); ok {
-					em.promoteToUserScopeAsync(promotionStore, e.ID)
-				}
-			}
+
 		}
 	}
 	var entriesSnapshot []*MemoryEntry

@@ -56,6 +56,7 @@ type DiffBundle struct {
 }
 
 type GateResult struct {
+	Revision   string             `json:"revision,omitempty"`
 	Name       string             `json:"name"`
 	Ref        string             `json:"ref,omitempty"`
 	OK         bool               `json:"ok"`

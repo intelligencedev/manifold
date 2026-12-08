@@ -134,6 +134,7 @@ func (r *Runner) evaluateRef(ctx context.Context, repoRoot, headRef, ref string)
 				errCh <- fmt.Errorf("cleanup gate %s workspace: %w", gate.Name(), cleanupErr)
 				return
 			}
+			result.Revision = prepared.Revision
 			results[idx] = result
 		})
 	}

@@ -14,6 +14,7 @@ import (
 )
 
 type Prepared struct {
+	Revision string
 	Path     string
 	RepoRoot string
 	IsGit    bool
@@ -94,7 +95,12 @@ func (f *Factory) prepareGitCheckout(ctx context.Context, repoRoot, runID, ref s
 	cleanup := func() error {
 		return os.RemoveAll(target)
 	}
-	return Prepared{Path: target, RepoRoot: repoRoot, IsGit: true, cleanup: cleanup}, nil
+	revision, err := exec.CommandContext(ctx, "git", "-C", target, "rev-parse", "--verify", "HEAD").Output()
+	if err != nil {
+		_ = cleanup()
+		return Prepared{}, fmt.Errorf("identify checkout revision: %w", err)
+	}
+	return Prepared{Path: target, RepoRoot: repoRoot, Revision: strings.TrimSpace(string(revision)), IsGit: true, cleanup: cleanup}, nil
 }
 
 func (f *Factory) prepareCopy(repoPath, runID string) (Prepared, error) {

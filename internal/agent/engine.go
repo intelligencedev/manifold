@@ -32,6 +32,9 @@ type RunCheckpointer interface {
 }
 
 type Engine struct {
+	OutcomeSource       memory.OutcomeSource
+	memoryCandidates    []memory.RenderedPassage
+	renderedEvidence    []memory.RenderedPassage
 	SummaryInstructions prompts.SummaryInstructions
 	LLM                 llm.Provider
 	Tools               tools.Registry

@@ -76,29 +76,6 @@ func (em *EvolvingMemory) RebuildEmbeddings(ctx context.Context) error {
 	return nil
 }
 
-func (em *EvolvingMemory) shouldPromoteToUserScopeLocked(entry *MemoryEntry) bool {
-	if entry == nil || entry.Scope == MemoryScopeUser || em.promotionAccessThreshold <= 0 {
-		return false
-	}
-	if entry.AccessCount < em.promotionAccessThreshold || entry.MemoryType != MemoryProcedural {
-		return false
-	}
-	return entry.StructuredFeedback != nil && entry.StructuredFeedback.Correct && entry.StructuredFeedback.Type == FeedbackSuccess
-}
-
-func (em *EvolvingMemory) promoteToUserScopeAsync(store EvolvingMemoryPromotionStore, entryID string) {
-	if store == nil || strings.TrimSpace(entryID) == "" {
-		return
-	}
-	go func() {
-		bgctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := store.PromoteToUserScope(bgctx, em.userID, entryID); err != nil {
-			observability.LoggerWithTrace(bgctx).Error().Err(err).Msg("evolving_memory_promote_failed")
-		}
-	}()
-}
-
 func (em *EvolvingMemory) startStoreJanitor(interval time.Duration) {
 	store, ok := em.store.(EvolvingMemoryJanitorStore)
 	if !ok || interval <= 0 {

@@ -60,6 +60,10 @@ func AttachEngineRuntime(deps RuntimeDeps, cfg EngineAttachConfig) {
 	if cfg.Engine == nil {
 		return
 	}
+	cfg.Engine.OutcomeSource.RunID = cfg.Capture.RunID
+	cfg.Engine.OutcomeSource.AssistantID = cfg.Capture.MessageID
+	cfg.Engine.OutcomeSource.UserMessageID = cfg.Capture.ParentUserMessageID
+	cfg.Engine.OutcomeSource.ProjectID = cfg.Fleet.ProjectID
 	if cfg.Tracer != nil {
 		if deps.ConfigureTracer != nil {
 			cfg.Tracer = deps.ConfigureTracer(cfg.Tracer, cfg.TracerMutex, cfg.Activity)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"manifold/internal/agent/memory"
 	"manifold/internal/llm"
 )
 
@@ -23,6 +24,15 @@ type LLMRequestSnapshot struct {
 }
 
 func (e *Engine) emitLLMRequest(ctx context.Context, msgs []llm.Message, schemas []llm.ToolSchema, model string) string {
+	e.renderedEvidence = nil
+	for _, p := range e.memoryCandidates {
+		for _, m := range msgs {
+			if m.Role == "user" && strings.Contains(m.Content, p.Text) {
+				e.renderedEvidence = append(e.renderedEvidence, p)
+				break
+			}
+		}
+	}
 	if e.OnLLMRequest == nil {
 		return ""
 	}
@@ -122,4 +132,12 @@ func cloneMap(in map[string]any) map[string]any {
 		out[k] = v
 	}
 	return out
+}
+
+// RenderedEvidence returns the Zero-Mem passages present in the last specialist request.
+func (e *Engine) RenderedEvidence() []memory.RenderedPassage {
+	if e == nil {
+		return nil
+	}
+	return append([]memory.RenderedPassage(nil), e.renderedEvidence...)
 }

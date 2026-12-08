@@ -136,5 +136,10 @@ func DecodeTransitRecord(item transit.Record) (Record, bool) {
 	if record.TenantID == 0 {
 		record.TenantID = item.TenantID
 	}
+	// Older automatic compilers marked derived beliefs approved without recording
+	// an independent review. Surface them in the inspector for review.
+	if record.Kind == "belief_memory" && record.ApprovalState == ApprovalApproved && record.Metadata["source"] == "belief_memory" && record.Metadata["promotionId"] != nil && record.Metadata["reviewedBy"] == nil {
+		record.ApprovalState = ApprovalProposed
+	}
 	return record, true
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -72,6 +73,10 @@ func (em *EvolvingMemory) EvolveEnhanced(
 		},
 		CreatedAt: time.Now(),
 	}
+	if em.reuseEnabled() && projectCheckSummary(structuredFB) != "" {
+		entry.Scope = MemoryScopeProject
+		entry.MemoryType = MemoryProcedural
+	}
 	if em.enableRAG {
 		retrievalText := retrievalTextForMemory(input, output, feedback, summary, strategyCard)
 		vecs, err := em.embedFn(ctx, em.embedCfg, []string{retrievalText})
@@ -101,6 +106,12 @@ func (em *EvolvingMemory) EvolveEnhanced(
 	}
 
 	em.mu.Lock()
+	for _, prior := range em.entries {
+		if prior.ID == entry.ID {
+			em.mu.Unlock()
+			return nil
+		}
+	}
 	cb = em.callbacks
 
 	// Smart pruning: check for near-duplicates before adding
@@ -202,14 +213,14 @@ type smartMergePlan struct {
 func (em *EvolvingMemory) prepareSmartMerge(ctx context.Context, existingEntries []*MemoryEntry, newEntry *MemoryEntry) (*smartMergePlan, error) {
 	log := observability.LoggerWithTrace(ctx)
 
-	if len(newEntry.Embedding) == 0 {
+	if len(newEntry.Embedding) == 0 || (newEntry.StructuredFeedback != nil && newEntry.StructuredFeedback.AssessmentVersion > 0) {
 		return nil, nil
 	}
 
 	var toMerge []string
 	mergedSummaries := make([]string, 0, len(existingEntries)+1)
 	for _, existing := range existingEntries {
-		if len(existing.Embedding) == 0 {
+		if len(existing.Embedding) == 0 || (existing.StructuredFeedback != nil && existing.StructuredFeedback.AssessmentVersion > 0) {
 			continue
 		}
 		sim := dotProduct(newEntry.Embedding, existing.Embedding)
@@ -313,4 +324,40 @@ Do not include secrets, credentials, private user data, or transient one-off det
 	}
 
 	return resp.Content, nil
+}
+
+// RecordUserObservation attaches explicit feedback to the immediately preceding durable reply.
+// A confirmation describes the overall observed outcome. It does not verify any individual proposed fix.
+func (em *EvolvingMemory) RecordUserObservation(source OutcomeSource, assistantID, input string) bool {
+	if source.ProjectID == "" || source.UserMessageID == "" || assistantID == "" {
+		return false
+	}
+	var assessment string
+	switch strings.Trim(strings.ToLower(strings.TrimSpace(input)), ".!") {
+	case "that worked", "that fixed it", "it worked":
+		assessment = "user_confirmed"
+	case "that did not work", "that didn't work", "it didn't work":
+		assessment = "user_disputed"
+	default:
+		return false
+	}
+	em.mu.Lock()
+	for _, entry := range em.entries {
+		f := entry.StructuredFeedback
+		if f == nil || f.Source.AssistantID != assistantID || f.Source.ProjectID != source.ProjectID || (entry.Scope != MemoryScopeSession && entry.Scope != MemoryScopeProject) || f.ObservationID != "" {
+			continue
+		}
+		if assessment == "user_disputed" {
+			entry.Scope = MemoryScopeSession
+		}
+		f.UserObservation = assessment
+		f.ObservationID = source.UserMessageID
+		em.markDirtyLocked(entry.ID)
+		snapshot := em.snapshotEntriesLocked()
+		em.mu.Unlock()
+		em.persistEntriesAsync(snapshot)
+		return true
+	}
+	em.mu.Unlock()
+	return false
 }

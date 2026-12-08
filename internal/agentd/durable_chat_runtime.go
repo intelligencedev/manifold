@@ -53,6 +53,7 @@ func (a *app) persistDurableChatUserMessage(ctx context.Context, userID *int64, 
 		return nil
 	}
 	return a.chatStore.AppendMessagesOnce(ctx, userID, req.SessionID, []persist.ChatMessage{{
+		ProjectID: req.ProjectID,
 		ID:        strings.TrimSpace(req.UserMessageID),
 		SessionID: req.SessionID,
 		Role:      "user",
@@ -212,7 +213,7 @@ func (a *app) handleDurableChatRunError(exec durableChatExecution, err error) (m
 func (a *app) completeDurableChatRun(storeCtx context.Context, exec durableChatExecution, result string, durationMs int64) (map[string]any, error) {
 	result = exec.collector.resultText(result)
 	req := exec.prepared.exec.RunRequest
-	verificationPayload, hasVerification := a.zeroMemAnswerVerification(exec.runCtx, req.ZeroMemEnabled != nil && *req.ZeroMemEnabled, exec.prepared.exec.UserID, req.Prompt, result)
+	verificationPayload, hasVerification := a.zeroMemAnswerVerification(exec.runCtx, req.ZeroMemEnabled != nil && *req.ZeroMemEnabled, exec.prepared.exec.UserID, req.Prompt, result, exec.prepared.exec.Engine.RenderedEvidence())
 	if err := a.storeStreamChatTurn(storeCtx, exec.collector, exec.prepared.exec.Engine, streamChatSuccessRequest{
 		Context:    exec.runCtx,
 		StoreCtx:   storeCtx,

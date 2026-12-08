@@ -318,6 +318,18 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		patchApplied = true
+		if group, ok := payload.ConfigPatch["evolvingMemory"].(map[string]any); ok {
+			if enabled, ok := group["projectReuse"].(bool); ok {
+				a.projectReuseOverride.Store(&enabled)
+			}
+		}
+		if group, ok := payload.ConfigPatch["memory"].(map[string]any); ok {
+			if zero, ok := group["zeroMem"].(map[string]any); ok {
+				if policy, ok := zero["retrievalPolicy"].(string); ok {
+					a.zeroMemPolicy.Store(&policy)
+				}
+			}
+		}
 		if decisions != nil {
 			a.decisionsOverride.Store(decisions)
 			if !focusedSettings && len(payload.ConfigPatch) == 1 {
@@ -475,6 +487,12 @@ func (a *app) currentAgentdSettings() agentdSettings {
 	settings := currentAgentdSettings(a.cfg)
 	cfg := *a.cfg
 	cfg.Decisions = a.decisionDefaults()
+	if v := a.projectReuseOverride.Load(); v != nil {
+		cfg.EvolvingMemory.ProjectReuse = *v
+	}
+	if policy := a.zeroMemPolicy.Load(); policy != nil {
+		cfg.Memory.ZeroMem.RetrievalPolicy = *policy
+	}
 	settings.ServerConfig = &cfg
 	settings.ConfigSource = currentConfigSource()
 	settings.SandboxModePending = configuredSandboxMode(settings.ConfigSource)
@@ -611,6 +629,17 @@ func persistConfigPatch(patch map[string]any) (*config.DecisionsConfig, error) {
 			}
 		}
 		root[group] = next
+	}
+	if group, ok := patch["memory"].(map[string]any); ok {
+		if zero, ok := group["zeroMem"].(map[string]any); ok {
+			if value, exists := zero["retrievalPolicy"]; exists {
+				switch value {
+				case "", "active", "shadow", "retrieval-only":
+				default:
+					return nil, fmt.Errorf("invalid Zero-Mem retrievalPolicy")
+				}
+			}
+		}
 	}
 	var decisions *config.DecisionsConfig
 	if _, changed := patch["decisions"]; changed {

@@ -3,6 +3,7 @@ package zeromem
 // Turn is one atomic trace unit. All derived structure inherits provenance
 // from these raw turns; nothing is generated or rewritten.
 type Turn struct {
+	ProjectID   string
 	ID          string
 	SessionID   string
 	SessionTurn int64

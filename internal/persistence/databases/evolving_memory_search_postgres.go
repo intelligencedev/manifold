@@ -26,11 +26,11 @@ SELECT id, input, output, feedback, summary, raw_trace, embedding, metadata,
 			 scope, expires_at, 1 - (embedding_vec <=> $3::vector) AS score
 FROM evolving_memories
 WHERE user_id = $1
-	AND ((session_id = $2 AND scope = 'session') OR scope = 'user')
+	AND ((session_id=$2 AND scope IN ('session','project') AND (project_id='' OR project_id=$5)) OR (scope='project' AND project_id<>'' AND project_id=$5 AND $6) OR (scope='user' AND memory_type<>'procedural' AND (project_id='' OR project_id=$5)))
 	AND embedding_vec IS NOT NULL
 	AND (expires_at IS NULL OR expires_at > NOW())
 ORDER BY embedding_vec <=> $3::vector
-LIMIT $4`, userID, sessionID, vecLit, k)
+LIMIT $4`, userID, sessionID, vecLit, k, memory.MemoryProject(ctx), memory.ProjectReuseEnabled(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -93,11 +93,11 @@ SELECT id, input, output, feedback, summary, raw_trace, embedding, metadata,
        ts_rank(search_tsv, plainto_tsquery('simple', $3)) AS score
 FROM evolving_memories
 WHERE user_id = $1
-	AND ((session_id = $2 AND scope = 'session') OR scope = 'user')
+	AND ((session_id=$2 AND scope IN ('session','project') AND (project_id='' OR project_id=$5)) OR (scope='project' AND project_id<>'' AND project_id=$5 AND $6) OR (scope='user' AND memory_type<>'procedural' AND (project_id='' OR project_id=$5)))
 	AND search_tsv @@ plainto_tsquery('simple', $3)
 	AND (expires_at IS NULL OR expires_at > NOW())
 ORDER BY score DESC, created_at DESC
-LIMIT $4`, userID, sessionID, query, k)
+LIMIT $4`, userID, sessionID, query, k, memory.MemoryProject(ctx), memory.ProjectReuseEnabled(ctx))
 	if err != nil {
 		return nil, err
 	}

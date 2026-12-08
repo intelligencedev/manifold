@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 
 	appcodeqa "manifold/internal/codeqa"
 	"manifold/internal/codeqa/service"
@@ -88,6 +89,15 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 			return nil, err
 		}
 		repoPath = resolved.Full
+	}
+	args.ProjectID = ""
+	if project, ok := sandbox.ProjectIDFromContext(ctx); ok {
+		// Only observations of this workspace can support reuse in its project.
+		args.ProjectID = ""
+		rel, err := filepath.Rel(base, repoPath)
+		if err == nil && (rel == "." || filepath.IsLocal(rel)) {
+			args.ProjectID = project
+		}
 	}
 	args.RepositoryPath = repoPath
 	return t.service.Run(ctx, 0, args, nil)

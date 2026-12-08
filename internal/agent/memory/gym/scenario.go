@@ -39,6 +39,8 @@ type Scenario struct {
 
 // Seed is the deterministic state installed before any step runs.
 type Seed struct {
+	// ZeroMem supplies the seeded retrieval service for multi-session transfer fixtures.
+	ZeroMem     memory.ZeroMemRetriever
 	TenantID    int64
 	Scopes      []belief.Scope
 	Beliefs     []belief.Belief

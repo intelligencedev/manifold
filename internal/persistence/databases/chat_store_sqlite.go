@@ -84,6 +84,9 @@ CREATE INDEX IF NOT EXISTS chat_sessions_user_created_idx ON chat_sessions(user_
 	if err := ensureSQLiteColumn(ctx, s.db, "chat_sessions", "pinned", "BOOLEAN NOT NULL DEFAULT FALSE"); err != nil {
 		return err
 	}
+	if err := ensureSQLiteColumn(ctx, s.db, "chat_messages", "project_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
 	return ensureSQLiteColumn(ctx, s.db, "chat_sessions", "zero_mem_enabled", "BOOLEAN NOT NULL DEFAULT FALSE")
 }
 
@@ -250,11 +253,11 @@ func (s *sqliteChatStore) ListMessages(ctx context.Context, userID *int64, sessi
 	if _, err := s.GetSession(ctx, userID, sessionID); err != nil {
 		return nil, err
 	}
-	query := `SELECT id, session_id, role, content, created_at, duration_ms FROM chat_messages WHERE session_id = ? ORDER BY julianday(created_at) ASC, rowid ASC`
+	query := `SELECT id, session_id, project_id, role, content, created_at, duration_ms FROM chat_messages WHERE session_id = ? ORDER BY julianday(created_at) ASC, rowid ASC`
 	args := []any{sessionID}
 	if limit > 0 {
-		query = `SELECT id, session_id, role, content, created_at, duration_ms FROM (
-			SELECT id, session_id, role, content, created_at, duration_ms, rowid AS sort_rowid
+		query = `SELECT id, session_id, project_id, role, content, created_at, duration_ms FROM (
+			SELECT id, session_id, project_id, role, content, created_at, duration_ms, rowid AS sort_rowid
 			FROM chat_messages
 			WHERE session_id = ?
 			ORDER BY julianday(created_at) DESC, rowid DESC
@@ -272,7 +275,7 @@ func (s *sqliteChatStore) ListMessages(ctx context.Context, userID *int64, sessi
 		var msg persistence.ChatMessage
 		var createdAt sqliteTime
 		var duration sql.NullInt64
-		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &createdAt, &duration); err != nil {
+		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.ProjectID, &msg.Role, &msg.Content, &createdAt, &duration); err != nil {
 			return nil, err
 		}
 		msg.CreatedAt = createdAt.Time
@@ -289,8 +292,8 @@ func (s *sqliteChatStore) ListMessagesBefore(ctx context.Context, userID *int64,
 	if limit <= 0 {
 		limit = 100
 	}
-	query := `SELECT id, session_id, role, content, created_at, duration_ms FROM (
-		SELECT m.id, m.session_id, m.role, m.content, m.created_at, m.duration_ms, m.rowid AS sort_rowid
+	query := `SELECT id, session_id, project_id, role, content, created_at, duration_ms FROM (
+		SELECT m.id, m.session_id, m.project_id, m.role, m.content, m.created_at, m.duration_ms, m.rowid AS sort_rowid
 		FROM chat_messages m
 		JOIN chat_messages cursor ON cursor.session_id = ? AND cursor.id = ?
 		WHERE m.session_id = ?
@@ -310,7 +313,7 @@ func (s *sqliteChatStore) ListMessagesBefore(ctx context.Context, userID *int64,
 		var msg persistence.ChatMessage
 		var createdAt sqliteTime
 		var duration sql.NullInt64
-		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content, &createdAt, &duration); err != nil {
+		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.ProjectID, &msg.Role, &msg.Content, &createdAt, &duration); err != nil {
 			return nil, err
 		}
 		msg.CreatedAt = createdAt.Time
@@ -432,11 +435,11 @@ func (s *sqliteChatStore) appendMessages(ctx context.Context, req sqliteChatAppe
 		if createdAt.IsZero() {
 			createdAt = time.Now().UTC()
 		}
-		stmt := `INSERT INTO chat_messages(id, session_id, role, content, created_at, duration_ms) VALUES(?, ?, ?, ?, ?, ?)`
+		stmt := `INSERT INTO chat_messages(id, session_id, project_id, role, content, created_at, duration_ms) VALUES(?, ?, ?, ?, ?, ?, ?)`
 		if req.SkipExisting {
-			stmt = `INSERT OR IGNORE INTO chat_messages(id, session_id, role, content, created_at, duration_ms) VALUES(?, ?, ?, ?, ?, ?)`
+			stmt = `INSERT OR IGNORE INTO chat_messages(id, session_id, project_id, role, content, created_at, duration_ms) VALUES(?, ?, ?, ?, ?, ?, ?)`
 		}
-		if _, err := tx.ExecContext(ctx, stmt, id, req.SessionID, message.Role, message.Content, sqliteTime{Time: createdAt}, nullableInt64Value(message.DurationMs)); err != nil {
+		if _, err := tx.ExecContext(ctx, stmt, id, req.SessionID, message.ProjectID, message.Role, message.Content, sqliteTime{Time: createdAt}, nullableInt64Value(message.DurationMs)); err != nil {
 			return err
 		}
 	}

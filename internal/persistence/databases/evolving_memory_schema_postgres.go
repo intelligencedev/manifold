@@ -66,6 +66,8 @@ ALTER TABLE evolving_memories
 ALTER TABLE evolving_memories
 	ADD COLUMN IF NOT EXISTS relevance_score DOUBLE PRECISION NOT NULL DEFAULT 1.0;
 
+ALTER TABLE evolving_memories ADD COLUMN IF NOT EXISTS project_id TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS evolving_memories_project_idx ON evolving_memories(user_id,project_id,scope);
 CREATE INDEX IF NOT EXISTS evolving_memories_user_session_created_idx
     ON evolving_memories(user_id, session_id, created_at DESC);
 

@@ -24,7 +24,7 @@ SELECT id, input, output, feedback, summary, raw_trace, embedding, metadata,
 			 COALESCE(last_accessed_at, created_at), relevance_score, created_at,
 			 scope, expires_at
 FROM evolving_memories
-WHERE user_id = $1 AND session_id = $2 AND scope = 'session'
+WHERE user_id = $1 AND session_id = $2 AND scope IN ('session','project')
 	AND (expires_at IS NULL OR expires_at > NOW())
 ORDER BY created_at ASC, id ASC`, userID, sessionID)
 	if err != nil {

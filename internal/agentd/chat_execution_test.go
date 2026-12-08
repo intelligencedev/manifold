@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"database/sql"
+	mem "manifold/internal/agent/memory"
 	"path/filepath"
 	"testing"
 	"time"
@@ -102,14 +103,14 @@ func TestZeroMemAnswerVerificationIsExplicitlyAdvisory(t *testing.T) {
 	}
 	a := &app{zeroMemSvc: svc}
 	userID := int64(7)
-	payload, ok := a.zeroMemAnswerVerification(context.Background(), true, &userID, "Where do I live?", "Jersey City")
+	payload, ok := a.zeroMemAnswerVerification(context.Background(), true, &userID, "Where do I live?", "Jersey City", []mem.RenderedPassage{{ID: "source", Text: "Jersey City"}})
 	if !ok {
 		t.Fatal("expected verification payload")
 	}
 	if payload["type"] != "answer_verification" || payload["advisory"] != true || payload["status"] != "supported" {
 		t.Fatalf("unexpected verification payload: %#v", payload)
 	}
-	if _, ok := a.zeroMemAnswerVerification(context.Background(), false, &userID, "query", "answer"); ok {
+	if _, ok := a.zeroMemAnswerVerification(context.Background(), false, &userID, "query", "answer", nil); ok {
 		t.Fatal("disabled Zero-Mem verification should not emit a payload")
 	}
 }

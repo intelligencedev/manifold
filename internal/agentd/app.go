@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"manifold/internal/judgment"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -46,6 +47,9 @@ const (
 )
 
 type app struct {
+	zeroMemPolicy           atomic.Pointer[string]
+	projectReuseOverride    atomic.Pointer[bool]
+	memoryJudgments         judgment.Service
 	chatTerminals           *ChatTerminals
 	chatProjectMu           sync.Mutex
 	settingsMu              sync.Mutex

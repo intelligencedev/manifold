@@ -61,11 +61,14 @@ func TestZeroMemRelevanceBeforePrompt(t *testing.T) {
 		assert.Equal(t, "decision-test", req.Model)
 		assert.Equal(t, "/v1/systemone", r.URL.Path)
 		var state struct {
-			Turn     string `json:"current_turn"`
-			Memories map[string]struct{ Text, Speaker string }
+			Conversation []map[string]string
+			Memories     map[string]struct{ Text, Speaker string }
 		}
 		assert.NoError(t, json.Unmarshal([]byte(req.State), &state))
-		assert.Equal(t, turn, state.Turn)
+		assert.Equal(t, []map[string]string{
+			{"role": "user", "text": "Jersey City for [REDACTED_EMAIL]"},
+			{"role": "user", "text": turn},
+		}, state.Conversation)
 		candidates := map[string]bool{}
 		answers := map[string]any{}
 		for k, m := range state.Memories {
@@ -89,12 +92,12 @@ func TestZeroMemRelevanceBeforePrompt(t *testing.T) {
 	_, err := store.EnsureSessionKind(ctx, &userID, "old", "old", persist.ChatSessionKindChat)
 	require.NoError(t, err)
 	for i, txt := range []string{positive, negative} {
-		require.NoError(t, store.AppendMessages(ctx, &userID, "old", []persist.ChatMessage{{ID: fmt.Sprint(i), SessionID: "old", Role: "user", Content: txt, CreatedAt: time.Now()}}, "", ""))
+		require.NoError(t, store.AppendMessages(ctx, &userID, "old", []persist.ChatMessage{{ID: fmt.Sprint(i), SessionID: "old", ProjectID: "fixture-project", Role: "user", Content: txt, CreatedAt: time.Now()}}, "", ""))
 	}
 	a := &app{cfg: &config.Config{Decisions: config.DecisionsConfig{Endpoint: server.URL + "/v1/systemone", Model: "decision-test"}}}
 	svc := a.newZeroMemService(store, config.EmbeddingConfig{}, true, config.ZeroMemConfig{TimeoutMs: 2000})
 	require.NoError(t, svc.syncUser(ctx, userID))
-	req := memory.ZeroMemRequest{UserID: userID, Query: turn}
+	req := memory.ZeroMemRequest{ProjectID: "fixture-project", UserID: userID, Query: turn, PriorUserTurn: "Jersey City for example@example.com"}
 	res, err := svc.RetrieveZeroMemEvidence(ctx, req)
 	require.NoError(t, err)
 	select {
@@ -106,10 +109,40 @@ func TestZeroMemRelevanceBeforePrompt(t *testing.T) {
 	assert.Equal(t, 1, res.Items)
 	assert.Contains(t, res.Text, positive)
 	assert.NotContains(t, res.Text, negative)
+	for _, policy := range []string{"retrieval-only", "shadow", "active"} {
+		pilot := a.newZeroMemService(store, config.EmbeddingConfig{}, true, config.ZeroMemConfig{TimeoutMs: 2000, Mode: "active", RetrievalPolicy: policy})
+		require.Equal(t, policy, pilot.policy())
+		require.NoError(t, pilot.syncUser(ctx, userID))
+		rendered, err := pilot.RetrieveZeroMemEvidence(ctx, req)
+		require.NoError(t, err)
+		if policy == "active" {
+			require.Equal(t, 1, rendered.Items)
+		} else {
+			require.Contains(t, rendered.Text, negative)
+		}
+		if policy == "retrieval-only" {
+			select {
+			case <-seen:
+				t.Fatal("unexpected call in control")
+			default:
+			}
+		} else {
+			select {
+			case <-seen:
+			case <-time.After(time.Second):
+				t.Fatal("decision request missing")
+			}
+		}
+	}
 	server.Close()
 	res, err = svc.RetrieveZeroMemEvidence(ctx, req)
 	require.Error(t, err)
 	assert.Empty(t, res.Text)
+	override := "retrieval-only"
+	a.zeroMemPolicy.Store(&override)
+	res, err = svc.RetrieveZeroMemEvidence(ctx, req)
+	require.NoError(t, err)
+	require.Contains(t, res.Text, negative)
 }
 
 type answerVerifierSelector struct{}
@@ -149,9 +182,9 @@ func TestZeroMemServiceSyncsAndRetrieves(t *testing.T) {
 	require.NoError(t, err)
 	base := time.Date(2022, 2, 14, 12, 0, 0, 0, time.UTC)
 	require.NoError(t, store.AppendMessages(ctx, &userID, "sess-1", []persist.ChatMessage{
-		{ID: "m1", SessionID: "sess-1", Role: "user", Content: "I moved to Jersey City on February 14, 2022.", CreatedAt: base},
-		{ID: "m2", SessionID: "sess-1", Role: "assistant", Content: "Congratulations on the Jersey City move!", CreatedAt: base.Add(time.Minute)},
-		{ID: "m3", SessionID: "sess-1", Role: "tool", Content: "{\"ignored\": true}", CreatedAt: base.Add(2 * time.Minute)},
+		{ID: "m1", SessionID: "sess-1", ProjectID: "fixture-project", Role: "user", Content: "I moved to Jersey City on February 14, 2022.", CreatedAt: base},
+		{ID: "m2", SessionID: "sess-1", ProjectID: "fixture-project", Role: "assistant", Content: "Congratulations on the Jersey City move!", CreatedAt: base.Add(time.Minute)},
+		{ID: "m3", SessionID: "sess-1", ProjectID: "fixture-project", Role: "tool", Content: "{\"ignored\": true}", CreatedAt: base.Add(2 * time.Minute)},
 	}, "", ""))
 
 	// No embedding service configured: hash embedder fallback keeps the test
@@ -164,7 +197,7 @@ func TestZeroMemServiceSyncsAndRetrieves(t *testing.T) {
 	stats := ix.Stats()
 	assert.Equal(t, 3, stats.Turns, "tool observations should be indexed for provenance")
 
-	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{
+	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{ProjectID: "fixture-project",
 		Query:  "When did I move to Jersey City?",
 		UserID: userID,
 	})
@@ -192,12 +225,12 @@ func TestZeroMemServiceSkipsTurnsAlreadyInPrompt(t *testing.T) {
 		msgs []persist.ChatMessage
 	}{
 		{id: "old", msgs: []persist.ChatMessage{
-			{ID: "o1", SessionID: "old", Role: "user", Content: "I signed my Jersey City lease on February 14, 2022.", CreatedAt: base},
+			{ID: "o1", SessionID: "old", ProjectID: "fixture-project", Role: "user", Content: "I signed my Jersey City lease on February 14, 2022.", CreatedAt: base},
 		}},
 		{id: "live", msgs: []persist.ChatMessage{
-			{ID: "l1", SessionID: "live", Role: "user", Content: "My Jersey City lease renews every February.", CreatedAt: base.Add(time.Hour)},
-			{ID: "l2", SessionID: "live", Role: "assistant", Content: toolCall, CreatedAt: base.Add(time.Hour + time.Minute)},
-			{ID: "l3", SessionID: "live", Role: "user", Content: "When did I sign my Jersey City lease?", CreatedAt: base.Add(time.Hour + 2*time.Minute)},
+			{ID: "l1", SessionID: "live", ProjectID: "fixture-project", Role: "user", Content: "My Jersey City lease renews every February.", CreatedAt: base.Add(time.Hour)},
+			{ID: "l2", SessionID: "live", ProjectID: "fixture-project", Role: "assistant", Content: toolCall, CreatedAt: base.Add(time.Hour + time.Minute)},
+			{ID: "l3", SessionID: "live", ProjectID: "fixture-project", Role: "user", Content: "When did I sign my Jersey City lease?", CreatedAt: base.Add(time.Hour + 2*time.Minute)},
 		}},
 	} {
 		_, err := store.EnsureSessionKind(ctx, &userID, sess.id, sess.id, persist.ChatSessionKindChat)
@@ -208,11 +241,11 @@ func TestZeroMemServiceSkipsTurnsAlreadyInPrompt(t *testing.T) {
 	require.NoError(t, svc.syncUser(ctx, userID))
 
 	query := "When did I sign my Jersey City lease?"
-	baseline, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{Query: query, UserID: userID, SessionID: "live"})
+	baseline, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{ProjectID: "fixture-project", Query: query, UserID: userID, SessionID: "live"})
 	require.NoError(t, err)
 	require.Contains(t, baseline.Text, "renews every February", "fixture should retrieve live turns without exclusion")
 
-	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{
+	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{ProjectID: "fixture-project",
 		Query:     query,
 		UserID:    userID,
 		SessionID: "live",
@@ -236,7 +269,7 @@ func TestInPromptExcluder(t *testing.T) {
 	}{
 		{name: "held turn in session", turn: zeromem.Turn{SessionID: "live", Text: "held text"}, want: true},
 		{name: "json envelope content", turn: zeromem.Turn{SessionID: "live", Text: `{"content":"decoded content","tool_id":"t1"}`}, want: true},
-		{name: "same text other session", turn: zeromem.Turn{SessionID: "old", Text: "held text"}, want: false},
+		{name: "same text other session", turn: zeromem.Turn{SessionID: "old", ProjectID: "fixture-project", Text: "held text"}, want: false},
 		{name: "unheld turn", turn: zeromem.Turn{SessionID: "live", Text: "summarized away"}, want: false},
 		{name: "malformed json", turn: zeromem.Turn{SessionID: "live", Text: "{not json"}, want: false},
 	}
@@ -258,7 +291,7 @@ func TestZeroMemServicePrunesDeletedChatSessions(t *testing.T) {
 	_, err := store.EnsureSessionKind(ctx, &userID, "deleted-session", "Deleted", persist.ChatSessionKindChat)
 	require.NoError(t, err)
 	require.NoError(t, store.AppendMessages(ctx, &userID, "deleted-session", []persist.ChatMessage{{
-		ID: "deleted-turn", SessionID: "deleted-session", Role: "user", Content: "This should disappear.", CreatedAt: time.Now(),
+		ID: "deleted-turn", SessionID: "deleted-session", ProjectID: "fixture-project", Role: "user", Content: "This should disappear.", CreatedAt: time.Now(),
 	}}, "", ""))
 	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
 	require.NoError(t, svc.syncUser(ctx, userID))
@@ -327,7 +360,7 @@ func TestZeroMemServiceRestoresSnapshotBeforeSync(t *testing.T) {
 	_, err := store.EnsureSessionKind(ctx, &userID, "snapshot-session", "Snapshot", persist.ChatSessionKindChat)
 	require.NoError(t, err)
 	require.NoError(t, store.AppendMessages(ctx, &userID, "snapshot-session", []persist.ChatMessage{
-		{ID: "snapshot-turn", SessionID: "snapshot-session", Role: "user", Content: "My preferred color is blue.", CreatedAt: time.Now()},
+		{ID: "snapshot-turn", SessionID: "snapshot-session", ProjectID: "fixture-project", Role: "user", Content: "My preferred color is blue.", CreatedAt: time.Now()},
 	}, "", ""))
 
 	dir := t.TempDir()
@@ -364,14 +397,14 @@ func TestZeroMemServiceNoAuthCrossSessionRecall(t *testing.T) {
 	require.NoError(t, err)
 	base := time.Now().Add(-time.Hour)
 	require.NoError(t, store.AppendMessages(ctx, nil, "conv-1", []persist.ChatMessage{
-		{ID: "f1", SessionID: "conv-1", Role: "user", Content: "My daughter Maribel was born on February 14, 2015.", CreatedAt: base},
-		{ID: "f2", SessionID: "conv-1", Role: "assistant", Content: "Noted, Maribel's birthday is February 14, 2015.", CreatedAt: base.Add(time.Minute)},
+		{ID: "f1", SessionID: "conv-1", ProjectID: "fixture-project", Role: "user", Content: "My daughter Maribel was born on February 14, 2015.", CreatedAt: base},
+		{ID: "f2", SessionID: "conv-1", ProjectID: "fixture-project", Role: "assistant", Content: "Noted, Maribel's birthday is February 14, 2015.", CreatedAt: base.Add(time.Minute)},
 	}, "", ""))
 
 	// New conversation, engine running as the synthetic system user (0).
 	svc := newZeroMemService(store, config.EmbeddingConfig{}, false)
 	require.NotNil(t, svc)
-	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{
+	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{ProjectID: "fixture-project",
 		Query:     "When was Maribel born?",
 		UserID:    0,
 		SessionID: "conv-2",
@@ -404,8 +437,8 @@ func TestZeroMemSyncSkipsFailedTurnAndContinues(t *testing.T) {
 	_, err := store.EnsureSessionKind(ctx, &userID, "sync-partial", "Partial", persist.ChatSessionKindChat)
 	require.NoError(t, err)
 	require.NoError(t, store.AppendMessages(ctx, &userID, "sync-partial", []persist.ChatMessage{
-		{ID: "bad", SessionID: "sync-partial", Role: "user", Content: "FAIL_EMBED", CreatedAt: time.Now()},
-		{ID: "good", SessionID: "sync-partial", Role: "user", Content: "Jax likes fetching sticks.", CreatedAt: time.Now().Add(time.Second)},
+		{ID: "bad", SessionID: "sync-partial", ProjectID: "fixture-project", Role: "user", Content: "FAIL_EMBED", CreatedAt: time.Now()},
+		{ID: "good", SessionID: "sync-partial", ProjectID: "fixture-project", Role: "user", Content: "Jax likes fetching sticks.", CreatedAt: time.Now().Add(time.Second)},
 	}, "", ""))
 
 	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
@@ -426,14 +459,14 @@ func TestZeroMemAsyncSyncReportsPartialStatus(t *testing.T) {
 	_, err := store.EnsureSessionKind(ctx, &userID, "sync-status", "Partial", persist.ChatSessionKindChat)
 	require.NoError(t, err)
 	require.NoError(t, store.AppendMessages(ctx, &userID, "sync-status", []persist.ChatMessage{
-		{ID: "bad", SessionID: "sync-status", Role: "user", Content: "FAIL_EMBED", CreatedAt: time.Now()},
-		{ID: "good", SessionID: "sync-status", Role: "user", Content: "Jax likes fetching sticks.", CreatedAt: time.Now().Add(time.Second)},
+		{ID: "bad", SessionID: "sync-status", ProjectID: "fixture-project", Role: "user", Content: "FAIL_EMBED", CreatedAt: time.Now()},
+		{ID: "good", SessionID: "sync-status", ProjectID: "fixture-project", Role: "user", Content: "Jax likes fetching sticks.", CreatedAt: time.Now().Add(time.Second)},
 	}, "", ""))
 
 	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
 	svc.embedder = selectiveFailEmbedder{}
 	<-svc.syncAsync(userID)
-	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{Query: "What does Jax like?", UserID: userID, SessionID: "new-session"})
+	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{ProjectID: "fixture-project", Query: "What does Jax like?", UserID: userID, SessionID: "new-session"})
 	require.NoError(t, err)
 	assert.Equal(t, "partial", res.Diagnostics.IndexSyncStatus)
 	assert.Equal(t, 1, res.Diagnostics.IndexSkippedTurns)
@@ -449,22 +482,6 @@ func TestZeroMemInitialSyncWaitPreservesQueryBudget(t *testing.T) {
 	shortCtx, cancelShort := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancelShort()
 	assert.Zero(t, zeroMemInitialSyncWait(shortCtx))
-}
-
-func TestZeroMemServiceVerifiesAnswerFromIndexedEvidence(t *testing.T) {
-	t.Parallel()
-	store := newPromptHandlerChatStore()
-	svc := &zeroMemService{
-		chat:     store,
-		embedder: zeromem.NewHashEmbedder(),
-		selector: answerVerifierSelector{},
-		indexes:  map[int64]*zeromem.Index{},
-		syncDone: map[int64]chan struct{}{},
-	}
-	verification, evidenceCount, err := svc.VerifyZeroMemAnswerFromIndex(context.Background(), 42, "Where do I live?", "Jersey City")
-	require.NoError(t, err)
-	assert.Equal(t, "supported", verification.Status)
-	assert.Equal(t, 0, evidenceCount)
 }
 
 func TestRenderZeroMemSectionStaysWithinBudget(t *testing.T) {
@@ -496,7 +513,8 @@ func TestRenderZeroMemSectionStaysWithinBudget(t *testing.T) {
 			t.Parallel()
 			res := zeromem.QueryResult{Route: zeromem.RouteRelational, Evidence: tt.evidence}
 			res.SemanticProfile.FallbackReason = "disabled"
-			text, items := renderZeroMemSection(res, tt.maxTokens)
+			text, passages := renderZeroMemSection(res, tt.maxTokens)
+			items := len(passages)
 			for _, want := range tt.wantContain {
 				if !strings.Contains(text, want) {
 					t.Fatalf("expected %q in section:\n%s", want, text)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"manifold/internal/agent/inputrequest"
+	"manifold/internal/agent/memory"
 	"manifold/internal/durable"
 	"manifold/internal/llm"
 	"manifold/internal/llm/budget"
@@ -201,6 +202,20 @@ func (e *Engine) checkpointedToolResult(ctx context.Context, step int, tc llm.To
 		observability.LoggerWithTrace(ctx).Warn().Err(err).Str("tool", tc.Name).Str("tool_id", tc.ID).Int("step", step).Msg("engine_tool_checkpoint_load_failed")
 		return llm.Message{}, false
 	}
+	if found && e.Checkpointer != nil && (tc.Name == "run_cli" || tc.Name == "code_qa_run") {
+		var checks []memory.CheckEvidence
+		if restored, err := e.loadCheckpoint(ctx, toolCheckpointKey(step, tc.ID)+"/checks", &checks); restored && err == nil {
+			if log, _ := ctx.Value(checkLogKey{}).(*runCheckLog); log != nil {
+				log.mu.Lock()
+				for _, c := range checks {
+					if len(log.checks) < 64 {
+						log.checks = append(log.checks, c)
+					}
+				}
+				log.mu.Unlock()
+			}
+		}
+	}
 	return checkpoint, found
 }
 
@@ -273,6 +288,19 @@ func (e *Engine) executeToolCallForStep(ctx context.Context, tc llm.ToolCall, st
 	}
 	toolMsg := e.toolResultMessage(ctx, tc, payload)
 	if step >= 0 {
+		if e.Checkpointer != nil && (tc.Name == "run_cli" || tc.Name == "code_qa_run") {
+			var own []memory.CheckEvidence
+			for _, c := range runChecks(ctx) {
+				if c.CallID == tc.ID {
+					own = append(own, c)
+				}
+			}
+			if len(own) > 0 {
+				if err := e.saveCheckpoint(ctx, toolCheckpointKey(step, tc.ID)+"/checks", own); err != nil {
+					return llm.Message{}, err
+				}
+			}
+		}
 		if err := e.saveCheckpoint(ctx, toolCheckpointKey(step, tc.ID), toolMsg); err != nil {
 			observability.LoggerWithTrace(ctx).Warn().Err(err).Str("tool", tc.Name).Str("tool_id", tc.ID).Int("step", step).Msg("engine_tool_checkpoint_save_failed")
 		}
@@ -364,7 +392,11 @@ func (e *Engine) executeToolCallPayload(ctx context.Context, tc llm.ToolCall) (p
 		event = event.Str("args", string(redactedArgs)).Bool("args_json_valid", false)
 	}
 	event.Msg("engine_tool_call")
-	return e.Tools.Dispatch(ctx, tc.Name, tc.Args)
+	payload, err = e.Tools.Dispatch(ctx, tc.Name, tc.Args)
+	if err == nil {
+		recordToolChecks(ctx, e.ProjectID, tc, payload)
+	}
+	return payload, err
 }
 
 func (e *Engine) evaluateToolPolicy(ctx context.Context, tc llm.ToolCall) policy.Decision {

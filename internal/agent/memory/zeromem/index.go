@@ -39,6 +39,9 @@ type QueryResult struct {
 
 // QueryOptions tunes one retrieval.
 type QueryOptions struct {
+	Validate func(context.Context, []Turn) (map[string]bool, error)
+	// Deterministic disables semantic profiling and selection for this query.
+	Deterministic bool
 	// TopK overrides the configured evidence budget when positive.
 	TopK int
 	// Exclude reports turns the caller already has, such as turns quoted
@@ -112,6 +115,9 @@ func NewIndex(cfg Config, embedder Embedder, ner EntityExtractor) *Index {
 // IngestTurn indexes one interaction turn. Turns must arrive in chronological
 // order per session; duplicate turn ids are skipped.
 func (ix *Index) IngestTurn(ctx context.Context, id, sessionID, speaker, text string, ts int64) error {
+	return ix.IngestProjectTurn(ctx, id, sessionID, "", speaker, text, ts)
+}
+func (ix *Index) IngestProjectTurn(ctx context.Context, id, sessionID, projectID, speaker, text string, ts int64) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("zeromem: empty turn text")
 	}
@@ -169,7 +175,7 @@ func (ix *Index) IngestTurn(ctx context.Context, id, sessionID, speaker, text st
 		ix.entityVecs = append(ix.entityVecs, entityVectors[entity.Canon])
 	}
 	ix.sessionSeq[sessionID]++
-	turn := Turn{
+	turn := Turn{ProjectID: projectID,
 		ID:          id,
 		SessionID:   sessionID,
 		SessionTurn: ix.sessionSeq[sessionID],
@@ -247,6 +253,9 @@ func (ix *Index) QueryWith(ctx context.Context, query string, opts QueryOptions)
 	profile := ix.Profile(query)
 	ix.mu.RLock()
 	baseCfg := ix.cfg
+	if opts.Deterministic {
+		baseCfg.Semantic.Mode = "off"
+	}
 	profiler := ix.profiler
 	hasTurns := len(ix.turns) > 0
 	ix.mu.RUnlock()
@@ -290,6 +299,9 @@ func (ix *Index) QueryWith(ctx context.Context, query string, opts QueryOptions)
 	turns := ix.turns
 	sessionOrder := ix.sessionOrder
 	cfg := ix.cfg
+	if opts.Deterministic {
+		cfg.Semantic.Mode = "off"
+	}
 	snapshotRevision := ix.revision
 	if topK > 0 {
 		cfg.TopK = topK
@@ -367,14 +379,24 @@ func (ix *Index) QueryWith(ctx context.Context, query string, opts QueryOptions)
 		})
 	}
 	result.ExcludedTurns = len(excluded)
+	selector := ix.selector
+	ix.mu.RUnlock()
+	if opts.Validate != nil && len(closed) > 0 {
+		var sources []Turn
+		for _, item := range closed {
+			sources = append(sources, turns[item.Turn])
+		}
+		valid, err := opts.Validate(ctx, sources)
+		if err != nil {
+			return QueryResult{}, err
+		}
+		closed = slices.DeleteFunc(closed, func(item Selected) bool { return !valid[turns[item.Turn].ID] })
+	}
 	candidates := semanticCandidates(closed, turns)
 	result.CandidateTurnIDs = make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
 		result.CandidateTurnIDs = append(result.CandidateTurnIDs, turns[candidate.ID].ID)
 	}
-	selector := ix.selector
-	ix.mu.RUnlock()
-
 	selected := SemanticSelection{FallbackReason: "disabled", CandidateCount: len(candidates), QuestionVersion: cfg.Semantic.QuestionVersion, ThresholdProfile: cfg.Semantic.ThresholdProfile}
 	semanticSet := closed
 	if modeEnabled(cfg.Semantic.Mode) && selector == nil {
@@ -384,7 +406,11 @@ func (ix *Index) QueryWith(ctx context.Context, query string, opts QueryOptions)
 		selection, selectErr := selector.Select(ctx, query, profile, candidates, cfg.TopK)
 		selected = selection
 		if selectErr == nil && selection.Applied && strings.EqualFold(strings.TrimSpace(cfg.Semantic.Mode), "active") {
-			semanticSet = inRangeSelections(selection.Selected, len(turns))
+			approved := map[uint32]bool{}
+			for _, item := range closed {
+				approved[item.Turn] = true
+			}
+			semanticSet = slices.DeleteFunc(inRangeSelections(selection.Selected, len(turns)), func(item Selected) bool { return !approved[item.Turn] })
 		} else if selectErr != nil {
 			selected.FallbackReason = "evaluation_error"
 		}

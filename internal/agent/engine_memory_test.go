@@ -204,7 +204,7 @@ func TestRunWithReMemStoresStructuredFeedback(t *testing.T) {
 		if len(saved) != 1 || saved[0] == nil {
 			t.Fatalf("expected one saved memory, got %#v", saved)
 		}
-		if saved[0].StructuredFeedback == nil || saved[0].StructuredFeedback.Type != memory.FeedbackSuccess || !saved[0].StructuredFeedback.Correct {
+		if saved[0].StructuredFeedback == nil || saved[0].StructuredFeedback.Type != "completed_unverified" || saved[0].StructuredFeedback.Correct {
 			t.Fatalf("expected structured success feedback, got %#v", saved[0].StructuredFeedback)
 		}
 	case <-time.After(2 * time.Second):
@@ -245,7 +245,7 @@ func (p *learningMemoryProvider) ChatStream(_ context.Context, msgs []llm.Messag
 	return nil
 }
 
-func TestEvolvingMemoryImprovesSecondSimilarRun(t *testing.T) {
+func TestEvolvingMemoryWithholdsUnsupportedLesson(t *testing.T) {
 	t.Parallel()
 
 	provider := &learningMemoryProvider{}
@@ -284,7 +284,7 @@ func TestEvolvingMemoryImprovesSecondSimilarRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second RunStream failed: %v", err)
 	}
-	if second != "beta" {
-		t.Fatalf("expected second run to use memory and return beta, got %q", second)
+	if second != "alpha" {
+		t.Fatalf("expected unverified lesson to be withheld, got %q", second)
 	}
 }

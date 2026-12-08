@@ -87,7 +87,7 @@ func (em *EvolvingMemory) isProtectedByQualityFloor(entry *MemoryEntry) bool {
 	if entry == nil || em.pruneQualityFloor <= 0 || entry.AccessCount < em.pruneQualityFloor {
 		return false
 	}
-	return entry.StructuredFeedback != nil && entry.StructuredFeedback.Type == FeedbackSuccess
+	return entry.StructuredFeedback != nil && !isUnverifiedCompletion(entry.StructuredFeedback) && entry.StructuredFeedback.Type == FeedbackSuccess
 }
 
 func (em *EvolvingMemory) computeRelevanceScore(now time.Time, entry *MemoryEntry) float64 {
@@ -216,8 +216,12 @@ func (em *EvolvingMemory) scoreComponents(sim float64, entry *MemoryEntry, now t
 	}
 }
 
+func isUnverifiedCompletion(f *StructuredFeedback) bool {
+	return f != nil && (f.Type == "completed_unverified" || f.Message == "Task completed successfully")
+}
+
 func qualityWeight(feedback *StructuredFeedback, weights RankingWeights) float64 {
-	if feedback == nil {
+	if feedback == nil || isUnverifiedCompletion(feedback) {
 		return 1
 	}
 	switch feedback.Type {

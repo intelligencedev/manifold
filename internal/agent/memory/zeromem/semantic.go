@@ -85,12 +85,13 @@ type AnswerVerifier interface {
 // snapshot. It never creates or rewrites evidence; code keeps ownership of
 // source IDs, scope, thresholds, and suppression policy.
 type JevSelector struct {
-	evaluator JudgmentEvaluator
-	cfg       SemanticConfig
-	sem       chan struct{}
-	stateMu   sync.Mutex
-	failures  int
-	openUntil time.Time
+	RedactText func(string) string
+	evaluator  JudgmentEvaluator
+	cfg        SemanticConfig
+	sem        chan struct{}
+	stateMu    sync.Mutex
+	failures   int
+	openUntil  time.Time
 }
 
 // NewJevSelector constructs a selector. A nil evaluator is treated as an
@@ -102,6 +103,20 @@ func NewJevSelector(evaluator JudgmentEvaluator, cfg SemanticConfig) *JevSelecto
 
 // Profile asks three independent questions about the query in one request.
 // Exact dates, identifiers, and access boundaries remain code-owned.
+func (s *JevSelector) outgoing(text string) string {
+	if s.RedactText != nil {
+		text = s.RedactText(text)
+	}
+	return clipSemanticText(text, s.cfg.MaxTextBytes)
+}
+func (s *JevSelector) outgoingList(values []string) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = s.outgoing(v)
+	}
+	return out
+}
+
 func (s *JevSelector) Profile(ctx context.Context, query string, base QueryProfile) (QueryProfile, SemanticSelection, error) {
 	started := time.Now()
 	diag := SemanticSelection{QuestionVersion: "zeromem-v2", ThresholdProfile: "phase1-default"}
@@ -116,6 +131,7 @@ func (s *JevSelector) Profile(ctx context.Context, query string, base QueryProfi
 		return base, diag, err
 	}
 	defer s.release()
+	query = s.outgoing(query)
 	diag.QuestionVersion = s.cfg.QuestionVersion
 	diag.ThresholdProfile = s.cfg.ThresholdProfile
 	questions := map[string]judgment.Question{
@@ -150,10 +166,10 @@ func (s *JevSelector) Profile(ctx context.Context, query string, base QueryProfi
 		"query": query,
 		"deterministic_profile": map[string]any{
 			"answer_type":       answerTypeName(base.AnswerType),
-			"subjects":          append([]string(nil), base.Subjects...),
-			"keywords":          append([]string(nil), base.Keywords...),
+			"subjects":          s.outgoingList(base.Subjects),
+			"keywords":          s.outgoingList(base.Keywords),
 			"aggregation":       base.Aggregation,
-			"temporal_mentions": append([]string(nil), base.Temporal.Mentions...),
+			"temporal_mentions": s.outgoingList(base.Temporal.Mentions),
 		},
 	}
 	diag.QuestionCount = len(questions)
@@ -206,9 +222,14 @@ func (s *JevSelector) VerifyAnswer(ctx context.Context, query, answer string, ev
 	if ctx == nil {
 		return AnswerVerification{}, fmt.Errorf("zeromem: answer verification requires context")
 	}
+	if len(evidence) == 0 {
+		return AnswerVerification{FallbackReason: "no_evidence"}, nil
+	}
+	query = s.outgoing(query)
+	answer = s.outgoing(answer)
 	boundedEvidence := make([]string, 0, len(evidence))
 	for _, passage := range evidence {
-		boundedEvidence = append(boundedEvidence, clipSemanticText(passage, s.cfg.MaxTextBytes))
+		boundedEvidence = append(boundedEvidence, s.outgoing(passage))
 	}
 	if err := s.acquire(ctx); err != nil {
 		return AnswerVerification{FallbackReason: "canceled"}, err
@@ -422,6 +443,8 @@ func (s *JevSelector) Select(ctx context.Context, query string, profile QueryPro
 	// State carries each candidate's text once. Questions refer to candidates
 	// by their position in `candidates` rather than repeating the text, which
 	// keeps input tokens proportional to the candidate set.
+	query = s.outgoing(query)
+	profile.Subjects = s.outgoingList(profile.Subjects)
 	stateCandidates := make([]map[string]any, 0, len(bounded))
 	position := make(map[uint32]int, len(bounded))
 	for i, candidate := range bounded {
@@ -430,7 +453,7 @@ func (s *JevSelector) Select(ctx context.Context, query string, profile QueryPro
 			"id":                  fmt.Sprintf("c%d", candidate.ID),
 			"session_id":          candidate.SessionID,
 			"speaker":             candidate.Speaker,
-			"text":                clipSemanticText(candidate.Text, s.cfg.MaxTextBytes),
+			"text":                s.outgoing(candidate.Text),
 			"timestamp":           candidate.TS,
 			"role":                string(candidate.Role),
 			"anchor":              fmt.Sprintf("c%d", candidate.Anchor),

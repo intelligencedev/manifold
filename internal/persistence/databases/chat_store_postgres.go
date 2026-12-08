@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     duration_ms BIGINT NULL
 );
 
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS project_id TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS chat_messages_session_created_idx ON chat_messages(session_id, created_at);
 CREATE INDEX IF NOT EXISTS chat_messages_previous_user_idx ON chat_messages(session_id, created_at, id) WHERE lower(btrim(role)) = 'user';
 

@@ -74,6 +74,13 @@ CREATE TABLE IF NOT EXISTS evolving_memory_archive (
 CREATE INDEX IF NOT EXISTS evolving_memory_archive_user_session_idx
 	ON evolving_memory_archive(user_id, session_id, archived_at);
 `)
+	if err != nil {
+		return err
+	}
+	if err = ensureSQLiteColumn(ctx, s.db, "evolving_memories", "project_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS evolving_memories_project_idx ON evolving_memories(user_id,project_id,scope)")
 	return err
 }
 
@@ -83,7 +90,7 @@ func (s *sqliteEvolvingMemoryStore) Load(ctx context.Context, userID int64, sess
 	}
 	sessionID = normalizeMemorySessionID(sessionID)
 	rows, err := s.db.QueryContext(ctx, sqliteEvolvingSelectSQL+`
-WHERE user_id = ? AND session_id = ? AND scope = 'session'
+WHERE user_id = ? AND session_id = ? AND scope IN ('session','project')
 	AND (expires_at IS NULL OR expires_at > ?)
 ORDER BY created_at ASC, id ASC`, userID, sessionID, time.Now().UTC())
 	if err != nil {
@@ -361,9 +368,9 @@ func (s *sqliteEvolvingMemoryStore) loadSearchEntries(ctx context.Context, userI
 	sessionID = normalizeMemorySessionID(sessionID)
 	rows, err := s.db.QueryContext(ctx, sqliteEvolvingSelectSQL+`
 WHERE user_id = ?
-	AND ((session_id = ? AND scope = 'session') OR scope = 'user')
+	AND ((session_id = ? AND scope IN ('session','project') AND (project_id='' OR project_id=?)) OR (scope='project' AND project_id<>'' AND project_id=? AND ?) OR (scope='user' AND memory_type<>'procedural' AND (project_id='' OR project_id=?)))
 	AND (expires_at IS NULL OR expires_at > ?)
-ORDER BY created_at ASC, id ASC`, userID, sessionID, time.Now().UTC())
+ORDER BY created_at ASC, id ASC`, userID, sessionID, memory.MemoryProject(ctx), memory.MemoryProject(ctx), memory.ProjectReuseEnabled(ctx), memory.MemoryProject(ctx), time.Now().UTC())
 	if err != nil {
 		return nil, err
 	}
@@ -376,9 +383,9 @@ func upsertSQLiteStoredMemoryRecord(ctx context.Context, tx *sql.Tx, userID int6
 INSERT INTO evolving_memories (
 	id, user_id, session_id, input, output, feedback, summary, raw_trace, embedding,
 	metadata, structured_feedback, memory_type, strategy_card, scope, expires_at,
-	access_count, last_accessed_at, relevance_score, created_at
+	access_count, last_accessed_at, relevance_score, created_at,project_id
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
 	user_id = excluded.user_id,
 	session_id = excluded.session_id,
@@ -397,10 +404,10 @@ ON CONFLICT(id) DO UPDATE SET
 	access_count = excluded.access_count,
 	last_accessed_at = excluded.last_accessed_at,
 	relevance_score = excluded.relevance_score,
-	created_at = excluded.created_at
+	created_at = excluded.created_at WHERE evolving_memories.user_id=excluded.user_id AND evolving_memories.session_id=excluded.session_id AND evolving_memories.project_id=excluded.project_id
 `, record.ID.String(), userID, sessionID, record.Input, record.Output, record.Feedback, record.Summary, record.RawTrace, string(record.Embedding),
 		string(record.Metadata), nullableJSONText(record.StructuredFeedback), record.MemoryType, record.StrategyCard, record.Scope, record.ExpiresAt,
-		record.AccessCount, record.LastAccessedAt, record.RelevanceScore, record.CreatedAt)
+		record.AccessCount, record.LastAccessedAt, record.RelevanceScore, record.CreatedAt, record.ProjectID)
 	return err
 }
 

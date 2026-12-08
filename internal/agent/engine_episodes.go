@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/artifact"
 	"manifold/internal/agent/memory/belief"
@@ -17,6 +18,7 @@ import (
 )
 
 type runEpisodeRecord struct {
+	checks          []memory.CheckEvidence
 	startedAt       time.Time
 	userInput       string
 	final           string
@@ -29,6 +31,7 @@ func (e *Engine) recordMemoryEpisode(ctx context.Context, record runEpisodeRecor
 	if e == nil {
 		return ""
 	}
+	record.checks = runChecks(ctx)
 	if e.Memory != nil && !e.DisableMemory {
 		runtime := e.Memory.Clone()
 		e.Memory = runtime
@@ -41,12 +44,14 @@ func (e *Engine) recordMemoryEpisode(ctx context.Context, record runEpisodeRecor
 				userInput:       episode.UserInput,
 				final:           episode.Final,
 				runErr:          episode.RunErr,
+				checks:          episode.Checks,
 				evolvingEntryID: evolvingEntryID,
 				reasoningTrace:  episode.ReasoningTrace,
 			})
 			return nil
 		}
 		entryID, err := runtime.RecordEpisode(ctx, memory.EpisodeRecord{
+			Checks:         record.checks,
 			StartedAt:      record.startedAt,
 			UserInput:      record.userInput,
 			Final:          record.final,
@@ -74,9 +79,13 @@ func (e *Engine) recordRunEpisode(ctx context.Context, record runEpisodeRecord) 
 		return
 	}
 	now := time.Now().UTC()
-	outcome := "success"
-	outcomeSignal := "implicit_success"
-	metadata := map[string]any{"finalLength": len(record.final)}
+	outcome := "completed"
+	outcomeSignal := "unverified_completion"
+	metadata := map[string]any{"finalLength": len(record.final), "outcomeSource": e.OutcomeSource, "assessmentVersion": 1}
+	if checks := record.checks; len(checks) > 0 {
+		metadata["checks"] = checks
+		outcomeSignal = "observed_checks"
+	}
 	if record.runErr != nil {
 		outcome = "error"
 		outcomeSignal = "runtime_error"
@@ -276,6 +285,11 @@ func (e *Engine) distillBeliefs(ctx context.Context, episode belief.Episode, use
 	}
 	applied := make([]belief.Belief, 0, len(candidates))
 	for _, candidate := range candidates {
+		// An assistant-authored completion cannot corroborate a belief. Keep the
+		// candidate in the audit trail until independent evidence binds to the claim.
+		if (episode.OutcomeSignal == "unverified_completion" || episode.OutcomeSignal == "observed_checks" || episode.OutcomeSignal == "runtime_error" || episode.OutcomeSignal == "implicit_success") && !strings.EqualFold(strings.TrimSpace(candidate.Statement), strings.TrimSpace(userInput)) {
+			continue
+		}
 		item, err := belief.ApplyCandidate(ctx, e.BeliefStore, episode, candidate)
 		if err != nil {
 			observability.LoggerWithTrace(ctx).Warn().Err(err).Str("episode_id", episode.ID).Msg("belief_candidate_apply_failed")
@@ -287,8 +301,10 @@ func (e *Engine) distillBeliefs(ctx context.Context, episode belief.Episode, use
 		applied = append(applied, item)
 		e.linkCandidateAudit(ctx, episode, candidate, item)
 	}
-	e.promoteEligibleBeliefs(ctx, applied)
-	e.compileEnforceableBeliefs(ctx, applied, belief.Promotion{})
+	if episode.OutcomeSignal != "unverified_completion" && episode.OutcomeSignal != "observed_checks" && episode.OutcomeSignal != "implicit_success" && episode.OutcomeSignal != "runtime_error" {
+		e.promoteEligibleBeliefs(ctx, applied)
+		e.compileEnforceableBeliefs(ctx, applied, belief.Promotion{})
+	}
 	e.ingestBeliefsMagma(ctx, episode, applied)
 	observability.LoggerWithTrace(ctx).Info().Int("candidate_count", len(candidates)).Str("episode_id", episode.ID).Msg("belief_distillation_applied")
 }
@@ -454,7 +470,7 @@ func (e *Engine) storeExperience(ctx context.Context, userInput, final string, r
 	if e == nil || e.DisableEvolvingMemory || e.EvolvingMemory == nil {
 		return ""
 	}
-	if len(strings.TrimSpace(userInput)) < 20 {
+	if len(strings.TrimSpace(userInput)) < 20 && len(runChecks(ctx)) == 0 {
 		return ""
 	}
 	if strings.TrimSpace(final) == "" && runErr == nil {
@@ -462,9 +478,12 @@ func (e *Engine) storeExperience(ctx context.Context, userInput, final string, r
 	}
 
 	log := observability.LoggerWithTrace(ctx)
-	log.Info().Str("user_input", userInput).Int("response_len", len(final)).Msg("evolving_memory_store_triggered")
+	log.Info().Int("input_bytes", len(userInput)).Int("response_len", len(final)).Msg("evolving_memory_store_triggered")
 
 	feedback, structuredFB := deriveMemoryFeedback(final, runErr)
+	structuredFB.Checks = runChecks(ctx)
+	structuredFB.Source = e.OutcomeSource
+	structuredFB.AssessmentVersion = 1
 	storedOutput := final
 	if runErr != nil {
 		if strings.TrimSpace(storedOutput) != "" {
@@ -478,6 +497,9 @@ func (e *Engine) storeExperience(ctx context.Context, userInput, final string, r
 		bgCtx = trace.ContextWithSpanContext(bgCtx, span.SpanContext())
 	}
 	entryID := uuid.NewString()
+	if e.OutcomeSource.AssistantID != "" {
+		entryID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(fmt.Sprintf("%d/%s/%s", e.UserID, e.SessionID, e.OutcomeSource.AssistantID))).String()
+	}
 	bgCtx = memory.WithEntryID(bgCtx, entryID)
 
 	go func(ctx context.Context, input, response, fb string, sfb *memory.StructuredFeedback, traceMsgs []string) {
@@ -521,10 +543,10 @@ func deriveMemoryFeedback(final string, runErr error) (string, *memory.Structure
 			Message:      "Task ended without a complete final response",
 		}
 	}
-	return string(memory.FeedbackSuccess), &memory.StructuredFeedback{
-		Type:         memory.FeedbackSuccess,
-		Correct:      true,
+	return "completed_unverified", &memory.StructuredFeedback{
+		Type:         "completed_unverified",
+		Correct:      false,
 		ProgressRate: 1.0,
-		Message:      "Task completed successfully",
+		Message:      "Run completed without independent verification of the final answer",
 	}
 }

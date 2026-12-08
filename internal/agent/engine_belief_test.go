@@ -123,7 +123,7 @@ func TestRunStreamStoresBeliefEpisode(t *testing.T) {
 	if store.episode.SessionID != "session-1" || store.episode.UserID != 7 {
 		t.Fatalf("unexpected episode identity: session=%q user=%d", store.episode.SessionID, store.episode.UserID)
 	}
-	if store.episode.Outcome != "success" || store.episode.OutcomeSignal != "implicit_success" {
+	if store.episode.Outcome != "completed" || store.episode.OutcomeSignal != "unverified_completion" {
 		t.Fatalf("unexpected episode outcome: %q %q", store.episode.Outcome, store.episode.OutcomeSignal)
 	}
 	if store.episode.EndedAt == nil {
@@ -165,14 +165,8 @@ func TestRunStreamAppliesBeliefDistillation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SearchBeliefs: %v", err)
 	}
-	if len(results) != 1 {
-		t.Fatalf("expected one distilled belief, got %d", len(results))
-	}
-	if results[0].Belief.Confidence >= 0.5 {
-		t.Fatalf("implicit success should remain low confidence, got %f", results[0].Belief.Confidence)
-	}
-	if results[0].Belief.EvidenceFor != 1 {
-		t.Fatalf("expected one evidence_for count, got %d", results[0].Belief.EvidenceFor)
+	if len(results) != 0 {
+		t.Fatalf("unverified assistant answer became an active belief: %v", results)
 	}
 }
 
@@ -195,7 +189,7 @@ func TestRunStreamMirrorsDistilledBeliefToMagma(t *testing.T) {
 		BeliefMagmaSink: sink,
 	}
 
-	if _, err := eng.RunStream(context.Background(), "summarize memory", nil); err != nil {
+	if _, err := eng.RunStream(context.Background(), provider.streamResponse, nil); err != nil {
 		t.Fatalf("RunStream failed: %v", err)
 	}
 	if sink.item.ID == "" {

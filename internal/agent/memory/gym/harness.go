@@ -82,6 +82,7 @@ func NewEnv(ctx context.Context, sc Scenario, knobs Knobs) (*Env, error) {
 		return nil, err
 	}
 	env.Runtime = env.newRuntime(sc.Seed.Policies)
+	env.Runtime.ZeroMem = sc.Seed.ZeroMem
 	return env, nil
 }
 

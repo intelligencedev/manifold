@@ -434,12 +434,18 @@ func (a *app) evolvingMemoryConfig(cfg *config.Config, memLLM llmpkg.Provider, m
 		MinRelevance:                 cfg.EvolvingMemory.MinRelevance,
 		Reranker:                     reranker,
 		PruneQualityFloor:            cfg.EvolvingMemory.PruneQualityFloor,
-		PromotionAccessThreshold:     cfg.EvolvingMemory.PromotionAccessThreshold,
-		JanitorInterval:              storeJanitorInterval,
-		Metrics:                      memory.NewMemoryMetrics(),
-		Store:                        evStore,
-		UserID:                       systemUserID,
-		MagmaSink:                    magmaSink,
+		ProjectReuseSetting: func() bool {
+			if v := a.projectReuseOverride.Load(); v != nil {
+				return *v
+			}
+			return cfg.EvolvingMemory.ProjectReuse
+		},
+		PromotionAccessThreshold: cfg.EvolvingMemory.PromotionAccessThreshold,
+		JanitorInterval:          storeJanitorInterval,
+		Metrics:                  memory.NewMemoryMetrics(),
+		Store:                    evStore,
+		UserID:                   systemUserID,
+		MagmaSink:                magmaSink,
 	}
 }
 

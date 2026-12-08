@@ -137,7 +137,9 @@ func appendStoredContextMessages(log interface {
 }, history []llm.Message, messages []persistence.ChatMessage) []llm.Message {
 	for i, msg := range messages {
 		log.Debug().Int("index", i).Str("role", msg.Role).Int("content_len", len(msg.Content)).Str("content_preview", truncate(msg.Content, 100)).Msg("build_context_message")
-		history = append(history, storedContextMessage(msg))
+		turn := storedContextMessage(msg)
+		turn.StoredMessageID = msg.ID
+		history = append(history, turn)
 	}
 	return history
 }

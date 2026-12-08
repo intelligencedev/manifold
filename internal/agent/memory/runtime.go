@@ -89,9 +89,10 @@ type ZeroMemRetriever interface {
 
 // ZeroMemRequest identifies the querying tenant and session.
 type ZeroMemRequest struct {
-	Query     string
-	UserID    int64
-	SessionID string
+	ProjectID, PriorUserTurn string
+	Query                    string
+	UserID                   int64
+	SessionID                string
 	// MaxTokens bounds the rendered evidence section. Zero means unbounded.
 	MaxTokens int
 	// InPrompt holds the verbatim message contents already in the live
@@ -109,7 +110,10 @@ type ZeroMemContext struct {
 // ZeroMemDiagnostics exposes the bounded semantic stage without exposing SDK
 // response types. It is attached to the runtime lane so clients can measure
 // shadow evaluations and fallback behavior without parsing prompt text.
+type RenderedPassage struct{ ID, Text string }
+
 type ZeroMemDiagnostics struct {
+	Passages           []RenderedPassage `json:"-"`
 	CandidateCount     int
 	QuestionCount      int
 	Applied            bool
@@ -147,12 +151,13 @@ type MagmaContext struct {
 }
 
 type Request struct {
-	UserInput   string
-	UserID      int64
-	SessionID   string
-	ProjectID   string
-	ObjectiveID string
-	Role        string
+	PriorUserTurn string
+	UserInput     string
+	UserID        int64
+	SessionID     string
+	ProjectID     string
+	ObjectiveID   string
+	Role          string
 	// PromptTexts are the verbatim message contents already in the prompt,
 	// including UserInput. Lanes that quote raw history skip these.
 	PromptTexts []string
@@ -184,6 +189,7 @@ type LaneDiagnostics struct {
 }
 
 type EpisodeRecord struct {
+	Checks         []CheckEvidence
 	StartedAt      time.Time
 	UserInput      string
 	Final          string
@@ -251,6 +257,7 @@ func (r *Runtime) PrepareContext(ctx context.Context, req Request) (ContextBlock
 		return ContextBlock{}, diag, nil
 	}
 
+	ctx = WithMemoryProject(ctx, req.ProjectID)
 	sections := r.collectContextSections(ctx, req, r.laneTimeout(), &diag)
 	block := buildRuntimeContext(orderedRuntimeSections(sections), maxRuntimeTokens(r.Config.MaxTokensPerPrompt))
 	diag.DurationMs = time.Since(start).Milliseconds()
@@ -495,6 +502,7 @@ func (r *Runtime) retrieveZeroMemContext(ctx context.Context, req Request) (stri
 
 func (r *Runtime) retrieveZeroMemDetailedContext(ctx context.Context, req Request) (runtimeLaneOutput, error) {
 	zmCtx, err := r.ZeroMem.RetrieveZeroMemEvidence(ctx, ZeroMemRequest{
+		ProjectID: req.ProjectID, PriorUserTurn: req.PriorUserTurn,
 		Query:     req.UserInput,
 		UserID:    req.UserID,
 		SessionID: req.SessionID,
@@ -520,9 +528,9 @@ func (r *Runtime) retrieveEvolvingContext(ctx context.Context, req Request) (str
 	return r.Evolving.SynthesizeScored(ctx, req.UserInput, retrieved), len(retrieved), nil
 }
 
-func (r *Runtime) retrieveRecentContext(context.Context) (string, int, error) {
-	text := r.Evolving.BuildExpRecentContext()
-	return text, len(r.Evolving.GetRecentWindow()), nil
+func (r *Runtime) retrieveRecentContext(ctx context.Context) (string, int, error) {
+	text := r.Evolving.RecentProjectContext(ctx)
+	return text, len(r.Evolving.recentWindow(ctx)), nil
 }
 
 func (r *Runtime) RecordEpisode(ctx context.Context, record EpisodeRecord) (string, error) {

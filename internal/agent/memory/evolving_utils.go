@@ -51,7 +51,10 @@ func limitUTF8Bytes(s string, maxBytes int) string {
 	return truncated
 }
 
-func redactPII(s string) string {
+func redactPII(s string) string { return RedactMemoryText(s) }
+
+// RedactMemoryText masks common personal identifiers and credentials before inference.
+func RedactMemoryText(s string) string {
 	if s == "" {
 		return s
 	}
@@ -141,6 +144,7 @@ func cloneEntry(entry *MemoryEntry) *MemoryEntry {
 	}
 	if entry.StructuredFeedback != nil {
 		feedbackCopy := *entry.StructuredFeedback
+		feedbackCopy.Checks = append([]CheckEvidence(nil), feedbackCopy.Checks...)
 		copyEntry.StructuredFeedback = &feedbackCopy
 	}
 	if entry.ExpiresAt != nil {

@@ -22,9 +22,9 @@ func upsertStoredMemoryRecord(ctx context.Context, tx txExecutor, userID int64, 
 INSERT INTO evolving_memories (
     id, user_id, session_id, input, output, feedback, summary, raw_trace,
 	embedding, embedding_vec, metadata, structured_feedback, memory_type, strategy_card,
-	scope, expires_at, access_count, last_accessed_at, relevance_score, created_at
+	scope, expires_at, access_count, last_accessed_at, relevance_score, created_at,project_id
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, '')::vector, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, '')::vector, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,$21)
 ON CONFLICT (id) DO UPDATE SET
     user_id = EXCLUDED.user_id,
     session_id = EXCLUDED.session_id,
@@ -44,10 +44,10 @@ ON CONFLICT (id) DO UPDATE SET
     access_count = EXCLUDED.access_count,
     last_accessed_at = EXCLUDED.last_accessed_at,
     relevance_score = EXCLUDED.relevance_score,
-    created_at = EXCLUDED.created_at`,
+    created_at = EXCLUDED.created_at WHERE evolving_memories.user_id=EXCLUDED.user_id AND evolving_memories.session_id=EXCLUDED.session_id AND evolving_memories.project_id=EXCLUDED.project_id`,
 		record.ID, userID, sessionID, record.Input, record.Output, record.Feedback, record.Summary, record.RawTrace,
 		record.Embedding, record.EmbeddingVector, record.Metadata, record.StructuredFeedback, record.MemoryType, record.StrategyCard,
-		record.Scope, record.ExpiresAt, record.AccessCount, record.LastAccessedAt, record.RelevanceScore, record.CreatedAt)
+		record.Scope, record.ExpiresAt, record.AccessCount, record.LastAccessedAt, record.RelevanceScore, record.CreatedAt, record.ProjectID)
 	return err
 }
 
@@ -76,6 +76,7 @@ func parseUUIDStrings(ids []string) ([]uuid.UUID, error) {
 }
 
 type storedMemoryEntry struct {
+	ProjectID          string
 	ID                 uuid.UUID
 	Input              string
 	Output             string
@@ -146,6 +147,7 @@ func encodeStoredMemoryEntry(entry *memory.MemoryEntry) (storedMemoryEntry, erro
 	}
 
 	return storedMemoryEntry{
+		ProjectID:          entry.SourceProject(),
 		ID:                 parsedID,
 		Input:              entry.Input,
 		Output:             entry.Output,

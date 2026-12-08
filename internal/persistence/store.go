@@ -275,6 +275,7 @@ type ChatSession struct {
 
 // ChatMessage is a single turn within a chat session.
 type ChatMessage struct {
+	ProjectID       string    `json:"projectId,omitempty"`
 	ID              string    `json:"id"`
 	SessionID       string    `json:"sessionId"`
 	Role            string    `json:"role"`

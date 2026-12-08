@@ -37,9 +37,10 @@ type GeneratedVideo struct {
 }
 
 type Message struct {
-	Role    string // "system" | "user" | "assistant" | "tool"
-	Content string
-	ToolID  string
+	StoredMessageID string `json:"-"` // Durable transcript identity, local to the application.
+	Role            string // "system" | "user" | "assistant" | "tool"
+	Content         string
+	ToolID          string
 	// ToolCalls are only set on assistant messages
 	ToolCalls []ToolCall
 	// Images carries inline image payloads from a provider or a tool.

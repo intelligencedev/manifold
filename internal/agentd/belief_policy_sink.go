@@ -71,7 +71,7 @@ func policyRecordForBelief(item belief.Belief, promotion belief.Promotion) (poli
 		Severity:      severity,
 		Statement:     item.Statement,
 		Targets:       policy.TargetSelector{Roles: []string{role}},
-		ApprovalState: policy.ApprovalApproved,
+		ApprovalState: policy.ApprovalProposed,
 		ActorUserID:   item.TenantID,
 		Metadata: map[string]any{
 			"source":                "belief_memory",

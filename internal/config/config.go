@@ -208,6 +208,7 @@ type MemoryConfig struct {
 // returned in configuration JSON; deployments should prefer an environment
 // expansion or secret-backed configuration.
 type ZeroMemConfig struct {
+	RetrievalPolicy      string  `yaml:"retrievalPolicy,omitempty" json:"retrievalPolicy,omitempty"`
 	InheritDecisions     bool    `yaml:"-" json:"-"`
 	Mode                 string  `yaml:"mode" json:"mode"`
 	Provider             string  `yaml:"provider" json:"provider"`
@@ -229,6 +230,7 @@ type ZeroMemConfig struct {
 }
 
 type MemoryRetrievalConfig struct {
+	ExcludeUserGraph   bool `yaml:"excludeUserGraph" json:"excludeUserGraph"`
 	MaxTokensPerPrompt int  `yaml:"maxTokensPerPrompt" json:"maxTokensPerPrompt"`
 	TimeoutMs          int  `yaml:"timeoutMs" json:"timeoutMs"`
 	IncludeRecent      bool `yaml:"includeRecent" json:"includeRecent"`

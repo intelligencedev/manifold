@@ -75,6 +75,7 @@ type MemoryScope string
 
 const (
 	MemoryScopeSession MemoryScope = "session"
+	MemoryScopeProject MemoryScope = "project"
 	MemoryScopeUser    MemoryScope = "user"
 	MemoryScopeTenant  MemoryScope = "tenant"
 )
@@ -98,14 +99,38 @@ var (
 	apiKeyPattern           = regexp.MustCompile(`(?i)\b(?:sk|pk|rk|ghp|gho|github_pat|xox[baprs]|AIza)[A-Za-z0-9_\-]{16,}\b`)
 )
 
-// StructuredFeedback provides detailed feedback signals beyond simple success/failure.
+// CheckEvidence records the outcome of one observed build or test target.
+type CheckEvidence struct {
+	Repository string    `json:"repository,omitempty"`
+	Revision   string    `json:"revision,omitempty"`
+	CallID     string    `json:"call_id"`
+	Tool       string    `json:"tool"`
+	Target     string    `json:"target"`
+	Ref        string    `json:"ref,omitempty"`
+	Project    string    `json:"project,omitempty"`
+	Digest     string    `json:"sha256"`
+	ObservedAt time.Time `json:"observed_at"`
+	Passed     bool      `json:"passed"`
+}
+
+type OutcomeSource struct {
+	RunID         string `json:"run_id,omitempty"`
+	AssistantID   string `json:"assistant_id,omitempty"`
+	UserMessageID string `json:"user_message_id,omitempty"`
+	ProjectID     string `json:"project_id,omitempty"`
+}
 type StructuredFeedback struct {
-	Type         FeedbackType `json:"type"`
-	Correct      bool         `json:"correct"`       // Binary correctness
-	ProgressRate float64      `json:"progress_rate"` // 0.0-1.0 for multi-turn tasks
-	StepsUsed    int          `json:"steps_used"`    // Step efficiency metric
-	StepsOptimal int          `json:"steps_optimal"` // Optimal steps (if known)
-	Message      string       `json:"message"`       // Human-readable feedback
+	Source            OutcomeSource   `json:"source,omitempty"`
+	UserObservation   string          `json:"user_observation,omitempty"`
+	ObservationID     string          `json:"observation_id,omitempty"`
+	AssessmentVersion int             `json:"assessment_version,omitempty"`
+	Checks            []CheckEvidence `json:"checks,omitempty"`
+	Type              FeedbackType    `json:"type"`
+	Correct           bool            `json:"correct"`       // Binary correctness
+	ProgressRate      float64         `json:"progress_rate"` // 0.0-1.0 for multi-turn tasks
+	StepsUsed         int             `json:"steps_used"`    // Step efficiency metric
+	StepsOptimal      int             `json:"steps_optimal"` // Optimal steps (if known)
+	Message           string          `json:"message"`       // Human-readable feedback
 }
 
 // MemoryEntry represents a structured experience from task execution.
@@ -289,6 +314,8 @@ type EvolvingMemory struct {
 	rankingWeights               RankingWeights
 	mmrLambda                    float64
 	reranker                     EvolvingMemoryReranker
+	projectReuse                 bool
+	projectReuseSetting          func() bool
 	promotionAccessThreshold     int
 	pruneQualityFloor            int
 	janitorInterval              time.Duration
@@ -372,6 +399,8 @@ type EvolvingMemoryConfig struct {
 	RankingWeights               RankingWeights
 	MMRLambda                    float64 // default 0.7
 	Reranker                     EvolvingMemoryReranker
+	ProjectReuse                 bool
+	ProjectReuseSetting          func() bool
 	PromotionAccessThreshold     int
 	PruneQualityFloor            int
 	JanitorInterval              time.Duration

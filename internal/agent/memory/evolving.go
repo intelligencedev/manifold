@@ -28,6 +28,8 @@ func NewEvolvingMemory(cfg EvolvingMemoryConfig) *EvolvingMemory {
 		rankingWeights:               resolved.rankingWeights,
 		mmrLambda:                    resolved.mmrLambda,
 		reranker:                     cfg.Reranker,
+		projectReuse:                 cfg.ProjectReuse,
+		projectReuseSetting:          cfg.ProjectReuseSetting,
 		promotionAccessThreshold:     resolved.promotionAccessThreshold,
 		pruneQualityFloor:            resolved.pruneQualityFloor,
 		janitorInterval:              resolved.janitorInterval,

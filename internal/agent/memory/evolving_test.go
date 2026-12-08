@@ -1638,7 +1638,7 @@ func TestRelevancePruneKeepsSuccessfulQualityFloor(t *testing.T) {
 	}
 }
 
-func TestSearchPromotesSuccessfulProceduralMemory(t *testing.T) {
+func TestAccessDoesNotPromoteProceduresAcrossProjects(t *testing.T) {
 	t.Parallel()
 
 	store := newRecordingDeltaEvolvingMemoryStore()
@@ -1671,12 +1671,12 @@ func TestSearchPromotesSuccessfulProceduralMemory(t *testing.T) {
 		t.Fatalf("Search failed: %v", err)
 	}
 	select {
-	case promoted := <-store.promoteCh:
-		if promoted != "promote-entry" {
-			t.Fatalf("expected promote-entry promotion, got %q", promoted)
-		}
+	case <-store.touchCh:
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for promotion")
+		t.Fatal("access update timed out")
+	}
+	if got := em.ExportMemories()[0].Scope; got != MemoryScopeSession {
+		t.Fatalf("access changed scope: %s", got)
 	}
 }
 
@@ -1804,5 +1804,26 @@ func TestNewEvolvingMemoryUsesConfiguredPersistDebounce(t *testing.T) {
 
 	if em.persistDelay != 75*time.Millisecond {
 		t.Fatalf("expected persist delay 75ms, got %s", em.persistDelay)
+	}
+}
+
+func TestPilotConfirmationRequiresScopedReply(t *testing.T) {
+	source := OutcomeSource{ProjectID: "project-a", AssistantID: "reply-1", RunID: "run-1"}
+	f := &StructuredFeedback{Type: "completed_unverified", Source: source, AssessmentVersion: 1}
+	em := NewEvolvingMemory(EvolvingMemoryConfig{})
+	em.entries = []*MemoryEntry{{ID: "lesson", Scope: MemoryScopeSession, StructuredFeedback: f}}
+	next := OutcomeSource{ProjectID: "project-b", UserMessageID: "confirmation"}
+	if em.RecordUserObservation(next, "reply-1", "that worked") {
+		t.Fatal("cross-project attachment")
+	}
+	next.ProjectID = "project-a"
+	if em.RecordUserObservation(next, "reply-2", "that worked") || em.RecordUserObservation(next, "reply-1", "thanks") {
+		t.Fatal("ambiguous confirmation")
+	}
+	if !em.RecordUserObservation(next, "reply-1", "That worked!") || f.ObservationID != "confirmation" || f.Correct {
+		t.Fatalf("unexpected assessment %+v", f)
+	}
+	if em.RecordUserObservation(next, "reply-1", "That worked!") {
+		t.Fatal("duplicate confirmation")
 	}
 }

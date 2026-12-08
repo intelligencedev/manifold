@@ -37,7 +37,34 @@ func (em *EvolvingMemory) SynthesizeScored(ctx context.Context, currentTask stri
 	var result strings.Builder
 	result.WriteString("## Past Relevant Experiences\n\n")
 
-	successes, cautions := partitionScoredRetrievedByOutcome(retrieved)
+	var eligible []ScoredMemoryEntry
+	var verifiedChecks []string
+	var unverified []ScoredMemoryEntry
+	for _, item := range retrieved {
+		if item.Entry != nil && item.Entry.Scope == MemoryScopeProject {
+			if summary := projectCheckSummary(item.Entry.StructuredFeedback); summary != "" {
+				verifiedChecks = append(verifiedChecks, summary)
+			}
+			continue
+		}
+		if item.Entry != nil && isUnverifiedCompletion(item.Entry.StructuredFeedback) {
+			unverified = append(unverified, item)
+		} else {
+			eligible = append(eligible, item)
+		}
+	}
+	if len(verifiedChecks) > 0 {
+		result.WriteString("## Verified Build Checks\n\n")
+		result.WriteString(strings.Join(verifiedChecks, "\n"))
+		result.WriteString("\n\n")
+	}
+	if len(unverified) > 0 {
+		result.WriteString("## Past Tasks With Unverified Outcomes\n\n")
+		for _, item := range unverified {
+			result.WriteString(formatExperience(item.Entry))
+		}
+	}
+	successes, cautions := partitionScoredRetrievedByOutcome(eligible)
 	if len(successes) > 0 {
 		result.WriteString("## Strategies That Worked\n\n")
 		for i, entry := range successes {
@@ -120,7 +147,21 @@ func formatScoredExperience(item ScoredMemoryEntry) string {
 
 // formatExperience converts a memory entry into a structured textual block (template S from paper).
 func formatExperience(entry *MemoryEntry) string {
+	if entry.Scope == MemoryScopeProject {
+		return projectCheckSummary(entry.StructuredFeedback) + "\n"
+	}
 	var s string
+	if isUnverifiedCompletion(entry.StructuredFeedback) {
+		f := entry.StructuredFeedback
+		s = fmt.Sprintf("Task: %s\n", truncate(entry.Input, 200))
+		if f.UserObservation != "" {
+			s += fmt.Sprintf("Reported outcome: %s\n", f.UserObservation)
+		}
+		for _, c := range f.Checks {
+			s += fmt.Sprintf("Observed check: %s (passed=%t)\n", c.Target, c.Passed)
+		}
+		return s
+	}
 	s += fmt.Sprintf("**Task:** %s\n", truncate(entry.Input, 200))
 	s += fmt.Sprintf("**Outcome:** %s\n", entry.Feedback)
 	if entry.MemoryType != "" {

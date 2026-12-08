@@ -19,14 +19,23 @@ func (e *Engine) augmentWithUnifiedMemory(ctx context.Context, userInput string,
 		return msgs
 	}
 	log := observability.LoggerWithTrace(ctx)
+	prior := ""
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m := msgs[i]
+		if m.Role == "user" && !strings.Contains(m.Content, currentRequestMarker) && !strings.HasPrefix(m.Content, runtimeContextMarker) && m.Content != userInput {
+			prior = strings.TrimSpace(strings.TrimPrefix(m.Content, historyContextPrefix))
+			break
+		}
+	}
 	block, diag, err := e.Memory.PrepareContext(ctx, memory.Request{
-		UserInput:   userInput,
-		UserID:      e.UserID,
-		SessionID:   e.SessionID,
-		ProjectID:   e.ProjectID,
-		ObjectiveID: e.ObjectiveID,
-		Role:        e.AgentRole,
-		PromptTexts: promptTexts(userInput, msgs),
+		PriorUserTurn: prior,
+		UserInput:     userInput,
+		UserID:        e.UserID,
+		SessionID:     e.SessionID,
+		ProjectID:     e.ProjectID,
+		ObjectiveID:   e.ObjectiveID,
+		Role:          e.AgentRole,
+		PromptTexts:   promptTexts(userInput, msgs),
 	})
 	if err != nil {
 		log.Warn().Err(err).Msg("unified_memory_prepare_failed")
@@ -41,6 +50,10 @@ func (e *Engine) augmentWithUnifiedMemory(ctx context.Context, userInput string,
 		Bool("truncated", block.Truncated).
 		Int64("duration_ms", diag.DurationMs).
 		Msg("unified_memory_context_added")
+	if d := diag.Lanes["zeromem"].ZeroMem; d != nil {
+		e.memoryCandidates = d.Passages
+		d.Passages = nil
+	}
 	e.emitMemoryContext(block, diag)
 	msgs = AddRuntimeContextToCurrentUserMessage(msgs, block.Text)
 	e.emitContextMetrics(ctx, msgs, ContextMetricPhaseMemoryAdded, []ContextMetricSegment{{Kind: ContextMetricKindMemory, Tokens: block.TokenEstimate}}, 0)
@@ -124,7 +137,7 @@ func (e *Engine) augmentWithMemory(ctx context.Context, userInput string, msgs [
 		})
 
 		log.Debug().Msg("evolving_memory_exprecent_starting")
-		recentContext = e.EvolvingMemory.BuildExpRecentContext()
+		recentContext = e.EvolvingMemory.RecentProjectContext(ctx)
 		if recentContext != "" {
 			log.Info().Int("context_len", len(recentContext)).Msg("evolving_memory_exprecent_used")
 		} else {

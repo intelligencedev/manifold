@@ -23,7 +23,7 @@ func (highConfidenceDistiller) Distill(context.Context, belief.DistillationInput
 	}}, nil
 }
 
-func TestRunStreamPromotesCorroboratedObjectiveBeliefToProject(t *testing.T) {
+func TestUnverifiedAnswerCannotPromoteObjectiveBelief(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -61,19 +61,9 @@ func TestRunStreamPromotesCorroboratedObjectiveBeliefToProject(t *testing.T) {
 	if _, err := eng.RunStream(ctx, "coordinate", nil); err != nil {
 		t.Fatalf("RunStream returned error: %v", err)
 	}
-	projectScope, ok, err := store.GetScope(ctx, 7, belief.ScopeKindProject, "project-1")
-	if err != nil || !ok {
-		t.Fatalf("expected project scope, ok=%v err=%v", ok, err)
-	}
-	results, err := store.SearchBeliefs(ctx, belief.SearchQuery{TenantID: 7, ScopeIDs: []string{projectScope.ID}, Query: "Transit", Statuses: []belief.BeliefStatus{belief.BeliefStatusActive}, Limit: 10})
-	if err != nil {
-		t.Fatalf("SearchBeliefs: %v", err)
-	}
-	if len(results) != 1 {
-		t.Fatalf("expected promoted project belief, got %d", len(results))
-	}
-	if results[0].Belief.Confidence >= 0.95 {
-		t.Fatalf("expected promotion confidence decay, got %f", results[0].Belief.Confidence)
+	_, ok, err := store.GetScope(ctx, 7, belief.ScopeKindProject, "project-1")
+	if err != nil || ok {
+		t.Fatalf("unverified run promoted project scope: ok=%v err=%v", ok, err)
 	}
 }
 

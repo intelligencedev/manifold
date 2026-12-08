@@ -40,22 +40,30 @@ func encodeOpenAIDecision(request jev.Request) ([]byte, error) {
 		case jev.QuestionNoul:
 			out["type"] = "predicate"
 		case jev.QuestionChoice:
-			options, ok := q.Criteria.(map[string]string)
+			options, ok := q.Criteria.(map[string]any)
 			if !ok {
 				return nil, fmt.Errorf("unsupported choices for %s", name)
 			}
 			choices := make([]map[string]string, 0, len(options))
 			for _, value := range slices.Sorted(maps.Keys(options)) {
-				choices = append(choices, map[string]string{"value": value, "description": options[value]})
+				description, ok := options[value].(string)
+				if !ok {
+					return nil, fmt.Errorf("invalid choice description for %s", name)
+				}
+				choices = append(choices, map[string]string{"value": value, "description": description})
 			}
 			out["choices"] = choices
 		case jev.QuestionScore:
-			criteria, ok := q.Criteria.([]string)
+			criteria, ok := q.Criteria.([]any)
 			if !ok {
 				return nil, fmt.Errorf("unsupported score levels for %s", name)
 			}
 			levels := make([]map[string]string, 0, len(criteria))
-			for _, label := range criteria {
+			for _, level := range criteria {
+				label, ok := level.(string)
+				if !ok {
+					return nil, fmt.Errorf("invalid level for %s", name)
+				}
 				levels = append(levels, map[string]string{"label": label, "description": label})
 			}
 			out["levels"] = levels

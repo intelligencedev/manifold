@@ -4,11 +4,20 @@ import (
 	"context"
 	"time"
 
+	"manifold/internal/agent/memory"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
 )
 
 func (e *Engine) Run(ctx context.Context, userInput string, history []llm.Message) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx = memory.WithMemoryProject(ctx, e.ProjectID)
+	e.recordUserObservation(userInput, history)
+	e.memoryCandidates = nil
+	e.renderedEvidence = nil
+	ctx = context.WithValue(ctx, checkLogKey{}, &runCheckLog{})
 	startedAt := time.Now().UTC()
 	var final string
 	var err error
@@ -32,7 +41,7 @@ func (e *Engine) Run(ctx context.Context, userInput string, history []llm.Messag
 	// State mode replaces the transcript with an explicit execution state, so
 	// it takes the raw input rather than an assembled message history.
 	if e.SkillStateEnabled {
-		final, err = e.runSkillStateLoop(ctx, userInput, false)
+		final, err = e.runSkillStateLoop(ctx, userInput, false, history...)
 		if err != nil {
 			return "", err
 		}
@@ -64,6 +73,14 @@ func (e *Engine) Run(ctx context.Context, userInput string, history []llm.Messag
 
 // RunStream executes the agent loop with streaming support
 func (e *Engine) RunStream(ctx context.Context, userInput string, history []llm.Message) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx = memory.WithMemoryProject(ctx, e.ProjectID)
+	e.recordUserObservation(userInput, history)
+	e.memoryCandidates = nil
+	e.renderedEvidence = nil
+	ctx = context.WithValue(ctx, checkLogKey{}, &runCheckLog{})
 	startedAt := time.Now().UTC()
 	var final string
 	var err error
@@ -88,7 +105,7 @@ func (e *Engine) RunStream(ctx context.Context, userInput string, history []llm.
 	// State mode replaces the transcript with an explicit execution state, so
 	// it takes the raw input rather than an assembled message history.
 	if e.SkillStateEnabled {
-		final, err = e.runSkillStateLoop(ctx, userInput, true)
+		final, err = e.runSkillStateLoop(ctx, userInput, true, history...)
 		if err != nil {
 			return "", err
 		}

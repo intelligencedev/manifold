@@ -48,21 +48,30 @@ type streamExecutionContextRequest struct {
 	UserID     *int64
 }
 
-func (a *app) zeroMemAnswerVerification(ctx context.Context, enabled bool, userID *int64, query, answer string) (map[string]any, bool) {
+func (a *app) zeroMemAnswerVerification(ctx context.Context, enabled bool, userID *int64, query, answer string, rendered []agentmemory.RenderedPassage) (map[string]any, bool) {
 	if !enabled || a == nil || a.zeroMemSvc == nil || userID == nil {
 		return nil, false
 	}
-	verification, evidenceCount, err := a.zeroMemSvc.VerifyZeroMemAnswerFromIndex(ctx, *userID, query, answer)
+	if len(rendered) == 0 {
+		return map[string]any{"type": "answer_verification", "advisory": true, "fallback_reason": "no_rendered_evidence", "evidence_count": 0}, true
+	}
+	passages := make([]string, len(rendered))
+	ids := make([]string, len(rendered))
+	for i, p := range rendered {
+		passages[i] = agentmemory.RedactMemoryText(p.Text)
+		ids[i] = p.ID
+	}
+	verification, err := a.zeroMemSvc.VerifyZeroMemAnswer(ctx, *userID, agentmemory.RedactMemoryText(query), agentmemory.RedactMemoryText(answer), passages)
 	payload := map[string]any{
-		"type":               "answer_verification",
-		"advisory":           true,
-		"status":             verification.Status,
-		"confidence":         verification.Confidence,
-		"has_confidence":     verification.HasConfidence,
-		"model":              verification.Model,
-		"request_id":         verification.RequestID,
-		"fallback_reason":    verification.FallbackReason,
-		"evidence_count":     evidenceCount,
+		"type":            "answer_verification",
+		"advisory":        true,
+		"status":          verification.Status,
+		"confidence":      verification.Confidence,
+		"has_confidence":  verification.HasConfidence,
+		"model":           verification.Model,
+		"request_id":      verification.RequestID,
+		"fallback_reason": verification.FallbackReason,
+		"evidence_ids":    ids, "evidence_count": len(passages),
 		"verification_error": "",
 	}
 	if err != nil {
@@ -206,7 +215,7 @@ func writeStreamChatError(stream *chatSSEWriter, err error, structured bool) {
 
 func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurnCollector, eng *agent.Engine, req streamChatSuccessRequest) {
 	result := collector.resultText(req.Result)
-	verificationPayload, hasVerification := a.zeroMemAnswerVerification(req.Context, req.Request.ZeroMemEnabled != nil && *req.Request.ZeroMemEnabled, req.UserID, req.Request.Prompt, result)
+	verificationPayload, hasVerification := a.zeroMemAnswerVerification(req.Context, req.Request.ZeroMemEnabled != nil && *req.Request.ZeroMemEnabled, req.UserID, req.Request.Prompt, result, eng.RenderedEvidence())
 	if err := a.storeStreamChatTurn(req.StoreCtx, collector, eng, req, result); err != nil {
 		log.Error().Err(err).Str("session", req.Request.SessionID).Msg("store_chat_turn_stream")
 		stream.write(map[string]any{"type": "error", "data": "(error) failed to save completed chat turn"})
@@ -226,7 +235,7 @@ func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurn
 
 func (a *app) storeStreamChatTurn(ctx context.Context, collector *chatTurnCollector, eng *agent.Engine, req streamChatSuccessRequest, result string) error {
 	durationMs := req.DurationMs
-	return storeChatTurnWithHistory(ctx, a.chatStore, chatTurnHistoryRecord{
+	return storeChatTurnWithHistory(ctx, a.chatStore, chatTurnHistoryRecord{ProjectID: req.Request.ProjectID,
 		UserID:             req.UserID,
 		SessionID:          req.Request.SessionID,
 		UserMessageID:      req.Request.UserMessageID,

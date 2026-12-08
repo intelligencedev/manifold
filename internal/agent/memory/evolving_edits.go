@@ -24,16 +24,19 @@ func (em *EvolvingMemory) ApplyEdits(ctx context.Context, ops []MemoryEditOp) er
 	changed := false
 
 	for _, op := range ops {
+		em.mu.Lock()
+		if !em.editableIDs(ctx, op.IDs) {
+			em.mu.Unlock()
+			continue
+		}
 		switch op.Type {
 		case "PRUNE":
-			em.mu.Lock()
 			em.pruneEntries(op.IDs)
 			em.mu.Unlock()
 			changed = true
 			log.Info().Strs("ids", op.IDs).Msg("evolving_memory_pruned_entries")
 
 		case "MERGE":
-			em.mu.Lock()
 			if err := em.mergeEntries(ctx, op.IDs, op.NewSummary); err != nil {
 				em.mu.Unlock()
 				log.Error().Err(err).Msg("evolving_memory_merge_failed")
@@ -44,13 +47,13 @@ func (em *EvolvingMemory) ApplyEdits(ctx context.Context, ops []MemoryEditOp) er
 			log.Info().Strs("ids", op.IDs).Msg("evolving_memory_merged_entries")
 
 		case "UPDATE_TAG":
-			em.mu.Lock()
 			em.updateTag(op.IDs, op.Tag)
 			em.mu.Unlock()
 			changed = true
 			log.Info().Strs("ids", op.IDs).Str("tag", op.Tag).Msg("evolving_memory_updated_tag")
 
 		default:
+			em.mu.Unlock()
 			log.Warn().Str("type", op.Type).Msg("evolving_memory_unknown_edit_op")
 		}
 	}
@@ -65,6 +68,22 @@ func (em *EvolvingMemory) ApplyEdits(ctx context.Context, ops []MemoryEditOp) er
 	}
 
 	return nil
+}
+
+// editableIDs runs under the session lock. Unknown IDs and verified evidence
+// cannot be modified through model-authored edits.
+func (em *EvolvingMemory) editableIDs(ctx context.Context, ids []string) bool {
+	for _, id := range ids {
+		i := slices.IndexFunc(em.entries, func(e *MemoryEntry) bool { return e != nil && e.ID == id })
+		if i < 0 {
+			return false
+		}
+		e := em.entries[i]
+		if e.Scope != "" && e.Scope != MemoryScopeSession || e.SourceProject() != MemoryProject(ctx) || e.StructuredFeedback != nil && e.StructuredFeedback.AssessmentVersion != 0 {
+			return false
+		}
+	}
+	return len(ids) > 0
 }
 
 // pruneEntries removes entries by ID.

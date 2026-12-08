@@ -461,6 +461,11 @@ func validateConfigExec(cfg *Config) error {
 
 func validateConfigMemory(cfg *Config) error {
 	zero := cfg.Memory.ZeroMem
+	switch zero.RetrievalPolicy {
+	case "", "active", "shadow", "retrieval-only":
+	default:
+		return fmt.Errorf("unknown Zero-Mem retrieval policy %q", zero.RetrievalPolicy)
+	}
 	switch strings.ToLower(strings.TrimSpace(zero.Mode)) {
 	case "off", "shadow", "active":
 	default:

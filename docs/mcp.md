@@ -40,6 +40,20 @@ mcp:
           # caFile: /etc/ssl/certs/ca-bundle.crt
 ```
 
+Floo example (remote Streamable HTTP server for building and running production web apps: hosting, Postgres, auth, scheduled jobs and storage):
+
+```yaml
+mcp:
+  servers:
+    - name: floo
+      url: https://api.getfloo.com/mcp
+      bearerToken: ${FLOO_KEY}   # Floo API key, sent as Authorization: Bearer
+      http:
+        timeoutSeconds: 30
+```
+
+Set `FLOO_KEY` to your Floo API key (or connect with OAuth). Floo's tools include listing organizations and apps, creating apps, deploying, reading logs, and setting environment variables. See https://getfloo.com/docs/guides/mcp for details.
+
 ## Supported MCP Features
 
 - Tool registration from external servers
@@ -61,7 +75,8 @@ mcp:
 1. **Filesystem Server**: Provides file system operations
 2. **Database Server**: Provides database query capabilities
 3. **Web Server**: Provides web scraping and API access
-4. **Custom Servers**: Build your own MCP-compatible servers
+4. **Floo**: Builds and runs production web apps with your agent (hosting, Postgres, auth, scheduled jobs and storage) at https://api.getfloo.com/mcp
+5. **Custom Servers**: Build your own MCP-compatible servers
 
 ## Security Considerations
 

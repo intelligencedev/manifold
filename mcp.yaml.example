@@ -74,3 +74,12 @@ servers:
         caFile: /etc/ssl/certs/acme-ca.pem
         certFile: /etc/manifold/tls/client.crt
         keyFile: /etc/manifold/tls/client.key
+
+  # Floo: build and run production web apps with your agent (hosting,
+  # Postgres, auth, scheduled jobs and storage, managed through MCP).
+  # Get an API key from Floo and set it as FLOO_KEY.
+  - name: floo
+    url: https://api.getfloo.com/mcp
+    bearerToken: ${FLOO_KEY}
+    http:
+      timeoutSeconds: 30

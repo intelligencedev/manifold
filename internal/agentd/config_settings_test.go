@@ -470,7 +470,7 @@ func TestPersistConfigPatch_PreservesUnrenderedGroupKeys(t *testing.T) {
 			"blockBinaries": []any{"curl"},
 		},
 	}
-	if err := persistConfigPatch(patch); err != nil {
+	if _, err := persistConfigPatch(patch); err != nil {
 		t.Fatalf("persistConfigPatch() error: %v", err)
 	}
 
@@ -527,7 +527,7 @@ func TestPersistConfigPatchStoresZeroMemSecretReference(t *testing.T) {
 			},
 		},
 	}
-	if err := persistConfigPatch(patch); err != nil {
+	if _, err := persistConfigPatch(patch); err != nil {
 		t.Fatalf("persistConfigPatch() error: %v", err)
 	}
 

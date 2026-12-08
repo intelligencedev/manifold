@@ -12,6 +12,33 @@ import (
 	"manifold/internal/mass"
 )
 
+func (a *app) massDecisionDefaults(c mass.DecisionConfig) mass.DecisionConfig {
+	preset := a.decisionPreset(c.Protocol, c.Endpoint)
+	if c == (mass.DecisionConfig{}) {
+		defaults := mass.DefaultDecisionConfig()
+		defaults.Protocol = preset.Protocol
+		defaults.Endpoint = preset.Endpoint
+		defaults.Model = preset.Model
+		return defaults
+	}
+	if c.Protocol == "" {
+		c.Protocol = preset.Protocol
+	}
+	if c.Endpoint == "" {
+		c.Endpoint = preset.Endpoint
+	}
+	if c.Model == "" {
+		c.Model = preset.Model
+	}
+	return c
+}
+
+func (a *app) massPipelineDefaults() mass.PipelineConfig {
+	cfg := mass.DefaultPipelineConfig()
+	cfg.Decision = a.massDecisionDefaults(mass.DecisionConfig{})
+	return cfg
+}
+
 func validateMassDecision(c mass.DecisionConfig) error {
 	if err := c.Validate(); err != nil {
 		return err
@@ -84,6 +111,7 @@ func (a *app) serveMassDecisionConfig(w http.ResponseWriter, r *http.Request, us
 		http.Error(w, "send one JSON configuration", 400)
 		return
 	}
+	cfg = a.massDecisionDefaults(cfg)
 	if err := validateMassDecision(cfg); err != nil {
 		http.Error(w, err.Error(), 400)
 		return

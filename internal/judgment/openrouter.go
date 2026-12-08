@@ -29,6 +29,7 @@ const (
 // but OpenRouter uses a third endpoint while retaining Jev's request/response
 // schema.
 type openRouterClient struct {
+	protocol   string
 	baseURL    string
 	apiKey     string
 	model      string
@@ -92,8 +93,12 @@ func (c *openRouterClient) Evaluate(ctx context.Context, request jev.Request) (r
 	var lastRequestID string
 	var lastStatus int
 	defer func() {
+		provider := c.protocol
+		if provider == "" {
+			provider = "openrouter"
+		}
 		fields := log.With().
-			Str("provider", "openrouter").
+			Str("provider", provider).
 			Str("model", request.Model).
 			Str("request_id", lastRequestID).
 			Int("question_count", len(request.Questions)).
@@ -119,7 +124,12 @@ func (c *openRouterClient) Evaluate(ctx context.Context, request jev.Request) (r
 	if request.Model == "" {
 		request.Model = c.model
 	}
-	body, err := json.Marshal(request)
+	var body []byte
+	if c.protocol == "openai" {
+		body, err = encodeOpenAIDecision(request)
+	} else {
+		body, err = json.Marshal(request)
+	}
 	if err != nil {
 		return result, fmt.Errorf("judgment: encode OpenRouter request: %w", err)
 	}
@@ -134,7 +144,9 @@ func (c *openRouterClient) Evaluate(ctx context.Context, request jev.Request) (r
 			cancel()
 			return result, fmt.Errorf("judgment: create OpenRouter request: %w", err)
 		}
-		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+		if c.apiKey != "" {
+			req.Header.Set("Authorization", "Bearer "+c.apiKey)
+		}
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("Content-Type", "application/json")
 		res, err := c.httpClient.Do(req)
@@ -177,7 +189,12 @@ func (c *openRouterClient) Evaluate(ctx context.Context, request jev.Request) (r
 			continue
 		}
 
-		if err := json.Unmarshal(data, &result); err != nil {
+		if c.protocol == "openai" {
+			err = decodeOpenAIDecision(data, &result)
+		} else {
+			err = json.Unmarshal(data, &result)
+		}
+		if err != nil {
 			return jev.Response{}, fmt.Errorf("judgment: decode OpenRouter response: %w", err)
 		}
 		if result.Model == "" || result.Answers == nil {

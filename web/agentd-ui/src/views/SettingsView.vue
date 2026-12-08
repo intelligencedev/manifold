@@ -1884,6 +1884,14 @@
         </fieldset>
       </template>
 
+      <ConfigGroupsForm
+        v-if="activeSection === 'decisions'"
+        :config="agentdSettings.serverConfig"
+        :groups="decisionConfigGroups"
+        :saving="agentdSaving"
+        @save="saveConfigGroup"
+      />
+
       <!-- Integrations -->
       <template v-if="activeSection === 'integrations'">
         <fieldset class="space-y-4">
@@ -2691,7 +2699,7 @@ async function saveConfigGroup(group: string, value: unknown) {
       configPatch: { [group]: value },
     } as Partial<AgentdSettings> as AgentdSettings);
     acceptAgentdSettings(saved);
-    agentdSuccess.value = `${group} saved. Restart required.`;
+    agentdSuccess.value = group === "decisions" ? "Decisions defaults saved and active." : `${group} saved. Restart required.`;
   } catch (error: any) {
     agentdSaveError.value =
       error?.response?.data?.error ?? `Unable to save ${group}`;
@@ -2849,6 +2857,7 @@ type SectionKey =
   | "web"
   | "databases"
   | "runtime"
+  | "decisions"
   | "integrations"
   | "mcp"
   | "secrets";
@@ -2866,6 +2875,7 @@ const sections: { key: SectionKey; label: string }[] = [
   { key: "web", label: "Search & Web" },
   { key: "databases", label: "Databases" },
   { key: "runtime", label: "Runtime & Tools" },
+  { key: "decisions", label: "Decisions" },
   { key: "integrations", label: "Integrations" },
   { key: "mcp", label: "MCP Servers" },
 ];
@@ -3026,6 +3036,7 @@ const sectionDescriptions: Record<SectionKey, string> = {
   web: "Search service integration exposed to tools/UI.",
   databases: "Primary, search, vector, and graph database connection settings.",
   runtime: "Harness, tokenization, evaluation, and agent-runtime controls.",
+  decisions: "Default endpoint and model for decision requests.",
   integrations: "Authentication, messaging, and speech configuration.",
   mcp: "Manage Model Context Protocol servers and connections.",
 };
@@ -3130,6 +3141,14 @@ const runtimeConfigGroups: ConfigGroup[] = [
   },
 ];
 
+const decisionConfigGroups: ConfigGroup[] = [
+  {
+    key: "decisions",
+    title: "Decisions",
+    description:
+      "Use a full endpoint ending in /v1/systemone or /v1/decisions. A run or study can override these defaults.",
+  },
+];
 const integrationConfigGroups: ConfigGroup[] = [
   {
     key: "auth",

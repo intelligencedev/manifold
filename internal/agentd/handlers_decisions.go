@@ -11,6 +11,9 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"manifold/internal/config"
+	"manifold/internal/mass"
 )
 
 type decisionEndpoint struct {
@@ -31,11 +34,65 @@ func (a *app) decisionDefaultsHandler() http.HandlerFunc {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		writeJSON(w, http.StatusOK, []decisionEndpoint{
-			{Protocol: "systemone", Label: "Local d3 / System One", Endpoint: "http://127.0.0.1:8899/v1/systemone", Model: "vllm-sr/d3-mini"},
-			{Protocol: "openai", Label: "OpenAI Decisions", Endpoint: "https://api.openai.com/v1/decisions", Model: "gpt-6-luna"},
-		})
+		writeJSON(w, http.StatusOK, a.decisionPresets())
 	}
+}
+
+func (a *app) decisionDefaults() config.DecisionsConfig {
+	if d := a.decisionsOverride.Load(); d != nil {
+		return *d
+	}
+	return a.cfg.Decisions
+}
+
+// The preferred endpoint comes first so existing clients can still select presets by protocol.
+func (a *app) decisionPresets() []decisionEndpoint {
+	local := mass.DefaultDecisionConfig()
+	presets := []decisionEndpoint{
+		{Protocol: local.Protocol, Label: "Local d3 / System One", Endpoint: local.Endpoint, Model: local.Model},
+		{Protocol: "openai", Label: "OpenAI Decisions", Endpoint: "https://api.openai.com/v1/decisions", Model: "gpt-6-luna"},
+	}
+	d := a.decisionDefaults()
+	if decisionProtocol(d.Endpoint) == "openai" {
+		presets[0], presets[1] = presets[1], presets[0]
+	}
+	if value := strings.TrimSpace(d.Endpoint); value != "" {
+		presets[0].Endpoint = value
+	}
+	if value := strings.TrimSpace(d.Model); value != "" {
+		presets[0].Model = value
+	}
+	return presets
+}
+
+func decisionProtocol(endpoint string) string {
+	if strings.HasSuffix(strings.TrimSpace(endpoint), "/v1/decisions") {
+		return "openai"
+	}
+	return "systemone"
+}
+
+func (a *app) decisionPreset(protocol, endpoint string) decisionEndpoint {
+	if protocol == "" && endpoint != "" {
+		protocol = decisionProtocol(endpoint)
+	}
+	presets := a.decisionPresets()
+	if presets[1].Protocol == protocol {
+		return presets[1]
+	}
+	return presets[0]
+}
+
+func validateDecisionDefaults(d config.DecisionsConfig) error {
+	endpoint, model := strings.TrimSpace(d.Endpoint), strings.TrimSpace(d.Model)
+	if endpoint == "" && model == "" {
+		return nil
+	}
+	if endpoint == "" || model == "" {
+		return fmt.Errorf("set both the decision endpoint and model")
+	}
+	_, err := decisionURL(endpoint, decisionProtocol(endpoint))
+	return err
 }
 
 type decisionRunRequest struct {
@@ -62,9 +119,9 @@ func decisionURL(endpoint, protocol string) (*url.URL, error) {
 		return nil, fmt.Errorf("endpoint must end with %s", path)
 	}
 	ip := net.ParseIP(u.Hostname())
-	local := strings.EqualFold(u.Hostname(), "localhost") || (ip != nil && ip.IsLoopback())
+	local := strings.EqualFold(u.Hostname(), "localhost") || ip.IsLoopback() || ip.IsPrivate()
 	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
-		return nil, fmt.Errorf("use HTTPS, or HTTP for a loopback endpoint")
+		return nil, fmt.Errorf("use HTTPS, or use HTTP with localhost, a loopback IP, or a private LAN IP")
 	}
 	if ip != nil && (ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast()) {
 		return nil, fmt.Errorf("unsupported endpoint address")
@@ -98,6 +155,13 @@ func (a *app) decisionRunHandler() http.HandlerFunc {
 			http.Error(w, "send one JSON request", http.StatusBadRequest)
 			return
 		}
+		preset := a.decisionPreset(input.Protocol, input.Endpoint)
+		if input.Protocol == "" {
+			input.Protocol = preset.Protocol
+		}
+		if input.Endpoint == "" {
+			input.Endpoint = preset.Endpoint
+		}
 		endpoint, err := decisionURL(input.Endpoint, input.Protocol)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -107,6 +171,10 @@ func (a *app) decisionRunHandler() http.HandlerFunc {
 		if json.Unmarshal(input.Payload, &payload) != nil || payload == nil {
 			http.Error(w, "payload must be a JSON object", http.StatusBadRequest)
 			return
+		}
+		if _, supplied := payload["model"]; !supplied {
+			payload["model"], _ = json.Marshal(preset.Model)
+			input.Payload, _ = json.Marshal(payload)
 		}
 		var model string
 		if json.Unmarshal(payload["model"], &model) != nil || strings.TrimSpace(model) == "" || len(payload["questions"]) == 0 {

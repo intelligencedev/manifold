@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"manifold/internal/config"
+	"manifold/internal/judgment"
 )
 
 func TestDecisionURL(t *testing.T) {
@@ -22,6 +23,11 @@ func TestDecisionURL(t *testing.T) {
 	}{
 		{"http://127.0.0.1:8899/v1/systemone", "systemone", true},
 		{"http://[::1]:8899/v1/systemone", "systemone", true},
+		{"http://192.168.1.47:32189/v1/systemone", "systemone", true},
+		{"http://10.1.2.3/v1/systemone", "systemone", true},
+		{"http://172.31.255.255/v1/decisions", "openai", true},
+		{"http://[fd00::47]/v1/systemone", "systemone", true},
+		{"http://172.32.0.1/v1/systemone", "systemone", false},
 		{"https://api.openai.com/v1/decisions", "openai", true},
 		{"https://gateway.example/api/v1/decisions", "openai", true},
 		{"http://example.com/v1/decisions", "openai", false},
@@ -160,4 +166,87 @@ func TestDecisionRunLocalModel(t *testing.T) {
 	if path := os.Getenv("MANIFOLD_TEST_D3_OUTPUT"); path != "" {
 		require.NoError(t, os.WriteFile(path, w.Body.Bytes(), 0600))
 	}
+}
+
+func TestDecisionConfiguredDefaults(t *testing.T) {
+	for _, protocol := range []string{"systemone", "openai"} {
+		t.Run(protocol, func(t *testing.T) {
+			path := "/v1/systemone"
+			if protocol == "openai" {
+				path = "/v1/decisions"
+			}
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, path, r.URL.Path)
+				var payload map[string]any
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+				require.Equal(t, "chosen", payload["model"])
+				io.WriteString(w, `{"answers":{}}`)
+			}))
+			defer upstream.Close()
+			cfg := config.DecisionsConfig{Endpoint: upstream.URL + path, Model: "chosen"}
+			a := &app{cfg: &config.Config{Decisions: cfg}}
+			require.NoError(t, validateDecisionDefaults(cfg))
+			require.Equal(t, protocol, a.decisionPresets()[0].Protocol)
+			study := a.massPipelineDefaults().Decision
+			require.Equal(t, cfg.Endpoint, study.Endpoint)
+			require.Equal(t, cfg.Model, study.Model)
+			w := httptest.NewRecorder()
+			a.decisionRunHandler()(w, httptest.NewRequest(http.MethodPost, "/api/decisions/run", strings.NewReader(`{"payload":{"questions":{}}}`)))
+			require.Equal(t, 200, w.Code)
+			require.Contains(t, w.Body.String(), `"status":200`)
+		})
+	}
+}
+
+func TestDecisionSettingsSaveAndReload(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("MANIFOLD_CONFIG_PATH", dir+"/config.yaml")
+	require.NoError(t, os.WriteFile(dir+"/config.yaml", []byte("{}\n"), 0600))
+	save := func(endpoint string) error {
+		_, err := persistConfigPatch(map[string]any{"decisions": map[string]any{"endpoint": endpoint, "model": "pplx-decider-flash-v1.3"}})
+		return err
+	}
+	const endpoint = "http://192.168.1.47:32189/v1/systemone"
+	require.NoError(t, save(endpoint))
+	require.Error(t, save("http://example.com/v1/systemone"))
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	require.Equal(t, endpoint, cfg.Decisions.Endpoint)
+	require.Equal(t, "pplx-decider-flash-v1.3", cfg.Decisions.Model)
+}
+
+func TestDecisionSettingsApplyToRunningApp(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("MANIFOLD_CONFIG_PATH", dir+"/config.yaml")
+	require.NoError(t, os.WriteFile(dir+"/config.yaml", []byte("{}\n"), 0600))
+	a := &app{cfg: &config.Config{}}
+	evaluator := liveDecisionEvaluator{app: a, cfg: config.ZeroMemConfig{TimeoutMs: 1000}}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct{ Model string }
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		require.Equal(t, "saved-model", payload.Model)
+		io.WriteString(w, `{"model":"saved-model","answers":{"check":{"type":"noul","noul":1}}}`)
+	}))
+	defer upstream.Close()
+	endpoint := upstream.URL + "/v1/systemone"
+	save := func(endpoint string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]any{"configPatch": map[string]any{"decisions": config.DecisionsConfig{Endpoint: endpoint, Model: "saved-model"}}})
+		rec := httptest.NewRecorder()
+		a.agentdConfigHandler()(rec, httptest.NewRequest(http.MethodPatch, "/api/config/agentd", bytes.NewReader(body)))
+		return rec
+	}
+	rec := save(endpoint)
+	require.Equal(t, 200, rec.Code)
+	require.Empty(t, rec.Header().Get("X-Needs-Restart"))
+	require.Equal(t, 400, save("http://example.com/v1/systemone").Code)
+	require.Equal(t, endpoint, a.currentAgentdSettings().ServerConfig.Decisions.Endpoint)
+	require.Equal(t, endpoint, a.massPipelineDefaults().Decision.Endpoint)
+	rec = httptest.NewRecorder()
+	a.decisionRunHandler()(rec, httptest.NewRequest(http.MethodPost, "/api/decisions/run", strings.NewReader(`{"payload":{"questions":{"check":{"type":"noul"}}}}`)))
+	require.Contains(t, rec.Body.String(), `"status":200`)
+	result, err := evaluator.Evaluate(t.Context(), "sample", map[string]judgment.Question{"check": judgment.Noul("check?")})
+	require.NoError(t, err)
+	require.Equal(t, 1.0, result.Answers["check"].Noul)
 }

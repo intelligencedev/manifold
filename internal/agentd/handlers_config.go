@@ -312,11 +312,19 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 	// absence of focused intent silently discarded the group edit.
 	patchApplied := false
 	if len(payload.ConfigPatch) > 0 {
-		if err := persistConfigPatch(payload.ConfigPatch); err != nil {
+		decisions, err := persistConfigPatch(payload.ConfigPatch)
+		if err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
 		patchApplied = true
+		if decisions != nil {
+			a.decisionsOverride.Store(decisions)
+			if !focusedSettings && len(payload.ConfigPatch) == 1 {
+				writeJSON(w, http.StatusOK, a.currentAgentdSettings())
+				return
+			}
+		}
 		if !focusedSettings {
 			w.Header().Set("X-Needs-Restart", "true")
 			writeJSON(w, http.StatusOK, a.persistedAgentdSettings())
@@ -465,7 +473,9 @@ func hasFocusedSettingsIntent(body []byte) bool {
 
 func (a *app) currentAgentdSettings() agentdSettings {
 	settings := currentAgentdSettings(a.cfg)
-	settings.ServerConfig = a.cfg
+	cfg := *a.cfg
+	cfg.Decisions = a.decisionDefaults()
+	settings.ServerConfig = &cfg
 	settings.ConfigSource = currentConfigSource()
 	settings.SandboxModePending = configuredSandboxMode(settings.ConfigSource)
 	return settings
@@ -563,19 +573,19 @@ func persistConfigSource(source string) error {
 	return writeConfigMap(next)
 }
 
-func persistConfigPatch(patch map[string]any) error {
+func persistConfigPatch(patch map[string]any) (*config.DecisionsConfig, error) {
 	if len(patch) == 0 {
-		return fmt.Errorf("configuration patch is required")
+		return nil, fmt.Errorf("configuration patch is required")
 	}
 	root := readConfigMap()
 	for group, next := range patch {
 		if strings.TrimSpace(group) == "" {
-			return fmt.Errorf("configuration group name is required")
+			return nil, fmt.Errorf("configuration group name is required")
 		}
 		if group == "__root" {
 			values, ok := next.(map[string]any)
 			if !ok {
-				return fmt.Errorf("root configuration patch must be an object")
+				return nil, fmt.Errorf("root configuration patch must be an object")
 			}
 			for key, value := range values {
 				key = configRootKey(root, key)
@@ -602,7 +612,25 @@ func persistConfigPatch(patch map[string]any) error {
 		}
 		root[group] = next
 	}
-	return writeConfigMap(root)
+	var decisions *config.DecisionsConfig
+	if _, changed := patch["decisions"]; changed {
+		raw, err := json.Marshal(root["decisions"])
+		if err != nil {
+			return nil, err
+		}
+		var d config.DecisionsConfig
+		if err = json.Unmarshal(raw, &d); err != nil {
+			return nil, err
+		}
+		if err = validateDecisionDefaults(d); err != nil {
+			return nil, err
+		}
+		decisions = &d
+	}
+	if err := writeConfigMap(root); err != nil {
+		return nil, err
+	}
+	return decisions, nil
 }
 
 // mergeConfigGroup overlays patch onto existing, one level deep. Keys carried in

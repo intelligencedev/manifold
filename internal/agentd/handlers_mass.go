@@ -91,7 +91,7 @@ func (a *app) massDefaultsHandler() http.HandlerFunc {
 			return
 		}
 		writeWarppJSON(w, http.StatusOK, map[string]any{
-			"config": mass.DefaultPipelineConfig(),
+			"config": a.massPipelineDefaults(),
 			"phases": []string{"plan", "search", "collect", "rank", "select", "render", "export", "report"},
 		})
 	}
@@ -166,9 +166,10 @@ func (a *app) massStudiesHandler() http.HandlerFunc {
 				http.Error(w, "study already exists", http.StatusConflict)
 				return
 			}
-			cfg := mass.DefaultPipelineConfig()
+			cfg := a.massPipelineDefaults()
 			if req.Config != nil {
 				cfg = *req.Config
+				cfg.Decision = a.massDecisionDefaults(cfg.Decision)
 			}
 			if err := validateMassDecision(cfg.Decision); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
@@ -432,8 +433,8 @@ func (a *app) massPipelineFor(ctx context.Context, userID int64, studyID string)
 	if err != nil {
 		return nil, err
 	}
-	cfg := mass.DefaultPipelineConfig()
-	cfg.Decision = study.Decision
+	cfg := a.massPipelineDefaults()
+	cfg.Decision = a.massDecisionDefaults(study.Decision)
 	cfg.Search, cfg.Collect, cfg.Select, cfg.Budget = study.Search, study.Collect, study.Select, study.Budget
 	p, err := a.buildMassPipeline(ctx, userID, &study, cfg)
 	if err != nil {

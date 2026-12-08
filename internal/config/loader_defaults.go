@@ -39,9 +39,18 @@ func applyZeroMemDefaults(cfg *Config) {
 		zero.Mode = "off"
 	}
 	if strings.TrimSpace(zero.Provider) == "" {
-		zero.Provider = "typesafe"
+		zero.InheritDecisions = zero.BaseURL == "" && zero.Model == "" && zero.APIKey == "" && zero.APIKeySecret == ""
+		if zero.InheritDecisions && strings.TrimSpace(cfg.Decisions.Endpoint) != "" {
+			zero.Provider = "decisions"
+		} else {
+			zero.Provider = "typesafe"
+		}
 	}
-	if strings.TrimSpace(zero.APIKey) == "" {
+	if strings.EqualFold(strings.TrimSpace(zero.Provider), "decisions") {
+		zero.Provider = "decisions"
+		zero.BaseURL = strings.TrimSpace(cfg.Decisions.Endpoint)
+		zero.Model = strings.TrimSpace(cfg.Decisions.Model)
+	} else if strings.TrimSpace(zero.APIKey) == "" {
 		envKey := "TYPESAFE_API_KEY"
 		if strings.EqualFold(strings.TrimSpace(zero.Provider), "vercel") || strings.EqualFold(strings.TrimSpace(zero.Provider), "gateway") {
 			envKey = "AI_GATEWAY_API_KEY"

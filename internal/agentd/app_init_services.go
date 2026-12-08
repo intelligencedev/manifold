@@ -500,7 +500,7 @@ func (a *app) initChatMemory(cfg *config.Config, mgr databases.Manager, summaryL
 	if a.llmRequestStore == nil {
 		return fmt.Errorf("llm request store not initialized")
 	}
-	a.zeroMemSvc = newZeroMemService(a.chatStore, cfg.Embedding, cfg.Auth.Enabled, cfg.Memory.ZeroMem)
+	a.zeroMemSvc = a.newZeroMemService(a.chatStore, cfg.Embedding, cfg.Auth.Enabled, cfg.Memory.ZeroMem)
 	if a.zeroMemSvc != nil {
 		a.zeroMemSvc.setTransitStore(mgr.Transit)
 		if dir, err := config.DefaultConfigDir(); err == nil {

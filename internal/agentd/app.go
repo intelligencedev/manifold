@@ -50,6 +50,7 @@ type app struct {
 	chatProjectMu           sync.Mutex
 	settingsMu              sync.Mutex
 	summaryInstructions     atomic.Pointer[string]
+	decisionsOverride       atomic.Pointer[config.DecisionsConfig]
 	cfg                     *config.Config
 	primaryCredentialStore  PrimaryCredentialStore
 	providerAuth            *providerauth.Manager

@@ -467,9 +467,9 @@ func validateConfigMemory(cfg *Config) error {
 		return fmt.Errorf("memory.zeroMem.mode must be off, shadow, or active (got %q)", zero.Mode)
 	}
 	switch strings.ToLower(strings.TrimSpace(zero.Provider)) {
-	case "typesafe", "direct", "vercel", "gateway", "openrouter", "open-router":
+	case "decisions", "typesafe", "direct", "vercel", "gateway", "openrouter", "open-router":
 	default:
-		return fmt.Errorf("memory.zeroMem.provider must be typesafe, direct, vercel, gateway, or openrouter (got %q)", zero.Provider)
+		return fmt.Errorf("memory.zeroMem.provider must be decisions, typesafe, direct, vercel, gateway, or openrouter (got %q)", zero.Provider)
 	}
 	if zero.TimeoutMs < 0 {
 		return fmt.Errorf("memory.zeroMem.timeoutMs must be non-negative")

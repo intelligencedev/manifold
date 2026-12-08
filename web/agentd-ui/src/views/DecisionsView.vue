@@ -443,7 +443,7 @@ const error = ref("");
 const copied = ref(false);
 const readingMedia = ref(false);
 const fileInput = ref<HTMLInputElement>();
-const { data: defaults, isError: defaultsError } = useQuery({
+const { data: defaults, isError: defaultsError, isFetchedAfterMount } = useQuery({
   queryKey: ["decision-defaults"],
   queryFn: getDecisionDefaults,
   retry: false,
@@ -455,11 +455,14 @@ const { data: secrets, isError: secretsError } = useQuery({
 });
 let initialized = false;
 watch(
-  defaults,
-  (value) => {
-    if (value?.length && !initialized) {
+  [defaults, isFetchedAfterMount],
+  ([value, fresh]) => {
+    if (fresh && value?.length && !initialized) {
       initialized = true;
-      if (!endpoint.value && !model.value) selectProtocol();
+      if (!endpoint.value && !model.value) {
+        protocol.value = value[0].protocol;
+        selectProtocol();
+      }
     }
   },
   { immediate: true },

@@ -141,6 +141,7 @@ type Config struct {
 	Transit TransitConfig `yaml:"transit" json:"transit"`
 	// BeliefMemory configures shared belief-memory foundations.
 	BeliefMemory BeliefMemoryConfig `yaml:"beliefMemory" json:"beliefMemory"`
+	Decisions    DecisionsConfig    `yaml:"decisions" json:"decisions"`
 	// TTS configures text-to-speech defaults and endpoint.
 	TTS TTSConfig `yaml:"tts" json:"tts"`
 	// STT configures speech-to-text defaults and endpoint.
@@ -207,6 +208,7 @@ type MemoryConfig struct {
 // returned in configuration JSON; deployments should prefer an environment
 // expansion or secret-backed configuration.
 type ZeroMemConfig struct {
+	InheritDecisions     bool    `yaml:"-" json:"-"`
 	Mode                 string  `yaml:"mode" json:"mode"`
 	Provider             string  `yaml:"provider" json:"provider"`
 	APIKey               string  `yaml:"apiKey" json:"-"`
@@ -507,6 +509,12 @@ type TokenizationConfig struct {
 
 // ProjectsConfig controls project storage and workspace behavior.
 type ProjectsConfig struct {
+}
+
+// DecisionsConfig selects the default decision model. The endpoint path identifies its protocol.
+type DecisionsConfig struct {
+	Endpoint string `yaml:"endpoint" json:"endpoint"`
+	Model    string `yaml:"model" json:"model"`
 }
 
 // TTSConfig holds text-to-speech specific configuration.

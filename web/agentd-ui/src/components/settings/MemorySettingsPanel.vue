@@ -112,7 +112,7 @@
             @update:model-value="zeroMemProviderChanged"
           />
         </label>
-        <label class="space-y-1">
+        <label v-if="draft.zeroMem.provider !== 'decisions'" class="space-y-1">
           <span class="field-label">Model</span>
           <input
             v-model="draft.zeroMem.model"
@@ -125,7 +125,7 @@
             "
           />
         </label>
-        <label class="space-y-1 sm:col-span-2 lg:col-span-1">
+        <label v-if="draft.zeroMem.provider !== 'decisions'" class="space-y-1 sm:col-span-2 lg:col-span-1">
           <span class="field-label">Manifold secret</span>
           <DropdownSelect
             id="zeromem-api-key-secret"
@@ -666,6 +666,7 @@ const zeroMemModeOptions = [
 ];
 
 const zeroMemProviderOptions = [
+  { id: "decisions", label: "Decisions defaults", value: "decisions" },
   { id: "typesafe", label: "TypeSafe direct", value: "typesafe" },
   { id: "openrouter", label: "OpenRouter", value: "openrouter" },
   { id: "vercel", label: "Vercel AI Gateway", value: "vercel" },

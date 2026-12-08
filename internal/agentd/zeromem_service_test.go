@@ -2,7 +2,11 @@ package agentd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"manifold/internal/judgment"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,6 +24,93 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func newZeroMemService(chat persist.ChatStore, embedCfg config.EmbeddingConfig, authEnabled bool) *zeroMemService {
+	s := (&app{}).newZeroMemService(chat, embedCfg, authEnabled, config.ZeroMemConfig{})
+	if s != nil {
+		s.relevance = allowAllEvidence{}
+	}
+	return s
+}
+
+type allowAllEvidence struct{}
+
+func (allowAllEvidence) Evaluate(_ context.Context, _ any, questions map[string]judgment.Question) (judgment.Response, error) {
+	answers := map[string]judgment.Answer{}
+	for k := range questions {
+		answers[k] = judgment.Answer{Type: judgment.QuestionNoul, Noul: 1}
+	}
+	return judgment.Response{Answers: answers}, nil
+}
+
+func TestZeroMemRelevanceBeforePrompt(t *testing.T) {
+	const turn = "When did I move to Jersey City?"
+	const positive = "I moved to Jersey City on February 14, 2022."
+	const negative = "I watched a Jersey City basketball game yesterday."
+	seen := make(chan map[string]bool, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Model, State string
+			Questions    map[string]struct{ Type, Instructions string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			http.Error(w, "invalid", 400)
+			return
+		}
+		assert.Equal(t, "decision-test", req.Model)
+		assert.Equal(t, "/v1/systemone", r.URL.Path)
+		var state struct {
+			Turn     string `json:"current_turn"`
+			Memories map[string]struct{ Text, Speaker string }
+		}
+		assert.NoError(t, json.Unmarshal([]byte(req.State), &state))
+		assert.Equal(t, turn, state.Turn)
+		candidates := map[string]bool{}
+		answers := map[string]any{}
+		for k, m := range state.Memories {
+			candidates[m.Text] = true
+			assert.Equal(t, "noul", req.Questions[k].Type)
+			assert.Contains(t, req.Questions[k].Instructions, k)
+			assert.Equal(t, "user", m.Speaker)
+			p := 0.5
+			if m.Text == positive {
+				p = 0.99
+			}
+			answers[k] = map[string]any{"type": "noul", "noul": p}
+		}
+		seen <- candidates
+		json.NewEncoder(w).Encode(map[string]any{"model": req.Model, "answers": answers})
+	}))
+	defer server.Close()
+	store := newPromptHandlerChatStore()
+	userID := int64(1)
+	ctx := t.Context()
+	_, err := store.EnsureSessionKind(ctx, &userID, "old", "old", persist.ChatSessionKindChat)
+	require.NoError(t, err)
+	for i, txt := range []string{positive, negative} {
+		require.NoError(t, store.AppendMessages(ctx, &userID, "old", []persist.ChatMessage{{ID: fmt.Sprint(i), SessionID: "old", Role: "user", Content: txt, CreatedAt: time.Now()}}, "", ""))
+	}
+	a := &app{cfg: &config.Config{Decisions: config.DecisionsConfig{Endpoint: server.URL + "/v1/systemone", Model: "decision-test"}}}
+	svc := a.newZeroMemService(store, config.EmbeddingConfig{}, true, config.ZeroMemConfig{TimeoutMs: 2000})
+	require.NoError(t, svc.syncUser(ctx, userID))
+	req := memory.ZeroMemRequest{UserID: userID, Query: turn}
+	res, err := svc.RetrieveZeroMemEvidence(ctx, req)
+	require.NoError(t, err)
+	select {
+	case got := <-seen:
+		require.Equal(t, map[string]bool{positive: true, negative: true}, got)
+	default:
+		t.Fatal("missing decision request")
+	}
+	assert.Equal(t, 1, res.Items)
+	assert.Contains(t, res.Text, positive)
+	assert.NotContains(t, res.Text, negative)
+	server.Close()
+	res, err = svc.RetrieveZeroMemEvidence(ctx, req)
+	require.Error(t, err)
+	assert.Empty(t, res.Text)
+}
 
 type answerVerifierSelector struct{}
 

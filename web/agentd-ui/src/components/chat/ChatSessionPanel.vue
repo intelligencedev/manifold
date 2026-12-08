@@ -122,6 +122,7 @@
           v-else
           type="button"
           class="min-w-0 px-1 py-0.5 text-left"
+          :title="session.name"
           :aria-current="
             session.id === model.activeSessionId ? 'page' : undefined
           "

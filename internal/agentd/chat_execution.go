@@ -727,7 +727,7 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 	}
 	result = collector.resultText(result)
 	payload := buildChatJSONPayload(result, collector.savedImages, collector.savedVideos)
-	if verificationPayload, ok := a.zeroMemAnswerVerification(ctx, req.ZeroMemEnabled != nil && *req.ZeroMemEnabled, userID, req.Prompt, result, eng.RenderedEvidence()); ok {
+	if verificationPayload, ok := a.zeroMemAnswerVerification(ctx, usesZeroMem(eng), userID, req.Prompt, result, eng.RenderedEvidence()); ok {
 		payload["zero_mem_answer_verification"] = verificationPayload
 	}
 	displayPrompt := req.Prompt

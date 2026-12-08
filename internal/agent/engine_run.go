@@ -15,6 +15,7 @@ func (e *Engine) Run(ctx context.Context, userInput string, history []llm.Messag
 	}
 	ctx = memory.WithMemoryProject(ctx, e.ProjectID)
 	e.recordUserObservation(userInput, history)
+	e.evidenceMessage = ""
 	e.memoryCandidates = nil
 	e.renderedEvidence = nil
 	ctx = context.WithValue(ctx, checkLogKey{}, &runCheckLog{})
@@ -78,6 +79,7 @@ func (e *Engine) RunStream(ctx context.Context, userInput string, history []llm.
 	}
 	ctx = memory.WithMemoryProject(ctx, e.ProjectID)
 	e.recordUserObservation(userInput, history)
+	e.evidenceMessage = ""
 	e.memoryCandidates = nil
 	e.renderedEvidence = nil
 	ctx = context.WithValue(ctx, checkLogKey{}, &runCheckLog{})

@@ -36,6 +36,24 @@ func (em *EvolvingMemory) reuseEnabled() bool {
 	return em.projectReuse
 }
 
+// ProjectCheckText is the only cross-session text that a verified project
+// episode may supply to another memory system.
+func (e *MemoryEntry) ProjectCheckText() string {
+	if e == nil || e.Scope != MemoryScopeProject {
+		return ""
+	}
+	return projectCheckSummary(e.StructuredFeedback)
+}
+
+// ProjectCheckAvailable confirms the live source and the user's current reuse
+// setting before a graph mirror is admitted to another session.
+func (em *EvolvingMemory) ProjectCheckAvailable(ctx context.Context, project, id, assistant string) bool {
+	if em == nil || !em.reuseEnabled() || project == "" || id == "" || assistant == "" {
+		return false
+	}
+	e := &MemoryEntry{ID: id, Scope: MemoryScopeProject, StructuredFeedback: &StructuredFeedback{Source: OutcomeSource{ProjectID: project, AssistantID: assistant}}}
+	return len(em.validateProjectSources(WithMemoryProject(ctx, project), []ScoredMemoryEntry{{Entry: e}})) == 1
+}
 func projectCheckSummary(f *StructuredFeedback) string {
 	if f == nil || f.AssessmentVersion != 1 || f.Source.ProjectID == "" || f.Source.AssistantID == "" || f.Type == FeedbackFailure || f.Type == FeedbackPartial || f.Source.RunID == "" || f.UserObservation == "user_disputed" {
 		return ""

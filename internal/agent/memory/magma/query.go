@@ -77,7 +77,10 @@ func (q QueryEngine) Query(ctx context.Context, query string, opt QueryOptions) 
 	}
 	subgraphs := map[GraphType]Subgraph{}
 	for _, view := range policy.GraphViews {
-		subgraphs[view] = q.traverse(ctx, anchors, view, policy)
+		subgraphs[view] = q.traverse(ctx, anchors, view, policy, opt)
+		if err := ctx.Err(); err != nil {
+			return StructuredContext{}, err
+		}
 	}
 	result := BuildContext(subgraphs)
 	result.Intent = intent
@@ -189,7 +192,7 @@ func (q QueryEngine) anchors(ctx context.Context, query, tenant string, policy T
 	return anchors, nil
 }
 
-func (q QueryEngine) traverse(ctx context.Context, anchors []string, graphType GraphType, policy TraversalPolicy) Subgraph {
+func (q QueryEngine) traverse(ctx context.Context, anchors []string, graphType GraphType, policy TraversalPolicy, opt QueryOptions) Subgraph {
 	ctx, span := startSpan(ctx, "magma.query.traverse",
 		attribute.String("magma.graph_type", string(graphType)),
 		attribute.Int("magma.max_hops", policy.MaxHops),
@@ -207,6 +210,9 @@ func (q QueryEngine) traverse(ctx context.Context, anchors []string, graphType G
 				continue
 			}
 			seen[id] = true
+			if !q.visibleNode(ctx, id, opt) {
+				continue
+			}
 			if event, ok := q.Service.store.GetEvent(ctx, id); ok {
 				subgraph.Nodes[id] = event
 			}
@@ -225,7 +231,7 @@ func (q QueryEngine) traverse(ctx context.Context, anchors []string, graphType G
 					}
 				}
 				for _, edge := range neighborEdges {
-					if q.Service.skipEdgeForRetrieval(edge) {
+					if !q.visibleNode(ctx, edge.Source, opt) || !q.visibleNode(ctx, edge.Target, opt) || q.Service.skipEdgeForRetrieval(edge) {
 						continue
 					}
 					subgraph.Edges = append(subgraph.Edges, edge)
@@ -242,6 +248,25 @@ func (q QueryEngine) traverse(ctx context.Context, anchors []string, graphType G
 	return subgraph
 }
 
+// Validate persisted node ownership at every hop, including entity bridges.
+func (q QueryEngine) visibleNode(ctx context.Context, id string, opt QueryOptions) bool {
+	n, ok := q.Service.store.graph.GetNode(ctx, id)
+	if !ok || stringProp(n.Props, "tenant") != opt.Tenant {
+		return false
+	}
+	if strings.HasPrefix(opt.Tenant, "chat:") {
+		event := eventFromNode(n)
+		if event.Metadata["source"] == "evolving_memory" && event.Metadata["scope"] == "project" {
+			return opt.AllowProjectCheck != nil && opt.AllowProjectCheck(event)
+		}
+		if event.Metadata["source"] == "evolving_memory" || event.Metadata["source"] == "belief_memory" {
+			// These are mirrors of session episodes. Cross-session reuse of verified
+			// procedures runs through Evolving Memory's live source checks.
+			return opt.SessionID != "" && event.Session == opt.SessionID
+		}
+	}
+	return true
+}
 func BuildContext(subgraphs map[GraphType]Subgraph) StructuredContext {
 	eventsByID := map[string]EventNode{}
 	edgesByKey := map[string]Edge{}

@@ -75,7 +75,7 @@ func TestRunStreamEmitsUnifiedMemoryContext(t *testing.T) {
 	provider := &memoryTestProvider{streamResponse: "streamed final"}
 	var gotBlock memory.ContextBlock
 	var gotDiag memory.Diagnostics
-	eng := &Engine{
+	eng := &Engine{SessionID: "fixture-session",
 		LLM:      provider,
 		MaxSteps: 1,
 		Memory: &memory.Runtime{

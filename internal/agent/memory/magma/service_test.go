@@ -1386,3 +1386,41 @@ func TestService_StartLifecycleWorkerPrunesWithConfiguredPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestTraversalRejectsForeignProjectAndLegacyEdges(t *testing.T) {
+	ctx := t.Context()
+	svc := NewService(databases.NewMemoryGraph(), databases.NewMemoryVector(), embedder.NewDeterministic(16, true, 0))
+	defer svc.Close()
+	for _, e := range []EventNode{{ID: "own", Tenant: "chat:1:project:61", Text: "visible"}, {ID: "other", Tenant: "chat:1:project:62", Text: "private"}, {ID: "legacy", Tenant: "user:1", Text: "legacy private"}} {
+		if err := svc.store.StoreEvent(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, target := range []string{"other", "legacy"} {
+		if err := svc.store.UpsertEdge(ctx, Edge{Source: "own", GraphType: GraphCausal, Rel: "CAUSES", Target: target, Props: map[string]any{"effect_text": "private"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sub := (QueryEngine{Service: svc}).traverse(ctx, []string{"own", "other", "legacy"}, GraphCausal, TraversalPolicy{MaxHops: 3, MaxNodes: 10}, QueryOptions{Tenant: "chat:1:project:61"})
+	if len(sub.Nodes) != 1 || sub.Nodes["own"].Text != "visible" || len(sub.Edges) != 0 {
+		t.Fatalf("scope violation: %+v", sub)
+	}
+}
+
+// A traversal only needs the indexed reader. Maintenance enumeration is deliberately unavailable.
+func TestNeighborEdgesUsesIndexedReader(t *testing.T) {
+	graph := databases.NewMemoryGraph()
+	reader := struct {
+		databases.GraphDB
+		databases.MagmaEdgeReader
+	}{graph, graph.(databases.MagmaEdgeReader)}
+	if err := databases.TypedUpsertEdge(t.Context(), graph, databases.TypedEdgeInput{
+		Source: "source", GraphType: "semantic", Rel: "SIMILAR_TO", Target: "target",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	edges, err := NewStore(reader).NeighborEdges(t.Context(), "source", GraphSemantic, "SIMILAR_TO")
+	if err != nil || len(edges) != 1 || edges[0].Target != "target" {
+		t.Fatalf("indexed neighbor lookup returned %v, %v", edges, err)
+	}
+}

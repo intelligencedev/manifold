@@ -3,6 +3,9 @@ package ragtool
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"manifold/internal/graphscope"
+	"strings"
 	"time"
 
 	"manifold/internal/agent/memory/magma"
@@ -254,6 +257,12 @@ func (t *ingestTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 		return nil, err
 	}
 
+	if tenant, scoped := graphscope.FromContext(ctx); scoped && (args.Options.Magma.Enabled || strings.HasPrefix(args.Tenant, "chat:")) {
+		if tenant == "" {
+			return nil, fmt.Errorf("graph memory requires a project or session")
+		}
+		args.Tenant = tenant
+	}
 	// Map to ingest.IngestRequest
 	pol := ingest.ReingestSkipIfUnchanged
 	switch args.Options.ReingestPolicy {
@@ -368,6 +377,12 @@ func (t *retrieveTool) Call(ctx context.Context, raw json.RawMessage) (any, erro
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return nil, err
+	}
+	if tenant, scoped := graphscope.FromContext(ctx); scoped && (args.Magma.Enabled || args.GraphAugment || strings.HasPrefix(args.Tenant, "chat:")) {
+		if tenant == "" {
+			return nil, fmt.Errorf("graph memory requires a project or session")
+		}
+		args.Tenant = tenant
 	}
 	opt := retrieve.RetrieveOptions{
 		K: args.K, FtK: args.FtK, VecK: args.VecK, Alpha: args.Alpha,

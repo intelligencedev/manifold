@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"fmt"
+	"manifold/internal/graphscope"
 	"strings"
 	"time"
 
@@ -22,15 +23,24 @@ func (s evolvingMagmaSink) IngestEvolvingMemory(ctx context.Context, userID int6
 		return "", nil
 	}
 	s.service.StartConsolidationWorkers(context.Background(), s.workerCount)
+	text := evolvingMagmaText(entry)
+	assistant := ""
+	if entry.Scope == memory.MemoryScopeProject {
+		text = entry.ProjectCheckText()
+		if text == "" {
+			return "", nil
+		}
+		assistant = entry.StructuredFeedback.Source.AssistantID
+	}
 	resp, err := s.service.Ingest(ctx, magma.IngestRequest{
 		ID:        "evolving:" + entry.ID,
-		Tenant:    fmt.Sprintf("user:%d", userID),
+		Tenant:    graphscope.Tenant(userID, entry.SourceProject(), sessionID),
 		SessionID: sessionID,
-		Text:      evolvingMagmaText(entry),
+		Text:      text,
 		CreatedAt: entry.CreatedAt,
 		Metadata: map[string]any{
-			"source":      "evolving_memory",
-			"entry_id":    entry.ID,
+			"source":   "evolving_memory",
+			"entry_id": entry.ID, "assistant_id": assistant,
 			"memory_type": string(entry.MemoryType),
 			"scope":       string(entry.Scope),
 		},
@@ -77,7 +87,7 @@ func (s beliefMagmaSink) IngestBelief(ctx context.Context, episode belief.Episod
 	s.service.StartConsolidationWorkers(context.Background(), s.workerCount)
 	resp, err := s.service.Ingest(ctx, magma.IngestRequest{
 		ID:        "belief:" + item.ID,
-		Tenant:    fmt.Sprintf("user:%d", item.TenantID),
+		Tenant:    graphscope.Tenant(item.TenantID, episode.ProjectID, episode.SessionID),
 		SessionID: firstNonEmptyString(episode.SessionID, item.ScopeID),
 		Text:      beliefMagmaText(episode, item),
 		CreatedAt: firstNonZeroTime(item.UpdatedAt, item.CreatedAt, timeFromPointer(episode.EndedAt)),
@@ -155,9 +165,12 @@ func (s transitMagmaSink) IngestTransitRecord(ctx context.Context, record transi
 		return "", nil
 	}
 	s.service.StartConsolidationWorkers(context.Background(), s.workerCount)
+	tenant := fmt.Sprintf("user:%d", record.TenantID)
+	// Transit records have no immutable project ID. Keep the historical mirror
+	// out of chat namespaces until the store can attest that provenance.
 	resp, err := s.service.Ingest(ctx, magma.IngestRequest{
 		ID:        "transit:" + record.KeyName,
-		Tenant:    fmt.Sprintf("user:%d", record.TenantID),
+		Tenant:    tenant,
 		SessionID: "transit",
 		Text:      transitMagmaText(record),
 		CreatedAt: firstNonZeroTime(record.UpdatedAt, record.CreatedAt),

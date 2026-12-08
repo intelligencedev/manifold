@@ -50,12 +50,26 @@ func (e *Engine) augmentWithUnifiedMemory(ctx context.Context, userInput string,
 		Bool("truncated", block.Truncated).
 		Int64("duration_ms", diag.DurationMs).
 		Msg("unified_memory_context_added")
+	msgs = AddRuntimeContextToCurrentUserMessage(msgs, block.Text)
 	if d := diag.Lanes["zeromem"].ZeroMem; d != nil {
-		e.memoryCandidates = d.Passages
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if msgs[i].Role != "user" {
+				continue
+			}
+			offset := strings.Index(msgs[i].Content, block.Text)
+			if offset >= 0 && strings.Count(msgs[i].Content, block.Text) == 1 {
+				msgs[i].CarriesMemory = true
+				e.evidenceMessage = msgs[i].Content
+				e.memoryCandidates = append([]memory.RenderedPassage(nil), d.Passages...)
+				for j := range e.memoryCandidates {
+					e.memoryCandidates[j].End += offset
+				}
+			}
+			break
+		}
 		d.Passages = nil
 	}
 	e.emitMemoryContext(block, diag)
-	msgs = AddRuntimeContextToCurrentUserMessage(msgs, block.Text)
 	e.emitContextMetrics(ctx, msgs, ContextMetricPhaseMemoryAdded, []ContextMetricSegment{{Kind: ContextMetricKindMemory, Tokens: block.TokenEstimate}}, 0)
 	return msgs
 }

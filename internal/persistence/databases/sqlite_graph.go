@@ -178,13 +178,16 @@ func (g *sqliteGraph) ListMagmaEvents(ctx context.Context) ([]MagmaEventSummary,
 }
 
 func (g *sqliteGraph) ListMagmaEdges(ctx context.Context) ([]TypedEdge, error) {
+	return g.readMagmaEdges(ctx, "ORDER BY source, graph_type, rel, target")
+}
+func (g *sqliteGraph) MagmaNeighborEdges(ctx context.Context, source, graphType, rel string) ([]TypedEdge, error) {
+	return g.readMagmaEdges(ctx, "WHERE source=? AND graph_type=? AND rel=? ORDER BY target", source, graphType, rel)
+}
+func (g *sqliteGraph) readMagmaEdges(ctx context.Context, clause string, args ...any) ([]TypedEdge, error) {
 	if err := g.Init(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := g.db.QueryContext(ctx, `
-SELECT source, graph_type, rel, target, COALESCE(weight, 0), props
-FROM magma_edges
-ORDER BY source, graph_type, rel, target`)
+	rows, err := g.db.QueryContext(ctx, "SELECT source, graph_type, rel, target, COALESCE(weight, 0), props FROM magma_edges "+clause, args...)
 	if err != nil {
 		return nil, err
 	}

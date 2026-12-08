@@ -25,13 +25,22 @@ type LLMRequestSnapshot struct {
 
 func (e *Engine) emitLLMRequest(ctx context.Context, msgs []llm.Message, schemas []llm.ToolSchema, model string) string {
 	e.renderedEvidence = nil
-	for _, p := range e.memoryCandidates {
-		for _, m := range msgs {
-			if m.Role == "user" && strings.Contains(m.Content, p.Text) {
+	for _, m := range msgs {
+		if !m.CarriesMemory || m.Role != "user" {
+			continue
+		}
+		// A summary, historical quote, or repetition in the typed request cannot
+		// authorize a passage. Only an intact span of the injected message counts.
+		common := 0
+		for common < len(e.evidenceMessage) && common < len(m.Content) && e.evidenceMessage[common] == m.Content[common] {
+			common++
+		}
+		for _, p := range e.memoryCandidates {
+			if p.End > 0 && p.End <= common {
 				e.renderedEvidence = append(e.renderedEvidence, p)
-				break
 			}
 		}
+		break
 	}
 	if e.OnLLMRequest == nil {
 		return ""

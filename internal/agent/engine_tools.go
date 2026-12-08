@@ -10,6 +10,7 @@ import (
 	"manifold/internal/agent/inputrequest"
 	"manifold/internal/agent/memory"
 	"manifold/internal/durable"
+	"manifold/internal/graphscope"
 	"manifold/internal/llm"
 	"manifold/internal/llm/budget"
 	"manifold/internal/observability"
@@ -228,6 +229,7 @@ func (e *Engine) toolDispatchContext(ctx context.Context, tc llm.ToolCall) conte
 	// Tools that build per-user paths read the user from here, never from
 	// model-supplied arguments.
 	dispatchCtx = sandbox.WithUserID(dispatchCtx, e.UserID)
+	dispatchCtx = graphscope.WithTenant(dispatchCtx, graphscope.Tenant(e.UserID, e.ProjectID, e.SessionID))
 	return e.withStreamingTTSCallback(dispatchCtx, tc)
 }
 

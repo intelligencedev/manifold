@@ -141,6 +141,15 @@ func (s *Store) Neighbors(ctx context.Context, id string, graphType GraphType, r
 }
 
 func (s *Store) NeighborEdges(ctx context.Context, id string, graphType GraphType, rel string) ([]Edge, error) {
+	if s != nil {
+		if reader, ok := s.graph.(databases.MagmaEdgeReader); ok {
+			rows, err := reader.MagmaNeighborEdges(ctx, id, string(graphType), rel)
+			if err != nil {
+				return nil, err
+			}
+			return storedEdges(rows), nil
+		}
+	}
 	edges, err := s.ListEdges(ctx)
 	if err != nil {
 		return nil, err
@@ -167,6 +176,9 @@ func (s *Store) ListEdges(ctx context.Context) ([]Edge, error) {
 	if err != nil {
 		return nil, err
 	}
+	return storedEdges(stored), nil
+}
+func storedEdges(stored []databases.TypedEdge) []Edge {
 	edges := make([]Edge, 0, len(stored))
 	for _, edge := range stored {
 		edges = append(edges, Edge{
@@ -178,7 +190,7 @@ func (s *Store) ListEdges(ctx context.Context) ([]Edge, error) {
 			Props:     cloneAnyMap(edge.Props),
 		})
 	}
-	return edges, nil
+	return edges
 }
 
 func (s *Store) DeleteEdge(ctx context.Context, selector EdgeSelector) error {
@@ -368,7 +380,7 @@ func eventID(tenant, sourceID string) string {
 	if sourceID == "" {
 		sourceID = fmt.Sprintf("%d", time.Now().UnixNano())
 	}
-	if strings.HasPrefix(sourceID, "event:") {
+	if strings.HasPrefix(sourceID, "event:"+tenant+":") {
 		return sourceID
 	}
 	tenant = strings.TrimSpace(tenant)

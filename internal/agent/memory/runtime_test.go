@@ -245,7 +245,7 @@ func TestRuntimePrepareContextTruncatesAtBudget(t *testing.T) {
 		Config: RuntimeConfig{Enabled: true, MaxTokensPerPrompt: 10, Timeout: time.Second},
 		Magma:  fakeMagmaRetriever{ctx: MagmaContext{Text: strings.Repeat("large memory context ", 80), Items: 1}},
 	}
-	block, diag, err := runtime.PrepareContext(context.Background(), Request{UserInput: "query", UserID: 1})
+	block, diag, err := runtime.PrepareContext(context.Background(), Request{UserInput: "query", UserID: 1, SessionID: "fixture-session"})
 	if err != nil {
 		t.Fatalf("PrepareContext() error = %v", err)
 	}
@@ -387,7 +387,7 @@ func TestRuntimePrepareContextAbandonsLanesThatIgnoreTheirTimeout(t *testing.T) 
 			defer cancel()
 
 			started := time.Now()
-			block, diag, err := runtime.PrepareContext(ctx, Request{UserInput: "where does Carrie live?"})
+			block, diag, err := runtime.PrepareContext(ctx, Request{UserInput: "where does Carrie live?", SessionID: "fixture-session"})
 
 			if err != nil {
 				t.Fatalf("PrepareContext() error = %v", err)
@@ -435,5 +435,20 @@ func TestRuntimePassesZeroMemTokenBudget(t *testing.T) {
 				t.Fatalf("MaxTokens = %d, want %d", got, tt.wantLimit)
 			}
 		})
+	}
+}
+
+func TestZeroMemVerifierExcludesPartiallyRenderedPassage(t *testing.T) {
+	first := "first passage"
+	second := strings.Repeat("long second passage ", 80)
+	section := first + "\n" + second
+	r := Runtime{Config: RuntimeConfig{Enabled: true, MaxTokensPerPrompt: 20}, ZeroMem: fakeZeroMemRetriever{ctx: ZeroMemContext{Text: section, Diagnostics: ZeroMemDiagnostics{Passages: []RenderedPassage{{ID: "a", Text: first, End: len(first)}, {ID: "b", Text: second, End: len(section)}}}}}}
+	block, diag, err := r.PrepareContext(t.Context(), Request{UserInput: "question", SessionID: "pilot"})
+	if err != nil || !block.Truncated || !strings.Contains(block.Text, "long second passage") {
+		t.Fatalf("fixture did not clip second passage: %+v, %v", block, err)
+	}
+	got := diag.Lanes["zeromem"].ZeroMem.Passages
+	if len(got) != 1 || got[0].ID != "a" {
+		t.Fatalf("expected just a, got %+v", got)
 	}
 }

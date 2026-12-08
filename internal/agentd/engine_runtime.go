@@ -228,7 +228,7 @@ func (a *app) configureUnifiedMemoryRuntime(eng *agent.Engine, em *memory.Evolvi
 	}
 	var magmaRetriever memory.MagmaRetriever
 	if magmaService := a.ragServiceMagma(); magmaService != nil && !a.cfg.Memory.Retrieval.ExcludeUserGraph {
-		magmaRetriever = runtimeMagmaRetriever{service: magmaService}
+		magmaRetriever = runtimeMagmaRetriever{service: magmaService, evolving: em}
 	}
 	eng.Memory = &memory.Runtime{
 		Config: memory.RuntimeConfig{
@@ -270,12 +270,18 @@ func (a *app) ragServiceMagma() *magma.Service {
 }
 
 type runtimeMagmaRetriever struct {
-	service *magma.Service
+	evolving *memory.EvolvingMemory
+	service  *magma.Service
 }
 
 func (r runtimeMagmaRetriever) RetrieveMagmaContext(ctx context.Context, req memory.MagmaRequest) (memory.MagmaContext, error) {
 	magmaCtx, err := (magma.QueryEngine{Service: r.service}).Query(ctx, req.Query, magma.QueryOptions{
-		Tenant:               req.Tenant,
+		AllowProjectCheck: func(event magma.EventNode) bool {
+			id, _ := event.Metadata["entry_id"].(string)
+			assistant, _ := event.Metadata["assistant_id"].(string)
+			return event.ID == "event:"+req.Tenant+":evolving:"+id && r.evolving.ProjectCheckAvailable(ctx, req.ProjectID, id, assistant)
+		},
+		Tenant: req.Tenant, SessionID: req.SessionID,
 		MaxHops:              req.MaxHops,
 		MaxNodes:             req.MaxNodes,
 		ContextFormat:        req.ContextFormat,

@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"manifold/internal/graphscope"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func TestEvolvingMagmaSinkIngestsMemoryEntry(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected MAGMA event %q", eventID)
 	}
-	if event.Tenant != "user:42" || event.Session != "session-a" {
+	if event.Tenant != graphscope.Tenant(42, "", "session-a") || event.Session != "session-a" {
 		t.Fatalf("unexpected event scope: tenant=%q session=%q", event.Tenant, event.Session)
 	}
 	for _, want := range []string{"Input: deploy the API", "Summary: Use the release checklist.", "Strategy: Run tests before rollout."} {
@@ -92,7 +93,7 @@ func TestBeliefMagmaSinkIngestsBeliefEvent(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected MAGMA belief event %q", eventID)
 	}
-	if event.Tenant != "user:42" || event.Session != "session-a" {
+	if event.Tenant != graphscope.Tenant(42, "project-1", "session-a") || event.Session != "session-a" {
 		t.Fatalf("unexpected event scope: tenant=%q session=%q", event.Tenant, event.Session)
 	}
 	for _, want := range []string{"Belief: Transit stores durable shared working memory.", "Confidence: 0.87", "Enforcement: soft_policy"} {

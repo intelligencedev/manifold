@@ -77,7 +77,7 @@
         </label>
         <label class="flex items-end gap-2 pb-2">
           <input v-model="draft.retrieval.excludeUserGraph" type="checkbox" class="h-4 w-4" />
-          <span class="text-sm text-foreground">Exclude user-wide graph memory from chat</span>
+          <span class="text-sm text-foreground">Exclude project graph memory from chat</span>
         </label>
       </div>
     </section>

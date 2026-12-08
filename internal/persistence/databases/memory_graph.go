@@ -104,6 +104,18 @@ func (m *memoryGraph) ListMagmaEvents(_ context.Context) ([]MagmaEventSummary, e
 	return out, nil
 }
 
+func (m *memoryGraph) MagmaNeighborEdges(_ context.Context, source, graphType, rel string) ([]TypedEdge, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	destinations := m.edges[edgeKey{source, typedRel(graphType, rel)}]
+	out := make([]TypedEdge, 0, len(destinations))
+	for target, props := range destinations {
+		out = append(out, TypedEdge{Source: source, GraphType: graphType, Rel: rel, Target: target, Weight: floatPropFromMap(props, "weight"), Props: maps.Clone(props)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Target < out[j].Target })
+	return out, nil
+}
+
 func (m *memoryGraph) ListMagmaEdges(_ context.Context) ([]TypedEdge, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

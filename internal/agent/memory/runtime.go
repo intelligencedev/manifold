@@ -2,7 +2,7 @@ package memory
 
 import (
 	"context"
-	"fmt"
+	"manifold/internal/graphscope"
 	"maps"
 	"strings"
 	"sync"
@@ -110,7 +110,12 @@ type ZeroMemContext struct {
 // ZeroMemDiagnostics exposes the bounded semantic stage without exposing SDK
 // response types. It is attached to the runtime lane so clients can measure
 // shadow evaluations and fallback behavior without parsing prompt text.
-type RenderedPassage struct{ ID, Text string }
+// End is the exclusive byte offset in the rendered Zero-Mem section. During
+// assembly it is rebased to the fused block, then to the outbound message.
+type RenderedPassage struct {
+	ID, Text string
+	End      int
+}
 
 type ZeroMemDiagnostics struct {
 	Passages           []RenderedPassage `json:"-"`
@@ -137,6 +142,8 @@ type ZeroMemDiagnostics struct {
 }
 
 type MagmaRequest struct {
+	ProjectID            string
+	SessionID            string
 	Query                string
 	Tenant               string
 	MaxHops              int
@@ -259,7 +266,17 @@ func (r *Runtime) PrepareContext(ctx context.Context, req Request) (ContextBlock
 
 	ctx = WithMemoryProject(ctx, req.ProjectID)
 	sections := r.collectContextSections(ctx, req, r.laneTimeout(), &diag)
-	block := buildRuntimeContext(orderedRuntimeSections(sections), maxRuntimeTokens(r.Config.MaxTokensPerPrompt))
+	block, zeroStart := buildRuntimeContext(sections, maxRuntimeTokens(r.Config.MaxTokensPerPrompt))
+	if zd := diag.Lanes["zeromem"].ZeroMem; zd != nil {
+		kept := make([]RenderedPassage, 0, len(zd.Passages))
+		for _, p := range zd.Passages {
+			p.End += zeroStart
+			if zeroStart >= 0 && p.Text != "" && p.End <= len(block.Text) && p.End-len(p.Text) >= zeroStart && block.Text[p.End-len(p.Text):p.End] == p.Text {
+				kept = append(kept, p)
+			}
+		}
+		zd.Passages = kept
+	}
 	diag.DurationMs = time.Since(start).Milliseconds()
 	diag.TokenEstimate = block.TokenEstimate
 	diag.Truncated = block.Truncated
@@ -391,18 +408,6 @@ func collectRuntimeSections(ctx context.Context, results <-chan runtimeLaneResul
 	return sections
 }
 
-func orderedRuntimeSections(sections map[string]string) []string {
-	return []string{
-		sections["policy"],
-		sections["decision"],
-		sections["belief"],
-		sections["zeromem"],
-		sections["magma"],
-		sections["evolving"],
-		sections["recent"],
-	}
-}
-
 func (r *Runtime) laneTimeout() time.Duration {
 	if r.Config.Timeout > 0 {
 		return r.Config.Timeout
@@ -477,9 +482,14 @@ func (r *Runtime) retrieveBeliefContext(ctx context.Context, req Request) (strin
 }
 
 func (r *Runtime) retrieveMagmaContext(ctx context.Context, req Request) (string, int, error) {
+	tenant := graphscope.Tenant(req.UserID, req.ProjectID, req.SessionID)
+	if tenant == "" {
+		return "", 0, nil
+	}
 	magmaCtx, err := r.Magma.RetrieveMagmaContext(ctx, MagmaRequest{
-		Query:                req.UserInput,
-		Tenant:               fmt.Sprintf("user:%d", req.UserID),
+		Query:     req.UserInput,
+		Tenant:    tenant,
+		SessionID: req.SessionID, ProjectID: req.ProjectID,
 		MaxHops:              r.MagmaMaxHops,
 		MaxNodes:             r.MagmaMaxNodes,
 		ContextFormat:        firstNonEmptyRuntime(r.MagmaContextFormat, "structured"),
@@ -553,33 +563,40 @@ func (r *Runtime) RecordEpisode(ctx context.Context, record EpisodeRecord) (stri
 	return entryID, nil
 }
 
-func buildRuntimeContext(sections []string, maxTokens int) ContextBlock {
-	parts := make([]string, 0, len(sections))
+func buildRuntimeContext(sections map[string]string, maxTokens int) (ContextBlock, int) {
+	var buf strings.Builder
+	zeroStart := -1
 	seen := map[string]bool{}
-	for _, section := range sections {
-		section = strings.TrimSpace(section)
+	for _, lane := range []string{"policy", "decision", "belief", "zeromem", "magma", "evolving", "recent"} {
+		section := strings.TrimSpace(sections[lane])
 		if section == "" || seen[section] {
 			continue
 		}
 		seen[section] = true
-		parts = append(parts, section)
+		if buf.Len() > 0 {
+			buf.WriteString("\n\n")
+		}
+		if lane == "zeromem" {
+			zeroStart = buf.Len()
+		}
+		buf.WriteString(section)
 	}
-	text := strings.TrimSpace(strings.Join(parts, "\n\n"))
+	text := buf.String()
 	if text == "" {
-		return ContextBlock{}
+		return ContextBlock{}, zeroStart
 	}
 	tokenEstimate := llm.EstimateTokens(text)
 	if maxTokens <= 0 || tokenEstimate <= maxTokens {
-		return ContextBlock{Text: text, TokenEstimate: tokenEstimate}
+		return ContextBlock{Text: text, TokenEstimate: tokenEstimate}, zeroStart
 	}
 	maxChars := maxTokens * 4
 	if maxChars < 256 {
 		maxChars = 256
 	}
 	if len(text) > maxChars {
-		text = strings.TrimSpace(text[:maxChars]) + "\n\n[Additional memory context omitted due to prompt budget.]"
+		text = strings.TrimSpace(limitUTF8Bytes(text, maxChars)) + "\n\n[Additional memory context omitted due to prompt budget.]"
 	}
-	return ContextBlock{Text: text, TokenEstimate: llm.EstimateTokens(text), Truncated: true}
+	return ContextBlock{Text: text, TokenEstimate: llm.EstimateTokens(text), Truncated: true}, zeroStart
 }
 
 func maxRuntimeTokens(value int) int {

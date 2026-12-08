@@ -110,6 +110,11 @@ func TestZeroMemAnswerVerificationIsExplicitlyAdvisory(t *testing.T) {
 	if payload["type"] != "answer_verification" || payload["advisory"] != true || payload["status"] != "supported" {
 		t.Fatalf("unexpected verification payload: %#v", payload)
 	}
+	a.cfg = &config.Config{}
+	local, ok := a.zeroMemAnswerVerification(t.Context(), true, nil, "question", "answer", nil)
+	if !ok || local["fallback_reason"] != "no_rendered_evidence" {
+		t.Fatalf("desktop verification missing: %v", local)
+	}
 	if _, ok := a.zeroMemAnswerVerification(context.Background(), false, &userID, "query", "answer", nil); ok {
 		t.Fatal("disabled Zero-Mem verification should not emit a payload")
 	}

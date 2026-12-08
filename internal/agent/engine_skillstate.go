@@ -124,6 +124,18 @@ func (e *Engine) runSkillStateLoop(ctx context.Context, userInput string, stream
 
 		// The prompt is reported after the call because RunStep owns retries;
 		// its size is the point of the mode, so it is worth surfacing.
+		if step == 0 && len(result.Prompt) > 0 && e.evidenceMessage != "" {
+			last := &result.Prompt[len(result.Prompt)-1]
+			prefix, _, ok := strings.Cut(last.Content, "Latest Observation:\n")
+			if ok {
+				prefix += "Latest Observation:\n"
+				e.evidenceMessage = prefix + e.evidenceMessage
+				for i := range e.memoryCandidates {
+					e.memoryCandidates[i].End += len(prefix)
+				}
+				last.CarriesMemory = true
+			}
+		}
 		requestID := e.emitLLMRequest(ctx, result.Prompt, []llm.ToolSchema{skillstate.StepToolSchema(spec)}, e.model())
 		if requestID != "" && e.AgentTracer != nil {
 			e.AgentTracer.Trace(AgentTrace{Type: "llm_request", Agent: e.AgentRole, Model: e.model(), Depth: e.AgentDepth, LLMRequestID: requestID})

@@ -141,6 +141,8 @@ type TraversalPolicy struct {
 }
 
 type QueryOptions struct {
+	AllowProjectCheck    func(EventNode) bool
+	SessionID            string
 	Tenant               string
 	IntentHint           IntentCategory
 	MaxHops              int

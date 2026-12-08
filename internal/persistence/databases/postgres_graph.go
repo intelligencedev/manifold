@@ -166,10 +166,14 @@ func (g *pgGraph) ListMagmaEvents(ctx context.Context) ([]MagmaEventSummary, err
 }
 
 func (g *pgGraph) ListMagmaEdges(ctx context.Context) ([]TypedEdge, error) {
-	rows, err := g.pool.Query(ctx, `
-SELECT source, graph_type, rel, target, COALESCE(weight, 0), props
-FROM magma_edges
-ORDER BY source, graph_type, rel, target`)
+	return g.readMagmaEdges(ctx, "ORDER BY source, graph_type, rel, target")
+}
+func (g *pgGraph) MagmaNeighborEdges(ctx context.Context, source, graphType, rel string) ([]TypedEdge, error) {
+	return g.readMagmaEdges(ctx, "WHERE source=$1 AND graph_type=$2 AND rel=$3 ORDER BY target", source, graphType, rel)
+}
+func (g *pgGraph) readMagmaEdges(ctx context.Context, clause string, args ...any) ([]TypedEdge, error) {
+
+	rows, err := g.pool.Query(ctx, "SELECT source, graph_type, rel, target, COALESCE(weight, 0), props FROM magma_edges "+clause, args...)
 	if err != nil {
 		return nil, err
 	}

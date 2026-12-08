@@ -37,6 +37,8 @@ type GeneratedVideo struct {
 }
 
 type Message struct {
+	// CarriesMemory identifies a runtime-injected message locally through budgeting.
+	CarriesMemory   bool   `json:"-"`
 	StoredMessageID string `json:"-"` // Durable transcript identity, local to the application.
 	Role            string // "system" | "user" | "assistant" | "tool"
 	Content         string

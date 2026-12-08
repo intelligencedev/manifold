@@ -899,7 +899,7 @@ func renderZeroMemSection(res zeromem.QueryResult, maxTokens int) (string, []mem
 			})
 			remaining -= llm.EstimateTokens(prefix + text)
 		}
-		passages = append(passages, memory.RenderedPassage{ID: e.TurnID, Text: prefix + text})
+		passages = append(passages, memory.RenderedPassage{ID: e.TurnID, Text: prefix + text, End: b.Len() + len(prefix) + len(text)})
 		b.WriteString(prefix)
 		b.WriteString(text)
 		b.WriteString("\n")

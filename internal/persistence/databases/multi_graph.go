@@ -40,6 +40,11 @@ type MagmaEventSummary struct {
 	CreatedAt time.Time
 }
 
+// MagmaEdgeReader returns outgoing edges, including their policy and weight metadata.
+type MagmaEdgeReader interface {
+	MagmaNeighborEdges(context.Context, string, string, string) ([]TypedEdge, error)
+}
+
 // MagmaGraphMaintenanceDB is an optional graph backend extension for MAGMA
 // lifecycle operations. Backends without this interface still support normal
 // ingestion and retrieval, but pruning and review APIs become no-ops.

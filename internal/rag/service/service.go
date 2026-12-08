@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"maps"
+	"strings"
 	"time"
 
 	"manifold/internal/agent/memory/magma"
@@ -275,8 +276,12 @@ func (s *Service) ingestMagma(ctx context.Context, in ingest.IngestRequest, pre 
 	}
 	t0 := s.clock.Now()
 	s.startMagmaWorkers(context.Background())
+	eventKey := in.ID
+	if strings.HasPrefix(in.Tenant, "chat:") {
+		eventKey = "document:" + in.ID
+	}
 	resp, err := s.magma.Ingest(ctx, magma.IngestRequest{
-		ID:           in.ID,
+		ID:           eventKey,
 		Tenant:       in.Tenant,
 		SessionID:    magmaOpt.SessionID,
 		Text:         pre.Text,

@@ -3,6 +3,7 @@ package magma
 import (
 	"context"
 	"errors"
+	"manifold/internal/graphscope"
 	"sort"
 	"strings"
 	"time"
@@ -10,6 +11,17 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
+func (s *Service) nodeInScope(ctx context.Context, id string) bool {
+	tenant, scoped := graphscope.FromContext(ctx)
+	if !scoped {
+		return true
+	}
+	if tenant == "" {
+		return false
+	}
+	n, ok := s.store.graph.GetNode(ctx, id)
+	return ok && stringProp(n.Props, "tenant") == tenant
+}
 func (s *Service) Prune(ctx context.Context, policy LifecyclePolicy) (stats LifecycleStats, err error) {
 	ctx, span := startSpan(ctx, "magma.prune",
 		attribute.Bool("magma.lifecycle.ttl_enabled", policy.EventTTL > 0),
@@ -51,6 +63,9 @@ func (s *Service) ReviewEdges(ctx context.Context) ([]ReviewEdge, error) {
 	}
 	review := make([]ReviewEdge, 0)
 	for _, edge := range edges {
+		if !s.nodeInScope(ctx, edge.Source) || !s.nodeInScope(ctx, edge.Target) {
+			continue
+		}
 		state := stringProp(edge.Props, "review_state")
 		if state == "" || state == "approved" {
 			continue
@@ -132,6 +147,9 @@ func (s *Service) RetractEdge(ctx context.Context, selector EdgeSelector, reason
 	if s == nil || s.store == nil {
 		return errors.New("magma service is not configured")
 	}
+	if !s.nodeInScope(ctx, selector.Source) || !s.nodeInScope(ctx, selector.Target) {
+		return errors.New("magma edge not found")
+	}
 	if s.cfg.Lifecycle.ArchiveBeforeDelete {
 		edge, ok, err := s.selectedEdge(ctx, selector)
 		if err != nil {
@@ -167,6 +185,9 @@ func (s *Service) DeleteEvent(ctx context.Context, id string) (bool, error) {
 		err = errors.New("magma event id is required")
 		return false, err
 	}
+	if !s.nodeInScope(ctx, id) {
+		return false, nil
+	}
 	event, ok := s.store.GetEvent(ctx, id)
 	if !ok {
 		return false, nil
@@ -198,6 +219,9 @@ func (s *Service) pruneExpiredEvents(ctx context.Context, policy LifecyclePolicy
 	}
 	cutoff := time.Now().UTC().Add(-policy.EventTTL)
 	for _, event := range events {
+		if !s.nodeInScope(ctx, event.ID) {
+			continue
+		}
 		if event.CreatedAt.IsZero() || !event.CreatedAt.Before(cutoff) {
 			continue
 		}
@@ -224,6 +248,9 @@ func (s *Service) pruneEdges(ctx context.Context, policy LifecyclePolicy, stats 
 	}
 	grouped := make(map[string][]Edge)
 	for _, edge := range edges {
+		if !s.nodeInScope(ctx, edge.Source) || !s.nodeInScope(ctx, edge.Target) {
+			continue
+		}
 		if shouldDeleteByWeight(edge, policy) {
 			if policy.ArchiveBeforeDelete {
 				if err := s.archiveEdgeBeforeDelete(ctx, edge, "low_weight", stats); err != nil {
@@ -285,6 +312,9 @@ func (s *Service) archiveEventCascade(ctx context.Context, event EventNode, reas
 		return err
 	}
 	for _, edge := range edges {
+		if !s.nodeInScope(ctx, edge.Source) || !s.nodeInScope(ctx, edge.Target) {
+			continue
+		}
 		if edge.Source != event.ID && edge.Target != event.ID {
 			continue
 		}
@@ -326,6 +356,9 @@ func (s *Service) selectedEdge(ctx context.Context, selector EdgeSelector) (Edge
 		return Edge{}, false, err
 	}
 	for _, edge := range edges {
+		if !s.nodeInScope(ctx, edge.Source) || !s.nodeInScope(ctx, edge.Target) {
+			continue
+		}
 		if selectorForEdge(edge) == selector {
 			return edge, true, nil
 		}
@@ -342,6 +375,9 @@ func (s *Service) updateSelectedEdge(ctx context.Context, selector EdgeSelector,
 		return err
 	}
 	for _, edge := range edges {
+		if !s.nodeInScope(ctx, edge.Source) || !s.nodeInScope(ctx, edge.Target) {
+			continue
+		}
 		if selectorForEdge(edge) == selector {
 			return s.store.UpdateEdgeProps(ctx, update(edge))
 		}

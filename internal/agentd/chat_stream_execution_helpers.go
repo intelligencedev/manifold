@@ -48,8 +48,13 @@ type streamExecutionContextRequest struct {
 	UserID     *int64
 }
 
+// A saved session setting can activate the lane without a request override.
+func usesZeroMem(e *agent.Engine) bool {
+	return e != nil && !e.DisableMemory && e.Memory != nil && e.Memory.ZeroMem != nil
+}
+
 func (a *app) zeroMemAnswerVerification(ctx context.Context, enabled bool, userID *int64, query, answer string, rendered []agentmemory.RenderedPassage) (map[string]any, bool) {
-	if !enabled || a == nil || a.zeroMemSvc == nil || userID == nil {
+	if !enabled || a == nil || a.zeroMemSvc == nil || (userID == nil && (a.cfg == nil || a.cfg.Auth.Enabled)) {
 		return nil, false
 	}
 	if len(rendered) == 0 {
@@ -61,7 +66,11 @@ func (a *app) zeroMemAnswerVerification(ctx context.Context, enabled bool, userI
 		passages[i] = agentmemory.RedactMemoryText(p.Text)
 		ids[i] = p.ID
 	}
-	verification, err := a.zeroMemSvc.VerifyZeroMemAnswer(ctx, *userID, agentmemory.RedactMemoryText(query), agentmemory.RedactMemoryText(answer), passages)
+	owner := int64(systemUserID)
+	if userID != nil {
+		owner = *userID
+	}
+	verification, err := a.zeroMemSvc.VerifyZeroMemAnswer(ctx, owner, agentmemory.RedactMemoryText(query), agentmemory.RedactMemoryText(answer), passages)
 	payload := map[string]any{
 		"type":            "answer_verification",
 		"advisory":        true,
@@ -215,7 +224,7 @@ func writeStreamChatError(stream *chatSSEWriter, err error, structured bool) {
 
 func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurnCollector, eng *agent.Engine, req streamChatSuccessRequest) {
 	result := collector.resultText(req.Result)
-	verificationPayload, hasVerification := a.zeroMemAnswerVerification(req.Context, req.Request.ZeroMemEnabled != nil && *req.Request.ZeroMemEnabled, req.UserID, req.Request.Prompt, result, eng.RenderedEvidence())
+	verificationPayload, hasVerification := a.zeroMemAnswerVerification(req.Context, usesZeroMem(eng), req.UserID, req.Request.Prompt, result, eng.RenderedEvidence())
 	if err := a.storeStreamChatTurn(req.StoreCtx, collector, eng, req, result); err != nil {
 		log.Error().Err(err).Str("session", req.Request.SessionID).Msg("store_chat_turn_stream")
 		stream.write(map[string]any{"type": "error", "data": "(error) failed to save completed chat turn"})

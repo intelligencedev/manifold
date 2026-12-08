@@ -652,3 +652,28 @@ func (c testErrorCloser) Close() error {
 	*c.called = *c.called + 1
 	return errors.New("boom")
 }
+
+func TestMagmaNeighborEdges(t *testing.T) {
+	for name, graph := range map[string]GraphDB{"sqlite": NewSQLiteGraph(openTestSQLite(t)), "memory": NewMemoryGraph()} {
+		t.Run(name, func(t *testing.T) {
+			for _, edge := range []TypedEdgeInput{
+				{Source: "s", GraphType: "semantic", Rel: "r", Target: "b"},
+				{Source: "s", GraphType: "semantic", Rel: "r", Target: "a", Props: map[string]any{"weight": 0.75, "status": "reviewed"}},
+				{Source: "other", GraphType: "semantic", Rel: "r", Target: "b"},
+				{Source: "s", GraphType: "entity", Rel: "r", Target: "b"},
+				{Source: "s", GraphType: "semantic", Rel: "other", Target: "b"},
+			} {
+				if err := TypedUpsertEdge(t.Context(), graph, edge); err != nil {
+					t.Fatal(err)
+				}
+			}
+			edges, err := graph.(MagmaEdgeReader).MagmaNeighborEdges(t.Context(), "s", "semantic", "r")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(edges) != 2 || edges[0].Target != "a" || edges[1].Target != "b" || edges[0].Weight != 0.75 || edges[0].Props["status"] != "reviewed" {
+				t.Fatalf("unexpected neighbors: %#v", edges)
+			}
+		})
+	}
+}

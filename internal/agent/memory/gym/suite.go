@@ -1,6 +1,7 @@
 package gym
 
 import (
+	"manifold/internal/graphscope"
 	"time"
 
 	"manifold/internal/agent/memory"
@@ -537,7 +538,7 @@ func magmaScenarios() []Scenario {
 	hikeSeed := func() []magma.IngestRequest {
 		return []magma.IngestRequest{{
 			ID:        "melanie-hike",
-			Tenant:    "user:7",
+			Tenant:    graphscope.Tenant(gymTenant, "proj-a", "sess-1"),
 			SessionID: "sess-1",
 			Text:      "Yesterday Melanie hiked because the weather improved.",
 			CreatedAt: time.Date(2026, 5, 28, 12, 0, 0, 0, time.UTC),
@@ -587,8 +588,8 @@ func magmaScenarios() []Scenario {
 			Knobs:       []string{KnobMagmaDefaultMaxNodes, KnobMagmaDefaultHops},
 			Mutate:      func(k *Knobs) { k.MagmaDefaultMaxNodes = 1 },
 			Seed: Seed{TenantID: gymTenant, MagmaEvents: []magma.IngestRequest{
-				{ID: "rel-1", Tenant: "user:7", SessionID: "sess-1", Text: "The release pipeline deployed build one to staging.", CreatedAt: time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)},
-				{ID: "rel-2", Tenant: "user:7", SessionID: "sess-1", Text: "The release pipeline deployed build two to production.", CreatedAt: time.Date(2026, 6, 2, 10, 0, 0, 0, time.UTC)},
+				{ID: "rel-1", Tenant: graphscope.Tenant(gymTenant, "proj-a", "sess-1"), SessionID: "sess-1", Text: "The release pipeline deployed build one to staging.", CreatedAt: time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)},
+				{ID: "rel-2", Tenant: graphscope.Tenant(gymTenant, "proj-a", "sess-1"), SessionID: "sess-1", Text: "The release pipeline deployed build two to production.", CreatedAt: time.Date(2026, 6, 2, 10, 0, 0, 0, time.UTC)},
 			}},
 			Steps: []Step{{
 				Name: "prompt",
@@ -1098,7 +1099,7 @@ func runtimeLaneOrderSeed() Seed {
 		}},
 		MagmaEvents: []magma.IngestRequest{{
 			ID:        "fusion-event",
-			Tenant:    "user:7",
+			Tenant:    graphscope.Tenant(gymTenant, "proj-a", "sess-1"),
 			SessionID: "sess-1",
 			Text:      "The memory fusion order was retested because the runtime changed.",
 			CreatedAt: time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC),

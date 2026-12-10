@@ -63,7 +63,7 @@ func TestShadowWriteDoesNotChangeSpecialistPrompt(t *testing.T) {
 		manager := memory.NewEvolvingMemory(memory.EvolvingMemoryConfig{SessionID: fresh, ProjectReuse: true, EnableRAG: true, Store: store, EmbedFn: func(context.Context, config.EmbeddingConfig, []string) ([][]float32, error) {
 			return [][]float32{{1, 0}}, nil
 		}})
-		engine := agent.Engine{LLM: reader, AgentRole: "m5-llama-cpp", SessionID: fresh, ProjectID: "project", MaxSteps: 1, Tools: tools.NewRegistry(),
+		engine := agent.Engine{LLM: reader, AgentRole: "orchestrator", SessionID: fresh, ProjectID: "project", MaxSteps: 1, Tools: tools.NewRegistry(),
 			Memory: &memory.Runtime{Config: gym.DefaultKnobs().RuntimeConfig(), Evolving: manager}}
 		_, err := engine.Run(ctx, "Which verified release gate should run?", nil)
 		require.NoError(t, err)

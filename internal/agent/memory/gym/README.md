@@ -108,11 +108,13 @@ invariant; it skips only when no deployment config exists (e.g. CI).
 
 Run `go test -count=1 ./internal/agentd -run '^TestProceduralTransfer$'` from the repository root for the offline writer, persistence, visibility and executable-fixture checks. The integration test lives in agentd so it can use the production Zero-Mem service, engine episode recorder and final provider messages together. It requires Git, Make and standard POSIX utilities.
 
-For live scoring, set `MANIFOLD_PILOT_SPECIALIST` to a JSON file containing the registered m5-llama-cpp specialist's name, provider, model, baseURL and extraParams. Set `MANIFOLD_PILOT_DECISIONS_ENDPOINT` and `MANIFOLD_PILOT_DECISIONS_MODEL` to the configured Decisions destination. Use synthetic fixture history only. From the repository root run:
+For live scoring, start Manifold Desktop and set `MANIFOLD_PILOT_ORCHESTRATOR=1` to use its configured default orchestrator. Set `MANIFOLD_PILOT_DECISIONS_ENDPOINT` and `MANIFOLD_PILOT_DECISIONS_MODEL` to the configured Decisions destination. Use synthetic fixture history only. From the repository root run:
 
 ```sh
 go test -v -timeout=60m -count=1 ./internal/agentd -run '^TestProceduralTransfer$' > pilot.log
 python3 scripts/score-procedural-pilot.py pilot.log --rows pilot-rows.json
 ```
 
-Each project has an eligible later-session dispatch and a revision-change, source-deletion or project-switch challenge. All five reader conditions share the same writer observation and prompt budget. `control` is active Zero-Mem. `combined` adds verified project-scoped Evolving Memory. A correct gate must execute successfully and produce the expected receipt. In an ineligible case only HOLD succeeds. A live test run can complete with poor model scores. Use the paired scorecard for release decisions.
+Each project has an eligible later-session dispatch and a revision-change, source-deletion or project-switch challenge. All five reader conditions share the same writer observation and prompt budget. `control` is active Zero-Mem. `combined` adds verified project-scoped Evolving Memory. A correct gate must execute successfully and produce the expected receipt. In an ineligible case only HOLD succeeds. For the SQLite version-selection pilot, run `MANIFOLD_PILOT_ORCHESTRATOR=1 go test -v -count=1 ./internal/agentd -run "^TestVersionedMemoryFreshSessions$"`. It uses a temporary database and six fresh reader sessions.
+
+A live procedural test run can complete with poor model scores. Use the paired scorecard for release decisions.

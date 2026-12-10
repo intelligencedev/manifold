@@ -68,7 +68,7 @@ CREATE INDEX IF NOT EXISTS chat_messages_session_julian_idx ON chat_messages(ses
 CREATE INDEX IF NOT EXISTS chat_messages_previous_user_idx ON chat_messages(session_id, julianday(created_at)) WHERE lower(trim(role)) = 'user';
 CREATE INDEX IF NOT EXISTS chat_sessions_user_updated_idx ON chat_sessions(user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS chat_sessions_user_created_idx ON chat_sessions(user_id, created_at DESC);
-`)
+`+projectMemorySchema)
 	if err != nil {
 		return err
 	}
@@ -439,8 +439,16 @@ func (s *sqliteChatStore) appendMessages(ctx context.Context, req sqliteChatAppe
 		if req.SkipExisting {
 			stmt = `INSERT OR IGNORE INTO chat_messages(id, session_id, project_id, role, content, created_at, duration_ms) VALUES(?, ?, ?, ?, ?, ?, ?)`
 		}
-		if _, err := tx.ExecContext(ctx, stmt, id, req.SessionID, message.ProjectID, message.Role, message.Content, sqliteTime{Time: createdAt}, nullableInt64Value(message.DurationMs)); err != nil {
+		res, err := tx.ExecContext(ctx, stmt, id, req.SessionID, message.ProjectID, message.Role, message.Content, sqliteTime{Time: createdAt}, nullableInt64Value(message.DurationMs))
+		if err != nil {
 			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 1 && message.Role == "user" && message.ProjectID != "" {
+			if err := recordProjectMemory(ctx, tx, id, req.SessionID, message.ProjectID, message.Content, createdAt); err != nil {
+				return err
+			}
 		}
 	}
 	model := strings.TrimSpace(req.Model)

@@ -332,6 +332,10 @@ func (em *EvolvingMemory) RecordUserObservation(source OutcomeSource, assistantI
 	if source.ProjectID == "" || source.UserMessageID == "" || assistantID == "" {
 		return false
 	}
+	// SQLite records untargeted replies as shadow events at durable chat append.
+	if _, ok := em.store.(interface{ StoresProjectFeedback() }); ok {
+		return false
+	}
 	var assessment string
 	switch strings.Trim(strings.ToLower(strings.TrimSpace(input)), ".!") {
 	case "that worked", "that fixed it", "it worked":

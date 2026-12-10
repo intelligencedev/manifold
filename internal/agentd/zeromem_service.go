@@ -277,6 +277,23 @@ func (s *zeroMemService) RetrieveZeroMemEvidence(ctx context.Context, req memory
 		log.Warn().Int("candidates", candidates).Msg("zeromem_relevance_failed")
 		return memory.ZeroMemContext{}, fmt.Errorf("zero-mem relevance decision unavailable")
 	}
+	if store, ok := s.chat.(interface {
+		ProjectMemoryVersions(context.Context, *int64, string, string, time.Time) ([]persist.ChatMessage, error)
+	}); ok && req.ProjectID != "" {
+		var owner *int64
+		if s.authEnabled {
+			owner = &req.UserID
+		}
+		facts, err := store.ProjectMemoryVersions(ctx, owner, req.ProjectID, req.Query, time.Now())
+		if err != nil {
+			return memory.ZeroMemContext{}, err
+		}
+		var selected []zeromem.Evidence
+		for _, f := range facts {
+			selected = append(selected, zeromem.Evidence{TurnID: f.ID, SessionID: f.SessionID, Speaker: "versioned user fact", Text: memory.RedactMemoryText(f.Content), TS: f.CreatedAt.Unix(), Role: "project record"})
+		}
+		res.Evidence = append(selected, res.Evidence...)
+	}
 	log.Debug().Str("retrieval_policy", policy).Int("candidates", candidates).Int("returned", len(res.Evidence)).Msg("zeromem_evidence_selected")
 	logZeroMemQuery(req.UserID, req.SessionID, s.semanticCfg.Mode, s.semanticProvider, res)
 	diag := zeroMemDiagnostics(res)
@@ -872,7 +889,11 @@ func renderZeroMemSection(res zeromem.QueryResult, maxTokens int, linkVerifiedTo
 	var passages []memory.RenderedPassage
 	var b strings.Builder
 	b.WriteString("## Retrieved Conversation Evidence (Zero-Mem)\n\n")
-	fmt.Fprintf(&b, "Route: %s. Verbatim excerpts from prior conversations, most relevant first.\n", res.Route)
+	if len(res.Evidence) > 0 && res.Evidence[0].Role == "project record" {
+		fmt.Fprintf(&b, "Route: %s. Project records give the user-reported value for the requested time. Other excerpts provide context.\n", res.Route)
+	} else {
+		fmt.Fprintf(&b, "Route: %s. Verbatim excerpts from prior conversations, most relevant first.\n", res.Route)
+	}
 	if res.SemanticProfile.QuestionCount > 0 || res.SemanticProfile.FallbackReason != "disabled" {
 		fmt.Fprintf(&b, "Semantic profile: questions=%d applied=%t fallback=%s duration_ms=%d model=%s question_version=%s threshold_profile=%s usage=%d/%d.\n", res.SemanticProfile.QuestionCount, res.SemanticProfile.Applied, res.SemanticProfile.FallbackReason, res.SemanticProfile.Duration.Milliseconds(), res.SemanticProfile.Model, res.SemanticProfile.QuestionVersion, res.SemanticProfile.ThresholdProfile, res.SemanticProfile.InputTokens, res.SemanticProfile.OutputTokens)
 	}

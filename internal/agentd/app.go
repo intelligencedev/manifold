@@ -54,6 +54,7 @@ type app struct {
 	chatProjectMu           sync.Mutex
 	settingsMu              sync.Mutex
 	summaryInstructions     atomic.Pointer[string]
+	ttsOverride             atomic.Pointer[config.TTSConfig]
 	decisionsOverride       atomic.Pointer[config.DecisionsConfig]
 	cfg                     *config.Config
 	primaryCredentialStore  PrimaryCredentialStore

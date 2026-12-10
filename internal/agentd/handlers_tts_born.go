@@ -15,17 +15,20 @@ import (
 // Cache a successful load. Corrected assets can be retried in the same process.
 type bornTTSHolder struct {
 	mu  sync.Mutex
+	dir string
 	tts *supertonic.TTS
 }
 
-func (h *bornTTSHolder) get(dir string) (*supertonic.TTS, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.tts != nil {
+func (h *bornTTSHolder) getLocked(dir string) (*supertonic.TTS, error) {
+	if h.tts != nil && h.dir == dir {
 		return h.tts, nil
 	}
 	tts, err := supertonic.New(dir)
 	if err == nil {
+		if h.tts != nil {
+			h.tts.Close()
+		}
+		h.dir = dir
 		h.tts = tts
 		log.Info().Str("backend", tts.BackendName()).Str("model_dir", dir).Msg("born_tts_loaded")
 	}
@@ -43,8 +46,8 @@ func (h *bornTTSHolder) close() {
 // engine (services/born-supertonic-fork), streaming the same SSE tts_chunk
 // frames (base64 PCM16 + rate) the sidecar proxy path emits, so clients like
 // the Reachy Mini bot cannot tell the engines apart.
-func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsRequest) {
-	job := a.bornInstaller.prepare(a.cfg.TTS.ModelDir, false)
+func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsRequest, speech config.TTSConfig) {
+	job := a.bornInstaller.prepare(speech.ModelDir, false)
 	select {
 	case <-r.Context().Done():
 		return
@@ -55,14 +58,16 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 		return
 	}
 	modelDir := job.dir
-	tts, err := a.bornTTS.get(modelDir)
+	a.bornTTS.mu.Lock()
+	defer a.bornTTS.mu.Unlock()
+	tts, err := a.bornTTS.getLocked(modelDir)
 	if err != nil {
 		log.Warn().Err(err).Str("model_dir", modelDir).Msg("born_tts_load_failed")
 		http.Error(w, "born tts engine failed to load: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
 
-	voice := ttsVoice(req, a.cfg.TTS)
+	voice := ttsVoice(req, speech)
 	if voice == "" {
 		voice = "M1"
 	}
@@ -87,7 +92,7 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 
 	rate := tts.SampleRate()
 	seq := 0
-	err = tts.SynthesizeStream(req.Text, voice, bornTTSOptions(req, a.cfg.TTS),
+	err = tts.SynthesizeStream(req.Text, voice, bornTTSOptions(req, speech),
 		func(wav []float32) error {
 			if ctxErr := r.Context().Err(); ctxErr != nil {
 				return ctxErr // client went away (barge-in); stop synthesizing

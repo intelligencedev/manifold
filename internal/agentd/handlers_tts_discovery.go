@@ -136,6 +136,6 @@ func (a *app) ttsBornHandler() http.HandlerFunc {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		writeJSON(w, http.StatusOK, inspectBornModelDir(a.cfg.TTS.ModelDir))
+		writeJSON(w, http.StatusOK, inspectBornModelDir(a.speechConfig().ModelDir))
 	}
 }

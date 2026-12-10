@@ -91,8 +91,8 @@ func resolveSummaryAPIKey(ctx context.Context, store persist.NamedSecretsStore, 
 // the speech credential is always a reference to a stored secret. Resolution
 // runs per request rather than at startup so rotating the secret in
 // Settings > Secrets takes effect without restarting the server.
-func (a *app) resolveTTSAPIKey(ctx context.Context, userID int64) string {
-	name := strings.TrimSpace(a.cfg.TTS.APIKeySecret)
+func (a *app) resolveTTSAPIKey(ctx context.Context, userID int64, secretName string) string {
+	name := strings.TrimSpace(secretName)
 	if name == "" || a.namedSecretsStore == nil {
 		return ""
 	}

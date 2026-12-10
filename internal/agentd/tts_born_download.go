@@ -56,14 +56,27 @@ func (p *bornPreparation) Write(b []byte) (int, error) {
 
 type bornInstaller struct {
 	mu     sync.Mutex
-	job    *bornPreparation
+	jobs   map[string]*bornPreparation
 	source string // optional mirror for isolated tests
+}
+
+func bornPreparationDir(configured string) string {
+	if dir := resolveBornModelDir(configured); dir != "" {
+		return dir
+	}
+	for _, candidate := range bornModelDirCandidates() {
+		if candidate != "" {
+			return candidate
+		}
+	}
+	return ""
 }
 
 func (i *bornInstaller) prepare(configured string, retry bool) *bornPreparation {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if p := i.job; p != nil {
+	dir := bornPreparationDir(configured)
+	if p := i.jobs[dir]; p != nil {
 		select {
 		case <-p.done:
 			if p.err == nil || !retry {
@@ -77,18 +90,13 @@ func (i *bornInstaller) prepare(configured string, retry bool) *bornPreparation 
 	for _, a := range bornAssets {
 		p.total += a.size
 	}
-	i.job = p
+	if i.jobs == nil {
+		i.jobs = make(map[string]*bornPreparation)
+	}
+	i.jobs[dir] = p
+	p.dir = dir
 	go func() {
 		defer close(p.done)
-		p.dir = resolveBornModelDir(configured)
-		if p.dir == "" {
-			for _, d := range bornModelDirCandidates() {
-				if d != "" {
-					p.dir = d
-					break
-				}
-			}
-		}
 		if p.dir == "" {
 			p.err = fmt.Errorf("no local model directory available")
 			return
@@ -187,13 +195,14 @@ func (a *app) bornPrepareHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := map[string]any{"state": "ready"}
-	if strings.EqualFold(strings.TrimSpace(a.cfg.TTS.Engine), "born") {
+	speech := a.speechConfig()
+	if strings.EqualFold(strings.TrimSpace(speech.Engine), "born") {
 		var p *bornPreparation
 		if r.Method == http.MethodPost {
-			p = a.bornInstaller.prepare(a.cfg.TTS.ModelDir, true)
+			p = a.bornInstaller.prepare(speech.ModelDir, true)
 		} else {
 			a.bornInstaller.mu.Lock()
-			p = a.bornInstaller.job
+			p = a.bornInstaller.jobs[bornPreparationDir(speech.ModelDir)]
 			a.bornInstaller.mu.Unlock()
 		}
 		if p == nil {

@@ -167,7 +167,7 @@ func TestBornFirstUseFailureAndRetry(t *testing.T) {
 	if rec.Code != 503 || !strings.Contains(rec.Body.String(), "404") {
 		t.Fatalf("unexpected failure: %d %s", rec.Code, rec.Body.String())
 	}
-	first := a.bornInstaller.job
+	first := a.bornInstaller.jobs[bornPreparationDir("")]
 	if a.bornInstaller.prepare("", false) != first {
 		t.Fatal("speech requests retried failed download")
 	}
@@ -300,5 +300,58 @@ func TestTTSHandlerErrorsWhenNotConfigured(t *testing.T) {
 	a.ttsHandler()(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", rec.Code)
+	}
+}
+
+func TestTTSSettingsSaveReadAndSynthesize(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	path := filepath.Join(dir, "config.yaml")
+	t.Setenv("MANIFOLD_CONFIG", path)
+	t.Setenv("MANIFOLD_CONFIG_PATH", path)
+	if err := os.WriteFile(path, []byte("tts:\n  engine: born\n  extraParams:\n    old: true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := ttsTestApp(&cfg)
+	speech := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			t.Error(err)
+		}
+		if p["voice"] != "pilot-voice" || p["model"] != "pilot-model" || p["seed"] != float64(41) || p["old"] != nil {
+			t.Errorf("unexpected speech payload %v", p)
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Write([]byte{1, 0})
+	}))
+	defer speech.Close()
+	patch := `{"configPatch":{"tts":{"engine":"openai","model":"pilot-model","voice":"pilot-voice","baseURL":"` + speech.URL + `","streamChunking":"message","defaultEnabled":true,"extraParams":{"seed":41}}}}`
+	for _, method := range []string{http.MethodPatch, http.MethodGet} {
+		rec := httptest.NewRecorder()
+		a.agentdConfigHandler()(rec, httptest.NewRequest(method, "/api/config/agentd", strings.NewReader(patch)))
+		var settings struct {
+			ServerConfig *struct{ TTS config.TTSConfig } `json:"serverConfig"`
+		}
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &settings) != nil || settings.ServerConfig == nil || settings.ServerConfig.TTS.Voice != "pilot-voice" || rec.Header().Get("X-Needs-Restart") != "" {
+			t.Fatalf("%s did not return active saved speech settings (status %d, restart %q)", method, rec.Code, rec.Header().Get("X-Needs-Restart"))
+		}
+	}
+	rec := httptest.NewRecorder()
+	a.ttsSettingsHandler()(rec, httptest.NewRequest("GET", "/tts/settings", nil))
+	if !strings.Contains(rec.Body.String(), `"defaultEnabled":true`) || !strings.Contains(rec.Body.String(), `"streamChunking":"message"`) {
+		t.Fatal(rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	a.ttsHandler()(rec, httptest.NewRequest("POST", "/tts", strings.NewReader(`{"text":"hello"}`)))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"done"`) {
+		t.Fatalf("speech: %d %s", rec.Code, rec.Body.String())
+	}
+	reloaded, err := config.Load()
+	if err != nil || reloaded.TTS.Voice != "pilot-voice" {
+		t.Fatalf("saved voice %q, err %v", reloaded.TTS.Voice, err)
 	}
 }

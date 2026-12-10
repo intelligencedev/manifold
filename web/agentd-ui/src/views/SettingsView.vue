@@ -1982,6 +1982,7 @@ import ExecutionPolicyEditor from "@/components/settings/ExecutionPolicyEditor.v
 import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
 import TtsSettingsPanel from "@/components/settings/TtsSettingsPanel.vue";
+import { useTtsStore } from "@/stores/tts";
 import { useThemeStore } from "@/stores/theme";
 import type { ThemeChoice } from "@/theme/themes";
 import { alertDialog } from "@/lib/dialogs";
@@ -2212,6 +2213,7 @@ const defaultAgentdSettings: AgentdSettings = {
 
 const agentdSettings = ref<AgentdSettings>({ ...defaultAgentdSettings });
 const agentdLoading = ref(false);
+const ttsStore = useTtsStore();
 const agentdSaving = ref(false);
 const agentdLoadError = ref("");
 const agentdSaveError = ref("");
@@ -2699,6 +2701,11 @@ async function saveConfigGroup(group: string, value: unknown) {
       configPatch: { [group]: value },
     } as Partial<AgentdSettings> as AgentdSettings);
     acceptAgentdSettings(saved);
+    if (group === "tts") {
+      await ttsStore.loadServerSettings();
+      agentdSuccess.value = "Text to speech settings saved and active.";
+      return;
+    }
     agentdSuccess.value = group === "decisions" ? "Decisions defaults saved and active." : `${group} saved. Restart required.`;
   } catch (error: any) {
     agentdSaveError.value =

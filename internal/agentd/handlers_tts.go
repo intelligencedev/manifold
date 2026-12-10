@@ -28,6 +28,13 @@ type ttsRequest struct {
 	SessionID  string  `json:"sessionId"`
 }
 
+func (a *app) speechConfig() config.TTSConfig {
+	if saved := a.ttsOverride.Load(); saved != nil {
+		return *saved
+	}
+	return a.cfg.TTS
+}
+
 // ttsHandler renders speech for the given text via the configured TTS backend
 // (a host-side Supertonic sidecar when tts.engine=supertonic) and relays the
 // audio to the caller as an SSE stream of tts_chunk frames carrying base64
@@ -46,9 +53,10 @@ func (a *app) ttsHandler() http.HandlerFunc {
 			return
 		}
 
+		speech := a.speechConfig()
 		// In-process pure-Go engine: no sidecar, no proxy.
-		if strings.EqualFold(strings.TrimSpace(a.cfg.TTS.Engine), "born") {
-			a.ttsBornResponse(w, r, req)
+		if strings.EqualFold(strings.TrimSpace(speech.Engine), "born") {
+			a.ttsBornResponse(w, r, req, speech)
 			return
 		}
 
@@ -56,7 +64,7 @@ func (a *app) ttsHandler() http.HandlerFunc {
 		// OpenAI-compatible provider, matching how /stt resolves its endpoint.
 		// Without that fallback, TTS was unusable unless an operator hand-wrote
 		// a tts block that no UI exposes.
-		backend, problem := a.ttsEndpoint(r)
+		backend, problem := a.ttsEndpoint(r, speech)
 		if problem != "" {
 			log.Warn().Str("reason", problem).Msg("tts_not_configured")
 			http.Error(w, problem, http.StatusServiceUnavailable)
@@ -65,13 +73,13 @@ func (a *app) ttsHandler() http.HandlerFunc {
 
 		payload := map[string]any{
 			"input":           req.Text,
-			"voice":           ttsVoice(req, a.cfg.TTS),
+			"voice":           ttsVoice(req, speech),
 			"response_format": "pcm",
 		}
-		if model := strings.TrimSpace(a.cfg.TTS.Model); model != "" {
+		if model := strings.TrimSpace(speech.Model); model != "" {
 			payload["model"] = model
 		}
-		if lang := ttsLang(req, a.cfg.TTS); lang != "" {
+		if lang := ttsLang(req, speech); lang != "" {
 			payload["lang"] = lang
 		}
 		// totalSteps is deliberately absent: it is a born diffusion control with
@@ -79,7 +87,7 @@ func (a *app) ttsHandler() http.HandlerFunc {
 		// it, because tts.speed is presented as a born setting — send it (or
 		// cfg, seed, temperature, ...) through extraParams, which is the only
 		// thing that knows what this particular backend takes.
-		applyTTSExtraParams(payload, a.cfg.TTS.ExtraParams)
+		applyTTSExtraParams(payload, speech.ExtraParams)
 		bodyBytes, _ := json.Marshal(payload)
 
 		reqURL := strings.TrimRight(backend.baseURL, "/") + "/audio/speech"
@@ -243,9 +251,10 @@ func (a *app) ttsSettingsHandler() http.HandlerFunc {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		speech := a.speechConfig()
 		writeJSON(w, http.StatusOK, map[string]any{
-			"defaultEnabled": a.cfg.TTS.DefaultEnabled,
-			"streamChunking": ttsStreamChunking(a.cfg.TTS),
+			"defaultEnabled": speech.DefaultEnabled,
+			"streamChunking": ttsStreamChunking(speech),
 		})
 	}
 }
@@ -271,13 +280,13 @@ type ttsBackend struct {
 // at all. Firing it anyway is worse than refusing: a hosted endpoint answers an
 // anonymous request with its own 401, which reaches the user as an opaque 502
 // from a backend they did not know was being called without a key.
-func (a *app) ttsEndpoint(r *http.Request) (ttsBackend, string) {
-	configured := strings.TrimSpace(a.cfg.TTS.BaseURL)
+func (a *app) ttsEndpoint(r *http.Request, speech config.TTSConfig) (ttsBackend, string) {
+	configured := strings.TrimSpace(speech.BaseURL)
 
 	// Single-user desktop runs have no authenticated principal; the orchestrator
 	// overlay for user 0 is the right card there, so an error is not fatal.
 	userID, _ := a.requireUserID(r)
-	configuredKey := a.resolveTTSAPIKey(r.Context(), userID)
+	configuredKey := a.resolveTTSAPIKey(r.Context(), userID, speech.APIKeySecret)
 	orchestrator := a.orchestratorSpecialist(r.Context(), userID)
 	providerBase := strings.TrimSpace(orchestrator.BaseURL)
 	providerKey := strings.TrimSpace(orchestrator.APIKey)

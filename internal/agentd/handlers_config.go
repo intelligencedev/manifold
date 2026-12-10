@@ -330,8 +330,19 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if _, ok := payload.ConfigPatch["tts"]; ok {
+			cfg, err := config.Load()
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, fmt.Errorf("reload saved speech settings: %w", err))
+				return
+			}
+			a.ttsOverride.Store(&cfg.TTS)
+		}
 		if decisions != nil {
 			a.decisionsOverride.Store(decisions)
+		}
+		_, speechChanged := payload.ConfigPatch["tts"]
+		if decisions != nil || speechChanged {
 			if !focusedSettings && len(payload.ConfigPatch) == 1 {
 				writeJSON(w, http.StatusOK, a.currentAgentdSettings())
 				return
@@ -487,6 +498,7 @@ func (a *app) currentAgentdSettings() agentdSettings {
 	settings := currentAgentdSettings(a.cfg)
 	cfg := *a.cfg
 	cfg.Decisions = a.decisionDefaults()
+	cfg.TTS = a.speechConfig()
 	if v := a.projectReuseOverride.Load(); v != nil {
 		cfg.EvolvingMemory.ProjectReuse = *v
 	}
@@ -639,6 +651,19 @@ func persistConfigPatch(patch map[string]any) (*config.DecisionsConfig, error) {
 					return nil, fmt.Errorf("invalid Zero-Mem retrievalPolicy")
 				}
 			}
+		}
+	}
+	if _, changed := patch["tts"]; changed {
+		raw, err := json.Marshal(root[configRootKey(root, "tts")])
+		if err != nil {
+			return nil, err
+		}
+		var speech *config.TTSConfig
+		if err := json.Unmarshal(raw, &speech); err != nil {
+			return nil, fmt.Errorf("invalid speech settings: %w", err)
+		}
+		if speech == nil {
+			return nil, fmt.Errorf("speech settings must be an object")
 		}
 	}
 	var decisions *config.DecisionsConfig

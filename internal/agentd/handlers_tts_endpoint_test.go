@@ -28,7 +28,7 @@ func TestTTSEndpoint_PrefersConfiguredSidecar(t *testing.T) {
 	a := ttsTestApp(cfg)
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
-	backend, problem := a.ttsEndpoint(req)
+	backend, problem := a.ttsEndpoint(req, a.speechConfig())
 
 	require.Empty(t, problem)
 	require.Equal(t, "http://127.0.0.1:8080/v1", backend.baseURL)
@@ -47,7 +47,7 @@ func TestTTSEndpoint_TreatsContainerHostnameAsSidecar(t *testing.T) {
 	a := ttsTestApp(cfg)
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
-	backend, problem := a.ttsEndpoint(req)
+	backend, problem := a.ttsEndpoint(req, a.speechConfig())
 
 	require.Empty(t, problem)
 	require.Equal(t, "http://supertonic:8892/v1", backend.baseURL)
@@ -68,7 +68,7 @@ func TestTTSEndpoint_BorrowsProviderKeyForSameHostedHost(t *testing.T) {
 	a := ttsTestApp(cfg)
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
-	backend, problem := a.ttsEndpoint(req)
+	backend, problem := a.ttsEndpoint(req, a.speechConfig())
 
 	require.Empty(t, problem)
 	require.Equal(t, "https://openrouter.ai/api/v1", backend.baseURL)
@@ -89,7 +89,7 @@ func TestTTSEndpoint_ResolvesAPIKeySecret(t *testing.T) {
 	a.namedSecretsStore = newTestSecretsStore(t, "tts-secret", "resolved-key")
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
-	backend, problem := a.ttsEndpoint(req)
+	backend, problem := a.ttsEndpoint(req, a.speechConfig())
 
 	require.Empty(t, problem)
 	require.Equal(t, "resolved-key", backend.apiKey)
@@ -110,7 +110,7 @@ func TestTTSEndpoint_RefusesWhenSelectedSecretIsMissing(t *testing.T) {
 	a.namedSecretsStore = newTestSecretsStore(t, "other", "value")
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
-	backend, problem := a.ttsEndpoint(req)
+	backend, problem := a.ttsEndpoint(req, a.speechConfig())
 
 	require.Empty(t, backend.baseURL)
 	require.Contains(t, problem, "tts.apiKeySecret")
@@ -132,7 +132,7 @@ func TestTTSEndpoint_PrefersConfiguredKey(t *testing.T) {
 	a.namedSecretsStore = newTestSecretsStore(t, "tts-secret", "tts-key")
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
-	backend, problem := a.ttsEndpoint(req)
+	backend, problem := a.ttsEndpoint(req, a.speechConfig())
 
 	require.Empty(t, problem)
 	require.Equal(t, "tts-key", backend.apiKey)
@@ -152,7 +152,7 @@ func TestTTSEndpoint_RefusesUncredentialedHostedBackend(t *testing.T) {
 	a := ttsTestApp(cfg)
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
-	backend, problem := a.ttsEndpoint(req)
+	backend, problem := a.ttsEndpoint(req, a.speechConfig())
 
 	require.Empty(t, backend.baseURL)
 	require.Contains(t, problem, "tts.apiKeySecret")
@@ -170,7 +170,7 @@ func TestTTSEndpoint_FallsBackToConfiguredProvider(t *testing.T) {
 	a := ttsTestApp(cfg)
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
-	backend, problem := a.ttsEndpoint(req)
+	backend, problem := a.ttsEndpoint(req, a.speechConfig())
 
 	require.Empty(t, problem)
 	require.Equal(t, "https://openrouter.ai/api/v1", backend.baseURL)
@@ -187,7 +187,7 @@ func TestTTSEndpoint_DoesNotBorrowUnconfiguredProvider(t *testing.T) {
 	a := ttsTestApp(&config.Config{})
 	req := httptest.NewRequest(http.MethodPost, "/tts", nil)
 
-	backend, problem := a.ttsEndpoint(req)
+	backend, problem := a.ttsEndpoint(req, a.speechConfig())
 
 	require.Empty(t, backend.baseURL, "must not reach a provider the operator never configured")
 	require.Contains(t, problem, "tts not configured")

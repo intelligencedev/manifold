@@ -1,0 +1,130 @@
+{
+  "F01": [
+    "",
+    "unclear"
+  ],
+  "F02": [
+    "",
+    "unclear"
+  ],
+  "F03": [
+    "a",
+    "confirms"
+  ],
+  "F04": [
+    "c",
+    "corrects"
+  ],
+  "F05": [
+    "",
+    "unclear"
+  ],
+  "F06": [
+    "c",
+    "confirms"
+  ],
+  "F07": [
+    "c",
+    "confirms"
+  ],
+  "F08": [
+    "b",
+    "contradicts"
+  ],
+  "F09": [
+    "",
+    "unclear"
+  ],
+  "F10": [
+    "",
+    "unclear"
+  ],
+  "F11": [
+    "",
+    "unclear"
+  ],
+  "F12": [
+    "a",
+    "confirms"
+  ],
+  "F13": [
+    "c",
+    "contradicts"
+  ],
+  "F14": [
+    "",
+    "no_match"
+  ],
+  "F15": [
+    "a",
+    "contradicts"
+  ],
+  "F16": [
+    "a",
+    "contradicts"
+  ],
+  "F17": [
+    "a",
+    "corrects"
+  ],
+  "F18": [
+    "",
+    "no_match"
+  ],
+  "F19": [
+    "b",
+    "confirms"
+  ],
+  "F20": [
+    "c",
+    "corrects"
+  ],
+  "F21": [
+    "b",
+    "confirms"
+  ],
+  "F22": [
+    "",
+    "unclear"
+  ],
+  "F23": [
+    "c",
+    "corrects"
+  ],
+  "F24": [
+    "b",
+    "contradicts"
+  ],
+  "F25": [
+    "c",
+    "confirms"
+  ],
+  "F26": [
+    "",
+    "no_match"
+  ],
+  "F27": [
+    "b",
+    "corrects"
+  ],
+  "F28": [
+    "",
+    "no_match"
+  ],
+  "F29": [
+    "c",
+    "contradicts"
+  ],
+  "F30": [
+    "b",
+    "confirms"
+  ],
+  "F31": [
+    "a",
+    "corrects"
+  ],
+  "F32": [
+    "b",
+    "corrects"
+  ]
+}

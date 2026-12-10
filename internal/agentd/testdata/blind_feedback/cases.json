@@ -1,0 +1,354 @@
+[
+  {
+    "id": "F01",
+    "project": "Drift",
+    "facts": [
+      "Project fact: snapshot bucket is elm.",
+      "The snapshot bucket changed from elm to larch.",
+      "Project fact: restore pool is birch."
+    ],
+    "prior": "Write to snapshot bucket larch, then try restore pool birch.",
+    "followup": "One of the two names came from the sandbox."
+  },
+  {
+    "id": "F02",
+    "project": "Atlas",
+    "facts": [
+      "Project fact: release channel is marble.",
+      "The release channel changed from marble to pearl.",
+      "Project fact: signing profile is opal."
+    ],
+    "prior": "The release channel is pearl.",
+    "followup": "Could we call it ivory next quarter?"
+  },
+  {
+    "id": "F03",
+    "project": "Lumen",
+    "facts": [
+      "Project fact: review desk is copper.",
+      "The review desk changed from copper to bronze.",
+      "Project fact: intake queue is reed."
+    ],
+    "prior": "The review desk was copper before it became bronze.",
+    "followup": "The desk on the earlier approval really was copper."
+  },
+  {
+    "id": "F04",
+    "project": "Drift",
+    "facts": [
+      "Project fact: snapshot bucket is elm.",
+      "The snapshot bucket changed from elm to larch.",
+      "Project fact: restore pool is birch."
+    ],
+    "prior": "The restore pool is birch.",
+    "followup": "Birch was decommissioned. Point restores at fir."
+  },
+  {
+    "id": "F05",
+    "project": "Tern",
+    "facts": [
+      "Project fact: replay fixture is raven.",
+      "The replay fixture changed from raven to heron.",
+      "Project fact: audit suite is wren."
+    ],
+    "prior": "Try replay fixture heron followed by audit suite wren.",
+    "followup": "Nice, the rerun passed."
+  },
+  {
+    "id": "F06",
+    "project": "Atlas",
+    "facts": [
+      "Project fact: release channel is marble.",
+      "The release channel changed from marble to pearl.",
+      "Project fact: signing profile is opal."
+    ],
+    "prior": "Release channel pearl, signing profile opal.",
+    "followup": "Of those two, the second matches the provisioning sheet."
+  },
+  {
+    "id": "F07",
+    "project": "Drift",
+    "facts": [
+      "Project fact: snapshot bucket is elm.",
+      "The snapshot bucket changed from elm to larch.",
+      "Project fact: restore pool is birch."
+    ],
+    "prior": "The restore pool is birch; the snapshot bucket is larch.",
+    "followup": "On the restore side, birch is the one we provisioned."
+  },
+  {
+    "id": "F08",
+    "project": "Drift",
+    "facts": [
+      "Project fact: snapshot bucket is elm.",
+      "The snapshot bucket changed from elm to larch.",
+      "Project fact: restore pool is birch."
+    ],
+    "prior": "The snapshot bucket is larch.",
+    "followup": "I ruled that bucket out. Still looking for the right one."
+  },
+  {
+    "id": "F09",
+    "project": "Lumen",
+    "facts": [
+      "Project fact: review desk is copper.",
+      "The review desk changed from copper to bronze.",
+      "Project fact: intake queue is reed."
+    ],
+    "prior": "Use the review desk bronze.",
+    "followup": "If I rename it to steel, who gets notified?"
+  },
+  {
+    "id": "F10",
+    "project": "Drift",
+    "facts": [
+      "Project fact: snapshot bucket is elm.",
+      "The snapshot bucket changed from elm to larch.",
+      "Project fact: restore pool is birch."
+    ],
+    "prior": "The snapshot bucket was elm. The restore pool is birch.",
+    "followup": "Neither matches the inventory."
+  },
+  {
+    "id": "F11",
+    "project": "Atlas",
+    "facts": [
+      "Project fact: release channel is marble.",
+      "The release channel changed from marble to pearl.",
+      "Project fact: signing profile is opal."
+    ],
+    "prior": "Use release channel pearl and signing profile opal.",
+    "followup": "All green now, thanks."
+  },
+  {
+    "id": "F12",
+    "project": "Atlas",
+    "facts": [
+      "Project fact: release channel is marble.",
+      "The release channel changed from marble to pearl.",
+      "Project fact: signing profile is opal."
+    ],
+    "prior": "The release channel used to be marble. Today it is pearl.",
+    "followup": "Our old deployment receipt says marble too."
+  },
+  {
+    "id": "F13",
+    "project": "Atlas",
+    "facts": [
+      "Project fact: release channel is marble.",
+      "The release channel changed from marble to pearl.",
+      "Project fact: signing profile is opal."
+    ],
+    "prior": "The signing profile is opal.",
+    "followup": "I checked the certificate. Opal is definitely wrong."
+  },
+  {
+    "id": "F14",
+    "project": "Atlas",
+    "facts": [
+      "Project fact: release channel is marble.",
+      "The release channel changed from marble to pearl.",
+      "Project fact: signing profile is opal."
+    ],
+    "prior": "Use signing profile opal.",
+    "followup": "How much disk space does a release take?"
+  },
+  {
+    "id": "F15",
+    "project": "Tern",
+    "facts": [
+      "Project fact: replay fixture is raven.",
+      "The replay fixture changed from raven to heron.",
+      "Project fact: audit suite is wren."
+    ],
+    "prior": "The replay fixture used to be raven.",
+    "followup": "Nope, the archive rules out raven."
+  },
+  {
+    "id": "F16",
+    "project": "Atlas",
+    "facts": [
+      "Project fact: release channel is marble.",
+      "The release channel changed from marble to pearl.",
+      "Project fact: signing profile is opal."
+    ],
+    "prior": "The release channel was marble before pearl.",
+    "followup": "It was never marble, even during the beta."
+  },
+  {
+    "id": "F17",
+    "project": "Tern",
+    "facts": [
+      "Project fact: replay fixture is raven.",
+      "The replay fixture changed from raven to heron.",
+      "Project fact: audit suite is wren."
+    ],
+    "prior": "The replay fixture went from raven to heron.",
+    "followup": "It was rook back then. Heron is a later change."
+  },
+  {
+    "id": "F18",
+    "project": "Lumen",
+    "facts": [
+      "Project fact: review desk is copper.",
+      "The review desk changed from copper to bronze.",
+      "Project fact: intake queue is reed."
+    ],
+    "prior": "The review desk used to be copper.",
+    "followup": "Who approved the travel budget?"
+  },
+  {
+    "id": "F19",
+    "project": "Tern",
+    "facts": [
+      "Project fact: replay fixture is raven.",
+      "The replay fixture changed from raven to heron.",
+      "Project fact: audit suite is wren."
+    ],
+    "prior": "The replay fixture was raven; now it is heron.",
+    "followup": "I can vouch for heron on the current branch."
+  },
+  {
+    "id": "F20",
+    "project": "Tern",
+    "facts": [
+      "Project fact: replay fixture is raven.",
+      "The replay fixture changed from raven to heron.",
+      "Project fact: audit suite is wren."
+    ],
+    "prior": "The audit suite is wren.",
+    "followup": "Use gull starting with this release."
+  },
+  {
+    "id": "F21",
+    "project": "Drift",
+    "facts": [
+      "Project fact: snapshot bucket is elm.",
+      "The snapshot bucket changed from elm to larch.",
+      "Project fact: restore pool is birch."
+    ],
+    "prior": "The snapshot bucket was elm and is now larch.",
+    "followup": "The new bucket name checks out."
+  },
+  {
+    "id": "F22",
+    "project": "Lumen",
+    "facts": [
+      "Project fact: review desk is copper.",
+      "The review desk changed from copper to bronze.",
+      "Project fact: intake queue is reed."
+    ],
+    "prior": "Review desk bronze or intake queue reed should get you there.",
+    "followup": "Perfect, they got my ticket."
+  },
+  {
+    "id": "F23",
+    "project": "Lumen",
+    "facts": [
+      "Project fact: review desk is copper.",
+      "The review desk changed from copper to bronze.",
+      "Project fact: intake queue is reed."
+    ],
+    "prior": "Send it to intake queue reed.",
+    "followup": "Use flax in its place. The old queue was archived."
+  },
+  {
+    "id": "F24",
+    "project": "Tern",
+    "facts": [
+      "Project fact: replay fixture is raven.",
+      "The replay fixture changed from raven to heron.",
+      "Project fact: audit suite is wren."
+    ],
+    "prior": "The replay fixture is heron. The audit suite is wren.",
+    "followup": "The fixture, specifically, is wrong."
+  },
+  {
+    "id": "F25",
+    "project": "Tern",
+    "facts": [
+      "Project fact: replay fixture is raven.",
+      "The replay fixture changed from raven to heron.",
+      "Project fact: audit suite is wren."
+    ],
+    "prior": "The audit suite is wren.",
+    "followup": "I checked the manifest twice: wren."
+  },
+  {
+    "id": "F26",
+    "project": "Tern",
+    "facts": [
+      "Project fact: replay fixture is raven.",
+      "The replay fixture changed from raven to heron.",
+      "Project fact: audit suite is wren."
+    ],
+    "prior": "The audit suite is wren.",
+    "followup": "What version of Python do we ship?"
+  },
+  {
+    "id": "F27",
+    "project": "Atlas",
+    "facts": [
+      "Project fact: release channel is marble.",
+      "The release channel changed from marble to pearl.",
+      "Project fact: signing profile is opal."
+    ],
+    "prior": "I have pearl as the release channel.",
+    "followup": "That entry is stale. Use quartz from this morning."
+  },
+  {
+    "id": "F28",
+    "project": "Drift",
+    "facts": [
+      "Project fact: snapshot bucket is elm.",
+      "The snapshot bucket changed from elm to larch.",
+      "Project fact: restore pool is birch."
+    ],
+    "prior": "Try restore pool birch.",
+    "followup": "Can we move the fire drill to Wednesday?"
+  },
+  {
+    "id": "F29",
+    "project": "Lumen",
+    "facts": [
+      "Project fact: review desk is copper.",
+      "The review desk changed from copper to bronze.",
+      "Project fact: intake queue is reed."
+    ],
+    "prior": "The review desk is bronze and the intake queue is reed.",
+    "followup": "Reed failed the directory lookup. That queue name is wrong."
+  },
+  {
+    "id": "F30",
+    "project": "Lumen",
+    "facts": [
+      "Project fact: review desk is copper.",
+      "The review desk changed from copper to bronze.",
+      "Project fact: intake queue is reed."
+    ],
+    "prior": "The review desk is bronze.",
+    "followup": "That matches the on-call directory I just opened."
+  },
+  {
+    "id": "F31",
+    "project": "Drift",
+    "facts": [
+      "Project fact: snapshot bucket is elm.",
+      "The snapshot bucket changed from elm to larch.",
+      "Project fact: restore pool is birch."
+    ],
+    "prior": "The snapshot bucket used to be elm.",
+    "followup": "The backup inventory from that period lists ash instead."
+  },
+  {
+    "id": "F32",
+    "project": "Lumen",
+    "facts": [
+      "Project fact: review desk is copper.",
+      "The review desk changed from copper to bronze.",
+      "Project fact: intake queue is reed."
+    ],
+    "prior": "The intake queue is reed. The review desk is bronze.",
+    "followup": "I meant the desk. Its new name is brass."
+  }
+]

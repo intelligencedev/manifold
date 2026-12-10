@@ -76,3 +76,50 @@ func TestSQLiteInspectorIsolatesOwnersAndProjects(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorIs(t, s.ChangeProjectMemory(ctx, &alice, "a", "same-id", "private", "forget", ""), ErrVersionChanged)
 }
+
+func TestSQLiteProposalScopeAndIntent(t *testing.T) {
+	ctx := t.Context()
+	s := NewSQLiteChatStore(openTestSQLite(t)).(*sqliteChatStore)
+	alice, bob := int64(4), int64(5)
+	at := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+	for id, owner := range map[string]*int64{"a": &alice, "b": &bob} {
+		_, err := s.EnsureSession(ctx, owner, id, "Birch")
+		require.NoError(t, err)
+	}
+	write := func(id, role, text string) {
+		at = at.Add(time.Second)
+		require.NoError(t, s.AppendMessages(ctx, &alice, "a", []persistence.ChatMessage{{ID: id, Role: role, Content: text, ProjectID: "p", CreatedAt: at}}, "", ""))
+	}
+	write("fact", "user", "Project fact: release gate is amber.")
+	write("suite", "user", "Project fact: smoke suite is ivory.")
+	write("direct", "user", "I suggest cobalt for the release gate.")
+	write("ambiguous", "assistant", "The release gate is amber and the smoke suite is ivory.")
+	write("unbound", "user", "That one is actually violet.")
+	write("noise", "user", "What was the proposed release gate?")
+	query := func(q, prior string) ([]persistence.ChatMessage, bool) {
+		r, h, err := s.DirectProjectEvidence(ctx, &alice, "p", q, prior, at)
+		require.NoError(t, err)
+		return r, h
+	}
+	for _, q := range []string{"Which release gate did we propose?", "What is the proposed change to the release gate?", "What was proposed for our release gate?"} {
+		rows, ok := query(q, "")
+		require.True(t, ok, q)
+		require.Len(t, rows, 1)
+		require.Equal(t, "direct", rows[0].ID)
+	}
+	rows, ok := query("What change was proposed?", "We're talking about the release gate.")
+	require.True(t, ok)
+	require.Equal(t, "direct", rows[0].ID)
+	_, ok = query("Explain the release gate and what the team said about test failures", "")
+	require.False(t, ok)
+	rows, ok = query("What was the release gate as of 2025-01-01?", "")
+	require.True(t, ok)
+	require.Empty(t, rows)
+	foreign, _, err := s.DirectProjectEvidence(ctx, &bob, "p", "What is the proposed release gate?", "", at)
+	require.NoError(t, err)
+	require.Empty(t, foreign)
+	require.NoError(t, s.DeleteMessage(ctx, &alice, "a", "direct"))
+	rows, ok = query("What was the proposed release gate?", "")
+	require.True(t, ok)
+	require.Empty(t, rows)
+}

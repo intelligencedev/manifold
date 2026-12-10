@@ -204,6 +204,29 @@ func (s *zeroMemService) RetrieveZeroMemEvidence(ctx context.Context, req memory
 	if s == nil {
 		return memory.ZeroMemContext{}, nil
 	}
+	if req.ProjectID != "" {
+		records, handled, err := s.directProjectEvidence(ctx, req)
+		if err != nil {
+			return memory.ZeroMemContext{}, err
+		}
+		if handled {
+			res := zeromem.QueryResult{Route: zeromem.RouteLocal}
+			res.SemanticProfile.FallbackReason = "disabled"
+			res.Evidence = projectEvidence(records)
+			candidates := len(res.Evidence)
+			if candidates > 0 && res.Evidence[0].Role == "proposal" {
+				res.Evidence, err = s.admitEvidence(ctx, req, res.Evidence, s.policy())
+				if err != nil {
+					return memory.ZeroMemContext{}, fmt.Errorf("zero-mem relevance decision unavailable")
+				}
+			}
+			if len(res.Evidence) == 0 {
+				return memory.ZeroMemContext{}, nil
+			}
+			text, passages := renderZeroMemSection(res, req.MaxTokens, false)
+			return memory.ZeroMemContext{Text: text, Items: len(passages), Diagnostics: memory.ZeroMemDiagnostics{Passages: passages, CandidateCount: candidates}}, nil
+		}
+	}
 	ix := s.indexFor(req.UserID)
 	done := s.syncAsync(req.UserID)
 	indexSyncStatus := "ready"
@@ -254,25 +277,7 @@ func (s *zeroMemService) RetrieveZeroMemEvidence(ctx context.Context, req memory
 	s.mu.Unlock()
 	res.IndexSyncStatus = indexSyncStatus
 	candidates := len(res.Evidence)
-	switch policy {
-	case "retrieval-only":
-	case "shadow":
-		if candidates > 0 {
-			select {
-			case s.shadowSlot <- struct{}{}:
-				go func(evidence []zeromem.Evidence) {
-					defer func() { <-s.shadowSlot }()
-					shadow, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					defer cancel()
-					approved, err := s.relevantEvidence(shadow, req, evidence)
-					log.Debug().Bool("failed", err != nil).Int("candidates", len(evidence)).Int("approved", len(approved)).Msg("zeromem_shadow_result")
-				}(res.Evidence)
-			default:
-			}
-		}
-	default:
-		res.Evidence, err = s.relevantEvidence(ctx, req, res.Evidence)
-	}
+	res.Evidence, err = s.admitEvidence(ctx, req, res.Evidence, policy)
 	if err != nil {
 		log.Warn().Int("candidates", candidates).Msg("zeromem_relevance_failed")
 		return memory.ZeroMemContext{}, fmt.Errorf("zero-mem relevance decision unavailable")
@@ -288,16 +293,7 @@ func (s *zeroMemService) RetrieveZeroMemEvidence(ctx context.Context, req memory
 		if err != nil {
 			return memory.ZeroMemContext{}, err
 		}
-		var selected []zeromem.Evidence
-		for _, f := range facts {
-			ev := zeromem.Evidence{TurnID: f.ID, SessionID: f.SessionID, Speaker: "versioned user fact", Text: memory.RedactMemoryText(f.Content), TS: f.CreatedAt.Unix(), Role: "project record"}
-			if len(f.ProjectEvidence) > 0 {
-				ev.ProjectVersion = f.ProjectEvidence[0].Version
-				ev.SelectionReason = f.ProjectEvidence[0].Reason
-			}
-			selected = append(selected, ev)
-		}
-		res.Evidence = append(selected, res.Evidence...)
+		res.Evidence = append(projectEvidence(facts), res.Evidence...)
 	}
 	log.Debug().Str("retrieval_policy", policy).Int("candidates", candidates).Int("returned", len(res.Evidence)).Msg("zeromem_evidence_selected")
 	logZeroMemQuery(req.UserID, req.SessionID, s.semanticCfg.Mode, s.semanticProvider, res)
@@ -312,6 +308,60 @@ func (s *zeroMemService) RetrieveZeroMemEvidence(ctx context.Context, req memory
 		Items:       items,
 		Diagnostics: diag,
 	}, nil
+}
+
+func (s *zeroMemService) admitEvidence(ctx context.Context, req memory.ZeroMemRequest, evidence []zeromem.Evidence, policy string) ([]zeromem.Evidence, error) {
+	switch policy {
+	case "retrieval-only":
+	case "shadow":
+		if len(evidence) > 0 {
+			select {
+			case s.shadowSlot <- struct{}{}:
+				go func(evidence []zeromem.Evidence) {
+					defer func() { <-s.shadowSlot }()
+					shadow, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					approved, err := s.relevantEvidence(shadow, req, evidence)
+					log.Debug().Bool("failed", err != nil).Int("candidates", len(evidence)).Int("approved", len(approved)).Msg("zeromem_shadow_result")
+				}(evidence)
+			default:
+			}
+		}
+	default:
+		return s.relevantEvidence(ctx, req, evidence)
+	}
+	return evidence, nil
+}
+
+func (s *zeroMemService) directProjectEvidence(ctx context.Context, req memory.ZeroMemRequest) ([]persist.ChatMessage, bool, error) {
+	store, ok := s.chat.(interface {
+		DirectProjectEvidence(context.Context, *int64, string, string, string, time.Time) ([]persist.ChatMessage, bool, error)
+	})
+	if !ok {
+		return nil, false, nil
+	}
+	var owner *int64
+	if s.authEnabled {
+		owner = &req.UserID
+	}
+	return store.DirectProjectEvidence(ctx, owner, req.ProjectID, req.Query, req.PriorUserTurn, time.Now())
+}
+
+func projectEvidence(facts []persist.ChatMessage) []zeromem.Evidence {
+	var selected []zeromem.Evidence
+	for _, f := range facts {
+		ev := zeromem.Evidence{TurnID: f.ID, SessionID: f.SessionID, Speaker: "versioned user fact", Text: memory.RedactMemoryText(f.Content), TS: f.CreatedAt.Unix(), Role: "project record"}
+		if f.Role == "proposal" {
+			ev.Role = "proposal"
+			ev.Speaker = "user"
+		}
+		if len(f.ProjectEvidence) > 0 {
+			ev.ProjectVersion = f.ProjectEvidence[0].Version
+			ev.SelectionReason = f.ProjectEvidence[0].Reason
+		}
+		selected = append(selected, ev)
+	}
+	return selected
 }
 
 // liveTurns rechecks stored content and ownership after retrieval; a cached
@@ -418,11 +468,7 @@ func (s *zeroMemService) relevantEvidence(ctx context.Context, req memory.ZeroMe
 	if err != nil {
 		return nil, err
 	}
-	original := make([]zeromem.Turn, 0, len(evidence))
-	for _, e := range evidence {
-		original = append(original, zeromem.Turn{ID: e.TurnID, SessionID: e.SessionID, Speaker: e.Speaker, Text: e.Text})
-	}
-	allowed, err := s.liveTurns(ctx, req, original)
+	allowed, err := s.revalidateEvidence(ctx, req, evidence)
 	if err != nil {
 		return nil, err
 	}
@@ -436,6 +482,29 @@ func (s *zeroMemService) relevantEvidence(ctx context.Context, req memory.ZeroMe
 		}
 	}
 	return kept, nil
+}
+
+// Re-read the proposal with the same ownership, referent and visibility rules
+// used to construct its labeled excerpt. Ordinary excerpts remain verbatim.
+func (s *zeroMemService) revalidateEvidence(ctx context.Context, req memory.ZeroMemRequest, evidence []zeromem.Evidence) (map[string]bool, error) {
+	if len(evidence) == 1 && evidence[0].Role == "proposal" {
+		records, _, err := s.directProjectEvidence(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		e := evidence[0]
+		for _, live := range projectEvidence(records) {
+			if live.Role == e.Role && live.TurnID == e.TurnID && live.SessionID == e.SessionID && live.Text == e.Text {
+				return map[string]bool{e.TurnID: true}, nil
+			}
+		}
+		return nil, nil
+	}
+	original := make([]zeromem.Turn, 0, len(evidence))
+	for _, e := range evidence {
+		original = append(original, zeromem.Turn{ID: e.TurnID, SessionID: e.SessionID, Speaker: e.Speaker, Text: e.Text})
+	}
+	return s.liveTurns(ctx, req, original)
 }
 
 func zeroMemTurnExcluder(req memory.ZeroMemRequest) func(*zeromem.Turn) bool {
@@ -894,7 +963,9 @@ func renderZeroMemSection(res zeromem.QueryResult, maxTokens int, linkVerifiedTo
 	var passages []memory.RenderedPassage
 	var b strings.Builder
 	b.WriteString("## Retrieved Conversation Evidence (Zero-Mem)\n\n")
-	if len(res.Evidence) > 0 && res.Evidence[0].Role == "project record" {
+	if len(res.Evidence) > 0 && res.Evidence[0].Role == "proposal" {
+		b.WriteString("User suggestions from project history. These excerpts describe proposed changes.\n")
+	} else if len(res.Evidence) > 0 && res.Evidence[0].Role == "project record" {
 		fmt.Fprintf(&b, "Route: %s. Project records give the user-reported value for the requested time. Other excerpts provide context.\n", res.Route)
 	} else {
 		fmt.Fprintf(&b, "Route: %s. Verbatim excerpts from prior conversations, most relevant first.\n", res.Route)

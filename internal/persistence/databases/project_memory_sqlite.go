@@ -140,6 +140,11 @@ func recordProjectMemory(ctx context.Context, tx *sql.Tx, id, session, project, 
 // ProjectMemoryVersions returns at most one effective version per named property.
 // Feedback applies only to the exact source version it addressed.
 func (s *sqliteChatStore) ProjectMemoryVersions(ctx context.Context, owner *int64, project, question string, now time.Time) ([]persistence.ChatMessage, error) {
+	return projectMemoryVersions(ctx, s.db, owner, project, question, "", now)
+}
+func projectMemoryVersions(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, owner *int64, project, question, key string, now time.Time) ([]persistence.ChatMessage, error) {
 	if project == "" {
 		return nil, nil
 	}
@@ -167,15 +172,15 @@ func (s *sqliteChatStore) ProjectMemoryVersions(ctx context.Context, owner *int6
 			reason = "Previous effective version"
 		}
 	}
-	rows, err := s.db.QueryContext(ctx, `WITH versions AS (
+	rows, err := db.QueryContext(ctx, `WITH versions AS (
  SELECT *,row_number() OVER(PARTITION BY property ORDER BY effective `+order+`,rowid `+order+`) AS n
  FROM project_memory_events WHERE owner IS ? AND project=? AND effective<=? AND kind IN ('project fact','correction')
- AND instr(?, ' '||property||' ')>0)
+ AND (?='' OR property=?) AND instr(?, ' '||property||' ')>0)
  SELECT v.source,COALESCE(f.source,v.source),COALESCE(m.session_id,i.session),v.property,v.value,COALESCE(f.effective,v.effective),COALESCE(f.kind,'')
  FROM versions v LEFT JOIN project_memory_events f ON f.source=(
  SELECT event.source FROM project_memory_events event WHERE event.target=v.source AND event.kind IN ('confirm','dispute')
  AND event.effective<=? ORDER BY event.effective DESC,event.rowid DESC LIMIT 1)
- LEFT JOIN chat_messages m ON m.id=COALESCE(f.source,v.source) LEFT JOIN inspector_memory_sources i ON i.source=COALESCE(f.source,v.source) WHERE n=? AND (m.id IS NOT NULL OR i.source IS NOT NULL) ORDER BY v.property LIMIT 8`, owner, project, cutoff, " "+strings.Join(propertyWords.FindAllString(strings.ToLower(question), -1), " ")+" ", cutoff, rank)
+ LEFT JOIN chat_messages m ON m.id=COALESCE(f.source,v.source) LEFT JOIN inspector_memory_sources i ON i.source=COALESCE(f.source,v.source) WHERE n=? AND (m.id IS NOT NULL OR i.source IS NOT NULL) ORDER BY v.property LIMIT 8`, owner, project, cutoff, key, key, " "+questionWords(question)+" ", cutoff, rank)
 	if err != nil {
 		return nil, err
 	}

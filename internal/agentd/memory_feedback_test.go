@@ -214,7 +214,8 @@ func TestFeedbackShadowPromptParity(t *testing.T) {
 			require.NoError(t, err)
 			require.Contains(t, string(encoded), "gate = amber")
 			require.NotContains(t, string(encoded), databases.FeedbackQuestionVersion)
-			t.Logf("matches authoritative version: %t", strings.EqualFold(strings.TrimSpace(ans), "amber"))
+			require.NotContains(t, string(encoded), "cobalt")
+			require.Equal(t, "amber", strings.ToLower(strings.TrimSpace(ans)))
 		}
 		t.Logf("fresh session %s reply=%s", id, ans)
 		return capture.messages

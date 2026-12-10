@@ -18,6 +18,13 @@ func (a *app) close() {
 	if a == nil {
 		return
 	}
+	a.settingsMu.Lock()
+	if a.shadowWrites != nil {
+		a.shadowWrites.stop()
+		a.shadowWrites = nil
+	}
+	a.shadowCtx = nil
+	a.settingsMu.Unlock()
 	a.chatTerminals.shutdown()
 	a.bornTTS.close()
 	a.moonshineSTT.close()

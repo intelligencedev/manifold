@@ -257,6 +257,10 @@
                   />
                   <span class="text-sm">Enable RAG retrieval</span>
                 </label>
+                <label class="flex items-center gap-2 sm:col-span-2">
+                  <input v-model="draft.evolving.shadowWriteClassification" type="checkbox" class="h-4 w-4" />
+                  <span class="text-sm">Classify saved episodes in shadow mode</span>
+                </label>
                 <label class="flex items-center gap-2">
                   <input v-model="draft.evolving.projectReuse" type="checkbox" class="h-4 w-4" />
                   <span class="text-sm">Reuse verified build checks in this project</span>
@@ -786,6 +790,7 @@ function emptyDraft(): MemoryDraft {
       model: "",
       enableRAG: true,
       projectReuse: false,
+      shadowWriteClassification: false,
       reMemEnabled: false,
       topK: 4,
       windowSize: 20,

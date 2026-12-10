@@ -49,6 +49,9 @@ const (
 type app struct {
 	zeroMemPolicy           atomic.Pointer[string]
 	projectReuseOverride    atomic.Pointer[bool]
+	shadowConfig            *config.EvolvingMemoryConfig
+	shadowCtx               context.Context
+	shadowWrites            *shadowWriteWorker
 	memoryJudgments         judgment.Service
 	chatTerminals           *ChatTerminals
 	chatProjectMu           sync.Mutex

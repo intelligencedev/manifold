@@ -77,6 +77,11 @@ func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.
 	if err := app.pulseRuntime.Start(ctx); err != nil {
 		return nil, fmt.Errorf("start pulse runtime: %w", err)
 	}
+	app.shadowCtx = ctx
+	if err := app.configureShadowWrites(cfg.EvolvingMemory); err != nil {
+		app.close()
+		return nil, fmt.Errorf("start shadow memory classification: %w", err)
+	}
 	app.durableWorker.Start(ctx)
 	app.startDurableTaskJanitor(ctx, defaultDurableTaskJanitorInterval, defaultDurableTaskRetention)
 

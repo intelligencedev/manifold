@@ -9,6 +9,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,8 +18,9 @@ import (
 )
 
 type sqliteEvolvingMemoryStore struct {
-	db         *sql.DB
-	dimensions int
+	db           *sql.DB
+	dimensions   int
+	shadowWrites atomic.Bool
 }
 
 func NewSQLiteEvolvingMemoryStore(db *sql.DB) memory.EvolvingMemoryStore {
@@ -160,7 +162,7 @@ WHERE user_id = ? AND session_id = ? AND id NOT IN (%s)`, inSQL), args...); err 
 		return err
 	}
 	for _, record := range records {
-		if err := upsertSQLiteStoredMemoryRecord(ctx, tx, userID, sessionID, record); err != nil {
+		if err := s.upsertSQLiteStoredMemoryRecord(ctx, tx, userID, sessionID, record); err != nil {
 			return err
 		}
 	}
@@ -182,7 +184,7 @@ func (s *sqliteEvolvingMemoryStore) Upsert(ctx context.Context, userID int64, se
 	}
 	defer rollbackQuietly(tx)
 	for _, record := range records {
-		if err := upsertSQLiteStoredMemoryRecord(ctx, tx, userID, sessionID, record); err != nil {
+		if err := s.upsertSQLiteStoredMemoryRecord(ctx, tx, userID, sessionID, record); err != nil {
 			return err
 		}
 	}
@@ -378,8 +380,8 @@ ORDER BY created_at ASC, id ASC`, userID, sessionID, memory.MemoryProject(ctx), 
 	return scanSQLiteEvolvingRows(rows)
 }
 
-func upsertSQLiteStoredMemoryRecord(ctx context.Context, tx *sql.Tx, userID int64, sessionID string, record storedMemoryEntry) error {
-	_, err := tx.ExecContext(ctx, `
+func (s *sqliteEvolvingMemoryStore) upsertSQLiteStoredMemoryRecord(ctx context.Context, tx *sql.Tx, userID int64, sessionID string, record storedMemoryEntry) error {
+	result, err := tx.ExecContext(ctx, `
 INSERT INTO evolving_memories (
 	id, user_id, session_id, input, output, feedback, summary, raw_trace, embedding,
 	metadata, structured_feedback, memory_type, strategy_card, scope, expires_at,
@@ -408,7 +410,14 @@ ON CONFLICT(id) DO UPDATE SET
 `, record.ID.String(), userID, sessionID, record.Input, record.Output, record.Feedback, record.Summary, record.RawTrace, string(record.Embedding),
 		string(record.Metadata), nullableJSONText(record.StructuredFeedback), record.MemoryType, record.StrategyCard, record.Scope, record.ExpiresAt,
 		record.AccessCount, record.LastAccessedAt, record.RelevanceScore, record.CreatedAt, record.ProjectID)
-	return err
+	if err != nil || !s.shadowWrites.Load() {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n == 0 {
+		return err
+	}
+	return enqueueShadowWrite(ctx, tx, record, userID, sessionID)
 }
 
 func scanSQLiteEvolvingRows(rows *sql.Rows) ([]*memory.MemoryEntry, error) {

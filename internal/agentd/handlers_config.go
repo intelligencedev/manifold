@@ -330,6 +330,16 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if shadowSettingsPatched(payload.ConfigPatch) {
+			cfg, err := config.Load()
+			if err == nil {
+				err = a.configureShadowWrites(cfg.EvolvingMemory)
+			}
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, fmt.Errorf("apply saved shadow memory settings: %w", err))
+				return
+			}
+		}
 		if _, ok := payload.ConfigPatch["tts"]; ok {
 			cfg, err := config.Load()
 			if err != nil {
@@ -342,7 +352,7 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			a.decisionsOverride.Store(decisions)
 		}
 		_, speechChanged := payload.ConfigPatch["tts"]
-		if decisions != nil || speechChanged {
+		if decisions != nil || speechChanged || shadowOnlyPatch(payload.ConfigPatch) {
 			if !focusedSettings && len(payload.ConfigPatch) == 1 {
 				writeJSON(w, http.StatusOK, a.currentAgentdSettings())
 				return
@@ -494,11 +504,44 @@ func hasFocusedSettingsIntent(body []byte) bool {
 	return false
 }
 
+func shadowOnlyPatch(patch map[string]any) bool {
+	if len(patch) != 1 {
+		return false
+	}
+	group, _ := patch["evolvingMemory"].(map[string]any)
+	if m, ok := patch["memory"].(map[string]any); ok && len(m) == 1 {
+		group, _ = m["evolving"].(map[string]any)
+	}
+	return len(group) == 1 && group["shadowWriteClassification"] != nil
+}
+
+func shadowSettingsPatched(patch map[string]any) bool {
+	legacy, _ := patch["evolvingMemory"].(map[string]any)
+	group, _ := patch["memory"].(map[string]any)
+	unified, _ := group["evolving"].(map[string]any)
+	for _, g := range []map[string]any{legacy, unified} {
+		if _, ok := g["shadowWriteClassification"]; ok {
+			return true
+		}
+		if _, ok := g["shadowWriteAllowedEndpoints"]; ok {
+			return true
+		}
+	}
+	_, changed := group["enabled"]
+	return changed
+}
+
 func (a *app) currentAgentdSettings() agentdSettings {
 	settings := currentAgentdSettings(a.cfg)
 	cfg := *a.cfg
 	cfg.Decisions = a.decisionDefaults()
 	cfg.TTS = a.speechConfig()
+	if shadow := a.shadowConfig; shadow != nil {
+		cfg.EvolvingMemory.ShadowWriteClassification = shadow.ShadowWriteClassification
+		cfg.Memory.Evolving.ShadowWriteClassification = shadow.ShadowWriteClassification
+		cfg.EvolvingMemory.ShadowWriteAllowedEndpoints = shadow.ShadowWriteAllowedEndpoints
+		cfg.Memory.Evolving.ShadowWriteAllowedEndpoints = shadow.ShadowWriteAllowedEndpoints
+	}
 	if v := a.projectReuseOverride.Load(); v != nil {
 		cfg.EvolvingMemory.ProjectReuse = *v
 	}

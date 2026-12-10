@@ -2,8 +2,10 @@ package databases
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,12 +84,40 @@ func exerciseProjectTransfer(t *testing.T, chat persistence.ChatStore, store mem
 	ranked, err := reader.SearchWithScores(memory.WithMemoryProject(ctx, "p"), "build")
 	require.NoError(t, err)
 	prompt := reader.SynthesizeScored(ctx, "build", ranked)
-	require.Contains(t, prompt, "HEAD~1 at previous-revision")
-	require.Contains(t, prompt, "HEAD at abc123")
+	// Verify each revision stays paired with its own gate observation in
+	// the actual specialist context, including after reading persisted data.
+	var observations []map[string]string
+	for _, line := range strings.Split(prompt, "\n") {
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var fields map[string]string
+		require.NoError(t, json.Unmarshal([]byte(line), &fields))
+		require.Equal(t, "p", fields["project"])
+		require.Equal(t, "build", fields["gate"])
+		require.Equal(t, "passed", fields["result"])
+		require.Equal(t, "code_qa_run", fields["tool"])
+		require.Equal(t, "repo", fields["repository"])
+		require.Equal(t, "run", fields["run_id"])
+		require.Equal(t, "call", fields["call_id"])
+		observations = append(observations, fields)
+	}
+	require.Len(t, observations, 2)
+	require.Equal(t, "HEAD~1", observations[0]["ref"])
+	require.Equal(t, "previous-revision", observations[0]["revision"])
+	require.Equal(t, "HEAD", observations[1]["ref"])
+	require.Equal(t, "abc123", observations[1]["revision"])
 	require.NotContains(t, prompt, result.Output)
 
 	require.NoError(t, chat.DeleteSession(ctx, nil, origin))
 	rows, err := reader.Search(memory.WithMemoryProject(ctx, "p"), "build")
 	require.NoError(t, err)
 	require.Empty(t, rows)
+	// Simulate a delayed episode write after the originating chat was deleted.
+	// Recreating a reader must still exclude the now-orphaned procedure.
+	require.NoError(t, store.Save(ctx, 0, origin, restored))
+	rows, err = makeReader(0, true).Search(memory.WithMemoryProject(ctx, "p"), "build")
+	require.NoError(t, err)
+	require.Empty(t, rows)
+
 }

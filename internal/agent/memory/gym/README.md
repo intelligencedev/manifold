@@ -103,3 +103,16 @@ CGO_ENABLED=0 go test ./internal/agent/memory/gym -run TestRestartParityRepoConf
 `TestRestartParityRepoConfig` validates the deployment's real `config.yaml`
 at the repo root and fails loudly (`RESTART BLOCKED — …`) on any violated
 invariant; it skips only when no deployment config exists (e.g. CI).
+
+### Two-session procedural transfer pilot
+
+Run `go test -count=1 ./internal/agentd -run '^TestProceduralTransfer$'` from the repository root for the offline writer, persistence, visibility and executable-fixture checks. The integration test lives in agentd so it can use the production Zero-Mem service, engine episode recorder and final provider messages together. It requires Git, Make and standard POSIX utilities.
+
+For live scoring, set `MANIFOLD_PILOT_SPECIALIST` to a JSON file containing the registered m5-llama-cpp specialist's name, provider, model, baseURL and extraParams. Set `MANIFOLD_PILOT_DECISIONS_ENDPOINT` and `MANIFOLD_PILOT_DECISIONS_MODEL` to the configured Decisions destination. Use synthetic fixture history only. From the repository root run:
+
+```sh
+go test -v -timeout=60m -count=1 ./internal/agentd -run '^TestProceduralTransfer$' > pilot.log
+python3 scripts/score-procedural-pilot.py pilot.log --rows pilot-rows.json
+```
+
+Each project has an eligible later-session dispatch and a revision-change, source-deletion or project-switch challenge. All five reader conditions share the same writer observation and prompt budget. `control` is active Zero-Mem. `combined` adds verified project-scoped Evolving Memory. A correct gate must execute successfully and produce the expected receipt. In an ineligible case only HOLD succeeds. A live test run can complete with poor model scores. Use the paired scorecard for release decisions.

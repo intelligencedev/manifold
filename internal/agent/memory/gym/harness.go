@@ -154,14 +154,19 @@ func newArchaeologyService(decisionSvc *decision.Service, beliefStore belief.Sto
 	}
 }
 
+// RuntimeConfig applies the same prompt budget and retrieval deadline to every trial.
+func (k Knobs) RuntimeConfig() memory.RuntimeConfig {
+	return memory.RuntimeConfig{
+		Enabled:            true,
+		MaxTokensPerPrompt: k.MaxTokensPerPrompt,
+		Timeout:            k.Timeout(),
+		IncludeRecent:      k.IncludeRecent,
+	}
+}
+
 func (e *Env) newRuntime(policies []policy.Record) *memory.Runtime {
 	runtime := &memory.Runtime{
-		Config: memory.RuntimeConfig{
-			Enabled:            true,
-			MaxTokensPerPrompt: e.Knobs.MaxTokensPerPrompt,
-			Timeout:            e.Knobs.Timeout(),
-			IncludeRecent:      e.Knobs.IncludeRecent,
-		},
+		Config:                    e.Knobs.RuntimeConfig(),
 		Evolving:                  e.Evolving,
 		Belief:                    belief.NewStoreRetriever(e.BeliefStore),
 		Magma:                     magmaRuntimeRetriever{service: e.Magma},

@@ -2,7 +2,7 @@ package memory
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"slices"
 	"strings"
 )
@@ -64,7 +64,23 @@ func projectCheckSummary(f *StructuredFeedback) string {
 			return ""
 		}
 		if c.Tool == "code_qa_run" && c.Project == f.Source.ProjectID && c.Ref != "" && c.Revision != "" && c.Repository != "" && c.Target != "" && c.CallID != "" && c.Digest != "" {
-			lines = append(lines, fmt.Sprintf("Check %s passed on %s at %s in %s (run %s, call %s).", c.Target, c.Ref, c.Revision, c.Repository, f.Source.RunID, c.CallID))
+			// Keep scope and outcome explicit. A repository path is not a project ID,
+			// and a passing observation applies only to its recorded revision.
+			record, _ := json.Marshal(struct {
+				Project    string `json:"project"`
+				Revision   string `json:"revision"`
+				Gate       string `json:"gate"`
+				Result     string `json:"result"`
+				Ref        string `json:"ref"`
+				Repository string `json:"repository"`
+				Tool       string `json:"tool"`
+				Run        string `json:"run_id"`
+				Call       string `json:"call_id"`
+			}{
+				Project: c.Project, Revision: c.Revision, Gate: c.Target, Result: "passed",
+				Ref: c.Ref, Repository: c.Repository, Tool: c.Tool, Run: f.Source.RunID, Call: c.CallID,
+			})
+			lines = append(lines, string(record))
 		}
 	}
 	return strings.Join(lines, "\n")

@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 
+vi.mock("@/components/observability/ProjectMemoryInspector.vue", () => ({
+  default: { props: ["session"], template: "<section />" },
+}));
+
 const fetchMemorySessions = vi.fn();
 const fetchMemorySessionDebug = vi.fn();
 const fetchEvolvingMemory = vi.fn();

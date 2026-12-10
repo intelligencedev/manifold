@@ -100,6 +100,8 @@
         </div>
       </div>
 
+      <ProjectMemoryInspector v-if="selectedSessionId" :key="selectedSessionId" :session="selectedSessionId" />
+
       <!-- Evolving Memory - full width, flex-1 to expand and fill remaining space -->
       <div class="flex min-h-0 flex-1 flex-col gap-2">
         <h3
@@ -249,6 +251,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useMutation, useQuery } from "@tanstack/vue-query";
+import ProjectMemoryInspector from "./ProjectMemoryInspector.vue";
 import DropdownSelect from "@/components/DropdownSelect.vue";
 import SolarTrashIcon from "@/components/icons/SolarTrash.vue";
 import {

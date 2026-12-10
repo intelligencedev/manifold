@@ -290,7 +290,12 @@ func (s *zeroMemService) RetrieveZeroMemEvidence(ctx context.Context, req memory
 		}
 		var selected []zeromem.Evidence
 		for _, f := range facts {
-			selected = append(selected, zeromem.Evidence{TurnID: f.ID, SessionID: f.SessionID, Speaker: "versioned user fact", Text: memory.RedactMemoryText(f.Content), TS: f.CreatedAt.Unix(), Role: "project record"})
+			ev := zeromem.Evidence{TurnID: f.ID, SessionID: f.SessionID, Speaker: "versioned user fact", Text: memory.RedactMemoryText(f.Content), TS: f.CreatedAt.Unix(), Role: "project record"}
+			if len(f.ProjectEvidence) > 0 {
+				ev.ProjectVersion = f.ProjectEvidence[0].Version
+				ev.SelectionReason = f.ProjectEvidence[0].Reason
+			}
+			selected = append(selected, ev)
 		}
 		res.Evidence = append(selected, res.Evidence...)
 	}
@@ -922,6 +927,11 @@ func renderZeroMemSection(res zeromem.QueryResult, maxTokens int, linkVerifiedTo
 			remaining -= llm.EstimateTokens(prefix + text)
 		}
 		passage := memory.RenderedPassage{ID: e.TurnID, Text: prefix + text, End: b.Len() + len(prefix) + len(text)}
+		passage.ProjectVersion = e.ProjectVersion
+		passage.SelectionReason = e.SelectionReason
+		if e.ProjectVersion != "" && text != e.Text {
+			passage.SelectionReason += " (excerpt shortened)"
+		}
 		if linkVerifiedTools && e.Speaker == "tool" {
 			identifyRenderedTool(&passage, e.Text, text == e.Text)
 		}

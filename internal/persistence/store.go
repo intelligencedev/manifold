@@ -273,16 +273,24 @@ type ChatSession struct {
 	Pinned                bool      `json:"pinned"`
 }
 
+// ProjectEvidence identifies a selected version and its rendered specialist excerpt.
+type ProjectEvidence struct {
+	Excerpt string
+	Version string
+	Reason  string
+}
+
 // ChatMessage is a single turn within a chat session.
 type ChatMessage struct {
-	ProjectID       string    `json:"projectId,omitempty"`
-	ID              string    `json:"id"`
-	SessionID       string    `json:"sessionId"`
-	Role            string    `json:"role"`
-	Content         string    `json:"content"`
-	CreatedAt       time.Time `json:"createdAt"`
-	DurationMs      *int64    `json:"durationMs,omitempty"`
-	LLMRequestCount int       `json:"llmRequestCount,omitempty"`
+	ProjectEvidence []ProjectEvidence `json:"-"`
+	ProjectID       string            `json:"projectId,omitempty"`
+	ID              string            `json:"id"`
+	SessionID       string            `json:"sessionId"`
+	Role            string            `json:"role"`
+	Content         string            `json:"content"`
+	CreatedAt       time.Time         `json:"createdAt"`
+	DurationMs      *int64            `json:"durationMs,omitempty"`
+	LLMRequestCount int               `json:"llmRequestCount,omitempty"`
 	// Optional, not persisted: used to hydrate tool calls for the UI.
 	Title    string `json:"title,omitempty"`
 	ToolArgs string `json:"toolArgs,omitempty"`

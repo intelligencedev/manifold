@@ -52,3 +52,27 @@ func TestSQLiteProjectVersionScopeAndEffectiveDate(t *testing.T) {
 	require.NoError(t, store.DeleteSession(ctx, &owner, "source"))
 	get("current package manager?", date, "")
 }
+
+func TestSQLiteInspectorIsolatesOwnersAndProjects(t *testing.T) {
+	ctx := t.Context()
+	s := NewSQLiteChatStore(openTestSQLite(t)).(*sqliteChatStore)
+	alice, bob := int64(1), int64(2)
+	for id, owner := range map[string]*int64{"a": &alice, "b": &bob} {
+		_, err := s.EnsureSession(ctx, owner, id, "Same name")
+		require.NoError(t, err)
+		_, err = s.SetSessionProject(ctx, owner, id, "same-id")
+		require.NoError(t, err)
+	}
+	require.NoError(t, s.AppendMessages(ctx, &alice, "a", []persistence.ChatMessage{{ID: "private", Role: "user", ProjectID: "same-id", Content: "Project fact: gate is amber."}}, "", ""))
+	_, err := s.InspectProjectMemory(ctx, &bob, "a")
+	require.ErrorIs(t, err, persistence.ErrNotFound)
+	view, err := s.InspectProjectMemory(ctx, &bob, "b")
+	require.NoError(t, err)
+	require.Empty(t, view.Versions)
+	for _, action := range []string{"correct", "dispute", "forget"} {
+		require.ErrorIs(t, s.ChangeProjectMemory(ctx, &bob, "b", "same-id", "private", action, "replacement"), persistence.ErrNotFound)
+	}
+	_, err = s.SetSessionProject(ctx, &alice, "a", "other")
+	require.NoError(t, err)
+	require.ErrorIs(t, s.ChangeProjectMemory(ctx, &alice, "a", "same-id", "private", "forget", ""), ErrVersionChanged)
+}

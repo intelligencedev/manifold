@@ -749,7 +749,7 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 	if req.DisplayPrompt != "" {
 		displayPrompt = req.DisplayPrompt
 	}
-	if err := storeChatTurnWithHistory(storeCtx, a.chatStore, chatTurnHistoryRecord{ProjectID: req.ProjectID,
+	if err := storeChatTurnWithHistory(storeCtx, a.chatStore, chatTurnHistoryRecord{Rendered: eng.RenderedEvidence(), ProjectID: req.ProjectID,
 		UserID:             userID,
 		SessionID:          req.SessionID,
 		UserMessageID:      req.UserMessageID,

@@ -88,7 +88,7 @@ func (a *app) debugMemoryHandler() http.HandlerFunc {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Vary", "Origin")
 		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Methods", "GET, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept")
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -101,6 +101,10 @@ func (a *app) debugMemoryHandler() http.HandlerFunc {
 
 		path := strings.TrimPrefix(r.URL.Path, basePath)
 		path = strings.Trim(path, "/")
+		if path == "project" {
+			a.handleInspectorProject(w, r)
+			return
+		}
 		isEvolvingDelete := r.Method == http.MethodDelete && strings.HasPrefix(path, "evolving/")
 		if r.Method != http.MethodGet && !isEvolvingDelete {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

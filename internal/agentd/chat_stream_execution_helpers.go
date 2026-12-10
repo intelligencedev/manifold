@@ -244,7 +244,7 @@ func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurn
 
 func (a *app) storeStreamChatTurn(ctx context.Context, collector *chatTurnCollector, eng *agent.Engine, req streamChatSuccessRequest, result string) error {
 	durationMs := req.DurationMs
-	return storeChatTurnWithHistory(ctx, a.chatStore, chatTurnHistoryRecord{ProjectID: req.Request.ProjectID,
+	return storeChatTurnWithHistory(ctx, a.chatStore, chatTurnHistoryRecord{Rendered: eng.RenderedEvidence(), ProjectID: req.Request.ProjectID,
 		UserID:             req.UserID,
 		SessionID:          req.Request.SessionID,
 		UserMessageID:      req.Request.UserMessageID,

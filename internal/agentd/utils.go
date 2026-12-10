@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"manifold/internal/agent/memory"
 	"manifold/internal/auth"
 	"manifold/internal/llm"
 	persist "manifold/internal/persistence"
@@ -160,6 +161,7 @@ func storeChatTurn(ctx context.Context, store persist.ChatStore, record chatTurn
 // storeChatTurnWithHistory stores a complete conversation turn including all intermediate
 // assistant messages (with tool calls) and tool response messages.
 type chatTurnHistoryRecord struct {
+	Rendered           []memory.RenderedPassage
 	ProjectID          string
 	UserID             *int64
 	SessionID          string
@@ -247,6 +249,15 @@ func storeChatTurnWithHistory(ctx context.Context, store persist.ChatStore, reco
 		})
 	}
 
+	if lastAssistantIndex >= 0 {
+		final := &messages[len(messages)-len(record.TurnMessages)+lastAssistantIndex]
+		final.ProjectEvidence = []persist.ProjectEvidence{}
+		for _, p := range record.Rendered {
+			if p.ProjectVersion != "" {
+				final.ProjectEvidence = append(final.ProjectEvidence, persist.ProjectEvidence{Version: p.ProjectVersion, Reason: p.SelectionReason, Excerpt: p.Text})
+			}
+		}
+	}
 	if len(messages) == 0 {
 		return nil
 	}

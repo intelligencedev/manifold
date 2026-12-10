@@ -115,9 +115,10 @@ type ZeroMemContext struct {
 // End is the exclusive byte offset in the rendered Zero-Mem section. During
 // assembly it is rebased to the fused block, then to the outbound message.
 type RenderedPassage struct {
-	ID, Text               string
-	ToolCallID, ToolDigest string `json:"-"`
-	End                    int
+	ProjectVersion, SelectionReason string `json:"-"`
+	ID, Text                        string
+	ToolCallID, ToolDigest          string `json:"-"`
+	End                             int
 }
 
 type ZeroMemDiagnostics struct {

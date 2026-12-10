@@ -15,10 +15,28 @@ import (
 // Source rows own all derived data. In particular, deleting a correction restores
 // the preceding live version, and deleting a claim removes feedback about it.
 const projectMemorySchema = `
+CREATE TABLE IF NOT EXISTS inspector_memory_sources (
+ source TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE
+);
+CREATE TRIGGER IF NOT EXISTS inspector_memory_source_delete AFTER DELETE ON inspector_memory_sources BEGIN
+ DELETE FROM project_memory_events WHERE source=OLD.source;
+ UPDATE project_memory_events SET kind='shadow',target='',value='' WHERE target=OLD.source AND kind IN ('confirm','dispute');
+END;
+CREATE TABLE IF NOT EXISTS inspector_prompt_versions (
+ answer TEXT NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE, version TEXT NOT NULL, reason TEXT NOT NULL, excerpt TEXT NOT NULL,
+ PRIMARY KEY(answer,version)
+);
 CREATE TABLE IF NOT EXISTS project_memory_events (
  source TEXT PRIMARY KEY, owner INTEGER, project TEXT NOT NULL, property TEXT NOT NULL,
  value TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, effective INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS inspector_version_usage ON inspector_prompt_versions(version) WHERE version<>'';
+CREATE TRIGGER IF NOT EXISTS inspector_scrub_deleted AFTER DELETE ON project_memory_events BEGIN
+ UPDATE inspector_prompt_versions SET excerpt='' WHERE version=OLD.source;
+END;
+CREATE TRIGGER IF NOT EXISTS inspector_scrub_forgotten AFTER UPDATE OF kind ON project_memory_events WHEN NEW.kind='forgotten' BEGIN
+ UPDATE inspector_prompt_versions SET excerpt='' WHERE version=OLD.source;
+END;
 CREATE INDEX IF NOT EXISTS project_memory_lookup ON project_memory_events(owner,project,property,effective DESC);
 CREATE INDEX IF NOT EXISTS project_memory_feedback ON project_memory_events(target,effective DESC) WHERE kind IN ('confirm','dispute');
 CREATE TRIGGER IF NOT EXISTS project_memory_reply AFTER INSERT ON chat_messages WHEN NEW.role!='user' BEGIN
@@ -126,6 +144,7 @@ func (s *sqliteChatStore) ProjectMemoryVersions(ctx context.Context, owner *int6
 		return nil, nil
 	}
 	cutoff := now.UnixNano()
+	reason := "Latest effective version"
 	if m := memoryDate.FindStringSubmatch(question); m != nil {
 		d, err := time.Parse("2006-01-02", m[2])
 		if err != nil {
@@ -134,6 +153,7 @@ func (s *sqliteChatStore) ProjectMemoryVersions(ctx context.Context, owner *int6
 		if !strings.EqualFold(m[1], "before") {
 			d = d.AddDate(0, 0, 1)
 		}
+		reason = "Effective " + strings.ToLower(m[1]) + " " + m[2]
 		cutoff = min(cutoff, d.UnixNano()-1)
 	}
 	rank := 1
@@ -141,19 +161,21 @@ func (s *sqliteChatStore) ProjectMemoryVersions(ctx context.Context, owner *int6
 	if previousVersion.MatchString(question) && !memoryDate.MatchString(question) {
 		if strings.Contains(strings.ToLower(question), "original") {
 			order = "ASC"
+			reason = "Original version"
 		} else {
 			rank = 2
+			reason = "Previous effective version"
 		}
 	}
 	rows, err := s.db.QueryContext(ctx, `WITH versions AS (
  SELECT *,row_number() OVER(PARTITION BY property ORDER BY effective `+order+`,rowid `+order+`) AS n
  FROM project_memory_events WHERE owner IS ? AND project=? AND effective<=? AND kind IN ('project fact','correction')
  AND instr(?, ' '||property||' ')>0)
- SELECT m.id,m.session_id,v.property,v.value,COALESCE(f.effective,v.effective),COALESCE(f.kind,'')
+ SELECT v.source,COALESCE(f.source,v.source),COALESCE(m.session_id,i.session),v.property,v.value,COALESCE(f.effective,v.effective),COALESCE(f.kind,'')
  FROM versions v LEFT JOIN project_memory_events f ON f.source=(
  SELECT event.source FROM project_memory_events event WHERE event.target=v.source AND event.kind IN ('confirm','dispute')
  AND event.effective<=? ORDER BY event.effective DESC,event.rowid DESC LIMIT 1)
- JOIN chat_messages m ON m.id=COALESCE(f.source,v.source) WHERE n=? ORDER BY v.property LIMIT 8`, owner, project, cutoff, " "+strings.Join(propertyWords.FindAllString(strings.ToLower(question), -1), " ")+" ", cutoff, rank)
+ LEFT JOIN chat_messages m ON m.id=COALESCE(f.source,v.source) LEFT JOIN inspector_memory_sources i ON i.source=COALESCE(f.source,v.source) WHERE n=? AND (m.id IS NOT NULL OR i.source IS NOT NULL) ORDER BY v.property LIMIT 8`, owner, project, cutoff, " "+strings.Join(propertyWords.FindAllString(strings.ToLower(question), -1), " ")+" ", cutoff, rank)
 	if err != nil {
 		return nil, err
 	}
@@ -161,9 +183,9 @@ func (s *sqliteChatStore) ProjectMemoryVersions(ctx context.Context, owner *int6
 	var result []persistence.ChatMessage
 	for rows.Next() {
 		var m persistence.ChatMessage
-		var k, v, f string
+		var version, k, v, f string
 		var ts int64
-		if err = rows.Scan(&m.ID, &m.SessionID, &k, &v, &ts, &f); err != nil {
+		if err = rows.Scan(&version, &m.ID, &m.SessionID, &k, &v, &ts, &f); err != nil {
 			return nil, err
 		}
 		m.CreatedAt = time.Unix(0, ts)
@@ -171,6 +193,11 @@ func (s *sqliteChatStore) ProjectMemoryVersions(ctx context.Context, owner *int6
 		if f == "dispute" {
 			m.Content = fmt.Sprintf("Project record: %s is disputed; no confirmed value.", k)
 		}
+		why := reason + " for the named project property"
+		if f != "" {
+			why += " (" + f + ")"
+		}
+		m.ProjectEvidence = []persistence.ProjectEvidence{{Version: version, Reason: why}}
 		result = append(result, m)
 	}
 	return result, rows.Err()

@@ -1,7 +1,10 @@
 package agentd
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,9 +15,11 @@ import (
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/gym"
 	"manifold/internal/config"
+	"manifold/internal/llm"
 	"manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 	sqlitep "manifold/internal/persistence/sqlite"
+	"manifold/internal/testhelpers"
 	"manifold/internal/tools"
 )
 
@@ -96,4 +101,83 @@ func TestVersionedMemoryFreshSessions(t *testing.T) {
 	count("confirm", 0)
 	count("dispute", 0)
 	ask("birch", "What is the current release gate?", "amber-713", "cobalt-842")
+}
+
+func TestInspectorVersionActionsInFreshSessions(t *testing.T) {
+	ctx := t.Context()
+	db, err := sqlitep.Open(ctx, sqlitep.Config{Path: filepath.Join(t.TempDir(), "inspector.db"), WAL: true, MaxOpenConns: 2, BusyTimeoutMs: 5000})
+	require.NoError(t, err)
+	defer db.Close()
+	chat := databases.NewSQLiteChatStore(db)
+	session := func(id string) {
+		_, err := chat.EnsureSession(ctx, nil, id, id)
+		require.NoError(t, err)
+		_, err = chat.SetSessionProject(ctx, nil, id, "birch")
+		require.NoError(t, err)
+	}
+	session("origin")
+	require.NoError(t, chat.AppendMessages(ctx, nil, "origin", []persistence.ChatMessage{{ID: "seed", ProjectID: "birch", Role: "user", Content: "Project fact: release gate is amber-713.", CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}}, "", ""))
+	a := &app{chatStore: chat, cfg: &config.Config{}}
+	handler := a.debugMemoryHandler()
+	inspect := func(id string) databases.ProjectInspection {
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequest("GET", "/debug/memory/project?session_id="+id, nil))
+		require.Equal(t, 200, res.Code, res.Body.String())
+		var view databases.ProjectInspection
+		require.NoError(t, json.Unmarshal(res.Body.Bytes(), &view))
+		return view
+	}
+	change := func(action, version, project string, status int) {
+		data, err := json.Marshal(map[string]string{"action": action, "project": project, "version": version, "value": "cobalt-842"})
+		require.NoError(t, err)
+		res := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/debug/memory/project?session_id=origin", bytes.NewReader(data))
+		req.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(res, req)
+		require.Equal(t, status, res.Code, res.Body.String())
+	}
+	change("correct", "seed", "other", 409)
+	change("correct", "seed", "birch", 204)
+	current := inspect("origin").Versions[0]
+	require.Equal(t, "Inspector", current.Origin)
+	require.Equal(t, "seed", current.Supersedes)
+	require.True(t, current.Current)
+	change("correct", "seed", "birch", 409)
+	svc := a.newZeroMemService(chat, config.EmbeddingConfig{}, false, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: "retrieval-only"})
+	reader := pilotOrchestrator()
+	n := 0
+	ask := func(q, want, version, why string) string {
+		t.Helper()
+		n++
+		fresh := fmt.Sprintf("inspector-%d", n)
+		session(fresh)
+		require.NoError(t, svc.syncUser(ctx, 0))
+		env, err := gym.NewEnv(ctx, gym.Scenario{Seed: gym.Seed{ZeroMem: svc}}, gym.DefaultKnobs())
+		require.NoError(t, err)
+		model := reader
+		if model == nil {
+			model = &testhelpers.FakeProvider{Resp: llm.Message{Role: "assistant", Content: want}}
+		}
+		eng := agent.Engine{LLM: model, Memory: env.Runtime, Tools: tools.NewRegistry(), AgentRole: "orchestrator", SessionID: fresh, ProjectID: "birch", MaxSteps: 1, System: "Answer with just the value of the requested project record, or DISPUTED if its value is disputed."}
+		reply, err := eng.Run(ctx, q, nil)
+		require.NoError(t, err)
+		require.Equal(t, want, strings.TrimSpace(reply))
+		require.NoError(t, storeChatTurnWithHistory(ctx, chat, chatTurnHistoryRecord{SessionID: fresh, ProjectID: "birch", Rendered: eng.RenderedEvidence(), AssistantMessageID: "answer-" + fresh, UserContent: q, FinalContent: reply, TurnMessages: []llm.Message{{Role: "assistant", Content: reply}}}))
+		view := inspect(fresh)
+		require.Len(t, view.Answers, 1)
+		require.Len(t, view.Answers[0].Versions, 1)
+		seen := view.Answers[0].Versions[0]
+		require.Equal(t, version, seen.Version)
+		require.Contains(t, seen.Reason, why)
+		require.Contains(t, strings.ToLower(seen.Excerpt), strings.ToLower(want))
+		t.Logf("%s: %s -> %s (%s)", fresh, q, reply, seen.Reason)
+		return fresh
+	}
+	corrected := ask("What is the current release gate?", "cobalt-842", current.ID, "Latest effective")
+	ask("What was the release gate as of 2025-01-02?", "amber-713", "seed", "as of 2025")
+	change("dispute", current.ID, "birch", 204)
+	ask("What is the current release gate?", "DISPUTED", current.ID, "dispute")
+	change("forget", current.ID, "birch", 204)
+	require.Empty(t, inspect(corrected).Answers[0].Versions[0].Excerpt)
+	ask("What is the current release gate?", "amber-713", "seed", "Latest effective")
 }

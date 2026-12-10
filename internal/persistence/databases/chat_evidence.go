@@ -12,7 +12,7 @@ func (s *sqliteChatStore) MemorySourceMessages(ctx context.Context, owner *int64
 	}
 	clause, args := sqliteStringInClause(ids)
 	args = append(args, owner)
-	rows, err := s.db.QueryContext(ctx, `SELECT m.id,m.session_id,m.project_id,m.role,m.content FROM chat_messages m JOIN chat_sessions s ON s.id=m.session_id WHERE m.id IN (`+clause+`) AND NOT EXISTS (SELECT 1 FROM project_memory_events e WHERE e.source=m.id) AND s.user_id IS ?`, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT m.id,m.session_id,m.project_id,m.role,m.content FROM chat_messages m JOIN chat_sessions s ON s.id=m.session_id WHERE m.id IN (`+clause+`) AND NOT EXISTS (SELECT 1 FROM project_memory_events e WHERE e.source=m.id) AND NOT EXISTS (SELECT 1 FROM inspector_prompt_versions p WHERE p.answer=m.id AND p.version<>'') AND s.user_id IS ?`, args...)
 	if err != nil {
 		return nil, err
 	}

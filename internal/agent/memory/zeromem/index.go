@@ -10,14 +10,15 @@ import (
 
 // Evidence is one provenance-bearing member of the final evidence set R(q).
 type Evidence struct {
-	TurnID      string
-	SessionID   string
-	SessionTurn int64
-	Speaker     string
-	Text        string
-	TS          int64
-	Score       float32
-	Role        EvidenceRole
+	ProjectVersion, SelectionReason string `json:"-"`
+	TurnID                          string
+	SessionID                       string
+	SessionTurn                     int64
+	Speaker                         string
+	Text                            string
+	TS                              int64
+	Score                           float32
+	Role                            EvidenceRole
 }
 
 // QueryResult is the outcome of one zero-token retrieval.

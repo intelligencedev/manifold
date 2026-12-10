@@ -445,6 +445,16 @@ func (s *sqliteChatStore) appendMessages(ctx context.Context, req sqliteChatAppe
 		}
 		if n, err := res.RowsAffected(); err != nil {
 			return err
+		} else if n == 1 && message.Role == "assistant" && message.ProjectEvidence != nil {
+			// Empty marker distinguishes an observed empty request from pre-inspector history.
+			if _, err := tx.ExecContext(ctx, "INSERT INTO inspector_prompt_versions VALUES(?,?,?,?)", id, "", "", ""); err != nil {
+				return err
+			}
+			for _, p := range message.ProjectEvidence {
+				if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO inspector_prompt_versions VALUES(?,?,?,CASE WHEN EXISTS(SELECT 1 FROM project_memory_events WHERE source=? AND project=? AND owner IS (SELECT user_id FROM chat_sessions WHERE id=?) AND kind IN ('project fact','correction')) THEN ? ELSE '' END)`, id, p.Version, p.Reason, p.Version, message.ProjectID, req.SessionID, p.Excerpt); err != nil {
+					return err
+				}
+			}
 		} else if n == 1 && message.Role == "user" && message.ProjectID != "" {
 			if err := recordProjectMemory(ctx, tx, id, req.SessionID, message.ProjectID, message.Content, createdAt); err != nil {
 				return err

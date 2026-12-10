@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -281,7 +282,7 @@ func (s *zeroMemService) RetrieveZeroMemEvidence(ctx context.Context, req memory
 	diag := zeroMemDiagnostics(res)
 	text, items := "", 0
 	if len(res.Evidence) > 0 {
-		text, diag.Passages = renderZeroMemSection(res, req.MaxTokens)
+		text, diag.Passages = renderZeroMemSection(res, req.MaxTokens, req.LinkVerifiedTools)
 		items = len(diag.Passages)
 	}
 	return memory.ZeroMemContext{
@@ -867,7 +868,7 @@ const zeroMemMinExcerptTokens = 32
 // within that budget: each excerpt is capped at a third of it, so one long
 // message cannot crowd out the rest, an excerpt over its share keeps its head
 // and tail, and excerpts that no longer fit are counted in a closing note.
-func renderZeroMemSection(res zeromem.QueryResult, maxTokens int) (string, []memory.RenderedPassage) {
+func renderZeroMemSection(res zeromem.QueryResult, maxTokens int, linkVerifiedTools bool) (string, []memory.RenderedPassage) {
 	var passages []memory.RenderedPassage
 	var b strings.Builder
 	b.WriteString("## Retrieved Conversation Evidence (Zero-Mem)\n\n")
@@ -899,12 +900,48 @@ func renderZeroMemSection(res zeromem.QueryResult, maxTokens int) (string, []mem
 			})
 			remaining -= llm.EstimateTokens(prefix + text)
 		}
-		passages = append(passages, memory.RenderedPassage{ID: e.TurnID, Text: prefix + text, End: b.Len() + len(prefix) + len(text)})
+		passage := memory.RenderedPassage{ID: e.TurnID, Text: prefix + text, End: b.Len() + len(prefix) + len(text)}
+		if linkVerifiedTools && e.Speaker == "tool" {
+			identifyRenderedTool(&passage, e.Text, text == e.Text)
+		}
+		passages = append(passages, passage)
 		b.WriteString(prefix)
 		b.WriteString(text)
 		b.WriteString("\n")
 	}
 	return b.String(), passages
+}
+
+// Keep the full-result digest only when all of the tool result reached the
+// prompt and a gate name identifies one observation within the result.
+func identifyRenderedTool(p *memory.RenderedPassage, raw string, complete bool) {
+	var envelope struct {
+		Content string `json:"content"`
+		ToolID  string `json:"tool_id"`
+	}
+	if json.Unmarshal([]byte(raw), &envelope) != nil || envelope.ToolID == "" {
+		return
+	}
+	p.ToolCallID = envelope.ToolID
+	if !complete {
+		return
+	}
+	var result struct {
+		Gates []struct {
+			Name string `json:"name"`
+		} `json:"gates"`
+	}
+	if json.Unmarshal([]byte(envelope.Content), &result) != nil || len(result.Gates) == 0 {
+		return
+	}
+	names := make(map[string]bool, len(result.Gates))
+	for _, gate := range result.Gates {
+		if names[gate.Name] {
+			return
+		}
+		names[gate.Name] = true
+	}
+	p.ToolDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(envelope.Content)))
 }
 
 func zeroMemDiagnostics(res zeromem.QueryResult) memory.ZeroMemDiagnostics {

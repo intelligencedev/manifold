@@ -32,7 +32,9 @@ type RunCheckpointer interface {
 }
 
 type Engine struct {
-	OutcomeSource       memory.OutcomeSource
+	OutcomeSource memory.OutcomeSource
+	// ToolSourceMessageID resolves the persisted chat message for a unique call in this run.
+	ToolSourceMessageID func(callID string) string
 	memoryCandidates    []memory.RenderedPassage
 	evidenceMessage     string
 	renderedEvidence    []memory.RenderedPassage

@@ -89,6 +89,8 @@ type ZeroMemRetriever interface {
 
 // ZeroMemRequest identifies the querying tenant and session.
 type ZeroMemRequest struct {
+	// LinkVerifiedTools requests provenance for comparison with verified project checks.
+	LinkVerifiedTools        bool
 	ProjectID, PriorUserTurn string
 	Query                    string
 	UserID                   int64
@@ -113,11 +115,13 @@ type ZeroMemContext struct {
 // End is the exclusive byte offset in the rendered Zero-Mem section. During
 // assembly it is rebased to the fused block, then to the outbound message.
 type RenderedPassage struct {
-	ID, Text string
-	End      int
+	ID, Text               string
+	ToolCallID, ToolDigest string `json:"-"`
+	End                    int
 }
 
 type ZeroMemDiagnostics struct {
+	LinkedChecks       int
 	Passages           []RenderedPassage `json:"-"`
 	CandidateCount     int
 	QuestionCount      int
@@ -212,13 +216,15 @@ type runtimeLaneOutput struct {
 	text        string
 	items       int
 	zeroMemDiag *ZeroMemDiagnostics
+	projections []verifiedProjection
 }
 
 type runtimeLaneResult struct {
-	name  string
-	text  string
-	items int
-	diag  LaneDiagnostics
+	projections []verifiedProjection
+	name        string
+	text        string
+	items       int
+	diag        LaneDiagnostics
 }
 
 type runtimeLaneStart struct {
@@ -265,7 +271,7 @@ func (r *Runtime) PrepareContext(ctx context.Context, req Request) (ContextBlock
 	}
 
 	ctx = WithMemoryProject(ctx, req.ProjectID)
-	sections := r.collectContextSections(ctx, req, r.laneTimeout(), &diag)
+	sections, projections := r.collectContextSections(ctx, req, r.laneTimeout(), &diag)
 	block, zeroStart := buildRuntimeContext(sections, maxRuntimeTokens(r.Config.MaxTokensPerPrompt))
 	if zd := diag.Lanes["zeromem"].ZeroMem; zd != nil {
 		kept := make([]RenderedPassage, 0, len(zd.Passages))
@@ -276,6 +282,21 @@ func (r *Runtime) PrepareContext(ctx context.Context, req Request) (ContextBlock
 			}
 		}
 		zd.Passages = kept
+		// Zero-Mem precedes Evolving. Only link to complete excerpts in the
+		// budgeted prompt, and leave truncation boundaries intact.
+		if !block.Truncated && len(projections) > 0 {
+			if compact, count := compactVerifiedChecks(sections["evolving"], projections, kept); count > 0 {
+				sections["evolving"] = compact
+				candidate, pos := buildRuntimeContext(sections, maxRuntimeTokens(r.Config.MaxTokensPerPrompt))
+				if pos == zeroStart && !candidate.Truncated && candidate.TokenEstimate <= block.TokenEstimate {
+					block = candidate
+					zd.LinkedChecks = count
+					lane := diag.Lanes["evolving"]
+					lane.Tokens = llm.EstimateTokens(compact)
+					diag.Lanes["evolving"] = lane
+				}
+			}
+		}
 	}
 	diag.DurationMs = time.Since(start).Milliseconds()
 	diag.TokenEstimate = block.TokenEstimate
@@ -283,7 +304,7 @@ func (r *Runtime) PrepareContext(ctx context.Context, req Request) (ContextBlock
 	return block, diag, nil
 }
 
-func (r *Runtime) collectContextSections(ctx context.Context, req Request, timeout time.Duration, diag *Diagnostics) map[string]string {
+func (r *Runtime) collectContextSections(ctx context.Context, req Request, timeout time.Duration, diag *Diagnostics) (map[string]string, []verifiedProjection) {
 	results := make(chan runtimeLaneResult, 8)
 	var wg sync.WaitGroup
 	windows := map[string]laneWindow{}
@@ -304,7 +325,7 @@ func (r *Runtime) collectContextSections(ctx context.Context, req Request, timeo
 	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, windows: windows, name: "magma", enabled: r.Magma != nil, fn: func(laneCtx context.Context) (string, int, error) {
 		return r.retrieveMagmaContext(laneCtx, req)
 	}})
-	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, windows: windows, name: "evolving", enabled: r.Evolving != nil, fn: func(laneCtx context.Context) (string, int, error) {
+	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, windows: windows, name: "evolving", enabled: r.Evolving != nil, detailed: func(laneCtx context.Context) (runtimeLaneOutput, error) {
 		return r.retrieveEvolvingContext(laneCtx, req)
 	}})
 	r.startRuntimeLane(runtimeLaneStart{ctx: ctx, timeout: timeout, wg: &wg, results: results, diag: diag, windows: windows, name: "recent", enabled: r.Evolving != nil && r.Config.IncludeRecent, fn: r.retrieveRecentContext})
@@ -328,9 +349,11 @@ func (r *Runtime) startRuntimeLane(opts runtimeLaneStart) {
 		var text string
 		var items int
 		var zeroMemDiag *ZeroMemDiagnostics
+		var projections []verifiedProjection
 		var err error
 		if opts.detailed != nil {
 			output, detailedErr := opts.detailed(laneCtx)
+			projections = output.projections
 			text, items, zeroMemDiag, err = output.text, output.items, output.zeroMemDiag, detailedErr
 		} else {
 			text, items, err = opts.fn(laneCtx)
@@ -347,7 +370,7 @@ func (r *Runtime) startRuntimeLane(opts runtimeLaneStart) {
 		if err != nil {
 			ld.Error = err.Error()
 		}
-		opts.results <- runtimeLaneResult{name: opts.name, text: text, items: items, diag: ld}
+		opts.results <- runtimeLaneResult{projections: projections, name: opts.name, text: text, items: items, diag: ld}
 	})
 }
 
@@ -356,7 +379,8 @@ func (r *Runtime) startRuntimeLane(opts runtimeLaneStart) {
 // blocked on a lock) is recorded as timed out and abandoned rather than
 // holding up the turn; the buffered results channel lets it finish later
 // without blocking.
-func collectRuntimeSections(ctx context.Context, results <-chan runtimeLaneResult, windows map[string]laneWindow, diag *Diagnostics) map[string]string {
+func collectRuntimeSections(ctx context.Context, results <-chan runtimeLaneResult, windows map[string]laneWindow, diag *Diagnostics) (map[string]string, []verifiedProjection) {
+	var projections []verifiedProjection
 	sections := map[string]string{}
 	pending := maps.Clone(windows)
 	abandon := func(name string, err string) {
@@ -381,13 +405,16 @@ func collectRuntimeSections(ctx context.Context, results <-chan runtimeLaneResul
 		case res, ok := <-results:
 			timer.Stop()
 			if !ok {
-				return sections
+				return sections, projections
 			}
 			if _, waiting := pending[res.name]; !waiting {
 				continue
 			}
 			delete(pending, res.name)
 			diag.Lanes[res.name] = res.diag
+			if res.name == "evolving" {
+				projections = res.projections
+			}
 			if text := strings.TrimSpace(res.text); text != "" {
 				sections[res.name] = text
 			}
@@ -405,7 +432,7 @@ func collectRuntimeSections(ctx context.Context, results <-chan runtimeLaneResul
 			}
 		}
 	}
-	return sections
+	return sections, projections
 }
 
 func (r *Runtime) laneTimeout() time.Duration {
@@ -512,7 +539,8 @@ func (r *Runtime) retrieveZeroMemContext(ctx context.Context, req Request) (stri
 
 func (r *Runtime) retrieveZeroMemDetailedContext(ctx context.Context, req Request) (runtimeLaneOutput, error) {
 	zmCtx, err := r.ZeroMem.RetrieveZeroMemEvidence(ctx, ZeroMemRequest{
-		ProjectID: req.ProjectID, PriorUserTurn: req.PriorUserTurn,
+		LinkVerifiedTools: r.Evolving != nil && r.Evolving.reuseEnabled(),
+		ProjectID:         req.ProjectID, PriorUserTurn: req.PriorUserTurn,
 		Query:     req.UserInput,
 		UserID:    req.UserID,
 		SessionID: req.SessionID,
@@ -530,12 +558,14 @@ func (r *Runtime) retrieveZeroMemDetailedContext(ctx context.Context, req Reques
 	}, nil
 }
 
-func (r *Runtime) retrieveEvolvingContext(ctx context.Context, req Request) (string, int, error) {
+func (r *Runtime) retrieveEvolvingContext(ctx context.Context, req Request) (runtimeLaneOutput, error) {
 	retrieved, _, err := r.Evolving.SearchWithDiagnostics(ctx, req.UserInput)
 	if err != nil {
-		return "", 0, err
+		return runtimeLaneOutput{}, err
 	}
-	return r.Evolving.SynthesizeScored(ctx, req.UserInput, retrieved), len(retrieved), nil
+	out := runtimeLaneOutput{items: len(retrieved)}
+	out.text = r.Evolving.synthesizeScored(ctx, req.UserInput, retrieved, &out.projections)
+	return out, nil
 }
 
 func (r *Runtime) retrieveRecentContext(ctx context.Context) (string, int, error) {

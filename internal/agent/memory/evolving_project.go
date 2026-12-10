@@ -55,14 +55,21 @@ func (em *EvolvingMemory) ProjectCheckAvailable(ctx context.Context, project, id
 	return len(em.validateProjectSources(WithMemoryProject(ctx, project), []ScoredMemoryEntry{{Entry: e}})) == 1
 }
 func projectCheckSummary(f *StructuredFeedback) string {
+	return renderProjectChecks(f, nil)
+}
+
+// visit receives exactly the checks that the project-eligibility rules rendered.
+func renderProjectChecks(f *StructuredFeedback, visit func(CheckEvidence, string, int)) string {
 	if f == nil || f.AssessmentVersion != 1 || f.Source.ProjectID == "" || f.Source.AssistantID == "" || f.Type == FeedbackFailure || f.Type == FeedbackPartial || f.Source.RunID == "" || f.UserObservation == "user_disputed" {
 		return ""
 	}
-	var lines []string
 	for _, c := range f.Checks {
 		if !c.Passed {
 			return ""
 		}
+	}
+	var lines strings.Builder
+	for _, c := range f.Checks {
 		if c.Tool == "code_qa_run" && c.Project == f.Source.ProjectID && c.Ref != "" && c.Revision != "" && c.Repository != "" && c.Target != "" && c.CallID != "" && c.Digest != "" {
 			// Keep scope and outcome explicit. A repository path is not a project ID,
 			// and a passing observation applies only to its recorded revision.
@@ -80,10 +87,16 @@ func projectCheckSummary(f *StructuredFeedback) string {
 				Project: c.Project, Revision: c.Revision, Gate: c.Target, Result: "passed",
 				Ref: c.Ref, Repository: c.Repository, Tool: c.Tool, Run: f.Source.RunID, Call: c.CallID,
 			})
-			lines = append(lines, string(record))
+			if lines.Len() > 0 {
+				lines.WriteByte('\n')
+			}
+			if visit != nil {
+				visit(c, string(record), lines.Len())
+			}
+			lines.Write(record)
 		}
 	}
-	return strings.Join(lines, "\n")
+	return lines.String()
 }
 func projectVisible(ctx context.Context, e *MemoryEntry) bool {
 	if e == nil {

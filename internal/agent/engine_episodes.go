@@ -482,6 +482,11 @@ func (e *Engine) storeExperience(ctx context.Context, userInput, final string, r
 
 	feedback, structuredFB := deriveMemoryFeedback(final, runErr)
 	structuredFB.Checks = runChecks(ctx)
+	if e.ToolSourceMessageID != nil {
+		for i, check := range structuredFB.Checks {
+			structuredFB.Checks[i].SourceMessageID = e.ToolSourceMessageID(check.CallID)
+		}
+	}
 	structuredFB.Source = e.OutcomeSource
 	structuredFB.AssessmentVersion = 1
 	storedOutput := final

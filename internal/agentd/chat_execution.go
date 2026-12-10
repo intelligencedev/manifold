@@ -101,6 +101,21 @@ func newChatTurnCollector(baseDir, projectID string, stream chatEventWriter) *ch
 }
 
 func (c *chatTurnCollector) attach(eng *agent.Engine) {
+	eng.ToolSourceMessageID = func(callID string) string {
+		index := -1
+		for i, msg := range c.turnMessages {
+			if msg.Role == "tool" && msg.ToolID == callID {
+				if index >= 0 {
+					return ""
+				}
+				index = i
+			}
+		}
+		if index < 0 || eng.OutcomeSource.AssistantID == "" {
+			return ""
+		}
+		return stableTurnMessageID(chatTurnHistoryRecord{SessionID: eng.SessionID, AssistantMessageID: eng.OutcomeSource.AssistantID}, "tool", index)
+	}
 	eng.OnTurnMessage = func(msg llm.Message) {
 		c.turnMessages = append(c.turnMessages, msg)
 	}

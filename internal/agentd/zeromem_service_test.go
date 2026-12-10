@@ -513,7 +513,7 @@ func TestRenderZeroMemSectionStaysWithinBudget(t *testing.T) {
 			t.Parallel()
 			res := zeromem.QueryResult{Route: zeromem.RouteRelational, Evidence: tt.evidence}
 			res.SemanticProfile.FallbackReason = "disabled"
-			text, passages := renderZeroMemSection(res, tt.maxTokens)
+			text, passages := renderZeroMemSection(res, tt.maxTokens, false)
 			items := len(passages)
 			for _, want := range tt.wantContain {
 				if !strings.Contains(text, want) {
@@ -531,6 +531,24 @@ func TestRenderZeroMemSectionStaysWithinBudget(t *testing.T) {
 					t.Fatalf("expected a partial section, rendered %d of %d", items, len(tt.evidence))
 				}
 			}
+		})
+	}
+}
+
+func TestRenderedToolOverlapRequiresCompleteUniqueGate(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw          string
+		complete, eligible bool
+	}{
+		{"complete", `{"tool_id":"c","content":"{\"gates\":[{\"name\":\"build\"}]}"}`, true, true},
+		{"clipped", `{"tool_id":"c","content":"{\"gates\":[{\"name\":\"build\"}]}"}`, false, false},
+		{"multiple refs with same name", `{"tool_id":"c","content":"{\"gates\":[{\"name\":\"build\",\"ref\":\"HEAD\"},{\"name\":\"build\",\"ref\":\"base\"}]}"}`, true, false},
+		{"legacy bare result", `{"gates":[{"name":"build"}]}`, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var p memory.RenderedPassage
+			identifyRenderedTool(&p, tc.raw, tc.complete)
+			require.Equal(t, tc.eligible, p.ToolDigest != "")
 		})
 	}
 }

@@ -101,16 +101,17 @@ var (
 
 // CheckEvidence records the outcome of one observed build or test target.
 type CheckEvidence struct {
-	Repository string    `json:"repository,omitempty"`
-	Revision   string    `json:"revision,omitempty"`
-	CallID     string    `json:"call_id"`
-	Tool       string    `json:"tool"`
-	Target     string    `json:"target"`
-	Ref        string    `json:"ref,omitempty"`
-	Project    string    `json:"project,omitempty"`
-	Digest     string    `json:"sha256"`
-	ObservedAt time.Time `json:"observed_at"`
-	Passed     bool      `json:"passed"`
+	SourceMessageID string    `json:"source_message_id,omitempty"`
+	Repository      string    `json:"repository,omitempty"`
+	Revision        string    `json:"revision,omitempty"`
+	CallID          string    `json:"call_id"`
+	Tool            string    `json:"tool"`
+	Target          string    `json:"target"`
+	Ref             string    `json:"ref,omitempty"`
+	Project         string    `json:"project,omitempty"`
+	Digest          string    `json:"sha256"`
+	ObservedAt      time.Time `json:"observed_at"`
+	Passed          bool      `json:"passed"`
 }
 
 type OutcomeSource struct {

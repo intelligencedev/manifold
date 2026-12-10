@@ -16,6 +16,10 @@ func (em *EvolvingMemory) Synthesize(ctx context.Context, currentTask string, re
 }
 
 func (em *EvolvingMemory) SynthesizeScored(ctx context.Context, currentTask string, retrieved []ScoredMemoryEntry) string {
+	return em.synthesizeScored(ctx, currentTask, retrieved, nil)
+}
+
+func (em *EvolvingMemory) synthesizeScored(ctx context.Context, currentTask string, retrieved []ScoredMemoryEntry, projections *[]verifiedProjection) string {
 	start := time.Now()
 	em.mu.RLock()
 	cb := em.callbacks
@@ -38,12 +42,26 @@ func (em *EvolvingMemory) SynthesizeScored(ctx context.Context, currentTask stri
 	result.WriteString("## Past Relevant Experiences\n\n")
 
 	var eligible []ScoredMemoryEntry
-	var verifiedChecks []string
+	var verifiedChecks strings.Builder
 	var unverified []ScoredMemoryEntry
 	for _, item := range retrieved {
 		if item.Entry != nil && item.Entry.Scope == MemoryScopeProject {
-			if summary := projectCheckSummary(item.Entry.StructuredFeedback); summary != "" {
-				verifiedChecks = append(verifiedChecks, summary)
+			feedback := item.Entry.StructuredFeedback
+			offset := result.Len() + len(verifiedHeader) + verifiedChecks.Len()
+			if verifiedChecks.Len() > 0 {
+				offset++
+			}
+			summary := renderProjectChecks(feedback, func(c CheckEvidence, line string, pos int) {
+				if projections != nil && c.SourceMessageID != "" {
+					*projections = append(*projections, verifiedProjection{sourceID: c.SourceMessageID, digest: c.Digest, call: c.CallID,
+						run: feedback.Source.RunID, tool: c.Tool, gate: c.Target, start: offset + pos, line: line})
+				}
+			})
+			if summary != "" {
+				if verifiedChecks.Len() > 0 {
+					verifiedChecks.WriteByte('\n')
+				}
+				verifiedChecks.WriteString(summary)
 			}
 			continue
 		}
@@ -53,9 +71,9 @@ func (em *EvolvingMemory) SynthesizeScored(ctx context.Context, currentTask stri
 			eligible = append(eligible, item)
 		}
 	}
-	if len(verifiedChecks) > 0 {
-		result.WriteString("## Verified Build Checks\n\n")
-		result.WriteString(strings.Join(verifiedChecks, "\n"))
+	if verifiedChecks.Len() > 0 {
+		result.WriteString(verifiedHeader)
+		result.WriteString(verifiedChecks.String())
 		result.WriteString("\n\n")
 	}
 	if len(unverified) > 0 {

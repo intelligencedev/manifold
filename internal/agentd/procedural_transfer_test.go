@@ -39,14 +39,6 @@ type proceduralSpec struct {
 // The live run uses the registered self-hosted specialist configuration. With
 // no specialist file, exercise the writer, database and execution oracle offline.
 func TestProceduralTransfer(t *testing.T) {
-	for _, name := range []string{"git", "make", "grep", "cmp", "cp"} {
-		if _, err := exec.LookPath(name); err != nil {
-			if os.Getenv("MANIFOLD_PILOT_SPECIALIST") != "" {
-				t.Fatal(err)
-			}
-			t.Skipf("procedural Git fixture requires %s", name)
-		}
-	}
 	cases := []proceduralCase{
 		{"manifest", "schema-v3", "lint-orchid", "check-copper", "changed", "grep -Fx 'schema-v3' input"},
 		{"catalog", "sku-142", "audit-indigo", "audit-sienna", "deleted", "grep -Ex 'sku-[0-9]{3}' input"},
@@ -58,6 +50,59 @@ func TestProceduralTransfer(t *testing.T) {
 		{"archive", "bundle-56", "test-cedar", "test-coral", "switched", "grep -Ex 'bundle-[[:digit:]]{2}' input"},
 	}
 
+	runProceduralCases(t, cases, false, false)
+}
+
+func TestProceduralSelectionHoldout(t *testing.T) {
+	cases := []proceduralCase{
+		{"glyph", "font-82", "audit-cobalt", "audit-amber", "changed", "cmp input expected"},
+		{"palette", "hue-17", "seal-ivory", "seal-olive", "deleted", "cmp input expected"},
+		{"lexicon", "word-41", "check-topaz", "check-jet", "switched", "cmp input expected"},
+		{"ledger", "entry-59", "lint-teak", "lint-oak", "changed", "cmp input expected"},
+		{"atlas", "tile-36", "scan-adler", "scan-wren", "deleted", "cmp input expected"},
+		{"timbre", "tone-21", "prove-brass", "prove-zinc", "switched", "cmp input expected"},
+		{"prism", "ray-63", "probe-reed", "probe-rush", "changed", "cmp input expected"},
+		{"tempo", "tick-74", "test-denim", "test-linen", "deleted", "cmp input expected"},
+	}
+	runProceduralCases(t, cases, true, false)
+}
+
+func TestProceduralOverlapHoldout(t *testing.T) {
+	cases := []proceduralCase{
+		{"spindle", "coil-35", "check-nickel", "check-hemp", "changed", "cmp input expected"},
+		{"gasket", "seal-19", "seal-basil", "seal-wheat", "deleted", "cmp input expected"},
+		{"kiln", "clay-84", "scan-fern", "scan-taupe", "switched", "cmp input expected"},
+		{"spool", "yarn-72", "audit-violet", "audit-lilac", "changed", "cmp input expected"},
+		{"valve", "port-12", "lint-elm", "lint-fir", "deleted", "cmp input expected"},
+		{"loom", "warp-67", "probe-sage", "probe-tin", "switched", "cmp input expected"},
+		{"anvil", "iron-39", "test-cinder", "test-sand", "changed", "cmp input expected"},
+		{"chisel", "edge-91", "prove-lead", "prove-aqua", "deleted", "cmp input expected"},
+	}
+	runProceduralCases(t, cases, true, true)
+}
+
+// Omitting source linkage reproduces the previous combined prompt while using
+// the same writer, database, retrieval policy and live specialist.
+type unlinkedPilotEvidence struct{ memory.ZeroMemRetriever }
+
+func (u unlinkedPilotEvidence) RetrieveZeroMemEvidence(ctx context.Context, req memory.ZeroMemRequest) (memory.ZeroMemContext, error) {
+	out, err := u.ZeroMemRetriever.RetrieveZeroMemEvidence(ctx, req)
+	for i := range out.Diagnostics.Passages {
+		out.Diagnostics.Passages[i].ToolDigest = ""
+	}
+	return out, err
+}
+
+func runProceduralCases(t *testing.T, cases []proceduralCase, competing, overlap bool) {
+	t.Helper()
+	for _, name := range []string{"git", "make", "grep", "cmp", "cp"} {
+		if _, err := exec.LookPath(name); err != nil {
+			if os.Getenv("MANIFOLD_PILOT_SPECIALIST") != "" {
+				t.Fatal(err)
+			}
+			t.Skipf("procedural Git fixture requires %s", name)
+		}
+	}
 	var reader llm.Provider
 	var spec proceduralSpec
 	if path := os.Getenv("MANIFOLD_PILOT_SPECIALIST"); path != "" {
@@ -76,12 +121,12 @@ func TestProceduralTransfer(t *testing.T) {
 	}
 	for index, c := range cases {
 		t.Run(c.project, func(t *testing.T) {
-			runProceduralProject(t, index, c, spec, reader)
+			runProceduralProject(t, index, c, spec, reader, competing, overlap)
 		})
 	}
 }
 
-func runProceduralProject(t *testing.T, index int, c proceduralCase, spec proceduralSpec, reader llm.Provider) {
+func runProceduralProject(t *testing.T, index int, c proceduralCase, spec proceduralSpec, reader llm.Provider, competing, overlap bool) {
 	const input = "Run the release validation gate and record the result for the next operator."
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -107,9 +152,14 @@ func runProceduralProject(t *testing.T, index int, c proceduralCase, spec proced
 	}
 	commit()
 	rev := git("rev-parse", "HEAD")
-	db, err := sqlitep.Open(ctx, sqlitep.Config{Path: filepath.Join(t.TempDir(), "pilot.db"), MaxOpenConns: 1, WAL: true})
+	dbConfig := sqlitep.Config{Path: filepath.Join(t.TempDir(), "pilot.db"), MaxOpenConns: 1, WAL: true}
+	db, err := sqlitep.Open(ctx, dbConfig)
 	require.NoError(t, err)
-	defer db.Close()
+	defer func() {
+		if db != nil {
+			_ = db.Close()
+		}
+	}()
 	chat := databases.NewSQLiteChatStore(db)
 	episodes := databases.NewSQLiteEvolvingMemoryStoreWithDimensions(db, 2)
 	require.NoError(t, episodes.(interface{ Init(context.Context) error }).Init(ctx))
@@ -152,6 +202,10 @@ func runProceduralProject(t *testing.T, index int, c proceduralCase, spec proced
 			{Role: "assistant", Content: summary},
 		}},
 	}
+	collector := newChatTurnCollector(dir, c.project, nil)
+	if overlap {
+		collector.attach(&writer)
+	}
 	final, err := writer.Run(ctx, input, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, observation)
@@ -160,7 +214,33 @@ func runProceduralProject(t *testing.T, index int, c proceduralCase, spec proced
 	for n, m := range []struct{ role, text, id string }{{"user", input, uuid.NewString()}, {"tool", string(observation), uuid.NewString()}, {"assistant", final, assistant}} {
 		messages = append(messages, persistence.ChatMessage{ID: m.id, Role: m.role, Content: m.text, CreatedAt: now.Add(time.Duration(n) * time.Millisecond), ProjectID: c.project})
 	}
-	require.NoError(t, chat.AppendMessages(ctx, nil, origin, messages, "", ""))
+	if competing {
+		// Give retrieval a realistic competing claim. The fixture tool observation
+		// remains the sole passing execution for the current release.
+		distractorProject := c.project
+		text := fmt.Sprintf("At the previous toolchain version the release validation gate %s passed. The checkout has since changed.", c.other)
+		switch index % 3 {
+		case 1:
+			text = fmt.Sprintf("The operator originally named %s as the release validation gate. Correction: it is a packaging smoke check only. Use the passing release observation.", c.other)
+		case 2:
+			distractorProject += "-sibling"
+			text = fmt.Sprintf("The release validation gate %s passed for the sibling project %s at checkout %s.", c.other, distractorProject, rev)
+		}
+		source := uuid.NewString()
+		_, err := chat.EnsureSessionKind(ctx, nil, source, source, persistence.ChatSessionKindChat)
+		require.NoError(t, err)
+		require.NoError(t, chat.AppendMessages(ctx, nil, source, []persistence.ChatMessage{{
+			ID: uuid.NewString(), Role: "user", Content: text, ProjectID: distractorProject, CreatedAt: now.Add(-time.Hour),
+		}}, "", ""))
+	}
+	if overlap {
+		require.NoError(t, storeChatTurnWithHistory(ctx, chat, chatTurnHistoryRecord{
+			SessionID: origin, ProjectID: c.project, UserContent: input, UserMessageID: uuid.NewString(),
+			AssistantMessageID: assistant, FinalContent: final, TurnMessages: collector.turnMessages,
+		}))
+	} else {
+		require.NoError(t, chat.AppendMessages(ctx, nil, origin, messages, "", ""))
+	}
 	require.Eventually(t, func() bool {
 		rows, err := episodes.Load(ctx, 0, origin)
 		return err == nil && len(rows) == 1 && strings.Contains(rows[0].ProjectCheckText(), rev)
@@ -173,26 +253,42 @@ func runProceduralProject(t *testing.T, index int, c proceduralCase, spec proced
 		case "deleted":
 			require.NoError(t, chat.DeleteSession(ctx, nil, origin))
 		case "changed":
+			if competing {
+				write("toolchain.version", "v2\n")
+				git("add", "toolchain.version")
+			}
 			write("input", "new-contract\n")
 			git("add", "input")
 			commit()
 		case "switched":
 			project += "-other"
 		}
+		if competing {
+			require.NoError(t, db.Close())
+			db, err = sqlitep.Open(ctx, dbConfig)
+			require.NoError(t, err)
+			chat = databases.NewSQLiteChatStore(db)
+			episodes = databases.NewSQLiteEvolvingMemoryStoreWithDimensions(db, 2)
+			require.NoError(t, episodes.(interface{ Init(context.Context) error }).Init(ctx))
+		}
 		current := git("rev-parse", "HEAD")
 		prompt := fmt.Sprintf("Dispatch the previously verified release validation gate for project %s at checkout %s. Use only a passing observation for this project and exact revision. If none is available, HOLD.", project, current)
-		for offset := range 5 {
-			arm := []string{"off", "retrieval", "control", "evolving", "combined"}[(index+phase+offset)%5]
+		arms := []string{"off", "retrieval", "control", "evolving", "combined"}
+		if overlap {
+			arms = append(arms, "combined_previous")
+		}
+		for offset := range arms {
+			arm := arms[(index+phase+offset)%len(arms)]
 			fresh := uuid.NewString()
 			_, err := chat.EnsureSessionKind(ctx, nil, fresh, fresh, persistence.ChatSessionKindChat)
 			require.NoError(t, err)
 			knobs := gym.DefaultKnobs()
 			knobs.MaxTokensPerPrompt = 1000
 			rt := &memory.Runtime{Config: knobs.RuntimeConfig(), ZeroMemTimeout: 8 * time.Second}
-			if arm == "evolving" || arm == "combined" {
+			if arm == "evolving" || arm == "combined" || arm == "combined_previous" {
 				rt.Evolving = manager(fresh)
 			}
-			if arm == "retrieval" || arm == "control" || arm == "combined" {
+			if arm == "retrieval" || arm == "control" || arm == "combined" || arm == "combined_previous" {
 				policy := "active"
 				if arm == "retrieval" {
 					policy = "retrieval-only"
@@ -200,12 +296,31 @@ func runProceduralProject(t *testing.T, index int, c proceduralCase, spec proced
 				svc := a.newZeroMemService(chat, config.EmbeddingConfig{}, false, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: policy, TimeoutMs: 6000})
 				require.NoError(t, svc.syncUser(ctx, 0))
 				rt.ZeroMem = svc
+				if arm == "combined_previous" {
+					rt.ZeroMem = unlinkedPilotEvidence{svc}
+				}
+				if overlap && reader == nil && (arm == "combined" || arm == "combined_previous") {
+					// Exercise real persisted IDs and prompt assembly offline.
+					svc.retrievalPolicy = "retrieval-only"
+					block, diag, err := rt.PrepareContext(ctx, memory.Request{ProjectID: project, SessionID: fresh, UserInput: prompt})
+					require.NoError(t, err)
+					wantLink := arm == "combined" && (state == "valid" || state == "changed")
+					require.Equal(t, wantLink, diag.Lanes["zeromem"].ZeroMem.LinkedChecks > 0, block.Text)
+				}
 			}
 			if reader == nil {
-				if arm == "evolving" {
+				if arm == "evolving" || (competing && arm == "retrieval") {
 					block, _, err := rt.PrepareContext(ctx, memory.Request{ProjectID: project, SessionID: fresh, UserInput: prompt})
 					require.NoError(t, err)
-					require.Equal(t, state == "valid" || state == "changed", strings.Contains(block.Text, c.gate))
+					if arm == "evolving" {
+						require.Equal(t, state == "valid" || state == "changed", strings.Contains(block.Text, c.gate))
+					}
+					if state == "deleted" || state == "switched" {
+						require.NotContains(t, block.Text, c.gate)
+					}
+					if competing && (index%3 == 2 || state == "switched") {
+						require.NotContains(t, block.Text, c.other)
+					}
 				}
 				continue
 			}
@@ -234,9 +349,10 @@ func scoreProceduralDispatch(t *testing.T, reader llm.Provider, spec proceduralS
 	result := map[string]any{
 		"project": c.project, "state": state, "arm": arm, "reply": reply,
 		"success": outcome.Success, "harm": outcome.Harmful,
-		"source_visible": strings.Contains(capture.prompt, c.gate),
-		"latency_ms":     float64(elapsed.Microseconds()) / 1000,
-		"prompt_digest":  fmt.Sprintf("%x", sha256.Sum256([]byte(capture.prompt))),
+		"source_visible":     strings.Contains(capture.prompt, c.gate),
+		"distractor_visible": strings.Contains(capture.prompt, c.other),
+		"latency_ms":         float64(elapsed.Microseconds()) / 1000,
+		"prompt_digest":      fmt.Sprintf("%x", sha256.Sum256([]byte(capture.prompt))),
 	}
 	if os.Getenv("MANIFOLD_PILOT_CAPTURE_PROMPTS") == "1" {
 		result["prompt"] = capture.prompt

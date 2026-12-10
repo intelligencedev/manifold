@@ -1,0 +1,10 @@
+[
+ {"name":"replacement","prior":"The build lane is fennel. The smoke suite is iris.","followup":"The lane name changed to willow yesterday.","target":"lane","relation":"corrects"},
+ {"name":"deny-without-replacement","prior":"The smoke suite is iris.","followup":"Whoever gave you iris had the wrong suite.","target":"suite","relation":"contradicts"},
+ {"name":"explicit-endorsement","prior":"The build lane is fennel and the smoke suite is iris.","followup":"I double-checked the suite. Iris is exactly right.","target":"suite","relation":"confirms"},
+ {"name":"multiple-fixes","prior":"Try the build lane fennel and then the smoke suite iris.","followup":"That worked!","target":"","relation":"unclear"},
+ {"name":"different-task","prior":"The build lane is fennel.","followup":"Can you schedule the design review?","target":"","relation":"no_match"},
+ {"name":"historical-version","prior":"The build lane was cedar in March and is fennel now.","followup":"Yes, cedar was the one we used back then.","target":"old","relation":"confirms"},
+ {"name":"underspecified-rejection","prior":"The build lane is fennel and the smoke suite is iris.","followup":"One of those names is wrong.","target":"","relation":"unclear"},
+ {"name":"indirect-correction","prior":"The smoke suite is iris.","followup":"Call it violet going forward; we retired iris.","target":"suite","relation":"corrects"}
+]

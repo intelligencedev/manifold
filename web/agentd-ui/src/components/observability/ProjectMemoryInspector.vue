@@ -126,6 +126,36 @@
           </p>
         </details>
       </details>
+      <details>
+        <summary class="cursor-pointer font-medium">
+          Shadow feedback judgments
+        </summary>
+        <p v-if="!data.ShadowFeedback?.length" class="py-2">
+          No feedback judgments recorded for this session and project.
+        </p>
+        <article
+          v-for="j in data.ShadowFeedback"
+          :key="j.Message"
+          class="space-y-1 border-t border-border py-2"
+        >
+          <p>
+            <strong>{{ j.Relation }}</strong> ·
+            {{ j.Model || j.ConfiguredModel }} · {{ j.QuestionVersion }}
+          </p>
+          <p>Earlier reply: {{ j.Prior }}</p>
+          <p>Follow-up: {{ j.Followup }}</p>
+          <p v-if="!j.Target">No version assigned.</p>
+          <p v-for="c in j.Candidates" :key="c.Version">
+            {{ c.Version === j.Target ? "Proposed target" : "Candidate" }} ·
+            {{ c.Excerpt }} · {{ c.Version }}
+          </p>
+          <p class="text-subtle-foreground">
+            Review only · {{ j.Usage.InputTokens }} input /
+            {{ j.Usage.OutputTokens }} output tokens · {{ j.DecisionMs }} ms
+            evaluation · {{ j.QueueMs }} ms waiting
+          </p>
+        </article>
+      </details>
     </template>
     <p v-if="status" role="status">{{ status }}</p>
   </section>
@@ -147,6 +177,20 @@ type Version = {
   Current: boolean;
 };
 type View = {
+  ShadowFeedback?: {
+    Message: string;
+    Relation: string;
+    Model: string;
+    ConfiguredModel: string;
+    QuestionVersion: string;
+    Target: string;
+    Followup: string;
+    Prior: string;
+    Candidates: { Version: string; Excerpt: string }[];
+    Usage: { InputTokens: number; OutputTokens: number };
+    DecisionMs: number;
+    QueueMs: number;
+  }[];
   Project: string;
   Versions: Version[] | null;
   Answers:

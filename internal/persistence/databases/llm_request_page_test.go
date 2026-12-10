@@ -28,7 +28,7 @@ func TestPageRequestCounts(t *testing.T) {
 			var store persistence.LLMRequestStore
 			if backend == "sqlite" {
 				db := openTestSQLite(t)
-				chat = pageOnlyChatStore{&sqliteChatStore{db}, t}
+				chat = pageOnlyChatStore{&sqliteChatStore{db: db}, t}
 				store = NewSQLiteLLMRequestStore(db, chat)
 			} else {
 				chat = newMemoryChatStore()

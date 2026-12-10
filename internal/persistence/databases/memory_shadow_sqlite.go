@@ -18,6 +18,8 @@ const ShadowQuestionVersion = "evolving-v1"
 // The queue contains pointers and advisory answers. No memory retrieval query
 // joins it. Completion updates the claimed row instead of inserting a second result.
 type ShadowWriteJob struct {
+	Feedback                             []FeedbackCandidate
+	QueuedAt                             time.Time
 	EntryID, Revision, Lease             string
 	Task, Reply, Summary, Outcome        string
 	PassedChecks, FailedChecks, Attempts int

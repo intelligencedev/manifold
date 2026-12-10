@@ -9,6 +9,21 @@ describe("project memory inspector", () => {
     vi.mocked(apiClient.get).mockResolvedValue({
       data: {
         Project: "birch",
+        ShadowFeedback: [
+          {
+            Message: "u",
+            Relation: "corrects",
+            Model: "fixture",
+            QuestionVersion: "project-feedback-v1",
+            Prior: "Use amber.",
+            Followup: "Try violet instead.",
+            Target: "old",
+            Candidates: [{ Version: "old", Excerpt: "gate = amber" }],
+            Usage: { InputTokens: 300, OutputTokens: 0 },
+            DecisionMs: 90,
+            QueueMs: 2,
+          },
+        ],
         Versions: [
           {
             ID: "new",
@@ -44,6 +59,9 @@ describe("project memory inspector", () => {
     try {
       await flushPromises();
       expect(w.text()).toContain("gate = historical");
+      expect(w.text()).toContain("Try violet instead.");
+      expect(w.text()).toContain("Proposed target");
+      expect(w.text()).toContain("Review only");
       expect(w.text()).toContain("Previous effective version");
       for (const label of ["Correct", "Dispute", "Forget"]) {
         await w

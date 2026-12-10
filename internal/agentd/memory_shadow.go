@@ -24,7 +24,8 @@ const shadowWriteTimeout = 8 * time.Second
 // A single background consumer bounds load on the LAN model. Its transport and
 // breaker are independent of the foreground Decisions relevance filter.
 type shadowWriteWorker struct {
-	queue            databases.ShadowWriteQueue
+	queues           []databases.ShadowWriteQueue
+	next             int
 	classify         func(context.Context, *databases.ShadowWriteJob) (json.RawMessage, error)
 	cancel           context.CancelFunc
 	done             chan struct{}
@@ -39,9 +40,20 @@ func (a *app) startShadowWrites(ctx context.Context, store memory.EvolvingMemory
 	if err := q.EnableShadowWrites(ctx); err != nil {
 		return err
 	}
+	queues := []databases.ShadowWriteQueue{q}
+	if chat, ok := a.chatStore.(interface {
+		FeedbackShadowQueue() databases.ShadowWriteQueue
+	}); ok {
+		feedback := chat.FeedbackShadowQueue()
+		if err := feedback.EnableShadowWrites(ctx); err != nil {
+			q.DisableShadowWrites()
+			return err
+		}
+		queues = append(queues, feedback)
+	}
 	var service judgment.Service
 	workerCtx, cancel := context.WithCancel(ctx)
-	w := &shadowWriteWorker{queue: q, cancel: cancel, done: make(chan struct{}), allowedEndpoints: slices.Clone(allowedEndpoints)}
+	w := &shadowWriteWorker{queues: queues, cancel: cancel, done: make(chan struct{}), allowedEndpoints: slices.Clone(allowedEndpoints)}
 	w.classify = func(ctx context.Context, job *databases.ShadowWriteJob) (json.RawMessage, error) {
 		snapshot := a.decisionDefaults()
 		d := snapshot
@@ -60,7 +72,11 @@ func (a *app) startShadowWrites(ctx context.Context, store memory.EvolvingMemory
 			return nil, errors.New("destination has no shadow egress opt-in")
 		}
 		dest := judgment.Destination{Endpoint: d.Endpoint, Protocol: protocol, Model: d.Model, Timeout: shadowWriteTimeout}
-		result, err := classifyShadowWrite(ctx, job, dest, &service)
+		classify := classifyShadowWrite
+		if len(job.Feedback) > 0 {
+			classify = classifyFeedback
+		}
+		result, err := classify(ctx, job, dest, &service)
 		if snapshot != a.decisionDefaults() {
 			return nil, errors.New("Decisions configuration changed during shadow evaluation")
 		}
@@ -72,7 +88,9 @@ func (a *app) startShadowWrites(ctx context.Context, store memory.EvolvingMemory
 }
 
 func (w *shadowWriteWorker) stop() {
-	w.queue.DisableShadowWrites()
+	for _, q := range w.queues {
+		q.DisableShadowWrites()
+	}
 	w.cancel()
 	<-w.done
 }
@@ -124,10 +142,21 @@ func (w *shadowWriteWorker) run(ctx context.Context) {
 }
 
 func (w *shadowWriteWorker) process(ctx context.Context) (bool, error) {
-	job, err := w.queue.ClaimShadowWrite(ctx, time.Now(), 3*shadowWriteTimeout)
-	if err != nil || job == nil {
-		return false, err
+	for range w.queues {
+		q := w.queues[w.next]
+		w.next = (w.next + 1) % len(w.queues)
+		job, err := q.ClaimShadowWrite(ctx, time.Now(), 3*shadowWriteTimeout)
+		if err != nil {
+			return false, err
+		}
+		if job == nil {
+			continue
+		}
+		return w.evaluateJob(ctx, q, job)
 	}
+	return false, nil
+}
+func (w *shadowWriteWorker) evaluateJob(ctx context.Context, q databases.ShadowWriteQueue, job *databases.ShadowWriteJob) (bool, error) {
 	callCtx, cancel := context.WithTimeout(ctx, shadowWriteTimeout)
 	result, err := w.classify(callCtx, job)
 	cancel()
@@ -137,9 +166,9 @@ func (w *shadowWriteWorker) process(ctx context.Context) (bool, error) {
 			return true, ctx.Err()
 		}
 		delay := time.Second * time.Duration(1<<min(job.Attempts, 8))
-		return true, errors.Join(err, w.queue.RetryShadowWrite(ctx, job, time.Now().Add(delay)))
+		return true, errors.Join(err, q.RetryShadowWrite(ctx, job, time.Now().Add(delay)))
 	}
-	_, err = w.queue.FinishShadowWrite(ctx, job, result)
+	_, err = q.FinishShadowWrite(ctx, job, result)
 	return true, err
 }
 

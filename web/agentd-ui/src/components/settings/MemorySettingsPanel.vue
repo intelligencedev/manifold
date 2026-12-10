@@ -259,7 +259,7 @@
                 </label>
                 <label class="flex items-center gap-2 sm:col-span-2">
                   <input v-model="draft.evolving.shadowWriteClassification" type="checkbox" class="h-4 w-4" />
-                  <span class="text-sm">Classify saved episodes in shadow mode</span>
+                  <span class="text-sm">Classify saved episodes and project feedback in shadow mode</span>
                 </label>
                 <label class="flex items-center gap-2">
                   <input v-model="draft.evolving.projectReuse" type="checkbox" class="h-4 w-4" />

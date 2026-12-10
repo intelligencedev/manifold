@@ -3,6 +3,7 @@ package databases
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -23,9 +24,10 @@ type InspectorAnswer struct {
 	Versions             []InspectorUse
 }
 type ProjectInspection struct {
-	Project  string
-	Versions []InspectorVersion
-	Answers  []InspectorAnswer
+	ShadowFeedback []json.RawMessage
+	Project        string
+	Versions       []InspectorVersion
+	Answers        []InspectorAnswer
 }
 
 var ErrVersionChanged = errors.New("this version is no longer current")
@@ -95,7 +97,22 @@ func (s *sqliteChatStore) InspectProjectMemory(ctx context.Context, owner *int64
 			last.Versions = append(last.Versions, u)
 		}
 	}
-	return out, uses.Err()
+	if err = uses.Err(); err != nil {
+		return out, err
+	}
+	judgments, err := tx.QueryContext(ctx, `SELECT result FROM feedback_shadow_jobs j JOIN chat_messages u ON u.id=j.message WHERE u.session_id=? AND u.project_id=? AND result IS NOT NULL ORDER BY j.rowid DESC LIMIT 50`, session, out.Project)
+	if err != nil {
+		return out, err
+	}
+	defer judgments.Close()
+	for judgments.Next() {
+		var raw string
+		if err := judgments.Scan(&raw); err != nil {
+			return out, err
+		}
+		out.ShadowFeedback = append(out.ShadowFeedback, json.RawMessage(raw))
+	}
+	return out, judgments.Err()
 }
 
 func (s *sqliteChatStore) ChangeProjectMemory(ctx context.Context, owner *int64, session, expectedProject, id, action, value string) error {

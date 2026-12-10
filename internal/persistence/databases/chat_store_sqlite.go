@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,7 +19,8 @@ func NewSQLiteChatStore(db *sql.DB) persistence.ChatStore {
 }
 
 type sqliteChatStore struct {
-	db *sql.DB
+	shadowFeedback atomic.Bool
+	db             *sql.DB
 }
 
 type sqliteChatAppendRequest struct {
@@ -68,7 +70,7 @@ CREATE INDEX IF NOT EXISTS chat_messages_session_julian_idx ON chat_messages(ses
 CREATE INDEX IF NOT EXISTS chat_messages_previous_user_idx ON chat_messages(session_id, julianday(created_at)) WHERE lower(trim(role)) = 'user';
 CREATE INDEX IF NOT EXISTS chat_sessions_user_updated_idx ON chat_sessions(user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS chat_sessions_user_created_idx ON chat_sessions(user_id, created_at DESC);
-`+projectMemorySchema)
+`+projectMemorySchema+feedbackShadowSchema)
 	if err != nil {
 		return err
 	}
@@ -458,6 +460,11 @@ func (s *sqliteChatStore) appendMessages(ctx context.Context, req sqliteChatAppe
 		} else if n == 1 && message.Role == "user" && message.ProjectID != "" {
 			if err := recordProjectMemory(ctx, tx, id, req.SessionID, message.ProjectID, message.Content, createdAt); err != nil {
 				return err
+			}
+			if s.shadowFeedback.Load() {
+				if err := enqueueFeedback(ctx, tx, id, req.SessionID, message.ProjectID, createdAt); err != nil {
+					return err
+				}
 			}
 		}
 	}

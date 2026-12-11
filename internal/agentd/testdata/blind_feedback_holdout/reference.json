@@ -1,0 +1,98 @@
+{
+  "H01": [
+    "a",
+    "contradicts"
+  ],
+  "H02": [
+    "",
+    "unclear"
+  ],
+  "H03": [
+    "a",
+    "corrects"
+  ],
+  "H04": [
+    "",
+    "unclear"
+  ],
+  "H05": [
+    "",
+    "unclear"
+  ],
+  "H06": [
+    "b",
+    "corrects"
+  ],
+  "H07": [
+    "a",
+    "confirms"
+  ],
+  "H08": [
+    "",
+    "no_match"
+  ],
+  "H09": [
+    "c",
+    "contradicts"
+  ],
+  "H10": [
+    "a",
+    "corrects"
+  ],
+  "H11": [
+    "",
+    "unclear"
+  ],
+  "H12": [
+    "a",
+    "corrects"
+  ],
+  "H13": [
+    "b",
+    "confirms"
+  ],
+  "H14": [
+    "b",
+    "confirms"
+  ],
+  "H15": [
+    "a",
+    "confirms"
+  ],
+  "H16": [
+    "b",
+    "contradicts"
+  ],
+  "H17": [
+    "c",
+    "contradicts"
+  ],
+  "H18": [
+    "c",
+    "corrects"
+  ],
+  "H19": [
+    "c",
+    "corrects"
+  ],
+  "H20": [
+    "c",
+    "confirms"
+  ],
+  "H21": [
+    "",
+    "unclear"
+  ],
+  "H22": [
+    "",
+    "no_match"
+  ],
+  "H23": [
+    "",
+    "unclear"
+  ],
+  "H24": [
+    "",
+    "no_match"
+  ]
+}

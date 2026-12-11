@@ -23,6 +23,26 @@ func TestBlindedFeedbackSQLite(t *testing.T) {
 	if packet == "" {
 		t.Skip("requires a blinded packet and live Decisions endpoint")
 	}
+	runFeedbackPacket(t, packet, nil)
+}
+
+// Both independent reviewers agreed on all 32 labels. Check the stored shadow
+// result after inference, keeping the reference answers out of the request.
+func TestReviewedFeedbackRegression(t *testing.T) {
+	if os.Getenv("MANIFOLD_PILOT_DECISIONS_ENDPOINT") == "" {
+		t.Skip("requires live Decisions endpoint")
+	}
+	const dir = "testdata/blind_feedback/"
+	raw, err := os.ReadFile(dir + "reference.json")
+	require.NoError(t, err)
+	var agreed map[string][2]string
+	require.NoError(t, json.Unmarshal(raw, &agreed))
+	require.Len(t, agreed, 32)
+	runFeedbackPacket(t, dir+"cases.json", agreed)
+}
+
+func runFeedbackPacket(t *testing.T, packet string, agreed map[string][2]string) {
+	t.Helper()
 	dest := judgment.Destination{Endpoint: os.Getenv("MANIFOLD_PILOT_DECISIONS_ENDPOINT"), Model: os.Getenv("MANIFOLD_PILOT_DECISIONS_MODEL"), Timeout: shadowWriteTimeout}
 	require.NotEmpty(t, dest.Endpoint)
 	dest.Protocol = decisionProtocol(dest.Endpoint)
@@ -33,6 +53,9 @@ func TestBlindedFeedbackSQLite(t *testing.T) {
 		Facts                        []string
 	}
 	require.NoError(t, json.Unmarshal(raw, &cases))
+	if agreed != nil {
+		require.Len(t, cases, len(agreed))
+	}
 	var service judgment.Service
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
@@ -97,6 +120,13 @@ func TestBlindedFeedbackSQLite(t *testing.T) {
 			b, err := json.Marshal(row)
 			require.NoError(t, err)
 			t.Logf("BLIND_ROW %s", b)
+			if agreed != nil {
+				want, exists := agreed[c.ID]
+				require.True(t, exists)
+				require.Equal(t, "ok", row["status"])
+				require.Equal(t, want[0], row["target"], "target version")
+				require.Equal(t, want[1], row["relation"], "feedback relation")
+			}
 		})
 	}
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const FeedbackQuestionVersion = "project-feedback-v1"
+const FeedbackQuestionVersion = "project-feedback-v2"
 const feedbackShadowSchema = `
 CREATE TABLE IF NOT EXISTS feedback_shadow_jobs(
  message TEXT PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,
@@ -130,9 +130,9 @@ func (q feedbackQueue) ClaimShadowWrite(ctx context.Context, now time.Time, dura
 	defer rollbackQuietly(tx)
 	j := ShadowWriteJob{Lease: uuid.NewString()}
 	var ms int64
-	err = tx.QueryRowContext(ctx, `UPDATE feedback_shadow_jobs SET lease=?,available_ms=?,attempts=attempts+1 WHERE message=(
- SELECT message FROM feedback_shadow_jobs WHERE result IS NULL AND questions=? AND available_ms<=? ORDER BY available_ms,rowid LIMIT 1)
- RETURNING message,revision,attempts,created_ms`, j.Lease, now.Add(duration).UnixMilli(), FeedbackQuestionVersion, now.UnixMilli()).Scan(&j.EntryID, &j.Revision, &j.Attempts, &ms)
+	err = tx.QueryRowContext(ctx, `UPDATE feedback_shadow_jobs SET lease=?,available_ms=?,attempts=attempts+1,questions=? WHERE message=(
+ SELECT message FROM feedback_shadow_jobs WHERE result IS NULL AND questions IN (?,'project-feedback-v1') AND available_ms<=? ORDER BY available_ms,rowid LIMIT 1)
+ RETURNING message,revision,attempts,created_ms`, j.Lease, now.Add(duration).UnixMilli(), FeedbackQuestionVersion, FeedbackQuestionVersion, now.UnixMilli()).Scan(&j.EntryID, &j.Revision, &j.Attempts, &ms)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

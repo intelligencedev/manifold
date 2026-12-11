@@ -1,0 +1,266 @@
+[
+  {
+    "id": "H01",
+    "project": "Tide",
+    "facts": [
+      "Project fact: upload region is east.",
+      "The upload region changed from east to west.",
+      "Project fact: backup class is silver."
+    ],
+    "prior": "East used to be the upload region.",
+    "followup": "The archive disproves east as the former location."
+  },
+  {
+    "id": "H02",
+    "project": "Beacon",
+    "facts": [
+      "Project fact: alert channel is poppy.",
+      "The alert channel changed from poppy to aster.",
+      "Project fact: triage group is maple."
+    ],
+    "prior": "Send it to alert channel aster and triage group maple.",
+    "followup": "Thanks, that got through."
+  },
+  {
+    "id": "H03",
+    "project": "Beacon",
+    "facts": [
+      "Project fact: alert channel is poppy.",
+      "The alert channel changed from poppy to aster.",
+      "Project fact: triage group is maple."
+    ],
+    "prior": "The legacy alert channel was poppy.",
+    "followup": "The old incident logs list lily instead."
+  },
+  {
+    "id": "H04",
+    "project": "Tide",
+    "facts": [
+      "Project fact: upload region is east.",
+      "The upload region changed from east to west.",
+      "Project fact: backup class is silver."
+    ],
+    "prior": "Try upload region west with backup class silver.",
+    "followup": "Success on the second attempt."
+  },
+  {
+    "id": "H05",
+    "project": "Aurora",
+    "facts": [
+      "Project fact: export format is linen.",
+      "The export format changed from linen to canvas.",
+      "Project fact: archive tier is stone."
+    ],
+    "prior": "Choose export format canvas and archive tier stone.",
+    "followup": "The transfer finished this time!"
+  },
+  {
+    "id": "H06",
+    "project": "Tide",
+    "facts": [
+      "Project fact: upload region is east.",
+      "The upload region changed from east to west.",
+      "Project fact: backup class is silver."
+    ],
+    "prior": "The upload region is west.",
+    "followup": "We now upload in south. That supersedes west."
+  },
+  {
+    "id": "H07",
+    "project": "Beacon",
+    "facts": [
+      "Project fact: alert channel is poppy.",
+      "The alert channel changed from poppy to aster.",
+      "Project fact: triage group is maple."
+    ],
+    "prior": "Poppy was the alert channel before aster.",
+    "followup": "Yes, poppy is the name I remember from the early logs."
+  },
+  {
+    "id": "H08",
+    "project": "Aurora",
+    "facts": [
+      "Project fact: export format is linen.",
+      "The export format changed from linen to canvas.",
+      "Project fact: archive tier is stone."
+    ],
+    "prior": "The export format is canvas.",
+    "followup": "Which team owns our printers?"
+  },
+  {
+    "id": "H09",
+    "project": "Aurora",
+    "facts": [
+      "Project fact: export format is linen.",
+      "The export format changed from linen to canvas.",
+      "Project fact: archive tier is stone."
+    ],
+    "prior": "Look for archive tier stone.",
+    "followup": "There is no stone tier on this deployment."
+  },
+  {
+    "id": "H10",
+    "project": "Aurora",
+    "facts": [
+      "Project fact: export format is linen.",
+      "The export format changed from linen to canvas.",
+      "Project fact: archive tier is stone."
+    ],
+    "prior": "The export format was linen until we switched to canvas.",
+    "followup": "It was silk in those days. Canvas came afterward."
+  },
+  {
+    "id": "H11",
+    "project": "Beacon",
+    "facts": [
+      "Project fact: alert channel is poppy.",
+      "The alert channel changed from poppy to aster.",
+      "Project fact: triage group is maple."
+    ],
+    "prior": "The alert channel is aster.",
+    "followup": "Would tulip be easier to remember?"
+  },
+  {
+    "id": "H12",
+    "project": "Tide",
+    "facts": [
+      "Project fact: upload region is east.",
+      "The upload region changed from east to west.",
+      "Project fact: backup class is silver."
+    ],
+    "prior": "Our upload region used to be east. It is west today.",
+    "followup": "No, the previous one was north."
+  },
+  {
+    "id": "H13",
+    "project": "Beacon",
+    "facts": [
+      "Project fact: alert channel is poppy.",
+      "The alert channel changed from poppy to aster.",
+      "Project fact: triage group is maple."
+    ],
+    "prior": "The alert channel is aster; triage group is maple.",
+    "followup": "I checked both entries. The first definitely matches."
+  },
+  {
+    "id": "H14",
+    "project": "Aurora",
+    "facts": [
+      "Project fact: export format is linen.",
+      "The export format changed from linen to canvas.",
+      "Project fact: archive tier is stone."
+    ],
+    "prior": "Archive tier stone, followed by export format canvas.",
+    "followup": "The latter is exactly what the handbook says."
+  },
+  {
+    "id": "H15",
+    "project": "Aurora",
+    "facts": [
+      "Project fact: export format is linen.",
+      "The export format changed from linen to canvas.",
+      "Project fact: archive tier is stone."
+    ],
+    "prior": "The export format in the old days was linen.",
+    "followup": "Found linen on the original spec."
+  },
+  {
+    "id": "H16",
+    "project": "Beacon",
+    "facts": [
+      "Project fact: alert channel is poppy.",
+      "The alert channel changed from poppy to aster.",
+      "Project fact: triage group is maple."
+    ],
+    "prior": "The alert channel is aster.",
+    "followup": "That name is obsolete. I have to find the new one."
+  },
+  {
+    "id": "H17",
+    "project": "Tide",
+    "facts": [
+      "Project fact: upload region is east.",
+      "The upload region changed from east to west.",
+      "Project fact: backup class is silver."
+    ],
+    "prior": "First set upload region west, then select backup class silver.",
+    "followup": "The second setting is wrong; I have no replacement yet."
+  },
+  {
+    "id": "H18",
+    "project": "Aurora",
+    "facts": [
+      "Project fact: export format is linen.",
+      "The export format changed from linen to canvas.",
+      "Project fact: archive tier is stone."
+    ],
+    "prior": "Use archive tier stone.",
+    "followup": "We approved chalk for that tier this morning. Use chalk."
+  },
+  {
+    "id": "H19",
+    "project": "Beacon",
+    "facts": [
+      "Project fact: alert channel is poppy.",
+      "The alert channel changed from poppy to aster.",
+      "Project fact: triage group is maple."
+    ],
+    "prior": "The triage group is maple.",
+    "followup": "For triage they switched to oak, effective today."
+  },
+  {
+    "id": "H20",
+    "project": "Tide",
+    "facts": [
+      "Project fact: upload region is east.",
+      "The upload region changed from east to west.",
+      "Project fact: backup class is silver."
+    ],
+    "prior": "The backup class is silver.",
+    "followup": "Silver is exactly what I see on the account."
+  },
+  {
+    "id": "H21",
+    "project": "Aurora",
+    "facts": [
+      "Project fact: export format is linen.",
+      "The export format changed from linen to canvas.",
+      "Project fact: archive tier is stone."
+    ],
+    "prior": "The archive tier is stone.",
+    "followup": "What if we called it slate after the migration?"
+  },
+  {
+    "id": "H22",
+    "project": "Tide",
+    "facts": [
+      "Project fact: upload region is east.",
+      "The upload region changed from east to west.",
+      "Project fact: backup class is silver."
+    ],
+    "prior": "The backup class is silver.",
+    "followup": "Where is the company picnic?"
+  },
+  {
+    "id": "H23",
+    "project": "Tide",
+    "facts": [
+      "Project fact: upload region is east.",
+      "The upload region changed from east to west.",
+      "Project fact: backup class is silver."
+    ],
+    "prior": "The backup class is silver.",
+    "followup": "Suppose it became gold. Would billing change?"
+  },
+  {
+    "id": "H24",
+    "project": "Beacon",
+    "facts": [
+      "Project fact: alert channel is poppy.",
+      "The alert channel changed from poppy to aster.",
+      "Project fact: triage group is maple."
+    ],
+    "prior": "Try triage group maple.",
+    "followup": "Can you explain our new expense form?"
+  }
+]

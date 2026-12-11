@@ -38,7 +38,17 @@ type fixtureFeedbackEvaluator struct {
 func (f fixtureFeedbackEvaluator) Evaluate(_ context.Context, _ judgment.Destination, state any, _ map[string]judgment.Question) (judgment.Response, error) {
 	b, _ := json.Marshal(state)
 	require.NotContains(f.t, string(b), "out-of-scope-secret")
-	return judgment.Response{Model: "fixture", Answers: map[string]judgment.Answer{"target": {Type: judgment.QuestionChoice, Choice: f.target}, "relation": {Type: judgment.QuestionChoice, Choice: f.relation}}}, nil
+	target := "none"
+	for key, value := range state.(map[string]string) {
+		if strings.HasPrefix(key, "c") && f.target != "" && strings.HasPrefix(value, f.target+" (effective ") {
+			target = key
+			break
+		}
+	}
+	if f.target != "" {
+		require.NotEqual(f.t, "none", target)
+	}
+	return judgment.Response{Model: "fixture", Answers: map[string]judgment.Answer{"target": {Type: judgment.QuestionChoice, Choice: target}, "relation": {Type: judgment.QuestionChoice, Choice: f.relation}}}, nil
 }
 func TestProjectFeedbackHoldout(t *testing.T) {
 	ctx := t.Context()
@@ -76,17 +86,17 @@ func TestProjectFeedbackHoldout(t *testing.T) {
 			job, err := q.ClaimShadowWrite(ctx, time.Now(), time.Minute)
 			require.NoError(t, err)
 			require.NotNil(t, job)
-			code := "none"
-			for i, v := range job.Feedback {
+			expectedFact := ""
+			for _, v := range job.Feedback {
 				require.NotEqual(t, "foreign", v.Version)
 				if v.Version == c.Target {
-					code = fmt.Sprintf("c%d", i+1)
+					expectedFact = v.Property + " = " + v.Value
 				}
 			}
 			if c.Target != "" {
-				require.NotEqual(t, "none", code)
+				require.NotEmpty(t, expectedFact)
 			}
-			var evaluator shadowEvaluator = fixtureFeedbackEvaluator{t, code, c.Relation}
+			var evaluator shadowEvaluator = fixtureFeedbackEvaluator{t, expectedFact, c.Relation}
 			if dest.Endpoint != "" {
 				evaluator = &service
 			}
@@ -166,6 +176,9 @@ func TestFeedbackShadowPromptParity(t *testing.T) {
 	q := chat.(feedbackQueueProvider).FeedbackShadowQueue()
 	require.NoError(t, q.EnableShadowWrites(ctx))
 	require.NoError(t, chat.AppendMessages(ctx, nil, "s", msgs, "", ""))
+	// Pending work from the previous question version survives an upgrade.
+	_, err = db.Exec("UPDATE feedback_shadow_jobs SET questions='project-feedback-v1' WHERE message='u'")
+	require.NoError(t, err)
 	clock := time.Now()
 	job, err := q.ClaimShadowWrite(ctx, clock, time.Second)
 	require.NoError(t, err)
@@ -185,7 +198,7 @@ func TestFeedbackShadowPromptParity(t *testing.T) {
 	require.NotNil(t, recovered)
 	require.Equal(t, job.Revision, recovered.Revision)
 	require.Equal(t, 3, recovered.Attempts)
-	result, err := classifyFeedback(ctx, recovered, judgment.Destination{}, fixtureFeedbackEvaluator{t, "c1", "corrects"})
+	result, err := classifyFeedback(ctx, recovered, judgment.Destination{}, fixtureFeedbackEvaluator{t, "gate = amber", "corrects"})
 	require.NoError(t, err)
 	saved, err := q.FinishShadowWrite(ctx, job, result)
 	require.NoError(t, err)

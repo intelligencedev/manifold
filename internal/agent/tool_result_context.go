@@ -1,0 +1,192 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sync"
+
+	"manifold/internal/llm"
+	"manifold/internal/llm/budget"
+	"manifold/internal/tools"
+)
+
+const resultReadName = "tool_result_read"
+const resultPageRunes = 2048
+
+type resultArchiveKey struct{}
+type resultArchive struct {
+	mu         sync.RWMutex
+	entries    map[string]archivedResult
+	images     map[string][]llm.GeneratedImage
+	imageBytes int
+	bytes      int
+}
+type archivedResult struct{ Text, Preview string }
+
+func newResultContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, resultArchiveKey{}, &resultArchive{entries: make(map[string]archivedResult)})
+}
+func archiveFrom(ctx context.Context) *resultArchive {
+	if ctx == nil {
+		return nil
+	}
+	a, _ := ctx.Value(resultArchiveKey{}).(*resultArchive)
+	return a
+}
+
+// Keep the original tool payload, before model-facing clipping. When the bound
+// is reached leave later results on the ordinary history path.
+func (a *resultArchive) put(id string, r archivedResult) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, ok := a.entries[id]; ok {
+		return false
+	}
+	if a.bytes+len(r.Text) > 16<<20 {
+		return false
+	}
+	a.entries[id] = r
+	a.bytes += len(r.Text)
+	return true
+}
+func (a *resultArchive) get(id string) (archivedResult, bool) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	r, ok := a.entries[id]
+	return r, ok
+}
+func (e *Engine) archiveResult(ctx context.Context, tc llm.ToolCall, text string) bool {
+	a := archiveFrom(ctx)
+	if a == nil || tc.ID == "" || tc.Name == resultReadName || len(text) < 4096 {
+		return false
+	}
+	preview, _ := budget.TruncateMiddle(text, 480, func(int) string { return " … " })
+	var status struct {
+		ExitCode *int `json:"exit_code"`
+	}
+	_ = json.Unmarshal([]byte(text), &status)
+	detail := ""
+	if status.ExitCode != nil {
+		detail = fmt.Sprintf(" exit_code=%d", *status.ExitCode)
+	}
+	r := archivedResult{text, fmt.Sprintf("[%s%s; %s call_id=%q for exact output]\n%s", tc.Name, detail, resultReadName, tc.ID, preview)}
+	if !a.put(tc.ID, r) {
+		return false
+	}
+	if err := e.saveCheckpoint(ctx, "result-archive:"+tc.ID, r); err != nil {
+		// Avoid emitting a recovery handle that cannot survive a durable replay.
+		a.mu.Lock()
+		delete(a.entries, tc.ID)
+		a.bytes -= len(text)
+		a.mu.Unlock()
+		return false
+	}
+	return true
+}
+func (a *resultArchive) Name() string { return resultReadName }
+func (a *resultArchive) JSONSchema() map[string]any {
+	return map[string]any{
+		"name":        resultReadName,
+		"description": "Recover an archived screenshot by call_id and zero-based image_index, or read an exact text page from an earlier tool result in this run without executing it again. Continue at next_offset (Unicode characters).",
+		"parameters": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"call_id":     map[string]any{"type": "string"},
+				"image_index": map[string]any{"type": "integer", "minimum": 0},
+				"offset":      map[string]any{"type": "integer", "minimum": 0},
+			},
+			"required": []string{"call_id"},
+		},
+	}
+}
+func (a *resultArchive) Call(_ context.Context, raw json.RawMessage) (any, error) {
+	var req struct {
+		ID         string `json:"call_id"`
+		Offset     int    `json:"offset"`
+		ImageIndex int    `json:"image_index"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return nil, err
+	}
+	if _, ok := a.screenshot(req.ID, req.ImageIndex); ok {
+		return map[string]any{"screenshot": screenshotReference{req.ID, req.ImageIndex}}, nil
+	}
+	r, ok := a.get(req.ID)
+	if !ok {
+		return nil, fmt.Errorf("unknown tool result in this run")
+	}
+	text := []rune(r.Text)
+	if req.Offset < 0 || req.Offset > len(text) {
+		return nil, fmt.Errorf("offset outside result")
+	}
+	end := req.Offset + min(resultPageRunes, len(text)-req.Offset)
+	return map[string]any{"text": string(text[req.Offset:end]), "next_offset": end, "done": end == len(text)}, nil
+}
+func (e *Engine) resultRegistry(ctx context.Context) tools.Registry {
+	a := archiveFrom(ctx)
+	if a != nil {
+		a.mu.RLock()
+		ready := len(a.entries) > 0 || len(a.images) > 0
+		a.mu.RUnlock()
+		if ready {
+			return tools.NewOverlayRegistry(e.Tools, a)
+		}
+	}
+	return e.Tools
+}
+
+// Keep the latest tool batch intact. Older originals remain in the run archive
+// even if the harness has already shortened their history messages.
+func (e *Engine) providerToolView(ctx context.Context, msgs []llm.Message, schemas []llm.ToolSchema) []llm.Message {
+	view := e.lexMinifyForProvider(ctx, msgs)
+	last := -1
+	for i := range msgs {
+		if len(msgs[i].ToolCalls) > 0 {
+			last = i
+		}
+	}
+	a := archiveFrom(ctx)
+	view = slices.Clone(view)
+	var fresh, replayed, args, saved int
+	readIDs := map[string]bool{}
+	for i, m := range msgs {
+		for _, tc := range m.ToolCalls {
+			if e.OnContextMetrics != nil {
+				args += llm.EstimateTokens(string(tc.Args))
+			}
+			if tc.Name == resultReadName {
+				readIDs[tc.ID] = true
+			}
+		}
+		if m.Role != "tool" {
+			continue
+		}
+		if readIDs[m.ToolID] {
+			view[i].Content = m.Content
+		}
+		if i < last && a != nil && len(m.Images) == 0 && len(m.Videos) == 0 {
+			if r, ok := a.get(m.ToolID); ok {
+				before := view[i].Content
+				view[i].Content = r.Preview
+				if e.OnContextMetrics != nil {
+					saved += max(0, llm.EstimateTokens(before)-llm.EstimateTokens(r.Preview))
+				}
+			}
+		}
+		if e.OnContextMetrics == nil {
+			continue
+		}
+		size := llm.EstimateTokens(view[i].Content)
+		if i > last {
+			fresh += size
+		} else {
+			replayed += size
+		}
+	}
+	if e.OnContextMetrics != nil {
+		e.emitProviderMetrics(ctx, view, RequestTokenEstimates{Schemas: llm.EstimateToolSchemaTokens(schemas), Arguments: args, FreshResults: fresh, ReplayedResults: replayed, CompactionSavings: saved})
+	}
+	return view
+}

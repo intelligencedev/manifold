@@ -12,9 +12,9 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"time"
 
-	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
@@ -37,13 +37,14 @@ func (t *screenshotTool) Name() string { return "web_screenshot" }
 func (t *screenshotTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Take a PNG screenshot of a web page using a real Chrome/Chromium browser controlled by chromedp. Saves the PNG and returns the screenshot for visual inspection.",
+		"description": "Take a PNG screenshot of a web page using headless Chrome/Chromium without opening a window. Saves the PNG and returns the screenshot for visual inspection.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"url":             map[string]any{"type": "string", "description": "Absolute URL to capture (http or https)."},
 				"width":           map[string]any{"type": "integer", "minimum": 1920, "maximum": 8192, "default": defaultScreenshotWidth},
 				"height":          map[string]any{"type": "integer", "minimum": 1080, "maximum": 8192, "default": defaultScreenshotHeight},
+				"wait_seconds":    map[string]any{"type": "integer", "minimum": 0, "maximum": 30, "description": "Allow this many seconds for animation or rendering after page load, within the timeout."},
 				"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 120, "default": 15},
 				"full_page":       map[string]any{"type": "boolean", "description": "If true (default), capture full page; otherwise capture viewport area."},
 				"output_path":     map[string]any{"type": "string", "description": "Filesystem path to save PNG. " + sandbox.SchemaPathHint() + " Defaults to web_screenshot.png.", "default": "web_screenshot.png"},
@@ -58,8 +59,14 @@ func (t *screenshotTool) Call(ctx context.Context, raw json.RawMessage) (any, er
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return nil, err
 	}
+	if args.LegacyWait != nil {
+		return nil, fmt.Errorf("foreground_wait_seconds is disabled; use wait_seconds for background capture")
+	}
 	if args.URL == "" {
 		return map[string]any{"ok": false, "error": "missing url"}, nil
+	}
+	if args.WaitSeconds < 0 || args.WaitSeconds > 30 {
+		return nil, fmt.Errorf("wait_seconds must be between 0 and 30")
 	}
 	args = args.withDefaults()
 
@@ -68,7 +75,7 @@ func (t *screenshotTool) Call(ctx context.Context, raw json.RawMessage) (any, er
 		return map[string]any{"ok": false, "error": "no project base directory in context; screenshot tool must run inside a project"}, nil
 	}
 
-	png, err := capturePageScreenshot(ctx, base, args)
+	png, err := capturePageScreenshot(ctx, args)
 	if err != nil {
 		return map[string]any{"ok": false, "error": err.Error()}, nil
 	}
@@ -82,12 +89,14 @@ func (t *screenshotTool) Call(ctx context.Context, raw json.RawMessage) (any, er
 }
 
 type screenshotArgs struct {
-	URL           string `json:"url"`
-	Width         int    `json:"width"`
-	Height        int    `json:"height"`
-	TimeoutSecond int    `json:"timeout_seconds"`
-	FullPage      *bool  `json:"full_page"`
-	OutputPath    string `json:"output_path"`
+	LegacyWait    json.RawMessage `json:"foreground_wait_seconds"`
+	URL           string          `json:"url"`
+	Width         int             `json:"width"`
+	Height        int             `json:"height"`
+	WaitSeconds   int             `json:"wait_seconds"`
+	TimeoutSecond int             `json:"timeout_seconds"`
+	FullPage      *bool           `json:"full_page"`
+	OutputPath    string          `json:"output_path"`
 }
 
 func (a screenshotArgs) withDefaults() screenshotArgs {
@@ -104,20 +113,23 @@ func (a screenshotArgs) timeout() time.Duration {
 	if a.TimeoutSecond > 0 {
 		return time.Duration(a.TimeoutSecond) * time.Second
 	}
-	return 15 * time.Second
+	return time.Duration(15+a.WaitSeconds) * time.Second
 }
 
 func (a screenshotArgs) fullPage() bool {
 	return a.FullPage == nil || *a.FullPage
 }
 
-func capturePageScreenshot(ctx context.Context, base string, args screenshotArgs) ([]byte, error) {
-	if err := os.MkdirAll(screenshotTempDir(base), 0o755); err != nil {
-		return nil, fmt.Errorf("create screenshot temp dir: %w", err)
+func capturePageScreenshot(ctx context.Context, args screenshotArgs, opts ...chromedp.ContextOption) ([]byte, error) {
+	// Never reuse a project-controlled profile or let two runs share session data.
+	dir, err := os.MkdirTemp("", "manifold-capture-")
+	if err != nil {
+		return nil, fmt.Errorf("create screenshot profile: %w", err)
 	}
-	allocCtx, cancelAlloc := chromedp.NewExecAllocator(ctx, screenshotAllocatorOptions(base, args)...)
+	defer os.RemoveAll(dir)
+	allocCtx, cancelAlloc := chromedp.NewExecAllocator(ctx, screenshotAllocatorOptions(dir, args)...)
 	defer cancelAlloc()
-	browserCtx, cancelBrowser := chromedp.NewContext(allocCtx)
+	browserCtx, cancelBrowser := chromedp.NewContext(allocCtx, opts...)
 	defer cancelBrowser()
 	runCtx, cancelRun := context.WithTimeout(browserCtx, args.timeout())
 	defer cancelRun()
@@ -130,41 +142,34 @@ func capturePageScreenshot(ctx context.Context, base string, args screenshotArgs
 	return png, nil
 }
 
-func screenshotAllocatorOptions(base string, args screenshotArgs) []chromedp.ExecAllocatorOption {
-	tmpDir := screenshotTempDir(base)
+func screenshotAllocatorOptions(tmpDir string, args screenshotArgs) []chromedp.ExecAllocatorOption {
 	profileDir := filepath.Join(tmpDir, "chrome-profile")
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.Env("TMPDIR="+tmpDir, "TEMP="+tmpDir, "TMP="+tmpDir),
 		chromedp.UserDataDir(profileDir),
-		chromedp.Flag("headless", false),
+		chromedp.Headless,
 		chromedp.Flag("disable-gpu", false),
-		chromedp.Flag("start-maximized", true),
-		chromedp.Flag("start-fullscreen", true),
-		chromedp.Flag("kiosk", true),
+		chromedp.Flag("disable-popup-blocking", false),
 		chromedp.Flag("window-size", fmt.Sprintf("%d,%d", args.Width, args.Height)),
 	)
+	// Chromium's headless shell can otherwise fail WebGL context creation on macOS.
+	if goruntime.GOOS == "darwin" {
+		opts = append(opts, chromedp.Flag("enable-gpu", true), chromedp.Flag("use-angle", "metal"))
+	}
 	if p := os.Getenv("CHROME_PATH"); p != "" {
 		opts = append(opts, chromedp.ExecPath(p))
 	}
 	return opts
 }
 
-func screenshotTempDir(base string) string {
-	return filepath.Join(base, ".tmp", "web-screenshot")
-}
-
 func screenshotTasks(args screenshotArgs, png *[]byte) chromedp.Tasks {
 	tasks := chromedp.Tasks{
-		chromedp.ActionFunc(func(ctx context.Context) error {
-			windowID, _, err := browser.GetWindowForTarget().Do(ctx)
-			if err != nil {
-				return err
-			}
-			return browser.SetWindowBounds(windowID, &browser.Bounds{WindowState: browser.WindowStateFullscreen}).Do(ctx)
-		}),
 		chromedp.EmulateViewport(int64(args.Width), int64(args.Height)),
 		chromedp.Navigate(args.URL),
 		chromedp.WaitReady("body", chromedp.ByQuery),
+	}
+	if args.WaitSeconds > 0 {
+		tasks = append(tasks, chromedp.Sleep(time.Duration(args.WaitSeconds)*time.Second))
 	}
 	if args.fullPage() {
 		return append(tasks, captureFullPageScreenshot(png, args.Height))

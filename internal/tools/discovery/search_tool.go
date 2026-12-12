@@ -3,7 +3,7 @@ package discovery
 import (
 	"context"
 	"encoding/json"
-	"sort"
+	"errors"
 	"strings"
 
 	"manifold/internal/observability"
@@ -32,6 +32,7 @@ type searchToolResult struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	Schema      map[string]any `json:"schema,omitempty"`
+	Reason      string         `json:"reason,omitempty"`
 	Score       float64        `json:"score,omitempty"`
 	Loaded      bool           `json:"loaded"`
 }
@@ -45,7 +46,7 @@ func (t *searchTool) Name() string { return "tool_search" }
 func (t *searchTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Search for tools by capability description or exact name. Returns each match's name, description, and full JSON schema, and makes it callable for the rest of the run.",
+		"description": "Provide a nonempty query or names array. Search by capability or load exact tool names. Call loaded tools directly. If loaded=false for a capability match, request its exact name once.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -55,7 +56,7 @@ func (t *searchTool) JSONSchema() map[string]any {
 				},
 				"names": map[string]any{
 					"type":        "array",
-					"description": "Optional exact tool names to load directly if you already know them.",
+					"description": "Exact tool names to load directly if you already know them.",
 					"items":       map[string]any{"type": "string"},
 				},
 			},
@@ -70,38 +71,61 @@ func (t *searchTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 			return nil, err
 		}
 	}
+	// Exact requests have priority. Keep the index's relevance order so
+	// broad searches cannot fill the registry alphabetically.
 	resultsByName := map[string]ToolSearchResult{}
-	if query := strings.TrimSpace(input.Query); query != "" {
-		matches := t.index.Search(query, 10)
-		for _, result := range matches {
-			resultsByName[result.Name] = result
+	var names []string
+	add := func(result ToolSearchResult) {
+		if _, seen := resultsByName[result.Name]; seen {
+			return
 		}
-		observability.LoggerWithTrace(ctx).Info().Str("query", query).Int("matches", len(matches)).Msg("tool_search_query")
+		names = append(names, result.Name)
+		resultsByName[result.Name] = result
 	}
+	valid := false
 	for _, name := range input.Names {
 		name = strings.TrimSpace(name)
 		if name == "" {
 			continue
 		}
+		valid = true
 		if result, ok := t.index.Lookup(name); ok {
-			resultsByName[name] = result
+			add(result)
 		}
 	}
-	names := make([]string, 0, len(resultsByName))
-	for name := range resultsByName {
-		names = append(names, name)
+	exact := len(names)
+	if query := strings.TrimSpace(input.Query); query != "" {
+		valid = true
+		matches := t.index.Search(query, 10)
+		for _, match := range matches {
+			add(match)
+		}
+		observability.LoggerWithTrace(ctx).Info().Str("query", query).Int("matches", len(matches)).Msg("tool_search_query")
 	}
-	sort.Strings(names)
-	t.registry.Promote(names)
+	if !valid {
+		return nil, errors.New(`tool_search requires a nonempty query or names, e.g. {"query":"open a browser tab"} or {"names":["web_fetch"]}. Call an already loaded tool directly.`)
+	}
+	// Keep lower-ranked candidates visible while reserving slots for follow-ups.
+	t.registry.Promote(names[:min(len(names), exact+3)])
 	out := make([]searchToolResult, 0, len(names))
-	for _, name := range names {
+	for i, name := range names {
 		result := resultsByName[name]
+		loaded := t.registry.IsActive(name)
+		reason := ""
+		if !loaded {
+			if i < exact+3 {
+				reason = "Discovery limit reached. Use a loaded alternative or report this limitation. Repeating the search will not load this tool."
+			} else {
+				reason = "Request this tool by exact name to load it."
+			}
+		}
 		out = append(out, searchToolResult{
+			Reason:      reason,
 			Name:        result.Name,
 			Description: result.Description,
 			Schema:      result.Parameters,
 			Score:       result.Score,
-			Loaded:      t.registry.IsActive(name),
+			Loaded:      loaded,
 		})
 	}
 	return out, nil

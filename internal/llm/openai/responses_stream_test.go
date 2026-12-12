@@ -231,3 +231,21 @@ func TestResponsesStreamReasoningDisplay(t *testing.T) {
 		})
 	}
 }
+
+func TestResponsesStreamCLIArgv(t *testing.T) {
+	for _, args := range []string{`{"command": "osascript", "timeout_seconds": 10}`, `{"command":"osascript","args":["-e","tell application \"Safari\" to activate"],"timeout_seconds":10}`} {
+		state := newResponsesStreamState()
+		h := &recoveryStreamHandler{}
+		for _, raw := range []string{
+			`{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"run_cli","call_id":"call_1","arguments":""}}`,
+			fmt.Sprintf(`{"type":"response.function_call_arguments.delta","output_index":1,"delta":%q}`, args),
+			fmt.Sprintf(`{"type":"response.function_call_arguments.done","output_index":1,"arguments":%q}`, args),
+		} {
+			var event rs.ResponseStreamEventUnion
+			require.NoError(t, json.Unmarshal([]byte(raw), &event))
+			state.handleEvent(event, h)
+		}
+		require.Len(t, h.calls, 1)
+		require.Equal(t, args, string(h.calls[0].Args))
+	}
+}

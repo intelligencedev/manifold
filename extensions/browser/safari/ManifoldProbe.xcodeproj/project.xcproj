@@ -1,0 +1,167 @@
+{
+  "default-configuration": "Release",
+  "configurations": [
+    "Debug",
+    "Release"
+  ],
+  "localizations": {
+    "development": "en",
+    "supported": [
+      "Base"
+    ]
+  },
+  "files": [
+    {
+      "path": "Companion.swift",
+      "target-membership": [
+        "ManifoldProbe/compile-sources"
+      ]
+    },
+    {
+      "path": "Handler.swift",
+      "target-membership": [
+        "ManifoldProbe Extension/compile-sources"
+      ]
+    },
+    {
+      "path": "Mailbox.swift",
+      "target-membership": [
+        "ManifoldProbe/compile-sources",
+        "ManifoldProbe Extension/compile-sources"
+      ]
+    },
+    {
+      "path": "Companion.plist"
+    },
+    {
+      "path": "Handler.plist"
+    },
+    {
+      "path": "Development.entitlements"
+    },
+    {
+      "path": "manifest.json",
+      "target-membership": [
+        "ManifoldProbe Extension/resources"
+      ]
+    },
+    {
+      "path": "worker.js",
+      "target-membership": [
+        "ManifoldProbe Extension/resources"
+      ]
+    },
+    {
+      "path": "health.html",
+      "target-membership": [
+        "ManifoldProbe Extension/resources"
+      ]
+    },
+    {
+      "path": "health.js",
+      "target-membership": [
+        "ManifoldProbe Extension/resources"
+      ]
+    },
+    {
+      "kind": "group",
+      "name": "Products",
+      "children": [
+        {
+          "path": "<PRODUCTS>/ManifoldProbe.app",
+          "id": "6E201C9530CDA4C9002FD5E5",
+          "type": "wrapper.application",
+          "index": false
+        },
+        {
+          "path": "<PRODUCTS>/ManifoldProbe Extension.appex",
+          "id": "6E201CB030CDA4C9002FD5E5",
+          "type": "wrapper.app-extension",
+          "index": false,
+          "target-membership": [
+            {
+              "build-phase": "ManifoldProbe/copy/Embed Foundation Extensions",
+              "header-preservation": "remove-on-copy"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "targets": [
+    {
+      "name": "ManifoldProbe",
+      "id": "6E201C9430CDA4C9002FD5E5",
+      "product": "Products/ManifoldProbe.app",
+      "product-type": "application",
+      "dependencies": [
+        "ManifoldProbe Extension"
+      ],
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+        {
+          "kind": "copy",
+          "name": "Embed Foundation Extensions",
+          "bundle-base-path": "plugins-directory"
+        }
+      ],
+      "build-settings": {
+        "EXECUTABLE_NAME": "Companion",
+        "INFOPLIST_FILE": "Companion.plist",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "PRODUCT_BUNDLE_IDENTIFIER": "dev.manifold.browserprobe",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/../Frameworks"
+        ]
+      }
+    },
+    {
+      "name": "ManifoldProbe Extension",
+      "id": "6E201CAF30CDA4C9002FD5E5",
+      "product": "Products/ManifoldProbe Extension.appex",
+      "product-type": "app-extension",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources"
+      ],
+      "build-settings": {
+        "EXECUTABLE_NAME": "Handler",
+        "INFOPLIST_FILE": "Handler.plist",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "PRODUCT_BUNDLE_IDENTIFIER": "dev.manifold.browserprobe.extension",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/../Frameworks",
+          "@executable_path/../../../../Frameworks"
+        ],
+        "SKIP_INSTALL": "YES",
+        "APPLICATION_EXTENSION_API_ONLY": "YES"
+      }
+    }
+  ],
+  "build-settings": {
+    "SDKROOT": "macosx",
+    "MACOSX_DEPLOYMENT_TARGET": "14.0",
+    "SWIFT_VERSION": "5.0",
+    "CODE_SIGN_STYLE": "Automatic",
+    "CODE_SIGN_IDENTITY": "Apple Development",
+    "CODE_SIGN_ENTITLEMENTS": "Development.entitlements",
+    "REGISTER_APP_GROUPS": "NO",
+    "ENABLE_APP_SANDBOX": "YES",
+    "ENABLE_HARDENED_RUNTIME": "YES",
+    "ENABLE_USER_SCRIPT_SANDBOXING": "YES",
+    "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "DEBUG $(inherited)",
+    "SWIFT_COMPILATION_MODE[config=Release]": "wholemodule",
+    "DEBUG_INFORMATION_FORMAT[config=Release]": "dwarf-with-dsym",
+    "ALWAYS_SEARCH_USER_PATHS": "NO",
+    "SUPPORTED_PLATFORMS": "macosx",
+    "ENABLE_DEBUG_DYLIB": "NO"
+  },
+  "last-upgrade": "27.2",
+  "last-swift-update": "27.2"
+}

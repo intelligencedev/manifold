@@ -76,3 +76,36 @@ func TestDiscoverableRegistryRespectsCap(t *testing.T) {
 	promoted := reg.Promote([]string{"web_fetch", "apply_patch"})
 	require.Len(t, promoted, 1)
 }
+
+func TestDiscoveryRunIsolationAndRecovery(t *testing.T) {
+	base := tools.NewRegistry()
+	base.Register(&fakeTool{name: "bootstrap"})
+	base.Register(&fakeTool{name: "create_tab", description: "open tab"})
+	base.Register(&fakeTool{name: "send_mail", description: "send mail"})
+	for _, name := range []string{"blender_a", "blender_b", "blender_c", "safari_screenshot", "browser_b", "browser_c"} {
+		base.Register(&fakeTool{name: name, description: "screenshot browser"})
+	}
+	reg := NewDiscoverableRegistry(base, NewToolIndex(base.Schemas()), []string{"bootstrap"}, 4)
+	shared := tools.NewOverlayRegistry(reg, &fakeTool{name: "overlay"})
+	first := tools.ForRun(shared)
+	search := func(r tools.Registry, args string) string {
+		b, err := r.Dispatch(t.Context(), "tool_search", json.RawMessage(args))
+		require.NoError(t, err)
+		return string(b)
+	}
+	for _, args := range []string{"{}", `{"query":" ","names":[" "]}`, "null"} {
+		require.Contains(t, search(first, args), "requires a nonempty query")
+	}
+	matches := search(first, `{"query":"safari_screenshot"}`)
+	require.Contains(t, tools.SchemaNames(first), "safari_screenshot")
+	require.Len(t, tools.SchemaNames(first), 6)
+	exact := search(first, `{"names":["create_tab"]}`)
+	require.Contains(t, exact, `"loaded":true`)
+	require.Contains(t, search(first, `{"names":["send_mail"]}`), "Discovery limit reached")
+	second := tools.ForRun(shared)
+	require.ElementsMatch(t, []string{"bootstrap", "tool_search", "overlay"}, tools.SchemaNames(second))
+	tools.RestoreDiscovery(second, tools.LoadedToolNames([]byte(matches)))
+	tools.RestoreDiscovery(second, tools.LoadedToolNames([]byte(exact)))
+	require.ElementsMatch(t, tools.SchemaNames(first), tools.SchemaNames(second))
+	require.ElementsMatch(t, []string{"bootstrap", "tool_search", "overlay"}, tools.SchemaNames(shared))
+}

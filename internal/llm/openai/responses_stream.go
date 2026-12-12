@@ -37,6 +37,9 @@ func (c *Client) chatStreamResponses(ctx context.Context, msgs []llm.Message, to
 	llm.LogRedactedPrompt(ctx, msgs)
 
 	policy := c.responsesContextPolicy(effectiveModel)
+	if llm.HasOverflowRecovery(ctx) {
+		policy.OverflowRetries = 1
+	}
 	managedMsgs := c.trimResponsesMessagesToBudget(ctx, msgs, effectiveModel, policy)
 
 	var lastErr error
@@ -187,6 +190,7 @@ func (c *Client) runResponsesStreamOnce(ctx context.Context, params rs.ResponseN
 	state := newResponsesStreamState()
 	var raw *http.Response
 	_, err := c.sdk.Responses.New(ctx, params, option.WithJSONSet("stream", true), option.WithResponseBodyInto(&raw))
+	err = normalizeOverflowError(err)
 	if err != nil {
 		return state, state.streamError(ctx, err), time.Since(start)
 	}

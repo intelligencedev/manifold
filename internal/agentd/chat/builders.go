@@ -101,7 +101,7 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 	if prov == nil {
 		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("specialist not configured: %s", req.Name)}
 	}
-	toolReg := sp.ToolsRegistry()
+	toolReg := tools.ForRun(sp.ToolsRegistry())
 	if toolReg == nil || !sp.EnableTools {
 		toolReg = tools.NewRegistry()
 	}
@@ -201,7 +201,7 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("team orchestrator not configured: %s", orchestratorName)}
 	}
 	currentModel := strings.TrimSpace(sp.Model)
-	toolReg := sp.ToolsRegistry()
+	toolReg := tools.ForRun(sp.ToolsRegistry())
 	if toolReg == nil || !sp.EnableTools {
 		toolReg = tools.NewRegistry()
 	}

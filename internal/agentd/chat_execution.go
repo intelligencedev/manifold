@@ -409,6 +409,7 @@ func buildChatMemoryContextPayload(text string, block agentmemory.ContextBlock, 
 }
 
 type chatContextMetricsPayload struct {
+	RequestTokens    *agent.RequestTokenEstimates      `json:"request_token_estimates,omitempty"`
 	Type             string                            `json:"type"`
 	Phase            string                            `json:"phase"`
 	InputTokens      int                               `json:"input_tokens"`
@@ -474,8 +475,8 @@ func buildChatSkillStatePayload(transition agent.SkillStateTransition) chatSkill
 
 func buildChatContextMetricsPayload(metrics agent.ContextMetrics) chatContextMetricsPayload {
 	payload := chatContextMetricsPayload{
-		Type:             "context_metrics",
-		Phase:            metrics.Phase,
+		Type:  "context_metrics",
+		Phase: metrics.Phase, RequestTokens: metrics.RequestTokens,
 		InputTokens:      metrics.InputTokens,
 		ContextWindow:    metrics.ContextWindow,
 		SummaryThreshold: metrics.SummaryThreshold,

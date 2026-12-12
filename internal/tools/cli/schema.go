@@ -12,11 +12,11 @@ func buildSchema(t *tool) map[string]any {
 		}
 		mode = sandboxModeForTool(impl.cfg)
 	}
-	description := "Execute a policy-controlled CLI command in the current project workspace. No shell is inserted automatically."
+	description := "Execute a policy-controlled CLI command in the current project workspace. No shell is inserted automatically. Supply args for commands that need them. For osascript provide a script via args or stdin. timeout_seconds only sets a deadline."
 	commandDesc := "Bare binary name (e.g., ls, git, go)."
 	argsDesc := "Arguments as a JSON array with one element per argument, e.g. [\"commit\", \"-m\", \"fix bug\"]. No shell: pipes, redirects and variable expansion are not available."
 	if !mode.OSSandboxEnabled() {
-		description = "Execute a policy-controlled CLI command. No shell is inserted automatically. There is no OS command sandbox in this launch mode."
+		description = "Execute a policy-controlled CLI command. No shell is inserted automatically. Supply args for commands that need them. For osascript provide a script via args or stdin. timeout_seconds only sets a deadline. There is no OS command sandbox in this launch mode."
 	}
 	if !mode.PathConfinementEnabled() {
 		description += " Commands inherit the full parent environment and may access paths outside the project."

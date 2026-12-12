@@ -27,7 +27,11 @@ func (e *Engine) maybeSummarize(ctx context.Context, msgs []llm.Message) []llm.M
 
 	cfg := e.summaryBudget()
 	// The next model request also carries the tool schemas.
-	inputTokens := e.countMessagesTokens(ctx, msgs) + llm.EstimateToolSchemaTokens(e.toolSchemas())
+	schemas := e.toolSchemas()
+	if e.Tools != nil && archiveFrom(ctx) != nil {
+		schemas = e.resultRegistry(ctx).Schemas()
+	}
+	inputTokens := e.countMessagesTokens(ctx, msgs) + llm.EstimateToolSchemaTokens(schemas)
 	if inputTokens <= cfg.tokenBudget {
 		return msgs
 	}
@@ -43,7 +47,13 @@ func (e *Engine) maybeSummarize(ctx context.Context, msgs []llm.Message) []llm.M
 	recent := msgs[cutIndex:]
 	toSummarize := msgs[start:cutIndex]
 	if !hasUnsummarizedHistory(toSummarize) {
-		// Only an earlier summary sits before the kept tail. Summarizing it
+		// A single long tool loop can put the latest user at the beginning.
+		if latestUserMessageIndex(msgs) == start && len(msgs)-start > cfg.minTail+2 {
+			if next, ok := e.summarizeLongTurn(ctx, msgs); ok {
+				return next
+			}
+		}
+		// Only an earlier summary may sit before the kept tail. Summarizing it
 		// again cannot shrink the request and would degrade it on every step;
 		// enforceContextBudget handles any remaining overflow.
 		return msgs
@@ -106,7 +116,7 @@ func (e *Engine) summaryCutIndex(ctx context.Context, msgs []llm.Message, start 
 	cut := len(msgs)
 	for cut > start {
 		msg := msgs[cut-1]
-		tokens := e.countTokens(ctx, msg.Content) + llm.EstimateToolCallTokens(msg.ToolCalls)
+		tokens := e.countTokens(ctx, msg.Content) + llm.EstimateToolCallTokens(msg.ToolCalls) + llm.EstimateImageTokens(msg.Images)
 		if len(msgs)-cut >= cfg.minTail && tokens > remaining {
 			break
 		}

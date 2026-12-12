@@ -49,6 +49,7 @@ func (e *Engine) runHarnessStreamLoop(ctx context.Context, msgs []llm.Message) (
 }
 
 func (e *Engine) runHarnessLoopMode(ctx context.Context, msgs []llm.Message, stream bool) (string, error) {
+	ctx = e.inferenceContext(ctx)
 	cfg := e.effectiveHarnessConfig()
 	restoreTools := e.withHarnessToolRegistry(cfg)
 	defer restoreTools()
@@ -57,7 +58,17 @@ func (e *Engine) runHarnessLoopMode(ctx context.Context, msgs []llm.Message, str
 	finalSet := false
 
 	for step := 0; e.stepAllowed(step); step++ {
+		view := compactScreenshots(ctx, harness.SerializeMessages(state.history))
+		for i := range view {
+			state.history[i].Message = view[i]
+		}
 		msg, err := e.runHarnessStep(ctx, state, step, stream)
+		if llm.IsContextOverflow(err) {
+			if next, ok := e.recoverOverflow(ctx, harness.SerializeMessages(state.history), err); ok {
+				state.history = harness.WrapMessages(next)
+				msg, err = e.runHarnessStep(ctx, state, step, stream)
+			}
+		}
 		if err != nil {
 			return "", err
 		}
@@ -103,16 +114,16 @@ func newHarnessLoopState(cfg harness.RunConfig, msgs []llm.Message) *harnessLoop
 func (e *Engine) runHarnessStep(ctx context.Context, state *harnessLoopState, step int, stream bool) (llm.Message, error) {
 	log := observability.LoggerWithTrace(ctx)
 	log.Debug().Int("step", step).Int("history", len(state.history)).Msg(harnessStepStartEvent(stream))
-	schemas := e.Tools.Schemas()
+	schemas := e.resultRegistry(ctx).Schemas()
 	log.Info().Strs(harnessToolsLogField(stream), toolSchemaNames(schemas)).Msg(harnessToolsLogEvent(stream))
 
 	state.history = e.prepareHarnessHistory(ctx, state.history, state.cfg, state.tracker, schemas)
 	priorHistory := state.history
 	// Permanent harness history stays uncompressed. Inference / emitLLMRequest
 	// see a provider-visible minified content view only.
-	providerSerial := e.lexMinifyForProvider(ctx, harness.SerializeMessages(priorHistory))
+	providerSerial := e.providerToolView(ctx, harness.SerializeMessages(priorHistory), schemas)
 	minifiedHistory := applyProviderContentToHarness(priorHistory, providerSerial)
-	e.emitContextMetrics(ctx, providerSerial, ContextMetricPhasePreModel, nil, 0)
+
 	requestID := e.emitLLMRequest(ctx, providerSerial, schemas, e.model())
 	minifiedState := *state
 	minifiedState.history = minifiedHistory

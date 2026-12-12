@@ -297,7 +297,7 @@ func trimContentHead(content string, runesToRemove int) string {
 
 // EstimateMessageTokens includes text, tool-call metadata and opaque context.
 func EstimateMessageTokens(m llm.Message) int {
-	total := max(1, llm.EstimateTokens(strings.TrimSpace(m.Content))) + llm.EstimateToolCallTokens(m.ToolCalls)
+	total := max(1, llm.EstimateTokens(strings.TrimSpace(m.Content))) + llm.EstimateToolCallTokens(m.ToolCalls) + llm.EstimateImageTokens(m.Images)
 	if m.Compaction != nil {
 		total += m.Compaction.EstimatedTokens()
 	}

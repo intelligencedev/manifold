@@ -55,6 +55,24 @@ func NewDiscoverableRegistry(base tools.Registry, index *ToolIndex, bootstrapNam
 	return reg
 }
 
+// ForRun shares the immutable index and underlying tools while isolating
+// promotion state from other chat turns using the same cached registry.
+func (r *DiscoverableRegistry) ForRun() tools.Registry {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	fresh := &DiscoverableRegistry{
+		base: r.base, index: r.index, maxDiscovered: r.maxDiscovered,
+		active: make(map[string]bool, len(r.active)), promoted: make(map[string]bool),
+	}
+	fresh.searchTool = NewSearchTool(fresh.index, fresh)
+	for name := range r.active {
+		if !r.promoted[name] {
+			fresh.active[name] = true
+		}
+	}
+	return fresh
+}
+
 func (r *DiscoverableRegistry) Register(t tools.Tool) {
 	r.base.Register(t)
 }

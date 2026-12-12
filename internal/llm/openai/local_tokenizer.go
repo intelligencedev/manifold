@@ -58,6 +58,9 @@ func (t *LocalTokenizer) CountMessagesTokens(ctx context.Context, msgs []llm.Mes
 		observability.LoggerWithTrace(ctx).Debug().Err(err).Msg("local_tokenize_failed_using_heuristic")
 		return llm.EstimateTokensForMessages(msgs), nil
 	}
+	for _, m := range msgs {
+		count += llm.EstimateImageTokens(m.Images)
+	}
 	observability.LoggerWithTrace(ctx).Debug().Int("total_tokens", count).Int("message_count", len(msgs)).Msg("local_tokens_counted")
 	return count, nil
 }

@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Manifold isolated browser probe",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0eYXbb2XODzxXIq2JX/uRewaGsLhrF2zuq6jNHwwif8uJPwR4dDq8w8xp8foZSsbuaKUKJb6ks3cxj+3jcYUAi09ccRYOUlGMad4UROpnjiEMBA6gvfVAK4a1D+5ps/lBbkn7a9BJGdiqfX5Hs9dZTYWbhGDHEPgNc6M+p0W7eqvQ/bVGdAl8rd1FgroQ+LAHHv1IOue6j/Uod77n+kv42L4Yt9jeNjJI6b6hCXBtdZIR4uilwhUXok4rr/YO9SXIVyDtAbfdR9mMdjCFr2QSof2eH5M8vydT1TH27SqE8dyOiv7gO1yGXgIzZVlCe3QfJojqasi9UwDlJOARPooiwIDAQAB",
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Check isolated Manifold fixture"
+  },
+  "incognito": "not_allowed",
+  "permissions": [
+    "nativeMessaging",
+    "debugger",
+    "tabGroups"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ]
+}

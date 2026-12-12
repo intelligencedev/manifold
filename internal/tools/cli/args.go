@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -175,6 +176,9 @@ func decodeRunArgs(raw json.RawMessage) (runArgs, error) {
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return args, fmt.Errorf("invalid arguments: %s; %s", describeDecodeError(err), runCLIExample)
+	}
+	if filepath.Base(strings.TrimSpace(args.Command)) == "osascript" && strings.TrimSpace(args.Stdin) == "" && strings.TrimSpace(strings.Join(args.Args, " ")) == "" {
+		return args, errors.New("osascript needs a script in args (an array of strings) or stdin. timeout_seconds is only a deadline.")
 	}
 	return args, nil
 }

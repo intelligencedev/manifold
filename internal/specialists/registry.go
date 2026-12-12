@@ -549,8 +549,9 @@ func (a *Agent) Inference(ctx context.Context, user string, history []llm.Messag
 	}
 
 	if a.EnableTools && a.tools != nil {
+		runTools := tools.ForRun(a.tools)
 		for step := 0; a.inferenceStepAllowed(step); step++ {
-			msg, err := callWithOptions(ctx, msgs, a.toolSchemas())
+			msg, err := callWithOptions(ctx, msgs, runTools.Schemas())
 			if err != nil {
 				return "", err
 			}
@@ -561,7 +562,7 @@ func (a *Agent) Inference(ctx context.Context, user string, history []llm.Messag
 			msgs = append(msgs, msg)
 			dispatchCtx := tools.WithProvider(ctx, a.provider)
 			for _, tc := range msg.ToolCalls {
-				payload, err := a.tools.Dispatch(dispatchCtx, tc.Name, tc.Args)
+				payload, err := runTools.Dispatch(dispatchCtx, tc.Name, tc.Args)
 				if err != nil {
 					payload = []byte("{" + strconv.Quote("error") + ":" + strconv.Quote(err.Error()) + "}")
 				}

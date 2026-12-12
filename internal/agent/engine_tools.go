@@ -217,6 +217,19 @@ func (e *Engine) checkpointedToolResult(ctx context.Context, step int, tc llm.To
 			}
 		}
 	}
+	if found && len(checkpoint.Images) == 0 && tc.Name != resultReadName && archiveFrom(ctx) != nil {
+		var r archivedResult
+		if ok, err := e.loadCheckpoint(ctx, "result-archive:"+tc.ID, &r); ok && err == nil {
+			archiveFrom(ctx).put(tc.ID, r)
+		}
+	}
+	if found && tc.Name == "tool_search" {
+		names := tools.LoadedToolNames([]byte(checkpoint.Content))
+		if names == nil {
+			_, _ = e.loadCheckpoint(ctx, toolCheckpointKey(step, tc.ID)+"/loaded", &names)
+		}
+		tools.RestoreDiscovery(e.Tools, names)
+	}
 	return checkpoint, found
 }
 
@@ -303,6 +316,11 @@ func (e *Engine) executeToolCallForStep(ctx context.Context, tc llm.ToolCall, st
 				}
 			}
 		}
+		if e.Checkpointer != nil && tc.Name == "tool_search" && toolMsg.Content != string(payload) {
+			if err := e.saveCheckpoint(ctx, toolCheckpointKey(step, tc.ID)+"/loaded", tools.LoadedToolNames(payload)); err != nil {
+				return llm.Message{}, err
+			}
+		}
 		if err := e.saveCheckpoint(ctx, toolCheckpointKey(step, tc.ID), toolMsg); err != nil {
 			observability.LoggerWithTrace(ctx).Warn().Err(err).Str("tool", tc.Name).Str("tool_id", tc.ID).Int("step", step).Msg("engine_tool_checkpoint_save_failed")
 		}
@@ -336,8 +354,12 @@ func (e *Engine) executeToolCall(ctx context.Context, tc llm.ToolCall) llm.Messa
 // and provider adapters rely on this bound and do not clip tool results again.
 func (e *Engine) toolResultMessage(ctx context.Context, tc llm.ToolCall, payload []byte) llm.Message {
 	payload, images := splitToolImages(tc.Name, payload)
+	if tc.Name == resultReadName {
+		images = restoredScreenshot(ctx, payload)
+	}
 	content := string(payload)
-	if e.ToolOutputTokenLimit >= 0 && tc.Name != "file_read" {
+	archived := len(images) == 0 && e.archiveResult(ctx, tc, content)
+	if e.ToolOutputTokenLimit >= 0 && tc.Name != "file_read" && tc.Name != resultReadName {
 		if clipped, ok := budget.ClipToolOutput(content, e.ToolOutputTokenLimit); ok {
 			observability.LoggerWithTrace(ctx).Info().
 				Str("tool", tc.Name).
@@ -347,6 +369,9 @@ func (e *Engine) toolResultMessage(ctx context.Context, tc llm.ToolCall, payload
 				Int("token_limit", budget.ToolOutputCharBudget(e.ToolOutputTokenLimit)/budget.ApproxCharsPerToken).
 				Msg("tool_output_clipped")
 			content = clipped
+			if archived {
+				content += fmt.Sprintf("\n[Read exact text with tool_result_read call_id=%q]", tc.ID)
+			}
 		}
 	}
 	return llm.Message{Role: "tool", Content: content, ToolID: tc.ID, Images: images}
@@ -394,7 +419,11 @@ func (e *Engine) executeToolCallPayload(ctx context.Context, tc llm.ToolCall) (p
 		event = event.Str("args", string(redactedArgs)).Bool("args_json_valid", false)
 	}
 	event.Msg("engine_tool_call")
-	payload, err = e.Tools.Dispatch(ctx, tc.Name, tc.Args)
+	registry := e.Tools
+	if tc.Name == resultReadName {
+		registry = e.resultRegistry(ctx)
+	}
+	payload, err = registry.Dispatch(ctx, tc.Name, tc.Args)
 	if err == nil {
 		recordToolChecks(ctx, e.ProjectID, tc, payload)
 	}

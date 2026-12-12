@@ -240,6 +240,8 @@ type EmbeddingInstructionConfig struct {
 
 // ImageToolConfig configures the describe_image tool defaults.
 type ImageToolConfig struct {
+	// APIKeySecret selects a named credential only for the configured image endpoint.
+	APIKeySecret string `yaml:"apiKeySecret,omitempty" json:"apiKeySecret,omitempty"`
 	// BaseURL overrides the LLM endpoint used by describe_image. Empty means use the invoking provider endpoint.
 	BaseURL string `yaml:"baseURL" json:"baseURL"`
 	// Model overrides the LLM model used by describe_image. Empty means use the invoking provider model.

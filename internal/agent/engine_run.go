@@ -14,6 +14,7 @@ func (e *Engine) Run(ctx context.Context, userInput string, history []llm.Messag
 		ctx = context.Background()
 	}
 	ctx = memory.WithMemoryProject(ctx, e.ProjectID)
+	ctx = newResultContext(ctx)
 	e.recordUserObservation(userInput, history)
 	e.evidenceMessage = ""
 	e.memoryCandidates = nil
@@ -78,6 +79,7 @@ func (e *Engine) RunStream(ctx context.Context, userInput string, history []llm.
 		ctx = context.Background()
 	}
 	ctx = memory.WithMemoryProject(ctx, e.ProjectID)
+	ctx = newResultContext(ctx)
 	e.recordUserObservation(userInput, history)
 	e.evidenceMessage = ""
 	e.memoryCandidates = nil
@@ -144,7 +146,16 @@ func (e *Engine) prepareRunMessages(ctx context.Context, userInput string, histo
 		return nil, err
 	}
 	if found {
-		return msgs, nil
+		if a := archiveFrom(ctx); a != nil && e.Checkpointer != nil {
+			var saved map[string][]llm.GeneratedImage
+			if _, err := e.loadCheckpoint(ctx, "prepared-screenshots", &saved); err != nil {
+				return nil, err
+			}
+			for id, images := range saved {
+				a.storeImages(id, images)
+			}
+		}
+		return compactScreenshots(ctx, msgs), nil
 	}
 
 	msgs = BuildInitialLLMMessages(e.System, userInput, history)
@@ -164,9 +175,16 @@ func (e *Engine) prepareRunMessages(ctx context.Context, userInput string, histo
 			log.Debug().Bool("enabled", false).Bool("stream", stream).Msg("evolving_memory_disabled")
 		}
 	}
+	msgs = compactScreenshots(ctx, msgs)
+	if a := archiveFrom(ctx); a != nil && len(a.images) > 0 && e.Checkpointer != nil {
+		if err := e.saveCheckpoint(ctx, "prepared-screenshots", a.images); err != nil {
+			return nil, err
+		}
+	}
 	if e.SummaryEnabled && !e.consumeSkipInitialSummarization() {
 		msgs = e.maybeSummarize(ctx, msgs)
 	}
+
 	if err := e.savePreparedContext(ctx, msgs); err != nil {
 		return nil, err
 	}

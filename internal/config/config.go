@@ -13,7 +13,8 @@ const DefaultToolOutputTokenLimit = 10_000
 
 // Config is the top-level runtime configuration for the agent.
 type Config struct {
-	Workdir string `yaml:"workdir" json:"workdir"`
+	Browser BrowserConfig `yaml:"browser" json:"browser"`
+	Workdir string        `yaml:"workdir" json:"workdir"`
 	// ConfigPath is the resolved path of the loaded (or destination) config file.
 	// It is not read from YAML; Load sets it when resolving candidates.
 	ConfigPath string `yaml:"-" json:"-"`

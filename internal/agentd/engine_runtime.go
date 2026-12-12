@@ -15,6 +15,7 @@ import (
 	"manifold/internal/policy"
 	"manifold/internal/rag/retrieve"
 	"manifold/internal/specialists"
+	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
 	"strings"
 	"time"
@@ -27,6 +28,7 @@ func (a *app) cloneEngine() *agent.Engine {
 		return nil
 	}
 	clone := *a.engine
+	clone.Tools = tools.ForRun(clone.Tools)
 	clone.OnAssistant = nil
 	clone.OnDelta = nil
 	clone.OnTool = nil

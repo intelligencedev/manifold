@@ -1,0 +1,9 @@
+{
+  "name": "dev.manifold.probe",
+  "description": "Manifold M1 probe only",
+  "path": "@HOST@",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://dgajlmfhiihknljnflknelllfcphlgpn/"
+  ]
+}

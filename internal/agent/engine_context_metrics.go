@@ -31,7 +31,16 @@ type ContextMetricSegment struct {
 	Tokens int
 }
 
+type RequestTokenEstimates struct {
+	Images            int `json:"images"`
+	Schemas           int `json:"tool_schemas"`
+	Arguments         int `json:"tool_arguments"`
+	FreshResults      int `json:"fresh_tool_results"`
+	ReplayedResults   int `json:"replayed_tool_results"`
+	CompactionSavings int `json:"saved_tool_result_tokens"`
+}
 type ContextMetrics struct {
+	RequestTokens    *RequestTokenEstimates
 	Phase            string
 	InputTokens      int
 	ContextWindow    int
@@ -44,13 +53,25 @@ type ContextMetrics struct {
 }
 
 func (e *Engine) emitContextMetrics(ctx context.Context, msgs []llm.Message, phase string, extraSegments []ContextMetricSegment, summarizedCount int) {
+	e.emitMetrics(ctx, msgs, phase, extraSegments, summarizedCount, nil)
+}
+func (e *Engine) emitProviderMetrics(ctx context.Context, msgs []llm.Message, est RequestTokenEstimates) {
+	for _, m := range msgs {
+		est.Images += llm.EstimateImageTokens(m.Images)
+	}
+	e.emitMetrics(ctx, msgs, ContextMetricPhasePreModel, nil, 0, &est)
+}
+func (e *Engine) emitMetrics(ctx context.Context, msgs []llm.Message, phase string, extraSegments []ContextMetricSegment, summarizedCount int, est *RequestTokenEstimates) {
 	if e == nil || e.OnContextMetrics == nil || len(msgs) == 0 {
 		return
 	}
 	cfg := e.summaryBudget()
 	inputTokens := e.countMessagesTokens(ctx, msgs)
+	if est != nil {
+		inputTokens += est.Schemas
+	}
 	e.OnContextMetrics(ContextMetrics{
-		Phase:            phase,
+		Phase: phase, RequestTokens: est,
 		InputTokens:      inputTokens,
 		ContextWindow:    cfg.contextSize,
 		SummaryThreshold: cfg.tokenBudget,
@@ -67,7 +88,7 @@ func (e *Engine) contextMetricSegments(msgs []llm.Message, extraSegments []Conte
 	totals := map[string]int{}
 	for i, msg := range msgs {
 		kind := contextMetricKind(msg, i == currentUser)
-		totals[kind] += llm.EstimateTokens(msg.Content) + 8
+		totals[kind] += llm.EstimateTokens(msg.Content) + llm.EstimateImageTokens(msg.Images) + 8
 	}
 	extraTotal := 0
 	for _, segment := range extraSegments {

@@ -1,11 +1,14 @@
 package agent
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/llm"
+	"manifold/internal/tools"
+	"manifold/internal/tools/discovery"
 )
 
 func TestIsToolErrorPayload(t *testing.T) {
@@ -50,4 +53,34 @@ func TestRepeatedToolGuardDisabled(t *testing.T) {
 	for range 20 {
 		require.NoError(t, e.recordToolOutcome(tc, `{"error":"x"}`))
 	}
+}
+
+func TestEmptyToolSearchTripsGuard(t *testing.T) {
+	reg := discovery.NewDiscoverableRegistry(tools.NewRegistry(), nil, nil, 10)
+	e := &Engine{Tools: reg, MaxRepeatedToolErrors: 2}
+	calls := []llm.ToolCall{{Name: "tool_search", ID: "first", Args: []byte("{}")}}
+	msgs, err := e.dispatchToolsAtStep(t.Context(), nil, calls, -1)
+	require.NoError(t, err)
+	require.Len(t, msgs, 1)
+	require.Contains(t, msgs[0].Content, "requires a nonempty query")
+	calls[0].ID = "second"
+	_, err = e.dispatchToolsAtStep(t.Context(), msgs, calls, -1)
+	require.ErrorIs(t, err, ErrRepeatedToolErrors)
+}
+
+func TestClippedSearchResumesWithLoadedTools(t *testing.T) {
+	idx := discovery.NewToolIndex([]llm.ToolSchema{{Name: "create_tab", Description: strings.Repeat("open tab ", 1000)}})
+	reg := discovery.NewDiscoverableRegistry(tools.NewRegistry(), idx, []string{"bootstrap"}, 10)
+	e := &Engine{Tools: reg, ToolOutputTokenLimit: 128, Checkpointer: newMapRunCheckpointer()}
+	call := llm.ToolCall{ID: "search", Name: "tool_search", Args: []byte(`{"names":["create_tab"]}`)}
+	msg, err := e.executeToolCallForStep(t.Context(), call, 0)
+	require.NoError(t, err)
+	require.True(t, reg.IsActive("create_tab"))
+	require.Nil(t, tools.LoadedToolNames([]byte(msg.Content)))
+	fresh := reg.ForRun().(*discovery.DiscoverableRegistry)
+	require.False(t, fresh.IsActive("create_tab"))
+	e.Tools = fresh
+	_, found := e.checkpointedToolResult(t.Context(), 0, call)
+	require.True(t, found)
+	require.True(t, fresh.IsActive("create_tab"))
 }

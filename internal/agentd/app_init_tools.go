@@ -82,7 +82,16 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	toolRegistry.Register(codeqatool.NewOptimize(cfg, codeQAService))
 	transitSvc := initTransitService(cfg, mgr, runtimeRAGService, toolRegistry)
 	registerDecisionTools(cfg, mgr, toolRegistry)
-	registerImageTool(cfg, httpClient, llm, toolRegistry)
+	var imageKey string
+	if name := strings.TrimSpace(cfg.ImageTool.APIKeySecret); name != "" && mgr.NamedSecrets != nil {
+		if value, ok, err := mgr.NamedSecrets.GetValue(ctx, systemUserID, name); err == nil && ok {
+			imageKey = strings.TrimSpace(value)
+		}
+		if imageKey == "" {
+			log.Warn().Msg("image_tool_secret_unresolved")
+		}
+	}
+	registerImageTool(cfg, httpClient, llm, toolRegistry, imageKey)
 
 	return appTooling{
 		registry:        toolRegistry,
@@ -278,10 +287,23 @@ func registerDecisionTools(cfg *config.Config, mgr databases.Manager, toolRegist
 	toolRegistry.Register(decisiontools.NewReviewTool(service))
 }
 
-func registerImageTool(cfg *config.Config, httpClient *http.Client, llm llmpkg.Provider, toolRegistry tools.Registry) {
+func imageProviderConfig(chat config.OpenAIConfig, image config.ImageToolConfig, baseURL, imageKey string) config.OpenAIConfig {
+	// Never forward provider credentials or custom headers to a different endpoint.
+	normalize := func(s string) string { return strings.TrimRight(strings.TrimSpace(s), "/") }
+	if normalize(baseURL) != normalize(chat.BaseURL) || strings.TrimSpace(image.APIKeySecret) != "" {
+		chat = config.OpenAIConfig{API: chat.API, Model: image.Model}
+		if normalize(baseURL) == normalize(image.BaseURL) && normalize(baseURL) != "" {
+			chat.APIKey = imageKey
+		}
+	}
+	chat.BaseURL = baseURL
+	return chat
+}
+
+func registerImageTool(cfg *config.Config, httpClient *http.Client, llm llmpkg.Provider, toolRegistry tools.Registry, imageKey string) {
+	chat, image := cfg.LLMClient.OpenAI, cfg.ImageTool
 	newProv := func(baseURL string) llmpkg.Provider {
-		cfgCopy := cfg.LLMClient.OpenAI
-		cfgCopy.BaseURL = baseURL
+		cfgCopy := imageProviderConfig(chat, image, baseURL, imageKey)
 		return openaillm.New(cfgCopy, httpClient)
 	}
 	toolRegistry.Register(imagetool.NewDescribeTool(llm, cfg.Workdir, cfg.ImageTool.Model, cfg.ImageTool.BaseURL, newProv))

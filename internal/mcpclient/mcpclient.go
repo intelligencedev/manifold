@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -168,11 +169,12 @@ func (m *Manager) RegisterOne(ctx context.Context, reg tools.Registry, srv confi
 			break
 		}
 		t := &mcpTool{
-			server:   srv.Name,
-			session:  session,
-			tool:     tool,
-			workdir:  strings.TrimSpace(srv.Workdir),
-			defaults: srv.ToolDefaults[tool.Name],
+			server:        srv.Name,
+			safariCapture: runtime.GOOS == "darwin" && filepath.Base(srv.Command) == "safaridriver" && slices.Contains(srv.Args, "--mcp") && tool.Name == "screenshot",
+			session:       session,
+			tool:          tool,
+			workdir:       strings.TrimSpace(srv.Workdir),
+			defaults:      srv.ToolDefaults[tool.Name],
 		}
 		reg.Register(t)
 		tNames = append(tNames, t.Name())
@@ -203,11 +205,12 @@ func (m *Manager) RemoveOne(name string, reg tools.Registry) {
 
 // mcpTool adapts an MCP tool to the local tools.Tool interface.
 type mcpTool struct {
-	server   string
-	session  *mcppkg.ClientSession
-	tool     *mcppkg.Tool
-	workdir  string
-	defaults map[string]any
+	safariCapture bool
+	server        string
+	session       *mcppkg.ClientSession
+	tool          *mcppkg.Tool
+	workdir       string
+	defaults      map[string]any
 }
 
 func (t *mcpTool) ToolOrigin() tools.ToolOrigin { return tools.ToolOriginMCP }
@@ -252,9 +255,20 @@ func (t *mcpTool) JSONSchema() map[string]any {
 	}
 	// Normalize recursively to satisfy OpenAI's stricter requirements
 	sanitizeSchema(params, "")
+	description := t.tool.Description
+	if t.safariCapture {
+		props, _ := params["properties"].(map[string]any)
+		if props == nil {
+			props = map[string]any{}
+			params["properties"] = props
+		}
+		delete(props, "foreground_wait_seconds")
+		props["wait_seconds"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 30, "description": "Wait this many seconds before capture without changing application focus."}
+		description += " Use wait_seconds for delayed captures. Keep Safari in the background even if rendering stalls."
+	}
 	return map[string]any{
 		"title":       t.Title(),
-		"description": t.tool.Description,
+		"description": description,
 		"parameters":  params,
 	}
 }
@@ -341,6 +355,11 @@ func (t *mcpTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 		args = map[string]any{}
 	}
 	args = t.applyDefaults(ctx, args)
+	if t.safariCapture {
+		if err := prepareSafariCapture(ctx, args); err != nil {
+			return nil, err
+		}
+	}
 	res, err := t.session.CallTool(ctx, &mcppkg.CallToolParams{Name: t.tool.Name, Arguments: args})
 	if err != nil {
 		return map[string]any{"ok": false, "error": err.Error()}, nil
@@ -389,9 +408,9 @@ func buildMCPHTTPClient(srv config.MCPServerConfig) *http.Client {
 	}
 	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: srv.HTTP.TLS.InsecureSkipVerify} // #nosec G402
 	rt := &headerRoundTripper{
-		base:     tr,
-		headers:  srv.Headers,
-		bearer:   strings.TrimSpace(srv.BearerToken),
+		base:    tr,
+		headers: srv.Headers,
+		bearer:  strings.TrimSpace(srv.BearerToken),
 		// A native HTTP client has no web origin. Inventing one causes MCP
 		// servers with DNS-rebinding protection to reject localhost requests.
 		origin:   strings.TrimSpace(srv.Origin),

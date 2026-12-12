@@ -1,9 +1,12 @@
 package openai
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"strings"
 	"time"
@@ -229,14 +232,7 @@ func sanitizeExtraFields(extra map[string]any) map[string]any {
 }
 
 func isContextLengthExceededErr(err error) bool {
-	if err == nil {
-		return false
-	}
-	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "context_length_exceeded") ||
-		strings.Contains(s, "context length exceeded") ||
-		strings.Contains(s, "input is too long") ||
-		strings.Contains(s, "maximum context length")
+	return llm.IsContextOverflow(err)
 }
 
 func (c *Client) chatResponsesWithImages(ctx context.Context, msgs []llm.Message, images []ImageAttachment, tools []llm.ToolSchema, model string) (llm.Message, error) {
@@ -247,6 +243,9 @@ func (c *Client) chatResponsesWithImages(ctx context.Context, msgs []llm.Message
 	llm.LogRedactedPrompt(ctx, msgs)
 
 	policy := c.responsesContextPolicy(effectiveModel)
+	if llm.HasOverflowRecovery(ctx) {
+		policy.OverflowRetries = 1
+	}
 	managedMsgs := c.trimResponsesMessagesToBudget(ctx, msgs, effectiveModel, policy)
 
 	for overflowAttempt := 0; overflowAttempt < policy.OverflowRetries; overflowAttempt++ {
@@ -290,6 +289,7 @@ func (c *Client) chatResponsesWithImages(ctx context.Context, msgs []llm.Message
 
 		start := time.Now()
 		resp, err := c.sdk.Responses.New(ctx, params)
+		err = normalizeOverflowError(err)
 		dur := time.Since(start)
 		if err != nil {
 			if policy.Enabled && isContextLengthExceededErr(err) && overflowAttempt+1 < policy.OverflowRetries {
@@ -336,6 +336,9 @@ func (c *Client) chatResponses(ctx context.Context, msgs []llm.Message, tools []
 	llm.LogRedactedPrompt(ctx, msgs)
 
 	policy := c.responsesContextPolicy(effectiveModel)
+	if llm.HasOverflowRecovery(ctx) {
+		policy.OverflowRetries = 1
+	}
 	managedMsgs := c.trimResponsesMessagesToBudget(ctx, msgs, effectiveModel, policy)
 	resp, dur, managedMsgs, err := c.runChatResponsesWithRetries(ctx, managedMsgs, tools, effectiveModel, extra, policy, log, span)
 	if err != nil {
@@ -364,6 +367,7 @@ func (c *Client) runChatResponsesWithRetries(
 		params := c.chatResponsesParams(managedMsgs, tools, effectiveModel, extra, policy)
 		start := time.Now()
 		resp, err := c.sdk.Responses.New(ctx, params)
+		err = normalizeOverflowError(err)
 		dur := time.Since(start)
 		if err == nil {
 			return resp, dur, managedMsgs, nil
@@ -554,4 +558,26 @@ func trimOldestNonSystem(msgs []llm.Message, dropCount int) []llm.Message {
 	}
 	trimmed := append(append(make([]llm.Message, 0, len(systems)+len(nonSystem)-dropCount), systems...), nonSystem[budget.ToolSafeCut(nonSystem, 0, dropCount):]...)
 	return trimmed
+}
+
+// Some self-hosted endpoints put the error fields at the JSON root. The SDK
+// extracts only the nested "error" object but retains the original body.
+func normalizeOverflowError(err error) error {
+	var api *sdk.Error
+	if err == nil || !errors.As(err, &api) || api.StatusCode != 400 || api.RawJSON() != "" || api.Response == nil || api.Response.Body == nil {
+		return err
+	}
+	body := api.Response.Body
+	raw, readErr := io.ReadAll(io.LimitReader(body, 64<<10))
+	api.Response.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(raw), body), body}
+	var fields struct {
+		Code string `json:"code"`
+	}
+	if readErr == nil && json.Unmarshal(raw, &fields) == nil && fields.Code == "context_length_exceeded" {
+		return fmt.Errorf("context_length_exceeded: %w", err)
+	}
+	return err
 }

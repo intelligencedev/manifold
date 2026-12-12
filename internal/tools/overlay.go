@@ -40,6 +40,56 @@ func NewOverlayRegistry(base Registry, extras ...Tool) Registry {
 	return reg
 }
 
+func ForRun(reg Registry) Registry {
+	if scoped, ok := reg.(interface{ ForRun() Registry }); ok {
+		return scoped.ForRun()
+	}
+	return reg
+}
+
+func (r *overlayRegistry) ForRun() Registry {
+	extras := make([]Tool, 0, len(r.order))
+	for _, name := range r.order {
+		extras = append(extras, r.extra[name])
+	}
+	return NewOverlayRegistry(ForRun(r.base), extras...)
+}
+
+// RestoreDiscovery reinstates only tools actually loaded by a checkpointed
+// search. Re-running the search could change its ranking or consume new slots.
+func RestoreDiscovery(reg Registry, names []string) {
+	for {
+		overlay, ok := reg.(*overlayRegistry)
+		if !ok {
+			break
+		}
+		reg = overlay.base
+	}
+	promoter, ok := reg.(interface{ Promote([]string) []string })
+	if !ok {
+		return
+	}
+	promoter.Promote(names)
+}
+
+// LoadedToolNames extracts the active matches before a tool result is clipped.
+func LoadedToolNames(payload []byte) []string {
+	var results []struct {
+		Name   string
+		Loaded bool
+	}
+	if json.Unmarshal(payload, &results) != nil {
+		return nil
+	}
+	var names []string
+	for _, result := range results {
+		if result.Loaded {
+			names = append(names, result.Name)
+		}
+	}
+	return names
+}
+
 func (r *overlayRegistry) Schemas() []llm.ToolSchema {
 	baseSchemas := r.base.Schemas()
 	known := make(map[string]bool, len(baseSchemas)+len(r.extra))

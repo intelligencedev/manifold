@@ -37,7 +37,7 @@ func EstimateTokens(s string) int {
 func EstimateTokensForMessages(msgs []Message) int {
 	total := 0
 	for _, m := range msgs {
-		total += EstimateTokens(m.Content) + EstimateToolCallTokens(m.ToolCalls)
+		total += EstimateTokens(m.Content) + EstimateToolCallTokens(m.ToolCalls) + EstimateImageTokens(m.Images)
 		if m.Compaction != nil {
 			total += m.Compaction.EstimatedTokens()
 		}

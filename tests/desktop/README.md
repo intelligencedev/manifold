@@ -1,0 +1,82 @@
+# Native desktop tests
+
+These tests launch the compiled app and use it through the operating system's
+accessibility API: Accessibility on macOS, UI Automation on Windows. They do
+not talk to the app's HTTP server, so they keep working when that changes.
+A browser preview is never a substitute for a native pass.
+
+## Run them
+
+Run from a signed-in desktop session. The tests open windows and take keyboard
+focus. Each run uses a new temporary profile and a fake model.
+
+    make test-desktop-native
+
+On Windows, build the frontend and then run:
+
+    $env:MANIFOLD_DESKTOP_NATIVE = "1"
+    go test -count=1 -artifacts -run TestNative -v ./tests/desktop
+
+macOS must allow the app that runs the tests (Terminal, or the CI agent) under
+System Settings > Privacy & Security > Accessibility. Without that permission
+the tests fail. Without `MANIFOLD_DESKTOP_NATIVE` they are skipped, which is
+not a pass.
+
+Each run leaves `report.json` with the source revision, build tags, scenario,
+processes, timings and result. A failed phase adds a screenshot of the app's
+own window, its controls and a redacted log. `-artifacts` keeps these files.
+
+## The test build
+
+The `desktoptest` build tag replaces
+`cmd/manifold-desktop/identity.go` with `identity_desktoptest.go`. That build has its own
+bundle and single-instance identity and reads three variables at startup:
+
+| Variable | Meaning |
+| --- | --- |
+| `MANIFOLD_TEST_SCENARIO` | `first-run` or `chat`. Anything else stops the launch. |
+| `MANIFOLD_TEST_ROOT` | A `manifold-desktop-test-*` directory directly under the temporary directory. Any other path stops the launch. |
+| `MANIFOLD_TEST_PROVIDER` | The fake model's loopback URL. |
+
+It drops the rest of the environment. The router, stores, worker and UI are the
+product's own. The fake model runs in the test process.
+
+Release builds contain none of this. `TestReleaseBuildExcludesTestSupport`
+checks the package graph. To check an artifact:
+
+    MANIFOLD_DESKTOP_APP=dist/Manifold.app/Contents/MacOS/Manifold \
+      go test -run TestReleaseArtifact -v ./tests/desktop
+
+The packaging scripts refuse the tag.
+
+## How controls are found
+
+Tests name a control by role and accessible name. Give every Vue control a
+visible label or `aria-label`, and prefer changing the label to changing the
+driver.
+
+| Role | macOS | Windows |
+| --- | --- | --- |
+| `window` | `AXWindow` | `Window` |
+| `button` | `AXButton` | `Button` |
+| `textbox` | `AXTextField`, `AXTextArea` | `Edit` |
+| `select` | `AXPopUpButton` | `ComboBox` |
+| `checkbox` | `AXCheckBox` | `CheckBox` |
+| `link` | `AXLink` | `Hyperlink` |
+| `heading` | `AXHeading` | an element with a heading level |
+| `text` | `AXStaticText` | `Text` |
+
+| In the app | Control |
+| --- | --- |
+| Setup | heading `Welcome`, select `Provider`, textboxes `API key`, `Model`, `Base URL`, button `Continue` |
+| Chat | textbox `Message`, button `Send message` or `Stop generating` |
+| Quit | macOS: application menu, `Quit Manifold Test`. Windows: the window's Close button |
+
+Password fields never report their value.
+
+## Not covered
+
+- System permission prompts, sign-in pages in the browser, and real sleep and
+  wake need a person.
+- WebKit's helper processes belong to the system, so the report lists only the
+  app's own children.

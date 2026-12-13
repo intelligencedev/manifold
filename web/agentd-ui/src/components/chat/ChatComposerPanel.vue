@@ -115,6 +115,7 @@
               :ref="model.setComposerRef"
               :value="model.draft"
               rows="1"
+              aria-label="Message"
               class="w-full min-w-0 resize-none bg-transparent py-1 text-sm leading-5 text-foreground outline-none placeholder:text-transparent"
               :placeholder="model.composerPlaceholder"
               :disabled="!model.projectSelected || model.hasPendingInputRequest"

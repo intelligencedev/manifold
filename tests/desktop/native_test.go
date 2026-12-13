@@ -1,0 +1,116 @@
+package desktop
+
+import (
+	"io/fs"
+	"os"
+	"os/user"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"manifold/internal/desktoptest"
+)
+
+// nativeEnv opts in to tests that open windows and take keyboard focus. Once
+// set, anything that prevents a run is a failure, never a skip.
+const nativeEnv = "MANIFOLD_DESKTOP_NATIVE"
+
+// testExecutable is the instrumented app, built once by TestNative.
+func nativeApp(t *testing.T) (driver, string) {
+	t.Helper()
+	if os.Getenv(nativeEnv) == "" {
+		t.Skipf("set %s=1 to drive the compiled app in this desktop session", nativeEnv)
+	}
+	d := newDriver()
+	require.NoError(t, d.ready())
+	executable, err := buildTestApp(repoRoot(t), t.TempDir())
+	require.NoError(t, err)
+	return d, executable
+}
+
+func TestNative(t *testing.T) {
+	d, executable := nativeApp(t)
+	before := realProfile(t)
+
+	start := func(t *testing.T, scenario string, p *provider) *app {
+		a, err := launch(d, executable, scenario, p.endpoint(), fixtureRoot(t), t.ArtifactDir())
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, a.cleanUp()) })
+		return a
+	}
+
+	t.Run("first run shows setup", func(t *testing.T) {
+		p := newProvider()
+		t.Cleanup(p.Close)
+		a := start(t, desktoptest.FirstRun, p)
+		require.NoError(t, a.waitFor(Heading, "Welcome", readyTimeout))
+		require.NoError(t, a.waitFor(Select, "Provider", time.Second))
+		require.NoError(t, a.quit())
+	})
+
+	t.Run("chat answers and survives a restart", func(t *testing.T) {
+		p := newProvider()
+		t.Cleanup(p.Close)
+		a := start(t, desktoptest.Chat, p)
+		require.NoError(t, a.waitFor(TextBox, "Message", readyTimeout))
+		require.NoError(t, a.write("Message", "Hello from the native driver", readyTimeout))
+		require.NoError(t, a.press(Button, "Send message", 5*time.Second))
+		require.NoError(t, a.waitFor(Text, scriptedReply, readyTimeout))
+		require.NoError(t, a.quit())
+		assert.Positive(t, p.served())
+
+		again, err := launch(d, executable, desktoptest.Chat, p.endpoint(), a.root, t.TempDir())
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, again.cleanUp()) })
+		require.NoError(t, again.waitFor(TextBox, "Message", readyTimeout))
+		require.NoError(t, again.quit())
+	})
+
+	t.Run("a timeout leaves evidence", func(t *testing.T) {
+		p := newProvider()
+		t.Cleanup(p.Close)
+		a := start(t, desktoptest.FirstRun, p)
+		require.NoError(t, a.waitFor(Heading, "Welcome", readyTimeout))
+		require.ErrorContains(t, a.waitFor(Button, "No such button", time.Second), "not done within 1s")
+		assert.FileExists(t, filepath.Join(a.evidence, "see-button-no-such-button.png"))
+		assert.FileExists(t, filepath.Join(a.evidence, "see-button-no-such-button.controls.json"))
+	})
+
+	assert.Equal(t, before, realProfile(t), "the signed-in user's own profile changed")
+}
+
+type fileState struct {
+	size     int64
+	modified time.Time
+}
+
+// realProfile records when the files every launch writes last changed in the
+// signed-in user's own profile. It never reads their contents. The lookup
+// ignores HOME so that an isolated test run still checks the real one.
+func realProfile(t *testing.T) map[string]fileState {
+	t.Helper()
+	account, err := user.Current()
+	require.NoError(t, err)
+	states := map[string]fileState{}
+	for _, path := range []string{
+		".manifold/config.yaml",
+		".manifold/credentials.json",
+		".manifold/secret.key",
+		".manifold/desktop-api.json",
+		".manifold/run/desktop.lock",
+		"Library/Application Support/Manifold/window-state.json",
+		"Library/WebKit/" + desktoptest.InstanceID,
+		"AppData/Roaming/Manifold/window-state.json",
+	} {
+		info, err := os.Stat(filepath.Join(account.HomeDir, filepath.FromSlash(path)))
+		if err != nil {
+			require.ErrorIs(t, err, fs.ErrNotExist)
+			continue
+		}
+		states[path] = fileState{info.Size(), info.ModTime()}
+	}
+	return states
+}

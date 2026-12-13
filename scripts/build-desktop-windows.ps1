@@ -22,6 +22,10 @@ $desktopBinDir = Join-Path $desktopBuildDir "bin"
 $distDir = Join-Path $projectRoot "dist"
 $appIcon = Join-Path $projectRoot "web\agentd-ui\src\assets\images\manifold_logo.png"
 
+if ($BuildTags -match "desktoptest") {
+    throw "desktoptest builds must not be packaged. Run 'go test ./tests/desktop' instead."
+}
+
 if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
     throw "Go is required and must be available on PATH."
 }

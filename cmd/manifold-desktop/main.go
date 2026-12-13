@@ -25,10 +25,7 @@ import (
 	"manifold/internal/profile"
 )
 
-const (
-	instanceID      = "com.intelligence.manifold.desktop"
-	shutdownTimeout = 10 * time.Second
-)
+const shutdownTimeout = 10 * time.Second
 
 func main() {
 	if err := run(); err != nil {
@@ -46,6 +43,9 @@ func run() error {
 			chromeDefault = false
 		}
 	})
+	if err := prepareProfile(); err != nil {
+		return err
+	}
 	configDir, err := config.DefaultConfigDir()
 	if err != nil {
 		return err

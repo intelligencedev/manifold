@@ -31,6 +31,10 @@ DESKTOP_PLATFORM ?= darwin/arm64
 DESKTOP_WINDOWS_ARCH ?= amd64
 DESKTOP_PACKAGE_SCRIPT := scripts/release/package-manifold-macos.sh
 DESKTOP_ENTITLEMENTS := $(DESKTOP_PROJECT_DIR)/packaging/darwin/Manifold.entitlements
+# The native tests build their own instrumented app. Nothing here may ship one.
+ifneq ($(findstring desktoptest,$(FORGE_BUILD_TAGS)),)
+$(error desktoptest builds must not be packaged: run `make test-desktop-native` instead)
+endif
 DESKTOP_CGO_LDFLAGS := $(shell go env CGO_LDFLAGS)
 ifeq ($(shell go env GOOS),darwin)
 DESKTOP_CGO_LDFLAGS += -framework UniformTypeIdentifiers
@@ -53,6 +57,7 @@ help:
 	@echo "  make test               # run tests with -race and generate coverage.out"
 	@echo "  make test-forge-harness # run deterministic Forge harness scenario tests"
 	@echo "  make test-mass          # run deterministic MASS loop tests (internal/mass)"
+	@echo "  make test-desktop-native # drive the compiled desktop app in this session"
 	@echo "  make modernize-diff     # preview Go modernizer changes"
 	@echo "  make modernize          # apply Go modernizer changes"
 	@echo "  make sonar-up            # start local SonarQube (http://localhost:19000)"
@@ -273,6 +278,11 @@ FRONTEND_SRC_DIST := $(FRONTEND_DIR)/dist
 FRONTEND_EMBED_DIR := internal/webui/dist
 PNPM := pnpm
 FEATURE_GATE ?= stable
+
+# Opens windows and takes keyboard focus. See tests/desktop/README.md.
+.PHONY: test-desktop-native
+test-desktop-native: frontend
+	MANIFOLD_DESKTOP_NATIVE=1 go test -count=1 -timeout 15m -artifacts -outputdir "$(abspath $(DIST))" -run TestNative -v ./tests/desktop
 
 .PHONY: build-manifold build-manifold-beta build-desktop
 build-manifold: frontend | $(DIST)

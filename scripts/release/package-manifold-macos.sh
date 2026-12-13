@@ -46,6 +46,10 @@ entitlements_path="${3:-cmd/manifold-desktop/packaging/darwin/Manifold.entitleme
 [[ -f "$app_path/Contents/Info.plist" ]] || fail "Info.plist not found in $app_path"
 [[ -x "$app_path/Contents/MacOS/Manifold" ]] || fail "Manifold executable not found in $app_path"
 
+if LC_ALL=C grep -q MANIFOLD_TEST_SCENARIO "$app_path/Contents/MacOS/Manifold"; then
+  fail "$app_path is a desktoptest build and must not be packaged"
+fi
+
 require_command unzip
 chrome_bundle="$app_path/Contents/Resources/Manifold-for-Chrome.zip"
 unzip -tqq "$chrome_bundle" || fail "Missing or corrupt Chrome extension archive"

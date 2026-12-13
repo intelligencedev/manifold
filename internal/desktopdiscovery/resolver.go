@@ -99,13 +99,25 @@ func Write(baseURL, token string) error {
 }
 
 // Remove deletes the discovery file on graceful shutdown so stale data does not
-// outlive the owning process. Absence is not an error.
+// outlive the owning process. It leaves a record published by another process
+// alone. Absence is not an error.
 func Remove() error {
 	path := DiscoveryFilePath()
 	if path == "" {
 		return nil
 	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var rec Discovery
+	if err := json.Unmarshal(data, &rec); err == nil && rec.PID != os.Getpid() {
+		return nil
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil

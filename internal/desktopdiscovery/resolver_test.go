@@ -1,9 +1,11 @@
 package desktopdiscovery
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -36,12 +38,39 @@ func TestResolver_InjectsTokenHeader(t *testing.T) {
 	}
 }
 
-func TestWriteRemoveRoundTrip(t *testing.T) {
+// isolateHome keeps the tests away from a running app's discovery record.
+func isolateHome(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+}
+
+func TestRemoveKeepsAnotherProcessRecord(t *testing.T) {
+	isolateHome(t)
 	path := DiscoveryFilePath()
-	if path == "" {
-		t.Skip("no home directory")
+	record, err := json.Marshal(Discovery{PID: os.Getppid(), BaseURL: "http://127.0.0.1:9999", Token: "owner"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	defer os.Remove(path)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Remove(); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	kept, err := os.ReadFile(path)
+	if err != nil || string(kept) != string(record) {
+		t.Fatalf("record = %q, err = %v, want it unchanged", kept, err)
+	}
+}
+
+func TestWriteRemoveRoundTrip(t *testing.T) {
+	isolateHome(t)
+	path := DiscoveryFilePath()
 
 	if err := Write("http://127.0.0.1:9999", "tok"); err != nil {
 		t.Fatalf("write: %v", err)

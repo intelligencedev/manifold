@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -20,9 +22,21 @@ import (
 	"manifold/internal/desktop"
 	"manifold/internal/desktopauth"
 	"manifold/internal/desktopdiscovery"
+	"manifold/internal/profile"
+)
+
+const (
+	instanceID      = "com.intelligence.manifold.desktop"
+	shutdownTimeout = 10 * time.Second
 )
 
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
 	sandboxMode := flag.String("sandbox", "", "Sandbox mode for this launch: enforced | permissive | off (overrides MANIFOLD_SANDBOX_MODE and exec.sandbox.mode; immutable for the process)")
 	chrome := flag.Bool("connected-chrome", false, "Enable the local Chrome pairing panel for this launch")
 	flag.Parse()
@@ -32,8 +46,34 @@ func main() {
 			chromeDefault = false
 		}
 	})
+	configDir, err := config.DefaultConfigDir()
+	if err != nil {
+		return err
+	}
+	return launcher{
+		lockDir: filepath.Join(configDir, "run"),
+		serve: func(lock *profile.Lock) error {
+			return serve(lock, serveOptions{
+				sandboxMode:   strings.TrimSpace(*sandboxMode),
+				chrome:        *chrome,
+				chromeDefault: chromeDefault,
+			})
+		},
+		handOff: handOff,
+	}.launch(context.Background(), flag.Args())
+}
+
+type serveOptions struct {
+	sandboxMode   string
+	chrome        bool
+	chromeDefault bool
+}
+
+// serve runs the app until the user quits. The caller owns lock and releases
+// it after serve returns, once every writer has stopped.
+func serve(lock *profile.Lock, opts serveOptions) error {
 	if err := configureDesktopRuntime(); err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	windowStore, err := desktop.NewWindowStateStore()
@@ -55,19 +95,19 @@ func main() {
 	desktopBrowser := desktop.NewBrowser()
 
 	backendURL := strings.TrimSpace(os.Getenv("MANIFOLD_DESKTOP_BACKEND_URL"))
-	if backendURL != "" && strings.TrimSpace(*sandboxMode) != "" {
-		log.Fatal("--sandbox cannot change the sandbox mode of a remote backend at MANIFOLD_DESKTOP_BACKEND_URL; launch that backend with --sandbox instead")
+	if backendURL != "" && opts.sandboxMode != "" {
+		return errors.New("--sandbox cannot change the sandbox mode of a remote backend at MANIFOLD_DESKTOP_BACKEND_URL; launch that backend with --sandbox instead")
 	}
 	accessToken := ""
 	var backend *agentd.Server
 	if backendURL == "" {
 		credentialStore, err := credentials.NewFileStore(config.DefaultCredentialsPath(), config.DefaultSecretsKeyPath())
 		if err != nil {
-			log.Fatal(err)
+			return err
 		}
 		accessToken, err = desktopauth.GenerateToken()
 		if err != nil {
-			log.Fatal(err)
+			return err
 		}
 		backend, err = agentd.Start(context.Background(), agentd.ServerOptions{
 			LoopbackOnly:           true,
@@ -75,16 +115,17 @@ func main() {
 			AccessToken:            accessToken,
 			PrimaryCredentialStore: credentialStore,
 			SingleUser:             true,
-			DesktopChrome:          *chrome,
-			DefaultDesktopChrome:   chromeDefault,
-			SandboxMode:            strings.TrimSpace(*sandboxMode),
+			DesktopChrome:          opts.chrome,
+			DefaultDesktopChrome:   opts.chromeDefault,
+			SandboxMode:            opts.sandboxMode,
 			MCPOAuthCompleted: func(serverID int64) {
 				nativeShell.emit(mcpOAuthCompletedEvent, serverID)
 			},
 		})
 		if err != nil {
-			log.Fatal(err)
+			return err
 		}
+		defer shutdownBackend(backend)
 		backendURL = backend.URL()
 		// Publish the live endpoint + token atomically so external agents and
 		// internal self-call tools can authenticate. Overwrites any stale file
@@ -92,25 +133,28 @@ func main() {
 		if err := desktopdiscovery.Write(backendURL, accessToken); err != nil {
 			log.Printf("desktop discovery write failed: %v", err)
 		}
-		defer shutdownBackend(backend)
+		defer func() {
+			if err := desktopdiscovery.Remove(); err != nil {
+				log.Printf("remove desktop discovery: %v", err)
+			}
+		}()
 	}
-	defer desktopdiscovery.Remove()
 
 	handler, err := desktop.NewHandler(desktop.Options{
 		BackendURL:  backendURL,
 		AccessToken: accessToken,
 	})
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	projectMounts, err := desktop.NewProjectMounts(backendURL, accessToken)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	chatAttachments := desktop.NewChatAttachments()
 	streams, err := desktop.NewStreams(backendURL, accessToken)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	microphonePermissions := desktop.NewMicrophonePermissions()
 
@@ -118,7 +162,7 @@ func main() {
 	if backend != nil {
 		bindings = append(bindings, backend.ChatTerminals())
 	}
-	err = wails.Run(&options.App{
+	return wails.Run(&options.App{
 		Title:       "Manifold",
 		Width:       windowState.Width,
 		Height:      windowState.Height,
@@ -137,7 +181,7 @@ func main() {
 			A: 255,
 		},
 		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId: "com.intelligence.manifold.desktop",
+			UniqueId: instanceID,
 			OnSecondInstanceLaunch: func(instance options.SecondInstanceData) {
 				for _, argument := range instance.Args {
 					if desktopNavigation.OpenURL(argument) {
@@ -162,9 +206,17 @@ func main() {
 			}
 			projectMounts.Startup(ctx)
 			chatAttachments.Startup(ctx)
+			// The window exists and Wails holds its single-instance lock, so
+			// later launches can hand over from here on.
+			if err := lock.MarkReady(); err != nil {
+				log.Printf("accept later launches: %v", err)
+			}
 		},
 		OnBeforeClose: nativeShell.beforeClose,
 		OnShutdown: func(context.Context) {
+			if err := lock.MarkClosing(); err != nil {
+				log.Printf("stop accepting later launches: %v", err)
+			}
 			desktopNotifications.Shutdown()
 			shutdownBackend(backend)
 		},
@@ -186,16 +238,13 @@ func main() {
 		},
 		Bind: bindings,
 	})
-	if err != nil {
-		log.Fatal(err)
-	}
 }
 
 func shutdownBackend(backend *agentd.Server) {
 	if backend == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := backend.Shutdown(ctx); err != nil {
 		log.Printf("shutdown Manifold backend: %v", err)

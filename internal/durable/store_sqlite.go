@@ -629,12 +629,20 @@ func (s *SQLiteStore) CompleteTask(ctx context.Context, taskID, runID string, re
 	cmd, err := tx.ExecContext(ctx, `
 UPDATE durable_tasks
 SET status = 'completed', result = ?, updated_at = ?, completed_at = ?
-WHERE id = ? AND status <> 'cancelled'`, string(nullJSON(result)), now, now, taskID)
+WHERE id = ? AND status = 'running'
+  AND EXISTS (
+	SELECT 1 FROM durable_runs r
+	WHERE r.id = ? AND r.task_id = durable_tasks.id AND r.status = 'running'
+  )`, string(nullJSON(result)), now, now, taskID, runID)
 	if err != nil {
 		return err
 	}
-	if rows, _ := cmd.RowsAffected(); rows == 0 {
-		return ErrCancelled
+	rows, err := cmd.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return sqliteRejectedWriteError(ctx, tx, taskID)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE durable_runs SET status = 'completed', completed_at = ? WHERE id = ? AND task_id = ?`, now, runID, taskID); err != nil {
 		return err
@@ -643,6 +651,23 @@ WHERE id = ? AND status <> 'cancelled'`, string(nullJSON(result)), now, now, tas
 		return err
 	}
 	return s.AppendCompletionEvent(ctx, taskID, "task_completed", result)
+}
+
+// sqliteRejectedWriteError explains why an attempt-guarded update matched no
+// row. It runs in the transaction of that update, so the answer cannot race it.
+func sqliteRejectedWriteError(ctx context.Context, tx *sql.Tx, taskID string) error {
+	var status string
+	err := tx.QueryRowContext(ctx, `SELECT status FROM durable_tasks WHERE id = ?`, taskID).Scan(&status)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return ErrTaskNotFound
+	case err != nil:
+		return err
+	case TaskStatus(status) == TaskStatusCancelled:
+		return ErrCancelled
+	default:
+		return ErrStaleRun
+	}
 }
 
 func (s *SQLiteStore) AppendCompletionEvent(ctx context.Context, taskID, name string, result json.RawMessage) error {

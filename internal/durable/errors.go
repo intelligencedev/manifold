@@ -11,5 +11,8 @@ var (
 	ErrSuspended       = errors.New("durable task suspended")
 	ErrCancelled       = errors.New("durable task cancelled")
 	ErrInvalidState    = errors.New("durable task state does not allow this operation")
-	ErrDeadlock        = errors.New("durable child wait would deadlock")
+	// ErrStaleRun rejects a write from an attempt that no longer owns its task,
+	// for example after its lease expired and another worker claimed the task.
+	ErrStaleRun = errors.New("durable run no longer owns the task")
+	ErrDeadlock = errors.New("durable child wait would deadlock")
 )

@@ -317,12 +317,15 @@ func (s *MemoryStore) CompleteTask(_ context.Context, taskID, runID string, resu
 	if task.Status == TaskStatusCancelled {
 		return ErrCancelled
 	}
+	run, ok := s.runs[runID]
+	if !ok || run.TaskID != taskID || run.Status != RunStatusRunning || task.Status != TaskStatusRunning {
+		return ErrStaleRun
+	}
 	task.Status = TaskStatusCompleted
 	task.Result = append(json.RawMessage(nil), result...)
 	task.CompletedAt = &now
 	task.UpdatedAt = now
 	s.tasks[taskID] = task
-	run := s.runs[runID]
 	run.Status = RunStatusCompleted
 	run.CompletedAt = &now
 	s.runs[runID] = run

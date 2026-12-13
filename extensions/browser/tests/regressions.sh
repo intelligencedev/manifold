@@ -3,6 +3,9 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 export CHROME_PATH=/usr/bin/false BROWSER=/usr/bin/false GOTOOLCHAIN=local
+unset MANIFOLD_TEST_BROWSER
+go test -race -count=1 -timeout 90s ./internal/browser/...
+go test -race -count=1 ./internal/agent ./internal/agentd ./internal/llm/openai -run '^Test(BrowserManagedTurn|BrowserSessionConsent|BrowserFragmentedArguments)$'
 go test -race -count=1 ./cmd/browser-eval ./cmd/manifold-browser-host
 go test -count=1 ./internal/config ./internal/tools/web ./internal/tools/cli ./internal/tools/discovery \
   ./internal/mcpclient ./internal/agent ./internal/agentd ./internal/llm ./internal/llm/openai \
@@ -16,6 +19,7 @@ if [ "$(uname -s)" = Darwin ]; then
   codesign --verify --strict "$out/host"
 fi
 node extensions/browser/tests/native.cjs "$out/host"
+python3 extensions/browser/package_probe.py "$out/host"
 if [ -n "${MANIFOLD_TEST_HEADLESS_SHELL:-}" ]; then
   go test -count=1 ./internal/tools/web -run '^TestBackgroundFrameWarmup$' -v
 else

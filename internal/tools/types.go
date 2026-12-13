@@ -260,7 +260,10 @@ func (r *defaultRegistry) Schemas() []llm.ToolSchema {
 		t := r.byName[name]
 		schema := t.JSONSchema()
 		schema = EnsureToolSchemaTitle(schema, name)
-		schema = addCommonWarppIO(schema)
+		// Browser requests have a strict tagged schema and cannot forward WARPP output.
+		if name != "browser" {
+			schema = addCommonWarppIO(schema)
+		}
 		out = append(out, llm.ToolSchema{
 			Name:        name,
 			Title:       strFrom(schema["title"]),
@@ -326,7 +329,7 @@ func (r *defaultRegistry) Dispatch(ctx context.Context, name string, raw json.Ra
 		observability.LoggerWithTrace(ctx).Error().Str("tool", name).Msg("tool_not_found")
 		return []byte(`{"error":"tool not found"}`), nil
 	}
-	if r.logPayloads {
+	if r.logPayloads && name != "browser" && name != "multi_tool_use_parallel" {
 		redactedArgs := observability.RedactJSON(raw)
 		event := observability.LoggerWithTrace(ctx).Debug().Str("tool", name)
 		if json.Valid(redactedArgs) {
@@ -346,7 +349,7 @@ func (r *defaultRegistry) Dispatch(ctx context.Context, name string, raw json.Ra
 		return b, nil
 	}
 	b, _ := json.Marshal(val)
-	if r.logPayloads {
+	if r.logPayloads && name != "browser" && name != "multi_tool_use_parallel" {
 		observability.LoggerWithTrace(ctx).Debug().Str("tool", name).RawJSON("payload", observability.RedactJSON(b)).Msg("tool_ok")
 	}
 	return b, nil

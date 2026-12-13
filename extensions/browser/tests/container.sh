@@ -8,8 +8,10 @@ test "$(ls /sys/class/net)" = lo
 export HOME=$(mktemp -d)
 cd "$HOME"
 tar --warning=no-unknown-keyword -xf -
-sed -i 's/"tabGroups"/"tabGroups", "alarms"/' chrome/manifest.json
+sed -i 's/"tabGroups"/"tabGroups", "alarms", "scripting", "webNavigation"/' chrome/manifest.json
 cp tests/installed.js chrome/worker.js
+# Only this throwaway, network-isolated build trusts the test HTTP server.
+sed "s|!origin.startsWith('https://')|origin !== 'http://127.0.0.1:49321'|" shared/leases.js > chrome/leases.js
 dir="$HOME/.config/chromium/NativeMessagingHosts"
 mkdir -p "$dir"
 sed "s|@HOST@|$HOME/host|" chrome/host.json.in > "$dir/dev.manifold.probe.json"

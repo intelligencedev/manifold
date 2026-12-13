@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Manifold for Chrome</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        width: 334px;
+        margin: 0;
+        padding: 20px;
+        background: #131517;
+        color: #f4efe5;
+        font: 14px/1.45 system-ui;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 17px;
+        font-weight: 600;
+      }
+      header span {
+        color: #f4b447;
+        font-size: 21px;
+      }
+      p {
+        color: #c8c1b3;
+      }
+      strong {
+        display: block;
+        overflow-wrap: anywhere;
+        margin: 12px 0;
+        color: #f4b447;
+      }
+      select,
+      input,
+      button {
+        border: 1px solid #555047;
+        border-radius: 7px;
+        padding: 10px;
+        width: 100%;
+        margin-top: 8px;
+        font: inherit;
+      }
+      input {
+        background: #222428;
+        color: inherit;
+      }
+      button {
+        background: #edaa35;
+        color: #191510;
+        cursor: pointer;
+        font-weight: 600;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px solid white;
+      }
+      #stop {
+        background: transparent;
+        color: #f5b976;
+      }
+      small {
+        color: #bcb5aa;
+      }
+    </style>
+  </head>
+  <body>
+    <header><span>M</span> Manifold for Chrome</header>
+    <section id="scope">
+      <label
+        >Website access<select id="mode">
+          <option value="wide">All HTTPS websites · read only</option>
+          <option value="single">This site only</option>
+        </select></label
+      >
+      <label id="exclude"
+        >Exclude domains for this connection
+        <input
+          id="blocked"
+          placeholder="bank.example, mail.example"
+          autocomplete="off"
+      /></label>
+    </section>
+    <strong id="site"></strong>
+    <p role="status" id="status">Checking connection…</p>
+    <button id="grant" hidden>Allow access to this site</button>
+    <form hidden>
+      <label
+        >One-time key from Settings → Browser
+        <input
+          type="password"
+          id="code"
+          required
+          autocomplete="off"
+          spellcheck="false"
+          maxlength="128"
+          placeholder="Paste the key here"
+      /></label>
+      <p>
+        Approved chats use this profile’s sign-ins in background tabs. The model
+        receives page text. All-site access includes delegated specialists.
+      </p>
+      <button>Connect Chrome</button>
+    </form>
+    <button id="stop" hidden>Disconnect</button>
+    <p>
+      <small
+        >Tab groups stay open when access ends. Chrome may retain site
+        permission. Manage it in the extension’s Site access settings.</small
+      >
+    </p>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

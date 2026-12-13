@@ -1,6 +1,7 @@
 package desktopauth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -21,6 +22,11 @@ func GenerateToken() (string, error) {
 	}
 	return base64.RawURLEncoding.EncodeToString(data), nil
 }
+
+type verifiedKey struct{}
+
+// Verified reports whether the desktop token middleware authenticated this request.
+func Verified(r *http.Request) bool { return r.Context().Value(verifiedKey{}) == true }
 
 // Middleware requires the process-local token for desktop backend requests.
 func Middleware(token string, next http.Handler) http.Handler {
@@ -54,7 +60,7 @@ func Middleware(token string, next http.Handler) http.Handler {
 			http.Error(response, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		next.ServeHTTP(response, request)
+		next.ServeHTTP(response, request.WithContext(context.WithValue(request.Context(), verifiedKey{}, true)))
 	})
 }
 

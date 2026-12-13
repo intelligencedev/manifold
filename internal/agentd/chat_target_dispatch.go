@@ -101,6 +101,7 @@ func (a *app) describeChatTarget(req chatTargetDescribeRequest) (chatTargetDescr
 			Build: func(ctx context.Context) chatEngineBuildResult {
 				return a.buildSpecialistChatEngine(ctx, chatEngineBuildRequest{
 					Name:                 req.Target.SpecialistName,
+					ChatChrome:           a.chromeBrowser,
 					SystemPromptOverride: req.SystemPromptOverride,
 					SessionID:            req.SessionID,
 					ProjectID:            req.ProjectID,

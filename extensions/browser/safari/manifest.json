@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Manifold Safari health probe",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "permissions": [
     "nativeMessaging"
   ],
@@ -12,5 +12,5 @@
     "default_title": "Manifold Safari health probe",
     "default_popup": "health.html"
   },
-  "description": "Local worker and native messaging check. No website access."
+  "description": "Local connection check and opt-in tab and window counts. No website access."
 }

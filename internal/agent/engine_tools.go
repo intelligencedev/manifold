@@ -7,8 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
 	"manifold/internal/agent/inputrequest"
 	"manifold/internal/agent/memory"
+	"manifold/internal/browser"
 	"manifold/internal/durable"
 	"manifold/internal/graphscope"
 	"manifold/internal/llm"
@@ -18,11 +25,6 @@ import (
 	"manifold/internal/sandbox"
 	"manifold/internal/tools"
 	"manifold/internal/tools/tts"
-	"runtime/debug"
-	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
 )
 
 func (e *Engine) ensureToolCallIDs(msgs []llm.Message, toolCalls []llm.ToolCall) []llm.ToolCall {
@@ -143,10 +145,11 @@ func (e *Engine) dispatchToolsAtStep(ctx context.Context, msgs []llm.Message, to
 			continue
 		}
 
+		args := safeBrowserArgs(tc.Name, tc.Args)
 		if e.OnToolStartWithTitle != nil {
-			e.OnToolStartWithTitle(tc.Name, e.toolTitle(tc.Name), tc.Args, tc.ID)
+			e.OnToolStartWithTitle(tc.Name, e.toolTitle(tc.Name), args, tc.ID)
 		} else if e.OnToolStart != nil {
-			e.OnToolStart(tc.Name, tc.Args, tc.ID)
+			e.OnToolStart(tc.Name, args, tc.ID)
 		}
 
 		dispatchCtx := e.toolDispatchContext(ctx, tc)
@@ -176,7 +179,7 @@ func (e *Engine) dispatchToolsAtStep(ctx context.Context, msgs []llm.Message, to
 	// Invoke OnTurnMessage for each tool response message
 	if e.OnTurnMessage != nil {
 		for _, toolMsg := range results {
-			e.OnTurnMessage(toolMsg)
+			e.OnTurnMessage(browserSafeEvent(toolMsg))
 		}
 	}
 	return append(msgs, results...), nil
@@ -321,7 +324,12 @@ func (e *Engine) executeToolCallForStep(ctx context.Context, tc llm.ToolCall, st
 				return llm.Message{}, err
 			}
 		}
-		if err := e.saveCheckpoint(ctx, toolCheckpointKey(step, tc.ID), toolMsg); err != nil {
+		saved := toolMsg
+		if browserCall(tc.Name, tc.Args) {
+			saved.Content = `{"error":"stale_browser_binding","reason":"observation expired; obtain fresh consent"}`
+			saved.Images = nil
+		}
+		if err := e.saveCheckpoint(ctx, toolCheckpointKey(step, tc.ID), saved); err != nil {
 			observability.LoggerWithTrace(ctx).Warn().Err(err).Str("tool", tc.Name).Str("tool_id", tc.ID).Int("step", step).Msg("engine_tool_checkpoint_save_failed")
 		}
 	}
@@ -353,12 +361,12 @@ func (e *Engine) executeToolCall(ctx context.Context, tc llm.ToolCall) llm.Messa
 // corrupt its JSON and next_offset_bytes contract. Downstream budget passes
 // and provider adapters rely on this bound and do not clip tool results again.
 func (e *Engine) toolResultMessage(ctx context.Context, tc llm.ToolCall, payload []byte) llm.Message {
-	payload, images := splitToolImages(tc.Name, payload)
+	payload, images := splitRunImages(ctx, tc.Name, payload)
 	if tc.Name == resultReadName {
 		images = restoredScreenshot(ctx, payload)
 	}
 	content := string(payload)
-	archived := len(images) == 0 && e.archiveResult(ctx, tc, content)
+	archived := !browserCall(tc.Name, tc.Args) && len(images) == 0 && e.archiveResult(ctx, tc, content)
 	if e.ToolOutputTokenLimit >= 0 && tc.Name != "file_read" && tc.Name != resultReadName {
 		if clipped, ok := budget.ClipToolOutput(content, e.ToolOutputTokenLimit); ok {
 			observability.LoggerWithTrace(ctx).Info().
@@ -374,7 +382,7 @@ func (e *Engine) toolResultMessage(ctx context.Context, tc llm.ToolCall, payload
 			}
 		}
 	}
-	return llm.Message{Role: "tool", Content: content, ToolID: tc.ID, Images: images}
+	return llm.Message{Role: "tool", Content: content, ToolID: tc.ID, Images: images, BrowserEvidence: browserCall(tc.Name, tc.Args)}
 }
 
 func (e *Engine) executeToolCallPayload(ctx context.Context, tc llm.ToolCall) (payload []byte, err error) {
@@ -411,7 +419,11 @@ func (e *Engine) executeToolCallPayload(ctx context.Context, tc llm.ToolCall) (p
 		return e.runDelegatedTool(ctx, tc), nil
 	}
 
+	ctx = browser.WithCall(ctx, tc.ID)
 	redactedArgs := observability.RedactJSON(tc.Args)
+	if browserCall(tc.Name, tc.Args) {
+		redactedArgs = []byte("{}")
+	}
 	event := observability.LoggerWithTrace(ctx).Info().Str("tool", tc.Name)
 	if json.Valid(redactedArgs) {
 		event = event.RawJSON("args", redactedArgs)
@@ -445,6 +457,9 @@ func (e *Engine) evaluateToolPolicy(ctx context.Context, tc llm.ToolCall) policy
 	})
 	if err != nil {
 		observability.LoggerWithTrace(ctx).Warn().Err(err).Str("tool", tc.Name).Msg("policy_tool_call_evaluation_failed")
+		if tc.Name == "browser" {
+			return policy.Decision{Allowed: false, Message: "Browser policy unavailable"}
+		}
 		return policy.Decision{Allowed: true}
 	}
 	if !decision.Allowed {
@@ -654,7 +669,56 @@ func (e *Engine) toolTitle(name string) string {
 	return tools.ToolTitle(e.Tools, name)
 }
 
+func browserCall(name string, args []byte) bool {
+	if name == "browser" {
+		return true
+	}
+	if name != "multi_tool_use_parallel" && name != "multi_tool_use.parallel" {
+		return false
+	}
+	var uses struct {
+		Tools []struct {
+			Name string `json:"recipient_name"`
+		} `json:"tool_uses"`
+	}
+	if json.Unmarshal(args, &uses) != nil || len(uses.Tools) == 0 {
+		return true
+	}
+	for _, u := range uses.Tools {
+		if strings.Contains(u.Name, "browser") {
+			return true
+		}
+	}
+	return false
+}
+
+// Never pass page observations, images, or draft arguments to persistence
+// callbacks. The provider receives the unmodified run-local message.
+func browserSafeEvent(m llm.Message) llm.Message {
+	if m.BrowserEvidence {
+		m.Content = `{"browser":"private observation"}`
+		m.Images = nil
+	}
+	for _, c := range m.ToolCalls {
+		if browserCall(c.Name, c.Args) {
+			m.ToolCalls = append([]llm.ToolCall(nil), m.ToolCalls...)
+			for i, call := range m.ToolCalls {
+				m.ToolCalls[i].Args = safeBrowserArgs(call.Name, call.Args)
+			}
+			break
+		}
+	}
+	return m
+}
+func safeBrowserArgs(name string, args []byte) []byte {
+	if browserCall(name, args) {
+		return []byte("{}")
+	}
+	return args
+}
+
 func (e *Engine) emitToolResult(name string, args []byte, result []byte, toolID string) {
+	args = safeBrowserArgs(name, args)
 	if e.OnToolWithTitle != nil {
 		e.OnToolWithTitle(name, e.toolTitle(name), args, result, toolID)
 		return

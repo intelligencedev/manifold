@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"manifold/internal/agent/inputrequest"
+	"manifold/internal/browser"
 	"manifold/internal/durable"
 	"manifold/internal/observability"
 	"manifold/internal/tools"
@@ -334,7 +335,7 @@ func (e parallelExecution) dispatch(ctx context.Context, call preparedParallelCa
 			return payload, nil
 		}
 	}
-	return e.registry.Dispatch(ctx, call.toolName, argsPayload)
+	return e.registry.Dispatch(browser.WithCall(ctx, call.toolCallID), call.toolName, argsPayload)
 }
 
 func withNestedToolMetadata(ctx context.Context, toolCallID string) context.Context {

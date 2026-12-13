@@ -116,6 +116,12 @@ func loadMainConfig(path string, cfg *Config) error {
 	}
 
 	var aliases struct {
+		Browser struct {
+			Enabled *bool `yaml:"enabled"`
+			Chrome  struct {
+				Enabled *bool `yaml:"enabled"`
+			} `yaml:"chrome"`
+		} `yaml:"browser"`
 		OutputTruncateByte int                   `yaml:"outputTruncateByte"`
 		Memory             *MemoryConfig         `yaml:"memory"`
 		EvolvingMemory     *EvolvingMemoryConfig `yaml:"evolvingMemory"`
@@ -128,6 +134,8 @@ func loadMainConfig(path string, cfg *Config) error {
 	if err := yaml.Unmarshal(data, &aliases); err != nil {
 		return fmt.Errorf("%s: could not parse configuration aliases: %w", path, err)
 	}
+	master, chrome := aliases.Browser.Enabled, aliases.Browser.Chrome.Enabled
+	cfg.Browser.ChromeExplicitlyDisabled = (master != nil && !*master) || (chrome != nil && !*chrome)
 	if cfg.OutputTruncateByte == 0 && aliases.OutputTruncateByte > 0 {
 		cfg.OutputTruncateByte = aliases.OutputTruncateByte
 	}

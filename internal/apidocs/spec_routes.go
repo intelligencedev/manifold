@@ -59,6 +59,33 @@ func routeCatalogPart1() []routeSpec {
 
 func routeCatalogPart2() []routeSpec {
 	return []routeSpec{
+		{path: "/api/browser/safari/session", operations: []operationSpec{
+			jsonOp(http.MethodGet, "Browser", "Inspect local Safari count permission", true, withQuery(qp("session_id", "string", "Chat session", true))),
+			jsonOp(http.MethodPost, "Browser", "Redeem a companion count code for one run", true, withQuery(qp("session_id", "string", "Chat session", true)), withRequestBody("json")),
+			jsonOp(http.MethodDelete, "Browser", "Revoke Safari count permission", true, withQuery(qp("session_id", "string", "Chat session", true))),
+		}},
+		{path: "/api/browser/safari/health", operations: []operationSpec{
+			jsonOp(http.MethodPost, "Browser", "Check the paired Safari profile", true, withDescription("Local single-user desktop only. Set X-Manifold-Browser to 1. Returns a snapshot without granting access.")),
+		}},
+		{path: "/api/browser/chrome/connection", operations: []operationSpec{
+			jsonOp(http.MethodGet, "Browser", "Check desktop Chrome pairing", true),
+			jsonOp(http.MethodPost, "Browser", "Create a one-time Chrome invitation", true, withDescription("Local desktop only. Requires X-Manifold-Browser set to 1. Keep the response secret.")),
+			jsonOp(http.MethodDelete, "Browser", "Disconnect Chrome and revoke grants", true),
+		}},
+		{path: "/api/browser/chrome/session", operations: []operationSpec{
+			jsonOp(http.MethodGet, "Browser", "Inspect Chrome consent", true, withQuery(qp("session_id", "string", "Chat session", true))),
+			jsonOp(http.MethodPost, "Browser", "Authorize Chrome for this chat and project or decide a draft", true, withQuery(qp("session_id", "string", "Chat session", true)), withRequestBody("json")),
+			jsonOp(http.MethodDelete, "Browser", "Stop Chrome access for this chat", true, withQuery(qp("session_id", "string", "Chat session", true))),
+		}},
+		{path: "/api/browser/settings", operations: []operationSpec{
+			jsonOp(http.MethodGet, "Browser", "Read isolated browser preferences", true),
+			jsonOp(http.MethodPatch, "Browser", "Update isolated browser preferences", true, withRequestBody("json"), withDescription("Pass revision, paused, textOnly and noEdits and set X-Manifold-Browser to 1. Stops the owner's existing leases.")),
+		}},
+		{path: "/api/browser/session", operations: []operationSpec{
+			jsonOp(http.MethodGet, "Browser", "Inspect isolated browser consent", true, withQuery(qp("session_id", "string", "Chat session", true)), withDescription("Returns 204 when managed browsing is disabled.")),
+			jsonOp(http.MethodPost, "Browser", "Grant one isolated run", true, withQuery(qp("session_id", "string", "Chat session", true)), withRequestBody("json"), withDescription("Set X-Manifold-Browser to 1. Pass project and origin to arm, or project, review and accept to resolve a pending edit.")),
+			jsonOp(http.MethodDelete, "Browser", "Stop isolated browsing", true, withQuery(qp("session_id", "string", "Chat session", true)), withDescription("Set X-Manifold-Browser to 1.")),
+		}},
 		{path: "/api/decisions/defaults", operations: []operationSpec{
 			jsonOp(http.MethodGet, "Decisions", "Decision endpoint presets", true),
 		}},

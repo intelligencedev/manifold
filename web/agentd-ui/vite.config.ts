@@ -80,6 +80,11 @@ export default defineConfig(({ mode }) => {
       : undefined,
     test: {
       environment: "jsdom",
+      ...(process.env.MANIFOLD_TEST_SETTINGS_URL && {
+        environmentOptions: {
+          jsdom: { url: process.env.MANIFOLD_TEST_SETTINGS_URL },
+        },
+      }),
       globals: true,
       setupFiles: "./tests/setupTests.ts",
       include: ["tests/**/*.spec.ts", "tests/**/*.test.ts"],

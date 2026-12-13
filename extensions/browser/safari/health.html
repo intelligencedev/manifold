@@ -2,10 +2,15 @@
 <meta charset="utf-8">
 <title>Manifold Safari probe</title>
 <style>
-  :root { color-scheme: light dark }
-  body { font: 14px system-ui; width: 320px; margin: 16px }
-  h1 { font-size: 17px }
+ :root {color-scheme:light dark}
+ body {font:14px system-ui;width:330px;margin:18px}
+ h1 {font-size:18px}
+ input,button {font:inherit;padding:6px}
+ input {width:145px}
+ small {display:block;margin-top:14px;opacity:.8}
 </style>
 <h1>Manifold Safari probe</h1>
-<p id="status" aria-live="polite">Checking the local worker…</p>
+<p id="status" aria-live="polite">Checking this Safari profile…</p>
+<form hidden><input type="password" autocomplete="off" inputmode="numeric" maxlength="8" pattern="[0-9]{8}" required placeholder="8-digit code" aria-label="Pairing code"> <button>Pair profile</button></form>
+<small>Connection checks and optional normal tab and window counts. No website access.</small>
 <script src="health.js"></script>

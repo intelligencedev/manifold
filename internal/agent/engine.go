@@ -12,6 +12,7 @@ import (
 	"manifold/internal/agent/memory/decision"
 	"manifold/internal/agent/prompts"
 	"manifold/internal/agent/skillstate"
+	"manifold/internal/browser"
 	"manifold/internal/llm"
 	"manifold/internal/policy"
 	"manifold/internal/tools"
@@ -32,7 +33,9 @@ type RunCheckpointer interface {
 }
 
 type Engine struct {
-	OutcomeSource memory.OutcomeSource
+	ChromeBrowser  *browser.Chrome
+	SafariSessions *browser.SafariSessions
+	OutcomeSource  memory.OutcomeSource
 	// ToolSourceMessageID resolves the persisted chat message for a unique call in this run.
 	ToolSourceMessageID func(callID string) string
 	memoryCandidates    []memory.RenderedPassage

@@ -1892,6 +1892,11 @@
         @save="saveConfigGroup"
       />
 
+      <div v-if="activeSection === 'browser'" class="space-y-8">
+        <ChromeConnection installer />
+        <BrowserSettingsPanel />
+      </div>
+
       <!-- Integrations -->
       <template v-if="activeSection === 'integrations'">
         <fieldset class="space-y-4">
@@ -1979,6 +1984,8 @@ import ConfigGroupsForm, {
   type ConfigGroup,
 } from "@/components/settings/ConfigGroupsForm.vue";
 import ExecutionPolicyEditor from "@/components/settings/ExecutionPolicyEditor.vue";
+import ChromeConnection from "@/components/settings/ChromeConnection.vue";
+import BrowserSettingsPanel from "@/components/settings/BrowserSettingsPanel.vue";
 import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
 import TtsSettingsPanel from "@/components/settings/TtsSettingsPanel.vue";
@@ -2864,6 +2871,7 @@ type SectionKey =
   | "web"
   | "databases"
   | "runtime"
+  | "browser"
   | "decisions"
   | "integrations"
   | "mcp"
@@ -2882,6 +2890,7 @@ const sections: { key: SectionKey; label: string }[] = [
   { key: "web", label: "Search & Web" },
   { key: "databases", label: "Databases" },
   { key: "runtime", label: "Runtime & Tools" },
+  { key: "browser", label: "Browser" },
   { key: "decisions", label: "Decisions" },
   { key: "integrations", label: "Integrations" },
   { key: "mcp", label: "MCP Servers" },
@@ -3043,6 +3052,7 @@ const sectionDescriptions: Record<SectionKey, string> = {
   web: "Search service integration exposed to tools/UI.",
   databases: "Primary, search, vector, and graph database connection settings.",
   runtime: "Harness, tokenization, evaluation, and agent-runtime controls.",
+  browser: "Manage Chrome, isolated browsing and Safari for your chats.",
   decisions: "Default endpoint and model for decision requests.",
   integrations: "Authentication, messaging, and speech configuration.",
   mcp: "Manage Model Context Protocol servers and connections.",

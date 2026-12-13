@@ -295,7 +295,15 @@ else
 build-desktop-app: build-desktop-app-macos
 endif
 
-build-desktop-app-macos: frontend | $(DIST)
+# Copy only the reviewed runtime files, never a local Chrome profile or build debris.
+.PHONY: package-chrome-extension
+package-chrome-extension: | $(DIST)
+	@mkdir -p $(DIST)
+	@out="$$(mktemp -d "$(abspath $(DIST))/chrome.XXXXXX")" && \
+	(cd extensions/browser/connected && zip -q -X "$$out/Manifold-for-Chrome.zip" manifest.json driver.js page.js popup.html popup.js protocol.js worker.js) && \
+	mv "$$out/Manifold-for-Chrome.zip" "$(DIST)/Manifold-for-Chrome.zip" && rmdir "$$out"
+
+build-desktop-app-macos: frontend package-chrome-extension | $(DIST)
 	@echo "Packaging Wails macOS application ($(DESKTOP_PLATFORM)) -> $(DIST)/Manifold.app"
 	rm -rf $(DESKTOP_PROJECT_DIR)/build/bin $(DIST)/Manifold.app
 	mkdir -p $(DESKTOP_PROJECT_DIR)/build/darwin
@@ -303,6 +311,8 @@ build-desktop-app-macos: frontend | $(DIST)
 	cp $(DESKTOP_PROJECT_DIR)/packaging/darwin/Info.plist $(DESKTOP_PROJECT_DIR)/build/darwin/Info.plist
 	cd $(DESKTOP_PROJECT_DIR) && CGO_LDFLAGS="$(DESKTOP_CGO_LDFLAGS)" $(WAILS) build -s -m -nosyncgomod -skipbindings -platform "$(DESKTOP_PLATFORM)" -tags "$(FORGE_BUILD_TAGS)" -trimpath
 	cp -R $(DESKTOP_PROJECT_DIR)/build/bin/Manifold.app $(DIST)/Manifold.app
+	mkdir -p $(DIST)/Manifold.app/Contents/Resources
+	cp $(DIST)/Manifold-for-Chrome.zip $(DIST)/Manifold.app/Contents/Resources/
 	codesign --force --deep --sign - $(DIST)/Manifold.app
 	@echo "Wails macOS application package complete"
 

@@ -24,7 +24,14 @@ import (
 
 func main() {
 	sandboxMode := flag.String("sandbox", "", "Sandbox mode for this launch: enforced | permissive | off (overrides MANIFOLD_SANDBOX_MODE and exec.sandbox.mode; immutable for the process)")
+	chrome := flag.Bool("connected-chrome", false, "Enable the local Chrome pairing panel for this launch")
 	flag.Parse()
+	chromeDefault := true
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "connected-chrome" {
+			chromeDefault = false
+		}
+	})
 	if err := configureDesktopRuntime(); err != nil {
 		log.Fatal(err)
 	}
@@ -68,6 +75,8 @@ func main() {
 			AccessToken:            accessToken,
 			PrimaryCredentialStore: credentialStore,
 			SingleUser:             true,
+			DesktopChrome:          *chrome,
+			DefaultDesktopChrome:   chromeDefault,
 			SandboxMode:            strings.TrimSpace(*sandboxMode),
 			MCPOAuthCompleted: func(serverID int64) {
 				nativeShell.emit(mcpOAuthCompletedEvent, serverID)

@@ -8,6 +8,7 @@ import (
 
 	"manifold/internal/agent/prompts"
 	"manifold/internal/agent/skillstate"
+	"manifold/internal/browser"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
 )
@@ -185,9 +186,9 @@ func (e *Engine) executeSkillStateAction(ctx context.Context, step int, action *
 	}
 
 	if e.OnToolStartWithTitle != nil {
-		e.OnToolStartWithTitle(call.Name, e.toolTitle(call.Name), call.Args, call.ID)
+		e.OnToolStartWithTitle(call.Name, e.toolTitle(call.Name), safeBrowserArgs(call.Name, call.Args), call.ID)
 	} else if e.OnToolStart != nil {
-		e.OnToolStart(call.Name, call.Args, call.ID)
+		e.OnToolStart(call.Name, safeBrowserArgs(call.Name, call.Args), call.ID)
 	}
 
 	// Tool failures come back embedded in the payload and become the next
@@ -197,7 +198,7 @@ func (e *Engine) executeSkillStateAction(ctx context.Context, step int, action *
 		return llm.Message{}, err
 	}
 	if e.OnTurnMessage != nil {
-		e.OnTurnMessage(toolMsg)
+		e.OnTurnMessage(browserSafeEvent(toolMsg))
 	}
 	if guardErr := e.recordToolOutcome(call, toolMsg.Content); guardErr != nil {
 		return llm.Message{}, guardErr
@@ -256,6 +257,9 @@ func (e *Engine) loadSkillStateCheckpoint(ctx context.Context, step int) (skillS
 }
 
 func (e *Engine) saveSkillStateCheckpoint(ctx context.Context, step int, state skillstate.State, observation llm.Message, done bool, final string) error {
+	if browser.Used(ctx) {
+		observation = llm.Message{Content: "Browser observation expired. Request fresh consent."}
+	}
 	return e.saveCheckpoint(ctx, skillStateCheckpointKey(step), skillStateCheckpoint{
 		State:       state.Snapshot(),
 		Version:     state.Version(),

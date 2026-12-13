@@ -78,7 +78,15 @@ func run(path, phase string, w io.Writer) error {
 func main() {
 	path := flag.String("catalog", "docs/browser-automation-scenarios.json", "acceptance inventory")
 	phase := flag.String("milestone", "", "list a single milestone")
+	measurements := flag.String("score", "", "score a matched offline JSON array of redacted site-graded attempts")
 	flag.Parse()
+	if *measurements != "" {
+		if err := score(*measurements, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*path, *phase, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

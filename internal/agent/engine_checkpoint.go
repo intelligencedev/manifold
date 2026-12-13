@@ -32,6 +32,9 @@ func (e *Engine) saveCheckpoint(ctx context.Context, key string, value any) erro
 	if e == nil || e.Checkpointer == nil {
 		return nil
 	}
+	if msg, ok := value.(llm.Message); ok && msg.Role == "assistant" {
+		value = browserSafeEvent(msg)
+	}
 	return e.Checkpointer.Save(ctx, key, value)
 }
 

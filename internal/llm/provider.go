@@ -37,6 +37,8 @@ type GeneratedVideo struct {
 }
 
 type Message struct {
+	// BrowserEvidence is local-only and must be stripped at event boundaries.
+	BrowserEvidence bool `json:"-"`
 	// CarriesMemory identifies a runtime-injected message locally through budgeting.
 	CarriesMemory   bool   `json:"-"`
 	StoredMessageID string `json:"-"` // Durable transcript identity, local to the application.

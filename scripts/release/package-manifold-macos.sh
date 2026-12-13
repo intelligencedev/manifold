@@ -46,6 +46,10 @@ entitlements_path="${3:-cmd/manifold-desktop/packaging/darwin/Manifold.entitleme
 [[ -f "$app_path/Contents/Info.plist" ]] || fail "Info.plist not found in $app_path"
 [[ -x "$app_path/Contents/MacOS/Manifold" ]] || fail "Manifold executable not found in $app_path"
 
+require_command unzip
+chrome_bundle="$app_path/Contents/Resources/Manifold-for-Chrome.zip"
+unzip -tqq "$chrome_bundle" || fail "Missing or corrupt Chrome extension archive"
+unzip -p "$chrome_bundle" manifest.json >/dev/null || fail "Missing Chrome manifest"
 require_command codesign
 require_command hdiutil
 require_command lipo

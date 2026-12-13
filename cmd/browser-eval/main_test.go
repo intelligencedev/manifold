@@ -11,7 +11,7 @@ import (
 
 func TestCatalogue(t *testing.T) {
 	path := "../../docs/browser-automation-scenarios.json"
-	for m, n := range map[string]int{"": 44, "M0": 4, "M1": 6} {
+	for m, n := range map[string]int{"": 44, "M0": 4, "M1": 6, "M2": 10} {
 		var b bytes.Buffer
 		require.NoError(t, run(path, m, &b))
 		var out []scenario

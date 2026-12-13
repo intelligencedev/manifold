@@ -30,6 +30,8 @@ type ServerOptions struct {
 	AccessToken            string
 	PrimaryCredentialStore PrimaryCredentialStore
 	SingleUser             bool
+	DesktopChrome          bool
+	DefaultDesktopChrome   bool
 	MCPOAuthCompleted      func(serverID int64)
 	// SandboxMode is an explicit launch override for the execution sandbox
 	// mode (enforced | permissive | off). Empty means "not supplied": the
@@ -276,6 +278,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 		// Desktop is local and single-user. Keep a shared/web configuration
 		// intact on disk while disabling account authentication in this process.
 		cfg.Auth.Enabled = false
+		cfg.Browser.DesktopChrome = (opts.DesktopChrome || (opts.DefaultDesktopChrome && !cfg.Browser.ChromeExplicitlyDisabled)) && opts.LoopbackOnly && opts.AccessToken != ""
 	}
 	// Publish configured model metadata before anything budgets context: a model
 	// missing from the built-in table otherwise falls back to a conservative 32k

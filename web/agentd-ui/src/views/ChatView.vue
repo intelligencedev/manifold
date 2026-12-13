@@ -15,6 +15,25 @@
       >
         <ChatHeaderPanel :model="headerPanel">
           <template #terminal>
+            <ChatBrowser
+              v-if="headerPanel.activeSession"
+              :key="'chrome-' + headerPanel.activeSession.id"
+              chrome
+              :chat="headerPanel.activeSession.id"
+              :disabled="headerPanel.projectSaving"
+            />
+            <ChatSafari
+              v-if="headerPanel.activeSession"
+              :key="'safari-' + headerPanel.activeSession.id"
+              :chat="headerPanel.activeSession.id"
+              :disabled="headerPanel.projectSaving"
+            />
+            <ChatBrowser
+              v-if="headerPanel.activeSession"
+              :key="headerPanel.activeSession.id"
+              :chat="headerPanel.activeSession.id"
+              :disabled="headerPanel.projectSaving"
+            />
             <button
               v-if="terminalBridge"
               class="rounded border border-border px-2 py-1 text-xs"
@@ -89,6 +108,8 @@ import { desktopTerminalBridge } from "@/lib/desktopTerminal";
 import "highlight.js/styles/github-dark-dimmed.css";
 import "@/components/chat/chat.css";
 import ChatApprovalDock from "@/components/chat/ChatApprovalDock.vue";
+import ChatSafari from "@/components/chat/ChatSafari.vue";
+import ChatBrowser from "@/components/chat/ChatBrowser.vue";
 import ChatComposerPanel from "@/components/chat/ChatComposerPanel.vue";
 import ContextInspectorDrawer from "@/components/chat/ContextInspectorDrawer.vue";
 import ChatHeaderPanel from "@/components/chat/ChatHeaderPanel.vue";

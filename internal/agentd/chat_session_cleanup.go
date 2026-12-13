@@ -32,6 +32,9 @@ func (a *app) deleteChatSession(ctx context.Context, userID *int64, owner int64,
 	if err := a.deleteCommandPolicySessionOverride(ctx, userID, sessionID); err != nil {
 		return fmt.Errorf("delete command policy session override: %w", err)
 	}
+	a.chromeBrowser.Chat().Stop(owner, sessionID)
+	a.browserChat.Stop(owner, sessionID)
+	a.safariSessions.Stop(owner, sessionID)
 	a.chatTerminals.closeProject(sessionID, "")
 	if deleteProject {
 		if err := a.projectsService.DeleteTemporaryProject(ctx, owner, strings.TrimSpace(sess.ProjectID)); err != nil {

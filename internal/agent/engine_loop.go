@@ -65,10 +65,10 @@ func (e *Engine) runLoop(ctx context.Context, msgs []llm.Message) (string, error
 
 		msgs = append(msgs, msg)
 		if e.OnAssistant != nil {
-			e.OnAssistant(msg)
+			e.OnAssistant(browserSafeEvent(msg))
 		}
 		if e.OnTurnMessage != nil {
-			e.OnTurnMessage(msg)
+			e.OnTurnMessage(browserSafeEvent(msg))
 		}
 		e.emitContextMetrics(ctx, msgs, ContextMetricPhaseAssistantAdded, nil, 0)
 
@@ -265,9 +265,9 @@ func (a *streamAccumulator) message(e *Engine, msgs []llm.Message) llm.Message {
 
 func (e *Engine) emitAssistantMessage(msg llm.Message) {
 	if e.OnAssistant != nil {
-		e.OnAssistant(msg)
+		e.OnAssistant(browserSafeEvent(msg))
 	}
 	if e.OnTurnMessage != nil {
-		e.OnTurnMessage(msg)
+		e.OnTurnMessage(browserSafeEvent(msg))
 	}
 }

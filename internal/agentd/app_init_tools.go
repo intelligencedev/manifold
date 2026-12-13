@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"runtime"
 	"strings"
 
 	"github.com/rs/zerolog/log"
 
 	decisionmem "manifold/internal/agent/memory/decision"
+	"manifold/internal/browser"
 	appcodeqa "manifold/internal/codeqa"
 	codeqaservice "manifold/internal/codeqa/service"
 	codeqastore "manifold/internal/codeqa/store"
@@ -44,6 +46,9 @@ type appTooling struct {
 	registry        tools.Registry
 	baseRegistry    tools.Registry
 	cliExecutor     *cli.ExecutorImpl
+	chromeBrowser   *browser.Chrome
+	browserChat     *browser.Chat
+	safariSessions  *browser.SafariSessions
 	terminalManager *terminaltool.Manager
 	codeQAService   *codeqaservice.Service
 	transitService  *transitdomain.Service
@@ -53,6 +58,27 @@ type appTooling struct {
 func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Client, llm llmpkg.Provider, mgr databases.Manager) (appTooling, error) {
 	toolRegistry := tools.NewRegistryWithLogging(cfg.LogPayloads)
 	baseToolRegistry := toolRegistry
+	var browserChat *browser.Chat
+	if cfg.Browser.AllowsRoute("headless") {
+		var err error
+		browserChat, err = initBrowserChat(ctx, mgr.SQLite, cfg.Browser.Headless)
+		if err != nil {
+			return appTooling{}, fmt.Errorf("managed browser: %w", err)
+		}
+	}
+	var chromeBrowser *browser.Chrome
+	if !cfg.Auth.Enabled && cfg.Browser.AllowsRoute("chrome") && mgr.SQLite != nil {
+		chromeBrowser = browser.NewChrome(mgr.SQLite, cfg.Browser.Chrome.Origins, cfg.Browser.ConnectedWrites && cfg.Browser.Chrome.Drafts)
+	}
+	var safariSessions *browser.SafariSessions
+	if runtime.GOOS == "darwin" && !cfg.Auth.Enabled && cfg.Browser.AllowsRoute("safari") {
+		safariSessions = browser.NewSafariSessions()
+	}
+	if chromeBrowser != nil || safariSessions != nil {
+		toolRegistry.Register(browser.BrowserTool{Isolated: browserChat, Safari: safariSessions, Chrome: chromeBrowser})
+	} else if browserChat != nil {
+		toolRegistry.Register(browserChat)
+	}
 	exec := cli.NewExecutor(cfg.Exec, cfg.Workdir, cfg.OutputTruncateByte)
 	terminalManager := terminaltool.NewManager(cfg.Exec, cfg.Workdir)
 	codeQAService := initCodeQAService(ctx, cfg, exec, llm, mgr)
@@ -94,6 +120,9 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	registerImageTool(cfg, httpClient, llm, toolRegistry, imageKey)
 
 	return appTooling{
+		chromeBrowser:   chromeBrowser,
+		browserChat:     browserChat,
+		safariSessions:  safariSessions,
 		registry:        toolRegistry,
 		baseRegistry:    baseToolRegistry,
 		cliExecutor:     exec,

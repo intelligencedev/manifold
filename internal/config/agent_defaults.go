@@ -10,6 +10,7 @@ var defaultAgentToolAllowList = []string{
 	"terminal_write",
 	"terminal_stop",
 	"terminal_list",
+	"browser",
 	"web_screenshot",
 	"web_fetch",
 	"file_list",

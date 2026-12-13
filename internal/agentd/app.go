@@ -2,7 +2,6 @@ package agentd
 
 import (
 	"context"
-	"manifold/internal/judgment"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -13,11 +12,13 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	"manifold/internal/auth"
+	"manifold/internal/browser"
 	codeqaservice "manifold/internal/codeqa/service"
 	"manifold/internal/config"
 	"manifold/internal/constitution"
 	"manifold/internal/durable"
 	"manifold/internal/fleet"
+	"manifold/internal/judgment"
 	llmpkg "manifold/internal/llm"
 	"manifold/internal/mcpclient"
 	persist "manifold/internal/persistence"
@@ -87,6 +88,10 @@ type app struct {
 	codeQAService           *codeqaservice.Service
 	massRuntime             *massRuntime
 	cliExecutor             *clitool.ExecutorImpl
+	chromeBrowser           *browser.Chrome
+	browserChat             *browser.Chat
+	safariHealth            browser.SafariHealth
+	safariSessions          *browser.SafariSessions
 	terminalManager         *terminaltool.Manager
 	commandPolicyMu         sync.Mutex
 	evolvingMu              sync.RWMutex

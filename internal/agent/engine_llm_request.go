@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"manifold/internal/agent/memory"
+	"manifold/internal/browser"
 	"manifold/internal/llm"
 )
 
@@ -42,7 +43,7 @@ func (e *Engine) emitLLMRequest(ctx context.Context, msgs []llm.Message, schemas
 		}
 		break
 	}
-	if e.OnLLMRequest == nil {
+	if e.OnLLMRequest == nil || browser.Used(ctx) {
 		return ""
 	}
 	id := uuid.NewString()

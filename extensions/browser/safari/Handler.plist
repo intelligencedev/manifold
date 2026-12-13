@@ -6,8 +6,8 @@
   <key>CFBundleExecutable</key><string>Handler</string>
   <key>CFBundleName</key><string>Manifold Health</string>
   <key>CFBundlePackageType</key><string>XPC!</string>
-  <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>4</string>
+  <key>CFBundleShortVersionString</key><string>0.3.0</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSExtension</key>
   <dict>

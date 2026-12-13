@@ -25,6 +25,9 @@ func (a *app) close() {
 	}
 	a.shadowCtx = nil
 	a.settingsMu.Unlock()
+	a.chromeBrowser.Close()
+	a.safariSessions.Close()
+	a.browserChat.Close()
 	a.chatTerminals.shutdown()
 	a.bornTTS.close()
 	a.moonshineSTT.close()

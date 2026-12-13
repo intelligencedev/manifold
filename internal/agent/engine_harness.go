@@ -461,10 +461,10 @@ func (e *Engine) emitHarnessStreamTurnMessages(messages []harness.HarnessMessage
 			}
 		}
 		if message.Message.Role == "assistant" && e.OnAssistant != nil {
-			e.OnAssistant(message.Message)
+			e.OnAssistant(browserSafeEvent(message.Message))
 		}
 		if e.OnTurnMessage != nil {
-			e.OnTurnMessage(message.Message)
+			e.OnTurnMessage(browserSafeEvent(message.Message))
 		}
 	}
 }
@@ -472,10 +472,10 @@ func (e *Engine) emitHarnessStreamTurnMessages(messages []harness.HarnessMessage
 func (e *Engine) emitHarnessTurnMessages(messages []harness.HarnessMessage) {
 	for _, message := range messages {
 		if message.Message.Role == "assistant" && e.OnAssistant != nil {
-			e.OnAssistant(message.Message)
+			e.OnAssistant(browserSafeEvent(message.Message))
 		}
 		if e.OnTurnMessage != nil {
-			e.OnTurnMessage(message.Message)
+			e.OnTurnMessage(browserSafeEvent(message.Message))
 		}
 	}
 }

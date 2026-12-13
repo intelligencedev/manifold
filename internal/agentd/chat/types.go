@@ -10,6 +10,7 @@ import (
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/prompts"
 	"manifold/internal/agent/skillstate"
+	"manifold/internal/browser"
 	"manifold/internal/config"
 	"manifold/internal/durable"
 	"manifold/internal/fleet"
@@ -37,6 +38,8 @@ type MemoryRunSettings struct {
 // BuildRequest describes the target and request-specific options needed to
 // construct a chat engine.
 type BuildRequest struct {
+	// Set only by direct chat dispatch, never by Playground evaluation.
+	ChatChrome           *browser.Chrome
 	Name                 string
 	SystemPromptOverride string
 	SessionID            string

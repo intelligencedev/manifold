@@ -93,6 +93,7 @@ func (a *app) runDurableChatTask(ctx context.Context, params map[string]any) (ma
 		if err != nil {
 			return chatpkg.DurableExecution{}, err
 		}
+		restrictChromeResearch(exec.prepared.exec.Engine, exec.prepared.exec.RunRequest.Prompt)
 		return chatpkg.DurableExecution{
 			Context: exec.runCtx,
 			Engine:  exec.prepared.exec.Engine,
@@ -192,6 +193,7 @@ func (a *app) startDurableChatExecution(exec durableChatExecution) {
 
 func (exec durableChatExecution) run() (string, error) {
 	req := exec.prepared.exec.RunRequest
+	restrictChromeResearch(exec.prepared.exec.Engine, req.Prompt)
 	return exec.prepared.exec.Engine.RunStream(exec.runCtx, req.Prompt, exec.prepared.exec.History)
 }
 

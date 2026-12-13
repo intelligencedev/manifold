@@ -20,6 +20,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"manifold/internal/browser"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 )
@@ -230,6 +231,27 @@ func TestResponsesStreamReasoningDisplay(t *testing.T) {
 			require.False(t, s.shouldRetryStream(t.Context(), 0, io.ErrUnexpectedEOF))
 		})
 	}
+}
+
+func TestBrowserFragmentedArguments(t *testing.T) {
+	cmd := browser.Command{Action: "select", Document: "doc", Ref: "item", Values: []string{"a \"quoted\"", "", "one\\two", "é"}}
+	args, _ := json.Marshal(cmd)
+	state := newResponsesStreamState()
+	h := &recoveryStreamHandler{}
+	send := func(raw string) {
+		var event rs.ResponseStreamEventUnion
+		require.NoError(t, json.Unmarshal([]byte(raw), &event))
+		state.handleEvent(event, h)
+	}
+	send(`{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","name":"browser","call_id":"call_1","arguments":""}}`)
+	for _, r := range string(args) {
+		send(fmt.Sprintf(`{"type":"response.function_call_arguments.delta","output_index":1,"delta":%q}`, string(r)))
+	}
+	send(fmt.Sprintf(`{"type":"response.function_call_arguments.done","output_index":1,"arguments":%q}`, args))
+	require.Len(t, h.calls, 1)
+	got, err := browser.Decode(h.calls[0].Args)
+	require.NoError(t, err)
+	require.Equal(t, cmd, got)
 }
 
 func TestResponsesStreamCLIArgv(t *testing.T) {

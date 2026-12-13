@@ -17,7 +17,7 @@ temp=$(mktemp -d)
 trap 'rm -f "$temp/host"; rmdir "$temp"' EXIT
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -o "$temp/host" ./cmd/manifold-browser-host
 cd extensions/browser
-COPYFILE_DISABLE=1 tar -cf - chrome tests -C "$temp" host |
+COPYFILE_DISABLE=1 tar -cf - chrome shared tests -C "$temp" host |
   "${engine[@]}" run --pull=never --rm --network none --memory 1g --cpus 2 --shm-size 256m \
     --cap-drop=ALL --cap-add=SYS_CHROOT --security-opt no-new-privileges \
     "${opts[@]}" -i "$image" timeout 85 sh -c "$(cat tests/container.sh)"

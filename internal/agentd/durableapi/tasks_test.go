@@ -139,7 +139,7 @@ type harness struct {
 
 const owner int64 = 3
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t testing.TB) *harness {
 	t.Helper()
 	store := durable.NewMemoryStore()
 	h := &harness{store: store}
@@ -163,7 +163,7 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
-func (h *harness) spawn(t *testing.T, userID int64) string {
+func (h *harness) spawn(t testing.TB, userID int64) string {
 	t.Helper()
 	result, err := h.deps.Client.Spawn(t.Context(), durable.SpawnRequest{Name: "work", UserID: userID})
 	require.NoError(t, err)

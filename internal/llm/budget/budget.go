@@ -52,7 +52,7 @@ const OmittedToolResult = "[tool result omitted to fit the context window]"
 //     message with tool calls is dropped together with its results only once
 //     all of them are already omitted.
 //  3. As a final fallback, hard-truncate the head of the protected last user
-//     message so the request always fits. Runtime context is commonly prepended
+//     message if the fixed input leaves room for text. Runtime context is commonly prepended
 //     to that message, so trimming from the head preserves the current request
 //     at the tail before sacrificing user text.
 //
@@ -126,21 +126,13 @@ func FitWithProtectedPrefix(msgs []llm.Message, protectedPrefixEnd, ctxWindow, r
 		budget = ctxWindow / 2
 	}
 
-	if EstimateTokens(out) <= budget {
-		return out
-	}
-
-	start := protectedPrefixEnd
-	for i := len(out) - 1; i >= start; i-- {
-		if out[i].Role == "user" {
-			lastUser = i
-			break
-		}
-	}
-
-	for EstimateTokens(out) > budget {
-		stub, drop := nextEviction(out, start, lastUser)
+	// Account for each removed message once. Recounting the remaining
+	// history on every eviction also decodes every surviving image again.
+	total := EstimateTokens(out)
+	for total > budget {
+		stub, drop := nextEviction(out, protectedPrefixEnd, lastUser)
 		if stub >= 0 {
+			total -= estimateText(out[stub].Content) - estimateText(OmittedToolResult)
 			out[stub].Content = OmittedToolResult
 			continue
 		}
@@ -151,6 +143,7 @@ func FitWithProtectedPrefix(msgs []llm.Message, protectedPrefixEnd, ctxWindow, r
 		newLastUser := -1
 		for i, m := range out {
 			if drop[i] {
+				total -= EstimateMessageTokens(m)
 				continue
 			}
 			if i == lastUser {
@@ -161,10 +154,14 @@ func FitWithProtectedPrefix(msgs []llm.Message, protectedPrefixEnd, ctxWindow, r
 		out, lastUser = kept, newLastUser
 	}
 
-	if EstimateTokens(out) > budget && lastUser >= 0 && lastUser < len(out) {
-		over := EstimateTokens(out) - budget
-		trimRunes := (over + 64) * 4
-		out[lastUser].Content = trimContentHead(out[lastUser].Content, trimRunes)
+	if total > budget && lastUser >= 0 {
+		// The fixed prefix, images and schemas are not text we can shorten.
+		// Invert the rune estimate instead of discarding an extra 64 tokens.
+		user := &out[lastUser]
+		available := estimateText(user.Content) - (total - budget)
+		if available > 0 {
+			user.Content = truncateContentPreserveTail(strings.TrimSpace(user.Content), 4*available-1)
+		}
 	}
 
 	return out
@@ -280,22 +277,18 @@ func truncateContentPreserveTail(content string, limit int) string {
 	if len(runes) <= limit {
 		return content
 	}
-	return trimContentHead(content, len(runes)-limit)
+	const marker = "[TRUNCATED]\n"
+	if limit <= len(marker) {
+		return string(runes[len(runes)-limit:])
+	}
+	return marker + string(runes[len(runes)-limit+len(marker):])
 }
 
-func trimContentHead(content string, runesToRemove int) string {
-	runes := []rune(content)
-	if runesToRemove <= 0 || len(runes) == 0 {
-		return content
-	}
-	if runesToRemove >= len(runes) {
-		return "[TRUNCATED]"
-	}
-	keepStart := min(runesToRemove, len(runes)-1)
-	return "[TRUNCATED]\n" + string(runes[keepStart:])
+func estimateText(text string) int {
+	return max(1, llm.EstimateTokens(strings.TrimSpace(text)))
 }
 
 // EstimateMessageTokens includes text, tool-call metadata and opaque context.
 func EstimateMessageTokens(m llm.Message) int {
-	return max(1, llm.EstimateTokens(strings.TrimSpace(m.Content))) + llm.EstimateNonTextTokens(m)
+	return estimateText(m.Content) + llm.EstimateNonTextTokens(m)
 }

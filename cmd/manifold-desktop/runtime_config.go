@@ -2,6 +2,8 @@ package main
 
 import (
 	"log"
+	"os"
+	"strings"
 
 	"manifold/internal/desktop"
 )
@@ -14,8 +16,34 @@ import (
 // MCP servers themselves are configured in the Settings UI and stored in the
 // encrypted database; there is no config file to discover.
 func configureDesktopRuntime() error {
+	// SDK clients read environment defaults internally, even with explicit
+	// options. Start with only platform discovery data, before opening the
+	// WebView, running a login shell or creating background clients. Child
+	// processes may still receive settings explicitly supplied in the app.
+	for _, entry := range os.Environ() {
+		name, _, ok := strings.Cut(entry, "=")
+		if !ok || name == "" || platformVariable(name) {
+			continue
+		}
+		if err := os.Unsetenv(name); err != nil {
+			return err
+		}
+	}
 	if err := desktop.EnrichProcessPATH(); err != nil {
 		log.Printf("enrich desktop PATH: %v", err)
 	}
 	return nil
+}
+
+func platformVariable(name string) bool {
+	switch strings.ToUpper(name) {
+	case "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TERM",
+		"__CFBUNDLEIDENTIFIER", "__CF_USER_TEXT_ENCODING", "CFFIXED_USER_HOME", "XPC_SERVICE_NAME", "XPC_FLAGS",
+		"COMSPEC", "PATHEXT", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+		"SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "USERNAME", "WINDIR", "HOMEDRIVE", "HOMEPATH",
+		"USERPROFILE", "LOCALAPPDATA", "APPDATA", "WEBVIEW2_USER_DATA_FOLDER", "PROCESSOR_ARCHITECTURE",
+		"DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME":
+		return true
+	}
+	return false
 }

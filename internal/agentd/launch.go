@@ -21,6 +21,20 @@ func (a *app) expectFrame(l *signals.Launch) {
 	a.frame = &frameObserver{launch: l, finish: signals.StartLaunchPhase(l.Context(context.Background()), signals.PhaseMinimalUI)}
 }
 
+// abort finishes the open phase before diagnostics drain. The phase
+// reports the same failure to the launch root exactly once.
+func (f *frameObserver) abort(code signals.ErrorCode) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.finish != nil {
+		f.finish(code)
+		f.finish = nil
+	}
+}
+
 func (a *app) registerLaunchRoutes(mux *http.ServeMux) {
 	f := a.frame
 	if f == nil {
@@ -29,7 +43,7 @@ func (a *app) registerLaunchRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/desktop/launch/mounted", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if !f.mounted {
+		if !f.mounted && f.finish != nil {
 			f.mounted = true
 			f.finish("")
 			f.finish = signals.StartLaunchPhase(f.launch.Context(context.Background()), signals.PhaseFirstInteractiveFrame)
@@ -43,8 +57,11 @@ func (a *app) registerLaunchRoutes(mux *http.ServeMux) {
 			w.WriteHeader(http.StatusConflict)
 			return
 		}
-		f.finish("")
-		f.launch.End("")
+		if f.finish != nil {
+			f.finish("")
+			f.launch.End("")
+			f.finish = nil
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 }

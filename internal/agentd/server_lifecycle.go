@@ -12,12 +12,14 @@ import (
 
 	"manifold/internal/auth"
 	"manifold/internal/httpapi"
+	"manifold/internal/signals"
 )
 
 func (a *app) close() {
 	if a == nil {
 		return
 	}
+	a.frame.abort(signals.ErrInterrupted)
 	if a.stopRuntime != nil {
 		a.stopRuntime()
 	}

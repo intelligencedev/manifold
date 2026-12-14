@@ -35,8 +35,41 @@ func TestInteractiveFrameEndsLaunchOnce(t *testing.T) {
 		require.Equal(t, 204, post("mounted", "fixture"))
 		require.Equal(t, 204, post("interactive", "fixture"))
 	}
+	a.close()
 	require.Equal(t, []signals.Name{signals.NameLaunchStarted, signals.NameLaunchPhaseEnded, signals.NameLaunchPhaseEnded, signals.NameLaunchEnded}, rec.Names())
 	phases := signalstest.Of[signals.LaunchPhaseEnded](rec)
 	require.Equal(t, signals.PhaseMinimalUI, phases[0].Phase)
 	require.Equal(t, signals.PhaseFirstInteractiveFrame, phases[1].Phase)
+}
+
+func TestQuitBeforeInteractiveEndsTheCurrentLaunchPhase(t *testing.T) {
+	t.Parallel()
+	for _, mounted := range []bool{false, true} {
+		rec := signalstest.New(t, nil)
+		a := &app{}
+		a.expectFrame(signals.NewLaunch(rec, time.Time{}))
+		mux := http.NewServeMux()
+		a.registerLaunchRoutes(mux)
+		post := func(step string) {
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/desktop/launch/"+step, nil))
+		}
+		phase := signals.PhaseMinimalUI
+		if mounted {
+			post("mounted")
+			phase = signals.PhaseFirstInteractiveFrame
+		}
+		a.close()
+		// A delayed renderer notification cannot start or complete another phase.
+		post("mounted")
+		post("interactive")
+		phases := signalstest.Of[signals.LaunchPhaseEnded](rec)
+		require.NotEmpty(t, phases)
+		final := phases[len(phases)-1]
+		require.Equal(t, phase, final.Phase)
+		require.Equal(t, signals.ErrInterrupted, final.Error)
+		end := signalstest.Of[signals.LaunchEnded](rec)
+		require.Len(t, end, 1)
+		require.Equal(t, signals.ErrInterrupted, end[0].Error)
+	}
 }

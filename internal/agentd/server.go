@@ -120,9 +120,7 @@ func Start(ctx context.Context, opts ServerOptions) (*Server, error) {
 		listener, bindAddr, err = listenHTTP(port)
 	}
 	if err != nil {
-		if launch != nil {
-			launch.End(signals.ErrInternal)
-		}
+		a.frame.abort(signals.ErrInternal)
 		cancel()
 		a.close()
 		stopDiagnosticsOnError(stopDiagnostics)

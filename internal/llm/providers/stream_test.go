@@ -67,7 +67,14 @@ func TestProviderStreamContract(t *testing.T) {
 					}
 					switch scenario {
 					case "cancel":
+						// Do not race cancellation against a successful empty HTTP 200.
+						_, _ = io.Copy(io.Discard, r.Body)
 						cancel()
+						select {
+						case <-r.Context().Done():
+						case <-time.After(2 * time.Second):
+							t.Error("request did not close")
+						}
 						return
 					case "rejected":
 						w.Header().Set("Content-Type", "application/json")
@@ -110,4 +117,41 @@ func TestProviderStreamContract(t *testing.T) {
 			})
 		}
 	}
+}
+
+type cancelAfterText struct {
+	capture
+	cancel context.CancelFunc
+}
+
+func (h *cancelAfterText) OnDelta(text string) {
+	h.capture.OnDelta(text)
+	h.cancel()
+}
+
+func TestLocalStreamInterruptedAfterDelta(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	rec := signalstest.New(t, nil)
+	ctx = signals.WithRecorder(ctx, rec)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: "+`{"choices":[{"delta":{"content":"partial"}}]}`+"\n\n")
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(2 * time.Second):
+			t.Error("stream not cancelled")
+		}
+	}))
+	defer s.Close()
+	h := &cancelAfterText{cancel: cancel}
+	err := providerFor(t, "completions", s).ChatStream(ctx, []llm.Message{{Role: "user", Content: "ask"}}, nil, "", h)
+	require.Equal(t, "partial", h.text.String())
+	require.ErrorIs(t, err, context.Canceled)
+	ends := signalstest.Of[signals.AttemptEnded](rec)
+	require.Len(t, ends, 1)
+	require.Equal(t, signals.OutcomeCancelled, ends[0].Outcome)
 }

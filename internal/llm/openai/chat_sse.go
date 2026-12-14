@@ -46,7 +46,15 @@ func (c *Client) chatStreamSSEFallback(ctx context.Context, msgs []llm.Message, 
 	c.recordChatStreamSSEMetrics(ctx, span, msgs, model, state)
 
 	dur := time.Since(start)
-	if scanErr != nil && !errors.Is(scanErr, context.Canceled) {
+	if err := ctx.Err(); err != nil {
+		span.RecordError(err)
+		return err
+	}
+	if scanErr != nil {
+		if errors.Is(scanErr, context.Canceled) {
+			span.RecordError(scanErr)
+			return scanErr
+		}
 		observability.LoggerWithTrace(ctx).Error().Err(scanErr).Dur("duration", dur).Msg("chat_stream_sse_fallback_error")
 		span.RecordError(scanErr)
 		return scanErr
@@ -268,6 +276,9 @@ func (c *Client) recordChatStreamSSEMetrics(ctx context.Context, span trace.Span
 	completionTokens := state.reportedCompletionTokens
 	totalTokens := state.reportedTotalTokens
 	if promptTokens == 0 && completionTokens == 0 && totalTokens == 0 {
+		if ctx.Err() != nil {
+			return
+		}
 		llm.MarkUsageEstimated(span)
 		promptTokens = c.tokenizeCount(ctx, buildPromptText(msgs))
 		completionTokens = c.tokenizeCount(ctx, state.assistantContent.String())

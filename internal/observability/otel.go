@@ -82,7 +82,7 @@ func probeOTLPEndpoint(ctx context.Context, endpoint string) error {
 	if endpoint == "" {
 		return errors.New("otlp endpoint is empty")
 	}
-	probeURL := endpoint
+	var probeURL string
 	if hasScheme(endpoint) {
 		probeURL = otlpSignalEndpoint(endpoint, "metrics")
 	} else {

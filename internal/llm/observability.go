@@ -135,10 +135,11 @@ func ensureTokenInstruments() {
 		var err error
 		promptCounter, err = m.Int64Counter("llm.prompt_tokens", otelmetric.WithDescription("Cumulative prompt tokens by model"))
 		if err != nil {
-			// leave zero-value counter (no-op) if creation fails
+			otel.Handle(err)
 		}
 		completionCounter, err = m.Int64Counter("llm.completion_tokens", otelmetric.WithDescription("Cumulative completion tokens by model"))
 		if err != nil {
+			otel.Handle(err)
 		}
 	})
 }

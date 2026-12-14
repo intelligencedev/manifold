@@ -102,7 +102,7 @@ func TestResponsesStreamTerminalOutcome(t *testing.T) {
 			}
 			attrs := map[string]string{}
 			for _, attr := range recorder.Ended()[0].Attributes() {
-				attrs[string(attr.Key)] = attr.Value.Emit()
+				attrs[string(attr.Key)] = attr.Value.String()
 			}
 			require.Equal(t, tc.wantReason, attrs["llm.stop_reason"])
 			if len(tc.events) > 0 {

@@ -174,7 +174,7 @@ func (a *app) agentRunHandler() http.HandlerFunc {
 		if a.tryHandleDurableChatCompatibility(w, r, req, state, target, "/agent/run") {
 			return
 		}
-		if handled := a.handleChatTarget(w, r, chatTargetHandleRequest{
+		a.handleChatTarget(w, r, chatTargetHandleRequest{
 			Target:               target,
 			Prompt:               req.Prompt,
 			SessionID:            req.SessionID,
@@ -188,9 +188,7 @@ func (a *app) agentRunHandler() http.HandlerFunc {
 			Owner:                specOwner,
 			Fallback:             a.agentRunOrchestratorDescriptor(r.Context(), specOwner, req, state.CheckedOutWorkspace),
 			MemorySettings:       memorySettings,
-		}); handled {
-			return
-		}
+		})
 	}
 }
 
@@ -248,7 +246,7 @@ func (a *app) promptHandler() http.HandlerFunc {
 		if a.tryHandleDurableChatCompatibility(w, r, req, state, target, "/api/prompt") {
 			return
 		}
-		if handled := a.handleChatTarget(w, r, chatTargetHandleRequest{
+		a.handleChatTarget(w, r, chatTargetHandleRequest{
 			Target:               target,
 			Prompt:               req.Prompt,
 			SessionID:            req.SessionID,
@@ -262,9 +260,7 @@ func (a *app) promptHandler() http.HandlerFunc {
 			Owner:                specOwner,
 			Fallback:             a.promptOrchestratorDescriptor(r.Context(), specOwner, req, state.CheckedOutWorkspace),
 			MemorySettings:       memorySettings,
-		}); handled {
-			return
-		}
+		})
 	}
 }
 

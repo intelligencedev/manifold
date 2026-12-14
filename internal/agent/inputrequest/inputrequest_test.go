@@ -30,7 +30,7 @@ func TestRequesterContextIgnoresNil(t *testing.T) {
 	if WithRequester(ctx, nil) != ctx {
 		t.Fatal("expected nil requester to leave context unchanged")
 	}
-	if RequesterFromContext(nil) != nil {
+	if RequesterFromContext(nil) != nil { //nolint:staticcheck // a nil context is the case under test
 		t.Fatal("expected nil context to return no requester")
 	}
 }
@@ -50,7 +50,7 @@ func TestRunMetadataContextRoundTrip(t *testing.T) {
 	if got := RunMetadataFromContext(ctx); got != want {
 		t.Fatalf("unexpected metadata: %+v", got)
 	}
-	if got := RunMetadataFromContext(nil); got != (RunMetadata{}) {
+	if got := RunMetadataFromContext(nil); got != (RunMetadata{}) { //nolint:staticcheck // a nil context is the case under test
 		t.Fatalf("expected empty metadata for nil context, got %+v", got)
 	}
 }

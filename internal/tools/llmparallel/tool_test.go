@@ -28,7 +28,7 @@ func TestParallelCompletionsWithSynthesis(t *testing.T) {
 			return
 		}
 		idx := atomic.AddInt32(&calls, 1)
-		resp := "candidate"
+		var resp string
 		switch idx {
 		case 1:
 			resp = "Short answer"

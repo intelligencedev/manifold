@@ -83,7 +83,7 @@ func measure(t *testing.T, mode string, horizon int) runResult {
 		result.CumulativeTok += snapshot.InputTokens
 	}
 
-	steps := func() int { return 0 }
+	var steps func() int
 	switch mode {
 	case "skillstate":
 		oracle := &StateOracle{Shelves: cfg.Shelves}

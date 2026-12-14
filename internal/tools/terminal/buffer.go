@@ -84,7 +84,6 @@ func (b *outputBuffer) snapshot(sinceSeq int64, maxBytes int) outputSnapshot {
 		if size > maxBytes {
 			data := chunk.Data[len(chunk.Data)-maxBytes:]
 			selected = append(selected, outputChunk{Seq: chunk.Seq, Timestamp: chunk.Timestamp, Data: data})
-			total += len(data)
 			out.Truncated = true
 			break
 		}

@@ -619,11 +619,7 @@ func mapWords(s string, fn func(word string) (string, bool)) string {
 			word := s[i:j]
 			repl, keep := fn(word)
 			if keep && repl != "" {
-				// avoid leading space accumulation: if previous is space and we keep
 				b.WriteString(repl)
-			} else if !keep {
-				// drop word; also drop one following space if present
-				// (handled after by not writing word; collapse later)
 			}
 			i = j
 			continue

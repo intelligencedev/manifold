@@ -4,3 +4,13 @@ linters:
   default: none
   enable:
     - govet
+    - ineffassign
+    - staticcheck
+  settings:
+    staticcheck:
+      # Correctness checks only. The style checks (S, ST, QF) are not in use.
+      checks: ["SA*"]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

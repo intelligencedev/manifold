@@ -92,7 +92,7 @@ func TestEvaluateRejectsNilContext(t *testing.T) {
 	t.Parallel()
 	client, err := New(Config{APIKey: "test", BaseURL: "http://127.0.0.1:1"})
 	require.NoError(t, err)
-	_, err = client.Evaluate(nil, nil, map[string]Question{"x": Noul("x")})
+	_, err = client.Evaluate(nil, nil, map[string]Question{"x": Noul("x")}) //nolint:staticcheck // a nil context is the case under test
 	require.ErrorContains(t, err, "nil context")
 }
 

@@ -137,9 +137,7 @@ func (panicTool) JSONSchema() map[string]any {
 	return map[string]any{"description": "panics", "parameters": map[string]any{"type": "object"}}
 }
 func (panicTool) Call(context.Context, json.RawMessage) (any, error) {
-	var m map[string]int
-	m["x"] = 1
-	return nil, nil
+	panic("out of order")
 }
 
 func TestDispatchRecoversToolPanic(t *testing.T) {
@@ -167,7 +165,7 @@ func TestDispatchRecoversToolPanic(t *testing.T) {
 			if err := json.Unmarshal(payload, &result); err != nil {
 				t.Fatalf("decode payload %q: %v", payload, err)
 			}
-			if result.OK || !strings.Contains(result.Error, "tool boom panicked") || !strings.Contains(result.Error, "nil map") {
+			if result.OK || !strings.Contains(result.Error, "tool boom panicked") || !strings.Contains(result.Error, "out of order") {
 				t.Fatalf("unexpected payload %q", payload)
 			}
 		})

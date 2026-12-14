@@ -82,11 +82,9 @@ func UpsertChunksToSearch(ctx context.Context, s databases.FullTextSearch, req C
 
 	ids := make([]string, 0, len(chunks))
 	if hasTable {
-		up, ok := s.(chunkUpserter)
-		if !ok {
-			// Should not happen: table exists but backend cannot upsert; fall back
-			hasTable = false
-		} else {
+		// Every backend with a chunks table should be able to write to it. Fall
+		// back when one cannot.
+		if up, ok := s.(chunkUpserter); ok {
 			md := baseChunkMetadata(in, version)
 			for _, c := range chunks {
 				chunkID := fmt.Sprintf("chunk:%s:%d", docID, c.Index)

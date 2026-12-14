@@ -115,7 +115,7 @@ func TestResponsesStreamRecovery(t *testing.T) {
 			require.LessOrEqual(t, len(handler.signatures), 1)
 			attrs := map[string]string{}
 			for _, attr := range ended.Attributes() {
-				attrs[string(attr.Key)] = attr.Value.Emit()
+				attrs[string(attr.Key)] = attr.Value.String()
 			}
 			require.Equal(t, fmt.Sprint(tc.wantAttempts-1), attrs["llm.stream.retry_count"])
 			if tc.wantSuccess {

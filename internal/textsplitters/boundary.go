@@ -106,7 +106,6 @@ func groupByTarget(units []string, cfg BoundaryConfig) []string {
 	var chunks []string
 	var cur strings.Builder
 	var tail string
-	curSize := 0
 	for i, u := range units {
 		if u == "" {
 			continue
@@ -121,7 +120,6 @@ func groupByTarget(units []string, cfg BoundaryConfig) []string {
 				cur.WriteString("\n")
 			}
 			cur.WriteString(u)
-			curSize = m
 			if i == len(units)-1 {
 				s := cur.String()
 				if s != "" {
@@ -143,8 +141,6 @@ func groupByTarget(units []string, cfg BoundaryConfig) []string {
 			cur.WriteString("\n")
 		}
 		cur.WriteString(u)
-		curSize = measure(cur.String(), cfg.Unit, tok)
-		_ = curSize
 		if i == len(units)-1 {
 			s := cur.String()
 			if s != "" {

@@ -13,7 +13,7 @@ import (
 
 func TestConstitutionCreateAndList(t *testing.T) {
 	a := &app{cfg: &config.Config{}, constitutionSvc: constitution.NewService(constitution.NewStore(nil))}
-	_ = a.constitutionSvc.Init(nil)
+	_ = a.constitutionSvc.Init(t.Context())
 	body, _ := json.Marshal(map[string]string{"body": "Rule 1"})
 	req := httptest.NewRequest(http.MethodPost, "/api/constitution/versions", bytes.NewReader(body))
 	rr := httptest.NewRecorder()

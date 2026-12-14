@@ -20,10 +20,6 @@ func (em *EvolvingMemory) EvolveEnhanced(
 ) error {
 	start := time.Now()
 	log := observability.LoggerWithTrace(ctx)
-	em.mu.RLock()
-	cb := em.callbacks
-	memorySize := len(em.entries)
-	em.mu.RUnlock()
 
 	// Generate summary via LLM
 	input = limitUTF8Bytes(redactPII(input), maxStoredInputBytes)
@@ -112,7 +108,7 @@ func (em *EvolvingMemory) EvolveEnhanced(
 			return nil
 		}
 	}
-	cb = em.callbacks
+	cb := em.callbacks
 
 	// Smart pruning: check for near-duplicates before adding
 	if mergePlan != nil {
@@ -139,7 +135,7 @@ func (em *EvolvingMemory) EvolveEnhanced(
 		log.Info().Int("pruned_to", em.maxSize).Msg("evolving_memory_fifo_pruned")
 	}
 
-	memorySize = len(em.entries)
+	memorySize := len(em.entries)
 	entriesSnapshot := em.snapshotEntriesLocked()
 	em.mu.Unlock()
 

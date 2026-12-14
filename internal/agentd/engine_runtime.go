@@ -155,8 +155,6 @@ func (a *app) applyUserOrchestratorLLM(eng *agent.Engine, sp persistence.Special
 	llmCfg, provider := specialists.ApplyLLMClientOverride(a.cfg.LLMClient, sp)
 	userCfg := *a.cfg
 	userCfg.LLMClient = llmCfg
-	if provider == "" || provider == "openai" || provider == "local" {
-	}
 	if userLLM, err := a.buildProvider(userCfg.LLMClient); err != nil {
 		log.Warn().Err(err).Msg("failed to build per-user llm provider")
 	} else {

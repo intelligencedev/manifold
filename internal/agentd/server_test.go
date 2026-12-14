@@ -13,7 +13,7 @@ import (
 )
 
 func TestStartRejectsInvalidContext(t *testing.T) {
-	if _, err := Start(nil, ServerOptions{}); err == nil {
+	if _, err := Start(nil, ServerOptions{}); err == nil { //nolint:staticcheck // a nil context is the case under test
 		t.Fatal("expected nil context error")
 	}
 

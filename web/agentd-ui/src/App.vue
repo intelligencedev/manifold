@@ -50,7 +50,8 @@
 
 <script setup lang="ts">
 import { fetchCurrentUser, type CurrentUser } from "@/api/account";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { countWindowError } from "@/lib/windowHealth";
+import { computed, onBeforeUnmount, onErrorCaptured, onMounted, ref } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import AccountButton from "@/components/AccountButton.vue";
 import DesktopServerPort from "@/components/DesktopServerPort.vue";
@@ -66,6 +67,8 @@ import { connectDesktopProjectCatalog } from "@/lib/desktopProjectCatalog";
 import { connectDesktopDeepLinks } from "@/lib/desktopDeepLinks";
 import { isDesktop, quitManifold } from "@/lib/native";
 import { useProjectsStore } from "@/stores/projects";
+
+onErrorCaptured(countWindowError);
 
 const route = useRoute();
 const router = useRouter();

@@ -1,4 +1,17 @@
 import { Streams, isDesktop } from "@/lib/native";
+import { startStreamLookup } from "@/lib/windowHealth";
+
+async function streamConfig() {
+  const finish = startStreamLookup();
+  try {
+    const config = await Streams.GetConfig();
+    finish(true);
+    return config;
+  } catch (error) {
+    finish(false);
+    throw error;
+  }
+}
 
 // SSE must bypass Wails' buffering Windows asset response writer. Credentials
 // come from an origin-checked native binding and live only in this request.
@@ -7,7 +20,7 @@ export async function fetchDesktopStream(
   init: RequestInit,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
-  const config = isDesktop() ? await Streams.GetConfig() : null;
+  const config = isDesktop() ? await streamConfig() : null;
   if (!config) return fetchImpl(path, init);
 
   const base = new URL(config.baseURL);

@@ -1,6 +1,7 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import { VueQueryPlugin, QueryClient } from "@tanstack/vue-query";
+import { observeWindow } from "@/lib/windowHealth";
 import { reportLaunch } from "@/composables/launch";
 import { isDesktop } from "@/lib/native";
 import App from "./App.vue";
@@ -25,6 +26,7 @@ import { useChatStore } from "@/stores/chat";
 import { useProjectsStore } from "@/stores/projects";
 
 const app = createApp(App);
+if (isDesktop()) app.onUnmount(observeWindow());
 
 const pinia = createPinia();
 app.use(pinia);

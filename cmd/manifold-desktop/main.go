@@ -131,8 +131,8 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 		if recorder := backend.LocalDiagnostics(); recorder != nil {
 			h.shell.setRecorder(recorder)
 		}
-		h.app.Event.RegisterApplicationEventHook(events.Common.SystemWillSleep, func(*application.ApplicationEvent) { backend.SetSystemSleeping(true) })
-		h.app.Event.RegisterApplicationEventHook(events.Common.SystemDidWake, func(*application.ApplicationEvent) { backend.SetSystemSleeping(false) })
+		h.app.Event.RegisterApplicationEventHook(events.Common.SystemWillSleep, powerHook(true, backend.SetSystemSleeping, h.emit))
+		h.app.Event.RegisterApplicationEventHook(events.Common.SystemDidWake, powerHook(false, backend.SetSystemSleeping, h.emit))
 	}
 	h.shell.installTray(h.app, runtime.GOOS)
 	h.app.Menu.SetApplicationMenu(applicationMenu(h.emit, h.shell.activate, h.app.Quit))

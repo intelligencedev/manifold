@@ -166,3 +166,12 @@ func prepareHide(ctx context.Context, events hideEvents) bool {
 		return ctx.Err() == nil
 	}
 }
+
+// powerHook updates grants and schedule state before notifying the optional
+// WebView. The notification only invalidates in-flight UI timings.
+func powerHook(sleeping bool, setSleeping func(bool), emit desktop.EventEmitter) func(*application.ApplicationEvent) {
+	return func(*application.ApplicationEvent) {
+		setSleeping(sleeping)
+		emit("manifold:system-sleeping", sleeping)
+	}
+}

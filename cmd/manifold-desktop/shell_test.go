@@ -188,3 +188,20 @@ func TestShellReportsOnlyAcceptedTransitions(t *testing.T) {
 	h.options().SingleInstance.OnSecondInstanceLaunch(application.SecondInstanceData{})
 	require.Equal(t, []signals.Name{signals.NameLaunchForwarded, signals.NameTrayUnavailable, signals.NameShutdownStarted}, got)
 }
+
+func TestPowerHook(t *testing.T) {
+	for _, sleeping := range []bool{true, false} {
+		var steps []string
+		hook := powerHook(sleeping, func(state bool) {
+			steps = append(steps, "backend")
+			require.Equal(t, sleeping, state)
+		}, func(name string, args ...any) bool {
+			steps = append(steps, "window")
+			require.Equal(t, "manifold:system-sleeping", name)
+			require.Equal(t, []any{sleeping}, args)
+			return false // The host still has to work without a listener.
+		})
+		hook(&application.ApplicationEvent{})
+		require.Equal(t, []string{"backend", "window"}, steps)
+	}
+}

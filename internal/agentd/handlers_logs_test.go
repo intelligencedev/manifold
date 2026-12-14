@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"manifold/internal/config"
+	"manifold/internal/observability"
 )
 
 type testLogMetricsProvider struct {
@@ -87,4 +91,32 @@ func TestMetricsLogDetailHandlerPrefersLiveProcessLogs(t *testing.T) {
 	if response.Log == nil || response.Log.Message != liveEntry.Message {
 		t.Fatalf("expected live process detail, got %+v", response.Log)
 	}
+}
+
+func TestFailedLogWriterDoesNotHideBehindReadableFile(t *testing.T) {
+	observability.InitLogger(filepath.Join(t.TempDir(), "absent", "private.log"), "info")
+	t.Cleanup(observability.CloseLogger)
+	process := newProcessLogMetrics(10)
+	observability.AddLogWriter(process)
+	a := &app{cfg: &config.Config{}, logMetrics: []logMetricsProvider{testLogMetricsProvider{source: "file"}, process}}
+	w := httptest.NewRecorder()
+	a.metricsLogsHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/metrics/logs", nil))
+	require.Equal(t, 200, w.Code)
+	require.Contains(t, w.Body.String(), `"fileUnavailable":true`)
+	require.Contains(t, w.Body.String(), `"source":"process"`)
+	require.Contains(t, w.Body.String(), "log_unavailable")
+	require.NotContains(t, w.Body.String(), "private.log")
+}
+
+func TestHistoricalExportUsesSafeProjection(t *testing.T) {
+	now := time.Now()
+	secret := "fixture-private.invalid"
+	entry := historicalLogEntry(now, secret, secret, secret, secret)
+	raw, err := json.Marshal(entry)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), secret)
+	require.Equal(t, "diagnostics.legacy", entry.Attributes["event"])
+	require.Equal(t, entry.ID, historicalLogEntry(now, secret, secret, secret, secret).ID)
+	require.NotEqual(t, entry.ID, historicalLogEntry(now.Add(time.Nanosecond), secret, secret, secret, secret).ID)
+	require.Equal(t, "mcp.refresh.failed", historicalLogEntry(now, "warn", "mcp.refresh.failed", "", "").Attributes["event"])
 }

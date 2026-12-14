@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	oauthex "github.com/modelcontextprotocol/go-sdk/oauthex"
+	"github.com/rs/zerolog/log"
 	"golang.org/x/oauth2"
 
 	"manifold/internal/agentd/mcpapi"
@@ -320,7 +321,7 @@ func (a *app) refreshAndConvertToConfig(ctx context.Context, s persistence.MCPSe
 	// Attempt to refresh token if needed
 	refreshed, needsAuth, err := a.refreshOAuthTokenIfNeeded(ctx, s)
 	if err != nil {
-		fmt.Printf("mcp oauth token refresh warning for %s: %v\n", s.Name, err)
+		log.Warn().Str("event", "mcp.refresh.failed").Msg("MCP credential refresh failed.")
 	}
 	return convertToConfig(refreshed), needsAuth, nil
 }
@@ -349,7 +350,7 @@ func (a *app) RefreshMCPServersOnStartup(ctx context.Context, userID int64) ([]i
 		if s.URL == "" {
 			toolRegistryChanged = true
 			if err := a.mcpManager.RegisterOne(ctx, a.baseToolRegistry, convertToConfig(s)); err != nil {
-				fmt.Printf("MCP server %s: registration failed: %v\n", s.Name, err)
+				log.Warn().Str("event", "mcp.register.failed").Msg("MCP server registration failed.")
 			}
 			continue
 		}
@@ -359,7 +360,7 @@ func (a *app) RefreshMCPServersOnStartup(ctx context.Context, userID int64) ([]i
 		// its missing token as pending authorization left it unregistered
 		// across every restart. See mcpapi.AwaitsOAuth.
 		if mcpapi.AwaitsOAuth(s) {
-			fmt.Printf("MCP server %s: OAuth configured but not yet authorized, deferring registration\n", s.Name)
+			log.Warn().Str("event", "mcp.auth.required").Msg("Sign in to connect the MCP server.")
 			pendingAuthIDs = append(pendingAuthIDs, s.ID)
 			continue
 		}
@@ -367,12 +368,12 @@ func (a *app) RefreshMCPServersOnStartup(ctx context.Context, userID int64) ([]i
 		// Refresh token if needed and register
 		cfgSrv, needsAuth, err := a.refreshAndConvertToConfig(ctx, s)
 		if err != nil {
-			fmt.Printf("MCP server %s: token refresh error: %v\n", s.Name, err)
+			log.Warn().Str("event", "mcp.refresh.failed").Msg("MCP credential refresh failed.")
 			continue
 		}
 
 		if needsAuth {
-			fmt.Printf("MCP server %s: OAuth token expired, needs re-authentication\n", s.Name)
+			log.Warn().Str("event", "mcp.auth.required").Msg("Sign in to connect the MCP server.")
 			pendingAuthIDs = append(pendingAuthIDs, s.ID)
 			continue
 		}
@@ -380,9 +381,9 @@ func (a *app) RefreshMCPServersOnStartup(ctx context.Context, userID int64) ([]i
 		// Token is valid (or was just refreshed), register the server
 		toolRegistryChanged = true
 		if err := a.mcpManager.RegisterOne(ctx, a.baseToolRegistry, cfgSrv); err != nil {
-			fmt.Printf("MCP server %s: registration failed: %v\n", s.Name, err)
+			log.Warn().Str("event", "mcp.register.failed").Msg("MCP server registration failed.")
 		} else {
-			fmt.Printf("MCP server %s: registered with cached/refreshed OAuth token\n", s.Name)
+			log.Info().Str("event", "mcp.registered").Msg("MCP server registered.")
 		}
 	}
 	if toolRegistryChanged {

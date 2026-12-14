@@ -17,6 +17,7 @@ import (
 	"time"
 
 	oauthex "github.com/modelcontextprotocol/go-sdk/oauthex"
+	"github.com/rs/zerolog/log"
 	"golang.org/x/oauth2"
 
 	"manifold/internal/agentd/mcpapi"
@@ -275,7 +276,7 @@ func (a *app) reregisterMCPServerWithToken(server persistence.MCPServer) {
 	ctx := context.Background()
 	a.mcpManager.RemoveOne(server.Name, a.baseToolRegistry)
 	if err := a.mcpManager.RegisterOne(ctx, a.baseToolRegistry, convertToConfig(server)); err != nil {
-		fmt.Printf("mcp oauth re-register failed for %s: %v\n", server.Name, err)
+		log.Warn().Str("event", "mcp.register.failed").Msg("MCP server registration failed.")
 	}
 	a.refreshToolDiscoveryIndex()
 }

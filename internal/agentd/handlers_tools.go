@@ -13,6 +13,7 @@ import (
 
 	"manifold/internal/auth"
 	llmpkg "manifold/internal/llm"
+	"manifold/internal/observability"
 )
 
 type tokenMetricsResponse struct {
@@ -30,10 +31,11 @@ type traceMetricsResponse struct {
 }
 
 type logMetricsResponse struct {
-	Timestamp     int64      `json:"timestamp"`
-	WindowSeconds int64      `json:"windowSeconds,omitempty"`
-	Source        string     `json:"source"`
-	Logs          []LogEntry `json:"logs"`
+	FileUnavailable bool       `json:"fileUnavailable,omitempty"`
+	Timestamp       int64      `json:"timestamp"`
+	WindowSeconds   int64      `json:"windowSeconds,omitempty"`
+	Source          string     `json:"source"`
+	Logs            []LogEntry `json:"logs"`
 }
 
 type logDetailResponse struct {
@@ -281,11 +283,12 @@ func (a *app) metricsLogsHandler() http.HandlerFunc {
 		}
 		limit := parseLimitParam(r, 200)
 
+		unavailable := observability.LogFileUnavailable()
 		logs := []LogEntry{}
 		source := "none"
 		applied := time.Duration(0)
 		for _, provider := range liveLogMetricsFirst(a.logMetrics) {
-			if provider == nil {
+			if unavailable && provider.Source() == "file" {
 				continue
 			}
 			// For system observability, show all application logs regardless of user.
@@ -303,9 +306,10 @@ func (a *app) metricsLogsHandler() http.HandlerFunc {
 		}
 
 		resp := logMetricsResponse{
-			Timestamp: time.Now().Unix(),
-			Source:    source,
-			Logs:      logs,
+			FileUnavailable: unavailable,
+			Timestamp:       time.Now().Unix(),
+			Source:          source,
+			Logs:            logs,
 		}
 		if applied > 0 {
 			resp.WindowSeconds = int64(applied.Seconds())

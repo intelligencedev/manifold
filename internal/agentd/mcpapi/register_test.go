@@ -117,7 +117,7 @@ func TestRegisterServerConnectsUnauthenticatedRemote(t *testing.T) {
 	capture := &registerCapture{}
 	server := persistence.MCPServer{Name: "comfy", URL: "http://192.168.1.47:32182/mcp"}
 
-	registerServer(httptest.NewRequest(http.MethodPost, "/api/mcp/servers", nil), capture.deps(), server, false)
+	registerServer(httptest.NewRequest(http.MethodPost, "/api/mcp/servers", nil), capture.deps(), server)
 
 	if len(capture.registered) != 1 {
 		t.Fatalf("registered %d servers, want 1 — an unauthenticated remote must connect", len(capture.registered))
@@ -141,7 +141,7 @@ func TestRegisterServerDefersWhenOAuthIsConfiguredButUnfinished(t *testing.T) {
 		OAuthClientID: "client-123",
 	}
 
-	registerServer(httptest.NewRequest(http.MethodPost, "/api/mcp/servers", nil), capture.deps(), server, false)
+	registerServer(httptest.NewRequest(http.MethodPost, "/api/mcp/servers", nil), capture.deps(), server)
 
 	if len(capture.registered) != 0 {
 		t.Fatalf("registered %d servers, want 0 — OAuth is configured but unauthorized", len(capture.registered))
@@ -155,7 +155,7 @@ func TestRegisterServerStillConnectsLocalServers(t *testing.T) {
 	capture := &registerCapture{}
 	server := persistence.MCPServer{Name: "brave", Command: "docker"}
 
-	registerServer(httptest.NewRequest(http.MethodPost, "/api/mcp/servers", nil), capture.deps(), server, false)
+	registerServer(httptest.NewRequest(http.MethodPost, "/api/mcp/servers", nil), capture.deps(), server)
 
 	if len(capture.registered) != 1 {
 		t.Fatalf("registered %d servers, want 1", len(capture.registered))
@@ -169,7 +169,7 @@ func TestRegisterServerSkipsDisabledServer(t *testing.T) {
 	capture := &registerCapture{}
 	server := persistence.MCPServer{Name: "comfy", URL: "http://192.168.1.47:32183/mcp", Disabled: true}
 
-	registerServer(httptest.NewRequest(http.MethodPost, "/api/mcp/servers", nil), capture.deps(), server, false)
+	registerServer(httptest.NewRequest(http.MethodPost, "/api/mcp/servers", nil), capture.deps(), server)
 
 	if len(capture.registered) != 0 {
 		t.Fatalf("registered %d servers, want 0 — a disabled server must not be dialed", len(capture.registered))
@@ -185,7 +185,7 @@ func TestRegisterServerUnregistersOnDisable(t *testing.T) {
 	capture := &registerCapture{}
 	server := persistence.MCPServer{Name: "comfy", URL: "http://192.168.1.47:32183/mcp", Disabled: true}
 
-	registerServer(httptest.NewRequest(http.MethodPut, "/api/mcp/servers/comfy", nil), capture.deps(), server, true)
+	registerServer(httptest.NewRequest(http.MethodPut, "/api/mcp/servers/comfy", nil), capture.deps(), server)
 
 	if len(capture.removed) != 1 || capture.removed[0] != "comfy" {
 		t.Fatalf("removed = %v, want [comfy]", capture.removed)

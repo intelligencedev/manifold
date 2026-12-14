@@ -42,3 +42,15 @@ func TestMissingLogFileDoesNotEchoPath(t *testing.T) {
 	assert.NotContains(t, side.String(), "fixture-secret")
 	assert.Contains(t, side.String(), "log_unavailable")
 }
+
+func TestFileFailureStatusClearsAfterRecovery(t *testing.T) {
+	resetLoggerGlobals(t, io.Discard)
+	path := filepath.Join(t.TempDir(), "log")
+	InitLogger(path, "info")
+	require.False(t, LogFileUnavailable())
+	require.NoError(t, outputs.file.Close())
+	log.Warn().Msg("fixture-secret")
+	require.True(t, LogFileUnavailable())
+	InitLogger(path, "info")
+	require.False(t, LogFileUnavailable())
+}

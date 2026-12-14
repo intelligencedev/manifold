@@ -86,6 +86,11 @@ func logCorrelation(ctx context.Context) signals.Correlation {
 type description struct{ component, message string }
 
 var descriptions = map[signals.Name]description{
+	"mcp.auth.required":             {"mcp", "Sign in to connect the MCP server."},
+	"mcp.refresh.failed":            {"mcp", "MCP credential refresh failed."},
+	"mcp.register.failed":           {"mcp", "MCP server registration failed."},
+	"mcp.registered":                {"mcp", "MCP server registered."},
+	"mcp.cleanup.failed":            {"mcp", "MCP server cleanup failed."},
 	signals.NameLaunchStarted:       {"desktop", "Starting the app."},
 	signals.NameLaunchPhaseEnded:    {"desktop", "Startup phase ended."},
 	signals.NameLaunchEnded:         {"desktop", "Startup ended."},

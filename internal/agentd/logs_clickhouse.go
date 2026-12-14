@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -100,11 +101,10 @@ func (c *clickhouseLogMetrics) Logs(ctx context.Context, window time.Duration, l
 	query := fmt.Sprintf(`
 SELECT
   Timestamp,
-  SeverityText,
-  COALESCE(NULLIF(Body, ''), LogAttributes['message'], LogAttributes['msg']) AS body,
-  ServiceName,
-  TraceId,
-  SpanId
+  left(SeverityText, 16),
+  left(LogAttributes['event'], 64),
+  left(TraceId, 64),
+  left(SpanId, 32)
 FROM %s
 WHERE Timestamp >= ?
   AND (ServiceName = 'manifold' OR ResourceAttributes['service.instance.id'] = 'manifold')
@@ -122,31 +122,12 @@ LIMIT ?
 
 	var out []LogEntry
 	for rows.Next() {
-		var (
-			ts      time.Time
-			level   string
-			message string
-			service string
-			traceID string
-			spanID  string
-		)
-		if err := rows.Scan(&ts, &level, &message, &service, &traceID, &spanID); err != nil {
+		var ts time.Time
+		var level, event, traceID, spanID string
+		if err := rows.Scan(&ts, &level, &event, &traceID, &spanID); err != nil {
 			return nil, 0, err
 		}
-		lvl := strings.ToLower(strings.TrimSpace(level))
-		if lvl == "" {
-			lvl = "info"
-		}
-		msg := strings.TrimSpace(message)
-		entry := LogEntry{
-			Timestamp: ts.Unix(),
-			Level:     lvl,
-			Message:   msg,
-			Service:   strings.TrimSpace(service),
-			TraceID:   strings.TrimSpace(traceID),
-			SpanID:    strings.TrimSpace(spanID),
-		}
-		populateLogEntryMeta(&entry)
+		entry := historicalLogEntry(ts, level, event, traceID, spanID)
 		out = append(out, entry)
 	}
 	if err := rows.Err(); err != nil {
@@ -172,13 +153,10 @@ func (c *clickhouseLogMetrics) LogDetail(ctx context.Context, window time.Durati
 	query := fmt.Sprintf(`
 SELECT
   Timestamp,
-  SeverityText,
-  COALESCE(NULLIF(Body, ''), LogAttributes['message'], LogAttributes['msg']) AS body,
-  ServiceName,
-  TraceId,
-  SpanId,
-  LogAttributes,
-  ResourceAttributes
+  left(SeverityText, 16),
+  left(LogAttributes['event'], 64),
+  left(TraceId, 64),
+  left(SpanId, 32)
 FROM %s
 WHERE Timestamp >= ?
   AND (ServiceName = 'manifold' OR ResourceAttributes['service.instance.id'] = 'manifold')
@@ -195,30 +173,12 @@ LIMIT 1000
 	defer rows.Close()
 
 	for rows.Next() {
-		var (
-			ts                 time.Time
-			level              string
-			message            string
-			service            string
-			traceID            string
-			spanID             string
-			attributes         map[string]string
-			resourceAttributes map[string]string
-		)
-		if err := rows.Scan(&ts, &level, &message, &service, &traceID, &spanID, &attributes, &resourceAttributes); err != nil {
+		var ts time.Time
+		var level, event, traceID, spanID string
+		if err := rows.Scan(&ts, &level, &event, &traceID, &spanID); err != nil {
 			return nil, 0, err
 		}
-		entry := LogEntry{
-			Timestamp:          ts.Unix(),
-			Level:              strings.ToLower(strings.TrimSpace(level)),
-			Message:            strings.TrimSpace(message),
-			Service:            strings.TrimSpace(service),
-			TraceID:            strings.TrimSpace(traceID),
-			SpanID:             strings.TrimSpace(spanID),
-			Attributes:         cleanStringMap(attributes),
-			ResourceAttributes: cleanStringMap(resourceAttributes),
-		}
-		populateLogEntryMeta(&entry)
+		entry := historicalLogEntry(ts, level, event, traceID, spanID)
 		if entry.ID == needle {
 			return &entry, window, nil
 		}
@@ -229,21 +189,15 @@ LIMIT 1000
 	return nil, window, nil
 }
 
-func cleanStringMap(values map[string]string) map[string]string {
-	if len(values) == 0 {
-		return nil
-	}
-	cleaned := make(map[string]string, len(values))
-	for key, value := range values {
-		trimmedKey := strings.TrimSpace(key)
-		trimmedValue := strings.TrimSpace(value)
-		if trimmedKey == "" || trimmedValue == "" {
-			continue
-		}
-		cleaned[trimmedKey] = trimmedValue
-	}
-	if len(cleaned) == 0 {
-		return nil
-	}
-	return cleaned
+// Historical collectors can contain unsanitized bodies, service names and
+// resource attributes. Fetch only protocol fields and reapply the local allowlist.
+func historicalLogEntry(ts time.Time, level, event, traceID, spanID string) LogEntry {
+	raw, _ := json.Marshal(map[string]any{"time": ts.UTC(), "level": level, "event": event, "trace_id": traceID, "span_id": spanID})
+	entry := parseProcessLogEntry(raw)
+	// Synthetic event and boot IDs assigned by the legacy decoder do not
+	// identify the original export. Use a stable lookup key for detail requests.
+	delete(entry.Attributes, "boot_id")
+	delete(entry.Attributes, "event_id")
+	entry.ID = buildLogEntryID(ts.UnixNano(), entry.Level, entry.Message, entry.Service, entry.TraceID, entry.SpanID)
+	return entry
 }

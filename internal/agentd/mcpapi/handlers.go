@@ -3,11 +3,12 @@ package mcpapi
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/rs/zerolog/log"
 
 	"manifold/internal/config"
 	"manifold/internal/persistence"
@@ -187,7 +188,7 @@ func saveServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, 
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	registerServer(r, deps, saved, update)
+	registerServer(r, deps, saved)
 	writeJSON(w, status, redactServer(saved, "db", savedServerStatus(saved)))
 }
 
@@ -224,7 +225,7 @@ func deleteServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps
 func unregisterServer(deps ServerHandlerDeps, name string) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			fmt.Printf("MCP server %s: unregister cleanup panic: %v\n", name, recovered)
+			log.Warn().Str("event", "mcp.cleanup.failed").Msg("MCP server cleanup failed.")
 		}
 	}()
 	if deps.Remove != nil {
@@ -285,7 +286,7 @@ func savedServerStatus(server persistence.MCPServer) string {
 	return "connected"
 }
 
-func registerServer(r *http.Request, deps ServerHandlerDeps, server persistence.MCPServer, update bool) {
+func registerServer(r *http.Request, deps ServerHandlerDeps, server persistence.MCPServer) {
 	// Disabling is the whole point of the toggle: never dial a server the
 	// operator switched off, and drop any session that predates the switch, or
 	// its tools stay registered until the next restart.
@@ -294,11 +295,7 @@ func registerServer(r *http.Request, deps ServerHandlerDeps, server persistence.
 		return
 	}
 	if AwaitsOAuth(server) {
-		verb := "connect"
-		if update {
-			verb = "reconnect"
-		}
-		fmt.Printf("MCP server %s: OAuth configured but not yet authorized, skipping %s\n", server.Name, verb)
+		log.Warn().Str("event", "mcp.auth.required").Msg("Sign in to connect the MCP server.")
 		return
 	}
 	if deps.RefreshAndConvert == nil || deps.Register == nil {
@@ -306,18 +303,14 @@ func registerServer(r *http.Request, deps ServerHandlerDeps, server persistence.
 	}
 	cfg, needsAuth, err := deps.RefreshAndConvert(r.Context(), server)
 	if err != nil {
-		fmt.Printf("MCP server %s: token refresh warning: %v\n", server.Name, err)
+		log.Warn().Str("event", "mcp.refresh.failed").Msg("MCP credential refresh failed.")
 	}
 	if needsAuth {
-		fmt.Printf("MCP server %s needs re-authentication (token expired)\n", server.Name)
+		log.Warn().Str("event", "mcp.auth.required").Msg("Sign in to connect the MCP server.")
 		return
 	}
 	if err := deps.Register(r.Context(), cfg); err != nil {
-		verb := "connect"
-		if update {
-			verb = "reconnect updated"
-		}
-		fmt.Printf("failed to %s MCP server: %v\n", verb, err)
+		log.Warn().Str("event", "mcp.register.failed").Msg("MCP server registration failed.")
 		return
 	}
 	if deps.RefreshTools != nil {

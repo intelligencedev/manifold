@@ -133,6 +133,7 @@ export interface LogMetricsRow {
 }
 
 export interface LogMetricsResponse {
+  fileUnavailable?: boolean;
   timestamp: number;
   windowSeconds?: number;
   source?: string;

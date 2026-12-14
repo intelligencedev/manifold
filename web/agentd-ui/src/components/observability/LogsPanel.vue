@@ -30,6 +30,14 @@
       </div>
     </div>
 
+    <p
+      v-if="data?.fileUnavailable"
+      role="status"
+      class="mt-2 text-sm text-warning"
+    >
+      Manifold cannot save logs. Check available disk space and folder
+      permissions.
+    </p>
     <div class="mt-4 flex-1 overflow-hidden">
       <div
         v-if="logsLoading"

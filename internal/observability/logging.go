@@ -216,3 +216,11 @@ func (r *LogRecorder) Shutdown(ctx context.Context) error {
 		return ctx.Err()
 	}
 }
+
+// LogFileUnavailable reports an open or write failure in this logger generation.
+// A readable file can contain only old records after a failed append.
+func LogFileUnavailable() bool {
+	outputs.mu.Lock()
+	defer outputs.mu.Unlock()
+	return outputs.unavailable
+}

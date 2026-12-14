@@ -29,6 +29,19 @@ export interface NativeChatAttachment {
 }
 
 /**
+ * StorageStatus is visible only inside Settings.
+ */
+export interface StorageStatus {
+    "database": string;
+    "workdir": string;
+    "nextWorkdir": string;
+    "freeBytes": number;
+    "lowSpace": boolean;
+    "pending": boolean;
+    "canRollback": boolean;
+}
+
+/**
  * StreamConfig is delivered only through the native binding, never an HTTP
  * endpoint or persistent frontend storage.
  */

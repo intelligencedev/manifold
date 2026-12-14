@@ -152,7 +152,11 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 // learns why it could not start and can check the database. It returns cause
 // once they quit.
 func (h *host) recoverFrom(cause error) error {
+	backups := desktop.NewBackups(h.app)
 	r := recovery{
+		restore:   backups.Restore,
+		rollback:  backups.Rollback,
+		workspace: backups.ChooseWorkspace,
 		ask: func(title, message string, buttons ...string) string {
 			return desktop.Ask(h.app.Context(), h.app, title, message, buttons...)
 		},
@@ -316,6 +320,7 @@ func (h *host) connect(backendURL, accessToken string) error {
 		application.NewService(desktop.NewBrowser(h.app)),
 		application.NewService(desktop.NewStorageCheck(h.app, agentd.DatabasePath)),
 		application.NewService(desktop.NewPlaygroundExports(h.app)),
+		application.NewService(desktop.NewBackups(h.app)),
 	} {
 		h.app.RegisterService(service)
 	}

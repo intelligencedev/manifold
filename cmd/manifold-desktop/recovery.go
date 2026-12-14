@@ -11,6 +11,10 @@ import (
 
 // Buttons of the recovery dialogs.
 const (
+	recoverButton      = "Recover Data…"
+	restoreButton      = "Restore Backup…"
+	rollbackButton     = "Use Previous Database"
+	workspaceButton    = "Choose Working Folder…"
 	createLocalButton  = "Create Local Profile"
 	confirmLocalButton = "Create and Quit"
 	checkStorageButton = "Check Storage"
@@ -36,17 +40,42 @@ type recovery struct {
 	storage     storageChecker
 	showLog     func() error
 	createLocal func() error
+	restore     func(context.Context) (bool, error)
+	rollback    func(context.Context) (bool, error)
+	workspace   func(context.Context) (bool, error)
 }
 
 // run talks to the user until they choose to quit.
 func (r recovery) run(ctx context.Context, cause error) {
 	message := startupMessage(cause)
 	buttons := []string{checkStorageButton, showLogButton, quitButton}
+	if r.restore != nil {
+		buttons = []string{checkStorageButton, recoverButton, showLogButton, quitButton}
+	}
 	if errors.Is(cause, sqlite.ErrSharedProfile) && r.createLocal != nil {
 		buttons = []string{createLocalButton, checkStorageButton, quitButton}
 	}
 	for ctx.Err() == nil {
 		switch r.ask("Manifold could not start", message, buttons...) {
+		case recoverButton:
+			var action func(context.Context) (bool, error)
+			switch r.ask("Recover local data", "Restore an encrypted backup with this profile’s key, return to the previous database, or replace an unavailable working folder.", restoreButton, rollbackButton, workspaceButton, backButton) {
+			case restoreButton:
+				action = r.restore
+			case rollbackButton:
+				action = r.rollback
+			case workspaceButton:
+				action = r.workspace
+			}
+			if action == nil {
+				continue
+			}
+			if ok, err := action(ctx); err != nil {
+				r.ask("Could not recover data", "Check the original profile key, database copy and free space. The current files remain in place.", backButton)
+			} else if ok {
+				r.ask("Storage selection saved", "Reopen Manifold to use the new selection.", quitButton)
+				return
+			}
 		case createLocalButton:
 			if r.ask("Start with an empty profile?", "On the next launch, Manifold will use a separate database, projects, settings and credentials. Your original files will stay in place. You will need to set up a model again.", confirmLocalButton, backButton) != confirmLocalButton {
 				continue

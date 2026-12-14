@@ -177,3 +177,12 @@ func TestDescribeStorage(t *testing.T) {
 	assert.Equal(t, "2.0 MB", formatSize(2<<20))
 	assert.Equal(t, "1.5 GB", formatSize(3<<29))
 }
+
+func TestRecoveryWithoutProvider(t *testing.T) {
+	user := &scriptedUser{t: t, presses: []string{"Recover Data…", "Restore Backup…", backButton, "Recover Data…", "Use Previous Database", quitButton}}
+	r := recovery{ask: user.ask, restore: func(context.Context) (bool, error) { return false, errors.New("private-marker") }, rollback: func(context.Context) (bool, error) { return true, nil }}
+	r.run(t.Context(), errors.New("storage unavailable"))
+	require.Empty(t, user.presses)
+	require.NotContains(t, strings.Join(user.shown, " "), "private-marker")
+	require.Contains(t, user.shown[len(user.shown)-1], "Reopen")
+}

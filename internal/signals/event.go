@@ -13,6 +13,8 @@ type Name string
 const (
 	NameBrowserEnded        Name = "browser.ended"
 	NameToolEnded           Name = "tool.ended"
+	NameSleepStarted        Name = "app.sleep.started"
+	NameWakeObserved        Name = "app.wake.observed"
 	NameLaunchStarted       Name = "app.launch.started"
 	NameLaunchPhaseEnded    Name = "app.launch.phase.ended"
 	NameLaunchEnded         Name = "app.launch.ended"
@@ -49,6 +51,16 @@ type Entry struct {
 func NewEntry(ctx context.Context, now time.Time, e Event) Entry {
 	return Entry{Time: now.UTC(), Correlation: CorrelationFrom(ctx), Event: e}
 }
+
+// SleepStarted marks a native system suspend notification.
+type SleepStarted struct{}
+
+// WakeObserved marks a native system resume notification. Duration is the
+// observed wall interval since suspension, or zero when it is unknown.
+type WakeObserved struct{ Duration time.Duration }
+
+func (SleepStarted) Name() Name { return NameSleepStarted }
+func (WakeObserved) Name() Name { return NameWakeObserved }
 
 // LaunchStarted is recorded once, as early in the process as a recorder
 // exists. A launch with no LaunchEnded was interrupted.

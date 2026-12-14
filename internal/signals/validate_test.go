@@ -66,6 +66,7 @@ func TestValidateRejectsEventsThatBreakTheContract(t *testing.T) {
 	}{
 		{"phase unknown", entry(Correlation{}, LaunchPhaseEnded{Phase: "warmup", Outcome: OutcomeSuccess}), errPhase},
 		{"phase negative duration", entry(Correlation{}, LaunchPhaseEnded{Phase: PhaseSettings, Outcome: OutcomeSuccess, Duration: -1}), errDuration},
+		{"negative sleep", entry(Correlation{}, WakeObserved{Duration: -time.Second}), errDuration},
 		{"launch without outcome", entry(Correlation{}, LaunchEnded{}), errOutcome},
 		{"launch success with error", entry(Correlation{}, LaunchEnded{Outcome: OutcomeSuccess, Error: ErrInternal}), errSuccessError},
 		{"launch unknown error code", entry(Correlation{}, LaunchEnded{Outcome: OutcomeFailed, Error: "open /Users/x/db: permission denied"}), errErrorCode},

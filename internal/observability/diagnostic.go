@@ -19,11 +19,12 @@ const maxLogInput = 64 << 10
 // Only values in this struct can cross the diagnostics boundary. In particular,
 // model names, exception text, raw data, browser state and HTTP fields never do.
 type logRecord struct {
-	charge    charge   // aggregate only, never serialized
-	Active    *float64 `json:"active_ms,omitempty"`
-	QueueWait *float64 `json:"queue_wait_ms,omitempty"`
-	HumanWait *float64 `json:"human_wait_ms,omitempty"`
-	Resumed   bool     `json:"resumed,omitempty"`
+	charge      charge   // aggregate only, never serialized
+	Active      *float64 `json:"active_ms,omitempty"`
+	QueueWait   *float64 `json:"queue_wait_ms,omitempty"`
+	HumanWait   *float64 `json:"human_wait_ms,omitempty"`
+	Interrupted *float64 `json:"interrupted_ms,omitempty"`
+	Resumed     bool     `json:"resumed,omitempty"`
 
 	Driver    signals.BrowserDriver  `json:"browser_driver,omitempty"`
 	Action    signals.BrowserAction  `json:"browser_action,omitempty"`
@@ -110,6 +111,8 @@ var descriptions = map[signals.Name]description{
 	"mcp.register.failed":           {"mcp", "MCP server registration failed."},
 	"mcp.registered":                {"mcp", "MCP server registered."},
 	"mcp.cleanup.failed":            {"mcp", "MCP server cleanup failed."},
+	signals.NameSleepStarted:        {"desktop", "System going to sleep."},
+	signals.NameWakeObserved:        {"desktop", "System woke up."},
 	signals.NameLaunchStarted:       {"desktop", "Starting the app."},
 	signals.NameLaunchPhaseEnded:    {"desktop", "Startup phase ended."},
 	signals.NameLaunchEnded:         {"desktop", "Startup ended."},
@@ -212,6 +215,10 @@ func signalRecord(ctx context.Context, e signals.Event) (logRecord, bool) {
 		Run: opaque("run", c.RunID), Task: opaque("task", c.TaskID), Attempt: c.Attempt, Operation: c.Operation,
 		Trace: c.TraceID, Span: c.SpanID, Parent: c.ParentSpanID}
 	switch event := e.(type) {
+	case signals.WakeObserved:
+		if event.Duration > 0 {
+			r.elapsed(event.Duration)
+		}
 	case signals.LaunchPhaseEnded:
 		r.Phase = event.Phase
 		r.finish(event.Outcome, event.Error, false, event.Duration)
@@ -230,6 +237,7 @@ func signalRecord(ctx context.Context, e signals.Event) (logRecord, bool) {
 		r.Active = partMilliseconds(event.Active)
 		r.QueueWait = partMilliseconds(event.QueueWait)
 		r.HumanWait = partMilliseconds(event.HumanWait)
+		r.Interrupted = partMilliseconds(event.Interrupted)
 	case signals.BrowserEnded:
 		r.Driver, r.Action, r.Partial, r.Stale = event.Driver, event.Action, event.Partial, event.Stale
 		r.finish(event.Outcome, "", false, event.Duration)
@@ -335,6 +343,11 @@ func SanitizeLogLine(line []byte) []byte {
 	r.Active = r.validPart(r.Active)
 	r.QueueWait = r.validPart(r.QueueWait)
 	r.HumanWait = r.validPart(r.HumanWait)
+	if !r.Resumed {
+		r.Interrupted = nil
+	} else {
+		r.Interrupted = r.validPart(r.Interrupted)
+	}
 	if !signals.ValidID(r.Call) || r.Try < 1 || r.Try > 1<<20 {
 		r.Call, r.Try = "", 0
 	} else {

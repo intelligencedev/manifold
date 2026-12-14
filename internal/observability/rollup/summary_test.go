@@ -466,3 +466,16 @@ func TestInvalidEntriesAreCountedAndIgnored(t *testing.T) {
 	assert.Zero(t, s.Ended())
 	assert.Zero(t, s.Active())
 }
+
+func TestHostSleepObservations(t *testing.T) {
+	t.Parallel()
+	summary := NewSummary(Interval{})
+	for _, event := range []signals.Event{signals.WakeObserved{}, signals.SleepStarted{}, signals.WakeObserved{Duration: 3 * time.Minute}} {
+		summary.Apply(signals.Entry{Time: fixtureStart, Event: event})
+	}
+	require.Zero(t, summary.Invalid)
+	require.EqualValues(t, 1, summary.SleepStarts)
+	require.EqualValues(t, 2, summary.Wakes)
+	require.EqualValues(t, 1, summary.SleepSeconds.Count)
+	require.Equal(t, 180.0, summary.SleepSeconds.Sum)
+}

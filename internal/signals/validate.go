@@ -18,7 +18,7 @@ func Validate(e Entry) error {
 	// nil, mutable or carry additional fields. Reject them before calling any
 	// methods, including Name on an error path.
 	switch e.Event.(type) {
-	case LaunchStarted, LaunchPhaseEnded, LaunchEnded, SetupStepEnded,
+	case SleepStarted, WakeObserved, LaunchStarted, LaunchPhaseEnded, LaunchEnded, SetupStepEnded,
 		RunStarted, RunStateChanged, RunFirstVisible, RunEnded,
 		AttemptStarted, AttemptFirstContent, AttemptEnded, ToolEnded, BrowserEnded:
 	default:
@@ -71,6 +71,13 @@ var (
 	errCompNoEstimate = errors.New("missing request estimate carries counts")
 )
 
+func (SleepStarted) check(Correlation) error { return nil }
+func (e WakeObserved) check(Correlation) error {
+	if e.Duration < 0 {
+		return errDuration
+	}
+	return nil
+}
 func (LaunchStarted) check(Correlation) error { return nil }
 
 func (e LaunchPhaseEnded) check(Correlation) error {

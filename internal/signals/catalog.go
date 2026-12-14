@@ -170,7 +170,7 @@ var durationBuckets = []float64{
 func DurationBuckets() []float64 { return slices.Clone(durationBuckets) }
 
 var names = []Name{
-	NameLaunchStarted, NameLaunchPhaseEnded, NameLaunchEnded, NameSetupStepEnded,
+	NameLaunchStarted, NameLaunchPhaseEnded, NameLaunchEnded, NameSleepStarted, NameWakeObserved, NameSetupStepEnded,
 	NameRunStarted, NameRunStateChanged, NameRunFirstVisible, NameRunEnded,
 	NameAttemptStarted, NameAttemptFirstContent, NameAttemptEnded, NameToolEnded, NameBrowserEnded,
 }
@@ -215,6 +215,21 @@ var catalog = []Signal{
 		Rule:     "One per process at most.",
 	},
 	{
+		Name: "app_sleep_started_total", Event: NameSleepStarted,
+		Producer: producerHost, Point: "system suspend notification",
+		Unit: UnitCount, Aggregation: AggCounter, Retention: RetainRollup, Privacy: PrivacyAggregate,
+		Consumer: "Diagnostics", Rule: "Count the first sleep notification until the system wakes.",
+	}, {
+		Name: "app_wakes_total", Event: NameWakeObserved,
+		Producer: producerHost, Point: "system resume notification",
+		Unit: UnitCount, Aggregation: AggCounter, Retention: RetainRollup, Privacy: PrivacyAggregate,
+		Consumer: "Diagnostics", Rule: "Count a wake even when the preceding sleep notification was missed.",
+	}, {
+		Name: "app_sleep_seconds", Event: NameWakeObserved,
+		Producer: producerHost, Point: "system resume notification",
+		Unit: UnitSeconds, Aggregation: AggHistogram, Retention: RetainRollup, Privacy: PrivacyAggregate,
+		Consumer: "Diagnostics", Rule: "Observe positive wall time between paired events. Exclude missing pairs and clock regressions.",
+	}, {
 		Name: "app_launch_seconds", Event: NameLaunchEnded,
 		Producer: producerHost, Point: "first interactive frame shown, or launch failed",
 		Unit: UnitSeconds, Aggregation: AggHistogram,

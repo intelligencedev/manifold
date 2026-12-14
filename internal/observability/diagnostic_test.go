@@ -240,3 +240,22 @@ func TestRunBreakdownProjection(t *testing.T) {
 		require.NotContains(t, string(SanitizeLogLine([]byte(raw))), "wait_ms")
 	}
 }
+
+func TestSleepTimingRecords(t *testing.T) {
+	t.Parallel()
+	sleep, ok := signalRecord(t.Context(), signals.SleepStarted{})
+	require.True(t, ok)
+	require.Equal(t, signals.NameSleepStarted, sleep.Event)
+	require.Nil(t, sleep.Duration)
+	wake, ok := signalRecord(t.Context(), signals.WakeObserved{Duration: time.Minute})
+	require.True(t, ok)
+	require.Equal(t, signals.NameWakeObserved, wake.Event)
+	require.Equal(t, new(60000.0), wake.Duration)
+	orphan, ok := signalRecord(t.Context(), signals.WakeObserved{})
+	require.True(t, ok)
+	require.Nil(t, orphan.Duration)
+	ctx := signals.WithCorrelation(t.Context(), signals.Correlation{RunID: "root", Operation: signals.OperationChat})
+	event, ok := signalRecord(ctx, signals.RunEnded{Outcome: signals.OutcomeCancelled, Wall: time.Minute, Resumed: true, Interrupted: time.Second})
+	require.True(t, ok)
+	require.Equal(t, new(1000.0), event.Interrupted)
+}

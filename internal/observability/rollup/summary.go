@@ -44,7 +44,10 @@ type Attempt struct {
 // usage include only entries whose time lies in the window; the gauges and
 // the memory of what was already seen follow every entry.
 type Summary struct {
-	window Interval
+	window       Interval
+	SleepStarts  uint64
+	Wakes        uint64
+	SleepSeconds *Histogram
 
 	// RunsStarted counts runs by acceptance time.
 	RunsStarted uint64
@@ -120,6 +123,7 @@ func NewSummary(window Interval) *Summary {
 		AttemptSeconds:  NewDurationHistogram(),
 		FirstContent:    NewDurationHistogram(),
 		LaunchesEnded:   map[signals.Outcome]uint64{},
+		SleepSeconds:    NewDurationHistogram(),
 		LaunchSeconds:   NewDurationHistogram(),
 		PhaseSeconds:    map[signals.LaunchPhase]*Histogram{},
 		SetupSteps:      map[signals.SetupStep]map[signals.Outcome]uint64{},
@@ -143,6 +147,17 @@ func (s *Summary) Apply(e signals.Entry) {
 	run := e.Correlation.RunID
 
 	switch event := e.Event.(type) {
+	case signals.SleepStarted:
+		if counted {
+			s.SleepStarts++
+		}
+	case signals.WakeObserved:
+		if counted {
+			s.Wakes++
+			if event.Duration > 0 {
+				s.SleepSeconds.ObserveDuration(event.Duration)
+			}
+		}
 	case signals.LaunchStarted:
 		if counted {
 			s.LaunchesStarted++

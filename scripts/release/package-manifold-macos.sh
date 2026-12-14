@@ -50,10 +50,14 @@ if LC_ALL=C grep -q MANIFOLD_TEST_SCENARIO "$app_path/Contents/MacOS/Manifold"; 
   fail "$app_path is a desktoptest build and must not be packaged"
 fi
 
-require_command unzip
+require_command go
 chrome_bundle="$app_path/Contents/Resources/Manifold-for-Chrome.zip"
-unzip -tqq "$chrome_bundle" || fail "Missing or corrupt Chrome extension archive"
-unzip -p "$chrome_bundle" manifest.json >/dev/null || fail "Missing Chrome manifest"
+check_chrome() {
+  local archive
+  archive="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+  (cd "$(dirname "${BASH_SOURCE[0]}")/../.." && MANIFOLD_TEST_CHROME_ZIP="$archive" go test -count=1 -run '^(TestPackagedChrome|TestVersionedPayload)$' ./extensions/browser)
+}
+check_chrome "$chrome_bundle"
 require_command codesign
 require_command hdiutil
 require_command lipo
@@ -112,6 +116,7 @@ fi
 dmg_source="$work_dir/dmg"
 mkdir -p "$dmg_source"
 ditto "$app_path" "$dmg_source/Manifold.app"
+check_chrome "$dmg_source/Manifold.app/Contents/Resources/Manifold-for-Chrome.zip"
 ln -s /Applications "$dmg_source/Applications"
 
 rm -f "$dmg_path" "$checksum_path"
@@ -135,6 +140,7 @@ if [[ "$mode" == "--release" ]]; then
 fi
 
 hdiutil verify "$dmg_path"
+check_chrome "$chrome_bundle"
 shasum -a 256 "$dmg_path" >"$checksum_path"
 
 echo "Created $dmg_path"

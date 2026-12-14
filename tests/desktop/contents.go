@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"errors"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"manifold/assets"
+	chromebundle "manifold/extensions/browser"
 	"manifold/internal/profile"
 )
 
@@ -101,22 +101,8 @@ func checkBundle(repo, executable string) error {
 	if !bytes.Contains(plist, []byte("<string>"+filepath.Base(executable)+"</string>")) {
 		problems = append(problems, fmt.Errorf("Info.plist does not start %s", filepath.Base(executable)))
 	}
-	archive, err := zip.OpenReader(filepath.Join(contents, "Resources", "Manifold-for-Chrome.zip"))
-	if err != nil {
-		return errors.Join(append(problems, fmt.Errorf("Chrome extension archive: %w", err))...)
-	}
-	defer func() { _ = archive.Close() }()
-	if len(archive.File) != len(chromeFiles) {
-		problems = append(problems, fmt.Errorf("Chrome extension archive holds %d files, want %d", len(archive.File), len(chromeFiles)))
-	}
-	for _, name := range chromeFiles {
-		want, err := chromeFile(repo, name)
-		if err != nil {
-			return err
-		}
-		if got, err := fs.ReadFile(archive, name); err != nil || !bytes.Equal(got, want) {
-			problems = append(problems, fmt.Errorf("Chrome extension archive: %s is missing or stale", name))
-		}
+	if err := chromebundle.VerifyArchive(filepath.Join(contents, "Resources", "Manifold-for-Chrome.zip")); err != nil {
+		problems = append(problems, fmt.Errorf("Chrome extension archive: %w", err))
 	}
 	return errors.Join(problems...)
 }

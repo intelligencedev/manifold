@@ -283,6 +283,7 @@ package-chrome-extension: | $(DIST)
 	@mkdir -p $(DIST)
 	@out="$$(mktemp -d "$(abspath $(DIST))/chrome.XXXXXX")" && \
 	(cd extensions/browser/connected && zip -q -X "$$out/Manifold-for-Chrome.zip" manifest.json driver.js page.js popup.html popup.js protocol.js worker.js) && \
+	MANIFOLD_TEST_CHROME_ZIP="$$out/Manifold-for-Chrome.zip" go test -count=1 -run '^(TestPackagedChrome|TestVersionedPayload)$$' ./extensions/browser && \
 	mv "$$out/Manifold-for-Chrome.zip" "$(DIST)/Manifold-for-Chrome.zip" && rmdir "$$out"
 
 build-desktop-app-macos: frontend package-chrome-extension | $(DIST)

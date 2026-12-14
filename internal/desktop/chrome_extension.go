@@ -1,7 +1,7 @@
 package desktop
 
 import (
-	"os"
+	"errors"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -14,7 +14,10 @@ func (b *Browser) ChromeExtensionVersion() string { return chromebundle.Version(
 // InstallChromeExtension only prepares the folder. Chrome owns approval and
 // installation. The webview cannot supply paths, commands or URLs.
 func (b *Browser) InstallChromeExtension() (string, error) {
-	root, err := os.UserConfigDir()
+	if b == nil || b.configDir == nil || b.reveal == nil {
+		return "", errors.New("desktop folder service unavailable")
+	}
+	root, err := b.configDir()
 	if err != nil {
 		return "", err
 	}
@@ -22,6 +25,11 @@ func (b *Browser) InstallChromeExtension() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	b.reveal(path)
+	return path, nil
+}
+
+func revealChromeFolder(path string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
@@ -35,5 +43,4 @@ func (b *Browser) InstallChromeExtension() (string, error) {
 	if cmd.Start() == nil {
 		go func() { _ = cmd.Wait() }()
 	}
-	return path, nil
 }

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sync"
 )
 
 //go:embed connected/manifest.json connected/driver.js connected/page.js connected/popup.html connected/popup.js connected/protocol.js connected/worker.js
@@ -28,9 +29,19 @@ func Version() string {
 	return m.Version
 }
 
+// Only one preparation may publish a given version at a time. The desktop
+// profile lock excludes other application processes.
+var preparation sync.Mutex
+
 // Install publishes a complete, versioned folder. Never overwrite a user's
 // modified extension or load extra files from a prior install.
 func Install(root string) (string, error) {
+	preparation.Lock()
+	defer preparation.Unlock()
+	return install(root, os.WriteFile)
+}
+
+func install(root string, write func(string, []byte, fs.FileMode) error) (string, error) {
 	v := Version()
 	if v == "" || !filepath.IsAbs(root) {
 		return "", errors.New("invalid extension version or location")
@@ -57,7 +68,14 @@ func Install(root string) (string, error) {
 			if entry.Name() != files[i].Name() || !entry.Type().IsRegular() {
 				return "", fs.ErrExist
 			}
-			expected, _ := bundle.ReadFile("connected/" + entry.Name())
+			expected, e := bundle.ReadFile("connected/" + entry.Name())
+			if e != nil {
+				return "", e
+			}
+			info, e := entry.Info()
+			if e != nil || info.Size() != int64(len(expected)) {
+				return "", fs.ErrExist
+			}
 			actual, e := os.ReadFile(filepath.Join(dest, entry.Name()))
 			if e != nil || !bytes.Equal(expected, actual) {
 				return "", fs.ErrExist
@@ -77,7 +95,7 @@ func Install(root string) (string, error) {
 		if e != nil {
 			return "", e
 		}
-		if e = os.WriteFile(filepath.Join(tmp, entry.Name()), data, 0600); e != nil {
+		if e = write(filepath.Join(tmp, entry.Name()), data, 0600); e != nil {
 			return "", e
 		}
 	}

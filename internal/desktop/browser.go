@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -14,11 +15,15 @@ var externalHostAllowlist = map[string]struct{}{
 }
 
 // Browser opens vetted OAuth URLs in the user's default browser.
-type Browser struct{ open func(url string) error }
+type Browser struct {
+	open      func(url string) error
+	configDir func() (string, error)
+	reveal    func(string)
+}
 
 // NewBrowser opens URLs through app.
 func NewBrowser(app *application.App) *Browser {
-	return &Browser{open: func(url string) error { return app.Browser.OpenURL(url) }}
+	return &Browser{configDir: os.UserConfigDir, reveal: revealChromeFolder, open: func(url string) error { return app.Browser.OpenURL(url) }}
 }
 
 // OpenExternalURL opens an allowlisted HTTPS OAuth URL.

@@ -13,10 +13,9 @@ Treat this package as a **library that is bundled into a Go binary**, not a
 standalone web app:
 
 - No server-side rendering, no Node runtime in production.
-- No environment variables are read at runtime in the browser — only `VITE_*`
-  values inlined at build time.
-- All network calls go to same-origin paths (`/api`, `/stt`, `/audio`,
-  `/auth`). Never hardcode hostnames.
+- Use generated bindings and the app-owned transport. Keep credentials
+  and backend addresses out of browser state and the compiled assets.
+- Overview uses fixed panels. Test widths, keyboard access and zoom.
 
 ## 2. Tech stack (authoritative)
 
@@ -61,10 +60,7 @@ Run from `web/agentd-ui/` (or use `pnpm -C web/agentd-ui <script>` from root):
 
 | Task                | Command                                                 |
 | ------------------- | ------------------------------------------------------- |
-| Dev server          | `pnpm dev`                                              |
-| Dev server w/ proxy | `VITE_DEV_SERVER_PROXY=http://127.0.0.1:32180 pnpm dev` |
 | Production build    | `pnpm build`                                            |
-| Preview build       | `pnpm preview`                                          |
 | Lint                | `pnpm lint`                                             |
 | Format              | `pnpm format`                                           |
 | Typecheck           | `pnpm run typecheck`                                     |
@@ -252,17 +248,12 @@ imports (`../../../foo/bar`).
 - Constants: `SCREAMING_SNAKE_CASE`
 - Test files: `*.spec.ts` (unit) under `tests/`, `*.spec.ts` under `e2e/`
 
-## 7. API & dev proxy
+## 7. Desktop transport
 
-The development-only `VITE_DEV_SERVER_PROXY` option proxies `/api`, `/stt`, `/audio`, `/auth` (see `vite.config.ts`). Preview tests disable the proxy. When
-adding a new top-level API path, update the proxy block in `vite.config.ts`
-in the **same PR**.
-
-Runtime config is **build-time only**. New configurable values must:
-
-1. Be exposed under the `VITE_` prefix.
-2. Be declared in `env.d.ts` with a precise type.
-3. Have a documented default; never throw at import time if missing.
+Use the shared API client and the Wails v3 bindings. Follow
+[the contribution guide](../../CONTRIBUTING.md) for updates and verification.
+Keep runtime configuration in app controls. Playwright routes are fixtures
+and must fail closed on unexpected network requests.
 
 ## 8. Testing
 

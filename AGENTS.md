@@ -4,7 +4,7 @@
 
 ## Project Structure & Module Organization
 
-Source lives in `internal/` (e.g., `internal/agent`, `internal/orchestrator`); keep new packages focused on one concern and avoid import cycles. CLI/Server entrypoints sit under `cmd/` with binaries for the agent, HTTP server (`manifold`, implemented in `cmd/agentd`), and `embedctl` (if present). Docs reside in `docs/`, assets in `assets/`, and deployment scaffolding in `docker/`, `configs/`, and top-level `example.env`. Co-locate tests with their packages and share fakes through `internal/testhelpers`.
+The only product entry point is the Wails v3 host in `cmd/manifold-desktop`. The app serves its embedded Vue interface from `web/agentd-ui` and owns the private backend in `internal/agentd`. Keep single-user configuration and recovery accessible in the app. Overview has a fixed layout. Keep feature packages in `internal/` focused and acyclic. Co-locate tests and share fakes through `internal/testhelpers`. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for Go 1.26.3, Node 22, pnpm 9.15.9, native verification and package checks.
 
 ### Package Organization
 

@@ -7,7 +7,10 @@ const { replace, markSetupComplete } = vi.hoisted(() => ({
   markSetupComplete: vi.fn(),
 }));
 
-vi.mock("vue-router", () => ({ useRouter: () => ({ replace }) }));
+const currentRoute = vi.hoisted(() => ({
+  value: { query: {} as Record<string, string> },
+}));
+vi.mock("vue-router", () => ({ useRouter: () => ({ replace, currentRoute }) }));
 vi.mock("@/router/index", () => ({
   markSetupComplete,
   default: { replace },
@@ -131,5 +134,29 @@ it("ignores a late result after cancellation", async () => {
   finish(["stale"]);
   await flushPromises();
   expect(w.findAll("datalist option")).toHaveLength(0);
+  w.unmount();
+});
+
+it("replaces an existing provider only at its displayed revision", async () => {
+  currentRoute.value.query.change = "provider";
+  vi.mocked(fetchSetupStatus).mockResolvedValueOnce({
+    ready: true,
+    provider: "local",
+    endpoint: "http://localhost:8181/v1",
+    model: "local-model",
+    revision: 7,
+  } as Awaited<ReturnType<typeof fetchSetupStatus>>);
+  const w = mount(SetupView);
+  await flushPromises();
+  expect(w.get("h1").text()).toBe("Change provider");
+  expect((w.get("#base-url").element as HTMLInputElement).value).toBe(
+    "http://localhost:8181/v1",
+  );
+  await w.get("form").trigger("submit");
+  await flushPromises();
+  expect(vi.mocked(completeSetup).mock.calls.at(-1)?.[0].expectedRevision).toBe(
+    7,
+  );
+  delete currentRoute.value.query.change;
   w.unmount();
 });

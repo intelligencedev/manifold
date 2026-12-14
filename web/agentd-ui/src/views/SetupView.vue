@@ -3,7 +3,9 @@
     class="native-view mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-8 px-6 py-12"
   >
     <div v-if="!loading && !loadError && !connected" class="space-y-2">
-      <h1 class="text-3xl font-semibold text-foreground">Welcome</h1>
+      <h1 class="text-3xl font-semibold text-foreground">
+        {{ changing ? "Change provider" : "Welcome" }}
+      </h1>
       <p class="text-sm text-subtle-foreground">
         Choose the model Manifold will use for chat. You can change it later in
         Settings.
@@ -260,6 +262,14 @@
       >
         Verify and save
       </button>
+      <button
+        type="button"
+        v-if="changing && !busy"
+        class="text-sm text-accent"
+        @click="router.replace({ name: 'settings', query: { section: 'llm' } })"
+      >
+        Back to Settings
+      </button>
     </form>
   </div>
 </template>
@@ -288,6 +298,8 @@ import { llmProviderOptions } from "@/constants/llmProviders";
 import { openProviderSignIn } from "@/lib/providerSignIn";
 
 const router = useRouter();
+const changing = router.currentRoute?.value.query.change === "provider";
+const revision = ref(0);
 const saving = ref(false);
 const finding = ref(false);
 const busy = computed(() => saving.value || finding.value);
@@ -373,13 +385,15 @@ async function loadStatus() {
     if (disposed) return;
     if (typeof status?.ready !== "boolean")
       throw new Error("Invalid readiness response");
-    if (status.ready) {
+    revision.value = status.revision ?? 0;
+    if (status.ready && !changing) {
       markSetupComplete();
       await router.replace({ name: "chat" });
       return;
     }
     if (status.provider) form.provider = status.provider;
     form.model = status.model || selected.value.model;
+    form.baseUrl = status.endpoint ?? "";
   } catch {
     loadError.value =
       "Your settings are unchanged. Retry the local connection or open Diagnostics.";
@@ -452,6 +466,7 @@ async function submit() {
     const result = await completeSetup(
       {
         ...draft(),
+        expectedRevision: revision.value,
         allowInference: inferenceRequired.value && allowInference.value,
       },
       check.signal,
@@ -462,6 +477,7 @@ async function submit() {
         "Setup did not complete. Verify the model and try again.";
       return;
     }
+    revision.value = result.revision ?? revision.value;
     markSetupComplete();
     form.apiKey = "";
     connected.value = true;

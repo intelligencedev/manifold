@@ -265,6 +265,7 @@ export interface MemoryPromptDefaults {
 }
 
 export interface AgentdSettings {
+  providerRevision?: number;
   serverConfig: Record<string, unknown>;
   configSource: string;
   configPatch: Record<string, unknown>;
@@ -461,6 +462,16 @@ export async function updateAgentdSettings(
 }
 
 export interface SetupStatus {
+  revision?: number;
+  verified?: boolean;
+  endpoint?: string;
+  state?:
+    | "starting"
+    | "needs_setup"
+    | "verifying"
+    | "ready"
+    | "degraded"
+    | "repair_required";
   ready: boolean;
   needsSetup: boolean;
   provider: string;
@@ -474,6 +485,7 @@ export interface SetupStatus {
 }
 
 export interface SetupCompleteRequest {
+  expectedRevision?: number;
   allowInference?: boolean;
   provider: string;
   apiKey: string;

@@ -323,74 +323,27 @@
           <p class="text-xs text-subtle-foreground">
             One provider powers chat, summarization, and specialists by default.
           </p>
-          <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
-            <div class="space-y-1">
-              <label
-                for="llm-provider"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-              >
-                Provider
-              </label>
-              <!-- Options come from the shared list: a hard-coded subset here
-                   rendered blank for providers like OpenRouter. -->
-              <select
-                id="llm-provider"
-                v-model="agentdSettings.llmProvider"
-                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-              >
-                <option
-                  v-for="option in llmProviderOptions"
-                  :key="option.value"
-                  :value="option.value"
-                >
-                  {{ option.label }}
-                </option>
-              </select>
+          <dl class="grid gap-2 text-sm">
+            <div>
+              <dt class="text-subtle-foreground">Provider</dt>
+              <dd>{{ primaryProviderLabel }}</dd>
             </div>
-            <div class="space-y-1">
-              <label
-                for="llm-model"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-              >
-                Model
-              </label>
-              <input
-                id="llm-model"
-                type="text"
-                v-model="agentdSettings.llmModel"
-                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-              />
+            <div>
+              <dt class="text-subtle-foreground">Model</dt>
+              <dd class="break-words">{{ agentdSettings.llmModel || "Choose a model" }}</dd>
             </div>
-            <div class="space-y-1">
-              <label
-                for="llm-base"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-              >
-                Base URL
-              </label>
-              <input
-                id="llm-base"
-                type="url"
-                v-model="agentdSettings.llmBaseUrl"
-                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-              />
+            <div v-if="agentdSettings.providerRevision">
+              <dt class="text-subtle-foreground">Verified revision</dt>
+              <dd>{{ agentdSettings.providerRevision }}</dd>
             </div>
-            <div class="space-y-1">
-              <label
-                for="llm-key"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-              >
-                API Key
-              </label>
-              <input
-                id="llm-key"
-                type="password"
-                autocomplete="off"
-                v-model="agentdSettings.llmApiKey"
-                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
+          </dl>
+          <button
+            type="button"
+            class="rounded bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground"
+            @click="router.push({ name: 'setup', query: { change: 'provider' } })"
+          >
+            Change provider
+          </button>
         </fieldset>
         <ConfigGroupsForm
           :config="agentdSettings.serverConfig"
@@ -2193,6 +2146,11 @@ const defaultAgentdSettings: AgentdSettings = {
 };
 
 const agentdSettings = ref<AgentdSettings>({ ...defaultAgentdSettings });
+const primaryProviderLabel = computed(
+  () =>
+    llmProviderOptions.find((option) => option.value === agentdSettings.value.llmProvider)
+      ?.label ?? "Choose a provider",
+);
 const agentdLoading = ref(false);
 const ttsStore = useTtsStore();
 const agentdSaving = ref(false);

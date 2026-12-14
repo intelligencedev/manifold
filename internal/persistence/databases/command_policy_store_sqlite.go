@@ -71,11 +71,26 @@ ORDER BY id ASC`, userID)
 		if err := rows.Scan(&rule.ID, &rule.Decision, &pattern, &contexts, &rule.Justification); err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal([]byte(pattern), &rule.Pattern)
-		_ = json.Unmarshal([]byte(contexts), &rule.Contexts)
+		// Losing a damaged context list could apply a scoped permission
+		// everywhere. Never publish a partial set of rules.
+		if !decodeRuleTerms(pattern, &rule.Pattern) || len(rule.Pattern) == 0 || !decodeRuleTerms(contexts, &rule.Contexts) {
+			return nil, errors.New("invalid stored command rule")
+		}
 		out = append(out, cloneStoredCommandRule(rule))
 	}
 	return out, rows.Err()
+}
+
+func decodeRuleTerms(raw string, terms *[]string) bool {
+	if err := json.Unmarshal([]byte(raw), terms); err != nil || *terms == nil {
+		return false
+	}
+	for _, term := range *terms {
+		if strings.TrimSpace(term) == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *sqliteCommandPolicyStore) UpsertRule(ctx context.Context, userID int64, rule config.ExecCommandRule) (config.ExecCommandRule, error) {
@@ -83,6 +98,9 @@ func (s *sqliteCommandPolicyStore) UpsertRule(ctx context.Context, userID int64,
 		return config.ExecCommandRule{}, err
 	}
 	rule = prepareStoredCommandRule(rule)
+	if len(rule.Pattern) == 0 {
+		return config.ExecCommandRule{}, errors.New("command pattern required")
+	}
 	now := time.Now().UTC()
 	_, err := s.db.ExecContext(ctx, `
 INSERT INTO command_policy_rules(user_id, id, decision, pattern, contexts, justification, created_at, updated_at)

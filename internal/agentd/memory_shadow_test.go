@@ -245,7 +245,7 @@ func (f shadowAnswerFunc) Evaluate(_ context.Context, _ judgment.Destination, _ 
 func TestShadowEvaluationGuards(t *testing.T) {
 	t.Parallel()
 	const remote = "https://example.org/v1/systemone"
-	for _, scenario := range []string{"missing", "unknown", "nan", "changed", "blocked", "allowed", "credentials"} {
+	for _, scenario := range []string{"missing", "unknown", "nan", "changed", "blocked", "lan", "lanListed", "allowed", "credentials"} {
 		t.Run(scenario, func(t *testing.T) {
 			d := config.DecisionsConfig{Endpoint: remote, Model: "fixture"}
 			calls := 0
@@ -265,7 +265,10 @@ func TestShadowEvaluationGuards(t *testing.T) {
 			if scenario == "credentials" {
 				d.Endpoint = "https://name:secret@example.org/v1/systemone"
 			}
-			if scenario != "blocked" {
+			if scenario == "lan" || scenario == "lanListed" {
+				d.Endpoint = "http://192.168.10.12:9000/v1/systemone"
+			}
+			if scenario != "blocked" && scenario != "lan" {
 				c.allowedEndpoints = []string{d.Endpoint}
 			}
 			result, err := c.classify(t.Context(), &databases.ShadowWriteJob{Task: "synthetic marker"})
@@ -278,7 +281,7 @@ func TestShadowEvaluationGuards(t *testing.T) {
 				require.NotContains(t, err.Error(), "secret")
 				require.Empty(t, result)
 			}
-			if scenario == "blocked" || scenario == "credentials" {
+			if scenario == "lanListed" || scenario == "lan" || scenario == "blocked" || scenario == "credentials" {
 				require.Zero(t, calls)
 			} else {
 				require.Equal(t, 1, calls)

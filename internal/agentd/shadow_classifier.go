@@ -37,6 +37,11 @@ func (c shadowClassifier) classify(ctx context.Context, job *databases.ShadowWri
 		return nil, err
 	}
 	ip := net.ParseIP(u.Hostname())
+	// Never send saved memory to a private network address. Loopback stays
+	// on device. Remote services still need an exact HTTPS allowlist entry.
+	if ip.IsPrivate() {
+		return nil, errors.New("shadow evaluation is unavailable on LAN addresses")
+	}
 	if !strings.EqualFold(u.Hostname(), "localhost") && !ip.IsLoopback() && !ip.IsPrivate() && !slices.Contains(c.allowedEndpoints, d.Endpoint) {
 		return nil, errors.New("destination has no shadow egress opt-in")
 	}

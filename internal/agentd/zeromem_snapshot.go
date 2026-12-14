@@ -29,7 +29,7 @@ func (s *zeroMemSnapshotStore) path(userID int64) string {
 	return filepath.Join(s.dir, "user-"+strconv.FormatInt(userID, 10)+".json")
 }
 
-func (s *zeroMemSnapshotStore) Load(userID int64, embedderID string) (zeromem.Snapshot, bool, error) {
+func (s *zeroMemSnapshotStore) Load(userID int64, embedder zeromem.Embedder) (zeromem.Snapshot, bool, error) {
 	if s == nil {
 		return zeromem.Snapshot{}, false, nil
 	}
@@ -44,8 +44,14 @@ func (s *zeroMemSnapshotStore) Load(userID int64, embedderID string) (zeromem.Sn
 	if err := json.Unmarshal(data, &snapshot); err != nil {
 		return zeromem.Snapshot{}, false, fmt.Errorf("decode snapshot: %w", err)
 	}
-	if snapshot.Embedder != "" && snapshot.Embedder != embedderID {
-		return zeromem.Snapshot{}, false, nil
+	if id := embedder.ID(); snapshot.Embedder != "" && snapshot.Embedder != id {
+		client, ok := embedder.(*zeroMemClientEmbedder)
+		if !ok || snapshot.Embedder != client.legacyID() {
+			return zeromem.Snapshot{}, false, nil
+		}
+		// Preserve the vectors without another service call. The next save
+		// replaces the legacy identity on disk.
+		snapshot.Embedder = id
 	}
 	return snapshot, true, nil
 }

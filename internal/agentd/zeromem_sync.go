@@ -36,7 +36,7 @@ func (s *zeroMemService) indexFor(userID int64) *zeromem.Index {
 	}
 	var sourceVersions map[string]string
 	if snapshots != nil {
-		if snapshot, found, err := snapshots.Load(userID, s.embedder.ID()); err != nil {
+		if snapshot, found, err := snapshots.Load(userID, s.embedder); err != nil {
 			log.Warn().Err(err).Int64("user", userID).Msg("zeromem_snapshot_load_failed")
 		} else if found {
 			if err := ix.Restore(snapshot); err != nil {

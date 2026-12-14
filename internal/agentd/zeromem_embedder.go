@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"math"
 	"strings"
@@ -31,6 +32,15 @@ func newZeroMemEmbedder(cfg config.EmbeddingConfig) zeromem.Embedder {
 func (c *zeroMemClientEmbedder) ID() string {
 	// The endpoint is part of the cache namespace because two servers can use
 	// the same model name with different dimensions or preprocessing.
+	endpoint, model := strings.TrimSpace(c.cfg.BaseURL), strings.TrimSpace(c.cfg.Model)
+	// Length-prefix the endpoint to distinguish a-b/c from a/b-c. The ID
+	// appears in diagnostics and must not contain endpoint credentials.
+	key := fmt.Sprintf("%d:%s%s", len(endpoint), endpoint, model)
+	return fmt.Sprintf("svc-v2-%x", sha256.Sum256([]byte(key)))
+}
+
+// legacyID is for reading existing local snapshots only.
+func (c *zeroMemClientEmbedder) legacyID() string {
 	return "svc-" + strings.TrimSpace(c.cfg.BaseURL) + "-" + strings.TrimSpace(c.cfg.Model)
 }
 

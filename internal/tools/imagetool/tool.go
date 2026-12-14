@@ -7,11 +7,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
-	"image/gif"
+	_ "image/gif"
 	"image/jpeg"
 	"image/png"
 	"io"
-	"net/http"
 	"os"
 	"strings"
 
@@ -41,14 +40,12 @@ func (t *DescribeTool) Name() string { return "describe_image" }
 func (t *DescribeTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Describe an image file. " + sandbox.SchemaPathHint() + " The image will be sent to the LLM as an inline data URL.",
+		"description": "Describe an image file. " + sandbox.SchemaPathHint() + " Send a PNG, JPEG or GIF to the configured vision model (first frame only, up to 16 MiB and 16 megapixels).",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":     map[string]any{"type": "string", "description": "Path to an image file."},
-				"prompt":   map[string]any{"type": "string", "description": "Optional additional instruction or question about the image"},
-				"model":    map[string]any{"type": "string", "description": "Optional model override"},
-				"base_url": map[string]any{"type": "string", "description": "Optional API base URL override"},
+				"path":   map[string]any{"type": "string", "description": "Path to an image file."},
+				"prompt": map[string]any{"type": "string", "description": "Optional additional instruction or question about the image"},
 			},
 			"required": []string{"path"},
 		},
@@ -61,6 +58,9 @@ func (t *DescribeTool) Call(ctx context.Context, raw json.RawMessage) (any, erro
 		return nil, err
 	}
 
+	if args.BaseURL != "" || args.Model != "" {
+		return map[string]any{"ok": false, "error": "Choose the image provider and model in Settings."}, nil
+	}
 	imageData, err := readDescribeImage(ctx, t.Workdir, args.Path)
 	if err != nil {
 		return map[string]any{"ok": false, "error": err.Error()}, nil
@@ -69,12 +69,11 @@ func (t *DescribeTool) Call(ctx context.Context, raw json.RawMessage) (any, erro
 	sys := "You are a helpful image understanding assistant. Answer concisely and describe visual details, objects, colors, text, and any notable attributes."
 	userContent := describeImagePrompt(args.Prompt)
 	msgs := []llm.Message{{Role: "system", Content: sys}, {Role: "user", Content: userContent}}
-	p := t.provider(ctx, args.BaseURL)
-	model := strings.TrimSpace(args.Model)
-	if model == "" {
-		model = strings.TrimSpace(t.DefaultModel)
+	p := t.provider(ctx)
+	if p == nil {
+		return map[string]any{"ok": false, "error": "Check the image provider and its credential in Settings."}, nil
 	}
-
+	model := strings.TrimSpace(t.DefaultModel)
 	if openaiClient, ok := p.(*openai.Client); ok {
 		out, err := openaiClient.ChatWithImageAttachment(ctx, msgs, imageData.mime, imageData.base64, nil, model)
 		if err != nil {
@@ -113,72 +112,57 @@ func readDescribeImage(ctx context.Context, workdir, path string) (describeImage
 	if err != nil {
 		return describeImageData{}, err
 	}
-	resized, mime := resizeDescribeImage(content, mime)
-	return describeImageData{mime: mime, base64: base64.StdEncoding.EncodeToString(resized)}, nil
+	return describeImageData{mime: mime, base64: base64.StdEncoding.EncodeToString(content)}, nil
 }
 
 func readImageFile(full string) ([]byte, string, error) {
+	const maxBytes = 16 << 20
+	const maxPixels = 16_000_000
+	info, err := os.Stat(full)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxBytes {
+		return nil, "", fmt.Errorf("choose a regular image file up to 16 MiB")
+	}
 	f, err := os.Open(full)
 	if err != nil {
-		return nil, "", fmt.Errorf("open: %v", err)
+		return nil, "", err
 	}
 	defer f.Close()
-	hdr := make([]byte, 512)
-	n, _ := io.ReadFull(f, hdr)
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, "", err
+	content, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil || len(content) > maxBytes {
+		return nil, "", fmt.Errorf("cannot read image within the 16 MiB limit")
 	}
-	content, err := io.ReadAll(f)
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(content))
+	if err != nil || (format != "png" && format != "jpeg" && format != "gif") {
+		return nil, "", fmt.Errorf("choose a valid PNG, JPEG or GIF image")
+	}
+	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > maxPixels/cfg.Height {
+		return nil, "", fmt.Errorf("image exceeds 16 megapixels")
+	}
+	img, _, err := image.Decode(bytes.NewReader(content))
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("cannot decode image")
 	}
-	return content, http.DetectContentType(hdr[:n]), nil
-}
-
-func resizeDescribeImage(content []byte, mime string) ([]byte, string) {
-	if !strings.HasPrefix(mime, "image/") {
-		return content, mime
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	if w < 1 || h < 1 || w > maxPixels/h {
+		return nil, "", fmt.Errorf("invalid image dimensions")
 	}
-	img, format, err := image.Decode(bytes.NewReader(content))
-	if err != nil {
-		return content, mime
+	if width, height := describeImageTargetSize(w, h); width != w || height != h {
+		dst := image.NewRGBA(image.Rect(0, 0, width, height))
+		nearestNeighborScale(dst, img)
+		img = dst
 	}
-	width, height := describeImageTargetSize(img.Bounds().Dx(), img.Bounds().Dy())
-	if img.Bounds().Dx() == width && img.Bounds().Dy() == height {
-		return content, mime
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	nearestNeighborScale(dst, img)
-	if encoded, encodedMime := encodeDescribeImage(dst, format); len(encoded) > 0 {
-		return encoded, encodedMime
-	}
-	return content, mime
-}
-
-func describeImageTargetSize(width, height int) (int, int) {
-	if width <= height {
-		return 512, max(int(float64(height)*(512.0/float64(width))), 1)
-	}
-	return max(int(float64(width)*(512.0/float64(height))), 1), 512
-}
-
-func encodeDescribeImage(img image.Image, format string) ([]byte, string) {
+	// Re-encode even small images. Never send source metadata or trailing bytes.
 	var buf bytes.Buffer
-	switch strings.ToLower(format) {
-	case "jpeg", "jpg":
-		_ = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85})
-		return buf.Bytes(), "image/jpeg"
-	case "png":
-		_ = png.Encode(&buf, img)
-		return buf.Bytes(), "image/png"
-	case "gif":
-		if err := gif.Encode(&buf, img, nil); err == nil {
-			return buf.Bytes(), "image/gif"
-		}
+	if format == "jpeg" {
+		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85})
+		return buf.Bytes(), "image/jpeg", err
 	}
-	buf.Reset()
-	_ = png.Encode(&buf, img)
-	return buf.Bytes(), "image/png"
+	err = png.Encode(&buf, img)
+	return buf.Bytes(), "image/png", err
+}
+func describeImageTargetSize(width, height int) (int, int) {
+	scale := min(1.0, 512.0/float64(min(width, height)), 2048.0/float64(max(width, height)))
+	return max(1, int(float64(width)*scale)), max(1, int(float64(height)*scale))
 }
 
 func describeImagePrompt(prompt string) string {
@@ -188,21 +172,17 @@ func describeImagePrompt(prompt string) string {
 	return "Describe the image below in plain text. Include objects, colors, scene, and any readable text."
 }
 
-func (t *DescribeTool) provider(ctx context.Context, baseURL string) llm.Provider {
-	p := t.Provider
-	if ctxProvider := tools.ProviderFromContext(ctx); ctxProvider != nil {
-		p = ctxProvider
-	}
-	baseURL = strings.TrimSpace(baseURL)
-	if baseURL == "" {
-		baseURL = strings.TrimSpace(t.DefaultBaseURL)
-	}
-	if baseURL != "" && t.NewWithBaseURL != nil {
-		if np := t.NewWithBaseURL(baseURL); np != nil {
-			p = np
+func (t *DescribeTool) provider(ctx context.Context) llm.Provider {
+	if endpoint := strings.TrimSpace(t.DefaultBaseURL); endpoint != "" {
+		if t.NewWithBaseURL == nil {
+			return nil
 		}
+		return t.NewWithBaseURL(endpoint)
 	}
-	return p
+	if p := tools.ProviderFromContext(ctx); p != nil {
+		return p
+	}
+	return t.Provider
 }
 
 // nearestNeighborScale scales src into dst using nearest-neighbor sampling.

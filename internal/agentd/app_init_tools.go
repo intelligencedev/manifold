@@ -313,6 +313,9 @@ func imageProviderConfig(chat config.OpenAIConfig, image config.ImageToolConfig,
 func registerImageTool(cfg *config.Config, httpClient *http.Client, llm llmpkg.Provider, toolRegistry tools.Registry, imageKey string) {
 	chat, image := cfg.LLMClient.OpenAI, cfg.ImageTool
 	newProv := func(baseURL string) llmpkg.Provider {
+		if strings.TrimSpace(image.APIKeySecret) != "" && imageKey == "" {
+			return nil
+		}
 		cfgCopy := imageProviderConfig(chat, image, baseURL, imageKey)
 		return openaillm.New(cfgCopy, httpClient)
 	}

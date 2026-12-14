@@ -3,6 +3,8 @@ package imagetool
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"image"
 	"image/png"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"manifold/internal/config"
+	"manifold/internal/llm"
 	"manifold/internal/sandbox"
 
 	"github.com/stretchr/testify/require"
@@ -32,5 +35,43 @@ func TestDescribeImageReadsOutsideOnlyInOffMode(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "image/png", data.mime)
 		require.NotEmpty(t, data.base64)
+	}
+}
+
+func TestDescribeImageRejectsUntrustedInput(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "tile.png")
+	writeTestPNG(t, file)
+	attempted := false
+	tool := NewDescribeTool(nil, dir, "", "https://configured.example/v1", func(string) llm.Provider { attempted = true; return nil })
+	require.NotContains(t, tool.JSONSchema()["parameters"].(map[string]any)["properties"], "base_url")
+	for _, raw := range []string{`{"path":"tile.png","base_url":"https://other.invalid"}`, `{"path":"tile.png","model":"other"}`} {
+		out, err := tool.Call(t.Context(), json.RawMessage(raw))
+		require.NoError(t, err)
+		require.Equal(t, false, out.(map[string]any)["ok"])
+		require.False(t, attempted)
+	}
+	content, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(file, append(content, []byte("private trailing data")...), 0600))
+	got, err := readDescribeImage(t.Context(), dir, "tile.png")
+	require.NoError(t, err)
+	clean, err := base64.StdEncoding.DecodeString(got.base64)
+	require.NoError(t, err)
+	require.NotContains(t, string(clean), "private trailing data")
+	for _, data := range [][]byte{[]byte("not an image"), content[:len(content)/2]} {
+		require.NoError(t, os.WriteFile(file, data, 0600))
+		_, err = readDescribeImage(t.Context(), dir, "tile.png")
+		require.Error(t, err)
+	}
+	require.NoError(t, os.Truncate(file, 17<<20))
+	_, err = readDescribeImage(t.Context(), dir, "tile.png")
+	require.Error(t, err)
+}
+func TestDescribeImageDimensions(t *testing.T) {
+	for _, tc := range [][4]int{{2, 3, 2, 3}, {4096, 2048, 1024, 512}, {1, 100000, 1, 2048}, {100000, 1, 2048, 1}} {
+		w, h := describeImageTargetSize(tc[0], tc[1])
+		require.Equal(t, tc[2:], []int{w, h})
 	}
 }

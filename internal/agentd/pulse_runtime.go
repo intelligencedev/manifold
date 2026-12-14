@@ -157,7 +157,7 @@ func (r *pulseRuntime) runPulseTask(ctx context.Context, now time.Time, target s
 	if strings.TrimSpace(target) != "" {
 		task.RouteTarget = target
 	}
-	_, err := r.app.enqueuePulseTaskRun(ctx, room, task, pulseRunReasonScheduled, now)
+	_, err := r.app.enqueuePulseTaskRun(ctx, room, task, pulseRunReasonScheduled, "", now)
 	if err != nil {
 		log.Warn().Str("room_id", room.RoomID).Str("target", room.RouteTarget).Str("task_id", task.ID).Err(err).Msg("pulse_enqueue_failed")
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"manifold/internal/config"
@@ -404,5 +405,63 @@ func TestRunPulseScopeDoesNotIncludeScopeChatHistory(t *testing.T) {
 	store := a.chatStore.(*promptHandlerChatStore)
 	if got := store.messages[scopeSessionID][len(store.messages[scopeSessionID])-1].Content; got != "pulse response" {
 		t.Fatalf("expected pulse response to be stored in the pulse session, got %q", got)
+	}
+}
+
+func TestPulseOccurrenceIdentity(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 7, 2, 8, 0, 0, 0, time.Local)
+	for _, task := range []persistence.PulseTask{
+		{ID: "once", SpecificAt: now},
+		{ID: "daily", SpecificTime: "08:00"},
+		{ID: "interval", IntervalSeconds: 60, LastRunAt: now.Add(-time.Hour)},
+	} {
+		key := func(at time.Time) string {
+			return pulseRunIdempotencyKey(pulseRunReasonScheduled, "one", "target", task, at)
+		}
+		first := key(now)
+		if key(now.Add(6*time.Hour)) != first {
+			t.Errorf("%s duplicated on wake", task.ID)
+		}
+		task.LastRunAt = now.Add(time.Minute)
+		if got := key(now.AddDate(0, 0, 1)); (got == first) != (task.ID == "once") {
+			t.Errorf("wrong next occurrence for %s", task.ID)
+		}
+		if pulseRunIdempotencyKey(pulseRunReasonManual, "one", "target", task, now) == pulseRunIdempotencyKey(pulseRunReasonManual, "one", "target", task, now) {
+			t.Fatal("different manual requests collapsed")
+		}
+	}
+}
+
+func TestPulseReclaimCrossesEffectBoundaryOnce(t *testing.T) {
+	for _, started := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			store := durable.NewMemoryStore()
+			if _, _, err := store.SpawnTask(t.Context(), durable.SpawnRequest{UserID: systemUserID, Queue: durablePulseQueue, Name: durablePulseRunTaskName}); err != nil {
+				t.Fatal(err)
+			}
+			claim := func(worker string) (context.Context, durable.TaskContext) {
+				task, run, ok, err := store.ClaimNext(t.Context(), []string{durablePulseQueue}, worker, time.Minute)
+				if !ok || err != nil {
+					t.Fatalf("claim %v %v", ok, err)
+				}
+				tc := durable.TaskContext{Store: store, Task: task, Run: run}
+				return durable.WithTaskContext(t.Context(), tc), tc
+			}
+			ctx, tc := claim("before")
+			if started {
+				if err := beginPulseEffect(ctx, tc); err != nil {
+					t.Fatal(err)
+				}
+			}
+			time.Sleep(2 * time.Minute)
+			next, reclaimed := claim("after")
+			if err := beginPulseEffect(next, reclaimed); (err != nil) != started {
+				t.Fatalf("effect started=%v, err=%v", started, err)
+			}
+			if err := beginPulseEffect(ctx, tc); err == nil {
+				t.Fatal("expired attempt was admitted")
+			}
+		})
 	}
 }

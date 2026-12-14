@@ -180,7 +180,7 @@ func TestPulseTaskWithMissingDurableRecordIsNotReportedActive(t *testing.T) {
 	if len(tasks) != 1 {
 		t.Fatalf("expected 1 task, got %#v", tasks)
 	}
-	if tasks[0].ActiveRunID != "" || tasks[0].ActiveRunStatus != "" {
+	if tasks[0].ReviewRunID == "" || tasks[0].Due || tasks[0].ActiveRunID != "" || tasks[0].ActiveRunStatus != "" {
 		t.Fatalf("expected no active run for a missing durable record, got %#v", tasks[0])
 	}
 }
@@ -232,6 +232,24 @@ func TestPulseTaskTerminalRunIsReportedAsLastRun(t *testing.T) {
 	}
 	if tasks[0].ActiveRunID != "" {
 		t.Fatalf("expected terminal run to clear the active run, got %#v", tasks[0])
+	}
+	if tasks[0].ReviewRunID == "" || tasks[0].Due {
+		t.Fatal("interrupted task should require review")
+	}
+	if err := a.pulseRuntime.pollOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := listPulseDurableTasks(t, a); len(got) != 1 {
+		t.Fatalf("automatic replay after cancellation: %v", got)
+	}
+	for _, review := range []string{"", "stale", running.ActiveRunID} {
+		req := httptest.NewRequest(http.MethodPost, "/api/pulse/tasks/"+created.ID+"/run-now", nil)
+		req.Header.Set("X-Pulse-Reviewed-Run", review)
+		res := httptest.NewRecorder()
+		a.pulseTaskDetailHandler().ServeHTTP(res, req)
+		if (res.Code == http.StatusAccepted) != (review == running.ActiveRunID) {
+			t.Fatalf("review %q status %d", review, res.Code)
+		}
 	}
 	if tasks[0].LastRunID != running.ActiveRunID || tasks[0].LastRunStatus != string(durable.TaskStatusCancelled) {
 		t.Fatalf("expected terminal run reported as last run, got %#v", tasks[0])

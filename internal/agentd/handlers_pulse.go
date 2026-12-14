@@ -15,6 +15,7 @@ import (
 )
 
 type pulseTaskResponse struct {
+	ReviewRunID       string     `json:"reviewRunId,omitempty"`
 	ID                string     `json:"id"`
 	RouteTarget       string     `json:"routeTarget,omitempty"`
 	Title             string     `json:"title"`
@@ -164,7 +165,7 @@ func (a *app) pulseTaskDetailHandler() http.HandlerFunc {
 func (a *app) handlePulseTaskAction(w http.ResponseWriter, r *http.Request, taskID, action string) {
 	switch action {
 	case "run-now":
-		task, err := a.forcePulseTaskRunNow(r.Context(), taskID)
+		task, err := a.forcePulseTaskRunNow(r.Context(), taskID, r.Header.Get("X-Pulse-Reviewed-Run"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -248,5 +249,10 @@ func (a *app) pulseTaskResponseFromStatus(ctx context.Context, status pulse.Task
 		response.NextRunHuman = status.NextRunAt.Format(time.RFC3339)
 	}
 	a.applyPulseTaskRunState(ctx, &response, status.Task)
+	if response.ReviewRunID != "" {
+		response.Due = false
+		response.NextRunAt = time.Time{}
+		response.NextRunHuman = "Review interrupted run"
+	}
 	return response
 }

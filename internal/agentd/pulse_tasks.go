@@ -165,12 +165,12 @@ func (a *app) patchPulseTaskEnabled(ctx context.Context, taskID string, enabled 
 	return a.patchPulseTask(ctx, taskID, pulseTaskPatchRequest{Enabled: enabled})
 }
 
-func (a *app) forcePulseTaskRunNow(ctx context.Context, taskID string) (pulseTaskResponse, error) {
+func (a *app) forcePulseTaskRunNow(ctx context.Context, taskID, reviewedRun string) (pulseTaskResponse, error) {
 	scope, task, err := a.pulseTaskByID(ctx, taskID)
 	if err != nil {
 		return pulseTaskResponse{}, err
 	}
-	stored, err := a.enqueuePulseTaskRun(ctx, scope, task, pulseRunReasonManual, time.Now().UTC())
+	stored, err := a.enqueuePulseTaskRun(ctx, scope, task, pulseRunReasonManual, reviewedRun, time.Now().UTC())
 	if err != nil {
 		return pulseTaskResponse{}, err
 	}

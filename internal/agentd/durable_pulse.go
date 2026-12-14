@@ -47,7 +47,7 @@ func (a *app) durablePulseAvailable() bool {
 	return ok
 }
 
-func (a *app) enqueuePulseTaskRun(ctx context.Context, room persistence.PulseRoom, task persistence.PulseTask, reason string, now time.Time) (persistence.PulseTask, error) {
+func (a *app) enqueuePulseTaskRun(ctx context.Context, room persistence.PulseRoom, task persistence.PulseTask, reason, reviewedRun string, now time.Time) (persistence.PulseTask, error) {
 	if a == nil || a.pulseRuntime == nil || a.pulseRuntime.store == nil {
 		return persistence.PulseTask{}, errors.New("pulse runtime unavailable")
 	}
@@ -85,8 +85,26 @@ func (a *app) enqueuePulseTaskRun(ctx context.Context, room persistence.PulseRoo
 	if !latestRoom.Enabled || !latest.Enabled {
 		return latest, errors.New("pulse task is disabled")
 	}
-	if a.pulseRunStillActive(ctx, latest.ActiveDurableTaskID) {
-		return latest, nil
+	// Re-read schedule and authority under the claim. A paused or edited
+	// task and a stale result from an earlier poll must never start work.
+	if run.reason == pulseRunReasonScheduled {
+		plan := a.pulseRuntime.service.EvaluateRoom(run.now, latestRoom, []persistence.PulseTask{latest}, run.routeTarget)
+		if len(plan.DueTasks) == 0 || latest.ActiveDurableTaskID != "" {
+			return latest, nil
+		}
+	} else if id := latest.ActiveDurableTaskID; id != "" {
+		prior, found, err := a.durableStore.GetTask(ctx, systemUserID, id)
+		if err != nil {
+			return latest, err
+		}
+		if found && durableRunActive(prior.Status) {
+			return latest, nil
+		}
+		if reviewedRun != id {
+			return latest, errors.New("review the interrupted Pulse run before starting again")
+		}
+	} else if reviewedRun != "" {
+		return latest, errors.New("Pulse run changed since review")
 	}
 
 	spawn, err := a.spawnPulseRunTask(ctx, run, latestRoom, latest)
@@ -150,30 +168,13 @@ func (a *app) spawnPulseRunTask(ctx context.Context, run pulseRunEnvelope, room 
 			"requested_at": run.now.Format(time.RFC3339Nano),
 		},
 		IdempotencyKey: pulseRunIdempotencyKey(run.reason, run.roomID, run.routeTarget, task, run.now),
-		RetryPolicy: durable.RetryPolicy{
-			MaxAttempts:      3,
-			Backoff:          "exponential",
-			BaseDelaySeconds: 1,
-			MaxDelaySeconds:  30,
-		},
+		RetryPolicy:    durable.RetryPolicy{MaxAttempts: 1},
 	})
 }
 
 // durableRunActive reports whether a durable task is still in flight.
 func durableRunActive(status durable.TaskStatus) bool {
 	return status == durable.TaskStatusQueued || status == durable.TaskStatusRunning || status == durable.TaskStatusWaiting
-}
-
-func (a *app) pulseRunStillActive(ctx context.Context, taskID string) bool {
-	taskID = strings.TrimSpace(taskID)
-	if taskID == "" || a == nil || a.durableStore == nil {
-		return false
-	}
-	task, found, err := a.durableStore.GetTask(ctx, systemUserID, taskID)
-	if err != nil || !found {
-		return false
-	}
-	return durableRunActive(task.Status)
 }
 
 // applyPulseTaskRunState reports the durable run backing a pulse task, for
@@ -189,13 +190,14 @@ func (a *app) applyPulseTaskRunState(ctx context.Context, response *pulseTaskRes
 		durableTask, found, err := a.durableStore.GetTask(ctx, systemUserID, activeRunID)
 		switch {
 		case err != nil || !found:
-			// Durable record is gone; fall through to the last completed run.
+			response.ReviewRunID = activeRunID
 		case durableRunActive(durableTask.Status):
 			response.ActiveRunID = activeRunID
 			response.ActiveRunStatus = string(durableTask.Status)
 			queuedAt := durableTask.CreatedAt
 			response.ActiveRunQueuedAt = &queuedAt
 		default:
+			response.ReviewRunID = activeRunID
 			response.LastRunID = activeRunID
 			response.LastRunStatus = string(durableTask.Status)
 		}
@@ -216,8 +218,19 @@ func pulseRunIdempotencyKey(reason, roomID, routeTarget string, task persistence
 	if reason == pulseRunReasonManual {
 		return "pulse:manual:" + uuid.NewString()
 	}
-	bucket := now.UTC().Truncate(defaultPulsePollInterval).Unix()
-	return fmt.Sprintf("pulse:%s:%s:%s:%s:%d", reason, roomID, routeTarget, task.ID, bucket)
+	// Identify the logical occurrence, independent of the poll or wake
+	// time. An interval advances only when its preceding run completes.
+	task, _ = pulse.NormalizeTaskSchedule(task)
+	var slot string
+	switch task.ScheduleType {
+	case pulse.ScheduleOnceAt:
+		slot = task.SpecificAt.UTC().Format(time.RFC3339Nano)
+	case pulse.ScheduleDailyTime:
+		slot = now.Local().Format(time.DateOnly)
+	default:
+		slot = task.LastRunAt.UTC().Format(time.RFC3339Nano)
+	}
+	return fmt.Sprintf("pulse:%q:%q:%q:%s:%s", roomID, routeTarget, task.ID, task.ScheduleType, slot)
 }
 
 func (a *app) pulseTaskInRoute(ctx context.Context, roomID, routeTarget, taskID string) (persistence.PulseTask, error) {
@@ -257,8 +270,24 @@ func (a *app) runDurablePulseTask(ctx context.Context, params map[string]any) (m
 	if err != nil {
 		return nil, err
 	}
-	if run.projectID == "" {
-		run.projectID = strings.TrimSpace(room.ProjectID)
+	if task.LastDurableTaskID == tc.Task.ID {
+		if _, success, err := tc.Store.GetCheckpoint(ctx, tc.Task.ID, "pulse.success"); err != nil {
+			return nil, err
+		} else if !success {
+			return nil, errors.New("Pulse finished without a confirmed success. Check the previous result")
+		}
+		return map[string]any{"ok": true, "room_id": run.roomID, "route_target": run.routeTarget, "task_id": run.taskID, "summary": task.LastResultSummary}, nil
+	}
+	// Spawning and linking are separate store calls. Never issue an effect
+	// before publication or after another task took its place.
+	if task.ActiveDurableTaskID != tc.Task.ID {
+		if err := durable.SleepFor(ctx, "pulse.link", time.Second); err != nil {
+			return nil, err
+		}
+		return nil, errors.New("Pulse run no longer owns this task")
+	}
+	if !room.Enabled || !task.Enabled || strings.TrimSpace(room.ProjectID) != run.projectID {
+		return nil, errors.New("Pulse schedule paused or project changed before execution")
 	}
 	now := time.Now().UTC()
 	prompt := buildSingleTaskPulsePrompt(now, room, task, run.routeTarget)
@@ -266,10 +295,20 @@ func (a *app) runDurablePulseTask(ctx context.Context, params map[string]any) (m
 	if err := durable.CheckAttempt(ctx); err != nil {
 		return nil, err
 	}
+	// A specialist may already have changed external state when its lease
+	// is lost. Never replay that uncertain action during reclamation.
+	if err := beginPulseEffect(ctx, tc); err != nil {
+		return nil, err
+	}
 	recordDurablePulseStarted(ctx, run, task)
 	result, runErr := a.runPulseScope(ctx, run.roomID, run.routeTarget, run.projectID, prompt, task.Title)
 	if err := durable.CheckAttempt(ctx); err != nil {
 		return nil, err
+	}
+	if runErr == nil {
+		if _, err := tc.Store.SaveCheckpoint(ctx, tc.Task.ID, "pulse.success", []byte("true")); err != nil {
+			return nil, err
+		}
 	}
 	recordDurablePulseFinished(ctx, run, result, runErr)
 	if err := a.completeDurablePulseRun(ctx, tc.Task.ID, run, result, runErr); err != nil {
@@ -386,4 +425,17 @@ func (a *app) recordPulseRunFailure(ctx context.Context, durableTaskID string, r
 		Content:   content,
 		CreatedAt: time.Now().UTC(),
 	}}, previewSnippet(content), "")
+}
+
+// beginPulseEffect records intent before leaving the local store. A reclaimed
+// attempt can proceed only when its predecessor never reached this boundary.
+func beginPulseEffect(ctx context.Context, tc durable.TaskContext) error {
+	owner, err := durable.Step(ctx, "pulse.effect", func(context.Context) (string, error) { return tc.Run.ID, nil })
+	if err != nil {
+		return err
+	}
+	if owner == "" || owner != tc.Run.ID {
+		return errors.New("Pulse was interrupted during execution. Check for external changes before running again")
+	}
+	return durable.CheckAttempt(ctx)
 }

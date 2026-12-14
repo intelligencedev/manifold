@@ -100,3 +100,14 @@ func TestExecutionSettingsFailedWritePreservesProvider(t *testing.T) {
 	require.Equal(t, before, fresh.current)
 	require.Equal(t, "fixture", cfg.LLMClient.ActiveAPIKey())
 }
+
+func TestExecutionPreferencesUnmarshalJSON(t *testing.T) {
+	t.Parallel()
+	var prefs executionPreferences
+	require.NoError(t, json.Unmarshal([]byte(`{"maxSteps":0,"sandbox":"enforced"}`), &prefs))
+	require.Equal(t, executionPreferences{Sandbox: "enforced"}, prefs)
+	for _, raw := range []string{`null`, `{}`, `{"sandbox":"off"}`, `{"maxSteps":null,"sandbox":"off"}`, `{"maxSteps":-1,"sandbox":"enforced"}`, `{"maxSteps":10,"sandbox":"off","unknown":1}`} {
+		require.Error(t, json.Unmarshal([]byte(raw), &prefs), raw)
+		require.Equal(t, executionPreferences{Sandbox: "enforced"}, prefs)
+	}
+}

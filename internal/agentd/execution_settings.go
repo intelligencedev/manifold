@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,26 @@ import (
 type executionPreferences struct {
 	MaxSteps int    `json:"maxSteps"`
 	Sandbox  string `json:"sandbox"`
+}
+
+// UnmarshalJSON distinguishes an explicit unlimited run from a missing limit.
+// Provider-only documents omit the entire execution object.
+func (p *executionPreferences) UnmarshalJSON(data []byte) error {
+	var fields struct {
+		MaxSteps *int   `json:"maxSteps"`
+		Sandbox  string `json:"sandbox"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&fields) != nil || fields.MaxSteps == nil {
+		return errSetupInvalid
+	}
+	next := executionPreferences{MaxSteps: *fields.MaxSteps, Sandbox: fields.Sandbox}
+	if !next.valid() {
+		return errSetupInvalid
+	}
+	*p = next
+	return nil
 }
 
 func (p executionPreferences) valid() bool {

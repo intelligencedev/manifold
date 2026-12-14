@@ -1,12 +1,12 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ProjectSummary } from "@/api/client";
+import type { FileEntry, ProjectSummary } from "@/api/client";
 import { useProjectsStore } from "@/stores/projects";
 
 const apiMocks = vi.hoisted(() => ({
   listProjects: vi.fn(),
-  listProjectTree: vi.fn(async () => []),
+  listProjectTree: vi.fn(async (): Promise<FileEntry[]> => []),
   setActiveProject: vi.fn(async () => {}),
   unmountProject: vi.fn(async () => {}),
 }));

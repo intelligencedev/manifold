@@ -205,11 +205,9 @@ const router = createRouter({
         purpose: "Prompt & experiment lab",
       },
       component: () => import("@/views/playground/PlaygroundLayoutView.vue"),
+      // Direct links and the named sidebar target share this default.
+      redirect: { name: "playground-prompts" },
       children: [
-        {
-          path: "",
-          redirect: { name: "playground-prompts" },
-        },
         {
           path: "prompts",
           name: "playground-prompts",

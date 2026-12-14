@@ -1,9 +1,16 @@
 import { fireEvent, render, waitFor } from "@testing-library/vue";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChatView from "@/views/ChatView.vue";
 
 const chatApiMocks = vi.hoisted(() => ({
   deleteChatSession: vi.fn(async () => {}),
+}));
+
+// The browser controls have their own specs. Here the app answers that it
+// does not offer them, which is what a build without browser tools does.
+vi.mock("@/api/clientCore", () => ({
+  baseURL: "/api",
+  apiClient: { request: vi.fn(async () => ({ status: 204 })) },
 }));
 
 vi.mock("@/api/client", () => ({
@@ -137,12 +144,8 @@ describe("ChatView conversation delete", () => {
           headers: { "Content-Type": "application/json" },
         });
       }
-      return new Response("", { status: 204 });
+      throw new Error(`Unexpected fetch in a unit test: ${String(input)}`);
     });
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
   });
 
   it("shows cancel/delete confirmation before deleting a conversation", async () => {

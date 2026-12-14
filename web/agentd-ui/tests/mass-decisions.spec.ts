@@ -1,5 +1,4 @@
 import { mount, flushPromises } from "@vue/test-utils";
-import { VueQueryPlugin, QueryClient } from "@tanstack/vue-query";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import MassDecisionPanel from "@/components/mass/MassDecisionPanel.vue";
 import { fetchMassEvents, saveMassDecision } from "@/api/mass";
@@ -34,18 +33,6 @@ const config = {
 function render(running = false) {
   return mount(MassDecisionPanel, {
     props: { studyId: "s", config, running },
-    global: {
-      plugins: [
-        [
-          VueQueryPlugin,
-          {
-            queryClient: new QueryClient({
-              defaultOptions: { queries: { retry: false } },
-            }),
-          },
-        ],
-      ],
-    },
   });
 }
 beforeEach(() => {

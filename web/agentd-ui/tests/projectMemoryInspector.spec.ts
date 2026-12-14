@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
-import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import ProjectMemoryInspector from "@/components/observability/ProjectMemoryInspector.vue";
 import { apiClient } from "@/api/client";
 vi.mock("@/api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }));
@@ -52,9 +51,6 @@ describe("project memory inspector", () => {
     vi.mocked(apiClient.post).mockResolvedValue({ status: 204 });
     const w = mount(ProjectMemoryInspector, {
       props: { session: "reader" },
-      global: {
-        plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]],
-      },
     });
     try {
       await flushPromises();

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
-import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { flushPromises, mount } from "@vue/test-utils";
 
 vi.mock("@/components/observability/ProjectMemoryInspector.vue", () => ({
   default: { props: ["session"], template: "<section />" },
@@ -32,13 +31,8 @@ vi.mock("@/components/DropdownSelect.vue", () => ({
   },
 }));
 
-enableAutoUnmount(afterEach);
-
 describe("MemoryPanel", () => {
-  let queryClient: QueryClient;
-
   beforeEach(() => {
-    queryClient = new QueryClient();
     fetchMemorySessions.mockReset();
     fetchMemorySessionDebug.mockReset();
     fetchEvolvingMemory.mockReset();
@@ -95,11 +89,7 @@ describe("MemoryPanel", () => {
 
     const { default: MemoryPanel } =
       await import("@/components/observability/MemoryPanel.vue");
-    const wrapper = mount(MemoryPanel, {
-      global: {
-        plugins: [[VueQueryPlugin, { queryClient }]],
-      },
-    });
+    const wrapper = mount(MemoryPanel);
 
     await flushPromises();
     await flushPromises();
@@ -142,11 +132,7 @@ describe("MemoryPanel", () => {
 
     const { default: MemoryPanel } =
       await import("@/components/observability/MemoryPanel.vue");
-    const wrapper = mount(MemoryPanel, {
-      global: {
-        plugins: [[VueQueryPlugin, { queryClient }]],
-      },
-    });
+    const wrapper = mount(MemoryPanel);
 
     await flushPromises();
     await flushPromises();
@@ -227,11 +213,7 @@ describe("MemoryPanel", () => {
 
     const { default: MemoryPanel } =
       await import("@/components/observability/MemoryPanel.vue");
-    const wrapper = mount(MemoryPanel, {
-      global: {
-        plugins: [[VueQueryPlugin, { queryClient }]],
-      },
-    });
+    const wrapper = mount(MemoryPanel);
 
     await flushPromises();
     await flushPromises();

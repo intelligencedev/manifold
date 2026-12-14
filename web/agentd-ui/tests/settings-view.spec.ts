@@ -34,6 +34,7 @@ vi.mock("@/api/client", () => ({
   }),
   updateAgentdSettings: vi.fn(),
   fetchPromptPreview: vi.fn(),
+  listSpecialists: vi.fn().mockResolvedValue([]),
   listSpecialistDefaults: vi.fn().mockResolvedValue({
     openai: { baseURL: "https://api.openai.com/v1" },
     anthropic: { baseURL: "https://api.anthropic.com" },
@@ -50,7 +51,6 @@ vi.mock("@/api/mcp", () => ({
   ...mcpMocks,
 }));
 
-import { routerKey } from "vue-router";
 import SettingsView from "@/views/SettingsView.vue";
 import {
   fetchAgentdSettings,
@@ -136,9 +136,9 @@ describe("SettingsView", () => {
       sandboxModeEffective: "enforced",
       sandboxModePending: "enforced",
     } as Awaited<ReturnType<typeof fetchAgentdSettings>>);
-    vi.mocked(updateAgentdSettings).mockRejectedValueOnce(
-      new Error("Save failed"),
-    );
+    const failure = new Error("Save failed");
+    vi.mocked(updateAgentdSettings).mockRejectedValueOnce(failure);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const wrapper = mount(SettingsView);
     await flushPromises();
     await settingsNavButton(wrapper, "Timeouts & Safety").trigger("click");
@@ -157,6 +157,10 @@ describe("SettingsView", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("Unsaved mode: off");
     expect(wrapper.text()).toContain("Running now: enforced");
+    expect(logged).toHaveBeenCalledExactlyOnceWith(
+      "Failed to save agentd settings",
+      failure,
+    );
     wrapper.unmount();
   });
 
@@ -399,11 +403,7 @@ describe("SettingsView", () => {
     vi.mocked(fetchAgentdSettings).mockResolvedValueOnce({
       promptDefaults: { summaryInstructions: "Built-in summary" },
     } as never);
-    const replace = vi.fn();
-    const wrapper = mount(SettingsView, {
-      attachTo: document.body,
-      global: { provide: { [routerKey as symbol]: { replace } } },
-    });
+    const wrapper = mount(SettingsView, { attachTo: document.body });
     try {
       await flushPromises();
       await settingsNavButton(wrapper, "Summarization").trigger("click");

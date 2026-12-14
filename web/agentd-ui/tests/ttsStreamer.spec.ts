@@ -25,7 +25,7 @@ class FakeAudioContext {
     connect: vi.fn(),
     start: vi.fn(),
     stop: vi.fn(),
-    onended: null,
+    onended: null as ((event: Event) => void) | null,
   };
 
   createBuffer = vi.fn(() => ({

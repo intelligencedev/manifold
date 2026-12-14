@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { audioUploadPayload, encodeAudioForUpload } from "@/lib/audioUpload";
 
-function bytesToBlob(bytes: Uint8Array, type = "audio/wav") {
+function bytesToBlob(bytes: Uint8Array<ArrayBuffer>, type = "audio/wav") {
   return new Blob([bytes], { type });
 }
 

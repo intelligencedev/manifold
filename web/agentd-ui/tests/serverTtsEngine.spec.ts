@@ -31,6 +31,22 @@ function pcm16Base64(samples: number[]): string {
   return btoa(bin);
 }
 
+// The engine logs every failure it reports, so a test of a failure expects the
+// log line as well as the state.
+function captureWarnings() {
+  return vi.spyOn(console, "warn").mockImplementation(() => {});
+}
+
+function expectFailureLogged(
+  warned: ReturnType<typeof captureWarnings>,
+  detail: string,
+) {
+  expect(warned).toHaveBeenCalledExactlyOnceWith(
+    "Server TTS:",
+    expect.stringContaining(detail),
+  );
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -68,7 +84,7 @@ describe("serverEngine.synthesize", () => {
     const received: number[][] = [];
     const request = serverEngine
       .synthesizeStream(
-        { text: "Hello world.", voiceId: "M1", lang: "en" },
+        { text: "Hello world." },
         (samples) => {
           received.push(Array.from(samples));
           deliverFirst();
@@ -99,13 +115,16 @@ describe("serverEngine.synthesize", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(streamingResponse(sse));
 
-    const result = await serverEngine.synthesize({
+    // The declared options are text and a signal. The engine still forwards
+    // these four when a caller passes them, and this pins that it does.
+    const options = {
       text: "Hello.",
       voiceId: "M1",
       lang: "en",
       totalSteps: 5,
       speed: 1.1,
-    });
+    };
+    const result = await serverEngine.synthesize(options);
 
     // Posted to /tts with the expected body.
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -126,11 +145,13 @@ describe("serverEngine.synthesize", () => {
   });
 
   it("returns empty samples on a non-OK response without throwing", async () => {
+    const warned = captureWarnings();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response("nope", { status: 400 }),
     );
-    const result = await serverEngine.synthesize({ text: "hi", voiceId: "M1" });
+    const result = await serverEngine.synthesize({ text: "hi" });
     expect(result.samples.length).toBe(0);
+    expectFailureLogged(warned, "400");
   });
 
   it("skips empty text", async () => {
@@ -170,6 +191,7 @@ describe("server TTS failure reporting", () => {
   // A misconfigured backend used to be a console.warn returning silent audio,
   // which looked exactly like an assistant with nothing to say.
   it("reports the backend status and body when the request is rejected", async () => {
+    const warned = captureWarnings();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response("tts not configured: set tts.baseURL or tts.engine", {
         status: 503,
@@ -182,20 +204,24 @@ describe("server TTS failure reporting", () => {
     expect(serverEngine.getStatus()).toBe("error");
     expect(serverEngine.getError()).toContain("503");
     expect(serverEngine.getError()).toContain("tts not configured");
+    expectFailureLogged(warned, "tts not configured");
   });
 
   it("reports a transport failure", async () => {
+    const warned = captureWarnings();
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("boom"));
 
     await serverEngine.synthesize({ text: "hello" });
 
     expect(serverEngine.getStatus()).toBe("error");
     expect(serverEngine.getError()).toContain("boom");
+    expectFailureLogged(warned, "boom");
   });
 
   it("notifies status listeners so the store can surface the error", async () => {
     const seen: string[] = [];
     const unsubscribe = serverEngine.onStatus((status) => seen.push(status));
+    const warned = captureWarnings();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response("nope", { status: 502 }),
     );
@@ -204,6 +230,7 @@ describe("server TTS failure reporting", () => {
     unsubscribe();
 
     expect(seen).toContain("error");
+    expectFailureLogged(warned, "502");
   });
 });
 
@@ -260,10 +287,12 @@ describe("desktop host buffered fallback", () => {
     });
     Object.defineProperty(response, "body", { value: null });
     vi.spyOn(globalThis, "fetch").mockResolvedValue(response);
+    const warned = captureWarnings();
 
     await serverEngine.synthesize({ text: "hello" });
 
     expect(serverEngine.getStatus()).toBe("error");
     expect(serverEngine.getError()).toContain("no audio frames");
+    expectFailureLogged(warned, "no audio frames");
   });
 });

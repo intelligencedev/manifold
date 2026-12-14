@@ -380,3 +380,33 @@ func TestTeamDelegationKeepsTheEngineScope(t *testing.T) {
 		t.Fatalf("team delegated with user=%d project=%q session=%q objective=%q", spy.req.UserID, spy.req.ProjectID, spy.req.SessionID, spy.req.ObjectiveID)
 	}
 }
+
+func TestDelegateToolUsesCallerRegistry(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	args := json.RawMessage(`{"to":"writer","prompt":"go"}`)
+	spy := &captureDelegator{out: "written"}
+	eng := &Engine{Delegator: spy, Tools: tools.NewOverlayRegistry(tools.NewFilteredRegistry(tools.NewRegistry(), []string{"read_file"}))}
+	tc := llm.ToolCall{Name: "ask_agent", Args: args, ID: "call-one"}
+	got, err := eng.DelegateTool(ctx, tc)
+	if err != nil || !strings.Contains(string(got), "tool not allowed") || spy.req.Prompt != "" {
+		t.Fatalf("disabled call: %s %v", got, err)
+	}
+	got, handled := eng.nestedToolDispatcher()(ctx, tc.Name, tc.Args, tc.ID)
+	if !handled || !strings.Contains(string(got), "tool not allowed") || spy.req.Prompt != "" {
+		t.Fatalf("nested dispatch bypassed filter: %s", got)
+	}
+	eng.Tools = tools.NewFilteredRegistry(tools.NewRegistry(), []string{tc.Name})
+	got, err = eng.DelegateTool(ctx, tc)
+	if err != nil || spy.req.CallID != tc.ID || !strings.Contains(string(got), "written") {
+		t.Fatalf("allowed call: %s %v", got, err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := eng.DelegateTool(cancelled, tc); err != context.Canceled {
+		t.Fatal(err)
+	}
+	if _, err := eng.DelegateTool(ctx, llm.ToolCall{Name: "other"}); err == nil {
+		t.Fatal("ordinary tool admitted")
+	}
+}

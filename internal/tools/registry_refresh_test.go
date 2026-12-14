@@ -73,3 +73,13 @@ func TestConcurrentRegistryRefresh(t *testing.T) {
 	wg.Wait()
 	require.Equal(t, []string{"stable"}, SchemaNames(reg))
 }
+
+func TestAllowsDelegationRespectsEachFilter(t *testing.T) {
+	t.Parallel()
+	base := NewRegistry()
+	inner := NewFilteredRegistry(base, []string{"ask_agent"})
+	outer := NewFilteredRegistry(NewOverlayRegistry(inner), []string{"delegate_to_team", "ask_agent"})
+	if !AllowsDelegation(outer, "ask_agent") || AllowsDelegation(outer, "delegate_to_team") || AllowsDelegation(outer, "agent_call") {
+		t.Fatal("delegation escaped the registry intersection")
+	}
+}

@@ -55,6 +55,7 @@ type Delegator struct {
 const defaultImagePromptSize = "1K"
 
 type delegateRunConfig struct {
+	disableTools         bool
 	dispatchCtx          context.Context
 	provider             llm.Provider
 	toolsReg             tools.Registry
@@ -227,6 +228,7 @@ func (d *Delegator) applySpecialistConfig(cfg *delegateRunConfig, agentName stri
 	}
 	cfg.provider = a.Provider()
 	cfg.toolsReg = a.ToolsRegistry()
+	cfg.disableTools = !a.EnableTools
 	cfg.inputRequestsEnabled = a.EnableTools && a.RequestInfoEnabled
 	cfg.imageGeneration = a.ImageGeneration
 	cfg.videoGeneration = a.VideoGeneration
@@ -245,7 +247,8 @@ func (d *Delegator) maxSteps(requested int) int {
 }
 
 func (d *Delegator) applyToolPolicy(cfg *delegateRunConfig, req agent.DelegateRequest) {
-	if req.EnableTools != nil && !*req.EnableTools {
+	if cfg.disableTools || req.EnableTools != nil && !*req.EnableTools {
+		cfg.disableTools = true
 		cfg.toolsReg = tools.NewRegistry()
 		cfg.inputRequestsEnabled = false
 	} else if cfg.toolsReg == nil {
@@ -255,6 +258,7 @@ func (d *Delegator) applyToolPolicy(cfg *delegateRunConfig, req agent.DelegateRe
 		cfg.toolsReg = tools.NewOverlayRegistry(cfg.toolsReg, inputrequesttool.New())
 	}
 	if cfg.imageGeneration || cfg.videoGeneration {
+		cfg.disableTools = true
 		cfg.toolsReg = tools.NewRegistry()
 		cfg.system = ""
 		cfg.maxSteps = 1
@@ -305,6 +309,10 @@ func (d *Delegator) newEngine(cfg delegateRunConfig, req agent.DelegateRequest, 
 		LexMinifyZones:            d.lexMinifyZones,
 		LexMinifyCurrentMax:       d.lexMinifyCurrentMax,
 		ToolOutputTokenLimit:      d.toolOutputTokenLimit,
+	}
+	if cfg.disableTools {
+		eng.Delegator = nil
+		eng.TeamDelegator = nil
 	}
 	return eng
 }

@@ -141,7 +141,7 @@ func (r *DiscoverableRegistry) Dispatch(ctx context.Context, name string, raw js
 		payload, _ := json.Marshal(result)
 		return payload, nil
 	}
-	if !r.canDiscover(name) {
+	if !r.canDiscover(name) || ((name == "ask_agent" || name == "agent_call" || name == "delegate_to_team") && !r.IsActive(name)) {
 		return []byte(`{"error":"tool not allowed"}`), nil
 	}
 	return r.base.Dispatch(ctx, name, raw)

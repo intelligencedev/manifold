@@ -430,3 +430,26 @@ func ProviderFromContext(ctx context.Context) llm.Provider {
 	}
 	return nil
 }
+
+// AllowsDelegation checks restrictions the engine would otherwise bypass
+// when it intercepts an agent call before Registry.Dispatch.
+func AllowsDelegation(reg Registry, name string) bool {
+	name = normalizeToolName(name)
+	for {
+		switch r := reg.(type) {
+		case *filteredRegistry:
+			if len(r.allow) > 0 && !r.allow[name] {
+				return false
+			}
+			reg = r.base
+		case *overlayRegistry:
+			reg = r.base
+		case interface{ IsActive(string) bool }:
+			return r.IsActive(name)
+		default:
+			// Agent tools can be engine capabilities without a backing
+			// registry entry, including in engines built by embedders.
+			return true
+		}
+	}
+}

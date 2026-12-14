@@ -466,8 +466,8 @@ func (e *Engine) evaluateToolPolicy(ctx context.Context, tc llm.ToolCall) policy
 	})
 	if err != nil {
 		observability.LoggerWithTrace(ctx).Warn().Err(err).Str("tool", tc.Name).Msg("policy_tool_call_evaluation_failed")
-		if tc.Name == "browser" {
-			return policy.Decision{Allowed: false, Message: "Browser policy unavailable"}
+		if tc.Name == "browser" || isAgentCall(tc.Name) || isTeamCall(tc.Name) {
+			return policy.Decision{Allowed: false, Message: "Tool policy unavailable"}
 		}
 		return policy.Decision{Allowed: true}
 	}
@@ -498,7 +498,23 @@ func (e *Engine) canHandleNestedDelegation(name string) bool {
 	return false
 }
 
+// DelegateTool routes calls originating outside the engine loop through the
+// same scoped policy check and typed delegation as a nested tool call.
+func (e *Engine) DelegateTool(ctx context.Context, tc llm.ToolCall) ([]byte, error) {
+	if !e.canHandleNestedDelegation(tc.Name) {
+		return nil, errors.New("delegation unavailable")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	payload, _ := e.nestedToolDispatcher()(ctx, tc.Name, tc.Args, tc.ID)
+	return payload, nil
+}
+
 func (e *Engine) runDelegatedTool(ctx context.Context, tc llm.ToolCall) []byte {
+	if !tools.AllowsDelegation(e.Tools, tc.Name) {
+		return []byte(`{"ok":false,"error":"tool not allowed"}`)
+	}
 	if isTeamCall(tc.Name) {
 		return e.runDelegatedTeam(ctx, tc)
 	}

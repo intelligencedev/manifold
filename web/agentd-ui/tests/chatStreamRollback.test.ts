@@ -109,7 +109,7 @@ it("decodes Go chat frames byte by byte and resumes after rollback", async () =>
   }));
   const seen: ChatStreamEvent[] = [];
   const fetchImpl = vi.fn(async () => {
-    const chunk = seen.length === 0 ? frames.slice(0, 4) : frames.slice(4);
+    const chunk = seen.length === 0 ? frames.slice(0, 5) : frames.slice(5);
     const bytes = new TextEncoder().encode(
       ": open\r\n\r\n" +
         chunk.map((frame) => "data: " + JSON.stringify(frame)).join("\r\n\r\n"),
@@ -139,7 +139,7 @@ it("decodes Go chat frames byte by byte and resumes after rollback", async () =>
     after: Number(seen.at(-1)?.sequence),
   });
   expect(fetchImpl).toHaveBeenLastCalledWith(
-    expect.stringContaining("/run-1/events?after=5"),
+    expect.stringContaining("/run-1/events?after=6"),
     expect.anything(),
   );
   expect(seen).toEqual(frames);

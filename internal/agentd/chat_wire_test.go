@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/agent"
+	"manifold/internal/agent/memory"
 	"manifold/internal/config"
 	"manifold/internal/durable"
 	"manifold/internal/persistence/sqlite"
@@ -21,6 +22,11 @@ import (
 )
 
 func emitFixtureTurn(out chatEventWriter) {
+	summary := &memory.SummaryResult{Triggered: true, EstimatedTokens: 3400, EstimatedTokensAfter: 87, TokenBudget: 3072, ContextWindowTokens: 4096, ReserveBufferTokens: 512, MessageCount: 10, SummarizedCount: 8}
+	writeInitialSummaryEvent(out, nil)
+	writeInitialSummaryEvent(out, summary)
+	summary.Committed = true
+	writeInitialSummaryEvent(out, summary)
 	eng := &agent.Engine{}
 	configureCommonStreamCallbacks(eng, out, false, false)
 	eng.OnContextMetrics(agent.ContextMetrics{Phase: "provider", InputTokens: 87, ContextWindow: 4096, SummaryThreshold: 3072, ReserveTokens: 512, MessageCount: 2, RequestTokens: &agent.RequestTokenEstimates{Images: 12, Schemas: 17, Arguments: 4, FreshResults: 8, ReplayedResults: 6, CompactionSavings: 9}})

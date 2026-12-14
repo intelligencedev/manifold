@@ -1,5 +1,16 @@
 [
   {
+    "type": "summary",
+    "committed": true,
+    "input_tokens": 3400,
+    "input_tokens_after": 87,
+    "token_budget": 3072,
+    "context_window": 4096,
+    "reserve_tokens": 512,
+    "message_count": 10,
+    "summarized_count": 8
+  },
+  {
     "type": "context_metrics",
     "phase": "provider",
     "input_tokens": 87,

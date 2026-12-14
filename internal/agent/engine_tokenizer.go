@@ -7,10 +7,12 @@ import (
 )
 
 func (e *Engine) AttachTokenizer(provider any, cache *llm.TokenCache) {
-	if e == nil || provider == nil {
+	if e == nil {
 		return
 	}
 
+	// A clone must never send input to the previous provider for counting.
+	e.Tokenizer = nil
 	type tokenizableProvider interface {
 		Tokenizer(cache *llm.TokenCache) llm.Tokenizer
 	}
@@ -34,12 +36,9 @@ func (e *Engine) countTokens(ctx context.Context, text string) int {
 		return llm.EstimateTokens(text)
 	}
 	count, err := e.Tokenizer.CountTokens(ctx, text)
-	if err != nil {
+	if err != nil || count < 0 || (count == 0 && text != "") {
 		if e.TokenizationFallbackToHeuristic {
-			observability.LoggerWithTrace(ctx).Debug().
-				Err(err).
-				Msg("tokenization_failed_using_heuristic")
-			return llm.EstimateTokens(text)
+			observability.LoggerWithTrace(ctx).Debug().Msg("tokenization_failed_using_heuristic")
 		}
 		return llm.EstimateTokens(text)
 	}
@@ -53,12 +52,9 @@ func (e *Engine) countMessagesTokens(ctx context.Context, msgs []llm.Message) in
 		return llm.EstimateTokensForMessages(msgs)
 	}
 	count, err := e.Tokenizer.CountMessagesTokens(ctx, msgs)
-	if err != nil {
+	if err != nil || count < 0 || (count == 0 && len(msgs) > 0) {
 		if e.TokenizationFallbackToHeuristic {
-			observability.LoggerWithTrace(ctx).Debug().
-				Err(err).
-				Msg("tokenization_failed_using_heuristic")
-			return llm.EstimateTokensForMessages(msgs)
+			observability.LoggerWithTrace(ctx).Debug().Msg("tokenization_failed_using_heuristic")
 		}
 		return llm.EstimateTokensForMessages(msgs)
 	}

@@ -88,7 +88,7 @@ func (e *Engine) contextMetricSegments(msgs []llm.Message, extraSegments []Conte
 	totals := map[string]int{}
 	for i, msg := range msgs {
 		kind := contextMetricKind(msg, i == currentUser)
-		totals[kind] += llm.EstimateTokens(msg.Content) + llm.EstimateImageTokens(msg.Images) + 8
+		totals[kind] += llm.EstimateTokens(msg.Content) + llm.EstimateNonTextTokens(msg) + 8
 	}
 	extraTotal := 0
 	for _, segment := range extraSegments {

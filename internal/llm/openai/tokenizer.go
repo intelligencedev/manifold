@@ -10,7 +10,6 @@ import (
 	sdk "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/packages/param"
 	rs "github.com/openai/openai-go/v3/responses"
-	"github.com/rs/zerolog"
 
 	"manifold/internal/llm"
 	"manifold/internal/observability"
@@ -22,6 +21,7 @@ type ResponsesTokenizer struct {
 	client             *Client
 	model              string
 	cache              *llm.TokenCache
+	scope              *llm.TokenScope
 	toolOutputMaxChars int
 }
 
@@ -31,9 +31,9 @@ func NewResponsesTokenizer(client *Client, model string, cache *llm.TokenCache, 
 	// toolOutputMaxChars <= 0 means no adapter-level clipping, matching what
 	// responsesToolOutput sends for inference.
 	return &ResponsesTokenizer{
-		client:             client,
-		model:              model,
-		cache:              cache,
+		client: client,
+		model:  model,
+		cache:  cache, scope: new(llm.TokenScope),
 		toolOutputMaxChars: toolOutputMaxChars,
 	}
 }
@@ -45,7 +45,7 @@ func (t *ResponsesTokenizer) CountTokens(ctx context.Context, text string) (int,
 	}
 
 	if t.cache != nil {
-		if count, ok := t.cache.Get(text); ok {
+		if count, ok := t.cache.Get(t.scope, text); ok {
 			return count, nil
 		}
 	}
@@ -57,7 +57,7 @@ func (t *ResponsesTokenizer) CountTokens(ctx context.Context, text string) (int,
 	}
 
 	if t.cache != nil {
-		t.cache.Set(text, count)
+		t.cache.Set(t.scope, text, count)
 	}
 
 	return count, nil
@@ -73,7 +73,7 @@ func (t *ResponsesTokenizer) CountMessagesTokens(ctx context.Context, msgs []llm
 		return llm.EstimateTokensForMessages(msgs), nil
 	}
 	if t.client.inputTokensUnsupported.Load() {
-		return llm.EstimateTokensForMessages(msgs), nil
+		return t.fallback(ctx, msgs)
 	}
 
 	log := observability.LoggerWithTrace(ctx)
@@ -83,12 +83,17 @@ func (t *ResponsesTokenizer) CountMessagesTokens(ctx context.Context, msgs []llm
 	if err != nil {
 		var apiErr *sdk.Error
 		if errors.As(err, &apiErr) {
-			return t.handleInputTokensStatus(ctx, log, apiErr.StatusCode, []byte(apiErr.RawJSON()), msgs)
+			if apiErr.StatusCode == http.StatusNotFound {
+				t.client.inputTokensUnsupported.Store(true)
+				return t.fallback(ctx, msgs)
+			}
+			log.Warn().Int("status", apiErr.StatusCode).Msg("input_tokens_api_error")
+			return 0, fmt.Errorf("input_tokens returned status %d", apiErr.StatusCode)
 		}
 		return 0, fmt.Errorf("input_tokens request: %w", err)
 	}
-	if result == nil {
-		return 0, fmt.Errorf("input_tokens returned nil response")
+	if result == nil || result.InputTokens <= 0 {
+		return 0, fmt.Errorf("input_tokens returned an invalid count")
 	}
 	totalTokens := int(result.InputTokens)
 
@@ -114,32 +119,10 @@ func (t *ResponsesTokenizer) countParams(msgs []llm.Message) rs.InputTokenCountP
 	return params
 }
 
-func (t *ResponsesTokenizer) handleInputTokensStatus(ctx context.Context, log *zerolog.Logger, statusCode int, body []byte, msgs []llm.Message) (int, error) {
-	if statusCode == http.StatusNotFound {
-		return t.handleUnsupportedInputTokens(ctx, log, statusCode, msgs)
-	}
-	log.Warn().
-		Int("status", statusCode).
-		Str("body", string(body)).
-		Msg("input_tokens_api_error")
-	return 0, fmt.Errorf("input_tokens returned status %d: %s", statusCode, string(body))
-}
-
-func (t *ResponsesTokenizer) handleUnsupportedInputTokens(ctx context.Context, log *zerolog.Logger, statusCode int, msgs []llm.Message) (int, error) {
-	t.client.inputTokensUnsupported.Store(true)
+func (t *ResponsesTokenizer) fallback(ctx context.Context, msgs []llm.Message) (int, error) {
 	if t.client.isSelfHosted() {
-		local := NewLocalTokenizer(t.client, t.model, t.cache)
-		if count, err := local.CountMessagesTokens(ctx, msgs); err == nil {
-			log.Debug().
-				Int("status", statusCode).
-				Int("total_tokens", count).
-				Msg("input_tokens_endpoint_unsupported_used_local_tokenizer")
-			return count, nil
-		}
+		return NewLocalTokenizer(t.client, t.model, nil).CountMessagesTokens(ctx, msgs)
 	}
-	log.Debug().
-		Int("status", statusCode).
-		Msg("input_tokens_endpoint_unsupported_using_heuristic")
 	return llm.EstimateTokensForMessages(msgs), nil
 }
 

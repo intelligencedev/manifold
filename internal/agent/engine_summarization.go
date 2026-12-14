@@ -123,7 +123,7 @@ func (e *Engine) summaryCutIndex(ctx context.Context, msgs []llm.Message, start 
 	cut := len(msgs)
 	for cut > start {
 		msg := msgs[cut-1]
-		tokens := e.countTokens(ctx, msg.Content) + llm.EstimateToolCallTokens(msg.ToolCalls) + llm.EstimateImageTokens(msg.Images)
+		tokens := e.countTokens(ctx, msg.Content) + llm.EstimateNonTextTokens(msg)
 		if len(msgs)-cut >= cfg.minTail && tokens > remaining {
 			break
 		}

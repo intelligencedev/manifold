@@ -16,6 +16,7 @@ type MessagesTokenizer struct {
 	sdk   anthropic.Client
 	model string
 	cache *llm.TokenCache
+	scope *llm.TokenScope
 }
 
 // NewMessagesTokenizer creates a tokenizer that uses the Messages API count_tokens endpoint.
@@ -24,7 +25,7 @@ func NewMessagesTokenizer(sdk anthropic.Client, model string, cache *llm.TokenCa
 	return &MessagesTokenizer{
 		sdk:   sdk,
 		model: model,
-		cache: cache,
+		cache: cache, scope: new(llm.TokenScope),
 	}
 }
 
@@ -35,7 +36,7 @@ func (t *MessagesTokenizer) CountTokens(ctx context.Context, text string) (int, 
 	}
 
 	if t.cache != nil {
-		if count, ok := t.cache.Get(text); ok {
+		if count, ok := t.cache.Get(t.scope, text); ok {
 			return count, nil
 		}
 	}
@@ -47,7 +48,7 @@ func (t *MessagesTokenizer) CountTokens(ctx context.Context, text string) (int, 
 	}
 
 	if t.cache != nil {
-		t.cache.Set(text, count)
+		t.cache.Set(t.scope, text, count)
 	}
 
 	return count, nil

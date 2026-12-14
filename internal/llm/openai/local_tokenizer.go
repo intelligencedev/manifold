@@ -19,10 +19,11 @@ type LocalTokenizer struct {
 	client *Client
 	model  string
 	cache  *llm.TokenCache
+	scope  *llm.TokenScope
 }
 
 func NewLocalTokenizer(client *Client, model string, cache *llm.TokenCache) *LocalTokenizer {
-	return &LocalTokenizer{client: client, model: model, cache: cache}
+	return &LocalTokenizer{client: client, model: model, cache: cache, scope: new(llm.TokenScope)}
 }
 
 func (t *LocalTokenizer) CountTokens(ctx context.Context, text string) (int, error) {
@@ -30,7 +31,7 @@ func (t *LocalTokenizer) CountTokens(ctx context.Context, text string) (int, err
 		return 0, nil
 	}
 	if t.cache != nil {
-		if count, ok := t.cache.Get(text); ok {
+		if count, ok := t.cache.Get(t.scope, text); ok {
 			return count, nil
 		}
 	}
@@ -39,7 +40,7 @@ func (t *LocalTokenizer) CountTokens(ctx context.Context, text string) (int, err
 		return 0, err
 	}
 	if t.cache != nil {
-		t.cache.Set(text, count)
+		t.cache.Set(t.scope, text, count)
 	}
 	return count, nil
 }
@@ -55,11 +56,11 @@ func (t *LocalTokenizer) CountMessagesTokens(ctx context.Context, msgs []llm.Mes
 	prompt := buildPromptText(t.client.chatCompletionMessages(msgs))
 	count, err := t.tokenizeText(ctx, prompt)
 	if err != nil {
-		observability.LoggerWithTrace(ctx).Debug().Err(err).Msg("local_tokenize_failed_using_heuristic")
+		observability.LoggerWithTrace(ctx).Debug().Msg("local_tokenize_failed_using_heuristic")
 		return llm.EstimateTokensForMessages(msgs), nil
 	}
 	for _, m := range msgs {
-		count += llm.EstimateImageTokens(m.Images)
+		count += llm.EstimateNonTextTokens(m)
 	}
 	observability.LoggerWithTrace(ctx).Debug().Int("total_tokens", count).Int("message_count", len(msgs)).Msg("local_tokens_counted")
 	return count, nil
@@ -72,7 +73,7 @@ func (t *LocalTokenizer) tokenizeText(ctx context.Context, text string) (int, er
 	var parsed struct {
 		Tokens []any `json:"tokens"`
 	}
-	status, body, err := t.postJSON(ctx, t.rootURL()+"/tokenize", map[string]any{"content": text}, &parsed)
+	status, err := t.postJSON(ctx, t.rootURL()+"/tokenize", map[string]any{"content": text}, &parsed)
 	if err != nil {
 		return 0, err
 	}
@@ -81,37 +82,36 @@ func (t *LocalTokenizer) tokenizeText(ctx context.Context, text string) (int, er
 		return 0, fmt.Errorf("tokenize returned 404")
 	}
 	if status != http.StatusOK {
-		return 0, fmt.Errorf("tokenize returned status %d: %s", status, string(body))
+		return 0, fmt.Errorf("tokenize returned status %d", status)
+	}
+	if len(parsed.Tokens) == 0 {
+		return 0, fmt.Errorf("empty tokenizer response")
 	}
 	return len(parsed.Tokens), nil
 }
 
-func (t *LocalTokenizer) postJSON(ctx context.Context, url string, bodyObj any, out any) (int, []byte, error) {
+func (t *LocalTokenizer) postJSON(ctx context.Context, url string, bodyObj any, out any) (int, error) {
 	body, err := json.Marshal(bodyObj)
 	if err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	t.client.applyAuthHeader(req)
 	resp, err := t.client.httpClient.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 	defer resp.Body.Close()
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return resp.StatusCode, nil, err
-	}
-	if resp.StatusCode == http.StatusOK && out != nil {
-		if err := json.Unmarshal(respBody, out); err != nil {
-			return resp.StatusCode, respBody, err
+	if resp.StatusCode == http.StatusOK {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(out); err != nil {
+			return resp.StatusCode, fmt.Errorf("invalid token response")
 		}
 	}
-	return resp.StatusCode, respBody, nil
+	return resp.StatusCode, nil
 }
 
 func (t *LocalTokenizer) rootURL() string {

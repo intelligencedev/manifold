@@ -15,10 +15,11 @@ type Tokenizer struct {
 	client *Client
 	model  string
 	cache  *llm.TokenCache
+	scope  *llm.TokenScope
 }
 
 func NewTokenizer(client *Client, model string, cache *llm.TokenCache) *Tokenizer {
-	return &Tokenizer{client: client, model: model, cache: cache}
+	return &Tokenizer{client: client, model: model, cache: cache, scope: new(llm.TokenScope)}
 }
 
 func (t *Tokenizer) CountTokens(ctx context.Context, text string) (int, error) {
@@ -26,7 +27,7 @@ func (t *Tokenizer) CountTokens(ctx context.Context, text string) (int, error) {
 		return 0, nil
 	}
 	if t.cache != nil {
-		if count, ok := t.cache.Get(text); ok {
+		if count, ok := t.cache.Get(t.scope, text); ok {
 			return count, nil
 		}
 	}
@@ -35,7 +36,7 @@ func (t *Tokenizer) CountTokens(ctx context.Context, text string) (int, error) {
 		return 0, err
 	}
 	if t.cache != nil {
-		t.cache.Set(text, count)
+		t.cache.Set(t.scope, text, count)
 	}
 	return count, nil
 }

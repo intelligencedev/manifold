@@ -37,12 +37,19 @@ func EstimateTokens(s string) int {
 func EstimateTokensForMessages(msgs []Message) int {
 	total := 0
 	for _, m := range msgs {
-		total += EstimateTokens(m.Content) + EstimateToolCallTokens(m.ToolCalls) + EstimateImageTokens(m.Images)
-		if m.Compaction != nil {
-			total += m.Compaction.EstimatedTokens()
-		}
+		total += EstimateTokens(m.Content) + EstimateNonTextTokens(m)
 	}
 	return total
+}
+
+// EstimateNonTextTokens counts the message components omitted when only
+// role and content are sent to a text tokenizer. Tool schemas are per request.
+func EstimateNonTextTokens(m Message) int {
+	n := EstimateToolCallTokens(m.ToolCalls) + EstimateImageTokens(m.Images)
+	if m.Compaction != nil {
+		n += m.Compaction.EstimatedTokens()
+	}
+	return n
 }
 
 // EstimateToolCallTokens estimates the tool-call names and arguments an

@@ -39,6 +39,7 @@
       :range="range"
       :activity="snapshot?.lifecycle"
       :host="snapshot?.host"
+      :readings="windowHealth()"
       :partial="snapshot?.partial"
       :message="snapshot ? '' : message"
     />
@@ -84,6 +85,7 @@ import LogsPanel from "@/components/observability/LogsPanel.vue";
 import TracesPanel from "@/components/observability/TracesPanel.vue";
 import MemoryPanel from "@/components/observability/MemoryPanel.vue";
 import MemoryMetricsPanel from "@/components/observability/MemoryMetricsPanel.vue";
+import { windowHealth } from "@/lib/windowHealth";
 import AppActivityPanel from "./AppActivityPanel.vue";
 import AgentsPanel from "./AgentsPanel.vue";
 

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { AppActivity, HistoryWindow, HostSample } from "@/api/diagnostics";
+import type { WindowReadings } from "@/lib/windowHealth";
 import HostReadings from "./HostReadings.vue";
 
 const props = defineProps<{
+  readings?: WindowReadings | null;
   host?: HostSample | null;
   activity?: AppActivity;
   range: HistoryWindow;
@@ -103,6 +105,47 @@ function seconds(value: number | null) {
       </p>
     </template>
     <HostReadings v-if="host" :host="host" />
+    <section
+      v-if="readings"
+      aria-label="Window performance"
+      class="mt-4 border-t border-border/60 pt-3"
+    >
+      <h3 class="font-semibold">Since this window opened</h3>
+      <dl class="mt-2 grid grid-cols-2 gap-3 tabular-nums lg:grid-cols-4">
+        <div>
+          <dt class="text-muted-foreground">Reported UI errors</dt>
+          <dd>{{ readings.errors.toLocaleString() }}</dd>
+        </div>
+        <div>
+          <dt class="text-muted-foreground">Blocked frames</dt>
+          <dd>
+            {{ readings.blockedFrames?.toLocaleString() ?? "Unavailable" }}
+          </dd>
+        </div>
+        <div>
+          <dt class="text-muted-foreground">Stream setup calls</dt>
+          <dd v-if="readings.lookups">
+            {{ readings.failedLookups.toLocaleString() }} of
+            {{ readings.lookups.toLocaleString() }} failed
+          </dd>
+          <dd v-else>No calls</dd>
+        </div>
+        <div>
+          <dt class="text-muted-foreground">Last native lookup</dt>
+          <dd>
+            {{
+              readings.lastLookupMs === null
+                ? "Unavailable"
+                : readings.lastLookupMs.toFixed(2) + " ms"
+            }}
+          </dd>
+        </div>
+      </dl>
+      <p class="mt-2 text-xs text-muted-foreground">
+        Counts visible frames with blocking work up to two seconds. Stream
+        timing covers the native settings lookup and excludes network time.
+      </p>
+    </section>
   </section>
 </template>
 <style scoped>

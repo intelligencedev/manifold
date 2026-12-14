@@ -1,6 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { observeWindow, startStreamLookup } from "@/lib/windowHealth";
 import { fetchOverview, fetchEvents } from "@/api/diagnostics";
 import { snapshotFixture, pageFixture } from "./fixtures/diagnostics";
 vi.mock("@/api/diagnostics", () => ({
@@ -232,4 +233,30 @@ it("keeps current readings available with no historical activity", async () => {
   expect(panel.text().match(/Unavailable/g)).toHaveLength(2);
   expect(panel.get("time").attributes("datetime")).toBe(fixture.host.sampledAt);
   wrapper.unmount();
+});
+
+it("shows only window counts and distinguishes unsupported blocking observations", async () => {
+  vi.stubGlobal("PerformanceObserver", undefined);
+  const stop = observeWindow();
+  try {
+    window.dispatchEvent(
+      new ErrorEvent("error", { message: "private-message" }),
+    );
+    startStreamLookup()(false);
+    vi.mocked(fetchOverview).mockResolvedValueOnce(snapshotFixture());
+    const wrapper = mount(OverviewView);
+    await flushPromises();
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "App activity")!
+      .trigger("click");
+    const panel = wrapper.get('[aria-label="Window performance"]');
+    expect(panel.text()).toContain("Unavailable");
+    expect(panel.text()).toContain("1 of 1 failed");
+    expect(panel.text()).not.toContain("private-message");
+    wrapper.unmount();
+  } finally {
+    stop();
+    vi.unstubAllGlobals();
+  }
 });

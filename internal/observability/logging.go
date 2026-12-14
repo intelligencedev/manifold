@@ -1,37 +1,42 @@
 package observability
 
 import (
-	"fmt"
+	"context"
 	"io"
 	stdlog "log"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
+
+	"manifold/internal/signals"
 )
 
-// otelWriterEnabled tracks whether OTLP log export is configured.
-// Set by EnableOTelLogging after InitOTel succeeds.
-var otelWriterEnabled bool
+// Install the bridge just once. A logger retained before the dashboard starts
+// sees the same current sinks as the global and standard library loggers.
+var outputs = &logOutputs{fallback: os.Stderr, console: os.Stdout}
 
-// currentLogWriter stores the underlying io.Writer for the global logger.
-// This allows EnableOTelLogging to wrap it with a MultiWriter.
-var currentLogWriter io.Writer
-var otelLogWriter io.Writer
-var sideLogWriter io.Writer
+func init() {
+	log.Logger = zerolog.New(outputs)
+	stdlog.SetFlags(0)
+	stdlog.SetOutput(outputs)
+}
 
-// consoleWriter is the sink used for the MANIFOLD_LOG_STDOUT tee. It is a
-// package var so tests can substitute an in-memory buffer for os.Stdout.
-var consoleWriter io.Writer = os.Stdout
+type logOutputs struct {
+	mu                              sync.Mutex
+	file                            *os.File
+	fallback, console, side, export io.Writer
+	tee                             bool
+	unavailable                     bool
+}
 
-// EnvLogStdout, when truthy, tees logs to stdout in addition to the log file so
-// they are visible on the console during a normal run.
 const EnvLogStdout = "MANIFOLD_LOG_STDOUT"
 
-// ConsoleLoggingRequested reports whether MANIFOLD_LOG_STDOUT requests that logs
-// also stream to stdout. Truthy values: 1, true, yes, on (case-insensitive).
+// ConsoleLoggingRequested reports an explicit developer console request.
 func ConsoleLoggingRequested() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvLogStdout))) {
 	case "1", "true", "yes", "on":
@@ -41,79 +46,173 @@ func ConsoleLoggingRequested() bool {
 	}
 }
 
-// InitLogger initializes zerolog with sane defaults. If logPath is non-empty,
-// logs are written to that file (append mode). When MANIFOLD_LOG_STDOUT is
-// truthy, logs are additionally teed to stdout. If opening the file fails,
-// logging falls back to stdout.
+// InitLogger replaces the previous destinations. Never print the attempted
+// path or the OS error, both of which can contain personal information.
 func InitLogger(logPath string, level string) {
-	zerolog.TimeFieldFormat = time.RFC3339Nano
-	var w io.Writer = os.Stdout
+	var file *os.File
 	if logPath != "" {
-		if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
-			// When a log file is configured, write only to the file to avoid
-			// interfering with interactive UIs (e.g., TUI) that use stdout.
-			w = f
-		} else {
-			// best-effort; continue with stdout
-			_, _ = fmt.Fprintf(os.Stderr, "failed to open log file %q: %v\n", logPath, err)
-		}
+		file, _ = os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	}
-	// Tee to the console when requested and the primary sink is a file, so logs
-	// are visible on stdout without discarding the persistent file log. This is
-	// folded into the primary writer (not sideLogWriter) so a later AddLogWriter
-	// call cannot clobber it.
-	if w != os.Stdout && ConsoleLoggingRequested() {
-		w = io.MultiWriter(w, consoleWriter)
+	outputs.mu.Lock()
+	outputs.close()
+	outputs.file, outputs.tee = file, ConsoleLoggingRequested()
+	outputs.unavailable = file == nil && logPath != ""
+	if outputs.unavailable {
+		outputs.reportFailure()
 	}
-	currentLogWriter = w // Store for later use by EnableOTelLogging
-	rebuildLoggerOutput()
+	outputs.mu.Unlock()
 	level = strings.ToLower(strings.TrimSpace(level))
 	if level == "warning" {
 		level = "warn"
 	}
 	lvl := zerolog.InfoLevel
-	if level != "" {
-		if l, err := zerolog.ParseLevel(level); err == nil {
-			lvl = l
-		}
+	if parsed, err := zerolog.ParseLevel(level); level != "" && err == nil {
+		lvl = parsed
 	}
 	zerolog.SetGlobalLevel(lvl)
-	// Redirect the standard library logger so ALL logs are captured.
-	stdlog.SetFlags(0)
-	stdlog.SetOutput(log.Logger)
 }
 
-// EnableOTelLogging adds an OTLP log writer to the global zerolog logger.
-// Call this AFTER InitOTel succeeds to bridge zerolog -> OTLP logs.
+// CloseLogger closes the owned file once, leaving only sanitized stderr.
+func CloseLogger() {
+	outputs.mu.Lock()
+	defer outputs.mu.Unlock()
+	outputs.close()
+}
+
+func (w *logOutputs) close() {
+	if w.file != nil {
+		_ = w.file.Close()
+	}
+	w.file, w.side, w.export = nil, nil, nil
+	w.tee, w.unavailable = false, false
+}
+
+// EnableOTelLogging adds at most one exporter to this logger generation.
 func EnableOTelLogging(serviceName string) {
-	if otelWriterEnabled {
+	outputs.mu.Lock()
+	defer outputs.mu.Unlock()
+	if outputs.export == nil {
+		outputs.export = NewOTelWriter(serviceName)
+	}
+}
+
+// AddLogWriter replaces the process viewer and reports a startup file error
+// that may have occurred before that viewer was ready.
+func AddLogWriter(writer io.Writer) {
+	outputs.mu.Lock()
+	defer outputs.mu.Unlock()
+	outputs.side = writer
+	if outputs.unavailable && writer != nil {
+		_, _ = writer.Write(fileErrorLine())
+	}
+}
+
+func fileErrorLine() []byte {
+	r := logRecord{Time: time.Now().UTC(), Level: "warn", Event: "diagnostics.file.failed", Error: signals.ErrLogUnavailable, EventID: signals.NewID("ev"), BootID: bootID, Version: appVersion}
+	r.classify()
+	return r.line()
+}
+
+func (w *logOutputs) reportFailure() {
+	line := fileErrorLine()
+	_, _ = w.fallback.Write(line)
+	if w.side != nil {
+		_, _ = w.side.Write(line)
+	}
+}
+
+func (w *logOutputs) Write(data []byte) (int, error) {
+	w.send(SanitizeLogLine(data))
+	return len(data), nil
+}
+
+func (w *logOutputs) send(line []byte) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.file != nil {
+		if n, err := w.file.Write(line); err != nil || n != len(line) {
+			_ = w.file.Close()
+			w.file = nil
+			w.unavailable = true
+			w.reportFailure()
+		}
+	}
+	if w.file == nil {
+		_, _ = w.fallback.Write(line)
+	}
+	if w.tee {
+		_, _ = w.console.Write(line)
+	}
+	if w.side != nil {
+		_, _ = w.side.Write(line)
+	}
+	if w.export != nil {
+		_, _ = w.export.Write(line)
+	}
+}
+
+// LogRecorder queues only projected fields, never a context or an input
+// payload. Its worker owns delivery. Log sinks are shared with legacy logs.
+type LogRecorder struct {
+	queue   chan logRecord
+	done    chan struct{}
+	mu      sync.RWMutex
+	closed  bool
+	dropped atomic.Uint64
+}
+
+// NewLogRecorder starts one bounded writer. The owner calls Shutdown before
+// closing the shared file and exporter.
+func NewLogRecorder() *LogRecorder {
+	return newLogRecorder(outputs.send)
+}
+
+func newLogRecorder(send func([]byte)) *LogRecorder {
+	r := &LogRecorder{queue: make(chan logRecord, 256), done: make(chan struct{})}
+	go func() {
+		defer close(r.done)
+		for record := range r.queue {
+			send(record.line())
+		}
+	}()
+	return r
+}
+
+// Record captures a validated signal without waiting for I/O.
+func (r *LogRecorder) Record(ctx context.Context, event signals.Event) {
+	record, ok := signalRecord(ctx, event)
+	if !ok {
+		r.dropped.Add(1)
 		return
 	}
-	otelWriter := NewOTelWriter(serviceName)
-	otelLogWriter = otelWriter
-	rebuildLoggerOutput()
-	otelWriterEnabled = true
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.closed {
+		r.dropped.Add(1)
+		return
+	}
+	select {
+	case r.queue <- record:
+	default:
+		r.dropped.Add(1)
+	}
 }
 
-// AddLogWriter adds a best-effort side-channel writer to the global zerolog
-// output while preserving the existing logger sink.
-func AddLogWriter(writer io.Writer) {
-	sideLogWriter = writer
-	rebuildLoggerOutput()
-}
+// Dropped counts invalid, late and over-capacity events.
+func (r *LogRecorder) Dropped() uint64 { return r.dropped.Load() }
 
-func rebuildLoggerOutput() {
-	writers := make([]io.Writer, 0, 3)
-	if currentLogWriter != nil {
-		writers = append(writers, currentLogWriter)
-	} else {
-		writers = append(writers, os.Stdout)
+// Shutdown stops acceptance once and joins the writer, bounded by ctx.
+func (r *LogRecorder) Shutdown(ctx context.Context) error {
+	r.mu.Lock()
+	if !r.closed {
+		close(r.queue)
+		r.closed = true
 	}
-	if otelLogWriter != nil {
-		writers = append(writers, otelLogWriter)
+	r.mu.Unlock()
+	select {
+	case <-r.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	if sideLogWriter != nil {
-		writers = append(writers, sideLogWriter)
-	}
-	log.Logger = log.Output(io.MultiWriter(writers...)).With().Timestamp().Logger()
 }

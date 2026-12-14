@@ -17,9 +17,9 @@ type OTelWriter struct {
 }
 
 // NewOTelWriter creates a new OTelWriter that sends logs to the global OTLP log provider.
-func NewOTelWriter(name string) *OTelWriter {
+func NewOTelWriter(_ string) *OTelWriter {
 	return &OTelWriter{
-		logger: global.GetLoggerProvider().Logger(name),
+		logger: global.GetLoggerProvider().Logger("manifold"),
 	}
 }
 
@@ -28,23 +28,10 @@ func (w *OTelWriter) Write(p []byte) (n int, err error) {
 	n = len(p)
 
 	var entry map[string]any
-	if err := json.Unmarshal(p, &entry); err != nil {
-		// If we can't parse, emit raw message
-		w.emitRaw(string(p))
-		return n, nil
+	if json.Unmarshal(SanitizeLogLine(p), &entry) == nil {
+		w.emitStructured(entry)
 	}
-
-	w.emitStructured(entry)
 	return n, nil
-}
-
-func (w *OTelWriter) emitRaw(msg string) {
-	ctx := context.Background()
-	var rec log.Record
-	rec.SetTimestamp(time.Now())
-	rec.SetBody(log.StringValue(msg))
-	rec.SetSeverity(log.SeverityInfo)
-	w.logger.Emit(ctx, rec)
 }
 
 func (w *OTelWriter) emitStructured(entry map[string]any) {

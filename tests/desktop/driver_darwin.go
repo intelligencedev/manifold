@@ -13,14 +13,38 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 )
 
-type accessibility struct{}
+// hiddenWindow is how long an app may go without a visible window before the
+// driver brings it forward.
+const hiddenWindow = 3 * time.Second
 
-func newDriver() driver { return accessibility{} }
+// accessibility drives one app at a time.
+type accessibility struct {
+	pid    int
+	since  time.Time // when pid was first seen without a window
+	raised bool
+}
 
-func (accessibility) ready() error {
+func newDriver() driver { return &accessibility{} }
+
+// raise brings an app forward when its window stays hidden. macOS does not let
+// a new app interrupt a full-screen one, and accessibility does not list the
+// windows of another Space. It acts once per app, so it never competes with a
+// person who goes back to their own work.
+func (a *accessibility) raise(pid int) {
+	if a.pid != pid {
+		a.pid, a.since, a.raised = pid, time.Now(), false
+	}
+	if !a.raised && time.Since(a.since) >= hiddenWindow {
+		a.raised = true
+		C.ax_raise(C.pid_t(pid))
+	}
+}
+
+func (*accessibility) ready() error {
 	if !bool(C.ax_trusted()) {
 		return errors.New("this process may not control other apps: allow the app that runs the tests " +
 			"(Terminal or the CI agent) in System Settings > Privacy & Security > Accessibility")
@@ -28,9 +52,10 @@ func (accessibility) ready() error {
 	return nil
 }
 
-func (accessibility) elements(pid int) ([]Element, error) {
+func (a *accessibility) elements(pid int) ([]Element, error) {
 	raw := C.ax_dump(C.pid_t(pid))
 	if raw == nil {
+		a.raise(pid)
 		return nil, errNotFound
 	}
 	defer C.free(unsafe.Pointer(raw))
@@ -50,14 +75,14 @@ func parseElements(dump string) ([]Element, error) {
 	return elements, nil
 }
 
-func (accessibility) press(pid int, role, name string) error {
+func (*accessibility) press(pid int, role, name string) error {
 	cRole, cName := C.CString(role), C.CString(name)
 	defer C.free(unsafe.Pointer(cRole))
 	defer C.free(unsafe.Pointer(cName))
 	return axError(C.ax_press(C.pid_t(pid), cRole, cName), "press", role, name)
 }
 
-func (accessibility) write(pid int, role, name, text string) error {
+func (*accessibility) write(pid int, role, name, text string) error {
 	cRole, cName, cText := C.CString(role), C.CString(name), C.CString(text)
 	defer C.free(unsafe.Pointer(cRole))
 	defer C.free(unsafe.Pointer(cName))
@@ -66,13 +91,13 @@ func (accessibility) write(pid int, role, name, text string) error {
 }
 
 // quit chooses Quit from the application menu, which follows the Apple menu.
-func (accessibility) quit(pid int) error {
+func (*accessibility) quit(pid int) error {
 	prefix := C.CString("Quit")
 	defer C.free(unsafe.Pointer(prefix))
 	return axError(C.ax_menu(C.pid_t(pid), 1, prefix), "choose", "menu item", "Quit")
 }
 
-func (accessibility) screenshot(pid int, path string) error {
+func (*accessibility) screenshot(pid int, path string) error {
 	window := C.ax_window(C.pid_t(pid))
 	if window == 0 {
 		return errors.New("the app has no window on screen")

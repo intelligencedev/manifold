@@ -18,3 +18,6 @@ int ax_menu(pid_t pid, int index, const char *prefix);
 
 // ax_window returns the CGWindowID of the app's largest window, or 0.
 unsigned ax_window(pid_t pid);
+
+// ax_raise makes pid the active app, switching to the Space its window is on.
+void ax_raise(pid_t pid);

@@ -175,6 +175,12 @@ int ax_press(pid_t pid, const char *role, const char *name) {
   return err == kAXErrorSuccess ? AX_OK : AX_FAILED;
 }
 
+void ax_raise(pid_t pid) {
+  AXUIElementRef app = AXUIElementCreateApplication(pid);
+  AXUIElementSetAttributeValue(app, kAXFrontmostAttribute, kCFBooleanTrue);
+  CFRelease(app);
+}
+
 static bool post_key(pid_t pid, CGKeyCode key, CGEventFlags flags, const UniChar *text, size_t length) {
   for (int down = 1; down >= 0; down--) {
     CGEventRef event = CGEventCreateKeyboardEvent(NULL, key, down);
@@ -192,10 +198,8 @@ int ax_write(pid_t pid, const char *role, const char *name, const char *text) {
   const CGKeyCode key_a = 0, key_delete = 51;
   AXUIElementRef element = copy_element(pid, role, name);
   if (!element) return AX_NOT_FOUND;
-  AXUIElementRef app = AXUIElementCreateApplication(pid);
   // WebKit only routes keys to the active app's key window.
-  AXUIElementSetAttributeValue(app, kAXFrontmostAttribute, kCFBooleanTrue);
-  CFRelease(app);
+  ax_raise(pid);
   AXError err = AXUIElementSetAttributeValue(element, kAXFocusedAttribute, kCFBooleanTrue);
   CFRelease(element);
   CFStringRef string = CFStringCreateWithCString(NULL, text, kCFStringEncodingUTF8);

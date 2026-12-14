@@ -184,12 +184,17 @@ func workspaceCheckoutError(err error) map[string]any {
 
 func (t *AgentCallTool) callSpecialist(ctx, dispatchCtx context.Context, args agentCallArgs) map[string]any {
 	name := args.AgentName
-	if name == "" || t.specReg == nil {
+	if name == "" {
 		return nil
 	}
-	a, ok := t.specReg.Get(name)
-	if !ok || a == nil {
-		return nil
+	// The default agent must not answer in the name of a specialist that does
+	// not exist.
+	var a *specialists.Agent
+	if t.specReg != nil {
+		a, _ = t.specReg.Get(name)
+	}
+	if a == nil {
+		return map[string]any{"ok": false, "agent": name, "error": fmt.Sprintf("unknown agent %q; use list_active_specialists for valid names, or omit agent_name for the default agent", name)}
 	}
 	observability.LoggerWithTrace(ctx).Info().Str("agent_call", name).Msg("agent_call_specialist_infer")
 	out, err := a.Inference(dispatchCtx, args.Prompt, args.History)

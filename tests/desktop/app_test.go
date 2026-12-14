@@ -87,6 +87,13 @@ func fakeRelease(mode string) error {
 	if err != nil {
 		return err
 	}
+	if mode == "isolated" {
+		cwd, err := os.Getwd()
+		if err != nil || !strings.EqualFold(filepath.Clean(cwd), filepath.Clean(filepath.Join(home, "work"))) || os.Getenv("CFFIXED_USER_HOME") != home || os.Getenv("MANIFOLD_DESKTOP_APP") != "" || os.Getenv("OPENAI_API_KEY") != "" || os.Getenv("WEBVIEW2_USER_DATA_FOLDER") != filepath.Join(home, "webview") {
+			return errors.New("release subprocess inherited host settings")
+		}
+		mode = "ready"
+	}
 	dir := filepath.Join(home, ".manifold")
 	var lock *profile.Lock
 	if mode != "unowned" {

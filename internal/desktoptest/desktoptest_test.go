@@ -155,3 +155,22 @@ func TestPrepareRequiresTheCoreFoundationHome(t *testing.T) {
 	require.Error(t, err)
 	assert.NoDirExists(t, Home(root))
 }
+
+func TestPrepareHome(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "synthetic")
+	t.Setenv("MANIFOLD_TEST_PROVIDER", "fixture")
+	home := t.TempDir()
+	env, err := PrepareHome(home)
+	require.NoError(t, err)
+	require.Equal(t, home, env["CFFIXED_USER_HOME"])
+	for _, key := range []string{"APPDATA", "LOCALAPPDATA", "WEBVIEW2_USER_DATA_FOLDER"} {
+		rel, err := filepath.Rel(home, env[key])
+		require.NoError(t, err)
+		require.True(t, filepath.IsLocal(rel))
+	}
+	require.NotContains(t, env, "OPENAI_API_KEY")
+	require.NotContains(t, env, ProviderEnv)
+	require.DirExists(t, filepath.Join(home, "work"))
+	_, err = PrepareHome("relative")
+	require.Error(t, err)
+}

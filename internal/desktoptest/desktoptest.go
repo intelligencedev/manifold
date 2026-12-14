@@ -148,13 +148,20 @@ func checkRoot(root string) error {
 	return nil
 }
 
-func isolate(home string) error {
+// PrepareHome creates the disposable directories shared by release startup
+// checks and native tests. Return only the machine variables required for
+// startup so no developer settings or credentials reach either app.
+func PrepareHome(home string) (map[string]string, error) {
+	if !filepath.IsAbs(home) {
+		return nil, errors.New("a temporary home must be absolute")
+	}
 	env := map[string]string{
-		"HOME":                home,
-		coreFoundationHomeEnv: home,
-		"USERPROFILE":         home,
-		"APPDATA":             filepath.Join(home, "AppData", "Roaming"),
-		"LOCALAPPDATA":        filepath.Join(home, "AppData", "Local"),
+		"HOME":                      home,
+		coreFoundationHomeEnv:       home,
+		"USERPROFILE":               home,
+		"WEBVIEW2_USER_DATA_FOLDER": filepath.Join(home, "webview"),
+		"APPDATA":                   filepath.Join(home, "AppData", "Roaming"),
+		"LOCALAPPDATA":              filepath.Join(home, "AppData", "Local"),
 	}
 	for _, name := range inheritedEnv {
 		if value, ok := os.LookupEnv(name); ok {
@@ -165,9 +172,18 @@ func isolate(home string) error {
 	work := filepath.Join(home, "work")
 	for _, dir := range []string{work, env["APPDATA"], env["LOCALAPPDATA"], filepath.Join(home, ".manifold")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return err
+			return nil, err
 		}
 	}
+	return env, nil
+}
+
+func isolate(home string) error {
+	env, err := PrepareHome(home)
+	if err != nil {
+		return err
+	}
+	work := filepath.Join(home, "work")
 	if err := os.Chdir(work); err != nil {
 		return err
 	}

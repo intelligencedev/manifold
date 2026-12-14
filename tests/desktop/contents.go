@@ -15,6 +15,7 @@ import (
 
 	"manifold/assets"
 	chromebundle "manifold/extensions/browser"
+	"manifold/internal/desktoptest"
 	"manifold/internal/profile"
 )
 
@@ -118,7 +119,15 @@ func startsCleanly(app *exec.Cmd, home string, timeout time.Duration) error {
 	installed := filepath.Join(home, ".manifold", filepath.FromSlash(skills[0]))
 	lockDir := filepath.Join(home, ".manifold", "run")
 
-	app.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home)
+	env, err := desktoptest.PrepareHome(home)
+	if err != nil {
+		return err
+	}
+	app.Dir = filepath.Join(home, "work")
+	app.Env = make([]string, 0, len(env))
+	for key, value := range env {
+		app.Env = append(app.Env, key+"="+value)
+	}
 	ownProcessGroup(app)
 	if err := app.Start(); err != nil {
 		return err

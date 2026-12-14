@@ -101,6 +101,14 @@ func TestReleaseArtifactStarts(t *testing.T) {
 	require.NoError(t, startsCleanly(exec.Command(path), t.TempDir(), 2*time.Minute))
 }
 
+func TestReleaseProfileIsIsolated(t *testing.T) {
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	t.Setenv("MANIFOLD_DESKTOP_APP", "do-not-inherit")
+	t.Setenv("OPENAI_API_KEY", "synthetic")
+	require.NoError(t, startsCleanly(exec.Command(executable, "release", "isolated"), t.TempDir(), 5*time.Second))
+}
+
 func TestStartsCleanly(t *testing.T) {
 	t.Parallel()
 	executable, err := os.Executable()

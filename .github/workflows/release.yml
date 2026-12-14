@@ -1,95 +1,138 @@
-name: Release
+name: Desktop packages
 
+# Builds the installable apps from a clean checkout and checks what is inside
+# them. Nothing is published: the packages stay workflow artifacts, unsigned
+# for distribution, until the release cutover.
 on:
   workflow_run:
     workflows: ["CI"]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to package"
+        required: false
+        default: ""
 
 permissions:
-  contents: write
-  actions: read
+  contents: read
+
+concurrency:
+  group: desktop-packages-${{ github.event.workflow_run.head_sha || inputs.ref || github.sha }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: 1.26.3
+  PNPM_VERSION: 9.15.9
+  PACKAGE_REF: ${{ github.event.workflow_run.head_sha || inputs.ref || github.sha }}
 
 jobs:
-  validate-release:
-    name: Validate main release
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' }}
-    runs-on: [self-hosted, Linux, X64, cross-compile, target-darwin-arm64]
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      head_sha: ${{ steps.version.outputs.head_sha }}
+  macos:
+    name: macOS package
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
+    runs-on: macos-14
     steps:
-      - id: version
-        shell: bash
-        env:
-          CI_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          set -euo pipefail
-
-          short_sha="${HEAD_SHA:0:12}"
-          version="v0.0.0-main.${CI_RUN_NUMBER}.${short_sha}"
-
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
-          echo "Release version: $version"
-          echo "Release commit: $HEAD_SHA"
-
-  build-manifold-artifacts:
-    needs: validate-release
-    uses: ./.github/workflows/build-manifold-release.yml
-    with:
-      version: ${{ needs.validate-release.outputs.version }}
-      target: all
-      ref: ${{ needs.validate-release.outputs.head_sha }}
-    secrets: inherit
-
-  smoke-manifold-artifacts:
-    needs:
-      - validate-release
-      - build-manifold-artifacts
-    uses: ./.github/workflows/smoke-release-artifacts.yml
-    with:
-      version: ${{ needs.validate-release.outputs.version }}
-      target: all
-      artifact_run_id: ""
-      ref: ${{ needs.validate-release.outputs.head_sha }}
-    secrets: inherit
-
-  create-github-release:
-    needs:
-      - validate-release
-      - smoke-manifold-artifacts
-    runs-on: [self-hosted, Linux, X64, cross-compile, target-darwin-arm64]
-    env:
-      GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ needs.validate-release.outputs.version }}
-      HEAD_SHA: ${{ needs.validate-release.outputs.head_sha }}
-      CI_RUN_URL: ${{ github.event.workflow_run.html_url }}
-    steps:
-      - name: Download release artifacts
-        uses: actions/download-artifact@v4
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
-          pattern: manifold-*
-          path: dist/release
-          merge-multiple: true
+          ref: ${{ env.PACKAGE_REF }}
 
-      - name: Create GitHub release
-        shell: bash
+      - name: Enable pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/agentd-ui/pnpm-lock.yaml
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Build and package the app
+        run: make package-desktop-dmg DESKTOP_MACOS_ARCH=universal
+
+      - name: Check the packaged app
+        run: make check-desktop-package
+
+      - name: Start the packaged app
+        run: make check-desktop-package DESKTOP_PACKAGE_START=1
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: manifold-desktop-macos-universal
+          path: |
+            dist/Manifold-*.dmg
+            dist/Manifold-*.dmg.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows package
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PACKAGE_REF }}
+
+      - name: Enable pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/agentd-ui/pnpm-lock.yaml
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Find the installer compiler
+        shell: pwsh
         run: |
-          set -euo pipefail
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            $nsis = Join-Path ${env:ProgramFiles(x86)} "NSIS"
+            if (-not (Test-Path (Join-Path $nsis "makensis.exe"))) { throw "NSIS is not installed on this runner." }
+            Add-Content -Path $env:GITHUB_PATH -Value $nsis
+          }
 
-          notes="Automated Manifold main build.
+      - name: Build the app and its installer
+        shell: pwsh
+        run: ./scripts/build-desktop-windows.ps1 -Installer
 
-          Commit: ${HEAD_SHA}
-          CI: ${CI_RUN_URL}"
+      - name: Check the packaged app
+        shell: pwsh
+        env:
+          MANIFOLD_DESKTOP_APP: dist/Manifold.exe
+        run: go test -count=1 -run 'TestReleaseArtifact$' -v ./tests/desktop
 
-          if gh release view "$VERSION" >/dev/null 2>&1; then
-            gh release upload "$VERSION" dist/release/* --clobber
-          else
-            gh release create "$VERSION" dist/release/* \
-              --target "$HEAD_SHA" \
-              --title "$VERSION" \
-              --notes "$notes" \
-              --prerelease
-          fi
+      - name: Start the packaged app
+        shell: pwsh
+        env:
+          MANIFOLD_DESKTOP_APP: dist/Manifold.exe
+          MANIFOLD_DESKTOP_START: "1"
+        run: go test -count=1 -run 'TestReleaseArtifactStarts$' -v ./tests/desktop
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: manifold-desktop-windows-amd64
+          path: |
+            dist/Manifold.exe
+            dist/Manifold-amd64-installer.exe
+          if-no-files-found: error
+          retention-days: 7

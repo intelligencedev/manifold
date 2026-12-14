@@ -5,17 +5,8 @@ export GOCACHE := $(shell go env GOCACHE)
 export GOMODCACHE := $(shell go env GOMODCACHE)
 export GOPATH := $(shell go env GOPATH)
 
-# Binaries are discovered under cmd/*
-## Discover cmd/* directories but exclude embedctl\t@echo "Host build complete"
-
-# Build TUI binary for host platform (fast - only rebuild when needed)
-BINS := $(shell for d in cmd/*; do if [ -d "$$d" ]; then bn=$$(basename $$d); if [ "$$bn" != "embedctl" ]; then echo $$bn; fi; fi; done)
-
 # Output directory
 DIST := dist
-
-# Platforms to build for in cross (Option A: single job builds all platforms)
-PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
 
 GOLANGCI_LINT_VERSION := v2.12.2
 # Match the module's declared Go version: the pinned lint package loader cannot
@@ -49,10 +40,11 @@ export GOFLAGS := $(strip $(shell go env GOFLAGS) -tags=purego)
 TEST_PACKAGES := $$(go list ./... | grep -v '/cmd/manifold-desktop$$')
 endif
 
-.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-forge-harness test-extension test-mass modernize modernize-diff ci build cross checksums tools clean build-tui frontend openapi
+.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-forge-harness test-extension test-mass modernize modernize-diff ci build tools clean build-tui frontend openapi
 .PHONY: sonar sonar-up sonar-down sonar-scan
 .PHONY: dev dev-backend dev-frontend dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
 
+# The product is one desktop app, so that is what a bare `make` builds.
 all: build
 
 help:
@@ -75,7 +67,7 @@ help:
 	@echo "  make sonar-scan          # run SonarScanner against local SonarQube"
 	@echo "  make sonar               # alias for sonar-scan"
 	@echo "  make sonar-down          # stop local SonarQube stack"
-	@echo "  make build              # build developer host platform binaries into $(DIST)/"
+	@echo "  make build              # package the desktop app for the current OS (same as build-desktop-app)"
 	@echo "  make build-manifold     # build standard Manifold binary with Forge backend and embedded frontend"
 	@echo "  make build-desktop      # build the desktop app as dist/manifold-desktop, unpackaged"
 	@echo "  make bindings           # regenerate the UI's typed calls to native services"
@@ -85,14 +77,13 @@ help:
 	@echo "  make build-desktop-app-universal # package an arm64 + amd64 macOS app"
 	@echo "  make package-desktop-dmg # create a local, ad-hoc signed macOS DMG"
 	@echo "  make package-desktop-windows # create a Windows NSIS installer"
+	@echo "  make check-desktop-package # inspect the packaged app; DESKTOP_PACKAGE_START=1 also starts it"
 	@echo "  make release-desktop-macos # Developer ID sign, notarize, and package a DMG"
 	@echo "  make build-manifold-beta # build standard Manifold binary with beta UI links"
 	@echo "  make build-agentd       # build Manifold server without refreshing embedded frontend"
 	@echo "  make build-agent        # build only the one-shot agent CLI"
 	@echo "  make frontend           # install frontend deps, lint, then build Vue.js assets"
 	@echo "  make openapi            # generate docs/openapi/openapi.json"
-	@echo "  make cross              # build all platforms (tar/zip) into $(DIST)/"
-	@echo "  make checksums          # generate SHA256 checksums for artifacts in $(DIST)/"
 	@echo "  make ci                 # run the Go, native binding and extension checks that CI runs"
 	@echo "  make clean              # clean $(DIST) and coverage.out"
 	@echo ""
@@ -217,60 +208,7 @@ sonar: sonar-scan
 ci: tidy-check fmt-check imports-check vet lint bindings-check test test-forge-harness test-extension
 	@echo "CI checks passed"
 
-# Build binaries for host platform. Builds each cmd/* directory (if present)
-build: clean | $(DIST)
-	@echo "Building host platform binaries into $(DIST)/"
-	for b in $(BINS); do \
-		out_name=$$b; \
-		if [ "$$b" = "agentd" ]; then out_name=manifold; fi; \
-		out=$(DIST)/$$out_name; \
-		echo "Building $$b -> $$out"; \
-		go build -o "$$out" ./cmd/$$b; \
-	done
-	@echo "Host build complete"
-
-# Cross compile all platforms and package them into $(DIST)/
-# Option A: single job builds all platforms (do not run cross in parallel across jobs)
-cross: clean | $(DIST)
-	@echo "Cross-building for: $(PLATFORMS)"
-	@echo "Note: CGO-dependent binaries will be skipped in cross-compilation if any are added later"
-	set -e
-	for plat in $(PLATFORMS); do \
-		os=$${plat%%/*}; arch=$${plat##*/}; \
-		for b in $(BINS); do \
-			mkdir -p $(DIST)/$${os}_$${arch}; \
-			outname=$${b}; \
-			if [ "$$b" = "agentd" ]; then outname=manifold; fi; \
-			outfile=$${outname}; \
-			if [ "$${os}" = "windows" ]; then outfile=$${outname}.exe; fi; \
-			echo "Building $$b for $${os}/$${arch} -> $(DIST)/$${os}_$${arch}/$$outfile"; \
-			CGO_ENABLED=0 GOOS=$${os} GOARCH=$${arch} go build -o "$(DIST)/$${os}_$${arch}/$$outfile" ./cmd/$$b; \
-		done; \
-		# Package per-platform directory
-		pushd $(DIST) >/dev/null; \
-		if [ "$${os}" = "windows" ]; then \
-			zipname="$${os}-$${arch}.zip"; \
-			zip -r "$$zipname" "$${os}_$${arch}" >/dev/null; \
-			sha256sum "$$zipname" > "$${zipname}.sha256"; \
-			echo "Packaged $$zipname"; \
-			# remove per-platform dir after packaging
-			rm -rf "$${os}_$${arch}"; \
-		else \
-			tarname="$${os}-$${arch}.tar.gz"; \
-			tar -czf "$$tarname" "$${os}_$${arch}"; \
-			sha256sum "$$tarname" > "$${tarname}.sha256"; \
-			echo "Packaged $$tarname"; \
-			rm -rf "$${os}_$${arch}"; \
-		fi; \
-		popd >/dev/null; \
-	done
-	@echo "Cross-build complete. Artifacts are in $(DIST)/"
-
-# Generate a combined checksums file sorted for reproducibility
-checksums:
-	@echo "Generating combined checksums in $(DIST)/checksums.txt"
-	@cd $(DIST) && ls -1 | sort | grep -v "checksums.txt" | xargs -I{} sh -c 'if [ -f "{}" ]; then sha256sum "{}"; fi' > checksums.txt
-	@echo "Checksums written to $(DIST)/checksums.txt"
+build: build-desktop-app
 
 # Ensure dist exists
 $(DIST):
@@ -359,13 +297,21 @@ package-desktop-windows: frontend | $(DIST)
 	@echo "Packaging Windows installer (windows/$(DESKTOP_WINDOWS_ARCH))"
 	powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop-windows.ps1 -Architecture "$(DESKTOP_WINDOWS_ARCH)" -FeatureGate "$(FEATURE_GATE)" -BuildTags "$(FORGE_BUILD_TAGS)" -Installer -SkipFrontend
 
+# Inspects the packaged app: real UI, bundled skills, Chrome extension, no test
+# support. DESKTOP_PACKAGE_START=1 also launches it on an empty temporary home;
+# use that only where no other Manifold is running.
+ifeq ($(OS),Windows_NT)
+DESKTOP_PACKAGE ?= $(DIST)/Manifold.exe
+else
+DESKTOP_PACKAGE ?= $(DIST)/Manifold.app/Contents/MacOS/Manifold
+endif
+.PHONY: check-desktop-package
+check-desktop-package:
+	MANIFOLD_DESKTOP_APP="$(abspath $(DESKTOP_PACKAGE))" MANIFOLD_DESKTOP_START="$(DESKTOP_PACKAGE_START)" \
+		go test -count=1 -run 'TestReleaseArtifact' -v ./tests/desktop
+
 release-desktop-macos: build-desktop-app-macos
 	$(DESKTOP_PACKAGE_SCRIPT) --release "$(DIST)/Manifold.app" "$(DIST)" "$(DESKTOP_ENTITLEMENTS)"
-
-# Build web UI server
-build-webui:
-	@echo "Building webui into $(DIST)/"
-	go build -o $(DIST)/webui ./cmd/webui
 
 .PHONY: frontend
 frontend:

@@ -199,6 +199,12 @@ jobs:
         shell: pwsh
         run: ./scripts/build-desktop-windows.ps1
 
+      - name: Check what the Windows application contains
+        shell: pwsh
+        env:
+          MANIFOLD_DESKTOP_APP: dist/Manifold.exe
+        run: go test -count=1 -run 'TestReleaseArtifact$' -v ./tests/desktop
+
       - name: Smoke test Windows desktop startup
         shell: pwsh
         run: |

@@ -1222,6 +1222,7 @@
         />
       </template>
       <template v-if="activeSection === 'timeouts'">
+        <ExecutionSettings v-if="appHost === 'desktop'" @saved="executionSaved" />
         <fieldset class="space-y-4">
           <legend class="text-sm font-semibold text-foreground">
             Timeouts (seconds)
@@ -1344,28 +1345,29 @@
               Constrain terminal commands and explicitly control network access.
             </p>
             <div class="mt-3 grid gap-4 md:grid-cols-3">
-              <label class="flex items-center gap-2 text-sm text-foreground">
-                <select
-                  id="sandbox-mode"
-                  v-model="sandboxModeSelection"
-                  class="h-8 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+              <template v-if="appHost !== 'desktop'">
+                <label class="flex items-center gap-2 text-sm text-foreground">
+                  <select
+                    id="sandbox-mode"
+                    v-model="sandboxModeSelection"
+                    class="h-8 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                  >
+                    <option value="enforced">enforced</option>
+                    <option value="permissive">permissive</option>
+                    <option value="off">off</option>
+                  </select>
+                  Sandbox mode (next launch)</label
                 >
-                  <option value="enforced">enforced</option>
-                  <option value="permissive">permissive</option>
-                  <option value="off">off</option>
-                </select>
-                Sandbox mode (next launch)</label
-              >
-              <p class="text-xs text-subtle-foreground md:col-span-3">
-                The selected mode is saved as
-                <code class="font-mono text-[11px]">exec.sandbox.mode</code> in
-                config.yaml and applies on the next launch; the running process
-                keeps its launch-resolved mode.
-                <template v-if="agentdSettings.sandboxModeEffective">
-                  Running now: {{ agentdSettings.sandboxModeEffective }} - path confinement
-                  {{ agentdSettings.sandboxModeEffective === 'off' ? 'disabled' : 'active' }}.
-                  OS command wrapper
-                  {{ agentdSettings.sandboxModeEffective === 'enforced' ? 'required on supported platforms' : 'disabled' }}.
+                <p class="text-xs text-subtle-foreground md:col-span-3">
+                  The selected mode is saved as
+                  <code class="font-mono text-[11px]">exec.sandbox.mode</code> in
+                  config.yaml and applies on the next launch; the running process
+                  keeps its launch-resolved mode.
+                  <template v-if="agentdSettings.sandboxModeEffective">
+                    Running now: {{ agentdSettings.sandboxModeEffective }} - path confinement
+                    {{ agentdSettings.sandboxModeEffective === 'off' ? 'disabled' : 'active' }}.
+                    OS command wrapper
+                    {{ agentdSettings.sandboxModeEffective === 'enforced' ? 'required on supported platforms' : 'disabled' }}.
                 </template>
                 <template v-if="agentdSettings.sandboxModeSource"
                   >Launch source: {{ agentdSettings.sandboxModeSource }}.
@@ -1395,6 +1397,7 @@
                 WARNING: sandbox mode off — agents can modify any file this OS user can access,
                 and child processes inherit the parent environment (including credentials).
               </p>
+              </template>
               <label class="flex items-center gap-2 text-sm text-foreground"
                 ><input
                   v-model="agentdSettings.sandboxFailIfUnavailable"
@@ -1922,6 +1925,7 @@ import ChromeConnection from "@/components/settings/ChromeConnection.vue";
 import BrowserSettingsPanel from "@/components/settings/BrowserSettingsPanel.vue";
 import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
+import ExecutionSettings from "@/components/settings/ExecutionSettings.vue";
 import DiagnosticsPanel from "@/components/settings/DiagnosticsPanel.vue";
 import StorageCheckPanel from "@/components/settings/StorageCheckPanel.vue";
 import TtsSettingsPanel from "@/components/settings/TtsSettingsPanel.vue";
@@ -2678,6 +2682,12 @@ async function saveMemorySettings(payload: {
   }
 }
 
+function executionSaved(previous: number, revision: number) {
+  if (previous && previous === agentdSettings.value.providerRevision) {
+    agentdSettings.value.providerRevision = revision;
+  }
+}
+
 async function saveAgentdSettings() {
   if (agentdSaving.value) {
     return;
@@ -2695,7 +2705,7 @@ async function saveAgentdSettings() {
     if (!summaryChanged) delete changes.summaryInstructions;
     // Only send an edited next-launch mode. An unrelated settings save must
     // preserve disk configuration even if another client has changed it.
-    if (sandboxModeSelection.value === savedSandboxModeSelection.value) {
+    if (appHost === "desktop" || sandboxModeSelection.value === savedSandboxModeSelection.value) {
       delete changes.sandboxModePending;
     }
     const saved = await updateAgentdSettings(changes);
@@ -3062,7 +3072,7 @@ const runtimeConfigGroups: ConfigGroup[] = [
     rootKeys: [
       "workdir",
       "systemPrompt",
-      "maxSteps",
+      ...(appHost === "desktop" ? [] : ["maxSteps"]),
       "maxToolParallelism",
       "enableTools",
       "allowTools",

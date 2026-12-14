@@ -60,9 +60,9 @@ func (m *Manager) HTTPClient(provider string, base *http.Client) (*http.Client, 
 		m.sources[descriptor.Provider] = source
 	}
 	m.mu.Unlock()
-	copyClient := *base
+	copyClient := providerClient(base)
 	copyClient.Transport = &Transport{Base: base.Transport, Source: source, Decorate: descriptor.Decorate}
-	return &copyClient, nil
+	return copyClient, nil
 }
 
 // Status returns account metadata while never exposing credential material.

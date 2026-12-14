@@ -51,12 +51,25 @@ func NewTokenSource(descriptor Descriptor, store Store, httpClient *http.Client)
 // Credential returns a non-expired OAuth credential, refreshing and persisting it when needed.
 func (t *TokenSource) Credential(ctx context.Context) (credentials.Credential, error) {
 	t.mu.RLock()
+	generation := t.generation
+	t.mu.RUnlock()
+	return t.credential(ctx, generation)
+}
+
+func (t *TokenSource) credential(ctx context.Context, generation uint64) (credentials.Credential, error) {
+	if err := ctx.Err(); err != nil {
+		return credentials.Credential{}, err
+	}
+	t.mu.RLock()
+	if generation != t.generation {
+		t.mu.RUnlock()
+		return credentials.Credential{}, &ErrReauthRequired{Provider: t.descriptor.Provider}
+	}
 	if t.loaded && !t.cached.Expired(t.now()) {
 		credential := t.cached
 		t.mu.RUnlock()
 		return credential, nil
 	}
-	generation := t.generation
 	t.mu.RUnlock()
 
 	value, err, _ := t.group.Do(strconv.FormatUint(generation, 10), func() (any, error) {
@@ -130,13 +143,20 @@ func (t *TokenSource) changeAccount(write func() error) error {
 	return nil
 }
 
-// Invalidate makes the next Credential call re-read and, if needed, refresh.
-func (t *TokenSource) Invalidate() {
+// Only a 401 for the credential still in use can initiate a retry. An
+// older request must never be replayed under a replacement account.
+func (t *TokenSource) retry(ctx context.Context, rejected credentials.Credential) (credentials.Credential, error) {
 	t.mu.Lock()
+	if !t.loaded || t.cached.AccessToken != rejected.AccessToken {
+		t.mu.Unlock()
+		return credentials.Credential{}, &ErrReauthRequired{Provider: t.descriptor.Provider}
+	}
+	generation := t.generation
 	t.loaded = false
 	t.forceRefresh = true
 	t.cached = credentials.Credential{}
 	t.mu.Unlock()
+	return t.credential(ctx, generation)
 }
 
 func preserveIdentity(next *credentials.Credential, previous credentials.Credential) {

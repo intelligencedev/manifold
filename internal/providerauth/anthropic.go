@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -97,9 +98,6 @@ func refreshAnthropicAccount(ctx context.Context, client *http.Client, previous 
 }
 
 func postAnthropicToken(ctx context.Context, client *http.Client, body map[string]string, refresh bool) (anthropicTokenResponse, error) {
-	if client == nil {
-		client = http.DefaultClient
-	}
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return anthropicTokenResponse{}, err
@@ -113,16 +111,16 @@ func postAnthropicToken(ctx context.Context, client *http.Client, body map[strin
 		req.Header.Set("anthropic-beta", anthropicOAuthBeta)
 		req.Header.Set("User-Agent", "anthropic-sdk-typescript/0.94.0 userOAuthProvider")
 	}
-	resp, err := client.Do(req)
+	resp, err := providerClient(client).Do(req)
 	if err != nil {
 		return anthropicTokenResponse{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return anthropicTokenResponse{}, fmt.Errorf("Anthropic OAuth token endpoint returned %s", resp.Status)
+		return anthropicTokenResponse{}, fmt.Errorf("Anthropic OAuth token endpoint returned HTTP %d", resp.StatusCode)
 	}
 	var token anthropicTokenResponse
-	if err := json.NewDecoder(resp.Body).Decode(&token); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&token); err != nil {
 		return anthropicTokenResponse{}, fmt.Errorf("decode Anthropic OAuth token response: %w", err)
 	}
 	if strings.TrimSpace(token.AccessToken) == "" {

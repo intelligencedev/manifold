@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -110,24 +111,21 @@ func openAICredential(response openAITokenResponse, accountID, email string) cre
 }
 
 func postForm(ctx context.Context, client *http.Client, endpoint string, values url.Values) (openAITokenResponse, error) {
-	if client == nil {
-		client = http.DefaultClient
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(values.Encode()))
 	if err != nil {
 		return openAITokenResponse{}, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := client.Do(req)
+	resp, err := providerClient(client).Do(req)
 	if err != nil {
 		return openAITokenResponse{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return openAITokenResponse{}, fmt.Errorf("OAuth token endpoint returned %s", resp.Status)
+		return openAITokenResponse{}, fmt.Errorf("OAuth token endpoint returned HTTP %d", resp.StatusCode)
 	}
 	var token openAITokenResponse
-	if err := json.NewDecoder(resp.Body).Decode(&token); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&token); err != nil {
 		return openAITokenResponse{}, fmt.Errorf("decode OAuth token response: %w", err)
 	}
 	if strings.TrimSpace(token.AccessToken) == "" {

@@ -35,8 +35,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body != nil && req.GetBody == nil {
 		return resp, nil
 	}
-	t.Source.Invalidate()
-	fresh, refreshErr := t.Source.Credential(req.Context())
+	fresh, refreshErr := t.Source.retry(req.Context(), cred)
 	if refreshErr != nil {
 		return resp, nil
 	}
@@ -55,7 +54,19 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func drainAndClose(resp *http.Response) {
 	if resp != nil && resp.Body != nil {
-		_, _ = io.Copy(io.Discard, resp.Body)
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 32<<10))
 		_ = resp.Body.Close()
 	}
+}
+
+// Both token exchanges and account requests have fixed destinations.
+// Redirects can replay a POST body or cause the transport to decorate a
+// request for a different origin. Keep the caller's client unchanged.
+func providerClient(base *http.Client) *http.Client {
+	if base == nil {
+		base = http.DefaultClient
+	}
+	client := *base
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &client
 }

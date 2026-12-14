@@ -6,10 +6,13 @@ import (
 	"testing"
 
 	"manifold/internal/agent"
+	"manifold/internal/durable"
 	"manifold/internal/llm"
 	"manifold/internal/sandbox"
 	"manifold/internal/tools"
 	"manifold/internal/workspaces"
+
+	"github.com/stretchr/testify/require"
 )
 
 type durableFinalProvider struct{}
@@ -83,4 +86,67 @@ func TestRunDurableTaskPropagatesCompletionFailure(t *testing.T) {
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("RunDurableTask() error = %v, want %v", err, wantErr)
 	}
+}
+
+func TestDurableRunAdmission(t *testing.T) {
+	t.Parallel()
+	store := durable.NewMemoryStore()
+	deps := DurableSpawnDeps{Store: store, Client: durable.NewClient(store), Registry: durable.NewRegistry(), Queue: "chat", TaskName: "root"}
+	req := RunRequest{SessionID: "  desktop  ", UserMessageID: " in ", AssistantMessageID: " out ", ProjectID: " project ", Prompt: " keep spaces ", ChromeOnly: true}
+	req.Normalize()
+	require.Equal(t, NormalizeSessionID("desktop"), req.SessionID)
+	require.Equal(t, "in", req.UserMessageID)
+	require.Equal(t, "out", req.AssistantMessageID)
+	require.Equal(t, "project", req.ProjectID)
+	require.Equal(t, " keep spaces ", req.Prompt)
+	request := DurableSpawnRequest{Request: req, Endpoint: " /chat ", Owner: 4, UserID: new(int64(4))}
+	var events []string
+	deps.PersistUserMessage = func(_ context.Context, id *int64, got RunRequest) error {
+		require.Equal(t, request.UserID, id)
+		require.Equal(t, req, got)
+		events = append(events, "persist")
+		return nil
+	}
+	deps.Accepted = func(id string) { events = append(events, "accepted:"+id) }
+	deps.RecordRun = func(task durable.Task, got RunRequest) { events = append(events, "record:"+task.ID) }
+	_, err := SpawnDurableRun(t.Context(), deps, request)
+	require.ErrorIs(t, err, durable.ErrNotFound)
+	require.Empty(t, events)
+	deps.Registry.Register("chat", "root", func(context.Context, map[string]any) (map[string]any, error) {
+		t.Fatal("admission executed the worker")
+		return nil, nil
+	})
+	task, err := SpawnDurableRun(t.Context(), deps, request)
+	require.NoError(t, err)
+	require.NotEmpty(t, task.ID)
+	require.Equal(t, int64(4), task.UserID)
+	require.Equal(t, 1, task.RetryPolicy.MaxAttempts)
+	var params struct {
+		Request  RunRequest
+		Endpoint string
+	}
+	require.NoError(t, DecodeDurableParams(task.Params, &params))
+	require.Equal(t, req, params.Request)
+	require.Equal(t, "/chat", params.Endpoint)
+	again, err := SpawnDurableRun(t.Context(), deps, request)
+	require.NoError(t, err)
+	require.Equal(t, task.ID, again.ID)
+	require.Equal(t, []string{"persist", "accepted:" + task.ID, "record:" + task.ID, "persist", "record:" + task.ID}, events)
+	events = nil
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = SpawnDurableRun(canceled, deps, request)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Empty(t, events)
+	request.Request.AssistantMessageID = "another"
+	stopped, stop := context.WithCancel(t.Context())
+	defer stop()
+	deps.PersistUserMessage = func(context.Context, *int64, RunRequest) error { stop(); return nil }
+	_, err = SpawnDurableRun(stopped, deps, request)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Empty(t, events)
+	deps.PersistUserMessage = func(context.Context, *int64, RunRequest) error { return context.DeadlineExceeded }
+	_, err = SpawnDurableRun(t.Context(), deps, request)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Empty(t, events)
 }

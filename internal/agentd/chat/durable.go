@@ -115,6 +115,9 @@ func SpawnDurableRun(ctx context.Context, deps DurableSpawnDeps, request Durable
 	if _, ok := deps.Registry.Get(deps.Queue, deps.TaskName); !ok {
 		return durable.Task{}, durable.ErrNotFound
 	}
+	if err := durable.CheckAttempt(ctx); err != nil {
+		return durable.Task{}, err
+	}
 	requestMap, err := DurableRequestParams(request.Request)
 	if err != nil {
 		return durable.Task{}, err
@@ -127,6 +130,11 @@ func SpawnDurableRun(ctx context.Context, deps DurableSpawnDeps, request Durable
 		if err := deps.PersistUserMessage(ctx, request.UserID, request.Request); err != nil {
 			return durable.Task{}, err
 		}
+	}
+	// The persistence hook can block until after cancellation or loss of
+	// the parent claim. Never queue new work on behalf of that attempt.
+	if err := durable.CheckAttempt(ctx); err != nil {
+		return durable.Task{}, err
 	}
 	spawn, err := deps.Client.Spawn(ctx, durable.SpawnRequest{
 		Queue:  deps.Queue,

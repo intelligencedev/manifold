@@ -51,6 +51,8 @@ func TestPlaygroundRoutes(t *testing.T) {
 	check("POST", "experiments", `{"execution":{"specialistName":"unavailable"}}`, 503, "unavailable")
 	check("POST", "prompts", `{"id":"p","name":"example"}`, 201, "example")
 	check("GET", "prompts", "", 200, "example")
+	check("POST", "prompts", `{"name":"generated"}`, 201, "generated")
+	check("POST", "prompts", `{"id":"p","name":"replacement"}`, 409, "")
 	check("GET", "prompts/p", "", 200, "example")
 	check("POST", "prompts/p/versions", `{"id":"v","template":"hello"}`, 201, "hello")
 	check("GET", "prompts/p/versions", "", 200, "hello")

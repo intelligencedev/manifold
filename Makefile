@@ -131,6 +131,7 @@ lint:
 test:
 	@echo "Running tests with race detector and coverage"
 	go test -race -coverprofile=coverage.out $(TEST_PACKAGES)
+	LC_ALL=C awk -f scripts/package-coverage.awk coverage.out
 
 test-adapters:
 	bash scripts/check-adapter-coverage.sh

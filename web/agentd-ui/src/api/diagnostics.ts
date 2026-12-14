@@ -46,6 +46,7 @@ export interface BrowserSummary extends Outcomes, Latency {
 }
 
 export interface Snapshot {
+  estimates?: { currency: string; amount: number; priced: number }[];
   coverage: RecordingCoverage;
   activeRuns?: number | null;
   pendingInputs?: number | null;

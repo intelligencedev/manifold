@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from "vue";
+import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { apiClient } from "@/api/clientCore";
 import AppButton from "@/components/ui/AppButton.vue";
 
@@ -11,6 +11,14 @@ interface Selection {
 }
 const emit = defineEmits<{ saved: [previous: number, revision: number] }>();
 const active = ref<Selection>();
+const props = defineProps<{ siblingSave?: [number, number] }>();
+watch(
+  () => props.siblingSave,
+  (pair) => {
+    if (pair && active.value?.revision === pair[0])
+      active.value.revision = pair[1];
+  },
+);
 const draft = ref<Level>("info");
 const busy = ref(false);
 const failure = ref("");

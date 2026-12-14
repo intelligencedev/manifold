@@ -105,7 +105,10 @@
       </div>
 
       <template v-if="activeSection === 'diagnostics'">
-        <LogLevelSettings v-if="appHost === 'desktop'" @saved="executionSaved" />
+        <template v-if="appHost === 'desktop'">
+          <LogLevelSettings :sibling-save="priceSave" @saved="(a, b) => { logSave = [a, b]; executionSaved(a, b) }" />
+          <PricingSettings :sibling-save="logSave" @saved="(a, b) => { priceSave = [a, b]; executionSaved(a, b) }" />
+        </template>
         <DiagnosticsPanel />
       </template>
       <template v-if="activeSection === 'workspace'">
@@ -1819,6 +1822,7 @@ import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
 import EmbeddingSettings from "@/components/settings/EmbeddingSettings.vue";
 import ExecutionSettings from "@/components/settings/ExecutionSettings.vue";
+import PricingSettings from "@/components/settings/PricingSettings.vue";
 import LogLevelSettings from "@/components/settings/LogLevelSettings.vue";
 import DiagnosticsPanel from "@/components/settings/DiagnosticsPanel.vue";
 import BackupPanel from "@/components/settings/BackupPanel.vue";
@@ -1836,6 +1840,8 @@ import {
 import { useThemeStore } from "@/stores/theme";
 import type { ThemeChoice } from "@/theme/themes";
 
+const priceSave = ref<[number, number]>();
+const logSave = ref<[number, number]>();
 const themeStore = useThemeStore();
 const appHost = isDesktop() ? "desktop" : "web";
 

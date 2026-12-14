@@ -1,6 +1,7 @@
 import { pageFixture, snapshotFixture } from "../tests/fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/app";
+import { useDesktop } from "./support/native";
 
 const storageKey = "overview-dashboard-layout";
 
@@ -378,4 +379,52 @@ test("a failure warning opens the filtered list and preserves the window", async
   await expect(rows).toHaveCount(2);
   await filter.selectOption("");
   await expect(rows).toHaveCount(6);
+});
+
+test("desktop pricing opens from Overview and saves explicit rates", async ({
+  page,
+}) => {
+  await useDesktop(page, "/overview");
+  await page.route("**/api/diagnostics/overview**", (route) =>
+    route.fulfill({ json: snapshotFixture() }),
+  );
+  await page.route("**/api/settings/logging", (route) =>
+    route.fulfill({ json: { revision: 3, level: "info" } }),
+  );
+  const saved: unknown[] = [];
+  await page.route("**/api/settings/pricing", (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({ json: { revision: 3, rules: [] } });
+    const body = route.request().postDataJSON();
+    saved.push(body);
+    return route.fulfill({ json: { revision: 4, rules: body.rules } });
+  });
+  await page.goto("/overview");
+  await page
+    .getByRole("button", { name: /Configure API rates/ })
+    .press("Enter");
+  const region = page.getByRole("region", { name: "API cost estimates" });
+  await region.getByRole("button", { name: "Add rate" }).press("Enter");
+  await region.getByLabel("Exact model ID").fill("fixture");
+  await region.getByLabel("Effective from").fill("2025-01-01");
+  await region.getByLabel("Currency").fill("usd");
+  await region.getByLabel("Input", { exact: true }).fill("2.25");
+  await region.getByLabel("Output", { exact: true }).fill("5");
+  await region.getByRole("button", { name: "Save rates" }).press("Enter");
+  await expect(region.getByRole("status")).toHaveText("Rates saved");
+  expect(saved).toEqual([
+    {
+      revision: 3,
+      rules: [
+        {
+          provider: "openai",
+          model: "fixture",
+          from: "2025-01-01",
+          currency: "USD",
+          input: 2.25,
+          output: 5,
+        },
+      ],
+    },
+  ]);
 });

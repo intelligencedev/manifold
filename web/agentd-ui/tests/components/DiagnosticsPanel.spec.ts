@@ -15,7 +15,11 @@ vi.mock("@/stores/theme", () => ({
 }));
 vi.mock("@/api/clientCore", () => ({
   apiClient: {
-    get: vi.fn().mockResolvedValue({ data: { revision: 0, level: "info" } }),
+    get: vi.fn(async (path: string) => {
+      if (path === "/settings/pricing") return { data: { revision: 0, rules: [] } };
+      if (path === "/settings/logging") return { data: { revision: 0, level: "info" } };
+      throw new Error("Unexpected settings request");
+    }),
   },
 }));
 vi.mock("@/api/client", () => ({

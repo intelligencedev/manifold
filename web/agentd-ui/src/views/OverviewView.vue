@@ -215,10 +215,7 @@
               </div>
             </li>
           </ul>
-          <p v-if="snapshot" class="mt-3">
-            {{ snapshot.estimated.attempts }} estimated ·
-            {{ snapshot.missingUsage }} unreported · Pricing unavailable
-          </p>
+          <UsageCost v-if="snapshot" :snapshot="snapshot" />
         </section>
         <section data-panel="tools" class="halo-surface">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -305,6 +302,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import UsageCost from "@/components/overview/UsageCost.vue";
 import { computed, onUnmounted, ref } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { useRoute, useRouter } from "vue-router";

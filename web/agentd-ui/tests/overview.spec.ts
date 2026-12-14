@@ -54,6 +54,10 @@ describe("Overview", () => {
       reasoning: 0,
     };
     snapshot.missingUsage = 1;
+    snapshot.estimates = [
+      { currency: "EUR", amount: 1, priced: 1 },
+      { currency: "USD", amount: 2, priced: 1 },
+    ];
     vi.mocked(fetchOverview).mockResolvedValueOnce(snapshot);
     const wrapper = mount(OverviewView);
     await flushPromises();
@@ -61,6 +65,11 @@ describe("Overview", () => {
       wrapper.findAll(".summary dd span:first-child").map((el) => el.text()),
     ).toEqual(["12", "80%", "1.5 s", "170"]);
     expect(wrapper.get(".summary").text()).toContain("1 active now");
+    const costs = wrapper.findAll('[aria-label="Estimated cost by currency"] li');
+    expect(costs.map((row) => row.text())).toEqual([
+      "Estimated EUR 1 · 1 of 5 requests priced",
+      "Estimated USD 2 · 1 of 5 requests priced",
+    ]);
     expect(wrapper.get('[data-panel="attention"]').text()).toContain(
       "2 requests need input in Chat",
     );

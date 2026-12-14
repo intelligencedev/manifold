@@ -98,6 +98,9 @@ func testChromePairing(t *testing.T, scope string, sites []string) {
 			require.True(t, c.Status().Connected)
 			require.Empty(t, c.Status().Issue)
 			require.False(t, c.Status().Pending)
+			// The host records the pairing once the peer has its answer. Wait,
+			// because this peer grants a site faster than a person could.
+			require.Eventually(t, func() bool { return len(signalstest.Of[signals.BrowserEnded](rec)) == 1 }, 3*time.Second, time.Millisecond)
 			// Drive a real paired read against this synthetic peer, then offer
 			// its opaque receipt to the wrong turn and to its owner twice.
 			chat := c.Chat()

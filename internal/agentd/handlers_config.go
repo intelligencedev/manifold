@@ -288,6 +288,17 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.desktopSettings != nil {
+		if payload.OTLPEndpoint != "" {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("desktop diagnostics stay local"))
+			return
+		}
+		for name := range payload.ConfigPatch {
+			switch normalizedConfigKey(name) {
+			case "obs", "databases":
+				writeError(w, http.StatusBadRequest, fmt.Errorf("use Diagnostics or Workspace & data for local storage"))
+				return
+			}
+		}
 		for name, patch := range payload.ConfigPatch {
 			group := normalizedConfigKey(name)
 			if group != "tts" && group != "stt" {
@@ -672,6 +683,7 @@ func (a *app) persistedAgentdSettings() agentdSettings {
 
 	if a.desktopSettings != nil {
 		cfg.LLMClient = a.cfg.LLMClient
+		localDiagnostics(&cfg)
 	}
 	settings := currentAgentdSettings(&cfg)
 

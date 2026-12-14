@@ -12,6 +12,8 @@ import (
 	yaml "gopkg.in/yaml.v3"
 
 	"manifold/internal/config"
+
+	"github.com/stretchr/testify/require"
 )
 
 func newPartialSaveApp(t *testing.T) (*app, string) {
@@ -199,4 +201,33 @@ func TestDecodeSettingsUpdate(t *testing.T) {
 	if current.EmbedAPIHeaders["A"] != "1" || len(current.EmbedAPIHeaders) != 1 {
 		t.Fatalf("decode mutated the current settings map: %#v", current.EmbedAPIHeaders)
 	}
+}
+
+func TestDesktopDiagnosticsStayLocal(t *testing.T) {
+	a, path := newPartialSaveApp(t)
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+	a.cfg.Obs.OTLP = "https://private.invalid"
+	a.cfg.Obs.ClickHouse.DSN = "private-secret"
+	a.cfg.Obs.Local.MaxTraces = 123
+	inherited := *a.cfg
+	applyDesktopDefaults(a.cfg, ServerOptions{SingleUser: true})
+	require.Empty(t, a.cfg.Obs.OTLP)
+	require.Empty(t, a.cfg.Obs.ClickHouse)
+	require.Equal(t, 123, a.cfg.Obs.Local.MaxTraces)
+	require.NotEmpty(t, inherited.Obs.OTLP)
+	a.desktopSettings = &desktopSettings{}
+	for _, body := range []string{
+		`{"otelExporterOtlpEndpoint":"https://private.invalid"}`,
+		`{"configPatch":{"Obs":{"clickhouse":{"dsn":"private-secret"}}}}`,
+		`{"configPatch":{"databases":{"backend":"postgres"}}}`,
+	} {
+		w := httptest.NewRecorder()
+		a.handleUpdateAgentdConfig(w, httptest.NewRequestWithContext(t.Context(), "PUT", "/", strings.NewReader(body)))
+		require.Equal(t, http.StatusBadRequest, w.Code)
+		require.NotContains(t, w.Body.String(), "private")
+	}
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
 }

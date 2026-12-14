@@ -284,8 +284,16 @@ func (s *Server) serve(ctx context.Context) {
 	}()
 }
 
+// Legacy collectors can carry credentials and are never desktop destinations.
+// Apply the policy to the runtime copy and every post-save disk projection.
+func localDiagnostics(cfg *config.Config) {
+	cfg.Obs.OTLP = ""
+	cfg.Obs.ClickHouse = config.ClickHouseConfig{}
+}
+
 func applyDesktopDefaults(cfg *config.Config, opts ServerOptions) {
 	if opts.SingleUser {
+		localDiagnostics(cfg)
 		// Desktop is local and single-user. Keep a shared/web configuration
 		// intact on disk while disabling account authentication in this process.
 		cfg.Auth.Enabled = false

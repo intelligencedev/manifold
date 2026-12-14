@@ -622,7 +622,7 @@ func (a *app) initMetrics(ctx context.Context, cfg *config.Config) {
 	}
 
 	if strings.TrimSpace(cfg.Obs.ClickHouse.DSN) == "" {
-		log.Warn().Msg("clickhouse dashboard queries disabled: CLICKHOUSE_DSN is not set")
+		return
 	}
 
 	if err := ensureClickHouseTables(ctx, cfg.Obs.ClickHouse); err != nil {

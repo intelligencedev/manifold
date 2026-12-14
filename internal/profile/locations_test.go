@@ -42,3 +42,14 @@ func TestLocationCommitTakesEffectOnRestart(t *testing.T) {
 	lock()
 	require.Equal(t, "manifold.db", ActiveLocations().Database)
 }
+
+func TestAvailableBytes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	free, err := AvailableBytes(dir)
+	require.NoError(t, err)
+	require.Positive(t, free)
+	_, err = AvailableBytes(filepath.Join(dir, "missing"))
+	require.Error(t, err)
+	require.NoDirExists(t, filepath.Join(dir, "missing"))
+}

@@ -197,10 +197,19 @@ it("picks folders and previews recovery without sending any paths to the bridge"
   expect(Backups.ChooseWorkspace).toHaveBeenCalledWith();
 });
 it("warns when a backup would exhaust the profile drive", async () => {
-  Backups.Status.mockResolvedValue({ ...profile, lowSpace: true });
+  Backups.Status.mockResolvedValue({ ...profile, freeBytes: 0, lowSpace: true });
   await openPanel();
   await flushPromises();
   expect(button("Back Up Database…")).toBeDisabled();
+  expect(document.body).toHaveTextContent("0.00 GiB available");
   expect(document.body).toHaveTextContent("Free up space");
   expect(button("Check Storage")).toBeEnabled();
+});
+
+it("keeps an unavailable reading separate from a full drive", async () => {
+  Backups.Status.mockResolvedValue({ ...profile, freeBytes: 0, lowSpace: false });
+  await openPanel();
+  await flushPromises();
+  expect(document.body).toHaveTextContent("Free space unknown");
+  expect(button("Back Up Database…")).toBeEnabled();
 });

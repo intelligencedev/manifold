@@ -70,7 +70,7 @@ onMounted(refresh);
       <dt class="text-subtle-foreground">Profile drive</dt>
       <dd>
         {{
-          status.freeBytes
+          status.freeBytes > 0 || status.lowSpace
             ? (status.freeBytes / 2 ** 30).toFixed(2) + " GiB available"
             : "Free space unknown"
         }}

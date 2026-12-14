@@ -46,7 +46,7 @@ func (b *Backups) Status() (StorageStatus, error) {
 	if err != nil {
 		return status, errLocation
 	}
-	status.FreeBytes = availableBytes(root)
+	status.FreeBytes, err = profile.AvailableBytes(root)
 	// Allow for a private copy, the expanded archive and a small reserve.
 	var need uint64 = 64 << 20
 	for _, suffix := range []string{"", "-wal"} {
@@ -54,7 +54,7 @@ func (b *Backups) Status() (StorageStatus, error) {
 			need += 3 * uint64(info.Size())
 		}
 	}
-	status.LowSpace = status.FreeBytes != 0 && status.FreeBytes < need
+	status.LowSpace = err == nil && status.FreeBytes < need
 	return status, nil
 }
 

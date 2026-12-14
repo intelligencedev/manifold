@@ -18,7 +18,7 @@ import {
 } from "@/api/pulse";
 import { fetchDurableTask } from "@/api/durable";
 import { isDesktop, onNativeEvent } from "@/lib/native";
-import { confirmDialog } from "@/lib/dialogs";
+import { confirmDialog } from "@/composables/dialogs";
 
 const qc = useQueryClient();
 

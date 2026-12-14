@@ -266,7 +266,7 @@ import {
   type MemoryScoreExplanation,
   type ScoredEvolvingMemoryEntry,
 } from "@/api/memory";
-import { confirmDialog } from "@/lib/dialogs";
+import { confirmDialog } from "@/composables/dialogs";
 
 const selectedSessionId = ref("");
 const evolvingQuery = ref("");

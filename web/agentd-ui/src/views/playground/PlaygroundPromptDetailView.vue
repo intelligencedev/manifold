@@ -161,7 +161,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { onMounted, reactive, ref, watch, computed } from "vue";
 import { usePlaygroundStore } from "@/stores/playground";
 import type { Prompt, PromptVersion } from "@/api/playground";
-import { confirmDialog } from "@/lib/dialogs";
+import { confirmDialog } from "@/composables/dialogs";
 
 const route = useRoute();
 const router = useRouter();

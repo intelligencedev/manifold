@@ -475,7 +475,7 @@ import {
   type SpecialistTeam,
   type SpecialistProviderDefaults,
 } from "@/api/client";
-import { confirmDialog } from "@/lib/dialogs";
+import { confirmDialog } from "@/composables/dialogs";
 import SolarPause from "@/components/icons/SolarPause.vue";
 import SolarPlay from "@/components/icons/SolarPlay.vue";
 import GlassCard from "@/components/ui/GlassCard.vue";

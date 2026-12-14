@@ -8,7 +8,7 @@ const { post, confirmDialog } = vi.hoisted(() => ({
   confirmDialog: vi.fn(),
 }));
 vi.mock("@/api/client", () => ({ apiClient: { post } }));
-vi.mock("@/lib/dialogs", () => ({ confirmDialog }));
+vi.mock("@/composables/dialogs", () => ({ confirmDialog }));
 const settings = {
   ...normalizeAgentdSettings(),
   providerRevision: 4,

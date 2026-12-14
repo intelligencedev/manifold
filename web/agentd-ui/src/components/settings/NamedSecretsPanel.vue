@@ -7,7 +7,7 @@ import {
   updateNamedSecret,
   type NamedSecret,
 } from "@/api/secrets";
-import { alertDialog, confirmDialog } from "@/lib/dialogs";
+import { alertDialog, confirmDialog } from "@/composables/dialogs";
 
 const secrets = ref<NamedSecret[]>([]);
 const loading = ref(false);

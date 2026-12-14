@@ -21,7 +21,7 @@ vi.mock("@/api/memory", () => ({
 
 const confirmDialog = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/dialogs", () => ({ confirmDialog }));
+vi.mock("@/composables/dialogs", () => ({ confirmDialog }));
 
 vi.mock("@/components/DropdownSelect.vue", () => ({
   default: {

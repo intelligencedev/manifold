@@ -20,7 +20,7 @@ vi.mock("@/api/memoryObservability", () => apiMocks);
 const confirmDialog = vi.hoisted(() => vi.fn());
 const promptDialog = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/dialogs", () => ({ confirmDialog, promptDialog }));
+vi.mock("@/composables/dialogs", () => ({ confirmDialog, promptDialog }));
 
 vi.mock("@vue-flow/core", async () => {
   const { defineComponent, h } = await import("vue");

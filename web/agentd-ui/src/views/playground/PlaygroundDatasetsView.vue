@@ -714,7 +714,7 @@ import GlassCard from "@/components/ui/GlassCard.vue";
 import AppButton from "@/components/ui/AppButton.vue";
 import Chip from "@/components/ui/Chip.vue";
 import MSegmented from "@/components/ui/MSegmented.vue";
-import { alertDialog, confirmDialog } from "@/lib/dialogs";
+import { alertDialog, confirmDialog } from "@/composables/dialogs";
 
 const store = usePlaygroundStore();
 const form = reactive({ name: "", description: "", tags: "", rows: "" });

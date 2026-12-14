@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import type { AgentdSettings } from "@/api/client";
 import { apiClient } from "@/api/client";
 import { llmProviderOptions } from "@/constants/llmProviders";
-import { confirmDialog } from "@/lib/dialogs";
+import { confirmDialog } from "@/composables/dialogs";
 
 const props = defineProps<{ settings: AgentdSettings; saving: boolean }>();
 const emit = defineEmits<{

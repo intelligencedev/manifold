@@ -394,7 +394,7 @@ import {
   type SpecialistProviderDefaults,
   upsertTeam,
 } from "@/api/client";
-import { confirmDialog } from "@/lib/dialogs";
+import { confirmDialog } from "@/composables/dialogs";
 
 const props = withDefaults(
   defineProps<{

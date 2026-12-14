@@ -1,7 +1,7 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import { VueQueryPlugin, QueryClient } from "@tanstack/vue-query";
-import { reportLaunch } from "@/api/launch";
+import { reportLaunch } from "@/composables/launch";
 import { isDesktop } from "@/lib/native";
 import App from "./App.vue";
 import router from "./router";

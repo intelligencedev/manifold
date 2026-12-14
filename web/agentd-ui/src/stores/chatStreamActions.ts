@@ -1,5 +1,5 @@
 import { numericSequence, reconnectRun } from "@/api/chatReconnect";
-import { responseTiming } from "@/lib/responseTiming";
+import { responseTiming } from "@/composables/responseTiming";
 import {
   cancelChatRun,
   generateChatSessionTitle,

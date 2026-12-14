@@ -287,7 +287,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import { type Specialist, type SpecialistTeam, upsertTeam } from "@/api/client";
 import FormSection from "./edit/FormSection.vue";
-import { confirmDialog } from "@/lib/dialogs";
+import { confirmDialog } from "@/composables/dialogs";
 
 const props = withDefaults(
   defineProps<{

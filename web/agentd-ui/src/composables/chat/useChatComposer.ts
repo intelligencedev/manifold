@@ -15,7 +15,7 @@ import type { useChatResponseTimers } from "./useChatResponseTimers";
 import type { useChatTargeting } from "./chatTargeting";
 import type { useChatInputRequests } from "./chatInputRequests";
 import { selectNativeChatAttachmentFiles } from "@/lib/nativeChatAttachments";
-import { confirmDialog } from "@/lib/dialogs";
+import { confirmDialog } from "@/composables/dialogs";
 
 type ChatStoreActions = {
   sendPrompt: (

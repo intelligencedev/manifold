@@ -6,7 +6,7 @@ import {
   alertDialog,
   confirmDialog,
   promptDialog,
-} from "@/lib/dialogs";
+} from "@/composables/dialogs";
 
 // The host teleports to document.body, so assertions read the real DOM rather
 // than the wrapper subtree.

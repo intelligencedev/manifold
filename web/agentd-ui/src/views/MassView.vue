@@ -370,7 +370,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import MassDecisionPanel from "@/components/mass/MassDecisionPanel.vue";
 import MassStudyForm from "@/components/mass/MassStudyForm.vue";
-import { alertDialog } from "@/lib/dialogs";
+import { alertDialog } from "@/composables/dialogs";
 import {
   advanceMassStudy,
   createMassStudy,

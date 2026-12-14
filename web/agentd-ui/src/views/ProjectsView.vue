@@ -30,7 +30,7 @@ import {
   isDesktop as inDesktopWindow,
   type MountedProject,
 } from "@/lib/native";
-import { alertDialog, confirmDialog, promptDialog } from "@/lib/dialogs";
+import { alertDialog, confirmDialog, promptDialog } from "@/composables/dialogs";
 
 const isDesktop = inDesktopWindow();
 

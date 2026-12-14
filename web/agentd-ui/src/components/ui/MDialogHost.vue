@@ -59,7 +59,7 @@
 
 <script setup lang="ts">
 import { nextTick, ref, watch } from "vue";
-import { activeDialog, settleActiveDialog } from "@/lib/dialogs";
+import { activeDialog, settleActiveDialog } from "@/composables/dialogs";
 
 const dialog = activeDialog;
 const draft = ref("");

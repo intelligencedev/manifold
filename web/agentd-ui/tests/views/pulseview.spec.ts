@@ -7,11 +7,11 @@ import {
 } from "@testing-library/vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "../setupTests";
-import { confirmDialog } from "@/lib/dialogs";
+import { confirmDialog } from "@/composables/dialogs";
 import PulseView from "@/views/PulseView.vue";
 import type { PulseTask } from "@/api/pulse";
 
-vi.mock("@/lib/dialogs", () => ({ confirmDialog: vi.fn() }));
+vi.mock("@/composables/dialogs", () => ({ confirmDialog: vi.fn() }));
 const pulseApiMocks = vi.hoisted(() => ({
   listPulseTasks: vi.fn(),
   createPulseTask: vi.fn(),

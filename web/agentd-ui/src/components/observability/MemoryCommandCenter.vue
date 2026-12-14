@@ -442,7 +442,7 @@ import {
   type MemoryObservabilityNode,
   type MemoryObservabilityOverview,
 } from "@/api/memoryObservability";
-import { confirmDialog, promptDialog } from "@/lib/dialogs";
+import { confirmDialog, promptDialog } from "@/composables/dialogs";
 
 const props = defineProps<{
   timeRange: MetricsTimeRangeValue;

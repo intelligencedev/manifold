@@ -1,5 +1,5 @@
 import { nextTick } from "vue";
-import { apiClient } from "./clientCore";
+import { apiClient } from "@/api/clientCore";
 
 // Leave a missing observation when the router or transport fails. Startup
 // never waits for diagnostics, and reloads are deduplicated by the host.

@@ -521,7 +521,7 @@ import AppButton from "@/components/ui/AppButton.vue";
 import GlassCard from "@/components/ui/GlassCard.vue";
 import { listSpecialists, type Specialist } from "@/api/client";
 import type { ExecutionConfig } from "@/api/playground";
-import { confirmDialog } from "@/lib/dialogs";
+import { confirmDialog } from "@/composables/dialogs";
 
 const store = usePlaygroundStore();
 const form = reactive({

@@ -8,7 +8,7 @@ const { get, put, confirmDialog } = vi.hoisted(() => ({
   confirmDialog: vi.fn(),
 }));
 vi.mock("@/api/client", () => ({ apiClient: { get, put } }));
-vi.mock("@/lib/dialogs", () => ({ confirmDialog }));
+vi.mock("@/composables/dialogs", () => ({ confirmDialog }));
 const active = { maxSteps: 10, sandbox: "enforced" };
 const current = { data: { revision: 5, active, next: active } };
 async function openPanel() {

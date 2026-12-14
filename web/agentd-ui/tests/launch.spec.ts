@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { apiClient } from "@/api/clientCore";
-import { reportLaunch } from "@/api/launch";
+import { reportLaunch } from "@/composables/launch";
 
 afterEach(() => {
   vi.restoreAllMocks();

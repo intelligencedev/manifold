@@ -1163,7 +1163,7 @@ import { listNamedSecrets, type NamedSecret } from "@/api/secrets";
 import { fetchToolCatalog } from "@/api/tools";
 import type { ToolCatalogEntry } from "@/api/tools";
 import { mergeSpecialist } from "@/utils/specialists";
-import { confirmDialog } from "@/lib/dialogs";
+import { confirmDialog } from "@/composables/dialogs";
 
 type TabId = "basics" | "prompt" | "tools" | "advanced";
 type ToolPolicy = "none" | "any" | "allow-list";

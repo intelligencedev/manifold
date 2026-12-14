@@ -372,7 +372,7 @@ import { usePlaygroundStore } from "@/stores/playground";
 import GlassCard from "@/components/ui/GlassCard.vue";
 import AppButton from "@/components/ui/AppButton.vue";
 import Chip from "@/components/ui/Chip.vue";
-import { confirmDialog as confirmDeleteDialog } from "@/lib/dialogs";
+import { confirmDialog as confirmDeleteDialog } from "@/composables/dialogs";
 
 const store = usePlaygroundStore();
 const form = reactive({ name: "", description: "", tags: "" });

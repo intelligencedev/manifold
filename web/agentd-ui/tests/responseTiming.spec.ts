@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { apiClient } from "@/api/clientCore";
-import { responseTiming } from "@/lib/responseTiming";
+import { responseTiming } from "@/composables/responseTiming";
 
 afterEach(() => {
   vi.restoreAllMocks();

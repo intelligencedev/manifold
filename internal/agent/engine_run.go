@@ -47,7 +47,7 @@ func (template *Engine) invoke(ctx context.Context, userInput string, history []
 	e.bindChatChrome(ctx)
 	e.bindChromeDelegation(ctx)
 	ctx = newResultContext(ctx)
-	if !hasBrowserHistory(history) {
+	if CanCaptureRequest(ctx, history) {
 		e.recordUserObservation(userInput, history)
 	}
 	e.evidenceMessage = ""
@@ -58,7 +58,7 @@ func (template *Engine) invoke(ctx context.Context, userInput string, history []
 	var err error
 	var reasoningTrace []string
 	defer func() {
-		if browser.Used(ctx) || hasBrowserHistory(history) {
+		if !CanCaptureRequest(ctx, history) {
 			return
 		}
 		e.recordMemoryEpisode(ctx, runEpisodeRecord{

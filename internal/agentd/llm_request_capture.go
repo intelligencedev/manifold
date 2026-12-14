@@ -56,14 +56,14 @@ type llmRequestCapturingProvider struct {
 }
 
 func (p *llmRequestCapturingProvider) Chat(ctx context.Context, msgs []llm.Message, tools []llm.ToolSchema, model string) (llm.Message, error) {
-	if p.recorder != nil {
+	if p.recorder != nil && agent.CanCaptureRequest(ctx, msgs) {
 		p.recorder.captureProviderCall(ctx, msgs, tools, model)
 	}
 	return p.inner.Chat(ctx, msgs, tools, model)
 }
 
 func (p *llmRequestCapturingProvider) ChatStream(ctx context.Context, msgs []llm.Message, tools []llm.ToolSchema, model string, h llm.StreamHandler) error {
-	if p.recorder != nil {
+	if p.recorder != nil && agent.CanCaptureRequest(ctx, msgs) {
 		p.recorder.captureProviderCall(ctx, msgs, tools, model)
 	}
 	return p.inner.ChatStream(ctx, msgs, tools, model, h)
@@ -128,6 +128,9 @@ func (r *llmRequestCaptureRecorder) captureProviderCall(ctx context.Context, msg
 }
 
 func (r *llmRequestCaptureRecorder) storeSnapshot(ctx context.Context, snapshot agent.LLMRequestSnapshot) {
+	if !agent.CanCaptureRequest(ctx, snapshot.Messages) {
+		return
+	}
 	if snapshot.ID == "" {
 		snapshot.ID = uuid.NewString()
 	}

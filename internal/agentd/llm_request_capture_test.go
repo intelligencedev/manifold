@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"manifold/internal/agent"
 	"manifold/internal/durable"
 	"manifold/internal/llm"
@@ -271,4 +273,37 @@ func TestConfigureDurableChatEngineAttachesLLMRequestCapture(t *testing.T) {
 	if requests[0].MessageID != "assistant-1" || requests[0].ParentUserMessageID != "user-1" {
 		t.Fatalf("unexpected associations message=%q parent=%q", requests[0].MessageID, requests[0].ParentUserMessageID)
 	}
+}
+
+func TestRequestCaptureSkipsPrivateObservationsAtBothBoundaries(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	chat := newPromptHandlerChatStore()
+	_, err := chat.EnsureSession(ctx, nil, "private", "fixture")
+	require.NoError(t, err)
+	store := databases.NewMemoryLLMRequestStore(chat)
+	eng := &agent.Engine{LLM: &llmCaptureBoundaryProvider{}}
+	attachLLMRequestCapture(eng, llmRequestCaptureConfig{Store: store, SessionID: "private", RunID: "run", MessageID: "assistant"})
+	messages := []llm.Message{{Role: "tool", Content: "marker-page", BrowserEvidence: true}}
+	resp, err := eng.LLM.Chat(ctx, messages, nil, "model")
+	require.NoError(t, err)
+	require.Equal(t, "ok", resp.Content)
+	messages[0].Content = "marker-stream"
+	require.NoError(t, eng.LLM.ChatStream(ctx, messages, nil, "model", nil))
+	messages[0].Content = "marker-snapshot"
+	eng.OnLLMRequest(agent.LLMRequestSnapshot{Messages: messages, Model: "model"})
+	records, err := store.ListLLMRequestsForMessage(ctx, nil, "private", "assistant")
+	require.NoError(t, err)
+	require.Len(t, records, 0)
+	_, err = eng.LLM.Chat(ctx, []llm.Message{{Role: "user", Content: "ordinary"}}, nil, "model")
+	require.NoError(t, err)
+	records, err = store.ListLLMRequestsForMessage(ctx, nil, "private", "assistant")
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	restrictChromeResearch(eng, chatRunRequest{ChromeOnly: true})
+	_, err = eng.LLM.Chat(ctx, []llm.Message{{Role: "user", Content: "marker-question"}}, nil, "model")
+	require.NoError(t, err)
+	records, err = store.ListLLMRequestsForMessage(ctx, nil, "private", "assistant")
+	require.NoError(t, err)
+	require.Len(t, records, 1)
 }

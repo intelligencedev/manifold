@@ -24,6 +24,12 @@ type LLMRequestSnapshot struct {
 	CreatedAt        time.Time
 }
 
+// CanCaptureRequest applies the same browser privacy boundary to engine
+// snapshots and provider adapters, including resumed history.
+func CanCaptureRequest(ctx context.Context, msgs []llm.Message) bool {
+	return !browser.Used(ctx) && !hasBrowserHistory(msgs)
+}
+
 func (e *Engine) emitLLMRequest(ctx context.Context, msgs []llm.Message, schemas []llm.ToolSchema, model string) string {
 	var rendered []memory.RenderedPassage
 	for _, m := range msgs {
@@ -46,7 +52,7 @@ func (e *Engine) emitLLMRequest(ctx context.Context, msgs []llm.Message, schemas
 	if e.OnRenderedEvidence != nil {
 		e.OnRenderedEvidence(rendered)
 	}
-	if e.OnLLMRequest == nil || browser.Used(ctx) || hasBrowserHistory(msgs) {
+	if e.OnLLMRequest == nil || !CanCaptureRequest(ctx, msgs) {
 		return ""
 	}
 	id := uuid.NewString()

@@ -127,6 +127,10 @@ func restrictChromeResearch(eng *agent.Engine, req chatRunRequest) {
 		eng.Delegator = nil
 		eng.TeamDelegator = nil
 		eng.SafariSessions = nil
+		// The first request precedes any browser observation. Its system prompt
+		// can already contain an approved origin.
+		eng.OnLLMRequest = nil
+		eng.LLM = unwrapLLMRequestCapturingProvider(eng.LLM)
 		eng.System += "\nOnly the connected Chrome browser tool is available. Use chrome_open within the approved scope. Never fall back to other tools."
 	}
 }

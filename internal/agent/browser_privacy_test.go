@@ -41,6 +41,8 @@ func TestBrowserPrivateHistory(t *testing.T) {
 		{Role: "tool", ToolID: "private", Content: "marker-page", BrowserEvidence: true, Images: []llm.GeneratedImage{{Data: []byte("marker-png")}}},
 		{Role: "assistant", Content: "saved answer"},
 	}
+	require.False(t, CanCaptureRequest(ctx, msgs))
+	require.True(t, CanCaptureRequest(ctx, msgs[2:]))
 	captured := false
 	eng.OnLLMRequest = func(LLMRequestSnapshot) { captured = true }
 	eng.emitLLMRequest(ctx, msgs, nil, "test")

@@ -102,11 +102,12 @@ func (s *StorageCheck) SaveReport() (string, error) {
 	if last == nil {
 		return "", errors.New("desktop: check storage before saving a report")
 	}
+	// SQLite and filesystem errors can contain private names. Keep the
+	// structured state and measurements, never raw errors or custom paths.
 	report := *last
-	if home, err := s.home(); err == nil && home != "" {
-		if rest, ok := strings.CutPrefix(report.Path, home+string(filepath.Separator)); ok {
-			report.Path = "~" + string(filepath.Separator) + rest
-		}
+	report.Detail, report.Path = "", ""
+	if home, err := s.home(); err == nil && home != "" && last.Path == filepath.Join(home, ".manifold", "manifold.db") {
+		report.Path = filepath.Join("~", ".manifold", "manifold.db")
 	}
 	content, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
@@ -116,10 +117,37 @@ func (s *StorageCheck) SaveReport() (string, error) {
 	if err != nil || path == "" {
 		return "", err
 	}
+	// A native Save As dialog can return an existing file. Never replace
+	// the original, a selected copy, or a SQLite journal or lock file.
+	if !strings.EqualFold(filepath.Ext(path), ".json") {
+		return "", errors.New("choose a JSON file for the report")
+	}
+	profile, err := s.profile()
+	if err != nil {
+		return "", errors.New("could not verify the profile database location")
+	}
+	if sameStorageFile(path, profile) || sameStorageFile(path, last.Path) {
+		return "", errors.New("choose a report file separate from the database")
+	}
 	if err := writeFileAtomically(path, append(content, '\n')); err != nil {
 		return "", fmt.Errorf("desktop: write storage report: %w", err)
 	}
 	return path, nil
+}
+
+func sameStorageFile(path, database string) bool {
+	if strings.EqualFold(filepath.Clean(path), filepath.Clean(database)) {
+		return true // Includes missing files.
+	}
+	a, err := os.Stat(path)
+	if err != nil {
+		return !errors.Is(err, os.ErrNotExist)
+	}
+	b, err := os.Stat(database)
+	if err != nil {
+		return !errors.Is(err, os.ErrNotExist)
+	}
+	return os.SameFile(a, b)
 }
 
 // writeFileAtomically replaces path with content, or leaves it as it was.

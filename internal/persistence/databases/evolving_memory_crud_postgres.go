@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"manifold/internal/agent/memory"
 	"strings"
 	"time"
@@ -248,22 +247,6 @@ UPDATE evolving_memories
 SET access_count = access_count + 1,
     last_accessed_at = $2
 WHERE id = ANY($1::uuid[])`, parsedIDs, at)
-	return err
-}
-
-// PromoteToUserScope makes a high-quality memory available across sessions for a user.
-func (s *pgEvolvingMemoryStore) PromoteToUserScope(ctx context.Context, userID int64, entryID string) error {
-	if s.pool == nil {
-		return errors.New("postgres evolving memory store requires pool")
-	}
-	parsedID, err := uuid.Parse(strings.TrimSpace(entryID))
-	if err != nil {
-		return fmt.Errorf("parse memory id: %w", err)
-	}
-	_, err = s.pool.Exec(ctx, `
-UPDATE evolving_memories
-SET scope = 'user'
-WHERE user_id = $1 AND id = $2`, userID, parsedID)
 	return err
 }
 

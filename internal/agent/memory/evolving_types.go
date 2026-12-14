@@ -264,12 +264,6 @@ type EvolvingMemoryKeywordStore interface {
 	KeywordSearch(ctx context.Context, userID int64, sessionID string, query string, k int) ([]ScoredMemoryEntry, error)
 }
 
-// EvolvingMemoryPromotionStore is an optional extension for stores that can
-// promote high-quality procedural memories beyond one session.
-type EvolvingMemoryPromotionStore interface {
-	PromoteToUserScope(ctx context.Context, userID int64, entryID string) error
-}
-
 // EvolvingMemoryJanitorStore is an optional extension for stores that can purge
 // expired memories without loading the full session.
 type EvolvingMemoryJanitorStore interface {

@@ -262,18 +262,6 @@ WHERE id IN (%s)`, inSQL), args...)
 	return err
 }
 
-func (s *sqliteEvolvingMemoryStore) PromoteToUserScope(ctx context.Context, userID int64, entryID string) error {
-	if err := s.Init(ctx); err != nil {
-		return err
-	}
-	idValues, err := normalizeMemoryIDs([]string{entryID})
-	if err != nil || len(idValues) == 0 {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx, `UPDATE evolving_memories SET scope = 'user' WHERE user_id = ? AND id = ?`, userID, idValues[0])
-	return err
-}
-
 func (s *sqliteEvolvingMemoryStore) DeleteExpired(ctx context.Context, before time.Time) (int64, error) {
 	if err := s.Init(ctx); err != nil {
 		return 0, err

@@ -958,11 +958,10 @@ func (s *recordingEvolvingMemoryStore) Save(_ context.Context, _ int64, _ string
 }
 
 type recordingDeltaEvolvingMemoryStore struct {
-	saveCh    chan []*MemoryEntry
-	upsertCh  chan []*MemoryEntry
-	deleteCh  chan []string
-	touchCh   chan []string
-	promoteCh chan string
+	saveCh   chan []*MemoryEntry
+	upsertCh chan []*MemoryEntry
+	deleteCh chan []string
+	touchCh  chan []string
 }
 
 type recordingSearchEvolvingMemoryStore struct {
@@ -994,11 +993,10 @@ func (s *recordingSearchEvolvingMemoryStore) KeywordSearch(_ context.Context, _ 
 
 func newRecordingDeltaEvolvingMemoryStore() *recordingDeltaEvolvingMemoryStore {
 	return &recordingDeltaEvolvingMemoryStore{
-		saveCh:    make(chan []*MemoryEntry, 2),
-		upsertCh:  make(chan []*MemoryEntry, 4),
-		deleteCh:  make(chan []string, 4),
-		touchCh:   make(chan []string, 4),
-		promoteCh: make(chan string, 4),
+		saveCh:   make(chan []*MemoryEntry, 2),
+		upsertCh: make(chan []*MemoryEntry, 4),
+		deleteCh: make(chan []string, 4),
+		touchCh:  make(chan []string, 4),
 	}
 }
 
@@ -1023,11 +1021,6 @@ func (s *recordingDeltaEvolvingMemoryStore) Delete(_ context.Context, _ int64, _
 
 func (s *recordingDeltaEvolvingMemoryStore) TouchAccess(_ context.Context, ids []string, _ time.Time) error {
 	s.touchCh <- append([]string(nil), ids...)
-	return nil
-}
-
-func (s *recordingDeltaEvolvingMemoryStore) PromoteToUserScope(_ context.Context, _ int64, entryID string) error {
-	s.promoteCh <- entryID
 	return nil
 }
 

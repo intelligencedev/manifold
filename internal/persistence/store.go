@@ -118,7 +118,7 @@ type PulseStore interface {
 	MarkTaskRunQueued(ctx context.Context, roomID, routeTarget, taskID, durableTaskID string) (PulseTask, error)
 	DeleteTask(ctx context.Context, roomID, routeTarget, taskID string) error
 	ClaimRoom(ctx context.Context, roomID, routeTarget, token string, leaseUntil time.Time) (bool, error)
-	ClearRoomClaim(ctx context.Context, roomID, routeTarget string) error
+	ClearRoomClaim(ctx context.Context, roomID, routeTarget, token string) error
 	CompleteRoomPulse(ctx context.Context, completion RoomPulseCompletion) error
 }
 

@@ -242,12 +242,15 @@ func (s *memPulseStore) ClaimRoom(ctx context.Context, roomID, routeTarget, toke
 	return true, nil
 }
 
-func (s *memPulseStore) ClearRoomClaim(ctx context.Context, roomID, routeTarget string) error {
+func (s *memPulseStore) ClearRoomClaim(ctx context.Context, roomID, routeTarget, token string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	room, ok := s.rooms[pulseScopeKey(roomID, routeTarget)]
 	if !ok {
 		return persistence.ErrNotFound
+	}
+	if room.ActiveClaimToken != token {
+		return persistence.ErrRevisionConflict
 	}
 	now := time.Now().UTC()
 	room.ActiveClaimToken = ""

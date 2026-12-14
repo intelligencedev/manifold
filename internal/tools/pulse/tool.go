@@ -148,7 +148,11 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 }
 
 func (t *Tool) handleClearClaim(ctx context.Context, roomID, routeTarget string) (any, error) {
-	if err := t.store.ClearRoomClaim(ctx, roomID, routeTarget); err != nil {
+	before, err := t.store.GetRoom(ctx, roomID, routeTarget)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.store.ClearRoomClaim(ctx, roomID, routeTarget, before.ActiveClaimToken); err != nil {
 		return nil, err
 	}
 	room, err := t.store.GetRoom(ctx, roomID, routeTarget)

@@ -434,20 +434,20 @@ WHERE room_id = $1
 	return cmd.RowsAffected() > 0, nil
 }
 
-func (s *pgPulseStore) ClearRoomClaim(ctx context.Context, roomID, routeTarget string) error {
+func (s *pgPulseStore) ClearRoomClaim(ctx context.Context, roomID, routeTarget, token string) error {
 	cmd, err := s.pool.Exec(ctx, `
 UPDATE pulse_rooms
 SET active_claim_token = NULL,
     active_claim_until = NULL,
     updated_at = NOW(),
     revision = revision + 1
-WHERE room_id = $1 AND route_target = $2
-`, strings.TrimSpace(roomID), strings.TrimSpace(routeTarget))
+WHERE room_id = $1 AND route_target = $2 AND COALESCE(active_claim_token,'') = $3
+`, strings.TrimSpace(roomID), strings.TrimSpace(routeTarget), token)
 	if err != nil {
 		return err
 	}
 	if cmd.RowsAffected() == 0 {
-		return persistence.ErrNotFound
+		return persistence.ErrRevisionConflict
 	}
 	return nil
 }

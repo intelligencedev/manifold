@@ -255,7 +255,7 @@ func TestMemPulseStoreClearRoomClaim(t *testing.T) {
 		t.Fatalf("expected claim to succeed")
 	}
 
-	if err := store.ClearRoomClaim(ctx, room.RoomID, room.RouteTarget); err != nil {
+	if err := store.ClearRoomClaim(ctx, room.RoomID, room.RouteTarget, claimToken); err != nil {
 		t.Fatalf("clear room claim: %v", err)
 	}
 
@@ -330,5 +330,33 @@ func TestMemPulseStoreListRoomsReturnsAllScopesWhenBotFilterEmpty(t *testing.T) 
 	}
 	if len(rooms) != 2 {
 		t.Fatalf("expected 2 rooms, got %#v", rooms)
+	}
+}
+
+func TestPulseClaimReleaseAfterWake(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	for _, store := range []persistence.PulseStore{NewPulseStore(nil), NewSQLitePulseStore(openTestSQLite(t))} {
+		room, err := store.EnsureRoom(ctx, "local", "worker")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, claim := range []struct {
+			token string
+			delay time.Duration
+		}{{"before", -time.Minute}, {"after", time.Minute}} {
+			if ok, err := store.ClaimRoom(ctx, room.RoomID, room.RouteTarget, claim.token, time.Now().Add(claim.delay)); err != nil || !ok {
+				t.Fatalf("claim %s: %v %v", claim.token, ok, err)
+			}
+		}
+		if err := store.ClearRoomClaim(ctx, room.RoomID, room.RouteTarget, "before"); err != persistence.ErrRevisionConflict {
+			t.Fatalf("stale release: %v", err)
+		}
+		if got, err := store.GetRoom(ctx, room.RoomID, room.RouteTarget); err != nil || got.ActiveClaimToken != "after" {
+			t.Fatalf("successor lost: %#v %v", got, err)
+		}
+		if err := store.ClearRoomClaim(ctx, room.RoomID, room.RouteTarget, "after"); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

@@ -23,6 +23,7 @@ const (
 )
 
 type pulseRunEnvelope struct {
+	token       string
 	roomID      string
 	routeTarget string
 	taskID      string
@@ -70,7 +71,7 @@ func (a *app) enqueuePulseTaskRun(ctx context.Context, room persistence.PulseRoo
 		return latest, nil
 	}
 	defer func() {
-		_ = a.pulseRuntime.store.ClearRoomClaim(context.WithoutCancel(ctx), run.roomID, run.routeTarget)
+		_ = a.pulseRuntime.store.ClearRoomClaim(context.WithoutCancel(ctx), run.roomID, run.routeTarget, run.token)
 	}()
 
 	latestRoom, err := a.pulseRuntime.store.GetRoom(ctx, run.roomID, run.routeTarget)
@@ -111,6 +112,7 @@ func newPulseRunEnvelope(room persistence.PulseRoom, task persistence.PulseTask,
 		reason = pulseRunReasonScheduled
 	}
 	run := pulseRunEnvelope{
+		token:       uuid.NewString(),
 		roomID:      strings.TrimSpace(room.RoomID),
 		routeTarget: strings.TrimSpace(task.RouteTarget),
 		taskID:      strings.TrimSpace(task.ID),
@@ -131,7 +133,7 @@ func (a *app) claimPulseRun(ctx context.Context, run pulseRunEnvelope) (bool, er
 	if a.pulseRuntime.lease > 0 {
 		lease = a.pulseRuntime.lease
 	}
-	return a.pulseRuntime.store.ClaimRoom(ctx, run.roomID, run.routeTarget, uuid.NewString(), run.now.Add(lease))
+	return a.pulseRuntime.store.ClaimRoom(ctx, run.roomID, run.routeTarget, run.token, time.Now().UTC().Add(lease))
 }
 
 func (a *app) spawnPulseRunTask(ctx context.Context, run pulseRunEnvelope, room persistence.PulseRoom, task persistence.PulseTask) (durable.SpawnResult, error) {

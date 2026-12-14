@@ -317,7 +317,7 @@ WHERE room_id = ?
 	return rows > 0, nil
 }
 
-func (s *sqlitePulseStore) ClearRoomClaim(ctx context.Context, roomID, routeTarget string) error {
+func (s *sqlitePulseStore) ClearRoomClaim(ctx context.Context, roomID, routeTarget, token string) error {
 	if err := s.Init(ctx); err != nil {
 		return err
 	}
@@ -327,12 +327,12 @@ SET active_claim_token = NULL,
 	active_claim_until = NULL,
 	updated_at = ?,
 	revision = revision + 1
-WHERE room_id = ? AND route_target = ?`, time.Now().UTC(), strings.TrimSpace(roomID), strings.TrimSpace(routeTarget))
+WHERE room_id = ? AND route_target = ? AND COALESCE(active_claim_token,'') = ?`, time.Now().UTC(), strings.TrimSpace(roomID), strings.TrimSpace(routeTarget), token)
 	if err != nil {
 		return err
 	}
 	if rows, _ := result.RowsAffected(); rows == 0 {
-		return persistence.ErrNotFound
+		return persistence.ErrRevisionConflict
 	}
 	return nil
 }

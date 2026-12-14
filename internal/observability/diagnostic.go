@@ -1,0 +1,268 @@
+package observability
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"regexp"
+	"runtime/debug"
+	"time"
+
+	"go.opentelemetry.io/otel/trace"
+
+	"manifold/internal/signals"
+)
+
+const maxLogInput = 64 << 10
+
+// Only values in this struct can cross the diagnostics boundary. In particular,
+// model names, exception text, raw data, browser state and HTTP fields never do.
+type logRecord struct {
+	Decision  string                 `json:"decision,omitempty"`
+	Schema    int                    `json:"schema_version"`
+	Time      time.Time              `json:"time"`
+	Level     string                 `json:"level"`
+	Event     signals.Name           `json:"event"`
+	Component string                 `json:"component"`
+	Message   string                 `json:"message"`
+	EventID   string                 `json:"event_id"`
+	Version   string                 `json:"app_version"`
+	BootID    string                 `json:"boot_id"`
+	Run       string                 `json:"run_id,omitempty"`
+	Task      string                 `json:"task_id,omitempty"`
+	Attempt   int                    `json:"attempt,omitempty"`
+	Operation signals.Operation      `json:"operation,omitempty"`
+	Trace     string                 `json:"trace_id,omitempty"`
+	Span      string                 `json:"span_id,omitempty"`
+	Parent    string                 `json:"parent_span_id,omitempty"`
+	Outcome   signals.Outcome        `json:"outcome,omitempty"`
+	Duration  *float64               `json:"duration_ms,omitempty"`
+	Error     signals.ErrorCode      `json:"error_code,omitempty"`
+	Retryable bool                   `json:"retryable,omitempty"`
+	Recovery  signals.RecoveryAction `json:"recovery_action,omitempty"`
+	Phase     signals.LaunchPhase    `json:"phase,omitempty"`
+	Step      signals.SetupStep      `json:"step,omitempty"`
+	State     signals.RunState       `json:"state,omitempty"`
+	Provider  signals.ProviderFamily `json:"provider,omitempty"`
+	Slot      signals.ModelSlot      `json:"model_slot,omitempty"`
+	Call      string                 `json:"call_id,omitempty"`
+	Try       int                    `json:"provider_try,omitempty"`
+}
+
+var (
+	bootID         = signals.NewID("b")
+	versionPattern = regexp.MustCompile(`^v?[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(?:-(?:alpha|beta|rc)[.0-9]{0,8})?$`)
+	appVersion     = buildVersion()
+	opaquePattern  = regexp.MustCompile(`^(?:(?:ev|b|run|r|task|t|call)_[0-9a-f]{16,32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$`)
+)
+
+func buildVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok && versionPattern.MatchString(info.Main.Version) {
+		return info.Main.Version
+	}
+	return "dev"
+}
+
+// Keep a join key for older identifiers without repeating user-selected names.
+func opaque(prefix, id string) string {
+	if id == "" || opaquePattern.MatchString(id) {
+		return id
+	}
+	digest := sha256.Sum256([]byte(id))
+	return prefix + "_" + hex.EncodeToString(digest[:16])
+}
+
+func logCorrelation(ctx context.Context) signals.Correlation {
+	c := signals.CorrelationFrom(ctx)
+	if ctx != nil && c.TraceID == "" {
+		if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+			c.TraceID, c.SpanID = sc.TraceID().String(), sc.SpanID().String()
+		}
+	}
+	return c
+}
+
+type description struct{ component, message string }
+
+var descriptions = map[signals.Name]description{
+	signals.NameLaunchStarted:       {"desktop", "Starting the app."},
+	signals.NameLaunchPhaseEnded:    {"desktop", "Startup phase ended."},
+	signals.NameLaunchEnded:         {"desktop", "Startup ended."},
+	signals.NameSetupStepEnded:      {"setup", "Setup step ended."},
+	signals.NameRunStarted:          {"agent", "Run accepted."},
+	signals.NameRunStateChanged:     {"agent", "Run state changed."},
+	signals.NameRunFirstVisible:     {"ui", "First response displayed."},
+	signals.NameRunEnded:            {"agent", "Run ended."},
+	signals.NameAttemptStarted:      {"llm", "Provider request sent."},
+	signals.NameAttemptFirstContent: {"llm", "First provider content received."},
+	signals.NameAttemptEnded:        {"llm", "Provider attempt ended."},
+	"app.profile.busy":              {"desktop", "Manifold is starting or quitting. Try opening it again shortly."},
+	"app.host.panic":                {"desktop", "The desktop host stopped unexpectedly. Restart Manifold and review diagnostics."},
+	"app.start.failed":              {"desktop", "Manifold could not start. Open recovery to check storage and settings."},
+	"diagnostics.legacy":            {"runtime", "Runtime activity recorded."},
+	"diagnostics.invalid":           {"runtime", "Discarded an unreadable diagnostic record."},
+	"diagnostics.file.failed":       {"diagnostics", "The log file is unavailable. Using fallback logging."},
+	"runtime.listening":             {"runtime", "Private runtime started."},
+	"runtime.export.failed":         {"diagnostics", "Telemetry export is unavailable. Local diagnostics remain available."},
+	"runtime.summary.failed":        {"agent", "Conversation summary failed."},
+	"runtime.request":               {"llm", "Model request recorded."},
+	"runtime.evaluation":            {"memory", "Memory evaluation recorded."},
+}
+
+// Only explicitly reviewed, fixed legacy messages get a specific description.
+var legacyEvents = map[string]signals.Name{
+	"agentd listening": "runtime.listening",
+	"otel init failed, continuing without observability": "runtime.export.failed",
+	"summary_failed": "runtime.summary.failed",
+	"llm_request":    "runtime.request",
+	"jev_evaluation": "runtime.evaluation",
+}
+
+func (r *logRecord) classify() {
+	d, ok := descriptions[r.Event]
+	if !ok {
+		r.Event = "diagnostics.legacy"
+		d = descriptions[r.Event]
+	}
+	if r.Event != "runtime.evaluation" || (r.Decision != "keep" && r.Decision != "discard") {
+		r.Decision = ""
+	}
+	r.Component, r.Message = d.component, d.message
+	r.Schema = signals.SchemaVersion
+	r.Recovery = r.Error.RecoveryAction()
+}
+
+func (r *logRecord) finish(outcome signals.Outcome, code signals.ErrorCode, retry bool, d time.Duration) {
+	r.Outcome, r.Error, r.Retryable = outcome, code, retry
+	r.elapsed(d)
+	if outcome == signals.OutcomeFailed || outcome == signals.OutcomeTimeout {
+		r.Level = "error"
+		if retry {
+			r.Level = "warn"
+		}
+	}
+}
+
+func (r *logRecord) elapsed(d time.Duration) {
+	ms := float64(d) / float64(time.Millisecond)
+	r.Duration = &ms
+}
+
+func (r *logRecord) provider(a signals.AttemptRef) {
+	r.Call, r.Try = opaque("call", a.Call), a.Try
+	r.Provider, r.Slot = a.Provider, a.Slot
+}
+
+func signalRecord(ctx context.Context, e signals.Event) (logRecord, bool) {
+	c := logCorrelation(ctx)
+	now := time.Now().UTC()
+	if signals.Validate(signals.Entry{Time: now, Correlation: c, Event: e}) != nil {
+		return logRecord{}, false
+	}
+	r := logRecord{Time: now, Event: e.Name(), Level: "info", EventID: signals.NewID("ev"), BootID: bootID, Version: appVersion,
+		Run: opaque("run", c.RunID), Task: opaque("task", c.TaskID), Attempt: c.Attempt, Operation: c.Operation,
+		Trace: c.TraceID, Span: c.SpanID, Parent: c.ParentSpanID}
+	switch event := e.(type) {
+	case signals.LaunchPhaseEnded:
+		r.Phase = event.Phase
+		r.finish(event.Outcome, event.Error, false, event.Duration)
+	case signals.LaunchEnded:
+		r.finish(event.Outcome, event.Error, false, event.Duration)
+	case signals.SetupStepEnded:
+		r.Step = event.Step
+		r.finish(event.Outcome, event.Error, event.Retryable, event.Duration)
+	case signals.RunStateChanged:
+		r.State = event.State
+	case signals.RunFirstVisible:
+		r.elapsed(event.Duration)
+	case signals.RunEnded:
+		r.finish(event.Outcome, event.Error, false, event.Wall)
+	case signals.AttemptStarted:
+		r.provider(event.Attempt)
+	case signals.AttemptFirstContent:
+		r.provider(event.Attempt)
+		r.elapsed(event.Duration)
+	case signals.AttemptEnded:
+		r.provider(event.Attempt)
+		r.finish(event.Outcome, event.Error, event.Retryable, event.Duration)
+	}
+	r.classify()
+	return r, true
+}
+
+func (r logRecord) line() []byte {
+	raw, _ := json.Marshal(r)
+	return append(raw, '\n')
+}
+
+// SanitizeLogLine decodes one untrusted legacy or current line. It returns one
+// bounded JSON line with a fixed description even for plain text and broken
+// JSON. The same projection protects the process viewer, files and OTLP.
+func SanitizeLogLine(line []byte) []byte {
+	var r logRecord
+	if len(line) > maxLogInput || json.Unmarshal(line, &r) != nil {
+		r = logRecord{Event: "diagnostics.invalid", Level: "warn"}
+	}
+	if r.Time.IsZero() || r.Time.UTC().Year() < 1 || r.Time.UTC().Year() > 9999 {
+		r.Time = time.Now().UTC()
+	}
+	r.Time = r.Time.UTC()
+	if r.Event == "" {
+		r.Event = legacyEvents[r.Message]
+	}
+	switch r.Level {
+	case "debug", "info", "warn", "error":
+	case "warning":
+		r.Level = "warn"
+	case "fatal", "panic":
+		r.Level = "error"
+	default:
+		r.Level = "info"
+	}
+	if !opaquePattern.MatchString(r.EventID) {
+		r.EventID = signals.NewID("ev")
+	}
+	if !opaquePattern.MatchString(r.BootID) {
+		r.BootID = bootID
+	}
+	if !versionPattern.MatchString(r.Version) {
+		r.Version = appVersion
+	}
+	c := signals.CorrelationFrom(signals.WithCorrelation(context.Background(), signals.Correlation{
+		RunID: r.Run, TaskID: r.Task, Attempt: r.Attempt, Operation: r.Operation, TraceID: r.Trace, SpanID: r.Span, ParentSpanID: r.Parent,
+	}))
+	r.Run, r.Task, r.Attempt, r.Operation = opaque("run", c.RunID), opaque("task", c.TaskID), c.Attempt, c.Operation
+	r.Trace, r.Span, r.Parent = c.TraceID, c.SpanID, c.ParentSpanID
+	if !r.Error.Valid() {
+		r.Error = ""
+	}
+	if !r.Outcome.Valid() {
+		r.Outcome = ""
+	}
+	if !r.Phase.Valid() {
+		r.Phase = ""
+	}
+	if !r.Step.Valid() {
+		r.Step = ""
+	}
+	if !r.State.Valid() {
+		r.State = ""
+	}
+	if !r.Provider.Valid() {
+		r.Provider = ""
+	}
+	if !r.Slot.Valid() {
+		r.Slot = ""
+	}
+	if r.Duration != nil && (*r.Duration < 0 || *r.Duration > 1e13) {
+		r.Duration = nil
+	}
+	if !signals.ValidID(r.Call) || r.Try < 1 || r.Try > 1<<20 {
+		r.Call, r.Try = "", 0
+	} else {
+		r.Call = opaque("call", r.Call)
+	}
+	r.classify()
+	return r.line()
+}

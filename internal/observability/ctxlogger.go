@@ -5,23 +5,28 @@ import (
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
-	"go.opentelemetry.io/otel/trace"
 )
 
-// LoggerWithTrace returns a zerolog.Logger enriched with trace_id/span_id from the context, if available.
+// LoggerWithTrace carries signal correlation or the current SDK span.
+// A new tracing context after resume does not replace the root run ID.
 func LoggerWithTrace(ctx context.Context) *zerolog.Logger {
-	l := log.Logger
-	if ctx == nil {
-		return &l
+	c := logCorrelation(ctx)
+	l := log.Logger.With()
+	if c.TraceID != "" {
+		l = l.Str("trace_id", c.TraceID).Str("span_id", c.SpanID).Str("parent_span_id", c.ParentSpanID)
 	}
-	if sc := trace.SpanContextFromContext(ctx); sc.HasTraceID() {
-		l = l.With().Str("trace_id", sc.TraceID().String()).Logger()
-		if sc.HasSpanID() {
-			l = l.With().Str("span_id", sc.SpanID().String()).Logger()
-		}
-		if sc.IsSampled() {
-			l = l.With().Bool("trace_sampled", true).Logger()
-		}
+	if c.RunID != "" {
+		l = l.Str("run_id", opaque("run", c.RunID))
 	}
-	return &l
+	if c.TaskID != "" {
+		l = l.Str("task_id", opaque("task", c.TaskID))
+	}
+	if c.Attempt > 0 {
+		l = l.Int("attempt", c.Attempt)
+	}
+	if c.Operation != "" {
+		l = l.Str("operation", string(c.Operation))
+	}
+	logger := l.Logger()
+	return &logger
 }

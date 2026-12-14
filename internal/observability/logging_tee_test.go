@@ -6,22 +6,21 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 )
 
 // resetLoggerGlobals clears package-level logger state so each test starts clean.
 func resetLoggerGlobals(t *testing.T, console io.Writer) {
 	t.Helper()
-	prevConsole := consoleWriter
-	prevCurrent, prevSide, prevOtel := currentLogWriter, sideLogWriter, otelLogWriter
-	prevOtelEnabled := otelWriterEnabled
-	consoleWriter = console
-	currentLogWriter, sideLogWriter, otelLogWriter = nil, nil, nil
-	otelWriterEnabled = false
+	level := zerolog.GlobalLevel()
+	CloseLogger()
+	oldConsole, oldFallback := outputs.console, outputs.fallback
+	outputs.console, outputs.fallback = console, io.Discard
 	t.Cleanup(func() {
-		consoleWriter = prevConsole
-		currentLogWriter, sideLogWriter, otelLogWriter = prevCurrent, prevSide, prevOtel
-		otelWriterEnabled = prevOtelEnabled
+		CloseLogger()
+		outputs.console, outputs.fallback = oldConsole, oldFallback
+		zerolog.SetGlobalLevel(level)
 	})
 }
 
@@ -38,9 +37,9 @@ func TestConsoleTeeSurvivesAddLogWriter(t *testing.T) {
 	// A later subsystem attaches its own side writer (matches app_init_services).
 	AddLogWriter(&bytes.Buffer{})
 
-	log.Info().Msg("line_after_add_log_writer")
+	log.Info().Msg("agentd listening")
 
-	if !bytes.Contains(console.Bytes(), []byte("line_after_add_log_writer")) {
+	if !bytes.Contains(console.Bytes(), []byte("runtime.listening")) {
 		t.Fatalf("console tee lost after AddLogWriter; console got: %q", console.String())
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,7 +31,10 @@ const (
 func TestMain(m *testing.M) {
 	if mode := os.Getenv(launchHelperEnv); mode != "" {
 		if err := launchHelper(mode); err != nil {
-			log.Fatal(err)
+			// The parent checks this fixture error as part of the helper
+			// protocol. Diagnostic logs intentionally omit arbitrary errors.
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
 		}
 		return
 	}

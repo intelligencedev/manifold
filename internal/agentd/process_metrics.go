@@ -13,6 +13,7 @@ import (
 
 	"manifold/internal/agent/memory"
 	llmpkg "manifold/internal/llm"
+	"manifold/internal/observability"
 )
 
 type traceMetricsProvider interface {
@@ -166,7 +167,10 @@ func (p *processLogMetrics) LogDetail(_ context.Context, window time.Duration, i
 
 func parseProcessLogEntry(data []byte) LogEntry {
 	var raw map[string]any
-	entry := LogEntry{Timestamp: time.Now().Unix(), Level: "info", Service: "manifold", Message: strings.TrimSpace(string(data))}
+	// Both the in-memory viewer and the file reader accept historical logs.
+	// Never display legacy message text, malformed input or unknown attributes.
+	data = observability.SanitizeLogLine(data)
+	entry := LogEntry{Timestamp: time.Now().Unix(), Level: "info", Service: "manifold", Message: "Diagnostic record unavailable."}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		populateLogEntryMeta(&entry)
 		return entry
@@ -203,6 +207,9 @@ func parseProcessLogEntry(data []byte) LogEntry {
 		"span_id":  {},
 	})
 	populateLogEntryMeta(&entry)
+	if id, ok := raw["event_id"].(string); ok && id != "" {
+		entry.ID = id
+	}
 	return entry
 }
 

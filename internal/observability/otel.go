@@ -2,7 +2,6 @@ package observability
 
 import (
 	"context"
-	cryptorand "crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -10,13 +9,13 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"manifold/internal/config"
 
 	"go.opentelemetry.io/contrib/instrumentation/host"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
@@ -24,6 +23,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/exemplar"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.34.0"
@@ -107,18 +107,23 @@ func probeOTLPEndpoint(ctx context.Context, endpoint string) error {
 	return nil
 }
 
-// newServiceInstanceID generates a per-process service.instance.id from the
-// hostname, PID, and random entropy.
-func newServiceInstanceID() string {
-	host, err := os.Hostname()
-	if err != nil || host == "" {
-		host = "unknown-host"
+// Even WithResource merges resource.Environment in all three SDKs. Match
+// only metadata and HTTP exporter settings used by the pinned SDKs. Do not
+// read the entire environment, or block unrelated instrumentation.
+func ambientOTLP() bool {
+	for _, key := range []string{"OTEL_RESOURCE_ATTRIBUTES", "OTEL_SERVICE_NAME", "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE", "OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION"} {
+		if os.Getenv(key) != "" {
+			return true
+		}
 	}
-	var buf [8]byte
-	if _, err := cryptorand.Read(buf[:]); err != nil {
-		return fmt.Sprintf("%s-%d", host, os.Getpid())
+	for _, scope := range []string{"", "LOGS_", "TRACES_", "METRICS_"} {
+		for _, suffix := range []string{"ENDPOINT", "HEADERS", "CERTIFICATE", "CLIENT_CERTIFICATE", "CLIENT_KEY", "INSECURE", "COMPRESSION", "TIMEOUT"} {
+			if os.Getenv("OTEL_EXPORTER_OTLP_"+scope+suffix) != "" {
+				return true
+			}
+		}
 	}
-	return fmt.Sprintf("%s-%d-%x", host, os.Getpid(), buf[:])
+	return false
 }
 
 // InitOTel configures tracing and metrics exporters. Returns a shutdown func.
@@ -126,84 +131,63 @@ func InitOTel(ctx context.Context, obs config.ObsConfig) (func(context.Context) 
 	if obs.OTLP == "" {
 		return nil, errors.New("otlp endpoint is required")
 	}
+	if ambientOTLP() {
+		return nil, errors.New("OTLP export disabled because the environment supplies collector settings. Local diagnostics are available")
+	}
 	if err := probeOTLPEndpoint(ctx, obs.OTLP); err != nil {
-		return nil, fmt.Errorf("check OTLP collector before exporter setup: %w", err)
+		return nil, errors.New("OTLP collector is unreachable. Local diagnostics are available")
 	}
-
-	res, err := resource.New(ctx,
-		resource.WithFromEnv(),
-		resource.WithTelemetrySDK(),
-		resource.WithProcess(),
-		resource.WithOS(),
-		resource.WithAttributes(
-			semconv.ServiceName(obs.ServiceName),
-			semconv.ServiceVersion(obs.ServiceVersion),
-			attribute.String("deployment.environment", obs.Environment),
-		),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("init resource: %w", err)
-	}
-
-	// service.instance.id is never derived automatically but is needed for
-	// per-instance telemetry and is part of the ClickHouse trace selector;
-	// generate one unless OTEL_RESOURCE_ATTRIBUTES already provides it.
-	if _, ok := res.Set().Value(semconv.ServiceInstanceIDKey); !ok {
-		withInstance, mergeErr := resource.Merge(res, resource.NewWithAttributes(res.SchemaURL(), semconv.ServiceInstanceID(newServiceInstanceID())))
-		if mergeErr != nil {
-			return nil, fmt.Errorf("init resource: %w", mergeErr)
-		}
-		res = withInstance
-	}
+	res := resource.NewWithAttributes(semconv.SchemaURL, semconv.ServiceName("manifold"), semconv.ServiceVersion(appVersion), semconv.ServiceInstanceID(bootID))
 
 	trExp, err := otlptracehttp.New(ctx, traceExporterOptions(obs.OTLP)...)
 	if err != nil {
-		return nil, fmt.Errorf("init trace exporter: %w", err)
+		return nil, errors.New("OTLP trace exporter could not start. Local diagnostics are available")
 	}
 	tp := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(trExp),
+		sdktrace.WithSpanProcessor(privateProcessor{sdktrace.NewBatchSpanProcessor(trExp)}),
 		sdktrace.WithResource(res),
 	)
 
 	mExp, err := otlpmetrichttp.New(ctx, metricExporterOptions(obs.OTLP)...)
 	if err != nil {
-		return nil, fmt.Errorf("init metrics exporter: %w", err)
+		_ = tp.Shutdown(ctx)
+		return nil, errors.New("OTLP metrics exporter could not start. Local diagnostics are available")
 	}
 	reader := metric.NewPeriodicReader(mExp, metric.WithInterval(10*time.Second))
 	mp := metric.NewMeterProvider(
 		metric.WithReader(reader),
+		metric.WithExemplarFilter(exemplar.AlwaysOffFilter),
+		metric.WithView(metric.NewView(metric.Instrument{Name: "*"}, metric.Stream{AttributeFilter: allowedDimension})),
 		metric.WithResource(res),
 	)
 
-	otel.SetTracerProvider(tp)
-	otel.SetMeterProvider(mp)
-	otel.SetTextMapPropagator(propagation.TraceContext{})
-
 	logExp, err := otlploghttp.New(ctx, logExporterOptions(obs.OTLP)...)
 	if err != nil {
-		return nil, fmt.Errorf("init log exporter: %w", err)
+		_ = mp.Shutdown(ctx)
+		_ = tp.Shutdown(ctx)
+		return nil, errors.New("OTLP log exporter could not start. Local diagnostics are available")
 	}
 	lp := sdklog.NewLoggerProvider(
 		sdklog.WithProcessor(sdklog.NewBatchProcessor(logExp)),
 		sdklog.WithResource(res),
 	)
-	global.SetLoggerProvider(lp)
-
-	if err := host.Start(host.WithMeterProvider(mp)); err != nil {
-		return nil, fmt.Errorf("failed to start host metrics: %w", err)
+	var once sync.Once
+	var shutdownErr error
+	stop := func(ctx context.Context) error {
+		once.Do(func() {
+			if errors.Join(lp.Shutdown(ctx), mp.Shutdown(ctx), tp.Shutdown(ctx)) != nil {
+				shutdownErr = errors.New("OTLP exporter shutdown failed")
+			}
+		})
+		return shutdownErr
 	}
-
-	return func(ctx context.Context) error {
-		var first error
-		if err := lp.Shutdown(ctx); err != nil {
-			first = err
-		}
-		if err := mp.Shutdown(ctx); err != nil && first == nil {
-			first = err
-		}
-		if err := tp.Shutdown(ctx); err != nil && first == nil {
-			first = err
-		}
-		return first
-	}, nil
+	if err := host.Start(host.WithMeterProvider(mp)); err != nil {
+		_ = stop(ctx)
+		return nil, errors.New("OTLP host metrics could not start. Local diagnostics are available")
+	}
+	otel.SetTracerProvider(tp)
+	otel.SetMeterProvider(mp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	global.SetLoggerProvider(lp)
+	return stop, nil
 }

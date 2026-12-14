@@ -18,6 +18,8 @@ var (
 	timeType       = reflect.TypeOf(time.Time{})
 )
 
+// These key-based redactors are for application payloads. Diagnostic outputs
+// must use SanitizeLogLine because arbitrary values may contain private data.
 // RedactJSON takes a JSON payload and redacts sensitive values based on common key names.
 func RedactJSON(raw json.RawMessage) json.RawMessage {
 	if len(raw) == 0 {

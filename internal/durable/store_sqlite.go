@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS durable_waits (
 	created_at DATETIME NOT NULL,
 	fired_at DATETIME
 );
+CREATE INDEX IF NOT EXISTS durable_waits_run_idx ON durable_waits(task_id, run_id);
 CREATE INDEX IF NOT EXISTS durable_waits_pending_idx
  ON durable_waits(task_id,event_name) WHERE status='waiting' AND kind='event';
 CREATE INDEX IF NOT EXISTS durable_waits_timer_idx ON durable_waits(kind, status, wake_at);

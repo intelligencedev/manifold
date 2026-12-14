@@ -13,6 +13,12 @@ import (
 	"manifold/internal/warpp"
 )
 
+// Queue and RunTask identify workflow runs in the shared durable store.
+const (
+	Queue   = "warpp"
+	RunTask = "warpp.run"
+)
+
 // WorkflowSummary is the small workflow representation needed by catalogs and
 // subflow resolvers.
 type WorkflowSummary struct {
@@ -163,6 +169,12 @@ func (s *Runtime) AppendRunEvent(userID int64, runID string, event warpp.Event) 
 		s.mu.Unlock()
 		return false
 	}
+	// The durable cancellation and the executing engine may both report
+	// the stop. Late output must never undo a committed cancellation.
+	if run.Status == warpp.StatusCancelled {
+		s.mu.Unlock()
+		return event.Type == warpp.EventRunCancelled
+	}
 	if event.OccurredAt.IsZero() {
 		event.OccurredAt = time.Now().UTC()
 	}
@@ -283,7 +295,7 @@ func (s *Runtime) hydrateRunFromDurable(ctx context.Context, userID int64, runID
 		return false
 	}
 	task, ok, err := store.GetTask(ctx, userID, runID)
-	if err != nil || !ok {
+	if err != nil || !ok || task.Name != RunTask || task.Queue != Queue {
 		return false
 	}
 	events, _, ok, err := s.durable.ListEvents(ctx, userID, runID, 0)
@@ -306,6 +318,11 @@ func (s *Runtime) hydrateRunFromDurable(ctx context.Context, userID int64, runID
 	}
 	now := time.Now().UTC()
 	status := statusFromDurable(task.Status)
+	// A queued or suspended task has no executor to publish its final event.
+	if status == warpp.StatusCancelled && (len(runEvents) == 0 || runEvents[len(runEvents)-1].Type != warpp.EventRunCancelled) {
+		sequence++
+		runEvents = append(runEvents, warpp.Event{RunID: runID, Sequence: sequence, Type: warpp.EventRunCancelled, Status: status, OccurredAt: task.UpdatedAt})
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if existing, ok := s.runs[runID]; ok && existing.UserID == userID {

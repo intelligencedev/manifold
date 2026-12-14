@@ -289,22 +289,19 @@ func (a *app) warppRunEventsHandler() http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if r.Method != http.MethodGet {
+		runID, action, valid := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/warpp/runs/"), "/")
+		if !valid || runID == "" || (action != "events" && action != "cancel") {
+			http.NotFound(w, r)
+			return
+		}
+		if action == "cancel" && r.Method == http.MethodPost {
+			a.stopWorkflow(w, r, userID, runID)
+			return
+		}
+		if action != "events" || r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		runPath := strings.TrimPrefix(r.URL.Path, "/api/warpp/runs/")
-		runPath = strings.Trim(strings.TrimSpace(runPath), "/")
-		if runPath == "" || !strings.HasSuffix(runPath, "events") {
-			http.NotFound(w, r)
-			return
-		}
-		runID := strings.Trim(strings.TrimSuffix(runPath, "/events"), "/")
-		if runID == "" || strings.Contains(runID, "/") {
-			http.NotFound(w, r)
-			return
-		}
-
 		if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream") {
 			a.streamWarppEvents(w, r, userID, runID)
 			return

@@ -9,12 +9,13 @@ import (
 	"manifold/internal/sandbox"
 	"manifold/internal/tools"
 	"manifold/internal/warpp"
+	warppruntime "manifold/internal/warpp/runtime"
 	warppservice "manifold/internal/warpp/service"
 )
 
 const (
-	warppDurableQueue       = "warpp"
-	warppDurableRunTaskName = "warpp.run"
+	warppDurableQueue       = warppruntime.Queue
+	warppDurableRunTaskName = warppruntime.RunTask
 )
 
 func (a *app) warppService() *warppservice.Service {

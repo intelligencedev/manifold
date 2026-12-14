@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"reflect"
 
 	"manifold/internal/config"
 	"manifold/internal/desktopauth"
@@ -70,18 +69,18 @@ func (d *desktopSettings) commitPreferences(expected uint64, edit func(*settings
 	if err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(active, d.current) || expected == ^uint64(0) {
+	if !active.equal(d.current) || expected == ^uint64(0) {
 		return errStaleRevision
 	}
 	next := active
 	edit(&next)
-	if active.Revision == expected+1 && reflect.DeepEqual(active, next) {
+	if active.Revision == expected+1 && active.equal(next) {
 		return nil
 	}
 	if active.Revision != expected {
 		return errStaleRevision
 	}
-	if reflect.DeepEqual(active, next) {
+	if active.equal(next) {
 		return nil
 	}
 	next.Version = 1

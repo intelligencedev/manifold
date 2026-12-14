@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"errors"
 	"manifold/internal/config"
 	"manifold/internal/desktopauth"
 	"net/http"
@@ -49,4 +50,24 @@ func TestDesktopSpeechRevision(t *testing.T) {
 	require.Equal(t, "test-transcribe", cfg.STT.Model)
 	_, err := os.Stat(filepath.Join(d.dir, "config.yaml"))
 	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestSpeechPublicationSyncFailure(t *testing.T) {
+	d, keys := profileFixture(t)
+	d.write = func(path string, b []byte) error {
+		if err := writeSettingsFile(path, b); err != nil {
+			return err
+		}
+		if filepath.Base(path) == settingsName {
+			return errors.New("late sync failure")
+		}
+		return nil
+	}
+	err := d.commitPreferences(0, func(doc *settingsDocument) {
+		doc.Speech = &config.TTSConfig{Engine: "born", ExtraParams: map[string]any{"seed": float64(5)}}
+	})
+	require.NoError(t, err)
+	fresh := &desktopSettings{dir: d.dir, keys: keys}
+	require.NoError(t, fresh.restore(&config.Config{}))
+	require.Equal(t, d.current, fresh.current)
 }

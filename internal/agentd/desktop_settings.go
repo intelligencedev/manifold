@@ -48,6 +48,12 @@ type settingsDocument struct {
 	Primary       verifiedProvider     `json:"primary"`
 }
 
+// Persisted revisions compare content, including any nested engine options.
+// A read after a late sync failure always allocates fresh pointers.
+func (doc settingsDocument) equal(other settingsDocument) bool {
+	return reflect.DeepEqual(doc, other)
+}
+
 type verifiedProvider struct {
 	Provider   string    `json:"provider"`
 	Endpoint   string    `json:"endpoint"`
@@ -243,7 +249,7 @@ func (d *desktopSettings) commitOptions(expected uint64, client config.LLMClient
 	if err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(active, d.current) || active.Revision != expected || expected == ^uint64(0) {
+	if !active.equal(d.current) || active.Revision != expected || expected == ^uint64(0) {
 		return errStaleRevision
 	}
 	p := verifiedProvider{Provider: client.Provider, Model: client.ActiveModel(), Endpoint: client.ActiveBaseURL(), VerifiedAt: time.Now().UTC()}
@@ -296,7 +302,7 @@ func (d *desktopSettings) publish(active, next settingsDocument) error {
 		// A sync failure can arrive after the replacement. Verify which revision
 		// is visible before deciding whether the staged credential may be retired.
 		visible, readErr := d.document(settingsName)
-		if readErr != nil || visible != next {
+		if readErr != nil || !visible.equal(next) {
 			return err
 		}
 	}

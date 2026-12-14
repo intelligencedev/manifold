@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strings"
 	"unicode"
+
+	"github.com/rs/zerolog/log"
 )
 
 type sqliteSearch struct {
@@ -54,9 +56,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS manifold_chunks_fts USING fts5(
 		return err
 	}
 	// Rebuild existing FTS tables if they still use the older unicode61 tokenizer.
-	if err := s.migrateTokenizerIfNeeded(ctx); err != nil {
-		// Best-effort: migration failure degrades quality but shouldn't block operation.
-		_ = err
+	// The old index still answers exact words, so a failure here can wait for the
+	// next call.
+	if err := s.migrateTokenizerIfNeeded(ctx); err != nil && ctx.Err() == nil {
+		log.Warn().Err(err).Msg("upgrade full-text index")
 	}
 	return nil
 }
@@ -72,8 +75,8 @@ func (s *sqliteSearch) migrateTokenizerIfNeeded(ctx context.Context) error {
 }
 
 func (s *sqliteSearch) migrateDocsFTS(ctx context.Context) error {
-	tok, err := s.fts5Tokenizer(ctx, "manifold_documents_fts")
-	if err != nil || tok == "porter unicode61" {
+	current, err := s.stemsWords(ctx, "manifold_documents_fts")
+	if err != nil || current {
 		return err
 	}
 	// Rebuild docs FTS table with porter unicode61.
@@ -105,8 +108,8 @@ SELECT id, text, metadata FROM manifold_documents
 }
 
 func (s *sqliteSearch) migrateChunksFTS(ctx context.Context) error {
-	tok, err := s.fts5Tokenizer(ctx, "manifold_chunks_fts")
-	if err != nil || tok == "porter unicode61" {
+	current, err := s.stemsWords(ctx, "manifold_chunks_fts")
+	if err != nil || current {
 		return err
 	}
 	// Rebuild chunks FTS table with porter unicode61.
@@ -139,22 +142,15 @@ SELECT id, doc_id, text, metadata, lang FROM manifold_chunks
 	return tx.Commit()
 }
 
-// fts5Tokenizer returns the tokenizer string for a given fts5 virtual table.
-// fts5 stores configuration in a <table>_config shadow table.
-// Returns "" when the table does not exist yet.
-func (s *sqliteSearch) fts5Tokenizer(ctx context.Context, table string) (string, error) {
-	var val string
+// stemsWords reports whether an FTS5 table was declared with the porter
+// tokenizer. Only the declaration records it. The table's _config shadow holds
+// runtime options and never the tokenizer.
+func (s *sqliteSearch) stemsWords(ctx context.Context, table string) (bool, error) {
+	var declaration string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT v FROM `+table+`_config WHERE k='tokenize'`,
-	).Scan(&val)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil
-		}
-		// Table might not exist yet (shadow table missing) — treat as no config.
-		return "", nil
-	}
-	return val, nil
+		`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, table,
+	).Scan(&declaration)
+	return strings.Contains(declaration, "porter unicode61"), err
 }
 
 func (s *sqliteSearch) Index(ctx context.Context, id, text string, metadata map[string]string) error {

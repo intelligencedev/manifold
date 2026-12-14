@@ -12,6 +12,14 @@ vi.mock("@/api/client", () => ({
   fetchProviderOAuthAccounts: vi.fn().mockResolvedValue([]),
   listSpecialistDefaults: vi.fn().mockResolvedValue({}),
 }));
+vi.mock("@/api/clientCore", () => ({
+  apiClient: {
+    get: async (path: string) => {
+      expect(path).toBe("/settings/import");
+      return { data: { available: false, imported: false } };
+    },
+  },
+}));
 vi.mock("@/api/secrets", () => ({
   listNamedSecrets: vi.fn().mockResolvedValue([]),
 }));

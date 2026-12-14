@@ -92,9 +92,10 @@
 
       <DiagnosticsPanel v-if="activeSection === 'diagnostics'" />
       <template v-if="activeSection === 'workspace'">
- <BackupPanel />
- <StorageCheckPanel />
- </template>
+        <LegacySettings v-if="appHost === 'desktop'" @saved="executionSaved" />
+        <BackupPanel />
+        <StorageCheckPanel />
+      </template>
 
       <!-- General (Application + high-level) -->
       <template v-if="activeSection === 'general'">
@@ -1804,6 +1805,7 @@ import EmbeddingSettings from "@/components/settings/EmbeddingSettings.vue";
 import ExecutionSettings from "@/components/settings/ExecutionSettings.vue";
 import DiagnosticsPanel from "@/components/settings/DiagnosticsPanel.vue";
 import BackupPanel from "@/components/settings/BackupPanel.vue";
+import LegacySettings from "@/components/settings/LegacySettings.vue";
 import StorageCheckPanel from "@/components/settings/StorageCheckPanel.vue";
 import TranscriptionSettings from "@/components/settings/TranscriptionSettings.vue";
 import AudioDevices from "@/components/settings/AudioDevices.vue";

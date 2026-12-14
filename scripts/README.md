@@ -8,6 +8,18 @@ with the race detector, the Forge scenarios and the Chrome extension's tests.
 Each is also a target of its own; `make help` lists them. `make tools` installs
 the linter version that CI uses.
 
+### Private adapter coverage
+
+Run `make test-adapters` to measure the durable, fleet, MCP, specialist and
+team handlers through both their unit tests and the private router. Each
+package must cover at least 80% of statements. The final table combines
+test binaries and counts each statement once. The percentages printed by
+individual Go test binaries describe only their own contribution.
+
+Use `go tool cover -func=coverage-adapters.out` for individual functions or
+`go tool cover -html=coverage-adapters.out` to inspect missed branches.
+The ordinary race-enabled profile remains in `coverage.out`.
+
 ## Pre-commit hook
 
 Install it once per clone. It then also covers the clone's worktrees:

@@ -40,7 +40,7 @@ export GOFLAGS := $(strip $(shell go env GOFLAGS) -tags=purego)
 TEST_PACKAGES := $$(go list ./... | grep -v '/cmd/manifold-desktop$$')
 endif
 
-.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-forge-harness test-extension test-mass modernize modernize-diff ci build tools clean build-tui frontend openapi
+.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-adapters test-forge-harness test-extension test-mass modernize modernize-diff ci build tools clean build-tui frontend openapi
 .PHONY: sonar sonar-up sonar-down sonar-scan
 .PHONY: dev dev-backend dev-frontend dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
 
@@ -57,6 +57,7 @@ help:
 	@echo "  make vet                # run go vet"
 	@echo "  make lint               # run golangci-lint"
 	@echo "  make test               # run tests with -race and generate coverage.out"
+	@echo "  make test-adapters      # check router and adapter coverage together"
 	@echo "  make test-forge-harness # run deterministic Forge harness scenario tests"
 	@echo "  make test-extension     # run the Chrome extension's offline tests"
 	@echo "  make test-mass          # run deterministic MASS loop tests (internal/mass)"
@@ -130,6 +131,9 @@ lint:
 test:
 	@echo "Running tests with race detector and coverage"
 	go test -race -coverprofile=coverage.out $(TEST_PACKAGES)
+
+test-adapters:
+	bash scripts/check-adapter-coverage.sh
 
 test-forge-harness:
 	@echo "Running deterministic Forge harness scenario tests"
@@ -205,7 +209,7 @@ sonar-scan: sonar-up
 
 sonar: sonar-scan
 
-ci: tidy-check fmt-check imports-check vet lint bindings-check test test-forge-harness test-extension
+ci: tidy-check fmt-check imports-check vet lint bindings-check test test-adapters test-forge-harness test-extension
 	@echo "CI checks passed"
 
 build: build-desktop-app
@@ -215,7 +219,7 @@ $(DIST):
 	@mkdir -p $(DIST)
 
 clean:
-	rm -rf $(DIST) coverage.out || true
+	rm -rf $(DIST) coverage.out coverage-adapters.out || true
 	@echo "Cleaned"
 
 .PHONY: build-agentd

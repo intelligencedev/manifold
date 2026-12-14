@@ -72,6 +72,9 @@ jobs:
       - name: Run tests (race, coverage)
         run: make test
 
+      - name: Check private adapter coverage
+        run: make test-adapters
+
       - name: Run Forge harness scenarios
         run: make test-forge-harness
 
@@ -83,6 +86,12 @@ jobs:
         with:
           name: coverage-${{ matrix.go-version }}.out
           path: coverage.out
+
+      - name: Upload private adapter coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-adapters-${{ matrix.go-version }}.out
+          path: coverage-adapters.out
 
   webview:
     name: WKWebView route coverage

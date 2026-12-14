@@ -76,6 +76,9 @@ func (r *LogRecorder) Events(ctx context.Context, q EventQuery) (EventPage, erro
 		return EventPage{}, err
 	}
 	from := time.UnixMicro(b.asOf).Add(-windows[q.Window].period).UnixMicro()
+	// Pair with writePending across the memory-to-disk handoff.
+	r.recentMu.RLock()
+	defer r.recentMu.RUnlock()
 	h := r.history.Load()
 	days := int(r.detailDays.Load())
 	if days == 0 {
@@ -127,7 +130,6 @@ func (r *LogRecorder) Events(ctx context.Context, q EventQuery) (EventPage, erro
 		}
 	}
 	if page.Partial {
-		r.recentMu.RLock()
 		for _, item := range r.recent {
 			at := item.Time.UnixMicro()
 			if at < from || at > b.at || at == b.at && item.EventID >= b.id {
@@ -140,7 +142,6 @@ func (r *LogRecorder) Events(ctx context.Context, q EventQuery) (EventPage, erro
 			}
 			items = append(items, item)
 		}
-		r.recentMu.RUnlock()
 		slices.SortFunc(items, func(a, b logRecord) int {
 			if d := cmp.Compare(b.Time.UnixMicro(), a.Time.UnixMicro()); d != 0 {
 				return d

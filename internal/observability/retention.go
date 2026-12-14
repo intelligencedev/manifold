@@ -103,6 +103,17 @@ func (r *LogRecorder) control(home string, h *history, c *historyCommand) *histo
 		}
 		r.history.Store(h)
 	}
+	// Clear must discard pending records. Other policy changes flush them
+	// under the previous policy before the new one becomes visible.
+	if h != nil && (c.action == "retry" || c.action == "update" && len(r.recent) > 0) {
+		if err := r.writePending(c.ctx, h, nil); err != nil {
+			reply.err = errHistory
+			return h
+		}
+		if c.action == "retry" {
+			r.degraded.Store(h.evicted)
+		}
+	}
 	if c.action == "reconcile" {
 		if h == nil || h.reconcile(c.ctx, c.records) != nil {
 			reply.err = errHistory

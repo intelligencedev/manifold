@@ -79,7 +79,7 @@ func (r *LogRecorder) writeDesktop(home string) {
 func (r *LogRecorder) persist(h *history, batch []logRecord) {
 	if h != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 750*time.Millisecond)
-		err := h.write(ctx, time.Now().UTC(), batch)
+		err := r.writePending(ctx, h, batch)
 		cancel()
 		if err == nil {
 			if h.evicted {
@@ -90,6 +90,8 @@ func (r *LogRecorder) persist(h *history, batch []logRecord) {
 		r.degraded.Store(true)
 	}
 	if h != nil && h.paused {
+		// Detail collection is disabled. Account for lost summaries without retaining events.
+		r.dropped.Add(uint64(len(batch)))
 		return
 	}
 	// Keep a bounded diagnostic tail even with a read-only or corrupt profile.
@@ -111,4 +113,26 @@ func reserveTerminalSpace(r logRecord) bool {
 		return false
 	}
 	return r.Error == ""
+}
+
+// Only the writer appends or clears the tail. The normal path needs no
+// synchronization with readers. During recovery the page reader and writer
+// take the tail lock before the database connection so readers see a record
+// either in memory or on disk. Receipts suppress replays in the same commit.
+func (r *LogRecorder) writePending(ctx context.Context, h *history, batch []logRecord) error {
+	now := time.Now().UTC()
+	if len(r.recent) == 0 {
+		return h.write(ctx, now, batch)
+	}
+	r.recentMu.Lock()
+	defer r.recentMu.Unlock()
+	combined := make([]logRecord, 0, len(r.recent)+len(batch))
+	combined = append(combined, r.recent...)
+	combined = append(combined, batch...)
+	if err := h.write(ctx, now, combined); err != nil {
+		return err
+	}
+	clear(r.recent)
+	r.recent = nil
+	return nil
 }

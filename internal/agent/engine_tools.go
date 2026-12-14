@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -513,6 +514,23 @@ func (e *Engine) delegatedProjectID(requested string) (string, error) {
 	return current, nil
 }
 
+// Resolve both tool spellings before dispatch, including nested calls.
+// A requested timeout may tighten the parent's deadline, never extend it.
+func delegationContext(parent context.Context, ms, seconds int) (context.Context, context.CancelFunc, error) {
+	if ms < 0 || seconds < 0 || int64(ms) > math.MaxInt64/int64(time.Millisecond) || int64(seconds) > math.MaxInt64/int64(time.Second) {
+		return nil, nil, errors.New("invalid timeout")
+	}
+	limit := time.Duration(ms) * time.Millisecond
+	if d := time.Duration(seconds) * time.Second; d > 0 && (limit == 0 || d < limit) {
+		limit = d
+	}
+	if limit == 0 {
+		return parent, func() {}, nil
+	}
+	ctx, cancel := context.WithTimeout(parent, limit)
+	return ctx, cancel, nil
+}
+
 // runDelegatedAgent executes an agent-to-agent handoff using the configured
 // Delegator and wraps the output in the legacy tool payload shape so the
 // parent loop can continue unchanged.
@@ -524,6 +542,7 @@ func (e *Engine) runDelegatedAgent(ctx context.Context, tc llm.ToolCall) []byte 
 		History        []llm.Message `json:"history"`
 		EnableTools    *bool         `json:"enable_tools"`
 		MaxSteps       int           `json:"max_steps"`
+		TimeoutMS      int           `json:"timeout_ms"`
 		TimeoutSeconds int           `json:"timeout_seconds"`
 		ProjectID      string        `json:"project_id"`
 	}
@@ -562,6 +581,11 @@ func (e *Engine) runDelegatedAgent(ctx context.Context, tc llm.ToolCall) []byte 
 		DisableEvolvingMemory: e.DisableEvolvingMemory,
 		DisableBeliefMemory:   e.DisableBeliefMemory,
 	}
+	ctx, cancel, err := delegationContext(ctx, args.TimeoutMS, args.TimeoutSeconds)
+	if err != nil {
+		return fmt.Appendf(nil, `{"ok":false,"error":%q}`, err.Error())
+	}
+	defer cancel()
 	result, err := e.Delegator.Run(ctx, req, e.AgentTracer)
 	if err != nil {
 		return delegatedRunErrorJSON("agent", req.AgentName, err)
@@ -624,6 +648,11 @@ func (e *Engine) runDelegatedTeam(ctx context.Context, tc llm.ToolCall) []byte {
 		DisableEvolvingMemory: e.DisableEvolvingMemory,
 		DisableBeliefMemory:   e.DisableBeliefMemory,
 	}
+	ctx, cancel, err := delegationContext(ctx, args.TimeoutMS, args.TimeoutSeconds)
+	if err != nil {
+		return fmt.Appendf(nil, `{"ok":false,"error":%q}`, err.Error())
+	}
+	defer cancel()
 	result, err := e.TeamDelegator.RunTeam(ctx, req, e.AgentTracer)
 	if err != nil {
 		return delegatedRunErrorJSON("team", req.TeamName, err)

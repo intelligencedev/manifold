@@ -582,6 +582,8 @@ type TTSConfig struct {
 
 // STTConfig holds speech-to-text specific configuration.
 type STTConfig struct {
+	// APIKeySecret names the credential for an explicitly chosen transcriber.
+	APIKeySecret string `yaml:"apiKeySecret" json:"apiKeySecret"`
 	// Engine selects the STT backend for /stt: "openai" (default, proxy to an
 	// OpenAI-compatible /v1/audio/transcriptions) or "moonshine" (in-process
 	// pure-Go Moonshine inference; requires ModelDir).

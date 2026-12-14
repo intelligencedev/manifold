@@ -180,6 +180,7 @@ func (a *app) parseVisionForm(w http.ResponseWriter, r *http.Request, userID *in
 		}
 		return prompt, sessionID, nil, images, true
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return "", "", nil, nil, false
@@ -595,7 +596,10 @@ func (a *app) sttHandler() http.HandlerFunc {
 			return
 		}
 		reqURL, model, apiKey := a.sttEndpoint(r, userID)
-		log.Debug().Str("endpoint", reqURL).Str("model", model).Int64("user_id", userID).Msg("stt_request")
+		if reqURL == "" {
+			http.Error(w, "Select a transcription provider and check its credential in Settings.", 503)
+			return
+		}
 		body, contentType, ok := buildSTTRequestBody(w, data, model)
 		if !ok {
 			return
@@ -692,11 +696,13 @@ func readSTTJSONAudio(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 }
 
 func readSTTMultipartAudio(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		log.Warn().Err(err).Int64("content_length", r.ContentLength).Msg("stt_multipart_parse_failed")
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return nil, false
 	}
+	defer r.MultipartForm.RemoveAll()
 	file, header, err := r.FormFile("audio")
 	if err != nil {
 		log.Warn().Err(err).Msg("stt_multipart_missing_audio_part")
@@ -734,20 +740,30 @@ func readSTTRawAudio(w http.ResponseWriter, r *http.Request, mediaType string) (
 }
 
 func (a *app) sttEndpoint(r *http.Request, userID int64) (string, string, string) {
-	orch := a.orchestratorSpecialist(r.Context(), userID)
-	model := strings.TrimSpace(a.cfg.STT.Model)
+	cfg := a.cfg.STT
+	model := strings.TrimSpace(cfg.Model)
 	if model == "" {
 		model = "gpt-4o-mini-transcribe"
 	}
-	baseURL := strings.TrimSpace(a.cfg.STT.BaseURL)
-	if baseURL == "" {
-		baseURL = strings.TrimSpace(orch.BaseURL)
+	base := strings.TrimSpace(cfg.BaseURL)
+	var key string
+	if base == "" {
+		orch := a.orchestratorSpecialist(r.Context(), userID)
+		base, key = strings.TrimSpace(orch.BaseURL), orch.APIKey
+		if base == "" || key == "" || cfg.APIKeySecret != "" {
+			return "", "", ""
+		}
+	} else if name := strings.TrimSpace(cfg.APIKeySecret); name != "" {
+		key = a.resolveTTSAPIKey(r.Context(), userID, name)
+		if key == "" {
+			return "", "", ""
+		}
 	}
-	if baseURL == "" {
-		baseURL = config.OpenAIAPIBaseURL
+	if validateSetupEndpoint(config.ProviderDefault{}, base, key) != nil {
+		return "", "", ""
 	}
-	baseURL = strings.TrimRight(strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/v1"), "/")
-	return baseURL + "/v1/audio/transcriptions", model, orch.APIKey
+	base = strings.TrimRight(strings.TrimSuffix(strings.TrimRight(base, "/"), "/v1"), "/")
+	return base + "/v1/audio/transcriptions", model, key
 }
 
 func buildSTTRequestBody(w http.ResponseWriter, data []byte, model string) (*bytes.Buffer, string, bool) {
@@ -791,39 +807,28 @@ func (a *app) sendSTTRequest(w http.ResponseWriter, r *http.Request, reqURL, api
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 
-	resp, err := a.httpClient.Do(req)
+	resp, err := a.speechRequest(req)
 	if err != nil {
-		log.Warn().Err(err).Str("endpoint", reqURL).Dur("elapsed", time.Since(started)).Msg("stt_request_failed")
+		log.Warn().Dur("elapsed", time.Since(started)).Msg("stt_request_failed")
 		http.Error(w, "stt request failed", http.StatusBadGateway)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if !writeSTTErrorIfNeeded(w, resp, reqURL, started) {
+	if resp.StatusCode/100 != 2 {
+		log.Warn().Int("status", resp.StatusCode).Dur("elapsed", time.Since(started)).Msg("stt_request_error")
+		http.Error(w, "Transcription provider rejected the request.", 502)
 		return
 	}
-	writeSTTResponse(w, resp, reqURL, started)
-}
-
-func writeSTTErrorIfNeeded(w http.ResponseWriter, resp *http.Response, reqURL string, started time.Time) bool {
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return true
-	}
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
-	log.Warn().Int("status", resp.StatusCode).Str("body", strings.TrimSpace(string(b))).Str("endpoint", reqURL).Dur("elapsed", time.Since(started)).Msg("stt_request_error")
-	http.Error(w, strings.TrimSpace(string(b)), resp.StatusCode)
-	return false
-}
-
-func writeSTTResponse(w http.ResponseWriter, resp *http.Response, reqURL string, started time.Time) {
 	var out struct {
-		Text string `json:"text"`
+		Text *string `json:"text"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		log.Warn().Err(err).Str("endpoint", reqURL).Dur("elapsed", time.Since(started)).Msg("stt_response_decode_failed")
-		http.Error(w, "invalid stt response", http.StatusBadGateway)
+	const limit = 4 << 20
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(raw) > limit || json.Unmarshal(raw, &out) != nil || out.Text == nil {
+		http.Error(w, "Invalid transcription response.", 502)
 		return
 	}
-	log.Debug().Str("endpoint", reqURL).Int("text_len", len(out.Text)).Dur("elapsed", time.Since(started)).Msg("stt_response")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"text": strings.TrimSpace(out.Text)})
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]string{"text": strings.TrimSpace(*out.Text)})
 }

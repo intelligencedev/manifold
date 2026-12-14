@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -48,7 +49,7 @@ func (a *app) ttsHandler() http.HandlerFunc {
 		}
 
 		var req ttsRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil || strings.TrimSpace(req.Text) == "" {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
@@ -107,7 +108,7 @@ func (a *app) ttsHandler() http.HandlerFunc {
 			outReq.Header.Set("Authorization", "Bearer "+backend.apiKey)
 		}
 
-		resp, err := a.httpClient.Do(outReq)
+		resp, err := a.speechRequest(outReq)
 		if err != nil {
 			log.Warn().Err(err).Str("endpoint", reqURL).Msg("tts_request_failed")
 			http.Error(w, "tts request failed", http.StatusBadGateway)
@@ -116,25 +117,22 @@ func (a *app) ttsHandler() http.HandlerFunc {
 		defer func() { _ = resp.Body.Close() }()
 
 		if resp.StatusCode != http.StatusOK {
-			snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-			log.Warn().Int("status", resp.StatusCode).Str("endpoint", reqURL).Msg("tts_backend_error")
-			http.Error(w, "tts backend error: "+string(snippet), http.StatusBadGateway)
+			log.Warn().Int("status", resp.StatusCode).Msg("tts_backend_error")
+			http.Error(w, "Speech provider rejected the request.", 502)
 			return
 		}
-
-		rate := 0
-		if v := resp.Header.Get("X-Sample-Rate"); v != "" {
-			if n, convErr := strconv.Atoi(v); convErr == nil {
-				rate = n
-			}
-		}
-		// Sidecars announce their rate; OpenAI-compatible providers do not, and
-		// their "pcm" format is 24 kHz. Leaving this at 0 makes the client fall
-		// back to the sidecar's 44.1 kHz and play provider audio too fast.
-		if rate == 0 && backend.hosted {
+		rate := 44100
+		if backend.hosted {
 			rate = openAIPCMSampleRate
 		}
-
+		if v := resp.Header.Get("X-Sample-Rate"); v != "" {
+			n, e := strconv.Atoi(v)
+			if e != nil || n < 8000 || n > 192000 {
+				http.Error(w, "Invalid speech sample rate.", 502)
+				return
+			}
+			rate = n
+		}
 		flusher, ok := w.(http.Flusher)
 		if !ok {
 			http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -145,34 +143,7 @@ func (a *app) ttsHandler() http.HandlerFunc {
 		w.Header().Set("Connection", "keep-alive")
 		w.WriteHeader(http.StatusOK)
 
-		writeFrame := func(m map[string]any) {
-			data, _ := json.Marshal(m)
-			_, _ = w.Write([]byte("data: "))
-			_, _ = w.Write(data)
-			_, _ = w.Write([]byte("\n\n"))
-			flusher.Flush()
-		}
-
-		buf := make([]byte, 16*1024)
-		for {
-			n, readErr := resp.Body.Read(buf)
-			if n > 0 {
-				writeFrame(map[string]any{
-					"type":  "tts_chunk",
-					"bytes": n,
-					"b64":   base64.StdEncoding.EncodeToString(buf[:n]),
-					"rate":  rate,
-				})
-			}
-			if readErr == io.EOF {
-				break
-			}
-			if readErr != nil {
-				log.Warn().Err(readErr).Str("endpoint", reqURL).Msg("tts_stream_read")
-				break
-			}
-		}
-		writeFrame(map[string]any{"type": "done", "rate": rate})
+		streamPCM(ctx, resp.Body, rate, func(value any) error { return writeSpeechFrame(w, flusher, value) })
 	}
 }
 
@@ -287,6 +258,12 @@ func (a *app) ttsEndpoint(r *http.Request, speech config.TTSConfig) (ttsBackend,
 	// overlay for user 0 is the right card there, so an error is not fatal.
 	userID, _ := a.requireUserID(r)
 	configuredKey := a.resolveTTSAPIKey(r.Context(), userID, speech.APIKeySecret)
+	if strings.TrimSpace(speech.APIKeySecret) != "" && (configuredKey == "" || configured == "") {
+		return ttsBackend{}, "Choose an available tts.apiKeySecret and speech endpoint."
+	}
+	if configured != "" && validateSetupEndpoint(config.ProviderDefault{Auth: "optional"}, configured, configuredKey) != nil {
+		return ttsBackend{}, "Invalid speech endpoint."
+	}
 	orchestrator := a.orchestratorSpecialist(r.Context(), userID)
 	providerBase := strings.TrimSpace(orchestrator.BaseURL)
 	providerKey := strings.TrimSpace(orchestrator.APIKey)
@@ -297,7 +274,7 @@ func (a *app) ttsEndpoint(r *http.Request, speech config.TTSConfig) (ttsBackend,
 		// this an install with no provider set up would fire speech requests at
 		// api.openai.com. An unauthenticated local engine needs an explicit
 		// tts.baseURL, which this message asks for.
-		if providerBase == "" || providerKey == "" {
+		if providerBase == "" || providerKey == "" || validateSetupEndpoint(config.ProviderDefault{}, providerBase, providerKey) != nil {
 			return ttsBackend{}, "tts not configured: set tts.baseURL or tts.engine"
 		}
 		return ttsBackend{baseURL: providerBase, apiKey: providerKey, hosted: true}, ""
@@ -315,7 +292,7 @@ func (a *app) ttsEndpoint(r *http.Request, speech config.TTSConfig) (ttsBackend,
 	// is only right when it is the same host — pointing tts.baseURL at
 	// OpenRouter while the orchestrator already talks to OpenRouter is the
 	// common setup, and that key would both fail and leak anywhere else.
-	if providerKey != "" && sameTTSHost(configured, providerBase) {
+	if providerKey != "" && sameSpeechEndpoint(configured, providerBase) {
 		return ttsBackend{baseURL: configured, apiKey: providerKey, hosted: true}, ""
 	}
 	return ttsBackend{}, "tts backend " + configured + " needs a credential: set tts.apiKeySecret"
@@ -345,14 +322,59 @@ func isLocalTTSHost(rawURL string) bool {
 	return !strings.Contains(host, ".")
 }
 
-// sameTTSHost reports whether two base URLs address the same host, which is what
-// makes reusing the orchestrator's credential for speech safe.
-func sameTTSHost(a, b string) bool {
-	parsedA, errA := url.Parse(a)
-	parsedB, errB := url.Parse(b)
-	if errA != nil || errB != nil {
-		return false
+// Only share the primary credential with the same origin and base path.
+func sameSpeechEndpoint(a, b string) bool {
+	return strings.TrimRight(a, "/") == strings.TrimRight(b, "/") && validateSetupEndpoint(config.ProviderDefault{}, a, "") == nil
+}
+
+// Spoken text and microphone data must never follow redirects.
+func (a *app) speechRequest(req *http.Request) (*http.Response, error) {
+	client := *a.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return client.Do(req)
+}
+
+func writeSpeechFrame(w http.ResponseWriter, flusher http.Flusher, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
 	}
-	hostA := parsedA.Hostname()
-	return hostA != "" && strings.EqualFold(hostA, parsedB.Hostname())
+	if _, err = fmt.Fprintf(w, "data: %s\n\n", raw); err != nil {
+		return err
+	}
+	flusher.Flush()
+	return nil
+}
+
+// An HTTP read can split a 16-bit sample anywhere. Hold at most one byte
+// across reads. Never follow cancellation or a partial response with done.
+func streamPCM(ctx context.Context, body io.Reader, rate int, write func(any) error) {
+	buf := make([]byte, 16*1024)
+	carry, seq := 0, 0
+	for ctx.Err() == nil {
+		n, err := body.Read(buf[carry:])
+		if ctx.Err() != nil {
+			return
+		}
+		n += carry
+		size := n &^ 1
+		if size > 0 {
+			if write(map[string]any{"type": "tts_chunk", "bytes": size, "b64": base64.StdEncoding.EncodeToString(buf[:size]), "rate": rate, "seq": seq}) != nil {
+				return
+			}
+			seq++
+		}
+		carry = n - size
+		if carry > 0 {
+			buf[0] = buf[size]
+		}
+		if err != nil {
+			if err == io.EOF && carry == 0 && seq > 0 {
+				_ = write(map[string]any{"type": "done", "rate": rate})
+			} else {
+				_ = write(map[string]any{"type": "error", "error": "Speech stream incomplete."})
+			}
+			return
+		}
+	}
 }

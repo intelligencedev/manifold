@@ -2,8 +2,8 @@ package agentd
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/intelligencedev/born/supertonic"
@@ -54,7 +54,7 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 	case <-job.done:
 	}
 	if job.err != nil {
-		http.Error(w, job.err.Error(), http.StatusServiceUnavailable)
+		http.Error(w, "Check voice assets in Settings.", http.StatusServiceUnavailable)
 		return
 	}
 	modelDir := job.dir
@@ -63,7 +63,7 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 	tts, err := a.bornTTS.getLocked(modelDir)
 	if err != nil {
 		log.Warn().Err(err).Str("model_dir", modelDir).Msg("born_tts_load_failed")
-		http.Error(w, "born tts engine failed to load: "+err.Error(), http.StatusServiceUnavailable)
+		http.Error(w, "The local speech engine could not load.", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -72,6 +72,10 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 		voice = "M1"
 	}
 
+	if !slices.Contains(bornVoices(modelDir), voice) {
+		http.Error(w, "Choose an installed voice.", 422)
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -82,14 +86,12 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
 
-	writeFrame := func(m map[string]any) {
-		data, _ := json.Marshal(m)
-		_, _ = w.Write([]byte("data: "))
-		_, _ = w.Write(data)
-		_, _ = w.Write([]byte("\n\n"))
-		flusher.Flush()
+	writeFrame := func(value any) error {
+		if err := r.Context().Err(); err != nil {
+			return err
+		}
+		return writeSpeechFrame(w, flusher, value)
 	}
-
 	rate := tts.SampleRate()
 	seq := 0
 	err = tts.SynthesizeStream(req.Text, voice, bornTTSOptions(req, speech),
@@ -107,13 +109,15 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 				if end > len(pcm) {
 					end = len(pcm)
 				}
-				writeFrame(map[string]any{
+				if err := writeFrame(map[string]any{
 					"type":  "tts_chunk",
 					"bytes": end - off,
 					"b64":   base64.StdEncoding.EncodeToString(pcm[off:end]),
 					"rate":  rate,
 					"seq":   seq,
-				})
+				}); err != nil {
+					return err
+				}
 				seq++
 			}
 			return nil
@@ -122,10 +126,14 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 		// Headers are already sent; signal failure in-band and omit the done
 		// frame so clients do not mistake a truncated stream for success.
 		log.Warn().Err(err).Str("voice", voice).Msg("born_tts_synthesize_failed")
-		writeFrame(map[string]any{"type": "error", "error": err.Error()})
+		_ = writeFrame(map[string]any{"type": "error", "error": "Could not synthesize speech."})
 		return
 	}
-	writeFrame(map[string]any{"type": "done", "rate": rate})
+	if seq == 0 {
+		_ = writeFrame(map[string]any{"type": "error", "error": "No speech generated."})
+		return
+	}
+	_ = writeFrame(map[string]any{"type": "done", "rate": rate})
 }
 
 // bornTTSOptions takes each control from the request when the caller supplied a

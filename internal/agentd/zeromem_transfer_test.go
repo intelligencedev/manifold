@@ -1,3 +1,5 @@
+//go:build memorypilot
+
 package agentd
 
 import (

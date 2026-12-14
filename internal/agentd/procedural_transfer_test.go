@@ -1,3 +1,5 @@
+//go:build memorypilot
+
 package agentd
 
 import (
@@ -391,4 +393,8 @@ func (r *proceduralReader) Chat(ctx context.Context, msgs []llm.Message, schema 
 	}
 	r.prompt = b.String()
 	return r.Provider.Chat(ctx, msgs, schema, model)
+}
+
+func pilotDecisions() config.DecisionsConfig {
+	return config.DecisionsConfig{Endpoint: os.Getenv("MANIFOLD_PILOT_DECISIONS_ENDPOINT"), Model: os.Getenv("MANIFOLD_PILOT_DECISIONS_MODEL")}
 }

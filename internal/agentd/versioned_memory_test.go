@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,7 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// MANIFOLD_PILOT_ORCHESTRATOR opts into running the configured primary model
+// With the memorypilot test tag, MANIFOLD_PILOT_ORCHESTRATOR opts into running the configured primary model
 // through the chat engine. Every query gets a fresh session and empty history.
 func TestVersionedMemoryFreshSessions(t *testing.T) {
 	ctx := t.Context()
@@ -211,7 +210,7 @@ func TestConflictingGateQuestionsInFreshSessions(t *testing.T) {
 	write("history", "birch", "informal", "user", "That one is actually cobalt.", 5)
 	write("other", "atlas", "foreign", "user", "I suggest violet for the release gate.", 6)
 	write("history", "birch", "later-question", "user", "What was the proposed release gate?", 7)
-	a := &app{cfg: &config.Config{Decisions: config.DecisionsConfig{Endpoint: os.Getenv("MANIFOLD_PILOT_DECISIONS_ENDPOINT"), Model: os.Getenv("MANIFOLD_PILOT_DECISIONS_MODEL")}}}
+	a := &app{cfg: &config.Config{Decisions: pilotDecisions()}}
 	modes := []string{"retrieval-only", "active"}
 	reader := pilotOrchestrator()
 	for _, mode := range modes {

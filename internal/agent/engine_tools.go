@@ -207,6 +207,14 @@ func (e *Engine) checkpointedToolResult(ctx context.Context, step int, tc llm.To
 		observability.LoggerWithTrace(ctx).Warn().Err(err).Str("tool", tc.Name).Str("tool_id", tc.ID).Int("step", step).Msg("engine_tool_checkpoint_load_failed")
 		return llm.Message{}, false
 	}
+	if found && browserCall(tc.Name, tc.Args) {
+		// Older checkpoints may contain observations. A retry must use neither
+		// their payload nor their image archive, even if the grant is still live.
+		checkpoint.Content = expiredBrowserResult
+		checkpoint.Images = nil
+		checkpoint.BrowserEvidence = true
+		return checkpoint, true
+	}
 	if found && e.Checkpointer != nil && (tc.Name == "run_cli" || tc.Name == "code_qa_run") {
 		var checks []memory.CheckEvidence
 		if restored, err := e.loadCheckpoint(ctx, toolCheckpointKey(step, tc.ID)+"/checks", &checks); restored && err == nil {
@@ -327,7 +335,7 @@ func (e *Engine) executeToolCallForStep(ctx context.Context, tc llm.ToolCall, st
 		}
 		saved := toolMsg
 		if browserCall(tc.Name, tc.Args) {
-			saved.Content = `{"error":"stale_browser_binding","reason":"observation expired; obtain fresh consent"}`
+			saved.Content = expiredBrowserResult
 			saved.Images = nil
 		}
 		if err := e.saveCheckpoint(ctx, toolCheckpointKey(step, tc.ID), saved); err != nil {
@@ -714,7 +722,9 @@ func browserCall(name string, args []byte) bool {
 		return true
 	}
 	for _, u := range uses.Tools {
-		if strings.Contains(u.Name, "browser") {
+		// Other accepted spellings (name, tool and tool_name) have no
+		// recipient_name. Keep ambiguous batches private as well.
+		if u.Name == "" || strings.Contains(u.Name, "browser") {
 			return true
 		}
 	}
@@ -747,7 +757,14 @@ func safeBrowserArgs(name string, args []byte) []byte {
 }
 
 func (e *Engine) emitToolResult(name string, args []byte, result []byte, toolID string) {
-	args = safeBrowserArgs(name, args)
+	if browserCall(name, args) {
+		args = []byte("{}")
+		if isToolErrorPayload(string(result)) {
+			result = []byte(`{"error":"browser operation failed"}`)
+		} else {
+			result = []byte(`{"browser":"private observation"}`)
+		}
+	}
 	if e.OnToolWithTitle != nil {
 		e.OnToolWithTitle(name, e.toolTitle(name), args, result, toolID)
 		return

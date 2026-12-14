@@ -298,7 +298,7 @@ func (e parallelExecution) executeOne(ctx context.Context, sem chan struct{}, ca
 	}
 	defer func() { <-sem }()
 
-	result, err := durable.Step(ctx, parallelChildStepKey(ctx, call), func(stepCtx context.Context) (callResult, error) {
+	execute := func(stepCtx context.Context) (callResult, error) {
 		dispatchCtx := stepCtx
 		if e.timeout > 0 {
 			var cancel context.CancelFunc
@@ -322,14 +322,36 @@ func (e parallelExecution) executeOne(ctx context.Context, sem chan struct{}, ca
 			return out, nil
 		}
 		return resultWithPayload(out, payload)
+	}
+	// A receipt belongs to the live turn. Persist only a tombstone for a
+	// completed browser operation so retries neither expose it nor repeat it.
+	var live *callResult
+	result, err := durable.Step(ctx, parallelChildStepKey(ctx, call), func(stepCtx context.Context) (callResult, error) {
+		out, err := execute(stepCtx)
+		if err != nil || call.toolName != "browser" {
+			return out, err
+		}
+		live = &out
+		return expiredBrowserChild(call), nil
 	})
 	if err != nil {
 		return callResult{}, "", err
+	}
+	if call.toolName == "browser" || result.ToolName == "browser" {
+		if live != nil {
+			result = *live
+		} else {
+			result = expiredBrowserChild(call)
+		}
 	}
 	if result.Error != "" {
 		return result, fmt.Sprintf("%s: %s", result.ToolName, result.Error), nil
 	}
 	return result, "", nil
+}
+
+func expiredBrowserChild(call preparedParallelCall) callResult {
+	return callResult{RecipientName: "functions.browser", ToolName: "browser", ToolCallID: call.toolCallID, Error: "stale_browser_binding"}
 }
 
 func (e parallelExecution) dispatch(ctx context.Context, call preparedParallelCall) ([]byte, error) {

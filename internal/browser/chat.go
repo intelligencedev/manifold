@@ -102,7 +102,7 @@ func WithCall(ctx context.Context, id string) context.Context {
 }
 
 // TakeResult materializes an observation exactly once, for its originating
-// engine turn. Nested durable step payloads only carry the opaque receipt.
+// engine turn. Durable steps retain only an expired-result marker.
 func TakeResult(ctx context.Context, payload []byte) ([]byte, []byte) {
 	t, _ := ctx.Value(runKey{}).(*turn)
 	var receipt struct {

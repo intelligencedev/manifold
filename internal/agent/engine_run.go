@@ -47,7 +47,9 @@ func (template *Engine) invoke(ctx context.Context, userInput string, history []
 	e.bindChatChrome(ctx)
 	e.bindChromeDelegation(ctx)
 	ctx = newResultContext(ctx)
-	e.recordUserObservation(userInput, history)
+	if !hasBrowserHistory(history) {
+		e.recordUserObservation(userInput, history)
+	}
 	e.evidenceMessage = ""
 	e.memoryCandidates = nil
 	ctx = context.WithValue(ctx, checkLogKey{}, &runCheckLog{})
@@ -56,7 +58,7 @@ func (template *Engine) invoke(ctx context.Context, userInput string, history []
 	var err error
 	var reasoningTrace []string
 	defer func() {
-		if browser.Used(ctx) {
+		if browser.Used(ctx) || hasBrowserHistory(history) {
 			return
 		}
 		e.recordMemoryEpisode(ctx, runEpisodeRecord{
@@ -120,7 +122,7 @@ func (e *Engine) prepareRunMessages(ctx context.Context, userInput string, histo
 		return compactScreenshots(ctx, msgs), nil
 	}
 
-	msgs = BuildInitialLLMMessages(e.System, userInput, history)
+	msgs = BuildInitialLLMMessages(e.System, userInput, privateBrowserHistory(history))
 	e.emitContextMetrics(ctx, msgs, ContextMetricPhaseAssembled, nil, 0)
 	msgs = AddRuntimeContextToCurrentUserMessage(msgs, e.UserPromptContext)
 	e.emitContextMetrics(ctx, msgs, ContextMetricPhaseRuntimeAdded, nil, 0)

@@ -38,7 +38,7 @@ func compactScreenshots(ctx context.Context, msgs []llm.Message) []llm.Message {
 			inBatch = false
 			continue
 		}
-		if len(m.Images) == 0 || m.ToolID == "" {
+		if m.BrowserEvidence || len(m.Images) == 0 || m.ToolID == "" {
 			continue
 		}
 		if !inBatch {

@@ -46,7 +46,7 @@ func (e *Engine) emitLLMRequest(ctx context.Context, msgs []llm.Message, schemas
 	if e.OnRenderedEvidence != nil {
 		e.OnRenderedEvidence(rendered)
 	}
-	if e.OnLLMRequest == nil || browser.Used(ctx) {
+	if e.OnLLMRequest == nil || browser.Used(ctx) || hasBrowserHistory(msgs) {
 		return ""
 	}
 	id := uuid.NewString()

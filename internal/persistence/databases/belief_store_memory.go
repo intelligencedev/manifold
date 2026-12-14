@@ -48,11 +48,10 @@ func (s *memBeliefStore) EnsureScope(_ context.Context, scope belief.Scope) (bel
 	scope.Kind = normalizeScopeKind(scope.Kind)
 	scope.Path = strings.TrimSpace(scope.Path)
 	indexKey := beliefScopeIndexKey(scope.TenantID, scope.Kind, scope.Path)
-	if id, ok := s.scopeIndex[indexKey]; ok {
-		return cloneBeliefScope(s.scopes[id]), nil
-	}
-
 	now := time.Now().UTC()
+	if id, ok := s.scopeIndex[indexKey]; ok {
+		scope.ID, scope.CreatedAt = id, s.scopes[id].CreatedAt
+	}
 	if strings.TrimSpace(scope.ID) == "" {
 		scope.ID = uuid.NewString()
 	}

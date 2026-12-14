@@ -146,6 +146,14 @@ func encodeStoredMemoryEntry(entry *memory.MemoryEntry) (storedMemoryEntry, erro
 		scope = string(memory.MemoryScopeSession)
 	}
 
+	// SQLite orders and expires memories by comparing this text, so every row
+	// must carry the same zone.
+	var expiresAt *time.Time
+	if entry.ExpiresAt != nil {
+		utc := entry.ExpiresAt.UTC()
+		expiresAt = &utc
+	}
+
 	return storedMemoryEntry{
 		ProjectID:          entry.SourceProject(),
 		ID:                 parsedID,
@@ -161,11 +169,11 @@ func encodeStoredMemoryEntry(entry *memory.MemoryEntry) (storedMemoryEntry, erro
 		MemoryType:         string(entry.MemoryType),
 		StrategyCard:       entry.StrategyCard,
 		Scope:              scope,
-		ExpiresAt:          entry.ExpiresAt,
+		ExpiresAt:          expiresAt,
 		AccessCount:        entry.AccessCount,
-		LastAccessedAt:     lastAccessedAt,
+		LastAccessedAt:     lastAccessedAt.UTC(),
 		RelevanceScore:     entry.RelevanceScore,
-		CreatedAt:          createdAt,
+		CreatedAt:          createdAt.UTC(),
 	}, nil
 }
 

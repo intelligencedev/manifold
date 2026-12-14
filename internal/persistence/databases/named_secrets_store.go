@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -63,8 +64,9 @@ type memNamedSecret struct {
 }
 
 type memNamedSecretsStore struct {
-	mu sync.RWMutex
-	m  map[int64]map[string]memNamedSecret
+	mu     sync.RWMutex
+	m      map[int64]map[string]memNamedSecret
+	lastID int64
 }
 
 func (s *memNamedSecretsStore) Init(ctx context.Context) error { return nil }
@@ -79,6 +81,9 @@ func (s *memNamedSecretsStore) List(ctx context.Context, userID int64) ([]persis
 		meta.HasValue = strings.TrimSpace(item.value) != ""
 		out = append(out, meta)
 	}
+	slices.SortFunc(out, func(a, b persistence.NamedSecret) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
 	return out, nil
 }
 
@@ -127,14 +132,16 @@ func (s *memNamedSecretsStore) Upsert(ctx context.Context, userID int64, secret 
 		UpdatedAt:   now,
 	}
 	if !ok {
-		meta.ID = int64(len(s.m[userID]) + 1)
+		if strings.TrimSpace(value) == "" {
+			return persistence.NamedSecret{}, errors.New("value required")
+		}
+		s.lastID++
+		meta.ID = s.lastID
 		meta.CreatedAt = now
 	}
 	storedValue := existing.value
-	if strings.TrimSpace(value) != "" {
-		storedValue = value
-	} else if !ok {
-		return persistence.NamedSecret{}, errors.New("value required")
+	if trimmed := strings.TrimSpace(value); trimmed != "" {
+		storedValue = trimmed
 	}
 	meta.HasValue = strings.TrimSpace(storedValue) != ""
 	s.m[userID][name] = memNamedSecret{meta: meta, value: storedValue}

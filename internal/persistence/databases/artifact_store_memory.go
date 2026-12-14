@@ -34,7 +34,6 @@ func (s *memArtifactStore) UpsertArtifact(_ context.Context, item artifact.Artif
 	for id, existing := range s.artifacts {
 		if existing.TenantID == item.TenantID && existing.Kind == item.Kind && existing.ExternalID == item.ExternalID && existing.ContentHash == item.ContentHash {
 			item.ID = id
-			item.CapturedAt = existing.CapturedAt
 			s.artifacts[id] = cloneArtifact(item)
 			return cloneArtifact(item), nil
 		}

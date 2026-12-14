@@ -1,12 +1,14 @@
 package databases
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -421,6 +423,10 @@ func scanSQLiteEvolvingRows(rows *sql.Rows) ([]*memory.MemoryEntry, error) {
 		}
 		out = append(out, entry)
 	}
+	// Older rows hold the writer's local time, which SQL can only sort as text.
+	slices.SortStableFunc(out, func(a, b *memory.MemoryEntry) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
+	})
 	return out, rows.Err()
 }
 

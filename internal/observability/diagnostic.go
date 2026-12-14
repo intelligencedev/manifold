@@ -92,6 +92,7 @@ func logCorrelation(ctx context.Context) signals.Correlation {
 type description struct{ component, message string }
 
 var descriptions = map[signals.Name]description{
+	"browser.unavailable":           {"browser", "Managed browsing unavailable"},
 	signals.NameToolEnded:           {"tools", "Tool dispatch ended."},
 	"mcp.auth.required":             {"mcp", "Sign in to connect the MCP server."},
 	"mcp.refresh.failed":            {"mcp", "MCP credential refresh failed."},

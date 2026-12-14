@@ -10,6 +10,11 @@
       Could not confirm the saved preferences. Reload before trying again.
     </p>
     <p v-else-if="busy" role="status">Checking browser settings…</p>
+    <p v-else-if="unavailable" role="status">
+      Isolated Chromium could not start. Chat is still available. Restore the
+      approved runtime and restart Manifold to retry. Site permissions stay
+      unchanged.
+    </p>
     <p v-else-if="!settings">
       Disabled on this host. Managed browsing requires an approved headless
       shell and a list of allowed websites in the host configuration.
@@ -104,6 +109,7 @@ async function checkSafari() {
   }
 }
 const settings = ref<BrowserSettings>();
+const unavailable = ref(false);
 const busy = ref(true),
   saved = ref(false),
   error = ref(false);
@@ -112,9 +118,11 @@ async function refresh(save: boolean) {
   error.value = false;
   saved.value = false;
   try {
-    settings.value = await browserSettings(
+    const result = await browserSettings(
       save ? settings.value?.preferences : undefined,
     );
+    unavailable.value = !!result && "unavailable" in result;
+    settings.value = result && "preferences" in result ? result : undefined;
     saved.value = save && !!settings.value;
   } catch {
     error.value = true;

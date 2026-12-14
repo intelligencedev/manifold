@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"encoding/base64"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
@@ -58,4 +59,42 @@ func TestNewAppReleasesDatabaseOnFailure(t *testing.T) {
 			assert.NoFileExists(t, cfg.Databases.SQLite.Path+"-wal")
 		})
 	}
+}
+
+func TestOptionalBrowserFailureKeepsChatAvailable(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("MANIFOLD_CONFIG", filepath.Join(dir, "missing.yaml"))
+	t.Setenv("MANIFOLD_SECRETS_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	t.Chdir(dir)
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	cfg.Workdir = dir
+	cfg.Databases.SQLite.Path = filepath.Join(dir, "chat.db")
+	cfg.Browser = config.BrowserConfig{Enabled: true, Headless: config.BrowserRoute{
+		Enabled: true, Shell: filepath.Join(dir, "private-missing", "chrome-headless-shell"),
+		Origins: []string{"https://private.invalid"},
+	}}
+	a, err := newApp(t.Context(), &cfg, nil, "")
+	require.NoError(t, err)
+	defer a.close()
+	require.Nil(t, a.browserChat)
+	require.Nil(t, a.chromeBrowser)
+	require.Nil(t, a.safariSessions)
+	_, err = a.chatStore.EnsureSession(t.Context(), nil, "plain", "Chat")
+	require.NoError(t, err)
+	for _, method := range []string{"GET", "PATCH"} {
+		w := httptest.NewRecorder()
+		a.browserSettings(w, httptest.NewRequestWithContext(t.Context(), method, "/api/browser/settings", nil))
+		if method == "GET" {
+			require.Equal(t, 200, w.Code)
+			require.JSONEq(t, `{"unavailable":true}`, w.Body.String())
+		} else {
+			require.Equal(t, 503, w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	a.browserSession(w, httptest.NewRequestWithContext(t.Context(), "POST", "/api/browser/session?session_id=plain", nil))
+	require.Equal(t, 204, w.Code)
 }

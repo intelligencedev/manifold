@@ -72,7 +72,9 @@ export async function browserSettings(
   data?: BrowserPreferences,
   signal?: AbortSignal,
 ) {
-  const response = await apiClient.request<BrowserSettings>({
+  const response = await apiClient.request<
+    BrowserSettings | { unavailable: true }
+  >({
     url: "/browser/settings",
     signal,
     method: data ? "PATCH" : "GET",

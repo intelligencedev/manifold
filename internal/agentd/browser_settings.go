@@ -20,8 +20,18 @@ func (a *app) browserSettings(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	if a.browserChat == nil || !a.cfg.Browser.AllowsRoute("headless") {
+	if !a.cfg.Browser.AllowsRoute("headless") {
 		w.WriteHeader(204)
+		return
+	}
+	if a.browserChat == nil {
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(struct {
+				Unavailable bool `json:"unavailable"`
+			}{true})
+		} else {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
 		return
 	}
 	switch r.Method {

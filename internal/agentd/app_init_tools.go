@@ -64,7 +64,7 @@ func newDesktopChrome(cfg *config.Config, db *sql.DB) *browser.Chrome {
 }
 
 func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Client, llm llmpkg.Provider, mgr databases.Manager) (appTooling, error) {
-	// Both steps that can fail come before anything that has to be closed.
+	// Finish required validation before allocating tools that need cleanup.
 	ragOpts, err := buildRAGOptions(ctx, cfg, httpClient, llm)
 	if err != nil {
 		return appTooling{}, err
@@ -75,7 +75,13 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	if cfg.Browser.AllowsRoute("headless") {
 		browserChat, err = initBrowserChat(ctx, mgr.SQLite, cfg.Browser.Headless)
 		if err != nil {
-			return appTooling{}, fmt.Errorf("managed browser: %w", err)
+			if ctx.Err() != nil {
+				return appTooling{}, ctx.Err()
+			}
+			// This optional route stays closed. Never substitute another driver
+			// or clear persisted site restrictions after a failed initialization.
+			browserChat = nil
+			log.Warn().Str("event", "browser.unavailable").Msg("Managed browsing unavailable")
 		}
 	}
 	chromeBrowser := newDesktopChrome(cfg, mgr.SQLite)

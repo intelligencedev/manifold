@@ -34,6 +34,9 @@
       </div>
     </header>
 
+    <p v-if="loadError" role="alert" class="text-sm text-destructive">
+      {{ loadError }}
+    </p>
     <MassStudyForm
       v-if="showCreate && defaults"
       :specialists="specialistNames"
@@ -197,16 +200,19 @@
                 </button>
               </div>
               <p
-                v-if="selected.lastError"
+                v-if="!selected.running && selected.lastError"
+                role="alert"
                 class="mt-2 text-sm text-destructive"
               >
                 {{ selected.lastError }}
               </p>
               <p
-                v-else-if="selected.lastPhase"
+                v-else-if="!selected.running && selected.lastPhase"
+                role="status"
+                aria-label="Stage result"
                 class="mt-2 text-xs text-subtle-foreground"
               >
-                Last stage: {{ selected.lastPhase }}
+                <strong>{{ selected.lastPhase }}</strong> · {{ stageSummary }}
               </p>
             </div>
 
@@ -386,6 +392,10 @@ const loadingList = ref(false);
 const creating = ref(false);
 const advancing = ref(false);
 const showCreate = ref(false);
+const loadError = ref("");
+let detailVersion = 0;
+let listVersion = 0;
+let disposed = false;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
 const phases = computed(
@@ -402,6 +412,42 @@ const phases = computed(
     ],
 );
 
+// Keep model responses, prompts and generated examples out of status messages.
+const stageSummary = computed(() => {
+  const detail = selected.value;
+  const value = detail?.lastResult;
+  if (!detail || !value || typeof value !== "object") return "Complete";
+  if (Array.isArray(value)) {
+    if (detail.lastPhase === "collect") return `${value.length} runs collected`;
+    if (detail.lastPhase === "rank") return `${value.length} pairs compared`;
+    return "Complete";
+  }
+  const fields = value as Record<string, unknown>;
+  const count = (key: string) => {
+    const field = fields[key];
+    if (Array.isArray(field)) return field.length;
+    return typeof field === "number" &&
+      Number.isSafeInteger(field) &&
+      field >= 0
+      ? field
+      : "—";
+  };
+  switch (detail.lastPhase) {
+    case "plan":
+      return `Estimate only. No model calls. ${count("searchRuns")} search runs, ${count("searchComparisons")} search comparisons, ${count("collectRuns")} collection runs and ${count("rankPairs")} ranking pairs. Target split of ${count("selectedTrain")} training and ${count("selectedVal")} validation runs.`;
+    case "select":
+      return `${count("train")} training and ${count("val")} validation runs`;
+    case "render":
+      return `${count("train")} training and ${count("val")} validation examples`;
+    case "export":
+      return `Saved ${count("trainExamples")} training and ${count("valExamples")} validation examples`;
+    case "report":
+      return `${count("collectedRuns")} runs in this study`;
+    default:
+      return "Complete";
+  }
+});
+
 const route = useRoute();
 
 onMounted(async () => {
@@ -413,23 +459,34 @@ onMounted(async () => {
   ]);
 });
 
-onBeforeUnmount(stopPolling);
+onBeforeUnmount(() => {
+  disposed = true;
+  stopPolling();
+});
 
 async function loadStudies(preferredId?: string) {
+  const version = ++listVersion;
+  const selection = detailVersion;
   loadingList.value = true;
+  loadError.value = "";
   try {
-    studies.value = await listMassStudies();
+    const next = await listMassStudies();
+    if (disposed || version !== listVersion) return;
+    studies.value = next;
+    if (selection !== detailVersion) return;
     const target =
       preferredId && studies.value.some((s) => s.id === preferredId)
         ? preferredId
-        : !selected.value && studies.value.length
-          ? studies.value[0].id
-          : "";
+        : (selected.value?.study.id ?? studies.value[0]?.id);
     if (target) {
       await selectStudy(target);
     }
+  } catch {
+    if (version === listVersion)
+      loadError.value =
+        "Could not read the study list. Check storage and refresh.";
   } finally {
-    loadingList.value = false;
+    if (version === listVersion) loadingList.value = false;
   }
 }
 
@@ -452,8 +509,22 @@ async function loadSpecialists() {
 }
 
 async function selectStudy(id: string) {
-  selected.value = await fetchMassStudy(id);
-  schedulePoll();
+  if (disposed) return;
+  const version = ++detailVersion;
+  stopPolling();
+  loadError.value = "";
+  try {
+    const next = await fetchMassStudy(id);
+    if (disposed || version !== detailVersion) return;
+    selected.value = next;
+    studies.value = studies.value.map((study) =>
+      study.id === id ? next.study : study,
+    );
+    if (next.running) pollTimer = setTimeout(() => void selectStudy(id), 3000);
+  } catch {
+    if (version === detailVersion)
+      loadError.value = "Could not read the study. Refresh to retry.";
+  }
 }
 
 async function createStudy(req: MassCreateStudyRequest) {
@@ -461,8 +532,7 @@ async function createStudy(req: MassCreateStudyRequest) {
   try {
     await createMassStudy(req);
     showCreate.value = false;
-    await loadStudies();
-    await selectStudy(req.id);
+    await loadStudies(req.id);
   } catch (e: any) {
     await alertDialog(
       e?.response?.data || e?.message || "Failed to create study",
@@ -473,30 +543,19 @@ async function createStudy(req: MassCreateStudyRequest) {
 }
 
 async function runPhase(phase: string) {
-  if (!selected.value) return;
+  if (!selected.value || selected.value.running || advancing.value) return;
+  const id = selected.value.study.id;
+  const version = detailVersion;
   advancing.value = true;
   try {
-    await advanceMassStudy(selected.value.study.id, phase);
-    await selectStudy(selected.value.study.id);
+    await advanceMassStudy(id, phase);
+    if (version === detailVersion) await selectStudy(id);
   } catch (e: any) {
     await alertDialog(
       e?.response?.data || e?.message || `Failed to run ${phase}`,
     );
   } finally {
     advancing.value = false;
-  }
-}
-
-function schedulePoll() {
-  stopPolling();
-  if (selected.value?.running) {
-    pollTimer = setTimeout(async () => {
-      if (selected.value) {
-        selected.value = await fetchMassStudy(selected.value.study.id);
-        await loadStudies();
-      }
-      schedulePoll();
-    }, 3000);
   }
 }
 

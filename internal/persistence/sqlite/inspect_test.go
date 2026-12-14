@@ -209,3 +209,23 @@ func TestInspectNeedsAnAbsolutePath(t *testing.T) {
 	assert.Equal(t, StateFailed, result.State)
 	assert.NoFileExists(t, "manifold.db")
 }
+
+func TestCheckContentsRejectsInvalidRowsPrivately(t *testing.T) {
+	t.Parallel()
+	path := profileCopy(t, false)
+	db, err := Open(t.Context(), Config{Path: path})
+	require.NoError(t, err)
+	require.NoError(t, CheckContents(t.Context(), db))
+	_, err = db.ExecContext(t.Context(), "CREATE TABLE private_table_marker(n INTEGER CHECK(n>0)); PRAGMA ignore_check_constraints=ON; INSERT INTO private_table_marker VALUES(0); PRAGMA ignore_check_constraints=OFF")
+	require.NoError(t, err)
+	err = CheckContents(t.Context(), db)
+	require.ErrorIs(t, err, errDamaged)
+	require.NotContains(t, err.Error(), "private_table_marker")
+	require.Equal(t, StateDamaged, classify(t.Context(), err))
+	require.NoError(t, db.Close())
+	require.Error(t, CheckContents(t.Context(), db))
+	before := snapshot(t, filepath.Dir(path))
+	result := Inspect(t.Context(), path)
+	require.NotContains(t, result.Detail, "private_table_marker")
+	require.Equal(t, before, snapshot(t, filepath.Dir(path)))
+}

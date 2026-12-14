@@ -74,7 +74,7 @@ func TestRecovery(t *testing.T) {
 			presses: []string{checkStorageButton, saveReportButton, backButton, checkCopyButton, backButton, quitButton},
 			storage: fakeStorage{profile: damaged, selected: healthy, saved: "/reports/r.json"},
 			calls:   []string{"profile", "save", "copy"},
-			shown:   []string{"could not start", "is damaged", "Report saved: /reports/r.json", "is damaged", "readable and complete", "could not start"},
+			shown:   []string{"could not start", "is damaged", "Report saved: /reports/r.json", "is damaged", "readable. Text search and vector search passed", "could not start"},
 		},
 		{
 			name:    "no copy chosen",
@@ -159,7 +159,7 @@ func TestDescribeStorage(t *testing.T) {
 	t.Parallel()
 	path := "/home/manifold.db"
 	tests := map[sqlite.State]string{
-		sqlite.StateOK:           "readable and complete.\n\n/home/manifold.db\n1.5 KB, 3 tables, wal journal.",
+		sqlite.StateOK:           "readable. Text search and vector search passed.\n\n/home/manifold.db\n1.5 KB, 3 tables, wal journal.",
 		sqlite.StateMissing:      "no database at\n/home/manifold.db",
 		sqlite.StateLocked:       "Another program is using",
 		sqlite.StateIncompatible: "This is not a SQLite database.",

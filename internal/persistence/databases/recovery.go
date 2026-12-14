@@ -35,6 +35,9 @@ func PrepareRecovery(ctx context.Context, path string, codec secrets.Codec) (sum
 		return summary, err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
+	if err = sqlite.CheckContents(ctx, db); err != nil {
+		return summary, err
+	}
 	if err = checkReferences(ctx, db, codec, &summary); err != nil {
 		return summary, errors.New("cannot verify encrypted records or linked artifacts")
 	}

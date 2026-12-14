@@ -154,12 +154,8 @@ func (i *Inspection) read(ctx context.Context, path string, alone bool) error {
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type = 'table'`).Scan(&i.Tables); err != nil {
 		return fmt.Errorf("read the table list: %w", err)
 	}
-	problems, err := quickCheck(ctx, db)
-	if err != nil {
+	if err := checkResult(ctx, db, "PRAGMA quick_check(1)"); err != nil {
 		return fmt.Errorf("check the contents: %w", err)
-	}
-	if len(problems) > 0 {
-		return &damageError{problems}
 	}
 	err = db.QueryRowContext(ctx, `SELECT count(*) FROM manifold_schema_migrations`).Scan(&i.Migrations)
 	if err != nil && strings.Contains(err.Error(), "no such table") {
@@ -183,39 +179,33 @@ func (i *Inspection) read(ctx context.Context, path string, alone bool) error {
 
 var errNotManifold = errors.New("this SQLite database was not made by Manifold")
 
-type damageError struct{ problems []string }
+var errDamaged = errors.New("SQLite found inconsistent database contents")
 
-func (e *damageError) Error() string {
-	return "SQLite reports damage: " + strings.Join(e.problems, "; ")
+// CheckContents verifies the indexes and row constraints of a writable
+// recovery copy. SQLite can omit CHECK constraints on read-only connections,
+// so Inspect alone cannot establish that a snapshot is safe to restore.
+func CheckContents(ctx context.Context, db *sql.DB) error {
+	return checkResult(ctx, db, "PRAGMA integrity_check(1)")
 }
 
-// quickCheck returns what SQLite finds wrong with the file, at most ten items.
-func quickCheck(ctx context.Context, db *sql.DB) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `PRAGMA quick_check(10)`)
-	if err != nil {
-		return nil, err
+func checkResult(ctx context.Context, db *sql.DB, query string) error {
+	var result string
+	if err := db.QueryRowContext(ctx, query).Scan(&result); err != nil {
+		return err
 	}
-	defer func() { _ = rows.Close() }()
-	var problems []string
-	for rows.Next() {
-		var line string
-		if err := rows.Scan(&line); err != nil {
-			return nil, err
-		}
-		if line != "ok" {
-			problems = append(problems, line)
-		}
+	// SQLite diagnostics can contain private table names and values.
+	if result != "ok" {
+		return errDamaged
 	}
-	return problems, rows.Err()
+	return nil
 }
 
 func classify(ctx context.Context, err error) State {
-	var damage *damageError
 	var code sqlite3.ErrorCode
 	switch {
 	case ctx.Err() != nil:
 		return StateTimeout
-	case errors.As(err, &damage):
+	case errors.Is(err, errDamaged):
 		return StateDamaged
 	case errors.Is(err, errNotManifold):
 		return StateIncompatible

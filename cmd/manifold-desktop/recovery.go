@@ -150,7 +150,7 @@ func (r recovery) check(ctx context.Context, inspect func(context.Context) (*sql
 func describeStorage(result *sqlite.Inspection) string {
 	switch result.State {
 	case sqlite.StateOK:
-		return fmt.Sprintf("The database is readable and complete.\n\n%s\n%s, %d tables, %s journal.",
+		return fmt.Sprintf("The database is readable. Text search and vector search passed.\n\n%s\n%s, %d tables, %s journal.",
 			result.Path, formatSize(result.SizeBytes), result.Tables, result.JournalMode)
 	case sqlite.StateMissing:
 		return fmt.Sprintf("There is no database at\n%s\n\nManifold creates one when it next starts normally.", result.Path)

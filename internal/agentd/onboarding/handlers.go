@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -115,12 +116,18 @@ func CompleteHandler(deps Deps) http.HandlerFunc {
 			}
 		}
 
-		var req CompleteRequest
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		// Read the entire bounded request before a connection check or a
+		// credential write. A valid first value may still have a trailing body.
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+		if deps.Desktop {
+			decoder.DisallowUnknownFields()
+		}
+		var req *CompleteRequest
+		if decoder.Decode(&req) != nil || req == nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid setup payload"))
 			return
 		}
-		if err := deps.ApplyComplete(r.Context(), req); err != nil {
+		if err := deps.ApplyComplete(r.Context(), *req); err != nil {
 			if e, ok := err.(interface{ InferenceRequired() bool }); ok && e.InferenceRequired() {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "inferenceRequired": true})
 				return

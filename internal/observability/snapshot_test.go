@@ -65,3 +65,36 @@ func TestSnapshotNoInventedRate(t *testing.T) {
 	require.False(t, snap.Persistent)
 	require.Nil(t, snap.FirstVisible.P95)
 }
+
+func TestUpgradeKeepsCountersAndSeparatesToolClasses(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	h, err := openHistory(t.Context(), home)
+	require.NoError(t, err)
+	now := time.Now().UTC()
+	require.NoError(t, h.write(t.Context(), now, []logRecord{historyFixture(t, now)}))
+	for _, q := range []string{"DROP INDEX detail_kind", "ALTER TABLE bucket RENAME COLUMN family TO provider", "PRAGMA user_version=1"} {
+		_, err = h.db.ExecContext(t.Context(), q)
+		require.NoError(t, err)
+	}
+	require.NoError(t, h.db.Close())
+	h, err = openHistory(t.Context(), home)
+	require.NoError(t, err)
+	defer h.db.Close()
+	r := makeRecorder()
+	r.history.Store(h)
+	var batch []logRecord
+	for range 20 {
+		record, ok := signalRecord(t.Context(), signals.ToolEnded{Class: signals.ToolBrowser, Outcome: signals.OutcomeFailed, Duration: time.Second, Error: signals.ErrUnknown})
+		require.True(t, ok)
+		batch = append(batch, record)
+	}
+	require.NoError(t, h.write(t.Context(), now, batch))
+	snap, err := r.Overview(t.Context(), "1h")
+	require.NoError(t, err)
+	require.Equal(t, int64(15), snap.Measured.Input)
+	require.Len(t, snap.Tools, 1)
+	require.Equal(t, int64(20), snap.Tools[0].Failed)
+	require.NotNil(t, snap.Tools[0].P95)
+	require.Equal(t, signals.ToolBrowser, snap.Tools[0].Class)
+}

@@ -79,7 +79,7 @@ func (h *history) initialize(ctx context.Context) error {
 			return err
 		}
 	}
-	if !(id == historyID && version == 1 || id == 0 && version == 0 && tables == 0) {
+	if !(id == historyID && (version == 1 || version == 2) || id == 0 && version == 0 && tables == 0) {
 		return errors.New("unsupported diagnostics database")
 	}
 	for _, q := range []string{"PRAGMA journal_mode=DELETE", "PRAGMA secure_delete=ON", "PRAGMA max_page_count=" + strconv.Itoa(historyBytes/pageSize)} {
@@ -87,7 +87,7 @@ func (h *history) initialize(ctx context.Context) error {
 			return err
 		}
 	}
-	if version == 1 {
+	if version == 2 {
 		return nil
 	}
 	tx, err := h.db.BeginTx(ctx, nil)
@@ -95,9 +95,8 @@ func (h *history) initialize(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range []string{
+	ddl := []string{
 		"PRAGMA application_id=" + strconv.Itoa(historyID),
-		"PRAGMA user_version=1",
 		"CREATE TABLE receipt (key TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID",
 		"CREATE INDEX receipt_age ON receipt(at)",
 		"CREATE TABLE detail (id TEXT PRIMARY KEY, at INTEGER NOT NULL, run TEXT NOT NULL, line BLOB NOT NULL) WITHOUT ROWID",
@@ -106,8 +105,13 @@ func (h *history) initialize(ctx context.Context) error {
 		"CREATE TABLE span (id TEXT PRIMARY KEY, at INTEGER NOT NULL, trace TEXT, span TEXT, parent TEXT) WITHOUT ROWID",
 		"CREATE INDEX span_age ON span(at)",
 		"CREATE INDEX span_trace ON span(trace,at,id)",
-		"CREATE TABLE bucket (at INTEGER, resolution INTEGER, event TEXT, outcome TEXT, provider TEXT, usage TEXT, band INTEGER, n INTEGER, input INTEGER, output INTEGER, cached INTEGER, reasoning INTEGER, PRIMARY KEY(at,resolution,event,outcome,provider,usage,band)) WITHOUT ROWID",
-	} {
+		"CREATE TABLE bucket (at INTEGER, resolution INTEGER, event TEXT, outcome TEXT, family TEXT, usage TEXT, band INTEGER, n INTEGER, input INTEGER, output INTEGER, cached INTEGER, reasoning INTEGER, PRIMARY KEY(at,resolution,event,outcome,family,usage,band)) WITHOUT ROWID",
+	}
+	if version == 1 {
+		ddl = []string{"ALTER TABLE bucket RENAME COLUMN provider TO family"}
+	}
+	ddl = append(ddl, "CREATE INDEX detail_kind ON detail(json_extract(CAST(line AS TEXT),'$.event'),at,id)", "PRAGMA user_version=2")
+	for _, q := range ddl {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
 		}
@@ -198,7 +202,11 @@ func storeRecord(ctx context.Context, tx *sql.Tx, now time.Time, r logRecord) er
 			band++
 		}
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO bucket VALUES(?,?,?,?,?,?,?,1,?,?,?,?)"+mergeBucket, r.Time.Truncate(resolution).Unix(), int(resolution/time.Second), r.Event, r.Outcome, r.Provider, r.Usage, band, r.Input, r.Output, r.Cached, r.Reasoning)
+	family := string(r.Provider)
+	if r.Event == signals.NameToolEnded {
+		family = string(r.Tool)
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO bucket VALUES(?,?,?,?,?,?,?,1,?,?,?,?)"+mergeBucket, r.Time.Truncate(resolution).Unix(), int(resolution/time.Second), r.Event, r.Outcome, family, r.Usage, band, r.Input, r.Output, r.Cached, r.Reasoning)
 	return err
 }
 
@@ -213,7 +221,7 @@ func expire(ctx context.Context, tx *sql.Tx, now time.Time) error {
 		{"DELETE FROM span WHERE at<?", now.Add(-72 * time.Hour).UnixMicro()},
 		{"DELETE FROM detail WHERE at<?", now.Add(-7 * 24 * time.Hour).UnixMicro()},
 		{"DELETE FROM bucket WHERE at<?", oldest.Truncate(time.Hour).Unix()},
-		{"INSERT INTO bucket SELECT (at/3600)*3600,3600,event,outcome,provider,usage,band,sum(n),sum(input),sum(output),sum(cached),sum(reasoning) FROM bucket WHERE resolution=60 AND at<? GROUP BY (at/3600),event,outcome,provider,usage,band" + mergeBucket, cutoff},
+		{"INSERT INTO bucket SELECT (at/3600)*3600,3600,event,outcome,family,usage,band,sum(n),sum(input),sum(output),sum(cached),sum(reasoning) FROM bucket WHERE resolution=60 AND at<? GROUP BY (at/3600),event,outcome,family,usage,band" + mergeBucket, cutoff},
 		{"DELETE FROM bucket WHERE resolution=60 AND at<?", cutoff},
 	} {
 		if _, err := tx.ExecContext(ctx, q.sql, q.cutoff); err != nil {

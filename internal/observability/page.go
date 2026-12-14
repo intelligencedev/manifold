@@ -85,7 +85,7 @@ func (r *LogRecorder) Events(ctx context.Context, q EventQuery) (EventPage, erro
 			args = append(args, q.Run)
 		}
 		if q.Kind != "" {
-			sql += " AND json_extract(d.line,'$.event')=?"
+			sql += " AND json_extract(CAST(d.line AS TEXT),'$.event')=?"
 			args = append(args, q.Kind)
 		}
 		sql += " ORDER BY d.at DESC,d.id DESC LIMIT ?"

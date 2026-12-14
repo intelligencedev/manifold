@@ -24,6 +24,7 @@ var windows = map[string]struct{ period, step time.Duration }{
 // Snapshot contains observations in one half-open time window. A nil rate
 // or latency means there were too few samples to display the measure.
 type Snapshot struct {
+	Tools          []ToolSummary   `json:"tools"`
 	AsOf           time.Time       `json:"asOf"`
 	RequestedStart time.Time       `json:"requestedStart"`
 	Start          time.Time       `json:"start"`
@@ -44,6 +45,12 @@ type Snapshot struct {
 	Estimated      Counts          `json:"estimated"`
 	Missing        int64           `json:"missingUsage"`
 	Points         []Point         `json:"points"`
+}
+
+type ToolSummary struct {
+	Class signals.ToolClass `json:"class"`
+	Outcomes
+	Latency
 }
 
 type Point struct {
@@ -123,7 +130,7 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 	now := time.Now().UTC()
 	start := now.Add(-w.period).Truncate(w.step)
 	s := Snapshot{AsOf: now, RequestedStart: now.Add(-w.period), Start: start, Resolution: int(w.step / time.Second),
-		Degraded: r.degraded.Load(), Dropped: r.Dropped(), Queued: len(r.queue), Providers: []ProviderUsage{}}
+		Degraded: r.degraded.Load(), Dropped: r.Dropped(), Queued: len(r.queue), Tools: []ToolSummary{}, Providers: []ProviderUsage{}}
 	h := r.history.Load()
 	if h == nil {
 		s.Partial = true
@@ -145,12 +152,13 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 		s.Oldest, s.Latest = &from, &to
 	}
 	s.Partial = s.Degraded || s.Dropped != 0 || s.Oldest == nil || s.Oldest.After(start)
+	toolHist := map[signals.ToolClass]*rollup.Histogram{}
 	hist := make([]*rollup.Histogram, 0, 61)
 	for at := start; at.Before(now); at = at.Add(w.step) {
 		s.Points = append(s.Points, Point{At: at})
 		hist = append(hist, rollup.NewDurationHistogram())
 	}
-	rows, err := h.db.QueryContext(ctx, "SELECT at,event,outcome,provider,usage,band,n,input,output,cached,reasoning FROM bucket WHERE at>=? AND at<=? ORDER BY at,provider", start.Unix(), now.Unix())
+	rows, err := h.db.QueryContext(ctx, "SELECT at,event,outcome,family,usage,band,n,input,output,cached,reasoning FROM bucket WHERE at>=? AND at<=? ORDER BY at,family", start.Unix(), now.Unix())
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -159,11 +167,11 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 		var at int64
 		var name signals.Name
 		var outcome signals.Outcome
-		var family signals.ProviderFamily
+		var dimension string
 		var usage signals.UsageState
 		var band int
 		var c Counts
-		if err := rows.Scan(&at, &name, &outcome, &family, &usage, &band, &c.Attempts, &c.Input, &c.Output, &c.Cached, &c.Reasoning); err != nil {
+		if err := rows.Scan(&at, &name, &outcome, &dimension, &usage, &band, &c.Attempts, &c.Input, &c.Output, &c.Cached, &c.Reasoning); err != nil {
 			return Snapshot{}, err
 		}
 		i := int(time.Unix(at, 0).Sub(start) / w.step)
@@ -177,17 +185,22 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 			p.Runs.add(outcome, c.Attempts)
 			s.Runs.add(outcome, c.Attempts)
 		case signals.NameRunFirstVisible:
-			if band < 0 || band > len(hist[i].Counts) {
+			fillBand(hist[i], band, c.Attempts)
+		case signals.NameToolEnded:
+			class := signals.ToolClass(dimension)
+			if !class.Valid() {
 				continue
 			}
-			n := uint64(c.Attempts)
-			hist[i].Count += n
-			if band == len(hist[i].Counts) {
-				hist[i].Overflow += n
-			} else {
-				hist[i].Counts[band] += n
+			index := slices.IndexFunc(s.Tools, func(row ToolSummary) bool { return row.Class == class })
+			if index < 0 {
+				index = len(s.Tools)
+				s.Tools = append(s.Tools, ToolSummary{Class: class})
+				toolHist[class] = rollup.NewDurationHistogram()
 			}
+			s.Tools[index].add(outcome, c.Attempts)
+			fillBand(toolHist[class], band, c.Attempts)
 		case signals.NameAttemptEnded:
+			family := signals.ProviderFamily(dimension)
 			switch usage {
 			case signals.UsageMeasured:
 				s.Measured.add(c)
@@ -214,6 +227,9 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 		rate := float64(s.Runs.Success) / float64(denominator)
 		s.SuccessRate = &rate
 	}
+	for i, tool := range s.Tools {
+		s.Tools[i].Latency = latency(toolHist[tool.Class])
+	}
 	all := rollup.NewDurationHistogram()
 	for i, part := range hist {
 		if !s.Points[i].Observed {
@@ -226,4 +242,17 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 	}
 	s.FirstVisible = latency(all)
 	return s, nil
+}
+
+func fillBand(h *rollup.Histogram, band int, count int64) {
+	if band < 0 || band > len(h.Counts) || count < 1 {
+		return
+	}
+	n := uint64(count)
+	h.Count += n
+	if band == len(h.Counts) {
+		h.Overflow += n
+	} else {
+		h.Counts[band] += n
+	}
 }

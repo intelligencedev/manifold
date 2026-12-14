@@ -134,6 +134,15 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
         data.providerRevision = revision;
     }
   }
+  function primaryDisconnected(previous: number, revision: number) {
+    for (const data of [saved, agentdSettings.value]) {
+      if (data.providerRevision !== previous) continue;
+      data.settingsRevision = revision;
+      data.disconnectPending = true;
+      delete data.providerRevision;
+      delete data.providerOptions;
+    }
+  }
   function saveAgentdSettings() {
     const payload = normalizeAgentdSettings(agentdSettings.value);
     const edited = draftChanges(saved, payload);
@@ -152,6 +161,7 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
     delete changes.configPatch;
     delete changes.providerOptions;
     delete changes.providerRevision;
+    delete changes.disconnectPending;
     delete changes.settingsRevision;
     return persist(changes, "Saved", payload);
   }
@@ -169,6 +179,7 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
     saveConfigGroup,
     saveMemorySettings,
     executionSaved,
+    primaryDisconnected,
     saveAgentdSettings,
   };
 }

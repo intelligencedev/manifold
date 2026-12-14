@@ -219,37 +219,14 @@
         </fieldset>
       </template>
 
-      <!-- Primary LLM -->
       <template v-if="activeSection === 'llm'">
-        <fieldset class="space-y-4">
-          <legend class="text-sm font-semibold text-foreground">
-            Primary LLM Provider
-          </legend>
-          <p class="text-xs text-subtle-foreground">
-            One provider powers chat, summarization, and specialists by default.
-          </p>
-          <dl class="grid gap-2 text-sm">
-            <div>
-              <dt class="text-subtle-foreground">Provider</dt>
-              <dd>{{ primaryProviderLabel }}</dd>
-            </div>
-            <div>
-              <dt class="text-subtle-foreground">Model</dt>
-              <dd class="break-words">{{ agentdSettings.llmModel || "Choose a model" }}</dd>
-            </div>
-            <div v-if="agentdSettings.providerRevision">
-              <dt class="text-subtle-foreground">Verified revision</dt>
-              <dd>{{ agentdSettings.providerRevision }}</dd>
-            </div>
-          </dl>
-          <button
-            type="button"
-            class="rounded bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground"
-            @click="router.push({ name: 'setup', query: { change: 'provider' } })"
-          >
-            Change provider
-          </button>
-        </fieldset>
+        <ModelSettings
+          :settings="agentdSettings"
+          :saving="agentdSaving"
+          @change="router.push({ name: 'setup', query: { change: 'provider' } })"
+          @section="activeSection = $event"
+          @disconnected="primaryDisconnected"
+        />
         <ConfigGroupsForm
           :config="providerConfig"
           :groups="providerConfigGroups"
@@ -1796,7 +1773,7 @@ import {
   type SpecialistProviderDefaults,
 } from "@/api/client";
 import { providerNames } from "@/utils/specialists";
-import { llmProviderOptions } from "@/constants/llmProviders";
+import ModelSettings from "@/components/settings/ModelSettings.vue";
 import { isDesktop } from "@/lib/native";
 import ProviderAccounts from "@/components/settings/ProviderAccounts.vue";
 import {
@@ -1933,14 +1910,9 @@ async function toggleDesktopNotifications() {
 const {
   agentdSettings, agentdLoading, agentdSaving, agentdLoadError, agentdSaveError,
   agentdSuccess, savedSandboxModeSelection, sandboxModeSelection,
-  loadAgentdSettings, saveConfigGroup, saveMemorySettings, executionSaved,
+  loadAgentdSettings, saveConfigGroup, saveMemorySettings, executionSaved, primaryDisconnected,
   saveAgentdSettings,
 } = useSettingsDraft(appHost);
-const primaryProviderLabel = computed(
-  () =>
-    llmProviderOptions.find((option) => option.value === agentdSettings.value.llmProvider)
-      ?.label ?? "Choose a provider",
-);
 function removeEmbedHeader(key: string) {
   const h = { ...agentdSettings.value.embedApiHeaders };
   delete h[key];
@@ -2192,7 +2164,7 @@ const sections: { key: SectionKey; label: string }[] = [
         { key: "diagnostics" as const, label: "Diagnostics" },
       ]
     : []),
-  { key: "llm", label: "Primary LLM" },
+  { key: "llm", label: "Models" },
   { key: "secrets", label: "Secrets" },
   { key: "memory", label: "Memory" },
   { key: "summarization", label: "Summarization" },
@@ -2354,7 +2326,7 @@ const sectionDescriptions: Record<SectionKey, string> = {
   diagnostics: "Manage local history and prepare a report for support.",
   workspace: "Check your local SQLite database or choose a copy to inspect.",
   general: "Client-local app settings and runtime identifiers.",
-  llm: "Primary provider credentials. Propagates to chat, summary, and specialists by default.",
+  llm: "Verify your chat provider and review which features use their own models.",
   secrets:
     "Named API keys and credentials encrypted at rest. Select them on specialists instead of pasting raw keys.",
   memory:

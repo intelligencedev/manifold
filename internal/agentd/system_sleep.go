@@ -31,17 +31,31 @@ func (p *systemPower) observe(now time.Time, sleeping bool) signals.Event {
 	}
 	start := p.pending
 	p.pending = time.Time{}
-	if start.IsZero() || !now.After(start) {
-		p.unknownBefore = now
+	// After a wall-clock reversal, old intervals can overlap a new pair.
+	// Keep a conservative cutoff so no run spanning the gap is timed twice.
+	n := len(p.recent)
+	if start.IsZero() || !now.After(start) || (n > 0 && start.Before(p.recent[n-1].end)) {
+		p.discardThrough(now)
+		p.discardThrough(start)
+		if n > 0 {
+			p.discardThrough(p.recent[n-1].end)
+		}
+		p.recent = nil
 		return signals.WakeObserved{}
 	}
 	const limit = 64
 	if len(p.recent) == limit {
-		p.unknownBefore = p.recent[0].end
+		p.discardThrough(p.recent[0].end)
 		p.recent = p.recent[1:]
 	}
 	p.recent = append(p.recent, sleepPeriod{start, now})
 	return signals.WakeObserved{Duration: now.Sub(start)}
+}
+
+func (p *systemPower) discardThrough(at time.Time) {
+	if at.After(p.unknownBefore) {
+		p.unknownBefore = at
+	}
 }
 
 func (p *systemPower) annotate(start time.Time, event *signals.RunEnded) {

@@ -1,12 +1,13 @@
 package agentd
 
 import (
-	"manifold/internal/durable"
-	"manifold/internal/signals"
-	"manifold/internal/signals/signalstest"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"manifold/internal/durable"
+	"manifold/internal/signals"
+	"manifold/internal/signals/signalstest"
 
 	"github.com/stretchr/testify/require"
 )
@@ -79,4 +80,28 @@ func TestSleepHistoryBoundsAndClockChanges(t *testing.T) {
 	require.Zero(t, first.Interrupted)
 	p.observe(at.Add(time.Hour), true)
 	require.Equal(t, signals.WakeObserved{}, p.observe(at, false))
+}
+
+func TestClockReversalDiscardsOverlappingSleepHistory(t *testing.T) {
+	t.Parallel()
+	var power systemPower
+	now := time.Now().UTC()
+	power.observe(now.Add(-10*time.Minute), true)
+	power.observe(now.Add(-8*time.Minute), false)
+	// The clock moves backwards, so summing these intervals would count
+	// part of the same wall time twice.
+	power.observe(now.Add(-9*time.Minute), true)
+	wake := power.observe(now.Add(-7*time.Minute), false)
+	require.Equal(t, signals.WakeObserved{}, wake)
+	before := signals.RunEnded{Wall: 12 * time.Minute, Active: 12 * time.Minute}
+	power.annotate(now.Add(-12*time.Minute), &before)
+	require.True(t, before.Resumed)
+	require.Zero(t, before.Active)
+	require.Zero(t, before.Interrupted)
+	power.observe(now.Add(-5*time.Minute), true)
+	power.observe(now.Add(-4*time.Minute), false)
+	after := signals.RunEnded{Wall: 6 * time.Minute}
+	power.annotate(now.Add(-6*time.Minute), &after)
+	require.True(t, after.Resumed)
+	require.Equal(t, time.Minute, after.Interrupted)
 }

@@ -103,3 +103,27 @@ func TestEventsByOutcome(t *testing.T) {
 		require.ErrorIs(t, err, ErrQuery)
 	}
 }
+
+func TestInspectionReadsMeasuredInterruption(t *testing.T) {
+	t.Parallel()
+	r := makeRecorder()
+	h, err := openHistory(t.Context(), t.TempDir())
+	require.NoError(t, err)
+	defer h.db.Close()
+	r.history.Store(h)
+	ctx := signals.WithCorrelation(t.Context(), signals.Correlation{RunID: "private-run", Operation: signals.OperationChat}.ChildSpan())
+	entry, ok := signalRecord(ctx, signals.RunEnded{Outcome: signals.OutcomeSuccess, Mode: signals.ModeStreamed, Wall: 2 * time.Minute, Interrupted: time.Minute, Resumed: true})
+	require.True(t, ok)
+	entry.Time = time.Now().UTC().Add(-time.Second)
+	require.NoError(t, h.write(ctx, entry.Time, []logRecord{entry}))
+	page, err := r.Events(ctx, EventQuery{Window: "1h", Run: entry.Run, Limit: 5})
+	require.NoError(t, err)
+	require.Len(t, page.Events, 1)
+	var record logRecord
+	require.NoError(t, json.Unmarshal(page.Events[0], &record))
+	require.NotNil(t, record.Interrupted)
+	require.Equal(t, 60000.0, *record.Interrupted)
+	require.True(t, record.Resumed)
+	require.Nil(t, record.Active)
+	require.NotContains(t, string(page.Events[0]), "private-run")
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,4 +164,59 @@ func TestWorkflowDurableReplay(t *testing.T) {
 	stop()
 	_, err = s.RunDurableTask(canceled, params)
 	require.Error(t, err)
+}
+
+func TestNestedWorkflowCannotReenterAnAncestor(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, _ := localWorkflows(t)
+	// An older or concurrently edited pair can bypass the authoring check.
+	flow := func(id, ref string) warpp.Document {
+		return warpp.Document{
+			ID: id, Name: id, ProjectID: "local", Nodes: []warpp.Node{{ID: "child", Type: "flow." + ref}},
+		}
+	}
+	a, b := flow("a", "b"), flow("b", "a")
+	for _, doc := range []warpp.Document{a, b} {
+		_, _, err := s.UpsertWorkflow(ctx, 0, doc, warpp.Canvas{})
+		require.NoError(t, err)
+	}
+	require.True(t, warpp.HasErrors(s.CheckSubflowCycles(ctx, 0, a)))
+	require.Empty(t, s.CheckSubflowCycles(ctx, 7, a))
+	require.Empty(t, s.CheckSubflowCycles(ctx, 0, flow("outside", "a")))
+	guard := errors.New("project opened more than once")
+	var calls atomic.Int32
+	nested := s.WithDeps(Deps{ProjectContext: func(ctx context.Context, owner int64, project, name string) (context.Context, error) {
+		if calls.Add(1) > 2 {
+			return nil, guard
+		}
+		return ctx, nil
+	}})
+	_, err := nested.ExecuteSync(ctx, 0, "a", nil)
+	require.ErrorContains(t, err, "cycle")
+	require.LessOrEqual(t, calls.Load(), int32(2))
+}
+
+func TestProjectFailureAndInvalidSubflow(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, _ := localWorkflows(t)
+	failure := errors.New("project unavailable")
+	scoped := s.WithDeps(Deps{ProjectContext: func(context.Context, int64, string, string) (context.Context, error) { return nil, failure }})
+	doc := exampleFlow(t)
+	doc.ProjectID = "missing"
+	result, id, err := scoped.RunSync(ctx, 0, doc, nil)
+	require.ErrorIs(t, err, failure)
+	require.Equal(t, warpp.StatusFailed, result.Status)
+	events, status, ok := s.GetRunEvents(0, id)
+	require.True(t, ok)
+	require.Equal(t, warpp.StatusFailed, status)
+	require.Len(t, events, 2)
+	require.Equal(t, warpp.EventRunFailed, events[1].Type)
+	doc.Nodes[0].Type = "not.registered"
+	_, id, err = s.RunSync(ctx, 0, doc, nil)
+	require.ErrorContains(t, err, "validation failed")
+	require.Empty(t, id)
+	_, err = s.SubflowRunner(0, "missing")(ctx, warpp.RunnerCtx{}, warpp.NodeInputs{})
+	require.ErrorContains(t, err, "unavailable")
 }

@@ -6,6 +6,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"manifold/internal/durable"
@@ -41,6 +42,7 @@ type Deps struct {
 type Service struct {
 	deps             Deps
 	checkpointPrefix string
+	ancestors        []string
 }
 
 type workflowWriter interface {
@@ -236,9 +238,14 @@ func (s *Service) NewEngine(ctx context.Context, userID int64, runID string, doc
 	step := func(stepCtx context.Context, key string, fn func(context.Context) (map[string]warpp.Value, error)) (map[string]warpp.Value, error) {
 		return durable.Step[map[string]warpp.Value](stepCtx, s.checkpointPrefix+key, fn)
 	}
+	// A workflow can change after validation. Track the actual call path,
+	// including checkpointed documents, without sharing append capacity between
+	// parallel siblings. Separate invocations of the same child remain valid.
+	branch := *s
+	branch.ancestors = append(slices.Clip(s.ancestors), doc.ID)
 	return &warpp.Engine{
 		Resolve:        s.Resolver(ctx, userID),
-		Runners:        s.Runners(ctx, userID),
+		Runners:        branch.Runners(ctx, userID),
 		Emit:           emit,
 		Step:           step,
 		MaxConcurrency: doc.Settings.MaxConcurrency,

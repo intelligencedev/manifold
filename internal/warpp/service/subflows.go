@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"manifold/internal/warpp"
@@ -26,6 +27,9 @@ func (s *Service) subflowRunner(userID int64, workflowID string) warpp.NodeRunne
 	return func(ctx context.Context, rc warpp.RunnerCtx, input warpp.NodeInputs) (map[string]warpp.Value, error) {
 		if s == nil || s.deps.State == nil {
 			return nil, fmt.Errorf("subflow %s unavailable", workflowID)
+		}
+		if slices.Contains(s.ancestors, workflowID) {
+			return nil, fmt.Errorf("subflow inclusion forms a cycle")
 		}
 		// Scope child checkpoints to the invocation, including map indices.
 		// A child run has its own event stream and cannot terminate its parent.

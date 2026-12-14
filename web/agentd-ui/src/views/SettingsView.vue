@@ -155,69 +155,7 @@
               />
             </div>
           </div>
-          <div class="rounded border border-border/70 bg-surface-muted/40 p-3">
-            <div class="flex items-center justify-between gap-3">
-              <div>
-                <p class="text-sm font-medium text-foreground">
-                  Subscription accounts
-                </p>
-                <p class="text-xs text-subtle-foreground">
-                  Connect a ChatGPT or Claude subscription without storing an
-                  API key.
-                </p>
-              </div>
-              <button
-                type="button"
-                class="rounded border border-border px-2.5 py-1.5 text-xs"
-                @click="loadProviderAccounts"
-              >
-                Refresh
-              </button>
-            </div>
-            <div class="mt-3 space-y-2">
-              <div
-                v-for="account in providerAccounts"
-                :key="account.provider"
-                class="flex items-center justify-between gap-3 text-sm"
-              >
-                <div>
-                  <span class="font-medium text-foreground">{{
-                    accountLabel(account.provider)
-                  }}</span>
-                  <span class="ml-2 text-xs text-subtle-foreground">
-                    {{
-                      account.signed_in
-                        ? account.email || account.org_name || "Connected"
-                        : "Not connected"
-                    }}
-                  </span>
-                </div>
-                <div class="flex gap-2">
-                  <button
-                    type="button"
-                    class="shrink-0 rounded border border-accent px-2 py-1 text-xs font-medium text-accent"
-                    @click="connectProviderAccount(account.provider)"
-                  >
-                    {{ account.signed_in ? "Reconnect" : "Connect" }}
-                  </button>
-                  <button
-                    v-if="account.signed_in"
-                    type="button"
-                    class="shrink-0 rounded border border-danger/60 px-2 py-1 text-xs font-medium text-danger transition-colors hover:bg-danger/10"
-                    @click="disconnectProviderAccount(account.provider)"
-                  >
-                    Sign out
-                  </button>
-                </div>
-              </div>
-            </div>
-            <p
-              v-if="providerAccountStatus"
-              class="mt-2 text-xs text-subtle-foreground"
-            >
-              {{ providerAccountStatus }}
-            </p>
-          </div>
+          <ProviderAccounts />
         </fieldset>
         <fieldset v-if="appHost === 'desktop'" class="space-y-4">
           <legend class="text-sm font-semibold text-foreground">
@@ -1898,12 +1836,8 @@ import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 
 import { useRoute, useRouter } from "vue-router";
 import {
   fetchAgentdSettings,
-  fetchProviderOAuthAccounts,
   fetchPromptPreview,
   listSpecialistDefaults,
-  signOutProviderOAuth,
-  startProviderOAuth,
-  type ProviderAccountStatus,
   updateAgentdSettings,
   type AgentdSettings,
   type PromptDefaults,
@@ -1917,7 +1851,7 @@ import type { MCPServer } from "@/types/mcp";
 import { connectDesktopMCPOAuth } from "@/lib/desktopMCPOAuth";
 import { openDesktopExternalURL } from "@/lib/desktopExternalLinks";
 import { isDesktop } from "@/lib/native";
-import { openProviderSignIn } from "@/lib/providerSignIn";
+import ProviderAccounts from "@/components/settings/ProviderAccounts.vue";
 import {
   desktopNotificationState,
   disableDesktopNotifications,
@@ -1974,8 +1908,6 @@ const themeDropdownOptions = computed(() =>
 );
 
 const apiUrl = ref("");
-const providerAccounts = ref<ProviderAccountStatus[]>([]);
-const providerAccountStatus = ref("");
 const desktopNotificationsState = ref<DesktopNotificationState>("unavailable");
 const desktopNotificationBusy = ref(false);
 const desktopNotificationError = ref("");
@@ -3183,7 +3115,6 @@ onMounted(() => {
     activeSection.value = resolvedSection as SectionKey;
   }
   loadAgentdSettings();
-  void loadProviderAccounts();
   void loadNamedSecrets();
   void loadProviderDefaults();
   void loadDesktopNotificationState();
@@ -3192,49 +3123,6 @@ onMounted(() => {
     handleDesktopMCPOAuthCompleted,
   );
 });
-
-function accountLabel(provider: string) {
-  return provider === "openai-account" ? "ChatGPT" : "Claude";
-}
-
-async function loadProviderAccounts() {
-  try {
-    const accounts = await fetchProviderOAuthAccounts();
-    const byProvider = new Map(
-      accounts.map((account) => [account.provider, account]),
-    );
-    providerAccounts.value = ["openai-account", "anthropic-account"].map(
-      (provider) => byProvider.get(provider) || { provider, signed_in: false },
-    );
-  } catch {
-    providerAccounts.value = [];
-  }
-}
-
-async function connectProviderAccount(provider: string) {
-  try {
-    const flow = await startProviderOAuth(provider);
-    await openProviderSignIn(flow.auth_url);
-    providerAccountStatus.value =
-      "Complete sign-in in your browser, then refresh this list.";
-  } catch (error: any) {
-    providerAccountStatus.value =
-      error?.response?.data?.error ||
-      error?.message ||
-      "Unable to start sign-in.";
-  }
-}
-
-async function disconnectProviderAccount(provider: string) {
-  try {
-    await signOutProviderOAuth(provider);
-    providerAccountStatus.value = "Signed out.";
-    await loadProviderAccounts();
-  } catch (error: any) {
-    providerAccountStatus.value =
-      error?.response?.data?.error || error?.message || "Unable to sign out.";
-  }
-}
 
 onUnmounted(() => {
   window.removeEventListener("message", handleMessage);

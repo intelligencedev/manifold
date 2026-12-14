@@ -287,15 +287,12 @@ import { useRouter } from "vue-router";
 import { markSetupComplete } from "@/router/index";
 import {
   completeSetup,
-  cancelProviderOAuth,
-  fetchProviderOAuthStatus,
   fetchSetupStatus,
   fetchSetupModels,
-  startProviderOAuth,
   type SetupCompleteRequest,
 } from "@/api/client";
 import { llmProviderOptions } from "@/constants/llmProviders";
-import { openProviderSignIn } from "@/lib/providerSignIn";
+import { useProviderSignIn } from "@/composables/useProviderSignIn";
 
 const router = useRouter();
 const changing = router.currentRoute?.value.query.change === "provider";
@@ -308,17 +305,14 @@ const models = ref<string[]>([]);
 const inferenceRequired = ref(false);
 const allowInference = ref(false);
 let request: AbortController | undefined;
-let oauthRevision = 0;
 const loadError = ref("");
 const loading = ref(true);
 let disposed = false;
 const saveError = ref("");
-const oauthPending = ref(false);
-const oauthError = ref("");
-const oauthIdentity = ref("");
-let oauthFlowID = "";
-let oauthPollTimer: ReturnType<typeof setInterval> | undefined;
-let oauthDeadlineTimer: ReturnType<typeof setTimeout> | undefined;
+const {
+  pending: oauthPending, error: oauthError, identity: oauthIdentity,
+  start: beginSignIn, cancel: cancelSignIn,
+} = useProviderSignIn();
 
 const form = reactive({
   provider: "openai",
@@ -488,93 +482,12 @@ async function submit() {
   }
 }
 
-function clearOAuthPolling() {
-  if (oauthPollTimer) clearInterval(oauthPollTimer);
-  if (oauthDeadlineTimer) clearTimeout(oauthDeadlineTimer);
-  oauthPollTimer = undefined;
-  oauthDeadlineTimer = undefined;
-}
-
-async function signIn() {
-  if (!isAccountProvider.value || oauthPending.value) return;
-  const current = ++oauthRevision;
-  oauthPending.value = true;
-  oauthError.value = "";
-  oauthIdentity.value = "";
-  try {
-    const flow = await startProviderOAuth(form.provider);
-    if (current !== oauthRevision) {
-      await cancelProviderOAuth(flow.id);
-      return;
-    }
-    oauthFlowID = flow.id;
-    oauthPending.value = true;
-    await openProviderSignIn(flow.auth_url);
-    if (current !== oauthRevision) return;
-    const poll = async () => {
-      if (!oauthFlowID || current !== oauthRevision) return;
-      try {
-        const status = await fetchProviderOAuthStatus(oauthFlowID);
-        if (status.state === "pending" || current !== oauthRevision) return;
-        clearOAuthPolling();
-        oauthPending.value = false;
-        if (status.state === "complete") {
-          oauthIdentity.value =
-            status.status?.email || status.status?.org_name || "Connected";
-        } else {
-          oauthError.value = status.error || "Sign-in did not complete.";
-        }
-      } catch (error: any) {
-        if (current !== oauthRevision) return;
-        clearOAuthPolling();
-        oauthPending.value = false;
-        oauthError.value =
-          error?.response?.data?.error ||
-          error?.message ||
-          "Unable to check sign-in status.";
-      }
-    };
-    await poll();
-    if (!oauthPending.value || current !== oauthRevision) return;
-    oauthPollTimer = setInterval(() => void poll(), 1500);
-    const remaining = Math.max(
-      0,
-      new Date(flow.expires_at).getTime() - Date.now(),
-    );
-    oauthDeadlineTimer = setTimeout(() => {
-      clearOAuthPolling();
-      oauthPending.value = false;
-      void cancelSignIn();
-      oauthError.value = "Sign-in timed out. Try again.";
-    }, remaining);
-  } catch (error: any) {
-    if (current !== oauthRevision) return;
-    oauthPending.value = false;
-    oauthError.value =
-      error?.response?.data?.error ||
-      error?.message ||
-      "Unable to start sign-in.";
-  }
-}
-
-async function cancelSignIn() {
-  oauthRevision++;
-  clearOAuthPolling();
-  oauthPending.value = false;
-  const id = oauthFlowID;
-  oauthFlowID = "";
-  if (id) {
-    try {
-      await cancelProviderOAuth(id);
-    } catch {
-      // The loopback flow may already have finished or expired.
-    }
-  }
+function signIn() {
+  if (isAccountProvider.value) void beginSignIn(form.provider);
 }
 
 onBeforeUnmount(() => {
   disposed = true;
   cancelCheck();
-  void cancelSignIn();
 });
 </script>

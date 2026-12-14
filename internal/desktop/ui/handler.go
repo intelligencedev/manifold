@@ -66,17 +66,16 @@ func NewHandler(opts Options) (http.Handler, error) {
 		return nil, fmt.Errorf("desktop: register frontend: %w", err)
 	}
 
-	proxy := httputil.NewSingleHostReverseProxy(target)
-	originalDirector := proxy.Director
-	proxy.Director = func(request *http.Request) {
-		originalDirector(request)
-		request.Host = target.Host
-		if opts.AccessToken != "" {
-			request.Header.Set(desktopauth.HeaderName, opts.AccessToken)
-		}
-	}
-	proxy.ErrorHandler = func(response http.ResponseWriter, _ *http.Request, _ error) {
-		http.Error(response, "Manifold backend is unavailable at "+target.String(), http.StatusBadGateway)
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(request *httputil.ProxyRequest) {
+			request.SetURL(target)
+			if opts.AccessToken != "" {
+				request.Out.Header.Set(desktopauth.HeaderName, opts.AccessToken)
+			}
+		},
+		ErrorHandler: func(response http.ResponseWriter, _ *http.Request, _ error) {
+			http.Error(response, "Manifold backend is unavailable at "+target.String(), http.StatusBadGateway)
+		},
 	}
 
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {

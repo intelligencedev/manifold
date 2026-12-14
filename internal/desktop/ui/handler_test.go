@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"io"
+	"manifold/internal/desktopauth"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -181,5 +183,26 @@ func TestNewHandlerRejectsRuntimeInfoWrites(t *testing.T) {
 	}
 	if got, want := response.Header().Get("Allow"), http.MethodGet; got != want {
 		t.Fatalf("Allow = %q, want %q", got, want)
+	}
+}
+
+func TestNewHandlerKeepsTheAccessTokenItAdds(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		_, _ = io.WriteString(response, request.Header.Get(desktopauth.HeaderName))
+	}))
+	t.Cleanup(backend.Close)
+	handler, err := NewHandler(Options{BackendURL: backend.URL, AccessToken: "secret"})
+	if err != nil {
+		t.Fatalf("NewHandler() error = %v", err)
+	}
+
+	// A proxy drops every header that Connection names.
+	request := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	request.Header.Set("Connection", desktopauth.HeaderName)
+	request.Header.Set(desktopauth.HeaderName, "forged")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if got := response.Body.String(); got != "secret" {
+		t.Fatalf("backend received token %q, want the host's", got)
 	}
 }

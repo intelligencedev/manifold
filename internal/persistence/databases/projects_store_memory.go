@@ -102,6 +102,9 @@ func (s *memProjectsStore) Update(ctx context.Context, p persistence.Project) (p
 	if !ok {
 		return persistence.Project{}, persistence.ErrNotFound
 	}
+	if existing.UserID != p.UserID {
+		return persistence.Project{}, persistence.ErrForbidden
+	}
 	if existing.Revision != p.Revision {
 		return persistence.Project{}, persistence.ErrRevisionConflict
 	}

@@ -56,6 +56,9 @@ func TestMemoryProjectsStore_GetForbidden(t *testing.T) {
 	// Try to get as user 2
 	_, err = store.Get(ctx, 2, p.ID)
 	assert.ErrorIs(t, err, persistence.ErrForbidden)
+	p.UserID = 2
+	_, err = store.Update(ctx, p)
+	require.ErrorIs(t, err, persistence.ErrForbidden)
 }
 
 func TestMemoryProjectsStore_List(t *testing.T) {

@@ -127,17 +127,13 @@ func (s *sqliteProjectsStore) Update(ctx context.Context, project persist.Projec
 	row := s.db.QueryRowContext(ctx, `
 UPDATE projects
 SET name = ?, updated_at = ?, revision = revision + 1, storage_backend = ?
-WHERE id = ? AND revision = ?
+WHERE id = ? AND revision = ? AND user_id = ?
 RETURNING id, user_id, name, created_at, updated_at, revision, bytes, file_count, storage_backend
-`, project.Name, now, storageBackend, project.ID, project.Revision)
+`, project.Name, now, storageBackend, project.ID, project.Revision, project.UserID)
 	updated, err := scanSQLiteProject(row)
 	if errors.Is(err, sql.ErrNoRows) {
-		var exists int
-		if scanErr := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM projects WHERE id = ?`, project.ID).Scan(&exists); scanErr != nil {
-			return persist.Project{}, scanErr
-		}
-		if exists == 0 {
-			return persist.Project{}, persist.ErrNotFound
+		if _, lookupErr := s.Get(ctx, project.UserID, project.ID); lookupErr != nil {
+			return persist.Project{}, lookupErr
 		}
 		return persist.Project{}, persist.ErrRevisionConflict
 	}
@@ -168,18 +164,18 @@ func (s *sqliteProjectsStore) Delete(ctx context.Context, userID int64, projectI
 	if err := s.Init(ctx); err != nil {
 		return err
 	}
-	var owner int64
-	err := s.db.QueryRowContext(ctx, `SELECT user_id FROM projects WHERE id = ?`, projectID).Scan(&owner)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
+	result, err := s.db.ExecContext(ctx, `DELETE FROM projects WHERE id = ? AND user_id = ?`, projectID, userID)
 	if err != nil {
 		return err
 	}
-	if owner != userID {
-		return persist.ErrForbidden
+	n, err := result.RowsAffected()
+	if err != nil || n != 0 {
+		return err
 	}
-	_, err = s.db.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, projectID)
+	_, err = s.Get(ctx, userID, projectID)
+	if errors.Is(err, persist.ErrNotFound) {
+		return nil
+	}
 	return err
 }
 
@@ -218,13 +214,11 @@ func (s *sqliteProjectsStore) RemoveFileIndexPrefix(ctx context.Context, project
 		return err
 	}
 	pathPrefix = normalizePath(pathPrefix)
-	pattern := pathPrefix
-	if !strings.HasSuffix(pattern, "/") {
-		pattern += "/"
-	}
+	// Folder names are literal, case-sensitive paths. SQL LIKE also matches
+	// siblings when a component contains an underscore or percent sign.
 	_, err := s.db.ExecContext(ctx, `
 DELETE FROM project_files
-WHERE project_id = ? AND (path = ? OR path LIKE ?)`, projectID, pathPrefix, pattern+"%")
+WHERE project_id = ? AND (path = ? OR instr(path, ?) = 1)`, projectID, pathPrefix, pathPrefix+"/")
 	return err
 }
 
@@ -246,8 +240,8 @@ ORDER BY is_dir DESC, name ASC`, projectID)
 		rows, err = s.db.QueryContext(ctx, `
 SELECT project_id, path, name, is_dir, size, mod_time, etag, updated_at
 FROM project_files
-WHERE project_id = ? AND path LIKE ? AND instr(substr(path, ?), '/') = 0
-ORDER BY is_dir DESC, name ASC`, projectID, prefix+"%", len(prefix)+1)
+WHERE project_id = ? AND instr(path, ?) = 1 AND instr(substr(path, length(?) + 1), '/') = 0
+ORDER BY is_dir DESC, name ASC`, projectID, prefix, prefix)
 	}
 	if err != nil {
 		return nil, err

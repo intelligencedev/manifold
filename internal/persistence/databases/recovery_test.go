@@ -5,6 +5,7 @@ import (
 	"manifold/internal/persistence"
 	"manifold/internal/persistence/sqlite"
 	"manifold/internal/secrets"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -26,7 +27,7 @@ func TestPrepareRecovery(t *testing.T) {
 	require.NoError(t, err)
 	_, err = NewSQLiteArtifactStore(db).UpsertArtifact(ctx, artifact.Artifact{Title: "test"})
 	require.NoError(t, err)
-	_, err = db.Exec("CREATE TABLE pulse_rooms(enabled INTEGER);INSERT INTO pulse_rooms VALUES(1);CREATE TABLE durable_tasks(status TEXT)")
+	_, err = db.Exec("CREATE TABLE pulse_rooms(enabled INTEGER);INSERT INTO pulse_rooms VALUES(1);CREATE TABLE durable_tasks(status TEXT); CREATE TABLE browser_grants(token TEXT); INSERT INTO browser_grants VALUES('active-permission-marker'); CREATE TABLE command_policy_session_overrides(allow_all_commands INTEGER);INSERT INTO command_policy_session_overrides VALUES(1)")
 	require.NoError(t, err)
 	prepare := func(codec secrets.Codec) (RecoverySummary, error) {
 		path := filepath.Join(t.TempDir(), "restore.db")
@@ -39,6 +40,12 @@ func TestPrepareRecovery(t *testing.T) {
 			var enabled int
 			require.NoError(t, copyDB.QueryRow("SELECT enabled FROM pulse_rooms").Scan(&enabled))
 			require.Zero(t, enabled)
+			var live int
+			require.NoError(t, copyDB.QueryRow("SELECT (SELECT count(*) FROM browser_grants)+(SELECT count(*) FROM command_policy_session_overrides)").Scan(&live))
+			require.Zero(t, live)
+			raw, e := os.ReadFile(path)
+			require.NoError(t, e)
+			require.NotContains(t, string(raw), "active-permission-marker")
 		}
 		return summary, err
 	}
@@ -47,6 +54,8 @@ func TestPrepareRecovery(t *testing.T) {
 	require.Equal(t, RecoverySummary{Secrets: 1, Artifacts: 1, Paused: 1}, result)
 	var enabled int
 	require.NoError(t, db.QueryRow("SELECT enabled FROM pulse_rooms").Scan(&enabled))
+	require.Equal(t, 1, enabled)
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM browser_grants").Scan(&enabled))
 	require.Equal(t, 1, enabled)
 	wrong, err := secrets.NewCodec([]byte("a-test-wrong-key0000000000000000"))
 	require.NoError(t, err)

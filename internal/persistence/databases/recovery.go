@@ -57,8 +57,11 @@ func PrepareRecovery(ctx context.Context, path string, codec secrets.Codec) (sum
 			return summary, e
 		}
 		summary.Paused, err = result.RowsAffected()
+		if err != nil {
+			return summary, err
+		}
 	}
-	return summary, err
+	return summary, stripLiveAccess(ctx, db)
 }
 
 func checkReferences(ctx context.Context, db *sql.DB, key secrets.Codec, summary *RecoverySummary) error {
@@ -100,4 +103,24 @@ func checkReferences(ctx context.Context, db *sql.DB, key secrets.Codec, summary
 		return errors.New("invalid artifact")
 	}
 	return nil
+}
+
+// The source keeps its grants. A restored database must explicitly reconnect
+// and regain consent. Keep operation receipts to prevent duplicate effects.
+func stripLiveAccess(ctx context.Context, db *sql.DB) error {
+	for _, table := range []string{"browser_evidence", "browser_grants", "browser_bindings", "browser_connections", "command_policy_session_overrides", "sessions"} {
+		var exists bool
+		if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name=? COLLATE NOCASE)", table).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			if _, err := db.ExecContext(ctx, "DELETE FROM "+table); err != nil {
+				return err
+			}
+		}
+	}
+	// Repack the copy so that discarded records and free pages cannot be
+	// recovered from an exported file. No other connection owns this copy.
+	_, err := db.ExecContext(ctx, "VACUUM")
+	return err
 }

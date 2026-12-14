@@ -146,7 +146,7 @@ var stopwords = map[string]bool{
 	"what": true, "which": true, "who": true, "whom": true,
 	"can": true, "will": true, "would": true, "should": true, "could": true, "may": true, "might": true,
 	"shall": true,
-	"own": true, "same": true,
+	"own":   true, "same": true,
 }
 
 var telegramDrop = map[string]bool{

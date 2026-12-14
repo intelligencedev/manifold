@@ -13,10 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/config"
 	"manifold/internal/desktop/ui"
 	"manifold/internal/desktopauth"
+
+	"github.com/stretchr/testify/require"
 )
 
 // TestSignedSafariSettings runs against an isolated signed test double only.

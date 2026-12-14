@@ -9,8 +9,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
 	"manifold/internal/agent/memory"
+
+	"github.com/google/uuid"
 )
 
 const ShadowQuestionVersion = "evolving-v1"

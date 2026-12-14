@@ -2,11 +2,12 @@ package agent
 
 import (
 	"context"
-	"github.com/stretchr/testify/require"
 	"manifold/internal/agent/memory"
 	"manifold/internal/llm"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestObservedChecksStayBoundToCallAndClaim(t *testing.T) {

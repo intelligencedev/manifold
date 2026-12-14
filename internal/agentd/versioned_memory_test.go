@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/gym"
@@ -22,6 +21,8 @@ import (
 	sqlitep "manifold/internal/persistence/sqlite"
 	"manifold/internal/testhelpers"
 	"manifold/internal/tools"
+
+	"github.com/stretchr/testify/require"
 )
 
 // MANIFOLD_PILOT_ORCHESTRATOR opts into running the configured primary model

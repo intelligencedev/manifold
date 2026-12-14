@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory/gym"
 	"manifold/internal/config"
@@ -24,6 +23,8 @@ import (
 	sqlitep "manifold/internal/persistence/sqlite"
 	"manifold/internal/testhelpers"
 	"manifold/internal/tools"
+
+	"github.com/stretchr/testify/require"
 )
 
 type feedbackQueueProvider interface {

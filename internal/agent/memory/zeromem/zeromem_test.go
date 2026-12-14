@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"manifold/internal/judgment"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"manifold/internal/judgment"
 )
 
 type fakeJudgmentEvaluator struct {

@@ -9,9 +9,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/config"
 	"manifold/internal/sandbox"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestDescribeImageReadsOutsideOnlyInOffMode(t *testing.T) {

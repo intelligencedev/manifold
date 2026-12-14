@@ -9,13 +9,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/stretchr/testify/require"
 	"manifold/internal/agent/memory"
 	"manifold/internal/config"
 	"manifold/internal/persistence"
 	sqlitep "manifold/internal/persistence/sqlite"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
 )
 
 // The optional Postgres DSN must designate a disposable pgvector database.

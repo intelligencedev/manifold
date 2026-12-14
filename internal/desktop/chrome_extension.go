@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"manifold/extensions/browser"
+	chromebundle "manifold/extensions/browser"
 )
 
 func (b *Browser) ChromeExtensionVersion() string { return chromebundle.Version() }

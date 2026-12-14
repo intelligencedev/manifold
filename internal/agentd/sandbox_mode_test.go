@@ -11,10 +11,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
 	"manifold/internal/commandexec"
 	"manifold/internal/config"
+
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 func TestSettingsCannotTransitionSandboxMode(t *testing.T) {

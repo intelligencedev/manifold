@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/config"
 	"manifold/internal/sandbox"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestOffModeTerminalExternalExecutionReportsPolicyAndMode(t *testing.T) {

@@ -5,8 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/persistence"
+
+	"github.com/stretchr/testify/require"
 )
 
 // Fail the test if the count path tries to materialize conversation history.

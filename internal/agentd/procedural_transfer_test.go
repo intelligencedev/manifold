@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/stretchr/testify/require"
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/gym"
@@ -26,6 +24,9 @@ import (
 	"manifold/internal/persistence/databases"
 	sqlitep "manifold/internal/persistence/sqlite"
 	"manifold/internal/tools"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 )
 
 type proceduralCase struct {

@@ -8,8 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/config"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestOffModeRunsExternalExecutableAndRetainsLimits(t *testing.T) {

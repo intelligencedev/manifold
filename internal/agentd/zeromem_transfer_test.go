@@ -8,13 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/gym"
 	"manifold/internal/config"
 	persist "manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 	sqlitep "manifold/internal/persistence/sqlite"
+
+	"github.com/stretchr/testify/require"
 )
 
 // TestZeroMemTransfer uses only synthetic history in a private database. Set both

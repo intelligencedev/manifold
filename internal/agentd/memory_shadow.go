@@ -11,12 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rs/zerolog/log"
 	"manifold/internal/agent/memory"
 	"manifold/internal/config"
 	"manifold/internal/judgment"
 	"manifold/internal/mass"
 	"manifold/internal/persistence/databases"
+
+	"github.com/rs/zerolog/log"
 )
 
 const shadowWriteTimeout = 8 * time.Second

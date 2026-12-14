@@ -9,8 +9,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/google/uuid"
 	"manifold/internal/persistence"
+
+	"github.com/google/uuid"
 )
 
 type InspectorVersion struct {

@@ -18,8 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
-	"manifold/extensions/browser"
+	chromebundle "manifold/extensions/browser"
 	"manifold/internal/agent"
 	"manifold/internal/browser"
 	"manifold/internal/config"
@@ -31,6 +30,8 @@ import (
 	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
+
+	"github.com/stretchr/testify/require"
 )
 
 func chromeTestApp(t *testing.T) *app {

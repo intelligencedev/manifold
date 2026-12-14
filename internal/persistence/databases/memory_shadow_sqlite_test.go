@@ -8,11 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/stretchr/testify/require"
 	"manifold/internal/agent/memory"
 	"manifold/internal/persistence"
 	sqlitep "manifold/internal/persistence/sqlite"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 )
 
 func TestShadowWriteRecoveryAndFencing(t *testing.T) {

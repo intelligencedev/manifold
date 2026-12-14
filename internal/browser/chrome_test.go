@@ -14,9 +14,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"manifold/internal/persistence/sqlite"
+
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
-	"manifold/internal/persistence/sqlite"
 )
 
 func TestChromePairing(t *testing.T) {

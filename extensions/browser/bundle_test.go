@@ -1,10 +1,11 @@
 package chromebundle
 
 import (
-	"github.com/stretchr/testify/require"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestInstall(t *testing.T) {

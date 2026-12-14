@@ -8,9 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/config"
 	"manifold/internal/llm"
+
+	"github.com/stretchr/testify/require"
 )
 
 type outsideFileProvider struct{ prompt string }

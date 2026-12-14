@@ -9,12 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/sandbox"
 	"manifold/internal/tools"
 	"manifold/internal/tools/filetool"
+
+	"github.com/stretchr/testify/require"
 )
 
 type sandboxFileProvider struct {

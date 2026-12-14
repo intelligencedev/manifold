@@ -4,8 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/persistence"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestSQLiteProjectVersionScopeAndEffectiveDate(t *testing.T) {

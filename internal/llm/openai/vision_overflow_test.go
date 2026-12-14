@@ -7,9 +7,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/config"
 	"manifold/internal/llm"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestScreenshotFallbackAndEngineOverflow(t *testing.T) {

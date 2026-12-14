@@ -10,9 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/config"
 	"manifold/internal/judgment"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestDecisionURL(t *testing.T) {

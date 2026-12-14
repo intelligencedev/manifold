@@ -6,10 +6,11 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	appcodeqa "manifold/internal/codeqa"
 	codeqaservice "manifold/internal/codeqa/service"
 	"manifold/internal/config"
+
+	"github.com/stretchr/testify/require"
 )
 
 type outsideRepoRunner struct{ dir string }

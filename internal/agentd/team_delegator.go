@@ -25,6 +25,9 @@ func (t teamTraceAnnotator) Trace(ev agent.AgentTrace) {
 }
 
 func (a *app) RunTeam(ctx context.Context, req agent.TeamDelegateRequest, tracer agent.AgentTracer) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	teamName := strings.TrimSpace(req.TeamName)
 	if teamName == "" {
 		return "", fmt.Errorf("team is required")
@@ -54,6 +57,9 @@ func (a *app) RunTeam(ctx context.Context, req agent.TeamDelegateRequest, tracer
 		return "", fmt.Errorf("team engine unavailable")
 	}
 
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	eng := build.Engine
 	eng.AgentDepth = req.Depth
 	eng.TeamDelegator = a

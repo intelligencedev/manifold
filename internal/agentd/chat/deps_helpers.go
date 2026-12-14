@@ -144,3 +144,16 @@ func (d Deps) buildTeamRegistry(ctx context.Context, owner int64, team persist.S
 	reg.SetToolDiscovery(d.ToolIndex, true, d.Cfg.MaxDiscoveredTools)
 	return reg, nil
 }
+
+// Team and specialist runs need a live registry. The optional catalog in
+// ordinary chat may still be unavailable during startup.
+func (d Deps) requiredRegistry(ctx context.Context, owner int64) (*specialists.Registry, error) {
+	reg, err := d.SpecialistsRegistryForUser(ctx, owner)
+	if err != nil {
+		return nil, fmt.Errorf("specialist registry unavailable: %w", err)
+	}
+	if reg == nil {
+		return nil, fmt.Errorf("specialist registry unavailable")
+	}
+	return reg, nil
+}

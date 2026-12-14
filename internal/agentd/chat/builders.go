@@ -90,9 +90,9 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 	}
 	req.MemorySettings = NormalizeMemoryRunSettings(req.MemorySettings)
 	d.ensureMCPWorkspaceSession(ctx, req.Owner, req.ProjectID, req.CheckedOutWorkspace)
-	reg, err := d.SpecialistsRegistryForUser(ctx, req.Owner)
+	reg, err := d.requiredRegistry(ctx, req.Owner)
 	if err != nil {
-		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("specialist registry unavailable: %w", err)}
+		return BuildResult{StatusCode: http.StatusInternalServerError, Err: err}
 	}
 	sp, ok := reg.Get(req.Name)
 	if !ok || sp == nil {
@@ -197,9 +197,9 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 	if err != nil {
 		return BuildResult{StatusCode: http.StatusInternalServerError, Err: err}
 	}
-	reg, err := d.SpecialistsRegistryForUser(ctx, req.Owner)
+	reg, err := d.requiredRegistry(ctx, req.Owner)
 	if err != nil {
-		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("specialist registry unavailable: %w", err)}
+		return BuildResult{StatusCode: http.StatusInternalServerError, Err: err}
 	}
 	sp, ok := reg.Get(orchestratorName)
 	if !ok || sp == nil {

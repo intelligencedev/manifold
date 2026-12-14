@@ -32,7 +32,7 @@ func skillsTestApp(t *testing.T, files map[string]string) *app {
 	require.NoError(t, os.MkdirAll(projectDir, 0o755))
 
 	cfg := &config.Config{Workdir: workdir}
-	return &app{cfg: cfg, workspaceManager: workspaces.NewManager(cfg)}
+	return &app{cfg: cfg, workspaceManager: workspaces.NewManager(cfg, workspaces.Callbacks{})}
 }
 
 func getSkills(t *testing.T, a *app, query string) []skillSummary {

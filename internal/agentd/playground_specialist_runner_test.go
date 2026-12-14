@@ -106,7 +106,7 @@ func TestPlaygroundSpecialistRunnerUsesToolsAndIsolatedProjectContext(t *testing
 		specRegistry:     specRegistry,
 		userSpecRegs:     map[int64]*specialists.Registry{systemUserID: specRegistry},
 		specStore:        specStore,
-		workspaceManager: workspaces.NewManager(cfg),
+		workspaceManager: workspaces.NewManager(cfg, workspaces.Callbacks{}),
 	}
 	runner := newPlaygroundSpecialistRunner(app, nil)
 

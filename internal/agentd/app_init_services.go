@@ -593,7 +593,6 @@ func (a *app) initProjectServices(cfg *config.Config) {
 	} else {
 		log.Info().Msg("skills_cache_service_initialized")
 	}
-	workspaces.SetSkillsInvalidator(skills.InvalidateCacheForProject)
 }
 
 func (a *app) initMetrics(ctx context.Context, cfg *config.Config) {

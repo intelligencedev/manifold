@@ -22,7 +22,7 @@ func TestNewManager_LegacyMode(t *testing.T) {
 		Workdir: "/tmp/test-workdir",
 	}
 
-	mgr := NewManager(cfg)
+	mgr := NewManager(cfg, Callbacks{})
 	assert.NotNil(t, mgr)
 	assert.Equal(t, "legacy", mgr.Mode())
 }
@@ -32,7 +32,7 @@ func TestNewManager_DefaultMode(t *testing.T) {
 		Workdir: "/tmp/test-workdir",
 	}
 
-	mgr := NewManager(cfg)
+	mgr := NewManager(cfg, Callbacks{})
 	assert.NotNil(t, mgr)
 	assert.Equal(t, "legacy", mgr.Mode())
 }
@@ -155,16 +155,10 @@ func TestLegacyWorkspaceManager_Commit_Noop(t *testing.T) {
 }
 
 func TestLegacyWorkspaceManager_Commit_InvalidatesSkillsCache(t *testing.T) {
-	mgr := newLegacyManager("/tmp/test-workdir")
-	previous := globalSkillsInvalidator
-	t.Cleanup(func() {
-		globalSkillsInvalidator = previous
-	})
-
 	var invalidated []string
-	SetSkillsInvalidator(func(cacheKey string) {
-		invalidated = append(invalidated, cacheKey)
-	})
+	mgr := NewManager(&config.Config{}, Callbacks{InvalidateSkills: func(key string) {
+		invalidated = append(invalidated, key)
+	}})
 
 	ws := Workspace{
 		UserID:    123,
@@ -230,4 +224,37 @@ func TestValidateProjectID(t *testing.T) {
 func TestLegacyWorkspaceManager_Mode(t *testing.T) {
 	mgr := newLegacyManager("/tmp/workdir")
 	assert.Equal(t, "legacy", mgr.Mode())
+}
+
+func TestManagerCallbacksAreLocal(t *testing.T) {
+	for _, project := range []string{"alpha", "beta"} {
+		t.Run(project, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			path := filepath.Join(root, "users", "42", "projects", project)
+			require.NoError(t, os.MkdirAll(path, 0700))
+			var checked []string
+			var invalidated []string
+			manager := NewManager(&config.Config{Workdir: root}, Callbacks{
+				Checkout: func(ctx context.Context, userID int64, id, dir string) {
+					assert.Equal(t, int64(42), userID)
+					assert.Equal(t, project, id)
+					assert.Equal(t, path, dir)
+					checked = append(checked, id)
+				},
+				InvalidateSkills: func(key string) { invalidated = append(invalidated, key) },
+			})
+			empty, err := manager.Checkout(t.Context(), 42, "", "session")
+			require.NoError(t, err)
+			require.NoError(t, manager.Commit(t.Context(), empty))
+			_, err = manager.Checkout(t.Context(), 42, "missing", "session")
+			require.ErrorIs(t, err, ErrProjectNotFound)
+			ws, err := manager.Checkout(t.Context(), 42, project, "session")
+			require.NoError(t, err)
+			require.NoError(t, manager.Commit(t.Context(), ws))
+			require.NoError(t, manager.Commit(t.Context(), Workspace{ProjectID: project, BaseDir: project}))
+			require.Equal(t, []string{project}, checked)
+			require.Equal(t, []string{project, path, project}, invalidated)
+		})
+	}
 }

@@ -517,7 +517,7 @@ func newSpecialistTestApp(t *testing.T, baseURL string, specs []config.Specialis
 		chatMemory:       memory.NewManager(chatStore, baseProvider, memory.Config{}),
 		runs:             newRunStore(),
 		projectsService:  projectsService,
-		workspaceManager: workspaces.NewManager(&cfg),
+		workspaceManager: workspaces.NewManager(&cfg, workspaces.Callbacks{}),
 		engine: &agent.Engine{
 			LLM:   baseProvider,
 			Tools: baseTools,

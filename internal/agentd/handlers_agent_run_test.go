@@ -181,7 +181,7 @@ func TestAgentRunHandlerDeletesEphemeralSessionAfterSuccess(t *testing.T) {
 		baseToolRegistry: baseTools,
 		chatStore:        chatStore,
 		projectsService:  projects.NewService(workdir, ""),
-		workspaceManager: workspaces.NewManager(&config.Config{Workdir: workdir}),
+		workspaceManager: workspaces.NewManager(&config.Config{Workdir: workdir}, workspaces.Callbacks{}),
 		chatMemory:       memory.NewManager(chatStore, baseProvider, memory.Config{}),
 		runs:             newRunStore(),
 		engine: &agent.Engine{

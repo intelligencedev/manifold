@@ -27,50 +27,22 @@ var ErrProjectNotFound = errors.New("project not found")
 // project ID or a workspace path fallback.
 type SkillsInvalidationFunc func(cacheKey string)
 
-// globalSkillsInvalidator can be set by the skills package during initialization.
-var globalSkillsInvalidator SkillsInvalidationFunc
-
-// SetSkillsInvalidator registers a callback for skills cache invalidation.
-// In local-only mode this is optional and may be unused.
-func SetSkillsInvalidator(fn SkillsInvalidationFunc) {
-	globalSkillsInvalidator = fn
+// Callbacks belong to one workspace manager. Both are optional.
+type Callbacks struct {
+	Checkout         func(ctx context.Context, userID int64, projectID, workspacePath string)
+	InvalidateSkills SkillsInvalidationFunc
 }
 
-func notifySkillsInvalidation(ws Workspace) {
-	if globalSkillsInvalidator == nil {
+func (m *LegacyWorkspaceManager) notifySkillsInvalidation(ws Workspace) {
+	invalidate := m.callbacks.InvalidateSkills
+	if invalidate == nil {
 		return
 	}
-
-	seen := make(map[string]struct{}, 2)
-	for _, cacheKey := range []string{ws.ProjectID, ws.BaseDir} {
-		if cacheKey == "" {
-			continue
-		}
-		if _, ok := seen[cacheKey]; ok {
-			continue
-		}
-		seen[cacheKey] = struct{}{}
-		globalSkillsInvalidator(cacheKey)
+	if ws.ProjectID != "" {
+		invalidate(ws.ProjectID)
 	}
-}
-
-// CheckoutCallback is called after a workspace is successfully checked out.
-// This allows external systems (like MCP session management) to react to workspace changes.
-type CheckoutCallback func(ctx context.Context, userID int64, projectID, workspacePath string)
-
-// globalCheckoutCallback is set by external packages to receive checkout notifications.
-var globalCheckoutCallback CheckoutCallback
-
-// SetCheckoutCallback registers a callback to be invoked after successful workspace checkouts.
-// This is used by the MCP server pool to set up per-user sessions when workspaces are checked out.
-func SetCheckoutCallback(cb CheckoutCallback) {
-	globalCheckoutCallback = cb
-}
-
-// notifyCheckout invokes the global checkout callback if one is registered.
-func notifyCheckout(ctx context.Context, ws Workspace) {
-	if globalCheckoutCallback != nil && ws.ProjectID != "" && ws.BaseDir != "" {
-		globalCheckoutCallback(ctx, ws.UserID, ws.ProjectID, ws.BaseDir)
+	if ws.BaseDir != "" && ws.BaseDir != ws.ProjectID {
+		invalidate(ws.BaseDir)
 	}
 }
 
@@ -107,18 +79,19 @@ type WorkspaceManager interface {
 }
 
 // NewManager creates a WorkspaceManager based on configuration.
-func NewManager(cfg *config.Config) WorkspaceManager {
+func NewManager(cfg *config.Config, callbacks Callbacks) WorkspaceManager {
 	return &LegacyWorkspaceManager{
-		workdir: cfg.Workdir,
-		mode:    "legacy",
+		workdir: cfg.Workdir, callbacks: callbacks,
+		mode: "legacy",
 	}
 }
 
 // LegacyWorkspaceManager implements WorkspaceManager using direct project directories.
 // Checkout returns the existing project path; Commit and Cleanup are no-ops.
 type LegacyWorkspaceManager struct {
-	workdir string
-	mode    string
+	callbacks Callbacks
+	workdir   string
+	mode      string
 }
 
 // Mode returns "legacy".
@@ -192,14 +165,16 @@ func (m *LegacyWorkspaceManager) Checkout(ctx context.Context, userID int64, pro
 	ws.BaseDir = absBase
 
 	// Notify MCP pool of workspace checkout
-	notifyCheckout(ctx, ws)
+	if checkout := m.callbacks.Checkout; checkout != nil {
+		checkout(ctx, ws.UserID, ws.ProjectID, ws.BaseDir)
+	}
 
 	return ws, nil
 }
 
-// Commit is a no-op for legacy workspaces since changes are written directly to disk.
+// Commit invalidates cached skills because changes are written directly to disk.
 func (m *LegacyWorkspaceManager) Commit(ctx context.Context, ws Workspace) error {
-	notifySkillsInvalidation(ws)
+	m.notifySkillsInvalidation(ws)
 	return nil
 }
 

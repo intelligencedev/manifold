@@ -11,6 +11,7 @@ import (
 	"manifold/internal/mcpclient"
 	"manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
+	"manifold/internal/skills"
 	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
@@ -30,7 +31,15 @@ type appRouting struct {
 }
 
 func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Client, accessToken string, mgr databases.Manager, tooling appTooling) appRouting {
-	wsMgr := workspaces.NewManager(cfg)
+	mcpPool := mcpclient.NewMCPServerPool(cfg)
+	wsMgr := workspaces.NewManager(cfg, workspaces.Callbacks{
+		Checkout: mcpPool.OnWorkspaceCheckout,
+		InvalidateSkills: func(key string) {
+			if ctx.Err() == nil {
+				skills.InvalidateCacheForProject(key)
+			}
+		},
+	})
 	log.Info().Str("mode", wsMgr.Mode()).Msg("workspace_manager_initialized")
 
 	specReg := specialists.NewRegistryWithWorkdir(cfg.LLMClient, cfg.Specialists, httpClient, tooling.registry, cfg.Workdir)
@@ -42,7 +51,7 @@ func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	agentCallTool := registerSpecialistTools(cfg, httpClient, accessToken, tooling.registry, specReg, wsMgr)
 
 	mcpMgr := registerSharedMCPServers(ctx, cfg, mgr, tooling.baseRegistry)
-	mcpPool := initMCPPool(ctx, cfg, mgr, wsMgr, tooling.baseRegistry)
+	initMCPPool(ctx, mcpPool, tooling.baseRegistry)
 	toolRegistry, toolIndex := applyToolDiscoveryPolicy(cfg, tooling.baseRegistry, specReg)
 
 	return appRouting{
@@ -104,10 +113,8 @@ func registerPersistedMCPServers(ctx context.Context, mcpMgr *mcpclient.Manager,
 	}
 }
 
-func initMCPPool(ctx context.Context, cfg *config.Config, mgr databases.Manager, wsMgr workspaces.WorkspaceManager, baseToolRegistry tools.Registry) *mcpclient.MCPServerPool {
-	mcpPool := mcpclient.NewMCPServerPool(cfg, wsMgr, mgr.UserPreferences)
+func initMCPPool(ctx context.Context, mcpPool *mcpclient.MCPServerPool, baseToolRegistry tools.Registry) {
 	mcpPool.SetToolRegistry(baseToolRegistry)
-	workspaces.SetCheckoutCallback(mcpPool.OnWorkspaceCheckout)
 	ctxPool, cancelPool := context.WithTimeout(ctx, 30*time.Second)
 	defer cancelPool()
 	if err := mcpPool.RegisterFromConfig(ctxPool, baseToolRegistry); err != nil {
@@ -117,7 +124,6 @@ func initMCPPool(ctx context.Context, cfg *config.Config, mgr databases.Manager,
 		mcpPool.RegisterPathDependentToolsForDiscovery(ctxPool, baseToolRegistry)
 		mcpPool.StartReaper(ctx, baseToolRegistry, 15*time.Minute, 1*time.Hour)
 	}
-	return mcpPool
 }
 
 func applyToolDiscoveryPolicy(cfg *config.Config, baseToolRegistry tools.Registry, specReg *specialists.Registry) (tools.Registry, *tooldiscovery.ToolIndex) {

@@ -32,7 +32,7 @@ func TestMCPServerPoolRegisterFromConfigAttemptsTokenlessHTTPServer(t *testing.T
 			}},
 		},
 	}
-	pool := NewMCPServerPool(cfg, nil, nil)
+	pool := NewMCPServerPool(cfg)
 	t.Cleanup(pool.shared.Close)
 
 	require.NoError(t, pool.RegisterFromConfig(context.Background(), tools.NewRegistry()))
@@ -85,7 +85,7 @@ func TestMCPServerPool_RequiresPerUserMCP(t *testing.T) {
 			if tt.cfg == nil {
 				pool = &MCPServerPool{}
 			} else {
-				pool = NewMCPServerPool(tt.cfg, nil, nil)
+				pool = NewMCPServerPool(tt.cfg)
 			}
 			if got := pool.RequiresPerUserMCP(); got != tt.expected {
 				t.Errorf("RequiresPerUserMCP() = %v, want %v", got, tt.expected)
@@ -168,7 +168,7 @@ func TestMCPServerPool_SimpleMode_SkipsPerUserSetup(t *testing.T) {
 		},
 	}
 
-	pool := NewMCPServerPool(cfg, nil, nil)
+	pool := NewMCPServerPool(cfg)
 
 	// In simple mode, EnsureUserSession should be a no-op
 	err := pool.EnsureUserSession(context.Background(), nil, 123, "project-1", "/tmp/ws")
@@ -193,7 +193,7 @@ func TestMCPServerPool_PathDependentServerCategorization(t *testing.T) {
 		},
 	}
 
-	pool := NewMCPServerPool(cfg, nil, nil)
+	pool := NewMCPServerPool(cfg)
 
 	if len(pool.pathDependentServers) != 2 {
 		t.Errorf("pathDependentServers count = %d, want 2", len(pool.pathDependentServers))
@@ -262,7 +262,7 @@ func TestPoolCloseJoinsReaperAndRejectsRestart(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Auth.Enabled = true
 	cfg.MCP.Servers = []config.MCPServerConfig{{Name: "local", PathDependent: true}}
-	pool := NewMCPServerPool(cfg, nil, nil)
+	pool := NewMCPServerPool(cfg)
 	reg := tools.NewRegistry()
 	pool.perUser[7] = &userMCPState{manager: NewManager(), projectID: "p", lastAccess: time.Now()}
 	pool.StartReaper(t.Context(), reg, time.Millisecond, time.Hour)

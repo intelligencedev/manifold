@@ -10,9 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"manifold/internal/config"
-	"manifold/internal/persistence"
 	"manifold/internal/tools"
-	"manifold/internal/workspaces"
 )
 
 // MCPServerPool manages MCP server sessions with support for both
@@ -37,12 +35,6 @@ type MCPServerPool struct {
 	// Key is userID
 	perUser map[int64]*userMCPState
 
-	// workspaceMgr resolves project IDs to filesystem paths
-	workspaceMgr workspaces.WorkspaceManager
-
-	// prefsStore retrieves user's active project
-	prefsStore persistence.UserPreferencesStore
-
 	// toolRegistry for registering/unregistering tools
 	toolRegistry tools.Registry
 
@@ -66,17 +58,11 @@ type userMCPState struct {
 }
 
 // NewMCPServerPool creates a new MCP server pool.
-func NewMCPServerPool(
-	cfg *config.Config,
-	wsMgr workspaces.WorkspaceManager,
-	prefsStore persistence.UserPreferencesStore,
-) *MCPServerPool {
+func NewMCPServerPool(cfg *config.Config) *MCPServerPool {
 	pool := &MCPServerPool{
 		cfg:             cfg,
 		shared:          NewManager(),
 		perUser:         make(map[int64]*userMCPState),
-		workspaceMgr:    wsMgr,
-		prefsStore:      prefsStore,
 		sharedToolNames: make(map[string][]string),
 	}
 

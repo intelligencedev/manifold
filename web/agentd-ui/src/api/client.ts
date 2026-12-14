@@ -266,6 +266,7 @@ export interface MemoryPromptDefaults {
 
 export interface AgentdSettings {
   providerRevision?: number;
+  providerOptions?: Record<string, unknown>;
   serverConfig: Record<string, unknown>;
   configSource: string;
   configPatch: Record<string, unknown>;

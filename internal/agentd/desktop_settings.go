@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"manifold/internal/config"
+	"manifold/internal/credentials"
 )
 
 const (
@@ -47,6 +48,7 @@ type verifiedProvider struct {
 	Model      string    `json:"model"`
 	VerifiedAt time.Time `json:"verifiedAt"`
 	KeyID      string    `json:"keyId,omitempty"`
+	OptionsID  string    `json:"optionsId,omitempty"`
 }
 
 // An edited endpoint must never silently inherit the old key. The credential
@@ -58,7 +60,17 @@ func (p verifiedProvider) reference() string {
 	return fmt.Sprintf("provider-v1-%x", sha256.Sum256([]byte(p.Provider+"\x00"+p.Endpoint+"\x00"+p.KeyID)))
 }
 
+func (p verifiedProvider) optionsReference() string {
+	if p.OptionsID == "" {
+		return ""
+	}
+	return fmt.Sprintf("options-v1-%x", sha256.Sum256([]byte(p.Provider+"\x00"+p.Endpoint+"\x00"+p.OptionsID)))
+}
+
 func (p verifiedProvider) valid() bool {
+	if p.OptionsID != "" && uuid.Validate(p.OptionsID) != nil {
+		return false
+	}
 	pd, ok := config.ProviderDefaults(p.Provider)
 	if !ok || pd.Value != p.Provider || p.VerifiedAt.IsZero() || strings.TrimSpace(p.Model) == "" || len(p.Model) > 256 || strings.ContainsAny(p.Model, "\r\n\x00") {
 		return false
@@ -128,10 +140,11 @@ func (d *desktopSettings) reconcile(current, previous settingsDocument) error {
 		if !p.valid() {
 			return errSetupInvalid
 		}
-		ref := p.reference()
-		if ref != "" && ref != current.Primary.reference() && ref != previous.Primary.reference() {
-			if err := d.keys.DeleteCredential(ref); err != nil {
-				return errSetupRestore
+		for _, ref := range []string{p.reference(), p.optionsReference()} {
+			if ref != "" && ref != current.Primary.reference() && ref != previous.Primary.reference() && ref != current.Primary.optionsReference() && ref != previous.Primary.optionsReference() {
+				if err := d.keys.DeleteCredential(ref); err != nil {
+					return errSetupRestore
+				}
 			}
 		}
 	}
@@ -175,9 +188,18 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 	if pd.Backend == "openai" {
 		client.OpenAI.API = pd.API
 	}
+	if ref := p.optionsReference(); ref != "" {
+		sealed, ok, err := d.keys.LoadCredential(ref)
+		var options providerOptions
+		if err != nil || !ok || sealed.Kind != credentials.KindProviderOptions || json.Unmarshal([]byte(sealed.Options), &options) != nil || options.apply(&client) != nil {
+			return errSetupRead
+		}
+	}
 	inherits := sameProviderEndpoint(cfg.Summary.LLMClient, cfg.LLMClient) && cfg.Summary.LLMClient.ActiveModel() == cfg.LLMClient.ActiveModel()
 	cfg.LLMClient = client
-	applyProviderDefaultExtraParams(cfg, p.Provider)
+	if p.OptionsID == "" {
+		applyProviderDefaultExtraParams(cfg, p.Provider)
+	}
 	if cfg.Summary.APIKeySecret == "" && (cfg.Summary.LLMClient.Provider == "" || inherits) {
 		seedDependentLLMClients(cfg)
 	}
@@ -186,6 +208,10 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 }
 
 func (d *desktopSettings) commit(expected uint64, client config.LLMClientConfig) error {
+	return d.commitOptions(expected, client, nil)
+}
+
+func (d *desktopSettings) commitOptions(expected uint64, client config.LLMClientConfig, options *providerOptions) error {
 	active, previous, err := d.load()
 	if err != nil {
 		return err
@@ -196,6 +222,13 @@ func (d *desktopSettings) commit(expected uint64, client config.LLMClientConfig)
 	p := verifiedProvider{Provider: client.Provider, Model: client.ActiveModel(), Endpoint: client.ActiveBaseURL(), VerifiedAt: time.Now().UTC()}
 	if client.ActiveAPIKey() != "" {
 		p.KeyID = uuid.NewString()
+	}
+	if options != nil {
+		if active.Primary.Provider != client.Provider || active.Primary.Endpoint != client.ActiveBaseURL() || active.Primary.Model != client.ActiveModel() {
+			return errStaleRevision
+		}
+		p.OptionsID = uuid.NewString()
+		p.VerifiedAt = active.Primary.VerifiedAt
 	}
 	if !p.valid() {
 		return errSetupInvalid
@@ -210,6 +243,16 @@ func (d *desktopSettings) commit(expected uint64, client config.LLMClientConfig)
 	}
 	if p.KeyID != "" {
 		if err := d.keys.Save(p.reference(), client.ActiveAPIKey()); err != nil {
+			return errSetupSave
+		}
+	}
+	if options != nil {
+		raw, err := json.Marshal(options)
+		if err != nil {
+			return err
+		}
+		sealed := credentials.Credential{Kind: credentials.KindProviderOptions, Options: string(raw)}
+		if err := d.keys.SaveCredential(p.optionsReference(), sealed); err != nil {
 			return errSetupSave
 		}
 	}

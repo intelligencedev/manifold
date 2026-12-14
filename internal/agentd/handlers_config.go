@@ -43,8 +43,9 @@ type memoryPromptDefaults struct {
 }
 
 type agentdSettings struct {
-	ProviderRevision    uint64 `json:"providerRevision,omitempty"`
-	SummaryInstructions string `json:"summaryInstructions"`
+	ProviderOptions     *providerOptions `json:"providerOptions,omitempty"`
+	ProviderRevision    uint64           `json:"providerRevision,omitempty"`
+	SummaryInstructions string           `json:"summaryInstructions"`
 	// ServerConfig exposes the complete effective configuration for inspection.
 	// It is intentionally read-only here; the focused settings above remain the
 	// supported live-edit surface and secrets are redacted by writeJSON.
@@ -264,6 +265,7 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 	// serverConfig is read-only inspection data echoed by the frontend. It may
 	// contain redacted values that cannot be decoded into config.Config.
 	delete(rawPayload, "serverConfig")
+	delete(rawPayload, "providerOptions")
 	sanitizedBody, err := json.Marshal(rawPayload)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -274,11 +276,19 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if patch, ok := payload.ConfigPatch["providerOptions"]; ok {
+		if len(payload.ConfigPatch) != 1 || len(rawPayload) != 2 {
+			writeError(w, 400, fmt.Errorf("Save provider options separately."))
+			return
+		}
+		a.saveProviderOptions(w, payload.ProviderRevision, patch)
+		return
+	}
 	if a.desktopSettings != nil {
 		// Changes to the primary selection go through the same verification command
 		// as onboarding. Other settings saves must not rewrite a legacy provider.
 		primary := a.cfg.LLMClient
-		if changesProvider(payload.ConfigPatch) || payload.LLMAPIKey != "" || config.NormalizeProvider(payload.LLMProvider) != config.NormalizeProvider(primary.Provider) || payload.LLMModel != primary.ActiveModel() || payload.LLMBaseURL != primary.ActiveBaseURL() {
+		if payload.ConfigSource != "" || changesProvider(payload.ConfigPatch) || payload.LLMAPIKey != "" || config.NormalizeProvider(payload.LLMProvider) != config.NormalizeProvider(primary.Provider) || payload.LLMModel != primary.ActiveModel() || payload.LLMBaseURL != primary.ActiveBaseURL() {
 			writeError(w, http.StatusConflict, fmt.Errorf("Use Change provider to verify this selection before saving."))
 			return
 		}
@@ -594,9 +604,7 @@ func shadowSettingsPatched(patch map[string]any) bool {
 
 func (a *app) currentAgentdSettings() agentdSettings {
 	settings := currentAgentdSettings(a.cfg)
-	if a.desktopSettings != nil {
-		settings.ProviderRevision = a.desktopSettings.current.Revision
-	}
+
 	cfg := *a.cfg
 	cfg.Decisions = a.decisionDefaults()
 	cfg.TTS = a.speechConfig()
@@ -612,9 +620,13 @@ func (a *app) currentAgentdSettings() agentdSettings {
 	if policy := a.zeroMemPolicy.Load(); policy != nil {
 		cfg.Memory.ZeroMem.RetrievalPolicy = *policy
 	}
+	a.projectDesktopProvider(&settings, &cfg)
 	settings.ServerConfig = &cfg
 	settings.ConfigSource = currentConfigSource()
 	settings.SandboxModePending = configuredSandboxMode(settings.ConfigSource)
+	if a.desktopSettings != nil {
+		settings.ConfigSource = ""
+	}
 	return settings
 }
 
@@ -637,10 +649,9 @@ func (a *app) persistedAgentdSettings() agentdSettings {
 		cfg.LLMClient = a.cfg.LLMClient
 	}
 	settings := currentAgentdSettings(&cfg)
-	if a.desktopSettings != nil {
-		settings.ProviderRevision = a.desktopSettings.current.Revision
-	}
+
 	projectPromptAgentdSettings(&settings, &cfg, a.cfg.Exec.Sandbox.EffectiveMode())
+	a.projectDesktopProvider(&settings, &cfg)
 	settings.ServerConfig = &cfg
 	settings.ConfigSource = currentConfigSource()
 	// The sandbox mode here comes from the re-read config: it is the pending
@@ -648,6 +659,9 @@ func (a *app) persistedAgentdSettings() agentdSettings {
 	// a.cfg (resolved at launch), so the settings view can tell them apart and
 	// show a restart notice when disk and runtime differ.
 	settings.SandboxModePending = configuredSandboxMode(settings.ConfigSource)
+	if a.desktopSettings != nil {
+		settings.ConfigSource = ""
+	}
 	settings.SandboxMode = a.cfg.Exec.Sandbox.EffectiveMode().String()
 	settings.SandboxEnabled = a.cfg.Exec.Sandbox.EffectiveMode().LegacyEnabled()
 	settings.SandboxModeEffective = a.cfg.Exec.Sandbox.EffectiveMode().String()

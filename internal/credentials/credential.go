@@ -11,6 +11,8 @@ type Kind string
 const (
 	KindAPIKey Kind = "api_key"
 	KindOAuth  Kind = "oauth"
+	// KindProviderOptions stores private vendor configuration, never an API key.
+	KindProviderOptions Kind = "provider_options"
 	// KindDetachedAPIKey retains a previous endpoint's encrypted key for
 	// recovery. It must never be selected for authentication.
 	KindDetachedAPIKey Kind = "detached_api_key"
@@ -21,7 +23,8 @@ const (
 type Credential struct {
 	Kind Kind `json:"kind"`
 
-	APIKey string `json:"api_key,omitempty"`
+	APIKey  string `json:"api_key,omitempty"`
+	Options string `json:"options,omitempty"`
 
 	AccessToken  string    `json:"access_token,omitempty"`
 	RefreshToken string    `json:"refresh_token,omitempty"`
@@ -46,6 +49,8 @@ func (c Credential) Valid() bool {
 	switch c.Kind {
 	case KindAPIKey, KindDetachedAPIKey:
 		return strings.TrimSpace(c.APIKey) != ""
+	case KindProviderOptions:
+		return c.Options != ""
 	case KindOAuth:
 		return strings.TrimSpace(c.AccessToken) != ""
 	default:

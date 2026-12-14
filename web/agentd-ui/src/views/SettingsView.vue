@@ -346,10 +346,9 @@
           </button>
         </fieldset>
         <ConfigGroupsForm
-          :config="agentdSettings.serverConfig"
+          :config="providerConfig"
           :groups="providerConfigGroups"
           :saving="agentdSaving"
-          :provider-override="agentdSettings.llmProvider"
           @save="saveConfigGroup"
         />
       </template>
@@ -2634,8 +2633,15 @@ async function saveConfigGroup(group: string, value: unknown) {
     // the request as a focused save and drop the group edit.
     const saved = await updateAgentdSettings({
       configPatch: { [group]: value },
+      ...(group === "providerOptions"
+        ? { providerRevision: agentdSettings.value.providerRevision }
+        : {}),
     } as Partial<AgentdSettings> as AgentdSettings);
     acceptAgentdSettings(saved);
+    if (group === "providerOptions") {
+      agentdSuccess.value = "Provider options saved and active.";
+      return;
+    }
     if (group === "tts") {
       await ttsStore.loadServerSettings();
       agentdSuccess.value = "Text to speech settings saved and active.";
@@ -2992,20 +2998,28 @@ const sectionDescriptions: Record<SectionKey, string> = {
   mcp: "Manage Model Context Protocol servers and connections.",
 };
 
-const providerConfigGroups: ConfigGroup[] = [
-  {
-    key: "models",
-    title: "Model context windows",
-    description:
-      "Context window (in tokens) per model, plus a catch-all default. Models missing here fall back to a conservative 32k, which truncates tool results and can strand agents in retry loops.",
-  },
-  {
-    key: "llmClient",
-    title: "Provider capabilities",
-    description:
-      "All OpenAI-compatible, Anthropic, Google, caching, headers, and extra-parameter settings.",
-  },
-];
+const providerConfig = computed(() => ({
+  models: agentdSettings.value.serverConfig?.models,
+  providerOptions: agentdSettings.value.providerOptions,
+}));
+
+const providerConfigGroups = computed<ConfigGroup[]>(() => {
+  const groups: ConfigGroup[] = [
+    {
+      key: "models",
+      title: "Model context windows",
+      description: "Set context windows in tokens for individual models and a default for other models.",
+    },
+  ];
+  if (agentdSettings.value.providerRevision) {
+    groups.push({
+      key: "providerOptions",
+      title: "Provider options",
+      description: "These options apply to the verified provider. Change the provider above to select a different model or endpoint.",
+    });
+  }
+  return groups;
+});
 
 // Embedding and reranking are edited by the flat ProviderEndpointFields
 // editors in the Embeddings section; the nested group editors are removed to

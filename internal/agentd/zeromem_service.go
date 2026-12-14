@@ -63,6 +63,10 @@ type zeroMemService struct {
 	authEnabled bool
 
 	mu          sync.Mutex
+	lifetime    context.Context
+	cancel      context.CancelFunc
+	closed      bool
+	workers     sync.WaitGroup
 	indexes     map[int64]*zeromem.Index
 	syncDone    map[int64]chan struct{}
 	syncErr     map[int64]bool
@@ -317,9 +321,17 @@ func (s *zeroMemService) admitEvidence(ctx context.Context, req memory.ZeroMemRe
 		if len(evidence) > 0 {
 			select {
 			case s.shadowSlot <- struct{}{}:
+				s.mu.Lock()
+				parent, ok := s.admitWorkerLocked()
+				s.mu.Unlock()
+				if !ok {
+					<-s.shadowSlot
+					return evidence, nil
+				}
 				go func(evidence []zeromem.Evidence) {
+					defer s.workers.Done()
 					defer func() { <-s.shadowSlot }()
-					shadow, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					shadow, cancel := context.WithTimeout(parent, 5*time.Second)
 					defer cancel()
 					approved, err := s.relevantEvidence(shadow, req, evidence)
 					log.Debug().Bool("failed", err != nil).Int("candidates", len(evidence)).Int("approved", len(approved)).Msg("zeromem_shadow_result")
@@ -627,6 +639,33 @@ func (s *zeroMemService) indexFor(userID int64) *zeromem.Index {
 	return ix
 }
 
+// The shared sync may outlive its triggering request, but never the stores.
+// Admission and shutdown share mu so Add cannot race a zero-count Wait.
+func (s *zeroMemService) admitWorkerLocked() (context.Context, bool) {
+	if s.closed {
+		return nil, false
+	}
+	if s.lifetime == nil {
+		s.lifetime, s.cancel = context.WithCancel(context.Background())
+	}
+	s.workers.Add(1)
+	return s.lifetime, true
+}
+
+func (s *zeroMemService) close() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.closed = true
+	cancel := s.cancel
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.workers.Wait()
+}
+
 // syncAsync ingests chat messages not yet indexed. One sync per user runs at a
 // time; the index deduplicates by message id so overlapping passes are safe.
 // The returned channel closes when the in-flight (or newly started) sync pass
@@ -647,20 +686,27 @@ func (s *zeroMemService) syncAsync(userID int64) <-chan struct{} {
 		return ch
 	}
 	ch := make(chan struct{})
+	parent, ok := s.admitWorkerLocked()
+	if !ok {
+		s.mu.Unlock()
+		close(ch)
+		return ch
+	}
 	s.syncDone[userID] = ch
 	s.mu.Unlock()
 
 	go func() {
+		defer s.workers.Done()
 		defer func() {
 			s.mu.Lock()
 			delete(s.syncDone, userID)
 			s.mu.Unlock()
 			close(ch)
 		}()
-		ctx, cancel := context.WithTimeout(context.Background(), zeroMemSyncTimeout)
+		ctx, cancel := context.WithTimeout(parent, zeroMemSyncTimeout)
 		defer cancel()
 		report, err := s.syncUserWithReport(ctx, userID)
-		if snapshotStore := s.snapshotStore(); snapshotStore != nil {
+		if snapshotStore := s.snapshotStore(); snapshotStore != nil && err == nil && ctx.Err() == nil {
 			snapshot := s.indexFor(userID).Snapshot()
 			snapshot.SourceVersions = s.transitVersions(userID)
 			if saveErr := snapshotStore.Save(userID, snapshot); saveErr != nil {

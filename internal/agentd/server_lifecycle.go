@@ -35,6 +35,7 @@ func (a *app) close() {
 			log.Warn().Err(err).Msg("close durable worker")
 		}
 	}
+	a.zeroMemSvc.close()
 	a.settingsMu.Lock()
 	shadow := a.shadowWrites
 	a.shadowWrites = nil

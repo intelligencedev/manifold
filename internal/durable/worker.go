@@ -12,6 +12,7 @@ import (
 )
 
 type Worker struct {
+	priorTiming      func(context.Context, TaskContext) *PriorTiming
 	onTransition     func(context.Context, Task, TaskStatus)
 	store            Store
 	client           *Client
@@ -27,6 +28,8 @@ type Worker struct {
 }
 
 type WorkerOptions struct {
+	// PriorTiming optionally prepares diagnostics at resume, outside the claim transaction.
+	PriorTiming func(context.Context, TaskContext) *PriorTiming
 	// OnTransition observes committed changes only. It must not block.
 	OnTransition     func(context.Context, Task, TaskStatus)
 	WorkerID         string
@@ -53,7 +56,13 @@ func NewWorker(store Store, client *Client, registry *Registry, opts WorkerOptio
 	if poll <= 0 {
 		poll = 500 * time.Millisecond
 	}
-	return &Worker{onTransition: opts.OnTransition, store: store, client: client, registry: registry, workerID: workerID, lease: lease, poll: poll, queueConcurrency: normalizeQueueConcurrency(opts.QueueConcurrency), active: map[string]map[string]context.CancelFunc{}}
+	return &Worker{
+		priorTiming: opts.PriorTiming, onTransition: opts.OnTransition,
+		store: store, client: client, registry: registry,
+		workerID: workerID, lease: lease, poll: poll,
+		queueConcurrency: normalizeQueueConcurrency(opts.QueueConcurrency),
+		active:           map[string]map[string]context.CancelFunc{},
+	}
 }
 
 func (w *Worker) Start(ctx context.Context) {
@@ -139,6 +148,9 @@ func (w *Worker) runOnce(ctx context.Context, queues []string) error {
 		return nil
 	}
 	tc := TaskContext{Task: task, Run: run, Store: w.store, Client: w.client}
+	if task.Attempt > 1 && w.priorTiming != nil {
+		tc.Prior = w.priorTiming(ctx, tc)
+	}
 	observed := WithTaskContext(ctx, tc)
 	if w.onTransition != nil {
 		w.onTransition(observed, task, TaskStatusRunning)

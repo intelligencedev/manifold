@@ -211,6 +211,7 @@ func newAppShell(deps appShellDeps) *app {
 	}
 	a.registerDurableHandlers()
 	a.durableWorker = durable.NewWorker(deps.mgr.Durable, deps.durableClient, deps.durableRegistry, durable.WorkerOptions{
+		PriorTiming:  a.priorChatTiming,
 		OnTransition: a.observeDurableChat,
 		WorkerID:     fmt.Sprintf("agentd-%d", os.Getpid()),
 		Lease:        5 * time.Minute,

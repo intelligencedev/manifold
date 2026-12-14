@@ -9,10 +9,56 @@ import (
 	"manifold/internal/signals"
 )
 
+func isDesktopChatRoot(task durable.Task) bool {
+	return task.UserID == systemUserID && task.ParentTaskID == "" && task.Name == durableChatRunTaskName && task.Queue == durableChatQueue
+}
+
+func (a *app) priorChatTiming(ctx context.Context, tc durable.TaskContext) *durable.PriorTiming {
+	if a.recorder == nil || !isDesktopChatRoot(tc.Task) {
+		return nil
+	}
+	reader, ok := tc.Store.(interface {
+		PriorInputTiming(context.Context, durable.Task, durable.Run, string) (durable.PriorTiming, bool)
+	})
+	if !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Millisecond)
+	defer cancel()
+	prior, ok := reader.PriorInputTiming(ctx, tc.Task, tc.Run, durableChatInputAnswerEvent(""))
+	if !ok {
+		return nil
+	}
+	return &prior
+}
+
+func addClaimTiming(ctx context.Context, task durable.Task, event *signals.RunEnded) {
+	tc, ok := durable.FromContext(ctx)
+	if !ok || tc.Run.TaskID != task.ID || tc.Run.Attempt != task.Attempt || task.CreatedAt.IsZero() {
+		return
+	}
+	delay := tc.Run.StartedAt.Sub(task.CreatedAt)
+	if delay < 0 || delay > event.Wall {
+		return
+	}
+	if task.Attempt == 1 {
+		event.QueueWait = delay
+		event.Active = event.Wall - delay
+		return
+	}
+	// Retry backoff or lost leases are not known input waits. Omit the
+	// breakdown unless every prior interval was accounted for.
+	if p := tc.Prior; p != nil && p.Active+p.Queued+p.Input == delay {
+		event.QueueWait = p.Queued
+		event.Active = p.Active + (event.Wall - delay)
+		event.HumanWait = p.Input
+	}
+}
+
 // The durable store owns terminality. The handler's return alone cannot
 // distinguish a successful commit from suspension, retry or a lost lease.
 func (a *app) observeDurableChat(ctx context.Context, task durable.Task, status durable.TaskStatus) {
-	if a.recorder == nil || task.ParentTaskID != "" || task.Name != durableChatRunTaskName || task.Queue != durableChatQueue {
+	if a.recorder == nil || !isDesktopChatRoot(task) {
 		return
 	}
 	c := signals.CorrelationFrom(ctx)
@@ -30,14 +76,7 @@ func (a *app) observeDurableChat(ctx context.Context, task durable.Task, status 
 		a.recorder.Record(ctx, signals.RunStateChanged{State: signals.RunWaitingHuman})
 	default:
 		if event, ok := durableChatEnd(status, task.Attempt, time.Since(task.CreatedAt)); ok {
-			// Only the first uninterrupted claim has a complete timing split.
-			// Later attempts may include sleep, retry backoff or input waits.
-			if tc, ok := durable.FromContext(ctx); ok && task.Attempt == 1 && tc.Run.TaskID == task.ID && tc.Run.Attempt == task.Attempt && !task.CreatedAt.IsZero() {
-				if delay := tc.Run.StartedAt.Sub(task.CreatedAt); delay >= 0 && delay <= event.Wall {
-					event.QueueWait = delay
-					event.Active = event.Wall - delay
-				}
-			}
+			addClaimTiming(ctx, task, &event)
 			a.recorder.Record(ctx, event)
 		}
 	}

@@ -16,6 +16,8 @@ import (
 type taskContextKey struct{}
 
 type TaskContext struct {
+	// Prior is present only for claims with a complete timing history.
+	Prior  *PriorTiming
 	Task   Task
 	Run    Run
 	Store  Store

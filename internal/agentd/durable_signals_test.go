@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -171,4 +172,40 @@ func TestCommittedDurableTiming(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDurableChatResumesWithMeasuredInputTime(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := durable.NewMemoryStore()
+		rec := signalstest.New(t, nil)
+		a := &app{durableStore: store, recorder: rec}
+		registry := durable.NewRegistry()
+		name := durableChatInputAnswerEvent("private")
+		registry.Register(durableChatQueue, durableChatRunTaskName, func(ctx context.Context, _ map[string]any) (map[string]any, error) {
+			_, err := durable.AwaitEvent[map[string]any](ctx, name, 0)
+			return nil, err
+		})
+		worker := durable.NewWorker(store, durable.NewClient(store), registry, durable.WorkerOptions{PriorTiming: a.priorChatTiming, OnTransition: a.observeDurableChat})
+		task, _, err := store.SpawnTask(ctx, durable.SpawnRequest{Queue: durableChatQueue, Name: durableChatRunTaskName})
+		require.NoError(t, err)
+		a.acceptedChat(ctx, task.ID)
+		require.NoError(t, worker.RunOnce(ctx))
+		require.Empty(t, signalstest.Of[signals.RunEnded](rec))
+		time.Sleep(12 * time.Second)
+		_, err = store.EmitEvent(ctx, systemUserID, durableChatQueue, name, map[string]any{"answer": "private"})
+		require.NoError(t, err)
+		require.NoError(t, worker.RunOnce(ctx))
+		ends := signalstest.Of[signals.RunEnded](rec)
+		require.Len(t, ends, 1)
+		end := ends[0]
+		require.True(t, end.Resumed)
+		require.Equal(t, end.Wall, end.Active+end.HumanWait+end.QueueWait)
+		require.Equal(t, 12*time.Second, end.HumanWait)
+		foreign := task
+		foreign.UserID = 71
+		a.observeDurableChat(ctx, foreign, durable.TaskStatusCompleted)
+		require.Len(t, signalstest.Of[signals.RunEnded](rec), 1)
+	})
 }

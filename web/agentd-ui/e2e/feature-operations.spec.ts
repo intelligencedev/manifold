@@ -509,3 +509,49 @@ test("vision settings bind the key to the chosen destination", async ({
       configPatch: { imageTool: { baseURL: "", model: "", apiKeySecret: "" } },
     });
 });
+
+test("Runtime saves tool defaults separately from code quality and workspace", async ({
+  page,
+}) => {
+  const path = "/settings?section=runtime";
+  await useDesktop(page, path);
+  const changes: unknown[] = [];
+  const toolDefaults = {
+    enableTools: true,
+    allowTools: ["help"],
+    maxDiscoveredTools: 8,
+  };
+  const codeQA = {
+    enabled: false,
+    artifactDir: "reviews",
+    maxConcurrentRuns: 2,
+  };
+  let settingsRevision = 8;
+  await page.route("**/api/config/agentd", async (route) => {
+    if (route.request().method() !== "GET") {
+      changes.push(route.request().postDataJSON());
+      settingsRevision++;
+    }
+    await route.fulfill({
+      json: {
+        settingsRevision,
+        serverConfig: {
+          ...toolDefaults,
+          codeQA,
+          systemPrompt: "obsolete",
+          workdir: "legacy",
+        },
+      },
+    });
+  });
+  await page.goto(path);
+  await expect(page.locator('input[value="obsolete"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "Save Initial tools" }).click();
+  await expect
+    .poll(() => changes[0])
+    .toEqual({ settingsRevision: 8, configPatch: { toolDefaults } });
+  await page.getByRole("button", { name: "Save Code quality" }).click();
+  await expect
+    .poll(() => changes[1])
+    .toEqual({ settingsRevision: 9, configPatch: { codeQA } });
+});

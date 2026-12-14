@@ -2482,17 +2482,14 @@ const archaeologyConfigGroups: ConfigGroup[] = [
 
 const runtimeConfigGroups: ConfigGroup[] = [
   {
-    key: "__root",
-    title: "Core agent runtime",
+    key: appHost === "desktop" ? "toolDefaults" : "__root",
+    title: appHost === "desktop" ? "Initial tools" : "Core agent runtime",
     description:
-      "Workspace, reasoning limits, tool exposure, discovery, and run-time limits.",
-    // requestInfoEnabled is omitted on purpose: request_info is always on
-    // globally and is opted out per specialist, so editing it here would be a
-    // control that silently does nothing.
+      appHost === "desktop"
+        ? "Choose at least one initial tool. Discovery can add other tools during a run. Include browser to allow browser discovery. Existing agents keep their own choices. Restart to apply changes."
+        : "Workspace, reasoning limits, tool exposure, discovery, and run-time limits.",
     rootKeys: [
-      "workdir",
-      "systemPrompt",
-      ...(appHost === "desktop" ? [] : ["maxSteps", "maxToolParallelism"]),
+      ...(appHost === "desktop" ? [] : ["workdir", "systemPrompt", "maxSteps", "maxToolParallelism"]),
       "enableTools",
       "allowTools",
       "maxDiscoveredTools",
@@ -2520,7 +2517,13 @@ const runtimeConfigGroups: ConfigGroup[] = [
     key: "codeQA",
     title: "Code quality",
     description:
-      "Evaluation limits, policy gates, models, and auto-apply behavior.",
+      "Set evaluation limits, models and policy rules. Use a project-relative artifact directory. Keep at least one entry per rule list.",
+    includeKeys: appHost === "desktop" ? [
+      "enabled", "artifactDir", "maxConcurrentRuns", "maxGateParallelism",
+      "maxJudgeParallelism", "defaultMaxDiffBytes", "defaultMaxChangedFiles",
+      "acceptThreshold", "minConfidence", "judgeModel", "proposerModel",
+      "allowedCommands", "highRiskGlobs", "forbiddenGlobs",
+    ] : undefined,
   },
   {
     key: "tokenization",

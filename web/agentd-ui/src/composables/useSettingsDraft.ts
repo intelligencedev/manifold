@@ -116,6 +116,8 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
         "harness",
         "skillState",
         "imageTool",
+        "toolDefaults",
+        "codeQA",
       ].includes(group)
     )
       patch.settingsRevision = saved.settingsRevision;

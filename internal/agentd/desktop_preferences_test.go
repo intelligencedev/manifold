@@ -201,3 +201,39 @@ func TestDesktopVisionSettings(t *testing.T) {
 	require.NoError(t, fresh.restore(&cfg))
 	require.Zero(t, cfg.ImageTool)
 }
+
+func TestDesktopToolDefaults(t *testing.T) {
+	a, send := preferenceFixture(t)
+	for _, patch := range []string{
+		`"toolDefaults":{"enableTools":true}`,
+		`"toolDefaults":{"enableTools":true,"allowTools":[],"maxDiscoveredTools":20}`,
+		`"toolDefaults":{"enableTools":true,"allowTools":["browser","browser"],"maxDiscoveredTools":20}`,
+		`"toolDefaults":{"enableTools":false,"allowTools":["browser"],"maxDiscoveredTools":-1}`,
+		`"codeQA":{"artifactDir":"../escape"}`,
+		`"codeQA":{"artifactDir":"C:\\outside"}`,
+		`"codeQA":{"maxGateParallelism":-1}`,
+		`"codeQA":{"minConfidence":2.0}`,
+		`"codeQA":{"acceptThreshold":-1.0}`,
+		`"codeQA":{"enabled":true,"unknown":42}`,
+	} {
+		send(`{"settingsRevision":0,"configPatch":{`+patch+`}}`, 400)
+	}
+	send(`{"configPatch":{"arbitrary":{"enabled":true}}}`, 400)
+	send(`{"settingsRevision":0,"configPatch":{"toolDefaults":{"enableTools":true,"allowTools":["help"],"maxDiscoveredTools":8}}}`, 200)
+	send(`{"settingsRevision":1,"configPatch":{"codeQA":{"enabled":true,"artifactDir":"reviews","maxConcurrentRuns":2,"allowedCommands":["go"]}}}`, 200)
+	next := a.currentAgentdSettings().ServerConfig
+	require.True(t, next.EnableTools)
+	require.Equal(t, 8, next.MaxDiscoveredTools)
+	require.Equal(t, []string{"help"}, next.ToolAllowList)
+	require.Equal(t, "reviews", next.CodeQA.ArtifactDir)
+	require.Equal(t, 2, next.CodeQA.MaxConcurrentRuns)
+	require.False(t, a.cfg.CodeQA.Enabled)
+	d := a.desktopSettings
+	fresh := desktopSettings{dir: d.dir, keys: d.keys}
+	var cfg config.Config
+	require.NoError(t, fresh.restore(&cfg))
+	require.Equal(t, next.ToolAllowList, cfg.ToolAllowList)
+	require.Equal(t, next.CodeQA.AllowedCommands, cfg.CodeQA.AllowedCommands)
+	require.Equal(t, 2, cfg.CodeQA.MaxGateParallelism)
+	require.True(t, cfg.CodeQA.Enabled)
+}

@@ -313,7 +313,7 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			a.saveDesktopPrompts(w, r, rawPayload, payload.SettingsRevision)
 			return
 		}
-		if patchContains(payload.ConfigPatch, "models", "harness", "skillstate", "archaeology", "imagetool") {
+		if patchContains(payload.ConfigPatch, "models", "harness", "skillstate", "archaeology", "imagetool", "tooldefaults", "codeqa") {
 			if desktopEditAllowed(w, r, a.singleUser, rawPayload, "configPatch") {
 				a.saveRuntimePanel(w, payload.ConfigPatch, payload.SettingsRevision)
 			}
@@ -350,6 +350,10 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		primary := a.cfg.LLMClient
 		if payload.ConfigSource != "" || patchContains(payload.ConfigPatch, "llmclient") || payload.LLMAPIKey != "" || config.NormalizeProvider(payload.LLMProvider) != config.NormalizeProvider(primary.Provider) || payload.LLMModel != primary.ActiveModel() || payload.LLMBaseURL != primary.ActiveBaseURL() {
 			writeError(w, http.StatusConflict, fmt.Errorf("Use Change provider to verify this selection before saving."))
+			return
+		}
+		if len(payload.ConfigPatch) > 0 {
+			writeError(w, http.StatusBadRequest, errSetupInvalid)
 			return
 		}
 	}
@@ -1038,6 +1042,9 @@ func (a *app) projectLaunchSettings(settings *agentdSettings, cfg *config.Config
 	}
 	// All published panels have passed the same validation on write and load.
 	_ = cfg.ApplyRuntime(a.desktopSettings.current.Runtime)
+	if len(cfg.ToolAllowList) == 0 {
+		cfg.ToolAllowList = config.DefaultAgentToolAllowList()
+	}
 	if p := a.desktopSettings.current.Prompts; p != nil {
 		p.apply(cfg)
 		projectPromptAgentdSettings(settings, cfg, cfg.Exec.Sandbox.EffectiveMode())

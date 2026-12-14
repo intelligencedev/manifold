@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -10,6 +11,8 @@ import (
 // RuntimePreferences contains only the panels explicitly saved in this
 // desktop profile. Missing panels retain their launch values.
 type RuntimePreferences struct {
+	Tools       *ToolDefaults      `json:"toolDefaults,omitempty"`
+	CodeQA      *CodeQAConfig      `json:"codeQA,omitempty"`
 	ImageTool   *ImageToolConfig   `json:"imageTool,omitempty"`
 	Models      *ModelsConfig      `json:"models,omitempty"`
 	SkillState  *SkillStateConfig  `json:"skillState,omitempty"`
@@ -21,6 +24,22 @@ type RuntimePreferences struct {
 // caller treats published maps and slices as immutable launch configuration.
 func (c *Config) ApplyRuntime(p RuntimePreferences) error {
 	next := *c
+	if v := p.Tools; v != nil {
+		if err := v.validate(); err != nil {
+			return err
+		}
+		next.EnableTools = v.EnableTools
+		next.ToolAllowList = slices.Clone(v.AllowTools)
+		next.MaxDiscoveredTools = v.MaxDiscoveredTools
+	}
+	if v := p.CodeQA; v != nil {
+		if err := validateCodeQA(*v); err != nil {
+			return err
+		}
+		next.CodeQA = *v
+		applyCodeQADefaults(&next)
+		applyCodeQAFallbackDefaults(&next)
+	}
 	if v := p.ImageTool; v != nil {
 		if v.BaseURL != "" && v.Model == "" || strings.TrimSpace(v.Model) != v.Model || len(v.Model) > 512 || strings.IndexFunc(v.Model, unicode.IsControl) >= 0 {
 			return errors.New("invalid image model")

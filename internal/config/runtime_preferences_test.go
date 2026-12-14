@@ -36,3 +36,28 @@ func TestApplyRuntime(t *testing.T) {
 	require.Zero(t, p.Harness.MaxRetriesPerStep)
 	require.False(t, cfg.Archaeology.DecisionDistiller)
 }
+
+func TestRuntimeToolPolicy(t *testing.T) {
+	t.Parallel()
+	cfg := Config{EnableTools: true, ToolAllowList: []string{"help"}}
+	for _, policy := range []RuntimePreferences{
+		{Tools: &ToolDefaults{AllowTools: []string{"browser"}, MaxDiscoveredTools: 0}},
+		{Tools: &ToolDefaults{AllowTools: []string{" "}, MaxDiscoveredTools: 2}},
+		{Tools: &ToolDefaults{AllowTools: []string{"help", "help"}, MaxDiscoveredTools: 2}},
+		{CodeQA: &CodeQAConfig{ForbiddenGlobs: []string{}}},
+		{CodeQA: &CodeQAConfig{ArtifactDir: "../outside"}},
+		{CodeQA: &CodeQAConfig{AllowedCommands: []string{" "}}},
+		{CodeQA: &CodeQAConfig{DefaultMaxDiffBytes: -1}},
+		{CodeQA: &CodeQAConfig{MaxConcurrentRuns: -1}},
+	} {
+		require.Error(t, cfg.ApplyRuntime(policy))
+		require.True(t, cfg.EnableTools)
+		require.Equal(t, []string{"help"}, cfg.ToolAllowList)
+	}
+	tools := &ToolDefaults{AllowTools: []string{"search"}, MaxDiscoveredTools: 5}
+	require.NoError(t, cfg.ApplyRuntime(RuntimePreferences{Tools: tools, CodeQA: &CodeQAConfig{Enabled: true}}))
+	tools.AllowTools[0] = "browser"
+	require.Equal(t, []string{"search"}, cfg.ToolAllowList)
+	require.False(t, cfg.EnableTools)
+	require.NotEmpty(t, cfg.CodeQA.ForbiddenGlobs)
+}

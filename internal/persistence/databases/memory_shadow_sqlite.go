@@ -97,6 +97,9 @@ SELECT ?,?,?,?,? FROM chat_sessions WHERE id=? AND COALESCE(user_id,0)=? ON CONF
 }
 
 func (s *sqliteEvolvingMemoryStore) ClaimShadowWrite(ctx context.Context, now time.Time, leaseDuration time.Duration) (*ShadowWriteJob, error) {
+	if leaseDuration < time.Millisecond {
+		return nil, errors.New("shadow lease must be at least one millisecond")
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -135,7 +138,7 @@ ORDER BY j.available_ms,j.rowid LIMIT 1) RETURNING rowid,entry_id,revision,attem
 }
 
 func (s *sqliteEvolvingMemoryStore) FinishShadowWrite(ctx context.Context, job *ShadowWriteJob, result json.RawMessage) (bool, error) {
-	r, err := s.db.ExecContext(ctx, `UPDATE memory_shadow_jobs SET result=?,lease='' WHERE entry_id=? AND revision=? AND question_version=? AND lease=? AND result IS NULL
+	r, err := s.db.ExecContext(ctx, `UPDATE memory_shadow_jobs SET result=?,lease='' WHERE entry_id=? AND revision=? AND question_version=? AND lease=? AND lease<>'' AND available_ms>unixepoch('subsec')*1000 AND result IS NULL
 AND EXISTS(SELECT 1 FROM memory_shadow_sources v WHERE v.job_id=memory_shadow_jobs.rowid)`, string(result), job.EntryID, job.Revision, ShadowQuestionVersion, job.Lease)
 	if err != nil {
 		return false, err
@@ -145,6 +148,6 @@ AND EXISTS(SELECT 1 FROM memory_shadow_sources v WHERE v.job_id=memory_shadow_jo
 }
 
 func (s *sqliteEvolvingMemoryStore) RetryShadowWrite(ctx context.Context, job *ShadowWriteJob, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE memory_shadow_jobs SET lease='',available_ms=? WHERE entry_id=? AND revision=? AND question_version=? AND lease=? AND result IS NULL`, at.UnixMilli(), job.EntryID, job.Revision, ShadowQuestionVersion, job.Lease)
+	_, err := s.db.ExecContext(ctx, `UPDATE memory_shadow_jobs SET lease='',available_ms=? WHERE entry_id=? AND revision=? AND question_version=? AND lease=? AND lease<>'' AND available_ms>unixepoch('subsec')*1000 AND result IS NULL`, at.UnixMilli(), job.EntryID, job.Revision, ShadowQuestionVersion, job.Lease)
 	return err
 }

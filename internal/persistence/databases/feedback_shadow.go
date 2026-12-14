@@ -123,6 +123,9 @@ func enqueueFeedback(ctx context.Context, tx *sql.Tx, id, session, project strin
 	return nil
 }
 func (q feedbackQueue) ClaimShadowWrite(ctx context.Context, now time.Time, duration time.Duration) (*ShadowWriteJob, error) {
+	if duration < time.Millisecond {
+		return nil, errors.New("shadow lease must be at least one millisecond")
+	}
 	tx, err := q.store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -173,7 +176,7 @@ func (q feedbackQueue) ClaimShadowWrite(ctx context.Context, now time.Time, dura
 	return &j, tx.Commit()
 }
 func (q feedbackQueue) FinishShadowWrite(ctx context.Context, j *ShadowWriteJob, result json.RawMessage) (bool, error) {
-	r, err := q.store.db.ExecContext(ctx, `UPDATE feedback_shadow_jobs SET result=?,lease='' WHERE message=? AND revision=? AND lease=? AND result IS NULL`, string(result), j.EntryID, j.Revision, j.Lease)
+	r, err := q.store.db.ExecContext(ctx, `UPDATE feedback_shadow_jobs SET result=?,lease='' WHERE message=? AND revision=? AND questions=? AND lease=? AND lease<>'' AND available_ms>unixepoch('subsec')*1000 AND result IS NULL`, string(result), j.EntryID, j.Revision, FeedbackQuestionVersion, j.Lease)
 	if err != nil {
 		return false, err
 	}
@@ -181,6 +184,6 @@ func (q feedbackQueue) FinishShadowWrite(ctx context.Context, j *ShadowWriteJob,
 	return n == 1, err
 }
 func (q feedbackQueue) RetryShadowWrite(ctx context.Context, j *ShadowWriteJob, at time.Time) error {
-	_, err := q.store.db.ExecContext(ctx, "UPDATE feedback_shadow_jobs SET available_ms=?,lease='' WHERE message=? AND revision=? AND lease=? AND result IS NULL", at.UnixMilli(), j.EntryID, j.Revision, j.Lease)
+	_, err := q.store.db.ExecContext(ctx, "UPDATE feedback_shadow_jobs SET available_ms=?,lease='' WHERE message=? AND revision=? AND questions=? AND lease=? AND lease<>'' AND available_ms>unixepoch('subsec')*1000 AND result IS NULL", at.UnixMilli(), j.EntryID, j.Revision, FeedbackQuestionVersion, j.Lease)
 	return err
 }

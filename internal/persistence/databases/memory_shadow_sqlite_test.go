@@ -48,6 +48,8 @@ func TestShadowWriteRecoveryAndFencing(t *testing.T) {
 		{ID: source.UserMessageID, Role: "user", ProjectID: "pilot", Content: entry.Input, CreatedAt: now},
 		{ID: source.AssistantID, Role: "assistant", ProjectID: "pilot", Content: entry.Output, CreatedAt: now},
 	}, "", ""))
+	checkExpiredShadowLease(t, store)
+	now = time.Now()
 	first := claim(now)
 	require.NotNil(t, first)
 	require.Equal(t, entry.Output, first.Reply)
@@ -109,5 +111,54 @@ func TestShadowEnqueueRollsBackWithEpisode(t *testing.T) {
 		var n int
 		require.NoError(t, db.QueryRowContext(context.Background(), query).Scan(&n))
 		require.Zero(t, n)
+	}
+}
+
+func TestFeedbackLease(t *testing.T) {
+	ctx := t.Context()
+	db := openTestSQLite(t)
+	chat := NewSQLiteChatStore(db).(*sqliteChatStore)
+	q := chat.FeedbackShadowQueue()
+	require.NoError(t, q.EnableShadowWrites(ctx))
+	_, err := chat.EnsureSession(ctx, nil, "one", "Birch")
+	require.NoError(t, err)
+	_, err = chat.SetSessionProject(ctx, nil, "one", "project")
+	require.NoError(t, err)
+	now := time.Now().Add(-time.Minute)
+	for i, m := range []persistence.ChatMessage{
+		{ID: "fact", Role: "user", Content: "Project fact: gate is amber."},
+		{ID: "reply", Role: "assistant", Content: "The gate is amber."},
+		{ID: "follow", Role: "user", Content: "That was wrong."},
+	} {
+		m.ProjectID = "project"
+		m.CreatedAt = now.Add(time.Duration(i) * time.Millisecond)
+		require.NoError(t, chat.AppendMessages(ctx, nil, "one", []persistence.ChatMessage{m}, "", ""))
+	}
+	checkExpiredShadowLease(t, q)
+}
+
+func checkExpiredShadowLease(t *testing.T, q ShadowWriteQueue) {
+	t.Helper()
+	ctx := t.Context()
+	now := time.Now()
+	expired, err := q.ClaimShadowWrite(ctx, now.Add(-time.Minute), time.Second)
+	require.NoError(t, err)
+	require.NotNil(t, expired)
+	result := json.RawMessage(`{"shadow":"late"}`)
+	ok, err := q.FinishShadowWrite(ctx, expired, result)
+	require.NoError(t, err)
+	require.False(t, ok, "expired lease without competing consumer")
+	require.NoError(t, q.RetryShadowWrite(ctx, expired, now.Add(time.Hour)))
+	fresh, err := q.ClaimShadowWrite(ctx, now, time.Minute)
+	require.NoError(t, err)
+	require.NotNil(t, fresh, "stale retry must not postpone a new attempt")
+	require.NoError(t, q.RetryShadowWrite(ctx, fresh, now))
+	fresh.Lease = ""
+	ok, err = q.FinishShadowWrite(ctx, fresh, result)
+	require.NoError(t, err)
+	require.False(t, ok)
+	for _, duration := range []time.Duration{0, -time.Second, time.Microsecond} {
+		_, err = q.ClaimShadowWrite(ctx, now, duration)
+		require.Error(t, err)
 	}
 }

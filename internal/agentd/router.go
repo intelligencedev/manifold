@@ -9,6 +9,7 @@ func newRouter(a *app) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	a.registerLaunchRoutes(mux)
+	a.registerDiagnostics(mux)
 	registerDocsRoutes(mux, a)
 	registerAuthRoutes(mux, a)
 	registerCoreAPIRoutes(mux, a)

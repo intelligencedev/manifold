@@ -5,37 +5,17 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
-	"manifold/assets"
 	"manifold/internal/config"
-	"manifold/internal/skills"
 )
-
-// installBundledSkills copies skills embedded in the binary into
-// <manifoldHome>/skills, overwriting any that changed since the last release.
-func installBundledSkills(home string) {
-	sub, err := fs.Sub(assets.Skills, "skills")
-	if err != nil {
-		log.Warn().Err(err).Msg("bundled_skills_fs_unavailable")
-		return
-	}
-	names, err := skills.InstallBundledSkills(sub, filepath.Join(home, "skills"))
-	if err != nil {
-		log.Warn().Err(err).Msg("bundled_skills_install_failed")
-		return
-	}
-	log.Info().Strs("skills", names).Msg("bundled_skills_installed")
-}
 
 func Run() {
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

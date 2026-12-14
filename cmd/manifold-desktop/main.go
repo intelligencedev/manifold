@@ -269,6 +269,7 @@ func (h *host) startBackend(opts serveOptions) (string, error) {
 		AccessToken:            accessToken,
 		PrimaryCredentialStore: credentialStore,
 		SingleUser:             true,
+		LegacyDiscovery:        legacyDiscovery && !profile.Isolated(),
 		DesktopChrome:          opts.chrome,
 		DefaultDesktopChrome:   opts.chromeDefault,
 		SandboxMode:            opts.sandboxMode,

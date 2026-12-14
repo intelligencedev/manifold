@@ -151,6 +151,7 @@ func TestNative(t *testing.T) {
 		t.Cleanup(p.Close)
 		a := start(t, desktoptest.Delegation, p)
 		require.NoError(t, a.waitFor(TextBox, "Message", readyTimeout))
+		assertPrivateProfile(t, desktoptest.Home(a.root))
 		path := filepath.Join(desktoptest.Home(a.root), ".manifold", "desktop-api.json")
 		require.NoFileExists(t, path)
 		require.NoError(t, a.write("Message", "Edit my draft", readyTimeout))

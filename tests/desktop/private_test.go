@@ -65,7 +65,7 @@ func TestPrivateBridge(t *testing.T) {
 	require.False(t, strings.Contains(response.Body.String(), token), "token in reply")
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
-	require.NoFileExists(t, filepath.Join(home, ".manifold", "desktop-api.json"))
+	assertPrivateProfile(t, home)
 	endpoint := server.URL()
 	shutdown()
 	response = httptest.NewRecorder()
@@ -73,4 +73,12 @@ func TestPrivateBridge(t *testing.T) {
 	require.Equal(t, http.StatusBadGateway, response.Code)
 	require.False(t, strings.Contains(response.Body.String(), token))
 	require.False(t, strings.Contains(response.Body.String(), endpoint))
+}
+
+func assertPrivateProfile(t *testing.T, home string) {
+	t.Helper()
+	root := filepath.Join(home, ".manifold")
+	require.NoFileExists(t, filepath.Join(root, "desktop-api.json"))
+	require.NoDirExists(t, filepath.Join(root, "skills", "manifold-api"))
+	require.FileExists(t, filepath.Join(root, "skills", "warpp-workflow-authoring", "SKILL.md"))
 }

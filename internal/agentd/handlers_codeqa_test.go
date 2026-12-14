@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -43,6 +44,12 @@ func (f fakeCodeQAProvider) ChatStream(ctx context.Context, msgs []llm.Message, 
 
 func TestCodeQARunsLifecycle(t *testing.T) {
 	t.Parallel()
+	if runtime.GOOS == "linux" {
+		// The run confines its commands and refuses to start unconfined.
+		if _, err := exec.LookPath("bwrap"); err != nil {
+			t.Skip("install bubblewrap to run confined commands on Linux")
+		}
+	}
 
 	repo := initCodeQATestRepo(t)
 	setupCodeQARepo(t, repo)

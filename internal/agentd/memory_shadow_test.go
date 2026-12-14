@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,12 +13,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/gym"
 	"manifold/internal/config"
+	"manifold/internal/judgment"
 	"manifold/internal/llm"
 	"manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
@@ -160,7 +163,7 @@ func TestShadowWriteSettingsApplyWithoutRestart(t *testing.T) {
 			a.shadowWrites.stop()
 		}
 	}()
-	for _, enabled := range []bool{true, false} {
+	for _, enabled := range []bool{true, false, true, false} {
 		patch := fmt.Sprintf(`{"configPatch":{"memory":{"evolving":{"shadowWriteClassification":%t}}}}`, enabled)
 		rec := httptest.NewRecorder()
 		a.agentdConfigHandler()(rec, httptest.NewRequest(http.MethodPatch, "/api/config/agentd", strings.NewReader(patch)))
@@ -171,5 +174,115 @@ func TestShadowWriteSettingsApplyWithoutRestart(t *testing.T) {
 		reloaded, err := config.Load()
 		require.NoError(t, err)
 		require.Equal(t, enabled, reloaded.EvolvingMemory.ShadowWriteClassification)
+	}
+}
+
+func TestRejectingOneVersionDoesNotSupplyReplacement(t *testing.T) {
+	t.Parallel()
+	job := &databases.ShadowWriteJob{Task: "The old amber value was wrong.", Reply: "It was amber, now green.", Revision: "rev", Feedback: []databases.FeedbackCandidate{
+		{Property: "gate", Value: "green", Version: "current", Effective: 2},
+		{Property: "gate", Value: "amber", Version: "old", Effective: 1},
+	}}
+	result, err := classifyFeedback(t.Context(), job, judgment.Destination{}, fixtureFeedbackEvaluator{t: t, target: "gate = amber", relation: "contradicts"})
+	require.NoError(t, err)
+	var review feedbackReview
+	require.NoError(t, json.Unmarshal(result, &review))
+	require.Equal(t, "old", review.Target)
+	require.Equal(t, "contradicts", review.Relation)
+	require.Equal(t, "rev", review.Revision)
+	require.Equal(t, "green", job.Feedback[0].Value)
+}
+
+type recordingShadowQueue struct {
+	databases.ShadowWriteQueue
+	finished, retried bool
+}
+
+func (q *recordingShadowQueue) FinishShadowWrite(context.Context, *databases.ShadowWriteJob, json.RawMessage) (bool, error) {
+	q.finished = true
+	return true, nil
+}
+func (q *recordingShadowQueue) RetryShadowWrite(context.Context, *databases.ShadowWriteJob, time.Time) error {
+	q.retried = true
+	return nil
+}
+func TestShadowCancellationDropsLateAnswer(t *testing.T) {
+	for _, shutdown := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			q := new(recordingShadowQueue)
+			w := shadowWriteWorker{classify: func(call context.Context, _ *databases.ShadowWriteJob) (json.RawMessage, error) {
+				if shutdown {
+					cancel()
+				}
+				<-call.Done()
+				return json.RawMessage("{}"), nil
+			}}
+			worked, err := w.evaluateJob(ctx, q, new(databases.ShadowWriteJob))
+			require.True(t, worked)
+			require.Error(t, err)
+			require.False(t, q.finished)
+			require.Equal(t, !shutdown, q.retried)
+		})
+	}
+}
+
+type shadowAnswerFunc func(map[string]judgment.Answer)
+
+func (f shadowAnswerFunc) Evaluate(_ context.Context, _ judgment.Destination, _ any, questions map[string]judgment.Question) (judgment.Response, error) {
+	answers := make(map[string]judgment.Answer)
+	for name, q := range questions {
+		a := judgment.Answer{Type: q.Type, Noul: .8}
+		if q.Type == judgment.QuestionChoice {
+			a.Choice = "factual"
+		}
+		answers[name] = a
+	}
+	f(answers)
+	return judgment.Response{Answers: answers}, nil
+}
+func TestShadowEvaluationGuards(t *testing.T) {
+	t.Parallel()
+	const remote = "https://example.org/v1/systemone"
+	for _, scenario := range []string{"missing", "unknown", "nan", "changed", "blocked", "allowed", "credentials"} {
+		t.Run(scenario, func(t *testing.T) {
+			d := config.DecisionsConfig{Endpoint: remote, Model: "fixture"}
+			calls := 0
+			c := shadowClassifier{defaults: func() config.DecisionsConfig { return d }, service: shadowAnswerFunc(func(answers map[string]judgment.Answer) {
+				calls++
+				switch scenario {
+				case "missing":
+					delete(answers, "failure_trap")
+				case "unknown":
+					answers["memory_type"] = judgment.Answer{Type: judgment.QuestionChoice, Choice: "unrecognized"}
+				case "nan":
+					answers["secret_like"] = judgment.Answer{Type: judgment.QuestionNoul, Noul: math.NaN()}
+				case "changed":
+					d.Endpoint = "https://second.example.org/v1/systemone"
+				}
+			})}
+			if scenario == "credentials" {
+				d.Endpoint = "https://name:secret@example.org/v1/systemone"
+			}
+			if scenario != "blocked" {
+				c.allowedEndpoints = []string{d.Endpoint}
+			}
+			result, err := c.classify(t.Context(), &databases.ShadowWriteJob{Task: "synthetic marker"})
+			if scenario == "allowed" {
+				require.NoError(t, err)
+				require.NotContains(t, string(result), "synthetic marker")
+				require.Contains(t, string(result), databases.ShadowQuestionVersion)
+			} else {
+				require.Error(t, err)
+				require.NotContains(t, err.Error(), "secret")
+				require.Empty(t, result)
+			}
+			if scenario == "blocked" || scenario == "credentials" {
+				require.Zero(t, calls)
+			} else {
+				require.Equal(t, 1, calls)
+			}
+		})
 	}
 }

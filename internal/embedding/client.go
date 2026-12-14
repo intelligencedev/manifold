@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"manifold/internal/config"
@@ -36,58 +38,46 @@ func EmbedText(ctx context.Context, cfg config.EmbeddingConfig, inputs []string)
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	url := cfg.BaseURL + cfg.Path
+	url := strings.TrimRight(cfg.BaseURL, "/") + "/" + strings.TrimLeft(cfg.Path, "/")
 	req, err := http.NewRequestWithContext(cctx, http.MethodPost, url, bytes.NewReader(reqBody))
 	if err != nil {
-		return nil, err
+		return nil, errors.New("invalid embedding endpoint")
 	}
-	// Apply headers from the map first. Map entries take precedence and are used verbatim.
-	if len(cfg.Headers) > 0 {
-		for k, v := range cfg.Headers {
-			if k == "" {
-				continue
-			}
+	for k, v := range cfg.Headers {
+		if strings.TrimSpace(k) != "" {
 			req.Header.Set(k, v)
 		}
-		// If Authorization header not present in headers map, fall back to legacy APIHeader/APIKey
-		if _, ok := cfg.Headers["Authorization"]; !ok {
-			if cfg.APIHeader == "Authorization" && cfg.APIKey != "" {
-				req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
-			} else if cfg.APIHeader != "" && cfg.APIKey != "" {
-				req.Header.Set(cfg.APIHeader, cfg.APIKey)
-			}
-		}
-	} else {
-		// Backwards compatible behavior when no headers map provided.
-		if cfg.APIHeader == "Authorization" {
-			req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
-		} else if cfg.APIHeader != "" {
-			req.Header.Set(cfg.APIHeader, cfg.APIKey)
-		}
 	}
-
+	if cfg.APIKey != "" && cfg.APIHeader != "" && req.Header.Get(cfg.APIHeader) == "" && req.Header.Get("Authorization") == "" {
+		value := cfg.APIKey
+		if strings.EqualFold(cfg.APIHeader, "Authorization") {
+			value = "Bearer " + value
+		}
+		req.Header.Set(cfg.APIHeader, value)
+	}
 	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := http.DefaultClient.Do(req)
+	// Inputs may include private memory. Never replay a request or custom
+	// credential at an endpoint selected by the remote service.
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		if cctx.Err() != nil {
+			return nil, cctx.Err()
+		}
+		return nil, errors.New("embedding connection failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		b, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("embeddings error: %s: %s", resp.Status, string(b))
+		return nil, fmt.Errorf("embedding service returned HTTP %d", resp.StatusCode)
 	}
-
-	// Read the response body first so we can provide better error messages
-	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read response body: %w", err)
+	const maxResponse = 16 << 20
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	if err != nil || len(bodyBytes) > maxResponse {
+		return nil, errors.New("cannot read bounded embedding response")
 	}
-
 	var er embedResp
-	if err := json.Unmarshal(bodyBytes, &er); err != nil {
-		return nil, fmt.Errorf("failed to parse embedding response (input count: %d, response: %s): %w",
-			len(inputs), string(bodyBytes[:min(200, len(bodyBytes))]), err)
+	if json.Unmarshal(bodyBytes, &er) != nil {
+		return nil, errors.New("invalid embedding response")
 	}
 	if len(er.Data) != len(inputs) {
 		// still return what we have, but consider it an error
@@ -95,6 +85,9 @@ func EmbedText(ctx context.Context, cfg config.EmbeddingConfig, inputs []string)
 	}
 	out := make([][]float32, len(er.Data))
 	for i := range er.Data {
+		if len(er.Data[i].Embedding) == 0 || len(er.Data[i].Embedding) != len(er.Data[0].Embedding) {
+			return nil, errors.New("invalid embedding dimensions")
+		}
 		out[i] = er.Data[i].Embedding
 	}
 	return out, nil

@@ -39,7 +39,8 @@ type Deps struct {
 
 // Service validates, resolves, and executes WARP workflows.
 type Service struct {
-	deps Deps
+	deps             Deps
+	checkpointPrefix string
 }
 
 type workflowWriter interface {
@@ -218,20 +219,22 @@ func (s *Service) NewEngine(ctx context.Context, userID int64, runID string, doc
 		return nil
 	}
 	emit := func(ev warpp.Event) {
-		if _, ok := durable.FromContext(ctx); ok {
+		if _, ok := durable.FromContext(ctx); ok && s.checkpointPrefix == "" {
 			recorded, err := durable.RecordEvent(ctx, "warpp."+string(ev.Type), runtime.EventPayload(ev))
 			if err != nil {
 				return
 			}
 			ev.Sequence = recorded.Sequence
 			ev.OccurredAt = recorded.OccurredAt
+		} else if s.checkpointPrefix != "" && durable.CheckAttempt(ctx) != nil {
+			return
 		}
 		if s.deps.State != nil {
 			_ = s.deps.State.AppendRunEvent(userID, runID, ev)
 		}
 	}
 	step := func(stepCtx context.Context, key string, fn func(context.Context) (map[string]warpp.Value, error)) (map[string]warpp.Value, error) {
-		return durable.Step[map[string]warpp.Value](stepCtx, key, fn)
+		return durable.Step[map[string]warpp.Value](stepCtx, s.checkpointPrefix+key, fn)
 	}
 	return &warpp.Engine{
 		Resolve:        s.Resolver(ctx, userID),
@@ -316,18 +319,7 @@ func (s *Service) RunDurableTask(ctx context.Context, params map[string]any) (ma
 		return nil, fmt.Errorf("workflow_id required")
 	}
 	input, _ := params["input"].(map[string]any)
-	// A recovered node checkpoint only makes sense in the graph that
-	// produced it. Pin the first graph separately from node:<path> results.
-	doc, err := durable.Step(ctx, "workflow:document", func(ctx context.Context) (warpp.Document, error) {
-		doc, _, found, err := s.deps.State.GetWorkflow(ctx, taskContext.Task.UserID, workflowID)
-		if err != nil {
-			return warpp.Document{}, fmt.Errorf("load workflow: %w", err)
-		}
-		if !found {
-			return warpp.Document{}, fmt.Errorf("workflow not found")
-		}
-		return doc, nil
-	})
+	doc, err := s.runDocument(ctx, taskContext.Task.UserID, workflowID)
 	if err != nil {
 		return nil, err
 	}
@@ -353,6 +345,21 @@ func (s *Service) RunDurableTask(ctx context.Context, params map[string]any) (ma
 		return nil, fmt.Errorf("workflow finished with status %s", result.Status)
 	}
 	return map[string]any{"ok": true, "run_id": taskContext.Task.ID, "status": result.Status, "outputs": result.Outputs, "workflow": doc.ID}, nil
+}
+
+func (s *Service) runDocument(ctx context.Context, userID int64, workflowID string) (warpp.Document, error) {
+	// A recovered node checkpoint only makes sense in the graph that
+	// produced it. Pin the first graph separately from node:<path> results.
+	return durable.Step(ctx, s.checkpointPrefix+"workflow:document", func(ctx context.Context) (warpp.Document, error) {
+		doc, _, found, err := s.deps.State.GetWorkflow(ctx, userID, workflowID)
+		if err != nil {
+			return warpp.Document{}, fmt.Errorf("load workflow: %w", err)
+		}
+		if !found {
+			return warpp.Document{}, fmt.Errorf("workflow not found")
+		}
+		return doc, nil
+	})
 }
 
 // DiagnosticSummary returns the human-readable error portion of diagnostics.

@@ -131,3 +131,38 @@ func TestWorkflowResumeKeepsGraphAndFirstOutput(t *testing.T) {
 	require.NotEmpty(t, snapshot.Events)
 	require.Equal(t, warpp.EventRunCompleted, snapshot.Events[len(snapshot.Events)-1].Type)
 }
+
+func TestWorkflowSubflowCheckpointsArePerInvocation(t *testing.T) {
+	ctx := t.Context()
+	store := durable.NewMemoryStore()
+	client := durable.NewClient(store)
+	a := newWarppTestApp()
+	a.durableClient = client
+	a.warpp = newWarppService(newFakeWarppStore(), client)
+	saveDoc(t, a, linDoc("child"))
+	const parent = `{"document":{"id":"parent","name":"Parent","settings":{"max_concurrency":1},
+ "nodes":[
+ {"id":"left","type":"flow.child","inputs":{"topic":{"value":"one"}}},
+ {"id":"right","type":"flow.child","inputs":{"topic":{"value":"two"}}}],
+ "outputs":{"left":{"from":"left.out"},"right":{"from":"right.out"}}}}`
+	put := doWarppReq(t, a, http.MethodPut, "/api/warpp/workflows/parent", parent)
+	require.Equal(t, http.StatusCreated, put.Code, put.Body.String())
+	post := doWarppReq(t, a, http.MethodPost, "/api/warpp/runs", `{"workflow_id":"parent"}`)
+	require.Equal(t, http.StatusAccepted, post.Code, post.Body.String())
+	task, run, ok, err := store.ClaimNext(ctx, []string{warppDurableQueue}, "test", time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	call := durable.WithTaskContext(ctx, durable.TaskContext{Task: task, Run: run, Store: store, Client: client})
+	result, err := a.runDurableWarppTask(call, task.Params)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"left": "about one", "right": "about two"}, result["outputs"])
+	events, _, _, err := client.ListEvents(ctx, systemUserID, task.ID, 0)
+	require.NoError(t, err)
+	terminals := 0
+	for _, ev := range events {
+		if ev.Name == "warpp."+string(warpp.EventRunCompleted) {
+			terminals++
+		}
+	}
+	require.Equal(t, 1, terminals, "subflows must not complete the parent stream")
+}

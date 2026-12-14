@@ -23,12 +23,16 @@ func (s *Service) registerSubflowRunners(ctx context.Context, userID int64, runn
 }
 
 func (s *Service) subflowRunner(userID int64, workflowID string) warpp.NodeRunner {
-	return func(ctx context.Context, _ warpp.RunnerCtx, input warpp.NodeInputs) (map[string]warpp.Value, error) {
+	return func(ctx context.Context, rc warpp.RunnerCtx, input warpp.NodeInputs) (map[string]warpp.Value, error) {
 		if s == nil || s.deps.State == nil {
 			return nil, fmt.Errorf("subflow %s unavailable", workflowID)
 		}
-		doc, _, found, err := s.deps.State.GetWorkflow(ctx, userID, workflowID)
-		if err != nil || !found {
+		// Scope child checkpoints to the invocation, including map indices.
+		// A child run has its own event stream and cannot terminate its parent.
+		child := *s
+		child.checkpointPrefix += fmt.Sprintf("flow:%q:%q:", rc.Path, workflowID)
+		doc, err := child.runDocument(ctx, userID, workflowID)
+		if err != nil || doc.ID != workflowID {
 			return nil, fmt.Errorf("subflow %s unavailable", workflowID)
 		}
 		values := make(map[string]any)
@@ -37,7 +41,7 @@ func (s *Service) subflowRunner(userID int64, workflowID string) warpp.NodeRunne
 				values[port.Name] = value.Data
 			}
 		}
-		result, _, err := s.RunSync(ctx, userID, doc, values)
+		result, _, err := child.RunSync(ctx, userID, doc, values)
 		if err != nil {
 			return nil, err
 		}

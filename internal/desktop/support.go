@@ -79,6 +79,9 @@ func (d *Diagnostics) Preview(ctx context.Context, window string) (string, error
 // Save requires a matching preview both before and after the dialog.
 // Do not hold a lock during a modal call into the platform event loop.
 func (d *Diagnostics) Save(ctx context.Context, reviewed string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	d.mu.Lock()
 	ok := reviewed != "" && d.preview == reviewed
 	d.mu.Unlock()
@@ -86,6 +89,9 @@ func (d *Diagnostics) Save(ctx context.Context, reviewed string) (bool, error) {
 		return false, errPreview
 	}
 	path, err := d.saveAs()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if err != nil {
 		return false, errSave
 	}

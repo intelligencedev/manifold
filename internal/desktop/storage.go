@@ -62,6 +62,9 @@ func NewStorageCheck(app *application.App, profile func() (string, error)) *Stor
 
 // CheckProfile inspects the database Manifold is using.
 func (s *StorageCheck) CheckProfile(ctx context.Context) (*sqlite.Inspection, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	path, err := s.profile()
 	if err != nil {
 		return nil, fmt.Errorf("desktop: locate the database: %w", err)
@@ -72,7 +75,13 @@ func (s *StorageCheck) CheckProfile(ctx context.Context) (*sqlite.Inspection, er
 // CheckCopy asks for a database file and inspects it. It returns nothing when
 // the user chooses no file.
 func (s *StorageCheck) CheckCopy(ctx context.Context) (*sqlite.Inspection, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	path, err := s.choose()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("desktop: choose a database: %w", err)
 	}

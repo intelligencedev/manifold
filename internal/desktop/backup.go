@@ -64,11 +64,17 @@ func NewBackups(app *application.App) *Backups {
 // Backup creates a new encrypted database archive. Never replace an existing
 // file, even if the native chooser has already confirmed an overwrite.
 func (b *Backups) Backup(ctx context.Context) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if !b.mu.TryLock() {
 		return false, profile.ErrBusy
 	}
 	defer b.mu.Unlock()
 	path, err := b.save()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if err != nil {
 		return false, errBackup
 	}
@@ -146,6 +152,9 @@ func hasJournal(path string) bool {
 // Restore verifies a disposable copy before offering to switch. The original
 // stays at its current path and remains writable by this running process.
 func (b *Backups) Restore(ctx context.Context) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if !b.mu.TryLock() {
 		return false, profile.ErrBusy
 	}
@@ -155,6 +164,9 @@ func (b *Backups) Restore(ctx context.Context) (bool, error) {
 		return false, errLocation
 	}
 	path, err := b.choose()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if err != nil {
 		return false, errArchive
 	}
@@ -235,6 +247,9 @@ func formatBytes(n int64) string { return fmt.Sprintf("%.1f MiB", float64(n)/(1<
 
 // Rollback selects the preserved generation, or cancels a pending restore.
 func (b *Backups) Rollback(ctx context.Context) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if !b.mu.TryLock() {
 		return false, profile.ErrBusy
 	}

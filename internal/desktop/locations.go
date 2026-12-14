@@ -61,6 +61,9 @@ func (b *Backups) Status() (StorageStatus, error) {
 // ChooseWorkspace changes only the default working folder. Never grant
 // project tools access to the profile itself, its parents or a disk root.
 func (b *Backups) ChooseWorkspace(ctx context.Context) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if !b.mu.TryLock() {
 		return false, profile.ErrBusy
 	}
@@ -70,6 +73,9 @@ func (b *Backups) ChooseWorkspace(ctx context.Context) (bool, error) {
 		return false, errLocation
 	}
 	path, err := b.folder()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if err != nil {
 		return false, errLocation
 	}

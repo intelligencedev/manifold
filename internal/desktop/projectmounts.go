@@ -89,7 +89,13 @@ func NewProjectMounts(app *application.App, stopped <-chan struct{}, backendURL,
 // SelectAndMountProject asks the native host for a directory and registers it.
 // The filesystem path originates in native code and is never supplied by JavaScript.
 func (p *ProjectMounts) SelectAndMountProject(ctx context.Context) (*MountedProject, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	rootPath, err := p.selectDirectory()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("desktop: select project folder: %w", err)
 	}

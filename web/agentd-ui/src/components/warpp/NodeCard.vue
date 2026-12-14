@@ -61,11 +61,13 @@ const node = computed<WarppNode>(() => props.data.node as WarppNode);
 const manifest = computed(() => editor.manifestByType(node.value.type));
 
 const statusClass = computed(() => {
+  if (editor.doc?.id !== run.workflowId) return "";
   const s = run.nodeStatus[props.id];
   return s ? `is-${s}` : "";
 });
 
 const outputPreview = computed(() => {
+  if (editor.doc?.id !== run.workflowId) return "";
   const out = run.nodeOutputs[props.id];
   if (!out) return "";
   const parts = Object.entries(out).map(([k, v]) => {

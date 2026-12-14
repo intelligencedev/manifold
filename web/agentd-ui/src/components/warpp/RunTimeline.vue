@@ -1,7 +1,29 @@
 <template>
   <div class="warpp-timeline">
     <div class="warpp-timeline__status">
-      Run: <strong>{{ run.status || "—" }}</strong>
+      <span role="status"
+        >{{ run.workflowId || "Run" }} ·
+        <strong>{{ run.status || "Idle" }}</strong></span
+      >
+      <button
+        v-if="run.busy && run.runId"
+        type="button"
+        class="ml-3 underline"
+        :disabled="run.pendingStop"
+        @click="run.stop"
+      >
+        {{ run.pendingStop ? "Stopping…" : "Stop run" }}
+      </button>
+      <button
+        v-if="run.interrupted"
+        type="button"
+        class="ml-3 underline"
+        :disabled="run.reconnecting"
+        @click="run.reconnect"
+      >
+        Reconnect to run
+      </button>
+      <p v-if="run.error" role="alert">{{ run.error }}</p>
     </div>
     <div class="warpp-timeline__scroll">
       <table>

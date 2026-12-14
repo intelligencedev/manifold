@@ -75,11 +75,23 @@ export async function startRun(
   ).data;
 }
 
+export async function cancelRun(id: string) {
+  await apiClient.post(`/warpp/runs/${encodeURIComponent(id)}/cancel`);
+}
+export async function runSnapshot(id: string) {
+  const { data } = await apiClient.get<{
+    run_id: string;
+    status: string;
+    events: WarppRunEvent[];
+  }>(`/warpp/runs/${encodeURIComponent(id)}/events`);
+  return data;
+}
+
 // streamRunEvents subscribes to a run's SSE stream and returns a cancel fn.
 export function streamRunEvents(
   runId: string,
   onEvent: (ev: WarppRunEvent) => void,
-  onDone: () => void,
+  onDone: (completed: boolean) => void,
 ): () => void {
   return subscribeRun("warpp", runId, onEvent, onDone);
 }

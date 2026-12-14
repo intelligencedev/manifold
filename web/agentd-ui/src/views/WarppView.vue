@@ -1,7 +1,7 @@
 <template>
   <div class="native-view warpp-view">
     <header class="warpp-view__toolbar">
-      <select :value="editor.doc?.id ?? ''" @change="onSelectWorkflow($event)">
+      <select aria-label="Workflow" :value="editor.doc?.id ?? ''" @change="onSelectWorkflow($event)">
         <option value="">— workflow —</option>
         <option v-for="w in editor.workflows" :key="w.id" :value="w.id">
           {{ w.name || w.id }}
@@ -17,7 +17,7 @@
       <button :disabled="!editor.doc" @click="editor.runValidate()">
         Validate
       </button>
-      <button :disabled="!editor.doc" @click="showRun = true">Run</button>
+      <button :disabled="!editor.doc || run.busy || editor.dirty" @click="showRun = true">Run</button>
       <button @click="showTimeline = !showTimeline">Timeline</button>
       <button
         class="warpp-view__danger"
@@ -71,11 +71,11 @@
           <label
             >{{ p.name }} <span>{{ p.type }}</span></label
           >
-          <input v-model="runValues[p.name]" />
+          <input :aria-label="p.name" v-model="runValues[p.name]" />
         </div>
         <div class="warpp-view__dialog-actions">
           <button @click="showRun = false">Cancel</button>
-          <button @click="onRun">Run</button>
+          <button :disabled="run.busy || editor.dirty" @click="onRun">Start run</button>
         </div>
       </div>
     </div>
@@ -113,7 +113,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import CatalogPanel from "@/components/warpp/CatalogPanel.vue";
 import CanvasPane from "@/components/warpp/CanvasPane.vue";
 import InspectorPanel from "@/components/warpp/InspectorPanel.vue";
@@ -131,6 +131,11 @@ const showDeleteConfirm = ref(false);
 const deletePending = ref(false);
 const deleteError = ref("");
 const runValues = reactive<Record<string, string>>({});
+
+watch(() => editor.doc?.id, () => {
+  showRun.value = false;
+  for (const name of Object.keys(runValues)) delete runValues[name];
+});
 
 const runInputs = computed(() => editor.doc?.inputs ?? []);
 
@@ -166,10 +171,11 @@ async function onSave(): Promise<void> {
 }
 
 function onRun(): void {
-  if (!editor.doc) return;
+  if (!editor.doc || run.busy || editor.dirty) return;
   showRun.value = false;
   showTimeline.value = true;
-  run.start(editor.doc.id, { ...runValues });
+  const input = Object.fromEntries(runInputs.value.filter((p) => Object.hasOwn(runValues,p.name)).map((p) => [p.name,runValues[p.name]]));
+  void run.start(editor.doc.id, input);
 }
 
 function openDeleteConfirm(): void {

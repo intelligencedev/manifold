@@ -58,7 +58,7 @@ func New(cfg config.AnthropicConfig, httpClient *http.Client) *Client {
 
 	model := strings.TrimSpace(cfg.Model)
 	if model == "" {
-		model = string(anthropic.ModelClaude3_7SonnetLatest)
+		model = string(anthropic.ModelClaudeSonnet4_6)
 	}
 
 	cacheCfg := cfg.PromptCache

@@ -53,6 +53,7 @@ func TestProviderWireAttempts(t *testing.T) {
 	ends := signalstest.Of[signals.AttemptEnded](rec)
 	require.Equal(t, signals.ErrProviderRateLimited, ends[0].Error)
 	require.True(t, ends[0].Retryable)
+	require.False(t, ends[0].Attempt.DirectAPI)
 	require.Equal(t, signals.UsageUnavailable, ends[0].Usage.Kind())
 	require.Equal(t, ends[0].Attempt.Call, ends[1].Attempt.Call)
 	require.Equal(t, 2, ends[1].Attempt.Try)
@@ -90,5 +91,27 @@ func TestAttemptCancelledOrRejected(t *testing.T) {
 			require.Equal(t, tc.want, end[0].Outcome)
 			require.Equal(t, signals.UsageEstimated, end[0].Usage.Kind())
 		})
+	}
+}
+
+func TestDirectProviderAPI(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		family signals.ProviderFamily
+		target string
+		direct bool
+	}{
+		{signals.ProviderOpenAI, "https://api.openai.com/v1/responses", true},
+		{signals.ProviderGoogle, "https://generativelanguage.googleapis.com:443", true},
+		{signals.ProviderAnthropic, "https://api.anthropic.com/v1/messages", true},
+		{signals.ProviderOpenAI, "http://api.openai.com", false},
+		{signals.ProviderOpenAI, "https://chatgpt.com/backend-api/codex", false},
+		{signals.ProviderOpenAI, "https://api.openai.com:8443", false},
+		{signals.ProviderOpenAI, "https://api.openai.com.invalid", false},
+		{signals.ProviderOther, "https://api.openai.com", false},
+		{signals.ProviderAnthropic, "https://api.openai.com", false},
+	} {
+		req := httptest.NewRequest("POST", tc.target, nil)
+		require.Equal(t, tc.direct, directProviderAPI(req, tc.family), tc.target)
 	}
 }

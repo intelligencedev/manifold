@@ -137,6 +137,9 @@ type AttemptRef struct {
 	Provider ProviderFamily
 	Slot     ModelSlot
 	Billing  Billing
+	// DirectAPI identifies an exact model sent to the provider's own API. It
+	// conveys no billing assumption. Never persist URLs or credential fields.
+	DirectAPI bool
 	// Model is the configured model name after [CleanModel]. It is a record
 	// field for grouping in local queries, with a top set and "other". It is
 	// not a metric label.

@@ -43,7 +43,7 @@ func (t attemptTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if call == nil || req.Method != http.MethodPost || !generationPath(req.URL.Path) {
 		return t.next.RoundTrip(req)
 	}
-	try := call.begin(t.family)
+	try := call.begin(t.family, directProviderAPI(req, t.family))
 	resp, err := t.next.RoundTrip(req)
 	if err != nil {
 		call.fail(err)
@@ -57,6 +57,26 @@ func (t attemptTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	return resp, err
+}
+
+// Explicit API prices must never match a local server, compatible proxy
+// or subscription endpoint that happens to use the same model name.
+func directProviderAPI(req *http.Request, family signals.ProviderFamily) bool {
+	u := req.URL
+	if u.Scheme != "https" || u.User != nil || (u.Port() != "" && u.Port() != "443") {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	switch family {
+	case signals.ProviderOpenAI:
+		return host == "api.openai.com"
+	case signals.ProviderGoogle:
+		return host == "generativelanguage.googleapis.com"
+	case signals.ProviderAnthropic:
+		return host == "api.anthropic.com"
+	default:
+		return false
+	}
 }
 
 func generationPath(path string) bool {
@@ -73,16 +93,17 @@ func generationPath(path string) bool {
 // the provider's error and usage callbacks. A new send seals the old try.
 type attemptSpan struct {
 	trace.Span
-	mu        sync.Mutex
-	recorder  signals.Recorder
-	root      context.Context
-	ctx       context.Context
-	ref       signals.AttemptRef
-	started   time.Time
-	first     bool
-	estimated bool
-	ended     bool
-	result    signals.AttemptEnded
+	mu         sync.Mutex
+	recorder   signals.Recorder
+	root       context.Context
+	ctx        context.Context
+	ref        signals.AttemptRef
+	started    time.Time
+	first      bool
+	estimated  bool
+	exactModel bool
+	ended      bool
+	result     signals.AttemptEnded
 }
 
 func observeCall(ctx context.Context, span trace.Span, operation, model string) (context.Context, trace.Span) {
@@ -90,13 +111,14 @@ func observeCall(ctx context.Context, span trace.Span, operation, model string) 
 	if recorder == nil {
 		return ctx, span
 	}
-	s := &attemptSpan{Span: span, recorder: recorder, root: ctx, ref: signals.AttemptRef{
-		Call: signals.NewID("call"), Model: signals.CleanModel(model), Slot: signals.SlotOther, Billing: signals.BillingUnknown, Streamed: strings.Contains(operation, "Stream"),
+	clean := signals.CleanModel(model)
+	s := &attemptSpan{Span: span, exactModel: clean != "" && clean == model, recorder: recorder, root: ctx, ref: signals.AttemptRef{
+		Call: signals.NewID("call"), Model: clean, Slot: signals.SlotOther, Billing: signals.BillingUnknown, Streamed: strings.Contains(operation, "Stream"),
 	}}
 	return context.WithValue(ctx, callKey{}, s), s
 }
 
-func (s *attemptSpan) begin(family signals.ProviderFamily) int {
+func (s *attemptSpan) begin(family signals.ProviderFamily, direct bool) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ended {
@@ -112,6 +134,7 @@ func (s *attemptSpan) begin(family signals.ProviderFamily) int {
 	}
 	s.ref.Try++
 	s.ref.Provider = family
+	s.ref.DirectAPI = s.exactModel && direct
 	s.ctx = signals.WithCorrelation(s.root, signals.CorrelationFrom(s.root).ChildSpan())
 	s.started = time.Now()
 	s.first = false

@@ -3,12 +3,16 @@ package agentd
 import (
 	"context"
 	"encoding/base64"
+	"net"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"manifold/internal/config"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/persistence/sqlite"
+	"manifold/internal/profile"
 
 	"github.com/stretchr/testify/require"
 )
@@ -86,4 +90,60 @@ func TestLateStartupRecovery(t *testing.T) {
 			require.NoFileExists(t, path+"-wal")
 		})
 	}
+}
+
+func TestListenerFailureClosesInitializedApp(t *testing.T) {
+	const flag = "MANIFOLD_TEST_BIND_REJECTED"
+	if os.Getenv(flag) != "1" {
+		exe, err := os.Executable()
+		require.NoError(t, err)
+		cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestListenerFailureClosesInitializedApp$")
+		cmd.Env = append(os.Environ(), flag+"=1")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+		return
+	}
+	// A real desktop startup freezes process-wide sandbox settings.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(home)
+	root := filepath.Join(home, ".manifold")
+	lock, err := profile.Claim(t.Context(), filepath.Join(root, "run"))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, lock.Release()) }()
+	require.NoError(t, lock.ActivateDesktop())
+	const host = "127.0.0.1"
+	held, err := net.Listen("tcp", host+":0")
+	require.NoError(t, err)
+	defer held.Close()
+	opts := ServerOptions{LoopbackOnly: true, SingleUser: true, RandomPort: true, AccessToken: "fixture"}
+	server, err := startServer(t.Context(), opts, func(ServerOptions) (net.Listener, string, error) {
+		return listenHTTPOnHostExact(held.Addr().(*net.TCPAddr).Port, host)
+	})
+	if server != nil {
+		_ = server.Shutdown(t.Context())
+	}
+	require.ErrorContains(t, err, "bind HTTP listener")
+	require.Nil(t, server)
+	db := filepath.Join(root, "manifold.db")
+	require.FileExists(t, db)
+	require.NoFileExists(t, db+"-wal")
+	// Cancellation can win while the operating system allocates the socket.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var socket net.Listener
+	server, err = startServer(ctx, opts, func(o ServerOptions) (net.Listener, string, error) {
+		listener, addr, e := listenForServer(o)
+		socket = listener
+		cancel()
+		return listener, addr, e
+	})
+	if server != nil {
+		_ = server.Shutdown(t.Context())
+	}
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotNil(t, socket)
+	require.ErrorIs(t, socket.Close(), net.ErrClosed)
+	require.NoFileExists(t, db+"-wal")
 }

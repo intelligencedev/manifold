@@ -80,6 +80,10 @@ type Server struct {
 // Start initializes Manifold and begins serving its HTTP API. The returned URL
 // reflects the actual bound port, including the free-port fallback.
 func Start(ctx context.Context, opts ServerOptions) (*Server, error) {
+	return startServer(ctx, opts, listenForServer)
+}
+
+func startServer(ctx context.Context, opts ServerOptions, listen func(ServerOptions) (net.Listener, string, error)) (*Server, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("agentd: start context is nil")
 	}
@@ -102,25 +106,21 @@ func Start(ctx context.Context, opts ServerOptions) (*Server, error) {
 		log.Error().Err(err).Msg("frontend registration failed")
 	}
 
-	port := opts.PreferredPort
-	if port <= 0 {
-		port = preferredListenPort
-	}
-	var listener net.Listener
-	var bindAddr string
-	if opts.RandomPort {
-		host := ""
-		if opts.LoopbackOnly {
-			host = "127.0.0.1"
-		}
-		listener, bindAddr, err = listenHTTPOnHostExact(0, host)
-	} else if opts.LoopbackOnly {
-		listener, bindAddr, err = listenHTTPOnHost(port, "127.0.0.1")
-	} else {
-		listener, bindAddr, err = listenHTTP(port)
+	listener, bindAddr, err := listen(opts)
+	// The socket is still ours until serve starts. A canceled launch must not
+	// hand the caller a server that is already shutting down.
+	if err == nil {
+		err = serverCtx.Err()
 	}
 	if err != nil {
-		a.frame.abort(signals.ErrInternal)
+		if listener != nil {
+			err = errors.Join(err, listener.Close())
+		}
+		if serverCtx.Err() != nil {
+			a.frame.abort(signals.ErrInterrupted)
+		} else {
+			a.frame.abort(signals.ErrInternal)
+		}
 		cancel()
 		a.close()
 		stopDiagnosticsOnError(stopDiagnostics)

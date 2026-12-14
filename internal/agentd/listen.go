@@ -14,12 +14,18 @@ import (
 
 const preferredListenPort = config.PreferPort
 
-// listenHTTP binds the preferred port and falls back to a free port when busy.
-// Returns the listener and the actual bound address (host:port).
-func listenHTTP(preferPort int) (net.Listener, string, error) {
-	return listenHTTPOnHost(preferPort, "")
+func listenForServer(opts ServerOptions) (net.Listener, string, error) {
+	host := ""
+	if opts.LoopbackOnly {
+		host = "127.0.0.1"
+	}
+	if opts.RandomPort {
+		return listenHTTPOnHostExact(0, host)
+	}
+	return listenHTTPOnHost(opts.PreferredPort, host)
 }
 
+// listenHTTPOnHost retries an occupied preferred port on the same host.
 func listenHTTPOnHost(preferPort int, host string) (net.Listener, string, error) {
 	if preferPort <= 0 {
 		preferPort = preferredListenPort

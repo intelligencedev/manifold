@@ -21,9 +21,9 @@ func TestListenHTTPFallsBackWhenPreferredBusy(t *testing.T) {
 	defer blocker.Close()
 	port := blocker.Addr().(*net.TCPAddr).Port
 
-	ln, bindAddr, err := listenHTTP(port)
+	ln, bindAddr, err := listenForServer(ServerOptions{PreferredPort: port, LoopbackOnly: true})
 	if err != nil {
-		t.Fatalf("listenHTTP: %v", err)
+		t.Fatalf("listenForServer: %v", err)
 	}
 	defer ln.Close()
 

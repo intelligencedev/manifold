@@ -237,6 +237,15 @@ func (s *Server) serve(ctx context.Context) {
 	}()
 }
 
+func applyDesktopDefaults(cfg *config.Config, opts ServerOptions) {
+	if opts.SingleUser {
+		// Desktop is local and single-user. Keep a shared/web configuration
+		// intact on disk while disabling account authentication in this process.
+		cfg.Auth.Enabled = false
+		cfg.Browser.DesktopChrome = (opts.DesktopChrome || (opts.DefaultDesktopChrome && !cfg.Browser.ChromeExplicitlyDisabled)) && opts.LoopbackOnly && opts.AccessToken != ""
+	}
+}
+
 func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(context.Context) error, error) {
 	if err := loadEnv(); err != nil {
 		log.Debug().Err(err).Msg("no .env loaded")
@@ -274,12 +283,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 			return nil, nil, fmt.Errorf("agentd: load primary credential: %w", err)
 		}
 	}
-	if opts.SingleUser {
-		// Desktop is local and single-user. Keep a shared/web configuration
-		// intact on disk while disabling account authentication in this process.
-		cfg.Auth.Enabled = false
-		cfg.Browser.DesktopChrome = (opts.DesktopChrome || (opts.DefaultDesktopChrome && !cfg.Browser.ChromeExplicitlyDisabled)) && opts.LoopbackOnly && opts.AccessToken != ""
-	}
+	applyDesktopDefaults(&cfg, opts)
 	// Publish configured model metadata before anything budgets context: a model
 	// missing from the built-in table otherwise falls back to a conservative 32k
 	// window, which truncates tool results and can strand agents in retry loops.

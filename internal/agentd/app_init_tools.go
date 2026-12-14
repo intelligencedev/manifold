@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"runtime"
@@ -55,6 +56,13 @@ type appTooling struct {
 	ragService      *ragservice.Service
 }
 
+func newDesktopChrome(cfg *config.Config, db *sql.DB) *browser.Chrome {
+	if cfg.Auth.Enabled || !cfg.Browser.AllowsRoute("chrome") || db == nil {
+		return nil
+	}
+	return browser.NewChrome(db, cfg.Browser.Chrome.Origins, cfg.Browser.ConnectedWrites && cfg.Browser.Chrome.Drafts)
+}
+
 func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Client, llm llmpkg.Provider, mgr databases.Manager) (appTooling, error) {
 	// Both steps that can fail come before anything that has to be closed.
 	ragOpts, err := buildRAGOptions(ctx, cfg, httpClient, llm)
@@ -70,10 +78,7 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 			return appTooling{}, fmt.Errorf("managed browser: %w", err)
 		}
 	}
-	var chromeBrowser *browser.Chrome
-	if !cfg.Auth.Enabled && cfg.Browser.AllowsRoute("chrome") && mgr.SQLite != nil {
-		chromeBrowser = browser.NewChrome(mgr.SQLite, cfg.Browser.Chrome.Origins, cfg.Browser.ConnectedWrites && cfg.Browser.Chrome.Drafts)
-	}
+	chromeBrowser := newDesktopChrome(cfg, mgr.SQLite)
 	var safariSessions *browser.SafariSessions
 	if runtime.GOOS == "darwin" && !cfg.Auth.Enabled && cfg.Browser.AllowsRoute("safari") {
 		safariSessions = browser.NewSafariSessions()

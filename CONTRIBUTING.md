@@ -36,6 +36,40 @@ installed app cannot receive a second launch. Keep packaging artifacts private.
   Regenerate native calls with `make bindings` when services change.
   Keep Overview fixed and verify narrow windows and keyboard navigation.
 
+### Follow an existing change through the app
+
+For a next-launch preference, follow **Agent limits and sandbox** from
+`web/agentd-ui/src/components/settings/ExecutionSettings.vue` to
+`internal/agentd/execution_settings.go`. The request decoder and the saved
+document decoder are separate. Both reject unknown fields. Add the typed
+default, the active and next-launch projections, the save path and the
+restore path in `desktop_settings.go`. Check `import_preferences.go` before
+offering a legacy value. Check both a fresh profile and one written by the
+previous version. The current run must keep its original settings.
+
+```sh
+go test -race ./internal/agentd -run 'ExecutionSettings|ExecutionPreferences'
+pnpm -C web/agentd-ui run test:unit --run tests/execution-settings.spec.ts
+```
+
+For a read-only local tool, follow `registerBaseTools` in
+`internal/agentd/app_init_tools.go`. Start with a small implementation of
+`tools.Tool` and test its schema, invalid input and cancelled context.
+Keep the default allow-list narrow. Test the filtered registry separately
+from discovery. A denied dispatch can return a JSON error and a nil Go
+error. Assert the payload and verify the tool did no work.
+
+Build the index from the registered schemas, then test search and promotion
+with `internal/tools/discovery/registry_test.go` as a guide. For a scripted
+turn, reuse `agentRunScriptedProvider` in the agentd test package. Give
+`Engine.Run` a recorder as in `internal/agent/tool_signals_test.go`.
+Assert the final reply, tool result and number of `ToolEnded` events. Inspect
+the events for sensitive input. Keep fixture providers in tests.
+
+```sh
+go test -race ./internal/tools/discovery ./internal/agent ./internal/agentd -run 'DiscoverableRegistry|ToolSignals|AgentRunHandler'
+```
+
 ## Verify before review
 
 Run `go fmt` on every modified Go file. Use `go tool goimports` for import

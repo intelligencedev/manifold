@@ -286,8 +286,6 @@ func applyObservabilitySettingsYAML(root map[string]any, settings agentdSettings
 }
 
 func applyLogSettingsYAML(root map[string]any, settings agentdSettings) {
-	setNestedMapValue(root, []string{"logPayloads"}, settings.LogPayloads)
-	setNestedMapValue(root, []string{"logRawPrompts"}, settings.LogRawPrompts)
 	if settings.LogPath != "" {
 		setNestedMapValue(root, []string{"logPath"}, settings.LogPath)
 	}

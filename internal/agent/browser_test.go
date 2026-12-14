@@ -34,7 +34,7 @@ func TestBrowserManagedTurn(t *testing.T) {
 	chat, err := browser.NewChat(svc, []string{origin})
 	require.NoError(t, err)
 	defer chat.Close()
-	reg := tools.NewRegistryWithLogging(true)
+	reg := tools.NewRegistry()
 	reg.Register(chat)
 	schema := reg.Schemas()[0]
 	require.Equal(t, []string{"action"}, schema.Parameters["required"])

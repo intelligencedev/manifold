@@ -334,9 +334,6 @@ func recentRunsQuery(table string) string {
 	return fmt.Sprintf(`
 SELECT
   TraceId,
-  SpanName,
-  SpanAttributes['llm.prompt_preview'] AS prompt_preview,
-  SpanAttributes['llm.model'] AS model,
   StatusCode,
   Duration,
   Timestamp,
@@ -354,9 +351,6 @@ LIMIT ?
 
 type recentRunRow struct {
 	traceID    string
-	spanName   string
-	promptPrev string
-	model      string
 	statusCode string
 	durationNS int64
 	startTS    time.Time
@@ -388,9 +382,6 @@ func scanRecentRunRow(rows interface{ Scan(dest ...any) error }) (recentRunRow, 
 	var row recentRunRow
 	err := rows.Scan(
 		&row.traceID,
-		&row.spanName,
-		&row.promptPrev,
-		&row.model,
 		&row.statusCode,
 		&row.durationNS,
 		&row.startTS,
@@ -404,7 +395,7 @@ func scanRecentRunRow(rows interface{ Scan(dest ...any) error }) (recentRunRow, 
 func agentRunFromClickHouseRow(row recentRunRow) AgentRun {
 	return AgentRun{
 		ID:        strings.TrimSpace(row.traceID),
-		Prompt:    recentRunPrompt(row),
+		Prompt:    "LLM run",
 		CreatedAt: recentRunCreatedAt(row).UTC().Format(time.RFC3339),
 		Status:    recentRunStatus(row.statusCode),
 		Tokens:    int(recentRunTokens(row)),
@@ -433,15 +424,6 @@ func recentRunCreatedAt(row recentRunRow) time.Time {
 		return row.startTS.Add(time.Duration(row.durationNS))
 	}
 	return row.startTS
-}
-
-func recentRunPrompt(row recentRunRow) string {
-	for _, candidate := range []string{row.promptPrev, row.spanName, row.model} {
-		if prompt := strings.TrimSpace(candidate); prompt != "" {
-			return prompt
-		}
-	}
-	return "LLM run"
 }
 
 func parseInt64Loose(raw string) int64 {

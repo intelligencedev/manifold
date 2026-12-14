@@ -431,19 +431,6 @@ const focusedFields: SettingField[] = [
     channel: "focused",
     section: "observability",
   },
-  {
-    key: "logPayloads",
-    configPath: "agentdSettings.logPayloads",
-    channel: "focused",
-    section: "observability",
-  },
-  {
-    key: "logRawPrompts",
-    configPath: "agentdSettings.logRawPrompts",
-    channel: "focused",
-    section: "observability",
-  },
-
   // Web / Search
   {
     key: "webSearxngUrl",

@@ -34,7 +34,6 @@ func (c *Client) chatStreamResponses(ctx context.Context, msgs []llm.Message, to
 	ctx, span := llm.StartRequestSpan(ctx, "OpenAI Responses ChatStream", effectiveModel, len(tools), len(msgs))
 	defer span.End()
 	log := observability.LoggerWithTrace(ctx)
-	llm.LogRedactedPrompt(ctx, msgs)
 
 	policy := c.responsesContextPolicy(effectiveModel)
 	if llm.HasOverflowRecovery(ctx) {
@@ -527,18 +526,14 @@ func (c *Client) recordResponsesStreamSuccess(ctx context.Context, span trace.Sp
 		if p > 0 || a > 0 {
 			llm.RecordTokenMetricsFromContext(ctx, effectiveModel, p, a)
 		}
-		llm.LogRedactedResponse(ctx, map[string]int{"prompt_tokens": p, "completion_tokens": a, "total_tokens": p + a})
+
 		return
 	}
 	llm.RecordTokenAttributes(span, state.promptTokens, state.completionTokens, state.totalTokens)
 	if state.promptTokens > 0 || state.completionTokens > 0 {
 		llm.RecordTokenMetricsFromContext(ctx, effectiveModel, state.promptTokens, state.completionTokens)
 	}
-	llm.LogRedactedResponse(ctx, map[string]int{
-		"prompt_tokens":     state.promptTokens,
-		"completion_tokens": state.completionTokens,
-		"total_tokens":      state.totalTokens,
-	})
+
 }
 
 func isConnectionReset(err error) bool {

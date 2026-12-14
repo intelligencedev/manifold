@@ -23,7 +23,6 @@ type Client struct {
 	model                  string
 	extra                  map[string]any
 	policy                 responsesContextPolicy
-	logPayloads            bool
 	baseURL                string
 	httpClient             *http.Client
 	api                    string // "responses" (default) or "completions"
@@ -115,7 +114,6 @@ func New(c config.OpenAIConfig, httpClient *http.Client) *Client {
 		model:        c.Model,
 		extra:        llm.NormalizeExtraParams(c.ExtraParams),
 		policy:       policy,
-		logPayloads:  c.LogPayloads,
 		baseURL:      c.BaseURL,
 		httpClient:   httpClient,
 		api:          api,

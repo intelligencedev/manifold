@@ -2,14 +2,10 @@ package llm
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
 	"sync"
 	"time"
-
-	"manifold/internal/observability"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -17,13 +13,6 @@ import (
 	otelmetric "go.opentelemetry.io/otel/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
-)
-
-var (
-	mu                   sync.RWMutex
-	enablePayloadLogging = false
-	enableRawPromptLogs  = false
-	truncateBytes        = 0 // 0 means no truncation
 )
 
 type userIDKey struct{}
@@ -323,16 +312,6 @@ func ConfigureLocalBuffers(maxTraces, maxSpans int) {
 	}
 }
 
-// ConfigureLogging sets global behavior for prompt/response logging.
-// Call this once at startup with values from the main config.
-func ConfigureLogging(enable bool, rawPrompts bool, truncate int) {
-	mu.Lock()
-	defer mu.Unlock()
-	enablePayloadLogging = enable
-	enableRawPromptLogs = enable && rawPrompts
-	truncateBytes = truncate
-}
-
 // StartRequestSpan starts a tracer span for an LLM request and sets common attributes.
 func StartRequestSpan(ctx context.Context, operation string, model string, tools int, messages int) (context.Context, trace.Span) {
 	ensureTraceProcessor()
@@ -347,107 +326,6 @@ func StartRequestSpan(ctx context.Context, operation string, model string, tools
 	}
 	span.SetAttributes(attrs...)
 	return ctx, span
-}
-
-func shouldLog() (bool, bool, int) {
-	mu.RLock()
-	defer mu.RUnlock()
-	return enablePayloadLogging, enableRawPromptLogs, truncateBytes
-}
-
-// LogRedactedPrompt logs a redacted copy of the prompt/messages at debug level using the observability helpers.
-// If global logging is disabled this is a no-op. Very large payloads are truncated according to configuration.
-func LogRedactedPrompt(ctx context.Context, msgs []Message) {
-	if ok, rawPrompts, t := shouldLog(); !ok {
-		return
-	} else {
-		log := observability.LoggerWithTrace(ctx)
-		// Attach a compact prompt preview as a span attribute so it can be queried
-		// from ClickHouse and used for persisted "Recent Runs" rendering.
-		if span := trace.SpanFromContext(ctx); span != nil {
-			if preview := buildPromptPreview(msgs); preview != "" {
-				span.SetAttributes(attribute.String("llm.prompt_preview", preview))
-			}
-		}
-		if b, err := json.Marshal(msgs); err == nil {
-			if rawPrompts {
-				if span := trace.SpanFromContext(ctx); span != nil {
-					span.SetAttributes(attribute.String("llm.prompt_raw", formatLoggedPayload(b, t)))
-				}
-			}
-			red := observability.RedactJSON(b)
-			if t > 0 && len(red) > t {
-				previewObj := map[string]any{"truncated": true, "preview": string(red[:t])}
-				if pb, err := json.Marshal(previewObj); err == nil {
-					tmp := log.With().RawJSON("prompt", pb).Logger()
-					tt := &tmp
-					tt.Debug().Msg("llm_request")
-					return
-				}
-			}
-			tmp := log.With().RawJSON("prompt", red).Logger()
-			tt := &tmp
-			tt.Debug().Msg("llm_request")
-		}
-	}
-}
-
-func formatLoggedPayload(payload []byte, truncate int) string {
-	if truncate > 0 && len(payload) > truncate {
-		previewObj := map[string]any{"truncated": true, "preview": string(payload[:truncate])}
-		if encoded, err := json.Marshal(previewObj); err == nil {
-			return string(encoded)
-		}
-	}
-	return string(payload)
-}
-
-func buildPromptPreview(msgs []Message) string {
-	// Prefer the last user message.
-	var content string
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if strings.EqualFold(msgs[i].Role, "user") {
-			content = msgs[i].Content
-			break
-		}
-	}
-	content = strings.TrimSpace(content)
-	if content == "" {
-		return ""
-	}
-	// Collapse whitespace to keep the attribute small.
-	content = strings.Join(strings.Fields(content), " ")
-	const maxRunes = 160
-	r := []rune(content)
-	if len(r) > maxRunes {
-		return string(r[:maxRunes]) + "…"
-	}
-	return content
-}
-
-// LogRedactedResponse logs a redacted copy of the response payload at debug level.
-// If global logging is disabled this is a no-op. Very large payloads are truncated according to configuration.
-func LogRedactedResponse(ctx context.Context, resp any) {
-	if ok, _, t := shouldLog(); !ok {
-		return
-	} else {
-		log := observability.LoggerWithTrace(ctx)
-		if b, err := json.Marshal(resp); err == nil {
-			red := observability.RedactJSON(b)
-			if t > 0 && len(red) > t {
-				previewObj := map[string]any{"truncated": true, "preview": string(red[:t])}
-				if pb, err := json.Marshal(previewObj); err == nil {
-					tmp := log.With().RawJSON("response", pb).Logger()
-					tt := &tmp
-					tt.Debug().Msg("llm_response")
-					return
-				}
-			}
-			tmp := log.With().RawJSON("response", red).Logger()
-			tt := &tmp
-			tt.Debug().Msg("llm_response")
-		}
-	}
 }
 
 // RecordTokenAttributes sets token count attributes on the provided span.

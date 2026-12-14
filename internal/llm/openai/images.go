@@ -33,7 +33,6 @@ func (c *Client) chatWithImageGeneration(ctx context.Context, msgs []llm.Message
 	log := observability.LoggerWithTrace(ctx)
 	ctx, span := llm.StartRequestSpan(ctx, "OpenAI ImageGen", imgModel, 0, len(msgs))
 	defer span.End()
-	llm.LogRedactedPrompt(ctx, msgs)
 
 	params := sdk.ImageGenerateParams{
 		Prompt: prompt,
@@ -88,7 +87,6 @@ func (c *Client) chatWithVideoGeneration(ctx context.Context, msgs []llm.Message
 	log := observability.LoggerWithTrace(ctx)
 	ctx, span := llm.StartRequestSpan(ctx, "OpenAI VideoGen", videoModel, 0, len(msgs))
 	defer span.End()
-	llm.LogRedactedPrompt(ctx, msgs)
 
 	start := time.Now()
 	video, err := c.submitAndPollVideo(ctx, videoModel, prompt)
@@ -552,7 +550,7 @@ func (c *Client) chatCompletionWithImages(
 	log := observability.LoggerWithTrace(ctx)
 	ctx, span := llm.StartRequestSpan(ctx, spanName, firstNonEmpty(model, c.model), len(tools), len(msgs))
 	defer span.End()
-	llm.LogRedactedPrompt(ctx, msgs)
+
 	params := c.imageChatCompletionParams(msgs, images, tools, model)
 
 	start := time.Now()
@@ -566,7 +564,7 @@ func (c *Client) chatCompletionWithImages(
 
 	log.Debug().Str("model", string(params.Model)).Int("tools", len(tools)).Dur("duration", dur).Msg(okMsg)
 	out := c.messageFromChatCompletion(comp, string(params.Model))
-	llm.LogRedactedResponse(ctx, comp.Choices)
+
 	c.recordChatCompletionUsage(ctx, span, comp.Usage, string(params.Model), msgs, out.Content)
 	if len(comp.Choices) == 0 {
 		return llm.Message{}, nil

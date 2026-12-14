@@ -1630,32 +1630,6 @@
                 class="w-full"
               />
             </div>
-            <div class="space-y-1 flex items-center gap-2 col-span-2">
-              <input
-                id="log-payloads"
-                type="checkbox"
-                class="h-4 w-4"
-                v-model="agentdSettings.logPayloads"
-              />
-              <label
-                for="log-payloads"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >Log LLM Payloads</label
-              >
-            </div>
-            <div class="space-y-1 flex items-center gap-2 col-span-2">
-              <input
-                id="log-raw-prompts"
-                type="checkbox"
-                class="h-4 w-4"
-                v-model="agentdSettings.logRawPrompts"
-              />
-              <label
-                for="log-raw-prompts"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >Log Raw LLM Prompts</label
-              >
-            </div>
           </div>
         </fieldset>
         <ConfigGroupsForm
@@ -2202,8 +2176,6 @@ const defaultAgentdSettings: AgentdSettings = {
   otelExporterOtlpEndpoint: "http://localhost:4318",
   logPath: "",
   logLevel: "info",
-  logPayloads: true,
-  logRawPrompts: false,
   webSearxngUrl: "http://localhost:8080",
   databaseUrl: "",
   searchBackend: "postgres",
@@ -2321,8 +2293,6 @@ type BooleanSettingKey =
   | "requestInfoEnabled"
   | "memoryEnabled"
   | "rerankEnabled"
-  | "logPayloads"
-  | "logRawPrompts"
   | "lexMinifyEnabled";
 
 const numericSettingKeys: NumericSettingKey[] = [
@@ -2356,8 +2326,6 @@ const booleanSettingKeys: BooleanSettingKey[] = [
   "requestInfoEnabled",
   "memoryEnabled",
   "rerankEnabled",
-  "logPayloads",
-  "logRawPrompts",
   "lexMinifyEnabled",
 ];
 
@@ -3084,8 +3052,7 @@ const execConfig = computed(
 );
 
 const observabilityConfigGroups: ConfigGroup[] = [
-  // 'obs' nested group removed: flat otelEndpoint / logPath / logLevel /
-  // logPayloads / logRawPrompts are the canonical editors in this section.
+  // The log fields above own these settings.
 ];
 
 // 'databases' nested group removed: flat databaseUrl / search*/vector*/graph*

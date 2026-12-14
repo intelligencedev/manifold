@@ -340,7 +340,7 @@ func connectedLive(t *testing.T, wide bool) {
 		require.ErrorIs(t, err, browser.Denied)
 		finish()
 	}
-	reg := tools.NewRegistryWithLogging(false)
+	reg := tools.NewRegistry()
 	reg.Register(tool)
 	a.specRegistry = specialists.NewRegistry(config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{Model: "fixture"}}, []config.SpecialistConfig{{Name: "basalt-qwen-max", Provider: "openai", Model: "fixture", EnableTools: true, AllowTools: []string{"browser"}}}, nil, reg)
 	descriptor, ok := a.describeChatTarget(chatTargetDescribeRequest{Target: chatDispatchTarget{SpecialistName: "basalt-qwen-max"}, SessionID: "A", ProjectID: "project", Owner: systemUserID})

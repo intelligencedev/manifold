@@ -1,14 +1,11 @@
 package llm
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -178,76 +175,29 @@ func TestTraceRetentionAndLimit(t *testing.T) {
 	}
 }
 
-func TestLogRedactedPromptSetsRawAttributeOnlyWhenEnabled(t *testing.T) {
-	t.Parallel()
-
+func TestRequestSpanContainsOnlyMetadata(t *testing.T) {
 	exporter := tracetest.NewInMemoryExporter()
 	provider := newTestTracerProvider(exporter)
-	defer func() { _ = provider.Shutdown(context.Background()) }()
-
-	prevProvider := tracerProviderForTest(provider)
-	defer tracerProviderForTest(prevProvider)
-
-	msgs := []Message{{Role: "system", Content: "sys"}, {Role: "user", Content: "hello"}}
-
-	ConfigureLogging(true, false, 0)
-	ctx, span := StartRequestSpan(context.Background(), "chat", "gpt-5", 0, len(msgs))
-	LogRedactedPrompt(ctx, msgs)
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	defer otel.SetTracerProvider(previous)
+	defer provider.Shutdown(t.Context())
+	_, span := StartRequestSpan(t.Context(), "chat", "gpt-5", 2, 3)
+	RecordTokenAttributes(span, 4, 5, 9)
 	span.SetStatus(codes.Ok, "")
 	span.End()
-
 	spans := exporter.GetSpans()
 	if len(spans) != 1 {
-		t.Fatalf("expected 1 span, got %d", len(spans))
+		t.Fatalf("got %d spans", len(spans))
 	}
-	if _, ok := findSpanAttr(spans[0].Attributes, "llm.prompt_raw"); ok {
-		t.Fatal("did not expect raw prompt attribute when raw prompt logging is disabled")
-	}
-
-	exporter.Reset()
-	ConfigureLogging(true, true, 0)
-	ctx, span = StartRequestSpan(context.Background(), "chat", "gpt-5", 0, len(msgs))
-	LogRedactedPrompt(ctx, msgs)
-	span.SetStatus(codes.Ok, "")
-	span.End()
-
-	spans = exporter.GetSpans()
-	if len(spans) != 1 {
-		t.Fatalf("expected 1 span after reset, got %d", len(spans))
-	}
-	raw, ok := findSpanAttr(spans[0].Attributes, "llm.prompt_raw")
-	if !ok {
-		t.Fatal("expected raw prompt attribute when raw prompt logging is enabled")
-	}
-	var decoded []Message
-	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
-		t.Fatalf("expected raw prompt payload to be valid JSON, got error: %v", err)
-	}
-	if len(decoded) != 2 || decoded[0].Content != "sys" || decoded[1].Content != "hello" {
-		t.Fatalf("unexpected raw prompt payload: %+v", decoded)
-	}
-
-	ConfigureLogging(false, false, 0)
-}
-
-func newTestTracerProvider(exporter *tracetest.InMemoryExporter) *sdktrace.TracerProvider {
-	return sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
-}
-
-func tracerProviderForTest(provider *sdktrace.TracerProvider) *sdktrace.TracerProvider {
-	current := otel.GetTracerProvider()
-	otel.SetTracerProvider(provider)
-	if existing, ok := current.(*sdktrace.TracerProvider); ok {
-		return existing
-	}
-	return nil
-}
-
-func findSpanAttr(attrs []attribute.KeyValue, key string) (string, bool) {
-	for _, attr := range attrs {
-		if string(attr.Key) == key {
-			return attr.Value.AsString(), true
+	for _, attr := range spans[0].Attributes {
+		switch attr.Key {
+		case "llm.model", "llm.tools", "llm.messages", "llm.prompt_tokens", "llm.completion_tokens", "llm.total_tokens":
+		default:
+			t.Fatalf("unexpected request attribute %s", attr.Key)
 		}
 	}
-	return "", false
+}
+func newTestTracerProvider(exporter *tracetest.InMemoryExporter) *sdktrace.TracerProvider {
+	return sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 }

@@ -148,8 +148,6 @@ func projectOpsAgentdSettings(settings *agentdSettings, cfg *config.Config) {
 	settings.OTLPEndpoint = cfg.Obs.OTLP
 	settings.LogPath = cfg.LogPath
 	settings.LogLevel = cfg.LogLevel
-	settings.LogPayloads = cfg.LogPayloads
-	settings.LogRawPrompts = cfg.LogRawPrompts
 	settings.WebSearXNGURL = cfg.Web.SearXNGURL
 }
 
@@ -460,8 +458,6 @@ func applyLogSettings(cfg *config.Config, settings agentdSettings) {
 	if settings.LogLevel != "" {
 		cfg.LogLevel = settings.LogLevel
 	}
-	cfg.LogPayloads = settings.LogPayloads
-	cfg.LogRawPrompts = settings.LogRawPrompts
 }
 
 func applyWebSettings(cfg *config.Config, settings agentdSettings) {

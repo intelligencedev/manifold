@@ -88,7 +88,6 @@ func run(cfg *config.Config, query string, maxSteps int, specialistName string) 
 	if shutdown != nil {
 		defer func() { _ = shutdown(context.Background()) }()
 	}
-	llmpkg.ConfigureLogging(cfg.LogPayloads, cfg.LogRawPrompts, cfg.OutputTruncateByte)
 
 	specs, err := loadCLISpecialists(baseCtx, cfg)
 	if err != nil {
@@ -300,7 +299,7 @@ func cliRunContext(ctx context.Context, cfg *config.Config) (context.Context, co
 }
 
 func buildCLIToolRegistry(ctx context.Context, cfg *config.Config, httpClient *http.Client) (tools.Registry, databases.Manager, error) {
-	registry := tools.NewRegistryWithLogging(cfg.LogPayloads)
+	registry := tools.NewRegistry()
 	mgr, err := databases.NewManager(ctx, cfg.Databases)
 	if err != nil {
 		return nil, databases.Manager{}, fmt.Errorf("init databases: %w", err)

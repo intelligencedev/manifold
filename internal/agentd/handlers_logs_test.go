@@ -120,3 +120,10 @@ func TestHistoricalExportUsesSafeProjection(t *testing.T) {
 	require.NotEqual(t, entry.ID, historicalLogEntry(now.Add(time.Nanosecond), secret, secret, secret, secret).ID)
 	require.Equal(t, "mcp.refresh.failed", historicalLogEntry(now, "warn", "mcp.refresh.failed", "", "").Attributes["event"])
 }
+
+func TestRecentRunProjectionExcludesPayloads(t *testing.T) {
+	query := recentRunsQuery("traces")
+	require.NotContains(t, query, "prompt_preview")
+	require.NotContains(t, query, "prompt_raw")
+	require.Equal(t, "LLM run", agentRunFromClickHouseRow(recentRunRow{}).Prompt)
+}

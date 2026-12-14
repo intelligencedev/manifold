@@ -24,7 +24,6 @@ func (c *Client) Compact(ctx context.Context, msgs []llm.Message, model string, 
 	log := observability.LoggerWithTrace(ctx)
 	ctx, span := llm.StartRequestSpan(ctx, "OpenAI Responses Compact", effectiveModel, 0, len(msgs))
 	defer span.End()
-	llm.LogRedactedPrompt(ctx, msgs)
 
 	input, instructions := buildCompactionInputWithLimit(msgs, previous, 0)
 	req := rs.ResponseCompactParams{Model: rs.ResponseCompactParamsModel(effectiveModel)}

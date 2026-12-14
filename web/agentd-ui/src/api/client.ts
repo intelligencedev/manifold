@@ -369,8 +369,6 @@ export interface AgentdSettings {
 
   logPath: string;
   logLevel: string;
-  logPayloads: boolean;
-  logRawPrompts: boolean;
 
   webSearxngUrl: string;
 

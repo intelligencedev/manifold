@@ -234,7 +234,7 @@ func (c *Client) Chat(ctx context.Context, msgs []llm.Message, tools []llm.ToolS
 	// Add observability like OpenAI/Anthropic clients
 	ctx, span := llm.StartRequestSpan(ctx, "Google Chat", effectiveModel, len(tools), len(msgs))
 	defer span.End()
-	llm.LogRedactedPrompt(ctx, msgs)
+
 	log := observability.LoggerWithTrace(ctx)
 
 	contents, err := toContents(msgs, effectiveModel)
@@ -278,7 +278,6 @@ func (c *Client) Chat(ctx context.Context, msgs []llm.Message, tools []llm.ToolS
 		return llm.Message{}, err
 	}
 
-	llm.LogRedactedResponse(ctx, resp)
 	log.Debug().Str("model", effectiveModel).Int("tools", len(tools)).Dur("duration", dur).Int("tool_calls", len(msg.ToolCalls)).Msg("google_chat_ok")
 
 	return msg, nil
@@ -289,7 +288,7 @@ func (c *Client) ChatWithImageAttachments(ctx context.Context, msgs []llm.Messag
 
 	ctx, span := llm.StartRequestSpan(ctx, "Google ChatWithImageAttachments", effectiveModel, len(tools), len(msgs))
 	defer span.End()
-	llm.LogRedactedPrompt(ctx, msgs)
+
 	log := observability.LoggerWithTrace(ctx)
 
 	contents, err := toContents(msgs, effectiveModel)
@@ -325,7 +324,6 @@ func (c *Client) ChatWithImageAttachments(ctx context.Context, msgs []llm.Messag
 		return llm.Message{}, err
 	}
 
-	llm.LogRedactedResponse(ctx, resp)
 	log.Debug().Str("model", effectiveModel).Int("tools", len(tools)).Dur("duration", dur).Int("tool_calls", len(msg.ToolCalls)).Msg("google_chat_with_images_ok")
 
 	return msg, nil
@@ -450,7 +448,7 @@ func (c *Client) ChatStream(ctx context.Context, msgs []llm.Message, tools []llm
 
 	ctx, span := llm.StartRequestSpan(ctx, "Google ChatStream", effectiveModel, len(tools), len(msgs))
 	defer span.End()
-	llm.LogRedactedPrompt(ctx, msgs)
+
 	log := observability.LoggerWithTrace(ctx)
 
 	contents, err := toContents(msgs, effectiveModel)

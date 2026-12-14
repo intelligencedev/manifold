@@ -172,10 +172,8 @@ type agentdSettings struct {
 	Environment     string `json:"environment"`
 	OTLPEndpoint    string `json:"otelExporterOtlpEndpoint"`
 
-	LogPath       string `json:"logPath"`
-	LogLevel      string `json:"logLevel"`
-	LogPayloads   bool   `json:"logPayloads"`
-	LogRawPrompts bool   `json:"logRawPrompts"`
+	LogPath  string `json:"logPath"`
+	LogLevel string `json:"logLevel"`
 
 	// WebSearXNGURL is the single SearXNG endpoint setting; the former
 	// searxngUrl alias was removed as a duplicate of this same value.

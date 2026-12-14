@@ -240,7 +240,6 @@ func (c *Client) chatResponsesWithImages(ctx context.Context, msgs []llm.Message
 	effectiveModel := firstNonEmpty(model, c.model)
 	ctx, span := llm.StartRequestSpan(ctx, "OpenAI Responses Chat With Images", effectiveModel, len(tools), len(msgs))
 	defer span.End()
-	llm.LogRedactedPrompt(ctx, msgs)
 
 	policy := c.responsesContextPolicy(effectiveModel)
 	if llm.HasOverflowRecovery(ctx) {
@@ -320,7 +319,7 @@ func (c *Client) chatResponsesWithImages(ctx context.Context, msgs []llm.Message
 				})
 			}
 		}
-		llm.LogRedactedResponse(ctx, map[string]any{"output_text_len": len(out.Content), "tool_calls": len(out.ToolCalls)})
+
 		return out, nil
 	}
 
@@ -333,7 +332,6 @@ func (c *Client) chatResponses(ctx context.Context, msgs []llm.Message, tools []
 	effectiveModel := firstNonEmpty(model, c.model)
 	ctx, span := llm.StartRequestSpan(ctx, "OpenAI Responses Chat", effectiveModel, len(tools), len(msgs))
 	defer span.End()
-	llm.LogRedactedPrompt(ctx, msgs)
 
 	policy := c.responsesContextPolicy(effectiveModel)
 	if llm.HasOverflowRecovery(ctx) {
@@ -348,7 +346,6 @@ func (c *Client) chatResponses(ctx context.Context, msgs []llm.Message, tools []
 	out := messageFromResponsesOutput(resp)
 	logResponsesOK(log, effectiveModel, len(tools), len(managedMsgs), dur, resp)
 	c.recordResponsesUsage(ctx, span, managedMsgs, effectiveModel, out.Content, resp)
-	llm.LogRedactedResponse(ctx, map[string]any{"output_text_len": len(out.Content), "tool_calls": len(out.ToolCalls)})
 
 	return out, nil
 }

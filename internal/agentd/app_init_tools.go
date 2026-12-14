@@ -69,7 +69,7 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	if err != nil {
 		return appTooling{}, err
 	}
-	toolRegistry := tools.NewRegistryWithLogging(cfg.LogPayloads)
+	toolRegistry := tools.NewRegistry()
 	baseToolRegistry := toolRegistry
 	var browserChat *browser.Chat
 	if cfg.Browser.AllowsRoute("headless") {

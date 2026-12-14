@@ -131,7 +131,7 @@ func (c *Client) Chat(ctx context.Context, msgs []llm.Message, tools []llm.ToolS
 
 	ctx, span := llm.StartRequestSpan(ctx, "Anthropic Chat", string(params.Model), len(tools), len(msgs))
 	defer span.End()
-	llm.LogRedactedPrompt(ctx, msgs)
+
 	log := observability.LoggerWithTrace(ctx)
 
 	start := time.Now()
@@ -142,8 +142,6 @@ func (c *Client) Chat(ctx context.Context, msgs []llm.Message, tools []llm.ToolS
 		log.Error().Err(err).Str("model", string(params.Model)).Int("tools", len(tools)).Dur("duration", dur).Msg("anthropic_chat_error")
 		return llm.Message{}, err
 	}
-
-	llm.LogRedactedResponse(ctx, resp)
 
 	out := messageFromResponse(resp)
 
@@ -187,7 +185,7 @@ func (c *Client) ChatWithImageAttachments(ctx context.Context, msgs []llm.Messag
 
 	ctx, span := llm.StartRequestSpan(ctx, "Anthropic ChatWithImageAttachments", string(params.Model), len(tools), len(msgs))
 	defer span.End()
-	llm.LogRedactedPrompt(ctx, msgs)
+
 	logger := observability.LoggerWithTrace(ctx)
 
 	result, err := c.runImageChatStream(ctx, params)
@@ -197,7 +195,7 @@ func (c *Client) ChatWithImageAttachments(ctx context.Context, msgs []llm.Messag
 		return llm.Message{}, err
 	}
 	out := imageChatMessageFromResult(result)
-	llm.LogRedactedResponse(ctx, result.message)
+
 	recordAnthropicUsage(ctx, span, string(params.Model), result.usage)
 	logAnthropicImageChatOK(logger, string(params.Model), len(tools), result)
 	return out, nil
@@ -420,7 +418,7 @@ func (c *Client) ChatStream(ctx context.Context, msgs []llm.Message, tools []llm
 	params := c.newMessageParams(model, converted, sys, toolDefs)
 	ctx, span := llm.StartRequestSpan(ctx, "Anthropic ChatStream", string(params.Model), len(tools), len(msgs))
 	defer span.End()
-	llm.LogRedactedPrompt(ctx, msgs)
+
 	logger := observability.LoggerWithTrace(ctx)
 	logger.Debug().Str("model", string(params.Model)).Int("tools", len(tools)).Int("msgs", len(msgs)).Msg("anthropic_stream_start")
 
@@ -433,7 +431,7 @@ func (c *Client) ChatStream(ctx context.Context, msgs []llm.Message, tools []llm
 	msg := messageFromResponse(&result.message)
 	emitChatStreamResult(h, msg, result, logger)
 	recordAnthropicUsage(ctx, span, string(params.Model), result.usage)
-	llm.LogRedactedResponse(ctx, result.message)
+
 	logAnthropicStreamOK(logger, string(params.Model), len(tools), result)
 	return nil
 }

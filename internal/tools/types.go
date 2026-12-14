@@ -124,10 +124,9 @@ func NestedToolDispatcherFromContext(ctx context.Context) NestedToolDispatcher {
 }
 
 type defaultRegistry struct {
-	byName      map[string]Tool
-	origins     map[string]ToolOrigin
-	order       []string
-	logPayloads bool
+	byName  map[string]Tool
+	origins map[string]ToolOrigin
+	order   []string
 }
 
 // filteredRegistry wraps an existing Registry and exposes only a subset of tools
@@ -159,11 +158,8 @@ func normalizeToolName(name string) string {
 }
 
 // NewRegistry returns a basic in-memory registry.
-func NewRegistry() Registry { return NewRegistryWithLogging(false) }
-
-// NewRegistryWithLogging allows enabling redacted payload logging for tool args/results.
-func NewRegistryWithLogging(logPayloads bool) Registry {
-	return &defaultRegistry{byName: make(map[string]Tool), origins: make(map[string]ToolOrigin), order: make([]string, 0, 64), logPayloads: logPayloads}
+func NewRegistry() Registry {
+	return &defaultRegistry{byName: make(map[string]Tool), origins: make(map[string]ToolOrigin), order: make([]string, 0, 64)}
 }
 
 // ApplyTopLevelPolicy returns the registry view exposed to the orchestrator
@@ -333,16 +329,6 @@ func (r *defaultRegistry) Dispatch(ctx context.Context, name string, raw json.Ra
 		observability.LoggerWithTrace(ctx).Error().Str("tool", name).Msg("tool_not_found")
 		return []byte(`{"error":"tool not found"}`), nil
 	}
-	if r.logPayloads && name != "browser" && name != "multi_tool_use_parallel" {
-		redactedArgs := observability.RedactJSON(raw)
-		event := observability.LoggerWithTrace(ctx).Debug().Str("tool", name)
-		if json.Valid(redactedArgs) {
-			event = event.RawJSON("args", redactedArgs)
-		} else {
-			event = event.Str("args", string(redactedArgs)).Bool("args_json_valid", false)
-		}
-		event.Msg("tool_dispatch")
-	}
 	val, err := Call(ctx, t, raw)
 	if err != nil {
 		if errors.Is(err, durable.ErrSuspended) {
@@ -353,9 +339,6 @@ func (r *defaultRegistry) Dispatch(ctx context.Context, name string, raw json.Ra
 		return b, nil
 	}
 	b, _ := json.Marshal(val)
-	if r.logPayloads && name != "browser" && name != "multi_tool_use_parallel" {
-		observability.LoggerWithTrace(ctx).Debug().Str("tool", name).RawJSON("payload", observability.RedactJSON(b)).Msg("tool_ok")
-	}
 	return b, nil
 }
 

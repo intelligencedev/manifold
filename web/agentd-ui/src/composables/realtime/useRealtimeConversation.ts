@@ -2,6 +2,7 @@ import {
   computed,
   onBeforeUnmount,
   onMounted,
+  watch,
   ref,
   type ComputedRef,
 } from "vue";
@@ -14,6 +15,7 @@ import {
   type Specialist,
   type SpecialistTeam,
 } from "@/api/client";
+import { TranscriptionQueue } from "@/lib/realtime/transcriptionQueue";
 import { transcribeRealtimeAudio } from "@/api/realtime";
 import {
   AdaptiveVoiceActivityDetector,
@@ -118,7 +120,12 @@ export function useRealtimeConversation() {
   let preRoll: Float32Array[] = [];
   let utteranceFrames: Float32Array[] = [];
   let collectingUtterance = false;
-  let transcriptionQueue = Promise.resolve();
+  const transcriptionQueue = new TranscriptionQueue((cause) => {
+    error.value = messageForError(
+      cause,
+      "Could not send the transcribed turn.",
+    );
+  });
   let ttsWasEnabled = false;
   let realtimeSessionId: string | null = null;
   let callGeneration = 0;
@@ -127,6 +134,13 @@ export function useRealtimeConversation() {
   let consecutiveDeadlineMisses = 0;
 
   const activeSessionId = computed(() => chat.activeSessionId);
+  watch(
+    activeSessionId,
+    (id) => {
+      if (realtimeSessionId && id !== realtimeSessionId) void endCall();
+    },
+    { flush: "sync" },
+  );
   const activeSession = computed(() => chat.activeSession);
   const sessions = computed(() => chat.sessions);
   const messages = computed(() => chat.activeMessages);
@@ -354,6 +368,8 @@ export function useRealtimeConversation() {
     options: { cancelResponse?: boolean } = { cancelResponse: true },
   ) {
     callGeneration += 1;
+    transcriptionQueue.cancel();
+    transcriptionsInFlight.value = 0;
     connecting.value = false;
     const sessionId = realtimeSessionId;
     realtimeSessionId = null;
@@ -407,13 +423,13 @@ export function useRealtimeConversation() {
   }
 
   async function createNewConversation() {
-    if (callActive.value) await endCall();
+    if (callActive.value || connecting.value) await endCall();
     error.value = "";
     await chat.createSession("Realtime call");
   }
 
   function selectConversation(sessionId: string) {
-    if (callActive.value || !sessionId) return;
+    if (callActive.value || connecting.value || !sessionId) return;
     error.value = "";
     chat.selectSession(sessionId);
   }
@@ -820,20 +836,19 @@ export function useRealtimeConversation() {
         ? frames.slice(0, -TRAILING_SILENCE_FRAMES_TO_DROP)
         : frames;
     const generation = callGeneration;
-    transcriptionQueue = transcriptionQueue
-      .then(() => transcribeAndDispatch(trimmed, generation))
-      .catch((transcriptionError) => {
-        if (generation !== callGeneration) return;
-        error.value = messageForError(
-          transcriptionError,
-          "Moonshine could not transcribe that turn.",
-        );
-      });
+    const queued = transcriptionQueue.offer((signal) =>
+      transcribeAndDispatch(trimmed, generation, signal),
+    );
+    if (!queued) {
+      error.value =
+        "Transcription is busy. Please repeat that turn once it catches up.";
+    }
   }
 
   async function transcribeAndDispatch(
     frames: Float32Array[],
     generation: number,
+    signal: AbortSignal,
   ) {
     if (generation !== callGeneration) return;
     if (!frames.length) return;
@@ -844,22 +859,14 @@ export function useRealtimeConversation() {
       const audio = resampleLinear(merged, inputSampleRate, TARGET_SAMPLE_RATE);
       const text = await transcribeRealtimeAudio(
         encodePCM16WAV(audio, TARGET_SAMPLE_RATE),
+        signal,
       );
       // Empty / rejected STT must not interrupt an in-progress reply.
       if (generation !== callGeneration || !text || !callActive.value) return;
       liveTranscript.value = text;
       await pivotToUserTurn(text, generation);
-    } catch (dispatchError) {
-      if (generation !== callGeneration) return;
-      error.value = messageForError(
-        dispatchError,
-        "Could not send the transcribed turn.",
-      );
     } finally {
-      transcriptionsInFlight.value = Math.max(
-        0,
-        transcriptionsInFlight.value - 1,
-      );
+      if (generation === callGeneration) transcriptionsInFlight.value -= 1;
     }
   }
 

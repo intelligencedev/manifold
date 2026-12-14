@@ -6,6 +6,7 @@
   },
   "include": [
     "env.d.ts",
+    "../../internal/config/providers.json",
     "src/**/*",
     "src/**/*.vue",
     "src/components/ui/AppButton.vue"

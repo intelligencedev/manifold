@@ -1,33 +1,10 @@
-export const llmProviderOptions = [
-  { value: "openai", label: "OpenAI / compatible", backend: "openai" },
-  { value: "openai-account", label: "ChatGPT subscription", backend: "openai" },
-  { value: "anthropic", label: "Anthropic", backend: "anthropic" },
-  {
-    value: "anthropic-account",
-    label: "Claude subscription",
-    backend: "anthropic",
-  },
-  { value: "google", label: "Google", backend: "google" },
-  { value: "openrouter", label: "OpenRouter", backend: "openai" },
-  {
-    value: "llamacpp",
-    label: "llama.cpp (OpenAI-compatible)",
-    backend: "openai",
-  },
-  {
-    value: "local",
-    label: "Local (OpenAI-compatible)",
-    backend: "openai",
-  },
-] as const;
+import catalog from "../../../../internal/config/providers.json";
 
-export type LLMProvider = (typeof llmProviderOptions)[number]["value"];
+export const llmProviderOptions = catalog;
 
 export function llmProviderBackend(
   provider: string,
 ): "openai" | "anthropic" | "google" {
-  return (
-    llmProviderOptions.find((option) => option.value === provider)?.backend ??
-    "openai"
-  );
+  const backend = catalog.find((option) => option.value === provider)?.backend;
+  return backend === "anthropic" || backend === "google" ? backend : "openai";
 }

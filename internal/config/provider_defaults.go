@@ -1,11 +1,19 @@
 package config
 
-import "strings"
+import (
+	_ "embed"
+	"encoding/json"
+	"strings"
+)
 
 // ProviderDefault describes the built-in defaults for an LLM provider: which
 // client backs it, the default API surface and base URL, and the request
 // ExtraParams pre-populated for onboarding and new specialists.
 type ProviderDefault struct {
+	Value string
+	Label string
+	Auth  string
+	Model string
 	// Backend selects the client and config sub-block that serve the provider:
 	// "openai" (OpenAI-compatible), "anthropic" (Anthropic Messages API), or
 	// "google". Providers sharing a Backend share that sub-config.
@@ -19,21 +27,34 @@ type ProviderDefault struct {
 	ExtraParams map[string]any
 }
 
-// knownProviders is the supported provider identifiers in display order.
-var knownProviders = []string{"openai", "openai-account", "anthropic", "anthropic-account", "google", "openrouter", "llamacpp", "local"}
+// The desktop UI imports this same catalog at build time.
+//
+//go:embed providers.json
+var providerCatalog []byte
+
+var providers = loadProviders()
+
+func loadProviders() []ProviderDefault {
+	var defaults []ProviderDefault
+	if err := json.Unmarshal(providerCatalog, &defaults); err != nil {
+		panic(err)
+	}
+	return defaults
+}
 
 // KnownProviders returns the supported provider identifiers in display order.
 func KnownProviders() []string {
-	return append([]string(nil), knownProviders...)
+	names := make([]string, len(providers))
+	for i, p := range providers {
+		names[i] = p.Value
+	}
+	return names
 }
 
 // providerDefaults holds the canonical defaults. Callers receive deep copies via
 // ProviderDefaults so the canonical ExtraParams cannot be mutated.
 var providerDefaults = map[string]ProviderDefault{
 	"openai": {
-		Backend: "openai",
-		API:     "responses",
-		BaseURL: OpenAIAPIV1BaseURL,
 		ExtraParams: map[string]any{
 			"prompt_cache_key": "manifold-orchestrator",
 			"reasoning_effort": "medium",
@@ -41,17 +62,12 @@ var providerDefaults = map[string]ProviderDefault{
 		},
 	},
 	"openai-account": {
-		Backend: "openai",
-		API:     "responses",
-		BaseURL: CodexBackendBaseURL,
 		ExtraParams: map[string]any{
 			"prompt_cache_key": "manifold-orchestrator",
 			"reasoning_effort": "medium",
 		},
 	},
 	"anthropic": {
-		Backend: "anthropic",
-		BaseURL: "https://api.anthropic.com",
 		ExtraParams: map[string]any{
 			"cache_control": map[string]any{"type": "ephemeral"},
 			"max_tokens":    16384,
@@ -59,8 +75,6 @@ var providerDefaults = map[string]ProviderDefault{
 		},
 	},
 	"anthropic-account": {
-		Backend: "anthropic",
-		BaseURL: "https://api.anthropic.com",
 		ExtraParams: map[string]any{
 			"cache_control": map[string]any{"type": "ephemeral"},
 			"max_tokens":    16384,
@@ -68,8 +82,6 @@ var providerDefaults = map[string]ProviderDefault{
 		},
 	},
 	"google": {
-		Backend: "google",
-		BaseURL: "https://generativelanguage.googleapis.com/",
 		ExtraParams: map[string]any{
 			"generation_config": map[string]any{
 				"thinking_level":     "medium",
@@ -79,26 +91,17 @@ var providerDefaults = map[string]ProviderDefault{
 	},
 	"openrouter": {
 		// OpenRouter exposes an OpenAI-compatible Responses API at /api/v1/responses.
-		Backend: "openai",
-		API:     "responses",
-		BaseURL: "https://openrouter.ai/api/v1",
 		ExtraParams: map[string]any{
 			"parallel_tool_calls": true,
 			"reasoning":           map[string]any{"effort": "medium"},
 		},
 	},
 	"llamacpp": {
-		Backend: "openai",
-		API:     "responses",
-		BaseURL: "",
 		ExtraParams: map[string]any{
 			"cache_prompt": true,
 		},
 	},
 	"local": {
-		Backend:     "openai",
-		API:         "completions",
-		BaseURL:     "",
 		ExtraParams: map[string]any{},
 	},
 }
@@ -111,12 +114,14 @@ func NormalizeProvider(provider string) string {
 // ProviderDefaults returns a deep copy of the built-in defaults for a provider
 // identifier (case-insensitive, whitespace-trimmed). ok is false when unknown.
 func ProviderDefaults(provider string) (ProviderDefault, bool) {
-	pd, ok := providerDefaults[NormalizeProvider(provider)]
-	if !ok {
-		return ProviderDefault{}, false
+	id := NormalizeProvider(provider)
+	for _, pd := range providers {
+		if pd.Value == id {
+			pd.ExtraParams = deepCopyAnyMap(providerDefaults[id].ExtraParams)
+			return pd, true
+		}
 	}
-	pd.ExtraParams = deepCopyAnyMap(pd.ExtraParams)
-	return pd, true
+	return ProviderDefault{}, false
 }
 
 // DefaultProviderExtraParams returns a deep copy of a provider's default request

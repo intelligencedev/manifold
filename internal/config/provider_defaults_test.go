@@ -99,3 +99,25 @@ func TestProviderDefaultsReturnsCopy(t *testing.T) {
 		t.Fatalf("ProviderDefaults returned a shared map; mutation leaked: %v", second.ExtraParams["max_tokens"])
 	}
 }
+
+func TestProviderCatalog(t *testing.T) {
+	t.Parallel()
+	for _, id := range KnownProviders() {
+		p, ok := ProviderDefaults(id)
+		if !ok || p.Value != id || p.Label == "" || p.Backend == "" {
+			t.Fatalf("incomplete entry for %s", id)
+		}
+		switch p.Auth {
+		case "key", "oauth":
+			if p.BaseURL == "" || p.Model == "" {
+				t.Errorf("missing hosted defaults for %s", id)
+			}
+		case "optional":
+			if id != "llamacpp" && id != "local" {
+				t.Errorf("unexpected keyless provider %s", id)
+			}
+		default:
+			t.Errorf("missing authentication mode for %s", id)
+		}
+	}
+}

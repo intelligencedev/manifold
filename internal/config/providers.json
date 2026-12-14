@@ -1,0 +1,74 @@
+[
+  {
+    "value": "openai",
+    "label": "OpenAI / compatible",
+    "backend": "openai",
+    "api": "responses",
+    "baseURL": "https://api.openai.com/v1",
+    "auth": "key",
+    "model": "gpt-5-mini"
+  },
+  {
+    "value": "openai-account",
+    "label": "ChatGPT subscription",
+    "backend": "openai",
+    "api": "responses",
+    "baseURL": "https://chatgpt.com/backend-api/codex",
+    "auth": "oauth",
+    "model": "gpt-5-mini"
+  },
+  {
+    "value": "anthropic",
+    "label": "Anthropic",
+    "backend": "anthropic",
+    "api": "",
+    "baseURL": "https://api.anthropic.com",
+    "auth": "key",
+    "model": "claude-sonnet-4-6"
+  },
+  {
+    "value": "anthropic-account",
+    "label": "Claude subscription",
+    "backend": "anthropic",
+    "api": "",
+    "baseURL": "https://api.anthropic.com",
+    "auth": "oauth",
+    "model": "claude-sonnet-4-6"
+  },
+  {
+    "value": "google",
+    "label": "Google",
+    "backend": "google",
+    "api": "",
+    "baseURL": "https://generativelanguage.googleapis.com/",
+    "auth": "key",
+    "model": "gemini-2.5-pro"
+  },
+  {
+    "value": "openrouter",
+    "label": "OpenRouter",
+    "backend": "openai",
+    "api": "responses",
+    "baseURL": "https://openrouter.ai/api/v1",
+    "auth": "key",
+    "model": "openai/gpt-4o-mini"
+  },
+  {
+    "value": "llamacpp",
+    "label": "llama.cpp (OpenAI-compatible)",
+    "backend": "openai",
+    "api": "responses",
+    "baseURL": "",
+    "auth": "optional",
+    "model": ""
+  },
+  {
+    "value": "local",
+    "label": "Local (OpenAI-compatible)",
+    "backend": "openai",
+    "api": "completions",
+    "baseURL": "",
+    "auth": "optional",
+    "model": ""
+  }
+]

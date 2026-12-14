@@ -6,6 +6,7 @@ BEGIN {
 }
 function packageFloors(target) {
     floorFor["extensions/browser"] = target
+    floorFor["internal/agent"] = target
     floorFor["internal/agentd/durableapi"] = target
     floorFor["internal/agentd/fleetapi"] = target
     floorFor["internal/agentd/mcpapi"] = target
@@ -22,6 +23,7 @@ function packageFloors(target) {
     floorFor["internal/httpapi"] = target
     floorFor["internal/observability"] = target
     floorFor["internal/observability/rollup"] = target
+    floorFor["internal/persistence/sqlite"] = target
     floorFor["internal/profile"] = target
     floorFor["internal/providerauth"] = target
     floorFor["internal/secrets"] = target

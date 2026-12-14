@@ -182,6 +182,8 @@ func TestInspectReadsThroughALeftoverLog(t *testing.T) {
 		require.NoError(t, os.WriteFile(copied+suffix, content, 0o600))
 	}
 	before := snapshot(t, filepath.Dir(copied))
+	require.ErrorContains(t, CheckLocalOwners(t.Context(), copied), "detached")
+	require.Equal(t, before, snapshot(t, filepath.Dir(copied)))
 
 	result := Inspect(t.Context(), copied)
 

@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/ncruces/go-sqlite3/driver"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDSNEncodesLocalFilePath(t *testing.T) {
@@ -136,4 +139,56 @@ func TestRunMigrationRunsOnce(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("expected migration to run once, got %d", calls)
 	}
+}
+
+func TestMigrationRollsBackSchemaAndMarkerTogether(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, err := Open(ctx, Config{Path: profileCopy(t, true), WAL: true})
+	require.NoError(t, err)
+	defer db.Close()
+	count := 0
+	migration := func(ctx context.Context, tx *sql.Tx) error {
+		count++
+		_, err := tx.ExecContext(ctx, "CREATE TABLE drafts(id INTEGER PRIMARY KEY)")
+		return err
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	require.Error(t, RunMigration(ctx, db, "  ", migration))
+	require.ErrorIs(t, RunMigration(cancelled, db, "drafts", migration), context.Canceled)
+	require.Zero(t, count)
+	_, err = db.ExecContext(ctx, "CREATE TRIGGER block_marker BEFORE INSERT ON manifold_schema_migrations BEGIN SELECT RAISE(ABORT, 'marker failed'); END")
+	require.NoError(t, err)
+	require.ErrorContains(t, RunMigration(ctx, db, "drafts", migration), "marker failed")
+	require.Equal(t, 1, count)
+	_, err = db.ExecContext(ctx, "DROP TRIGGER block_marker")
+	require.NoError(t, err)
+	require.ErrorIs(t, RunMigration(ctx, db, "drafts", func(ctx context.Context, tx *sql.Tx) error {
+		require.NoError(t, migration(ctx, tx))
+		return context.Canceled
+	}), context.Canceled)
+	require.NoError(t, RunMigration(ctx, db, " drafts ", migration))
+	require.NoError(t, RunMigration(ctx, db, "drafts", migration))
+	require.Equal(t, 3, count)
+	var markers int
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM manifold_schema_migrations WHERE name='drafts'").Scan(&markers))
+	require.Equal(t, 1, markers)
+}
+
+func TestVerifyReportsUnavailableCapabilities(t *testing.T) {
+	t.Parallel()
+	db, err := driver.Open(":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+	ctx := t.Context()
+	require.ErrorContains(t, Verify(ctx, db), "Vec1")
+	require.ErrorContains(t, RunMigration(ctx, db, "drafts", func(context.Context, *sql.Tx) error {
+		t.Fatal("migration ran without a ledger")
+		return nil
+	}), "manifold_schema_migrations")
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	require.ErrorIs(t, Verify(cancelled, db), context.Canceled)
+	require.ErrorIs(t, CheckContents(cancelled, db), context.Canceled)
 }

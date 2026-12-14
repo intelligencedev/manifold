@@ -34,8 +34,14 @@
       >
         Failed to load memory metrics.
       </div>
-      <div v-else class="flex h-full flex-col gap-4 overflow-hidden">
-        <div class="grid shrink-0 grid-cols-2 gap-3 xl:grid-cols-4">
+      <p
+        v-else-if="data?.source === 'none' || !data?.totals"
+        class="text-sm text-muted-foreground"
+      >
+        Memory metrics unavailable.
+      </p>
+      <div v-else class="flex h-full flex-col gap-4 overflow-auto">
+        <div class="grid shrink-0 grid-cols-2 gap-3">
           <div
             v-for="metric in kpis"
             :key="metric.label"
@@ -58,19 +64,13 @@
         </div>
 
         <div
-          v-if="data?.source === 'none'"
-          class="rounded-lg border border-dashed border-border bg-surface-muted/40 p-4 text-sm text-faint-foreground"
-        >
-          Memory telemetry is not connected to a queryable metrics backend yet.
-        </div>
-        <div
-          v-else-if="hasNoData"
+          v-if="hasNoData"
           class="rounded-lg border border-dashed border-border bg-surface-muted/40 p-4 text-sm text-faint-foreground"
         >
           No evolving memory telemetry was recorded in this window.
         </div>
 
-        <div class="grid min-h-0 flex-1 gap-4 overflow-hidden xl:grid-cols-2">
+        <div class="grid shrink-0 gap-4">
           <div class="flex min-h-0 flex-col gap-3 overflow-hidden">
             <MetricBreakdown
               title="Writes by result"
@@ -187,17 +187,24 @@ const kpis = computed(() => [
   {
     label: "Searches",
     value: formatNumber(totals.value.searches),
-    detail: `${formatDecimal(totals.value.avgHitsPerSearch)} hits/search`,
+    detail: totals.value.searches
+      ? `${formatDecimal(totals.value.avgHitsPerSearch)} hits/search`
+      : "No searches",
   },
   {
     label: "Latency",
-    value: `${formatDecimal(latencyAvgMs.value)} ms`,
+    value:
+      data.value?.latency?.avgMs == null
+        ? "—"
+        : `${formatDecimal(latencyAvgMs.value)} ms`,
     detail: "Average search time",
   },
   {
     label: "Writes",
     value: formatNumber(totals.value.evolves),
-    detail: `${formatDecimal(evolveErrorRate.value)}% errors`,
+    detail: totals.value.evolves
+      ? `${formatDecimal(evolveErrorRate.value)}% errors`
+      : "No writes",
   },
   {
     label: "Maintenance",

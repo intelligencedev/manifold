@@ -41,8 +41,7 @@
     "mermaid": "^11.16.1",
     "pinia": "^2.1.7",
     "vue": "^3.5.42",
-    "vue-router": "^4.3.2",
-    "vue3-grid-layout-next": "^1.0.7"
+    "vue-router": "^4.3.2"
   },
   "devDependencies": {
     "@playwright/test": "^1.43.1",

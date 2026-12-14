@@ -29,13 +29,13 @@ export default defineConfig({
       },
     },
     // The desktop app ships on WKWebView. Chromium cannot see engine gaps that
-    // only reach users there, so route coverage runs on WebKit too. Screenshot
+    // only reach users there, so routes and Overview interactions run on WebKit too. Screenshot
     // baselines and the Chromium-only fake-media realtime specs stay out: their
     // snapshots are engine-specific and their flags are Chromium flags.
     {
       name: "webkit",
       use: { ...devices["Desktop Safari"] },
-      testMatch: /wkwebview-routes\.spec\.ts/,
+      testMatch: /(?:wkwebview-routes|overview)\.spec\.ts/,
     },
   ],
   webServer: {

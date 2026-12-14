@@ -35,6 +35,9 @@ func (a *app) close() {
 			log.Warn().Err(err).Msg("close durable worker")
 		}
 	}
+	if a.engine != nil && a.engine.EvolvingMemory != nil {
+		a.engine.EvolvingMemory.Close()
+	}
 	a.zeroMemSvc.close()
 	a.settingsMu.Lock()
 	shadow := a.shadowWrites

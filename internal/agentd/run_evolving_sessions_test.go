@@ -2,11 +2,16 @@ package agentd
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	"manifold/internal/llm"
+
+	"github.com/stretchr/testify/require"
 )
 
 type stubLLMProvider struct{}
@@ -67,4 +72,49 @@ func TestGetOrCreateEvolvingMemoryForSessionUpdatesLastUsed(t *testing.T) {
 	if !updated.After(now) {
 		t.Fatalf("expected last-used timestamp to be refreshed, got %v <= %v", updated, now)
 	}
+}
+
+type sessionLifecycleStore struct {
+	starts atomic.Int32
+}
+
+func (s *sessionLifecycleStore) Load(context.Context, int64, string) ([]*memory.MemoryEntry, error) {
+	return nil, nil
+}
+func (s *sessionLifecycleStore) Save(context.Context, int64, string, []*memory.MemoryEntry) error {
+	return nil
+}
+func (s *sessionLifecycleStore) DeleteExpired(ctx context.Context, _ time.Time) (int64, error) {
+	s.starts.Add(1)
+	<-ctx.Done()
+	return 0, ctx.Err()
+}
+func TestEvolvingSessionsShareStoreJanitor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := new(sessionLifecycleStore)
+		a := &app{engine: &agent.Engine{}, evolvingCfg: memory.EvolvingMemoryConfig{LLM: stubLLMProvider{}, Store: store, JanitorInterval: time.Second}}
+		a.engine.EvolvingMemory = memory.NewEvolvingMemory(a.evolvingCfg)
+		a.getOrCreateEvolvingMemoryForSession(1, "a")
+		a.getOrCreateEvolvingMemoryForSession(1, "b")
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		a.close()
+		require.Equal(t, int32(1), store.starts.Load())
+		time.Sleep(time.Minute)
+		require.Equal(t, int32(1), store.starts.Load())
+	})
+}
+
+func TestEvictionKeepsPendingEpisodeVisible(t *testing.T) {
+	a := &app{engine: &agent.Engine{}, evolvingSessionTTL: time.Hour, evolvingCfg: memory.EvolvingMemoryConfig{LLM: stubLLMProvider{}}}
+	root := memory.NewEvolvingMemory(a.evolvingCfg)
+	a.engine.EvolvingMemory = root
+	defer root.Close()
+	session := a.getOrCreateEvolvingMemoryForSession(1, "active")
+	require.True(t, session.StartEpisode(t.Context(), func(ctx context.Context) { <-ctx.Done() }))
+	now := time.Now().Add(2 * time.Hour)
+	require.Zero(t, a.cleanupExpiredEvolvingSessions(now))
+	require.Same(t, session, a.getOrCreateEvolvingMemoryForSession(1, "active"))
+	a.close()
+	require.Equal(t, 1, a.cleanupExpiredEvolvingSessions(now))
 }

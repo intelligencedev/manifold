@@ -507,19 +507,25 @@ func (e *Engine) storeExperience(ctx context.Context, userInput, final string, r
 	}
 	bgCtx = memory.WithEntryID(bgCtx, entryID)
 
-	go func(ctx context.Context, input, response, fb string, sfb *memory.StructuredFeedback, traceMsgs []string) {
+	em, controller := e.EvolvingMemory, e.ReMemController
+	traceMsgs := append([]string(nil), reasoningTrace...)
+	if !em.StartEpisode(bgCtx, func(ctx context.Context) {
 		var err error
-		if e.ReMemController != nil && len(traceMsgs) > 0 {
-			err = e.ReMemController.StoreExperienceEnhanced(ctx, input, response, fb, sfb, traceMsgs)
+		if controller != nil && len(traceMsgs) > 0 {
+			err = controller.StoreExperienceEnhanced(ctx, userInput, storedOutput, feedback, structuredFB, traceMsgs)
 		} else {
-			err = e.EvolvingMemory.EvolveEnhanced(ctx, input, response, fb, sfb, traceMsgs, "")
+			err = em.EvolveEnhanced(ctx, userInput, storedOutput, feedback, structuredFB, traceMsgs, "")
 		}
 		if err != nil {
-			log.Error().Err(err).Str("feedback", fb).Msg("evolving_memory_store_failed")
+			if ctx.Err() == nil {
+				log.Error().Str("feedback", feedback).Msg("evolving_memory_store_failed")
+			}
 			return
 		}
-		log.Info().Str("feedback", fb).Bool("has_structured_feedback", sfb != nil).Int("reasoning_steps", len(traceMsgs)).Msg("evolving_memory_stored")
-	}(bgCtx, userInput, storedOutput, feedback, structuredFB, append([]string(nil), reasoningTrace...))
+		log.Info().Str("feedback", feedback).Bool("has_structured_feedback", structuredFB != nil).Int("reasoning_steps", len(traceMsgs)).Msg("evolving_memory_stored")
+	}) {
+		return ""
+	}
 	return entryID
 }
 

@@ -2,10 +2,11 @@ package agentd
 
 import (
 	"context"
-	"manifold/internal/agent"
-	"manifold/internal/agent/memory"
 	"strings"
 	"time"
+
+	"manifold/internal/agent"
+	"manifold/internal/agent/memory"
 
 	"github.com/rs/zerolog/log"
 )
@@ -64,18 +65,6 @@ func (a *app) getOrCreateEvolvingMemoryForSession(userID int64, sessionID string
 	}
 	now := time.Now()
 
-	a.evolvingMu.RLock()
-	if a.userEvolving != nil {
-		if sessions := a.userEvolving[userID]; sessions != nil {
-			if em := sessions[sessionID]; em != nil {
-				a.evolvingMu.RUnlock()
-				a.markEvolvingSessionUsed(userID, sessionID, now)
-				return em
-			}
-		}
-	}
-	a.evolvingMu.RUnlock()
-
 	a.evolvingMu.Lock()
 	defer a.evolvingMu.Unlock()
 	if a.userEvolving == nil {
@@ -100,22 +89,16 @@ func (a *app) getOrCreateEvolvingMemoryForSession(userID int64, sessionID string
 	cfg := a.evolvingCfg
 	cfg.UserID = userID
 	cfg.SessionID = sessionID
-	em := memory.NewEvolvingMemory(cfg)
+	var em *memory.EvolvingMemory
+	if a.engine != nil && a.engine.EvolvingMemory != nil {
+		em = a.engine.EvolvingMemory.NewSession(userID, sessionID)
+	} else {
+		cfg.JanitorInterval = -1
+		em = memory.NewEvolvingMemory(cfg)
+	}
 	a.userEvolving[userID][sessionID] = em
 	a.evolvingLastUsed[userID][sessionID] = now
 	return em
-}
-
-func (a *app) markEvolvingSessionUsed(userID int64, sessionID string, now time.Time) {
-	a.evolvingMu.Lock()
-	defer a.evolvingMu.Unlock()
-	if a.evolvingLastUsed == nil {
-		a.evolvingLastUsed = make(map[int64]map[string]time.Time)
-	}
-	if a.evolvingLastUsed[userID] == nil {
-		a.evolvingLastUsed[userID] = make(map[string]time.Time)
-	}
-	a.evolvingLastUsed[userID][sessionID] = now
 }
 
 func (a *app) cleanupExpiredEvolvingSessions(now time.Time) int {
@@ -130,6 +113,9 @@ func (a *app) cleanupExpiredEvolvingSessions(now time.Time) int {
 	for userID, sessions := range a.evolvingLastUsed {
 		for sessionID, lastUsed := range sessions {
 			if lastUsed.After(cutoff) {
+				continue
+			}
+			if em := a.userEvolving[userID][sessionID]; em != nil && em.Busy() {
 				continue
 			}
 			delete(sessions, sessionID)

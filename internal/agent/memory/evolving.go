@@ -8,8 +8,13 @@ import (
 )
 
 func NewEvolvingMemory(cfg EvolvingMemoryConfig) *EvolvingMemory {
+	ctx, cancel := context.WithCancel(context.Background())
+	return newEvolvingMemory(cfg, &evolvingWorkers{ctx: ctx, stop: cancel})
+}
+func newEvolvingMemory(cfg EvolvingMemoryConfig, workers *evolvingWorkers) *EvolvingMemory {
 	resolved := resolveEvolvingMemoryConfig(cfg)
 	em := &EvolvingMemory{
+		config: &cfg, workers: workers,
 		entries:                      make([]*MemoryEntry, 0),
 		embedCfg:                     cfg.EmbeddingConfig,
 		embedFn:                      resolved.embedFn,

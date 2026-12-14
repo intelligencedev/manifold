@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"manifold/internal/config"
@@ -1859,4 +1860,28 @@ func TestSummaryScopesAndBoundsCheckEvidence(t *testing.T) {
 		require.True(t, found, "missing %s", part)
 		got = tail
 	}
+}
+
+func TestClosingRootFlushesSessionAndJoinsProducer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &recordingEvolvingMemoryStore{saveCh: make(chan []*MemoryEntry, 3)}
+		root := NewEvolvingMemory(EvolvingMemoryConfig{Store: store, PersistDebounce: time.Hour})
+		session := root.NewSession(7, "s")
+		require.True(t, session.StartEpisode(t.Context(), func(ctx context.Context) {
+			session.persistEntriesAsync([]*MemoryEntry{{ID: "first"}})
+			session.persistEntriesAsync([]*MemoryEntry{{ID: "final"}})
+			<-ctx.Done()
+		}))
+		synctest.Wait()
+		require.Empty(t, store.saveCh)
+		require.True(t, session.Busy())
+		start := time.Now()
+		root.Close()
+		root.Close()
+		require.Equal(t, start, time.Now())
+		require.False(t, session.Busy())
+		require.False(t, session.StartEpisode(t.Context(), func(context.Context) { panic("late episode") }))
+		require.Len(t, store.saveCh, 1)
+		require.Equal(t, "final", (<-store.saveCh)[0].ID)
+	})
 }

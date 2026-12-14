@@ -2,10 +2,11 @@ package memory
 
 import (
 	"context"
-	"manifold/internal/observability"
 	"sort"
 	"strings"
 	"time"
+
+	"manifold/internal/observability"
 )
 
 func (em *EvolvingMemory) ExportMemories() []*MemoryEntry {
@@ -81,13 +82,22 @@ func (em *EvolvingMemory) startStoreJanitor(interval time.Duration) {
 	if !ok || interval <= 0 {
 		return
 	}
-	go func() {
+	em.StartEpisode(context.Background(), func(ctx context.Context) {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
-		for range ticker.C {
-			bgctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+
+			bgctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			removed, err := store.DeleteExpired(bgctx, time.Now().UTC())
 			cancel()
+			if ctx.Err() != nil {
+				return
+			}
 			if err != nil {
 				observability.LoggerWithTrace(context.Background()).Error().Err(err).Msg("evolving_memory_expired_delete_failed")
 				continue
@@ -96,7 +106,7 @@ func (em *EvolvingMemory) startStoreJanitor(interval time.Duration) {
 				em.metrics.RecordPruned(context.Background(), "expired", int(removed))
 			}
 		}
-	}()
+	})
 }
 
 func filterExpiredEntries(entries []*MemoryEntry, now time.Time) []*MemoryEntry {
@@ -135,15 +145,9 @@ func (em *EvolvingMemory) persistEntriesAsync(entries []*MemoryEntry) {
 	sid := em.sessionID
 	em.mu.Unlock()
 
-	go func(targetVersion uint64) {
-		if delay > 0 {
-			timer := time.NewTimer(delay)
-			defer timer.Stop()
-			<-timer.C
-		}
-
+	em.writeAsync(delay, func() {
 		em.mu.Lock()
-		if em.persistVersion != targetVersion {
+		if em.persistVersion != version {
 			em.mu.Unlock()
 			return
 		}
@@ -156,7 +160,7 @@ func (em *EvolvingMemory) persistEntriesAsync(entries []*MemoryEntry) {
 		if err := em.store.Save(bgctx, uid, sid, entries); err != nil {
 			observability.LoggerWithTrace(bgctx).Error().Err(err).Msg("evolving_memory_persist_failed")
 		}
-	}(version)
+	})
 }
 
 func (em *EvolvingMemory) persistDirtyEntriesAsync() {
@@ -172,15 +176,9 @@ func (em *EvolvingMemory) persistDirtyEntriesAsync() {
 	sid := em.sessionID
 	em.mu.Unlock()
 
-	go func(targetVersion uint64) {
-		if delay > 0 {
-			timer := time.NewTimer(delay)
-			defer timer.Stop()
-			<-timer.C
-		}
-
+	em.writeAsync(delay, func() {
 		em.mu.Lock()
-		if em.persistVersion != targetVersion {
+		if em.persistVersion != version {
 			em.mu.Unlock()
 			return
 		}
@@ -210,7 +208,7 @@ func (em *EvolvingMemory) persistDirtyEntriesAsync() {
 				observability.LoggerWithTrace(bgctx).Error().Err(err).Msg("evolving_memory_delta_delete_failed")
 			}
 		}
-	}(version)
+	})
 }
 
 func (em *EvolvingMemory) touchAccessAsync(deltaStore EvolvingMemoryDeltaStore, ids []string, at time.Time) {
@@ -218,13 +216,13 @@ func (em *EvolvingMemory) touchAccessAsync(deltaStore EvolvingMemoryDeltaStore, 
 		return
 	}
 	idsCopy := append([]string(nil), ids...)
-	go func() {
+	em.writeAsync(0, func() {
 		bgctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := deltaStore.TouchAccess(bgctx, idsCopy, at); err != nil {
 			observability.LoggerWithTrace(bgctx).Error().Err(err).Msg("evolving_memory_touch_access_failed")
 		}
-	}()
+	})
 }
 
 func (em *EvolvingMemory) markDirtyLocked(id string) {

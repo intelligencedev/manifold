@@ -409,7 +409,7 @@ func (a *app) initEvolvingMemory(deps evolvingMemoryDeps) error {
 	storeJanitorInterval := time.Duration(cfg.EvolvingMemory.StoreJanitorIntervalMinutes) * time.Minute
 	a.evolvingCfg = a.evolvingMemoryConfig(cfg, memLLM, memModel, evStore, magmaSink, storeJanitorInterval)
 	a.rememMaxInnerSteps = cfg.EvolvingMemory.MaxInnerSteps
-	a.engine.EvolvingMemory = memory.NewEvolvingMemory(a.evolvingMemoryConfig(cfg, memLLM, memModel, evStore, magmaSink, storeJanitorInterval))
+	a.engine.EvolvingMemory = memory.NewEvolvingMemory(a.evolvingCfg)
 	a.logEvolvingMemoryInitialized(cfg, memProvider, memModel)
 	log.Info().
 		Str("specialist", job.Specialist).

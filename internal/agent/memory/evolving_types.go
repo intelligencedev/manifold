@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"manifold/internal/config"
@@ -294,6 +295,10 @@ type EvolvingMemoryReranker interface {
 // - C: context constructor (builds prompts from retrieved memories)
 // - U: memory update function (append, prune, merge)
 type EvolvingMemory struct {
+	config    *EvolvingMemoryConfig
+	workers   *evolvingWorkers
+	writeMu   sync.Mutex
+	pending   atomic.Int64
 	mu        sync.RWMutex
 	entries   []*MemoryEntry
 	embedCfg  config.EmbeddingConfig

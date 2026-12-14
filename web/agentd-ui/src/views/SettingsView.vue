@@ -62,7 +62,7 @@
           </p>
         </div>
         <div
-          v-if="activeSection !== 'workspace'"
+          v-if="usesSettingsForm"
           class="flex items-center gap-2 flex-wrap"
         >
           <span v-if="agentdSaveError" class="text-xs text-danger-foreground">{{
@@ -93,7 +93,7 @@
       </div>
 
       <div
-        v-if="activeSection !== 'workspace' && agentdLoadError"
+        v-if="usesSettingsForm && agentdLoadError"
         class="flex items-center justify-between gap-3 rounded-md border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
       >
         <span>{{ agentdLoadError }}</span>
@@ -106,12 +106,13 @@
         </button>
       </div>
       <div
-        v-if="activeSection !== 'workspace' && agentdLoading"
+        v-if="usesSettingsForm && agentdLoading"
         class="text-sm text-subtle-foreground"
       >
         Loading configuration…
       </div>
 
+      <DiagnosticsPanel v-if="activeSection === 'diagnostics'" />
       <StorageCheckPanel v-if="activeSection === 'workspace'" />
 
       <!-- General (Application + high-level) -->
@@ -1969,6 +1970,7 @@ import ChromeConnection from "@/components/settings/ChromeConnection.vue";
 import BrowserSettingsPanel from "@/components/settings/BrowserSettingsPanel.vue";
 import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
+import DiagnosticsPanel from "@/components/settings/DiagnosticsPanel.vue";
 import StorageCheckPanel from "@/components/settings/StorageCheckPanel.vue";
 import TtsSettingsPanel from "@/components/settings/TtsSettingsPanel.vue";
 import { useTtsStore } from "@/stores/tts";
@@ -2821,6 +2823,7 @@ function handleDesktopMCPOAuthCompleted() {
 // Sections (sidebar navigation)
 type SectionKey =
   | "workspace"
+  | "diagnostics"
   | "general"
   | "llm"
   | "memory"
@@ -2841,7 +2844,10 @@ type SectionKey =
 const sections: { key: SectionKey; label: string }[] = [
   { key: "general", label: "General" },
   ...(appHost === "desktop"
-    ? [{ key: "workspace" as const, label: "Workspace & data" }]
+    ? [
+        { key: "workspace" as const, label: "Workspace & data" },
+        { key: "diagnostics" as const, label: "Diagnostics" },
+      ]
     : []),
   { key: "llm", label: "Primary LLM" },
   { key: "secrets", label: "Secrets" },
@@ -2988,6 +2994,9 @@ function goToSecretsSettings() {
   void router.replace({ path: "/settings", query: { section: "secrets" } });
 }
 const activeSection = ref<SectionKey>("general");
+const usesSettingsForm = computed(
+  () => activeSection.value !== "workspace" && activeSection.value !== "diagnostics",
+);
 watch(activeSection, (section, previous) => {
   if (
     section !== previous &&
@@ -2999,6 +3008,7 @@ watch(activeSection, (section, previous) => {
   }
 });
 const sectionDescriptions: Record<SectionKey, string> = {
+  diagnostics: "Manage local history and prepare a report for support.",
   workspace: "Check your local SQLite database or choose a copy to inspect.",
   general: "Client-local app settings and runtime identifiers.",
   llm: "Primary provider credentials. Propagates to chat, summary, and specialists by default.",

@@ -10,11 +10,13 @@ export {
   ChatAttachments,
   DesktopNavigation,
   DesktopNotifications,
+  Diagnostics,
   MicrophonePermissions,
   ProjectMounts,
   StorageCheck,
   Streams,
 } from "@/bindings/manifold/internal/desktop";
+export type { HistoryStatus } from "@/bindings/manifold/internal/observability";
 export type { MountedProject } from "@/bindings/manifold/internal/desktop";
 
 /** Whether the page was served to the desktop window rather than a browser. */

@@ -70,8 +70,9 @@ func TestOTLPSignalEndpoint(t *testing.T) {
 	}
 }
 
+// Run these probes serially. httptest.Server.Close closes idle connections
+// in the default transport, which can interrupt another probe's first dial.
 func TestProbeOTLPEndpointAcceptsReachableHTTPService(t *testing.T) {
-	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/metrics" {
 			t.Errorf("probe path = %q, want /v1/metrics", r.URL.Path)
@@ -86,7 +87,6 @@ func TestProbeOTLPEndpointAcceptsReachableHTTPService(t *testing.T) {
 }
 
 func TestProbeOTLPEndpointReportsTransportFailure(t *testing.T) {
-	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
 	endpoint := server.URL
 	server.Close()
@@ -101,7 +101,6 @@ func TestProbeOTLPEndpointReportsTransportFailure(t *testing.T) {
 }
 
 func TestProbeOTLPEndpointSupportsBareHostPort(t *testing.T) {
-	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))

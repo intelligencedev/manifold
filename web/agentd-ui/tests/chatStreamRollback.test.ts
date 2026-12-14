@@ -145,3 +145,13 @@ it("decodes Go chat frames byte by byte and resumes after rollback", async () =>
   expect(seen).toEqual(frames);
   expect(state.messagesBySession.value[sessionId][0].content).toBe("東京 ✓");
 });
+
+it("drops repeated and out-of-order deltas and rollbacks before presentation", () => {
+  const state = makeStreamingState();
+  feed(state, { type: "delta", sequence: 4, data: "abc" });
+  feed(state, { type: "delta", sequence: 4, data: "abc" });
+  feed(state, { type: "delta", sequence: 3, data: "stale" });
+  feed(state, { type: "delta_rollback", sequence: 5, count: 1 });
+  feed(state, { type: "delta_rollback", sequence: 5, count: 1 });
+  expect(state.messagesBySession.value[sessionId][0].content).toBe("ab");
+});

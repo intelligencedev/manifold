@@ -47,10 +47,7 @@ describe("extractEventPayload", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const event = extractEventPayload("data: not-json");
     expect(event).toBeNull();
-    expect(logged).toHaveBeenCalledExactlyOnceWith(
-      "Failed to parse SSE payload",
-      expect.any(SyntaxError),
-    );
+    expect(logged).not.toHaveBeenCalled();
   });
 
   it("returns null when type missing", () => {
@@ -273,4 +270,55 @@ describe("skill selection in the run payload", () => {
     const payload = await capturePayload({ projectId: "demo", skillId: "   " });
     expect(payload).not.toHaveProperty("skill_id");
   });
+});
+
+it("retains present zero estimates without filling absent fields", () => {
+  const frame = extractEventPayload(
+    'data: {"type":"context_metrics","request_token_estimates":{"images":0,"tool_schemas":-5,"fresh_tool_results":"invalid","future":8},"future":1}',
+  );
+  expect(frame?.request_token_estimates).toEqual({ images: 0 });
+  expect(
+    extractEventPayload('data: {"type":"context_metrics"}')
+      ?.request_token_estimates,
+  ).toBeUndefined();
+});
+it("rejects malformed known fields and accepts compatible unknown frames", () => {
+  expect(extractEventPayload('data: {"type":"delta","data":false}')).toBeNull();
+  expect(
+    extractEventPayload('data: {"type":"delta_rollback","count":2.5}'),
+  ).toBeNull();
+  expect(
+    extractEventPayload('data: {"type":"final","data":"ok","sequence":-3}'),
+  ).toBeNull();
+  expect(
+    extractEventPayload(
+      'data: {"type":"future_event","extra":true,"sequence":3}',
+    )?.sequence,
+  ).toBe(3);
+});
+
+it("handles mixed line endings and stops reading on a consumer failure", async () => {
+  const { readEventStream } = await import("@/api/chatFrames");
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(
+        encoder.encode(
+          ': keepalive\r\rdata: {"type":"delta",\r\ndata: "data":"東京"}\r\r',
+        ),
+      );
+    },
+    cancel,
+  });
+  const reader = body.getReader();
+  const received: ChatStreamEvent[] = [];
+  await expect(
+    readEventStream(reader, new TextDecoder(), (event) => {
+      received.push(event);
+      throw new Error("stop");
+    }),
+  ).rejects.toThrow("stop");
+  expect(received).toEqual([{ type: "delta", data: "東京" }]);
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(body.locked).toBe(false);
 });

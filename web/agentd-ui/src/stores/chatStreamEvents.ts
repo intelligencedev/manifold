@@ -51,6 +51,10 @@ export function handleStreamEvent(
   if (!state.isStreamCurrent(sessionId, streamId)) return;
   const sequence = eventSequence(event);
   if (sequence > 0) {
+    const current = state.messagesBySession.value[sessionId]?.find(
+      (message) => message.id === assistantId,
+    );
+    if (!current || sequence <= (current.lastRunSequence ?? 0)) return;
     state.updateMessage(sessionId, assistantId, (message) => ({
       ...message,
       lastRunSequence: Math.max(message.lastRunSequence || 0, sequence),
@@ -127,10 +131,7 @@ export function handleStreamEvent(
         state.updateMessage(sessionId, assistantId, (m) => ({
           ...m,
           content: m.content + delta,
-          responseParts: appendResponseText(
-            responsePartsForMessage(m),
-            delta,
-          ),
+          responseParts: appendResponseText(responsePartsForMessage(m), delta),
           contextMetrics: withEstimatedAssistantTokens(
             m.contextMetrics,
             m.content + delta,
@@ -368,7 +369,7 @@ function eventDurationMs(event: ChatStreamEvent) {
 function eventSequence(event: ChatStreamEvent) {
   const raw = event.sequence;
   const value = typeof raw === "number" ? raw : Number(raw);
-  return Number.isFinite(value) && value > 0 ? value : 0;
+  return Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
 
 function handleImageEvent(

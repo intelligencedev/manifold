@@ -1,3 +1,5 @@
+import { readEventStream } from "./chatFrames";
+export { extractEventPayload } from "./chatFrames";
 import { apiClient } from "./clientCore";
 import { fetchDesktopStream } from "@/api/desktopStream";
 import type {
@@ -80,12 +82,12 @@ export interface ChatStreamEvent {
   count?: number;
   sequence?: number;
   request_token_estimates?: {
-    images: number;
-    tool_schemas: number;
-    tool_arguments: number;
-    fresh_tool_results: number;
-    replayed_tool_results: number;
-    saved_tool_result_tokens: number;
+    images?: number;
+    tool_schemas?: number;
+    tool_arguments?: number;
+    fresh_tool_results?: number;
+    replayed_tool_results?: number;
+    saved_tool_result_tokens?: number;
   };
   lanes?: Record<string, ChatMemoryContextLane>;
   phase?: string;
@@ -346,53 +348,6 @@ export async function listActiveChatRuns(
   return data.runs ?? [];
 }
 
-export function extractEventPayload(raw: string): ChatStreamEvent | null {
-  const lines = raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-  let dataLine = "";
-  for (const line of lines) {
-    if (line.startsWith("data:")) {
-      dataLine += line.slice(5).trim();
-    }
-  }
-
-  if (!dataLine) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(dataLine) as ChatStreamEvent;
-    if (typeof parsed.type !== "string") {
-      return null;
-    }
-    return parsed;
-  } catch (error) {
-    console.error("Failed to parse SSE payload", error);
-    return null;
-  }
-}
-
-function processBuffer(
-  buffer: string,
-  onEvent: (event: ChatStreamEvent) => void,
-  flush = false,
-): string {
-  const parts = buffer.split(/\n\n|\r\n\r\n/);
-  const leftover = flush ? "" : (parts.pop() ?? "");
-
-  for (const part of parts) {
-    const payload = extractEventPayload(part);
-    if (payload) {
-      onEvent(payload);
-    }
-  }
-
-  return leftover;
-}
-
 export async function streamAgentVisionRun(
   options: Omit<StreamAgentRunOptions, "prompt"> & {
     prompt: string;
@@ -565,23 +520,4 @@ async function emitJSONFinal(
 function numericDuration(value: unknown) {
   const duration = typeof value === "number" ? value : Number(value);
   return Number.isFinite(duration) && duration >= 0 ? duration : undefined;
-}
-
-async function readEventStream(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  decoder: TextDecoder,
-  onEvent: (event: ChatStreamEvent) => void,
-) {
-  let buffer = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      buffer = processBuffer(buffer, onEvent);
-    }
-    if (buffer.trim().length > 0) processBuffer(buffer, onEvent, true);
-  } finally {
-    reader.releaseLock();
-  }
 }

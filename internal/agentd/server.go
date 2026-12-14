@@ -376,7 +376,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 	if opts.PrimaryCredentialStore != nil {
 		providerAuth = providerauth.NewManager(opts.PrimaryCredentialStore)
 	}
-	a, err := newApp(ctx, &cfg, providerAuth, opts.AccessToken)
+	a, err := newApp(signals.WithRecorder(ctx, recorder), &cfg, providerAuth, opts.AccessToken)
 	if err != nil {
 		return failed(fmt.Errorf("agentd: initialize application: %w", err))
 	}
@@ -387,7 +387,6 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 		a.chatTerminals = newChatTerminals(a)
 	}
 	a.mcpOAuthCompleted = opts.MCPOAuthCompleted
-	a.recorder = recorder
 	return a, launch, shutdown, nil
 
 }

@@ -9,6 +9,7 @@ import (
 
 	"manifold/internal/config"
 	"manifold/internal/providerauth"
+	"manifold/internal/signals"
 )
 
 func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.Manager, accessToken string) (*app, error) {
@@ -20,6 +21,7 @@ func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.
 	}
 	app := newAppShell(startup.shellDeps(cfg))
 	app.stopRuntime = cancel
+	app.recorder = signals.RecorderFrom(ctx)
 	app.publishSummaryInstructions(cfg.Summary.Instructions)
 	app.accessToken = accessToken
 	app.providerAuth = providerAuth

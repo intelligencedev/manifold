@@ -100,6 +100,7 @@ type DurableSpawnDeps struct {
 	SystemUserID       int64
 	PersistUserMessage func(context.Context, *int64, RunRequest) error
 	RecordRun          func(durable.Task, RunRequest)
+	Accepted           func(string)
 }
 
 // SpawnDurableRun persists the inbound message, enqueues the chat task, and
@@ -137,6 +138,9 @@ func SpawnDurableRun(ctx context.Context, deps DurableSpawnDeps, request Durable
 	})
 	if err != nil {
 		return durable.Task{}, err
+	}
+	if spawn.Created && deps.Accepted != nil {
+		deps.Accepted(spawn.TaskID)
 	}
 	task, found, err := deps.Store.GetTask(ctx, userID, spawn.TaskID)
 	if err != nil {

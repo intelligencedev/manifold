@@ -12,6 +12,7 @@ import (
 )
 
 type Worker struct {
+	onTransition     func(context.Context, Task, TaskStatus)
 	store            Store
 	client           *Client
 	registry         *Registry
@@ -26,6 +27,8 @@ type Worker struct {
 }
 
 type WorkerOptions struct {
+	// OnTransition observes committed changes only. It must not block.
+	OnTransition     func(context.Context, Task, TaskStatus)
 	WorkerID         string
 	Lease            time.Duration
 	PollInterval     time.Duration
@@ -50,7 +53,7 @@ func NewWorker(store Store, client *Client, registry *Registry, opts WorkerOptio
 	if poll <= 0 {
 		poll = 500 * time.Millisecond
 	}
-	return &Worker{store: store, client: client, registry: registry, workerID: workerID, lease: lease, poll: poll, queueConcurrency: normalizeQueueConcurrency(opts.QueueConcurrency), active: map[string]map[string]context.CancelFunc{}}
+	return &Worker{onTransition: opts.OnTransition, store: store, client: client, registry: registry, workerID: workerID, lease: lease, poll: poll, queueConcurrency: normalizeQueueConcurrency(opts.QueueConcurrency), active: map[string]map[string]context.CancelFunc{}}
 }
 
 func (w *Worker) Start(ctx context.Context) {
@@ -135,16 +138,32 @@ func (w *Worker) runOnce(ctx context.Context, queues []string) error {
 	if !ok {
 		return nil
 	}
+	tc := TaskContext{Task: task, Run: run, Store: w.store, Client: w.client}
+	observed := WithTaskContext(ctx, tc)
+	if w.onTransition != nil {
+		w.onTransition(observed, task, TaskStatusRunning)
+	}
+	transition := func(status TaskStatus, err error) error {
+		if err == nil && w.onTransition != nil {
+			w.onTransition(observed, task, status)
+		}
+		return err
+	}
+	fail := func(failure []byte, message string, next time.Time) error {
+		status := TaskStatusFailed
+		if !next.IsZero() {
+			status = TaskStatusQueued
+		}
+		return transition(status, w.store.FailTask(ctx, task.ID, run.ID, failure, message, next))
+	}
 	spec, ok := w.registry.Get(task.Queue, task.Name)
 	if !ok {
-		return w.store.FailTask(ctx, task.ID, run.ID, []byte(`{"error":"handler not found"}`), ErrHandlerNotFound.Error(), time.Time{})
+		return fail([]byte(`{"error":"handler not found"}`), ErrHandlerNotFound.Error(), time.Time{})
 	}
-	tc := TaskContext{Task: task, Run: run, Store: w.store, Client: w.client}
-	taskCtx, cancelTask := context.WithCancel(ctx)
+	runCtx, cancelTask := context.WithCancel(observed)
 	unregister := w.registerActive(task.ID, run.ID, cancelTask)
 	defer unregister()
 	defer cancelTask()
-	runCtx := WithTaskContext(taskCtx, tc)
 	result, runErr := func() (map[string]any, error) {
 		stopWatcher := w.watchAttempt(runCtx, tc, cancelTask)
 		defer stopWatcher()
@@ -158,7 +177,7 @@ func (w *Worker) runOnce(ctx context.Context, queues []string) error {
 			if w.taskWasCancelled(ctx, task) {
 				return nil
 			}
-			return w.store.MarkTaskWaiting(ctx, task.ID, run.ID)
+			return transition(TaskStatusWaiting, w.store.MarkTaskWaiting(ctx, task.ID, run.ID))
 		}
 		if errors.Is(runErr, context.Canceled) && w.taskWasCancelled(ctx, task) {
 			return nil
@@ -167,23 +186,23 @@ func (w *Worker) runOnce(ctx context.Context, queues []string) error {
 			if w.taskWasCancelled(ctx, task) {
 				return nil
 			}
-			return w.store.CancelTask(runCtx, task.UserID, task.ID)
+			return transition(TaskStatusCancelled, w.store.CancelTask(runCtx, task.UserID, task.ID))
 		}
 		next := nextAttemptAt(task.RetryPolicy, run.Attempt)
 		failure, _ := json.Marshal(map[string]any{"error": runErr.Error()})
-		return w.store.FailTask(ctx, task.ID, run.ID, failure, runErr.Error(), next)
+		return fail(failure, runErr.Error(), next)
 	}
 	raw, err := json.Marshal(result)
 	if err != nil {
 		next := nextAttemptAt(task.RetryPolicy, run.Attempt)
 		failure, _ := json.Marshal(map[string]any{"error": err.Error()})
-		return w.store.FailTask(ctx, task.ID, run.ID, failure, err.Error(), next)
+		return fail(failure, err.Error(), next)
 	}
 	if err := w.store.CompleteTask(ctx, task.ID, run.ID, raw); err != nil {
 		log.Warn().Err(err).Str("task_id", task.ID).Msg("durable_complete_task_failed")
 		return err
 	}
-	return nil // Local stores wake parents in the terminal transition.
+	return transition(TaskStatusCompleted, nil)
 }
 
 func normalizeQueueConcurrency(in map[string]int) map[string]int {
@@ -255,6 +274,16 @@ func (w *Worker) CancelTask(ctx context.Context, userID int64, taskID string) er
 		return err
 	}
 	w.cancelActive(taskIDs)
+	if w.onTransition != nil && w.store != nil {
+		for _, id := range taskIDs {
+			if id != taskID {
+				continue
+			}
+			if task, ok, err := w.store.GetTask(ctx, userID, id); err == nil && ok && task.Status == TaskStatusCancelled {
+				w.onTransition(ctx, task, TaskStatusCancelled)
+			}
+		}
+	}
 	return nil
 }
 

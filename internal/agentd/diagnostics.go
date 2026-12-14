@@ -46,25 +46,17 @@ func (a *app) registerDiagnostics(mux *http.ServeMux) {
 		}
 		if a.durableStore != nil {
 			ctx, cancel := context.WithTimeout(r.Context(), 250*time.Millisecond)
-			if roots, ok := a.durableStore.(interface {
-				ActiveRoots(context.Context, int64, string, string, string) (durable.RootActivity, error)
+			if reader, ok := a.durableStore.(interface {
+				Activity(context.Context, int64, string, string, string) (durable.OwnerActivity, error)
 			}); ok {
-				if count, err := roots.ActiveRoots(ctx, systemUserID, durableChatQueue, durableChatRunTaskName, durableChatInputAnswerEvent("")); err == nil {
+				if count, err := reader.Activity(ctx, systemUserID, durableChatQueue, durableChatRunTaskName, durableChatInputAnswerEvent("")); err == nil {
+					reply.Queue = &queueHealth{Queued: count.Queued, Running: count.Running, Waiting: count.Waiting}
 					reply.PendingInputs = &count.PendingEvents
 					n := a.liveChats.Load() + count.Tasks
 					reply.ActiveRuns = &n
 				}
 			}
-			queues, err := a.durableStore.QueueStats(ctx)
 			cancel()
-			if err == nil {
-				reply.Queue = &queueHealth{}
-				for _, q := range queues {
-					reply.Queue.Queued += q.Queued
-					reply.Queue.Running += q.Running
-					reply.Queue.Waiting += q.Waiting
-				}
-			}
 		}
 		for _, source := range a.memoryMetrics {
 			if source.Source() != "process" {

@@ -1160,11 +1160,11 @@ func TestStoreContractClientsShareOneView(t *testing.T) {
 	})
 }
 
-func TestLocalActiveRoots(t *testing.T) {
+func TestLocalActivity(t *testing.T) {
 	t.Parallel()
 	eachLocalStore(t, func(t *testing.T, store Store) {
 		counter, ok := store.(interface {
-			ActiveRoots(context.Context, int64, string, string, string) (RootActivity, error)
+			Activity(context.Context, int64, string, string, string) (OwnerActivity, error)
 		})
 		require.True(t, ok)
 		req := SpawnRequest{Queue: "chat", Name: "root", UserID: contractUser}
@@ -1177,30 +1177,31 @@ func TestLocalActiveRoots(t *testing.T) {
 		foreign := req
 		foreign.UserID++
 		mustSpawn(t, store, foreign)
-		check := func(n, pending int64) {
+		check := func(n, pending, queued, running, waiting int64) {
 			t.Helper()
-			got, err := counter.ActiveRoots(ctx, contractUser, "chat", "root", "input_answer.")
+			got, err := counter.Activity(ctx, contractUser, "chat", "root", "input_answer.")
 			require.NoError(t, err)
-			require.Equal(t, RootActivity{Tasks: n, PendingEvents: pending}, got)
+			require.Equal(t, OwnerActivity{Tasks: n, PendingEvents: pending, Queued: queued, Running: running, Waiting: waiting}, got)
 		}
-		check(1, 0)
+		check(1, 0, 2, 1, 0)
 		for _, name := range []string{"input_answer.1", "inputXanswer.2", "input_answer.3", "another"} {
 			_, err := store.CreateWait(ctx, Wait{ID: name, TaskID: parent.ID, RunID: run.ID, Kind: WaitKindEvent, EventName: name, Status: "waiting"})
 			require.NoError(t, err)
 		}
-		check(1, 2)
+		check(1, 2, 2, 1, 0)
 		require.NoError(t, store.MarkTaskWaiting(ctx, parent.ID, run.ID))
-		check(1, 2)
+		check(1, 2, 2, 0, 1)
 		_, err := store.EmitEvent(ctx, contractUser, "chat", "input_answer.3", map[string]any{})
 		require.NoError(t, err)
-		check(1, 1)
+		check(1, 1, 3, 0, 0)
 		require.NoError(t, store.CancelTask(ctx, contractUser, parent.ID))
-		check(0, 0)
+		// Cancelling the root also cancels the queued child.
+		check(0, 0, 1, 0, 0)
 		mustSpawn(t, store, req)
-		check(1, 0)
+		check(1, 0, 2, 0, 0)
 		stop, cancel := context.WithCancel(ctx)
 		cancel()
-		_, err = counter.ActiveRoots(stop, contractUser, "chat", "root", "input_answer.")
+		_, err = counter.Activity(stop, contractUser, "chat", "root", "input_answer.")
 		require.ErrorIs(t, err, context.Canceled)
 	})
 }

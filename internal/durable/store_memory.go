@@ -684,8 +684,8 @@ func (s *MemoryStore) queueWaiterLocked(id string, now time.Time) {
 	}
 }
 
-// ActiveRoots counts unfinished roots and outstanding matching event waits.
-func (s *MemoryStore) ActiveRoots(ctx context.Context, owner int64, queue, name, prefix string) (RootActivity, error) {
+// Activity counts unfinished roots and outstanding matching event waits.
+func (s *MemoryStore) Activity(ctx context.Context, owner int64, queue, name, prefix string) (OwnerActivity, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	matches := func(t Task) bool {
@@ -694,10 +694,21 @@ func (s *MemoryStore) ActiveRoots(ctx context.Context, owner int64, queue, name,
 		}
 		return t.Status == TaskStatusQueued || t.Status == TaskStatusRunning || t.Status == TaskStatusWaiting
 	}
-	var result RootActivity
+	var result OwnerActivity
 	for _, task := range s.tasks {
 		if err := ctx.Err(); err != nil {
-			return RootActivity{}, err
+			return OwnerActivity{}, err
+		}
+		if task.UserID != owner {
+			continue
+		}
+		switch task.Status {
+		case TaskStatusQueued:
+			result.Queued++
+		case TaskStatusRunning:
+			result.Running++
+		case TaskStatusWaiting:
+			result.Waiting++
 		}
 		if matches(task) {
 			result.Tasks++
@@ -705,7 +716,7 @@ func (s *MemoryStore) ActiveRoots(ctx context.Context, owner int64, queue, name,
 	}
 	for _, w := range s.waits {
 		if err := ctx.Err(); err != nil {
-			return RootActivity{}, err
+			return OwnerActivity{}, err
 		}
 		if w.Kind == WaitKindEvent && w.Status == "waiting" && strings.HasPrefix(w.EventName, prefix) && matches(s.tasks[w.TaskID]) {
 			result.PendingEvents++

@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -92,6 +93,9 @@ func TestOverviewCountsOnlyActiveRoots(t *testing.T) {
 		require.Equal(t, 200, w.Code)
 		require.Contains(t, w.Body.String(), fmt.Sprintf(`"activeRuns":%d`, want))
 		require.Contains(t, w.Body.String(), `"pendingInputs":1`)
+		var body struct{ Queue *queueHealth }
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		require.Equal(t, &queueHealth{Queued: 2, Running: 1}, body.Queue)
 		require.NotContains(t, w.Body.String(), "private-request")
 	}
 	claimed, run, ok, err := store.ClaimNext(t.Context(), []string{durableChatQueue}, "worker", time.Minute)

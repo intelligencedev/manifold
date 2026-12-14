@@ -1120,18 +1120,26 @@ RETURNING task_id`, now, childTaskID)
 	return nil
 }
 
-// ActiveRoots reads one owner's active work and open event waits at the
+// Activity reads one owner's active work and open event waits at the
 // same instant. The prefix is literal, including any underscores in it.
-func (s *SQLiteStore) ActiveRoots(ctx context.Context, owner int64, queue, name, prefix string) (RootActivity, error) {
+func (s *SQLiteStore) Activity(ctx context.Context, owner int64, queue, name, prefix string) (OwnerActivity, error) {
 	if err := s.Init(ctx); err != nil {
-		return RootActivity{}, err
+		return OwnerActivity{}, err
 	}
-	var result RootActivity
-	err := s.db.QueryRowContext(ctx, `SELECT count(*),coalesce(sum((
- SELECT count(*) FROM durable_waits w WHERE w.task_id=t.id AND w.kind='event' AND w.status='waiting'
- AND instr(w.event_name,?)=1)),0)
- FROM durable_tasks t WHERE t.user_id=? AND t.queue=? AND t.name=? AND COALESCE(t.parent_task_id,'')=''
- AND t.status IN ('queued','running','waiting')`, prefix, owner, queue, name).Scan(&result.Tasks, &result.PendingEvents)
+	var result OwnerActivity
+	err := s.db.QueryRowContext(ctx, `WITH active AS (
+ SELECT id, status, (queue=? AND name=? AND COALESCE(parent_task_id,'')='') AS root
+ FROM durable_tasks WHERE user_id=? AND status IN ('queued','running','waiting')
+)
+SELECT count(*) FILTER (WHERE status='queued'),
+ count(*) FILTER (WHERE status='running'),
+ count(*) FILTER (WHERE status='waiting'),
+ count(*) FILTER (WHERE root),
+ coalesce(sum(CASE WHEN root THEN (
+   SELECT count(*) FROM durable_waits w WHERE w.task_id=active.id AND w.kind='event'
+    AND w.status='waiting' AND instr(w.event_name,?)=1
+ ) END),0)
+FROM active`, queue, name, owner, prefix).Scan(&result.Queued, &result.Running, &result.Waiting, &result.Tasks, &result.PendingEvents)
 	return result, err
 }
 

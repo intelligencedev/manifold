@@ -197,8 +197,10 @@ func (s ResultSnapshot) DecodeFailure(dst any) error {
 	return json.Unmarshal(s.Failure, dst)
 }
 
-// RootActivity counts unfinished roots and open requests, without payloads.
-type RootActivity struct {
-	Tasks         int64
-	PendingEvents int64
+// OwnerActivity counts the owner's active queue entries across all queues,
+// plus matching roots and open requests, without reading payloads.
+type OwnerActivity struct {
+	Queued, Running, Waiting int64
+	Tasks                    int64
+	PendingEvents            int64
 }

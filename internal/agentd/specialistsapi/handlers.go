@@ -11,8 +11,9 @@ import (
 )
 
 type Deps struct {
-	RequireUserID    func(*http.Request) (int64, error)
-	AuthEnabled      func() bool
+	// Authorize names the account a request acts for. When it cannot, it
+	// answers the request itself and reports false.
+	Authorize        func(http.ResponseWriter, *http.Request) (int64, bool)
 	List             func(context.Context, int64) ([]persistence.Specialist, error)
 	Create           func(context.Context, int64, persistence.Specialist) (persistence.Specialist, int, error)
 	Get              func(context.Context, int64, string) (persistence.Specialist, bool, error)
@@ -77,19 +78,11 @@ func DetailHandler(deps Deps) http.HandlerFunc {
 }
 
 func authorize(w http.ResponseWriter, r *http.Request, deps Deps) (int64, bool) {
-	if deps.RequireUserID == nil {
+	if deps.Authorize == nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return 0, false
 	}
-	userID, err := deps.RequireUserID(r)
-	if err == nil {
-		return userID, true
-	}
-	if deps.AuthEnabled != nil && deps.AuthEnabled() {
-		w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-	}
-	http.Error(w, "unauthorized", http.StatusUnauthorized)
-	return 0, false
+	return deps.Authorize(w, r)
 }
 
 // CollectionHandler serves specialist listing and creation.

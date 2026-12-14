@@ -53,16 +53,20 @@ type PrimaryCredentialStore interface {
 
 // Server owns a running Manifold HTTP server and its application resources.
 type Server struct {
-	app             *app
-	httpServer      *http.Server
-	listener        net.Listener
-	baseURL         string
-	done            chan error
-	serveStopped    chan struct{}
-	cancel          context.CancelFunc
-	stopDiagnostics func(context.Context) error
-	shutdownOnce    sync.Once
-	shutdownErr     error
+	admission        sync.Mutex
+	draining         bool
+	requests         sync.WaitGroup
+	app              *app
+	httpServer       *http.Server
+	listener         net.Listener
+	baseURL          string
+	done             chan error
+	serveStopped     chan struct{}
+	cancel           context.CancelFunc
+	stopDiagnostics  func(context.Context) error
+	shutdownOnce     sync.Once
+	shutdownComplete chan struct{}
+	shutdownErr      error
 }
 
 // Start initializes Manifold and begins serving its HTTP API. The returned URL
@@ -105,9 +109,9 @@ func Start(ctx context.Context, opts ServerOptions) (*Server, error) {
 		listener, bindAddr, err = listenHTTP(port)
 	}
 	if err != nil {
+		cancel()
 		a.close()
 		stopDiagnosticsOnError(stopDiagnostics)
-		cancel()
 		return nil, fmt.Errorf("agentd: bind HTTP listener: %w", err)
 	}
 
@@ -172,7 +176,7 @@ func (s *Server) URL() string {
 	return s.baseURL
 }
 
-// Done reports the terminal HTTP serving error. Graceful shutdown reports nil.
+// Done reports the serving and cleanup result after all owners have stopped.
 func (s *Server) Done() <-chan error {
 	if s == nil {
 		return nil
@@ -180,8 +184,8 @@ func (s *Server) Done() <-chan error {
 	return s.done
 }
 
-// Shutdown gracefully stops HTTP serving and releases application resources.
-// It is safe to call more than once.
+// Shutdown initiates cleanup once. Each caller bounds its own wait. A timed
+// out caller can wait again without interrupting the shared cleanup.
 func (s *Server) Shutdown(ctx context.Context) error {
 	if s == nil {
 		return nil
@@ -189,50 +193,82 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("agentd: shutdown context is nil")
 	}
-
 	s.shutdownOnce.Do(func() {
+		s.shutdownComplete = make(chan struct{})
+		s.admission.Lock()
+		s.draining = true
+		s.admission.Unlock()
 		if s.cancel != nil {
 			s.cancel()
 		}
-		if s.httpServer != nil {
-			if err := s.httpServer.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				s.shutdownErr = err
-				_ = s.httpServer.Close()
-			}
-		}
-		if s.app != nil {
-			s.app.close()
-		}
-		if s.stopDiagnostics != nil {
-			if err := s.stopDiagnostics(ctx); err != nil && s.shutdownErr == nil {
-				s.shutdownErr = err
-			}
-		}
+		go func() {
+			defer close(s.shutdownComplete)
+			s.shutdownErr = s.drain()
+		}()
 	})
-	return s.shutdownErr
+	select {
+	case <-s.shutdownComplete:
+		return s.shutdownErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *Server) drain() error {
+	var drainErr error
+	if s.httpServer != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := s.httpServer.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			drainErr = errors.Join(err, s.httpServer.Close())
+		}
+		cancel()
+	}
+	// net/http stops tracking hijacked connections and can return early
+	// on timeout. Either way, handlers still own their store references.
+	s.requests.Wait()
+	if s.app != nil {
+		s.app.close()
+	}
+	if s.stopDiagnostics != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		drainErr = errors.Join(drainErr, s.stopDiagnostics(ctx))
+	}
+	return drainErr
 }
 
 func (s *Server) serve(ctx context.Context) {
+	// In-flight SSE readers must observe parent cancellation. Shutdown alone
+	// closes listeners but waits for each active request to finish.
+	next := s.httpServer.Handler
+	s.httpServer.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.admission.Lock()
+		if s.draining {
+			s.admission.Unlock()
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		s.requests.Add(1)
+		s.admission.Unlock()
+		defer s.requests.Done()
+		next.ServeHTTP(w, r)
+	})
+	s.httpServer.BaseContext = func(net.Listener) context.Context { return ctx }
 	go func() {
 		log.Info().Str("addr", s.listener.Addr().String()).Str("url", s.baseURL).Msg("agentd listening")
 		err := s.httpServer.Serve(s.listener)
+		close(s.serveStopped)
 		if errors.Is(err, http.ErrServerClosed) {
 			err = nil
 		}
-		s.done <- err
+		s.done <- errors.Join(err, s.Shutdown(context.Background()))
 		close(s.done)
-		close(s.serveStopped)
 	}()
-
 	go func() {
 		select {
 		case <-ctx.Done():
+			_ = s.Shutdown(context.Background())
 		case <-s.serveStopped:
-		}
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := s.Shutdown(shutdownCtx); err != nil {
-			log.Warn().Err(err).Msg("agentd automatic shutdown failed")
 		}
 	}()
 }

@@ -12,11 +12,14 @@ import (
 )
 
 func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.Manager, accessToken string) (*app, error) {
+	ctx, cancel := context.WithCancel(ctx)
 	startup, err := buildAppStartup(ctx, cfg, providerAuth, accessToken)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	app := newAppShell(startup.shellDeps(cfg))
+	app.stopRuntime = cancel
 	app.publishSummaryInstructions(cfg.Summary.Instructions)
 	app.accessToken = accessToken
 	app.providerAuth = providerAuth
@@ -67,8 +70,6 @@ func (a *app) init(ctx context.Context, cfg *config.Config, startup appStartupDe
 
 	a.initMetrics(ctx, cfg)
 
-	_ = startup.routing.mcpManager // ensure lifetime; manager currently long-lived
-
 	if startup.mgr.MCP != nil {
 		ctxRefresh, cancelRefresh := context.WithTimeout(ctx, 30*time.Second)
 		pendingAuthIDs, err := a.RefreshMCPServersOnStartup(ctxRefresh, systemUserID)
@@ -80,8 +81,8 @@ func (a *app) init(ctx context.Context, cfg *config.Config, startup appStartupDe
 		cancelRefresh()
 	}
 	a.registerWarppAgentTools()
-	a.seedExampleWarppWorkflow(context.Background())
-	a.syncPublishedWorkflowTools(context.Background())
+	a.seedExampleWarppWorkflow(ctx)
+	a.syncPublishedWorkflowTools(ctx)
 
 	a.pulseRuntime = newPulseRuntime(a, startup.mgr.Pulse)
 	if err := a.pulseRuntime.Start(ctx); err != nil {

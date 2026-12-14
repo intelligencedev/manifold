@@ -26,7 +26,7 @@ func (a *app) startDurableTaskJanitor(ctx context.Context, interval time.Duratio
 			log.Debug().Int64("removed", removed).Dur("retention", retention).Msg("durable_tasks_pruned")
 		}
 	}
-	go func() {
+	a.janitors.Go(func() {
 		prune()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
@@ -38,5 +38,5 @@ func (a *app) startDurableTaskJanitor(ctx context.Context, interval time.Duratio
 				prune()
 			}
 		}
-	}()
+	})
 }

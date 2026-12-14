@@ -60,9 +60,10 @@ func (r *pulseRuntime) Start(ctx context.Context) error {
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	r.cancel = cancel
-	r.done = make(chan struct{})
+	done := make(chan struct{})
+	r.done = done
 	go func() {
-		defer close(r.done)
+		defer close(done)
 		r.run(runCtx)
 	}()
 	return nil

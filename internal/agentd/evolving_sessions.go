@@ -151,7 +151,7 @@ func (a *app) startEvolvingSessionJanitor(ctx context.Context, interval time.Dur
 	if interval <= 0 || a.evolvingSessionTTL <= 0 {
 		return
 	}
-	go func() {
+	a.janitors.Go(func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -165,5 +165,5 @@ func (a *app) startEvolvingSessionJanitor(ctx context.Context, interval time.Dur
 				}
 			}
 		}
-	}()
+	})
 }

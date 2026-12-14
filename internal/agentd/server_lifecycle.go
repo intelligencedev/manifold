@@ -2,8 +2,6 @@ package agentd
 
 import (
 	"fmt"
-	"manifold/internal/auth"
-	"manifold/internal/httpapi"
 	"net/http"
 	"os"
 	"os/exec"
@@ -12,28 +10,20 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"manifold/internal/auth"
+	"manifold/internal/httpapi"
 )
 
 func (a *app) close() {
 	if a == nil {
 		return
 	}
-	a.settingsMu.Lock()
-	if a.shadowWrites != nil {
-		a.shadowWrites.stop()
-		a.shadowWrites = nil
+	if a.stopRuntime != nil {
+		a.stopRuntime()
 	}
-	a.shadowCtx = nil
-	a.settingsMu.Unlock()
-	a.chromeBrowser.Close()
-	a.safariSessions.Close()
-	a.browserChat.Close()
-	a.chatTerminals.shutdown()
-	a.bornTTS.close()
-	a.moonshineSTT.close()
-	if a.mcpManager != nil {
-		a.mcpManager.Close()
-	}
+	// Stop producers before the stores and tool clients they use.
+	a.janitors.Wait()
 	if a.pulseRuntime != nil {
 		if err := a.pulseRuntime.Close(); err != nil {
 			log.Warn().Err(err).Msg("close pulse runtime")
@@ -43,6 +33,26 @@ func (a *app) close() {
 		if err := a.durableWorker.Close(); err != nil {
 			log.Warn().Err(err).Msg("close durable worker")
 		}
+	}
+	a.settingsMu.Lock()
+	shadow := a.shadowWrites
+	a.shadowWrites = nil
+	a.shadowCtx = nil
+	a.settingsMu.Unlock()
+	if shadow != nil {
+		shadow.stop()
+	}
+	a.chromeBrowser.Close()
+	a.safariSessions.Close()
+	a.browserChat.Close()
+	a.chatTerminals.shutdown()
+	a.bornTTS.close()
+	a.moonshineSTT.close()
+	if a.mcpPool != nil {
+		a.mcpPool.Close()
+	}
+	if a.mcpManager != nil {
+		a.mcpManager.Close()
 	}
 	if a.ragService != nil {
 		a.ragService.Close()

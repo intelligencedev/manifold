@@ -49,6 +49,8 @@ const (
 )
 
 type app struct {
+	stopRuntime             context.CancelFunc
+	janitors                sync.WaitGroup
 	recorder                signals.Recorder
 	zeroMemPolicy           atomic.Pointer[string]
 	projectReuseOverride    atomic.Pointer[bool]

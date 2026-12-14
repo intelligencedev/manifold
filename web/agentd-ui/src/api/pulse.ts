@@ -34,6 +34,7 @@ export interface PulseTask {
   activeRunQueuedAt?: string;
   lastRunId?: string;
   lastRunStatus?: PulseRunStatus;
+  reviewRunId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -83,9 +84,16 @@ export async function updatePulseTask(
   return data;
 }
 
-export async function runPulseTaskNow(taskId: string): Promise<PulseTask> {
+export async function runPulseTaskNow(
+  taskId: string,
+  reviewedRun?: string,
+): Promise<PulseTask> {
   const { data } = await apiClient.post<PulseTask>(
     `/pulse/tasks/${encodeURIComponent(taskId)}/run-now`,
+    undefined,
+    reviewedRun
+      ? { headers: { "X-Pulse-Reviewed-Run": reviewedRun } }
+      : undefined,
   );
   return data;
 }

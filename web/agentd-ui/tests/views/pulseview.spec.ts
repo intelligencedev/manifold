@@ -7,9 +7,11 @@ import {
 } from "@testing-library/vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "../setupTests";
+import { confirmDialog } from "@/lib/dialogs";
 import PulseView from "@/views/PulseView.vue";
 import type { PulseTask } from "@/api/pulse";
 
+vi.mock("@/lib/dialogs", () => ({ confirmDialog: vi.fn() }));
 const pulseApiMocks = vi.hoisted(() => ({
   listPulseTasks: vi.fn(),
   createPulseTask: vi.fn(),
@@ -399,4 +401,28 @@ describe("PulseView detail pane", () => {
       expect(within(pane).getByText("stored summary")).toBeInTheDocument();
     });
   });
+});
+
+it("requires explicit review of the precise interrupted run", async () => {
+  vi.clearAllMocks();
+  queryClient.clear();
+  const task = taskFixture({ reviewRunId: "prior", title: "Interrupted" });
+  pulseApiMocks.listPulseTasks.mockResolvedValue([task]);
+  pulseApiMocks.runPulseTaskNow.mockResolvedValue({
+    ...task,
+    reviewRunId: undefined,
+    activeRunId: "next",
+  });
+  vi.mocked(confirmDialog)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true);
+  renderPulseView();
+  const button = await screen.findByRole("button", { name: "Review run" });
+  await fireEvent.click(button);
+  expect(confirmDialog).toHaveBeenCalledOnce();
+  expect(pulseApiMocks.runPulseTaskNow).not.toHaveBeenCalled();
+  await fireEvent.click(button);
+  await waitFor(() =>
+    expect(pulseApiMocks.runPulseTaskNow).toHaveBeenCalledWith("task", "prior"),
+  );
 });

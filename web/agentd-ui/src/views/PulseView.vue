@@ -17,6 +17,7 @@ import {
   type PulseTaskPatchInput,
 } from "@/api/pulse";
 import { fetchDurableTask } from "@/api/durable";
+import { isDesktop, onNativeEvent } from "@/lib/native";
 import { confirmDialog } from "@/lib/dialogs";
 
 const qc = useQueryClient();
@@ -44,6 +45,7 @@ function taskStateLabel(task: PulseTask) {
   // Disabled outranks every schedule state: a paused task is never due and
   // will not run, so surfacing anything else here would be a lie.
   if (!task.enabled) return "disabled";
+  if (task.reviewRunId) return "review needed";
   if (task.due) return "due";
   if (task.lastRunStatus) return task.lastRunStatus;
   return "waiting";
@@ -109,7 +111,7 @@ function taskRunButtonLabel(task: PulseTask) {
     return "Queued…";
   }
   if (runPending.value.has(task.id)) return "Starting…";
-  return "Run now";
+  return task.reviewRunId ? "Review run" : "Run now";
 }
 
 function taskDurableRunId(task: PulseTask) {
@@ -303,17 +305,45 @@ const disableMutation = useMutation({
   },
 });
 
+if (isDesktop()) {
+  onUnmounted(
+    onNativeEvent("manifold:window-visible", (visible) => {
+      if (visible === true) invalidateTasks();
+    }),
+  );
+}
+
+async function startRun(task: PulseTask) {
+  if (
+    task.reviewRunId &&
+    !(await confirmDialog(
+      "The previous run stopped before Manifold could confirm the result. Check for changes it may have made. Running again could repeat those changes.",
+      {
+        title: "Review interrupted run",
+        confirmLabel: "Run again",
+        destructive: true,
+      },
+    ))
+  )
+    return;
+  runMutation.mutate(task);
+}
+
 const runMutation = useMutation({
-  mutationFn: (id: string) => {
+  mutationFn: ({ id, reviewRunId }: PulseTask) => {
     runPending.value.add(id);
-    return runPulseTaskNow(id);
+    return reviewRunId ? runPulseTaskNow(id, reviewRunId) : runPulseTaskNow(id);
+  },
+  onError: () => {
+    mutErr.value =
+      "Could not start the task. Check its latest state and try again.";
   },
   onSuccess: (task) => {
     writeTaskToCache(task);
     // poll fast right away so the card tracks queued → running → done
     fastTaskPolling.value = true;
   },
-  onSettled: (_data, _error, id) => {
+  onSettled: (_data, _error, { id }) => {
     runPending.value.delete(id);
     invalidateTasks();
   },
@@ -462,7 +492,8 @@ async function doDelete(id: string) {
     <header class="shrink-0 border-b border-border/40 px-6 py-3">
       <h2 class="text-sm font-semibold text-foreground">Scheduled tasks</h2>
       <p class="mt-1 text-xs text-subtle-foreground">
-        Agent runs executed automatically on a schedule.
+        Closing the window keeps schedules running. Disable a task to pause it.
+        Quit Manifold to stop all work.
       </p>
     </header>
 
@@ -831,7 +862,7 @@ async function doDelete(id: string) {
                   isPulseRunActive(task) ||
                   !task.enabled
                 "
-                @click.stop="runMutation.mutate(task.id)"
+                @click.stop="startRun(task)"
               >
                 {{ taskRunButtonLabel(task) }}
               </button>

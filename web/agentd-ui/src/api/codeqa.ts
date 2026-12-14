@@ -145,15 +145,30 @@ export function streamCodeQARunEvents(
     `${codeqaEventsBase}/${encodeURIComponent(runId)}/events`,
     { withCredentials: true },
   );
+  let closed = false;
+  function close() {
+    if (closed) return;
+    closed = true;
+    source.close();
+  }
   source.onmessage = (message) => {
+    if (closed) return;
+    let event: CodeQARunEvent;
     try {
-      onEvent(JSON.parse(message.data) as CodeQARunEvent);
+      event = JSON.parse(message.data) as CodeQARunEvent;
     } catch {
-      // Ignore malformed events.
+      return;
     }
+    if (!event || typeof event.type !== "string") return;
+    const terminal =
+      event.type === "run_completed" || event.type === "run_failed";
+    if (terminal) close();
+    onEvent(event);
   };
   source.onerror = (error) => {
+    if (closed) return;
+    close();
     onError?.(error);
   };
-  return () => source.close();
+  return close;
 }

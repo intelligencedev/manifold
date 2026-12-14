@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -50,6 +51,10 @@ func loadWithLocations(launchMode string, loc profile.Locations) (Config, error)
 	}
 	if found {
 		if err := loadMainConfig(configPath, &cfg); err != nil {
+			if profile.DesktopActive() {
+				// YAML type errors can contain source values, including keys.
+				return Config{}, errors.New("cannot read desktop settings. Check for invalid settings or environment references, or choose a local profile in recovery")
+			}
 			return Config{}, err
 		}
 		cfg.ConfigPath = configPath
@@ -81,6 +86,17 @@ func loadWithLocations(launchMode string, loc profile.Locations) (Config, error)
 	if loc.Workdir != "" {
 		cfg.Workdir = loc.Workdir
 	}
+	if profile.DesktopActive() {
+		if cfg.Auth.Enabled {
+			return Config{}, errors.New("this profile uses shared accounts. Choose a local profile in recovery")
+		}
+		if cfg.Workdir != "" && !filepath.IsAbs(cfg.Workdir) {
+			return Config{}, errors.New("the workspace location must be absolute. Choose a workspace in recovery")
+		}
+		if db := strings.TrimSpace(cfg.Databases.SQLite.Path); db != "" && !filepath.IsAbs(db) && !strings.HasPrefix(db, "~/") {
+			return Config{}, errors.New("the database location must be absolute. Select a local copy in recovery")
+		}
+	}
 	if err := validateConfig(&cfg); err != nil {
 		return Config{}, err
 	}
@@ -99,7 +115,7 @@ func resolveSandboxLaunchLayerWithOverride(cfg *Config, launchMode string) error
 		_, err := ApplySandboxModeOverride(&cfg.Exec, launchMode, SandboxSourceFlag)
 		return err
 	}
-	if raw := strings.TrimSpace(os.Getenv(SandboxModeEnvVar)); !profile.Isolated() && raw != "" {
+	if raw := strings.TrimSpace(settingFromEnv(SandboxModeEnvVar)); raw != "" {
 		_, err := ApplySandboxModeOverride(&cfg.Exec, raw, SandboxSourceEnv)
 		return err
 	}
@@ -116,13 +132,10 @@ func resolveSandboxLaunchLayerWithOverride(cfg *Config, launchMode string) error
 	return nil
 }
 
-// LoadEnv loads the desktop environment file first and the current-working
-// directory file second. The latter intentionally wins for local development;
-// the home-directory file makes Finder-launched desktop apps independent of
-// their process working directory. If neither is present, example.env remains
-// the development fallback.
+// LoadEnv is a no-op in the desktop app. Standalone tools retain their
+// original home, working directory and example file precedence.
 func LoadEnv() error {
-	if profile.Isolated() {
+	if profile.DesktopActive() {
 		return nil
 	}
 	loaded := false
@@ -218,7 +231,7 @@ func mergeLegacyOpenRouterConfig(current *OpenAIConfig, legacy OpenAIConfig) {
 }
 
 func loadExternalConfigs(cfg *Config) error {
-	if profile.Isolated() {
+	if profile.DesktopActive() {
 		return nil
 	}
 	// MCP servers are configured in the Settings UI and stored in the encrypted
@@ -262,12 +275,34 @@ func loadSpecialistsFile(cfg *Config) error {
 	return fmt.Errorf("%s: could not parse specialists configuration", path)
 }
 
+var desktopVariable = regexp.MustCompile(`\$\{?[A-Za-z_][A-Za-z0-9_]*`)
+
+// Walk decoded values, not YAML comments. Do not follow alias edges.
+// Every referenced node is already part of the document.
+func referencesEnvironment(node *yaml.Node) bool {
+	if node.Kind == yaml.ScalarNode {
+		return desktopVariable.MatchString(node.Value)
+	}
+	for _, child := range node.Content {
+		if referencesEnvironment(child) {
+			return true
+		}
+	}
+	return false
+}
+
 func readExpandedYAML(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	if profile.Isolated() {
+	if profile.DesktopActive() {
+		// Reject legacy substitutions instead of sending a placeholder as a
+		// credential or interpreting a missing value as a permissive default.
+		var document yaml.Node
+		if yaml.Unmarshal(data, &document) != nil || referencesEnvironment(&document) {
+			return nil, errors.New("invalid desktop settings or environment reference")
+		}
 		return data, nil
 	}
 	return []byte(os.ExpandEnv(string(data))), nil

@@ -28,6 +28,14 @@ func TestDesktopChromeStartup(t *testing.T) {
 		noDB, available, drafts bool
 	}{
 		{name: "normal desktop", available: true},
+		{name: "explicit disable beats legacy flag", configure: func(c *config.Config, o *ServerOptions) {
+			c.Browser.ChromeExplicitlyDisabled = true
+			o.DesktopChrome = true
+		}},
+		{name: "legacy enable requires token", configure: func(c *config.Config, o *ServerOptions) {
+			c.Browser.Enabled, c.Browser.Chrome.Enabled = true, true
+			o.AccessToken = ""
+		}},
 		{name: "explicit opt out", configure: func(c *config.Config, _ *ServerOptions) { c.Browser.ChromeExplicitlyDisabled = true }},
 		{name: "no SQLite", noDB: true},
 		{name: "shared runtime", configure: func(_ *config.Config, o *ServerOptions) { o.SingleUser = false }},

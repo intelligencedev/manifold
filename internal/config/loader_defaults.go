@@ -13,9 +13,9 @@ const (
 	minimumJevTimeoutMs     = 5_000
 )
 
-// A profile created during account recovery starts without inherited keys.
+// The desktop reads settings from the pinned profile, including on upgrade.
 func settingFromEnv(name string) string {
-	if profile.Isolated() {
+	if profile.DesktopActive() {
 		return ""
 	}
 	return os.Getenv(name)

@@ -13,6 +13,7 @@ import (
 
 	"manifold/internal/auth"
 	"manifold/internal/httpapi"
+	"manifold/internal/profile"
 )
 
 func (a *app) close() {
@@ -137,7 +138,10 @@ func (a *app) wrapWithMiddleware(handler http.Handler) http.Handler {
 }
 
 func (a *app) registerFrontend(mux *http.ServeMux) error {
-	frontendProxy := os.Getenv("FRONTEND_DEV_PROXY")
+	var frontendProxy string
+	if !profile.DesktopActive() {
+		frontendProxy = os.Getenv("FRONTEND_DEV_PROXY")
+	}
 	opts := frontendOptions{DevProxy: frontendProxy}
 	if a.cfg.Auth.Enabled {
 		opts.AuthGate = func(r *http.Request) bool {

@@ -34,6 +34,10 @@ func Directory() (string, error) {
 	return filepath.Join(home, ".manifold"), nil
 }
 
+// DesktopActive reports whether the native host has pinned a profile under
+// its launch lock. This includes existing installs in the original directory.
+func DesktopActive() bool { return desktop.Load() != nil }
+
 // Isolated reports whether the current desktop is using a fresh profile.
 func Isolated() bool {
 	s := desktop.Load()

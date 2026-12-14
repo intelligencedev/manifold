@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"os"
 	"strings"
 )
 
@@ -240,7 +239,7 @@ func ResolveSandboxLaunch(cfg *Config, flagValue string) (SandboxResolution, err
 	if raw := strings.TrimSpace(flagValue); raw != "" {
 		return ApplySandboxModeOverride(&cfg.Exec, raw, SandboxSourceFlag)
 	}
-	if raw := strings.TrimSpace(os.Getenv(SandboxModeEnvVar)); raw != "" {
+	if raw := strings.TrimSpace(settingFromEnv(SandboxModeEnvVar)); raw != "" {
 		return ApplySandboxModeOverride(&cfg.Exec, raw, SandboxSourceEnv)
 	}
 	if res := cfg.Exec.Sandbox.Resolution; res.Mode.Valid() {

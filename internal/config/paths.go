@@ -88,21 +88,25 @@ func EnsureManifoldHome() (string, error) {
 	return dir, nil
 }
 
-// ResolveConfigPath finds the first existing configuration candidate.
-// Order:
-//  1. MANIFOLD_CONFIG (if set)
-//  2. CWD config.yaml / config.yml (dev convenience)
-//  3. ~/.manifold/config.yaml / config.yml (desktop stable path)
-//
-// When no file exists found=false and path is DefaultConfigPath() (write destination).
+// ResolveConfigPath confines the desktop to regular files in its pinned
+// directory. Older installs also used the .yml extension. Only standalone
+// processes may search the working directory or use an environment override.
 func ResolveConfigPath() (path string, found bool, err error) {
-	if profile.Isolated() {
-		path = DefaultConfigPath()
-		_, err = os.Stat(path)
-		if os.IsNotExist(err) {
-			return path, false, nil
+	if profile.DesktopActive() {
+		for _, name := range ConfigYAMLCandidates() {
+			info, err := os.Lstat(name)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return "", false, err
+			}
+			if !info.Mode().IsRegular() {
+				return "", false, fmt.Errorf("desktop settings must be a regular file")
+			}
+			return name, true, nil
 		}
-		return path, err == nil, err
+		return DefaultConfigPath(), false, nil
 	}
 	override := strings.TrimSpace(os.Getenv(EnvConfigPath))
 	if override != "" {
@@ -120,15 +124,7 @@ func ResolveConfigPath() (path string, found bool, err error) {
 		return override, false, nil
 	}
 
-	cwdCandidates := []string{"config.yaml", "config.yml"}
-	if homeDir, homeErr := DefaultConfigDir(); homeErr == nil {
-		cwdCandidates = append(cwdCandidates,
-			filepath.Join(homeDir, "config.yaml"),
-			filepath.Join(homeDir, "config.yml"),
-		)
-	}
-
-	path, found, err = findFirstFile(cwdCandidates...)
+	path, found, err = findFirstFile(ConfigYAMLCandidates()...)
 	if err != nil {
 		return "", false, err
 	}
@@ -140,10 +136,10 @@ func ResolveConfigPath() (path string, found bool, err error) {
 
 // ConfigYAMLCandidates lists candidate path strings used by legacy helpers / tests.
 func ConfigYAMLCandidates() []string {
-	if profile.Isolated() {
-		return []string{DefaultConfigPath()}
+	var candidates []string
+	if !profile.DesktopActive() {
+		candidates = []string{"config.yaml", "config.yml"}
 	}
-	candidates := []string{"config.yaml", "config.yml"}
 	if dir, err := DefaultConfigDir(); err == nil {
 		candidates = append(candidates,
 			filepath.Join(dir, "config.yaml"),

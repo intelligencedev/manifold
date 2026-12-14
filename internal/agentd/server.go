@@ -288,7 +288,10 @@ func applyDesktopDefaults(cfg *config.Config, opts ServerOptions) {
 		// Desktop is local and single-user. Keep a shared/web configuration
 		// intact on disk while disabling account authentication in this process.
 		cfg.Auth.Enabled = false
-		cfg.Browser.DesktopChrome = (opts.DesktopChrome || (opts.DefaultDesktopChrome && !cfg.Browser.ChromeExplicitlyDisabled)) && opts.LoopbackOnly && opts.AccessToken != ""
+		b := &cfg.Browser
+		b.DesktopChrome = (opts.DesktopChrome || opts.DefaultDesktopChrome) && !b.ChromeExplicitlyDisabled && opts.LoopbackOnly && opts.AccessToken != ""
+		// Do not fall back to the shared route when desktop pairing is off.
+		b.Chrome.Enabled = false
 	}
 }
 
@@ -346,7 +349,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 
 	if keyPath := config.DefaultSecretsKeyPath(); keyPath != "" {
 		if created, err := secrets.EnsurePersistentKey(keyPath); err != nil {
-			if profile.Isolated() {
+			if profile.DesktopActive() {
 				settings(signals.ErrCredentialStore)
 				return failed(errors.New("cannot unlock local storage. The original key is required"))
 			}

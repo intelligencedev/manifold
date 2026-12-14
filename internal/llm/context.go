@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"sync"
+
+	"manifold/internal/profile"
 )
 
 var (
@@ -200,6 +202,9 @@ var knownContextWindows = map[string]int{
 //
 // When model == "*", only the global override is consulted.
 func lookupContextOverride(model string) (int, bool) {
+	if profile.DesktopActive() {
+		return 0, false
+	}
 	if model == "*" {
 		if v := os.Getenv("MEMORY_AUTO_CONTEXT_WINDOW_TOKENS"); v != "" {
 			if n, ok := parseIntEnv(v); ok {

@@ -16,7 +16,8 @@ import (
 // the process environment so database-backed secret storage can initialize on a
 // fresh install without a manual setup step.
 //
-// Precedence:
+// Desktop profiles only read their own key file and never export its value.
+// Precedence for standalone processes:
 //  1. If MANIFOLD_SECRETS_KEY is already set (non-empty), it is left untouched
 //     and no file is written or read.
 //  2. Otherwise the key is loaded from keyPath, generating and persisting a new
@@ -26,7 +27,7 @@ import (
 // later callers of NewCodecFromEnv succeed. created reports whether a new key
 // file was generated (true only on first-run provisioning).
 func EnsurePersistentKey(keyPath string) (created bool, err error) {
-	if profile.Isolated() {
+	if profile.DesktopActive() {
 		return ensureLocalKey(keyPath)
 	}
 	if strings.TrimSpace(os.Getenv(EnvKeyName)) != "" {
@@ -72,7 +73,7 @@ func EnsurePersistentKey(keyPath string) (created bool, err error) {
 // NewStorageCodec reads the key for the active profile without publishing a
 // newly created local key in the environment inherited by child processes.
 func NewStorageCodec() (Codec, error) {
-	if !profile.Isolated() {
+	if !profile.DesktopActive() {
 		return NewCodecFromEnv()
 	}
 	root, err := profile.Directory()

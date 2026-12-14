@@ -26,8 +26,10 @@ func TestDesktopSelection(t *testing.T) {
 		t.Cleanup(func() { require.NoError(t, l.Release()) })
 		return l
 	}
+	require.False(t, DesktopActive())
 	first := claim()
 	require.NoError(t, first.ActivateDesktop())
+	require.True(t, DesktopActive())
 	check(root, false)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "credentials.json"), []byte("synthetic"), 0600))
 	require.NoError(t, first.CreateLocal())
@@ -40,9 +42,11 @@ func TestDesktopSelection(t *testing.T) {
 	require.NoError(t, next.ActivateDesktop())
 	path := filepath.Join(root, "local-profile-v1")
 	check(path, true)
+	require.True(t, DesktopActive())
 	require.NoFileExists(t, filepath.Join(path, "credentials.json"))
 	require.Error(t, next.CreateLocal())
 	require.NoError(t, next.Release())
+	require.False(t, DesktopActive())
 	check(root, false)
 	require.NoError(t, os.WriteFile(filepath.Join(path, "profile-version"), []byte("future"), 0600))
 	require.Error(t, claim().ActivateDesktop())

@@ -97,3 +97,64 @@ func TestIsolatedDesktopProfile(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, info.Size())
 }
+
+func TestDesktopLaunchInputs(t *testing.T) {
+	home, cwd := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(cwd)
+	root := filepath.Join(home, ".manifold")
+	lock, err := profile.Claim(t.Context(), filepath.Join(root, "run"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, lock.Release()) })
+	require.NoError(t, lock.ActivateDesktop())
+	t.Setenv(config.EnvConfigPath, filepath.Join(cwd, "config.yaml"))
+	t.Setenv("SPECIALISTS_CONFIG", filepath.Join(cwd, "config.yaml"))
+	t.Setenv("OPENAI_API_KEY", "fixture")
+	t.Setenv(config.SandboxModeEnvVar, "invalid")
+	for _, dir := range []string{root, cwd} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("OPENAI_API_KEY=decoy"), 0600))
+	}
+	require.NoError(t, os.WriteFile("config.yaml", []byte("invalid: ["), 0600))
+	require.NoError(t, loadEnv())
+	require.Equal(t, "fixture", os.Getenv("OPENAI_API_KEY"))
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	require.Empty(t, cfg.LLMClient.OpenAI.APIKey)
+	require.False(t, cfg.Browser.ChromeExplicitlyDisabled)
+	require.Equal(t, filepath.Join(root, "config.yaml"), cfg.ConfigPath)
+	legacy := filepath.Join(root, "config.yml")
+	data := []byte("# Example only: ${SECRET}\nbrowser:\n  enabled: false\n  chrome:\n    origins: [https://docs.example.org]\n")
+	require.NoError(t, os.WriteFile(legacy, data, 0600))
+	cfg, err = config.Load()
+	require.NoError(t, err)
+	require.Equal(t, legacy, findConfigYAMLPath())
+	require.True(t, cfg.Browser.ChromeExplicitlyDisabled)
+	require.Equal(t, []string{"https://docs.example.org"}, cfg.Browser.Chrome.Origins)
+	b, err := os.ReadFile(legacy)
+	require.NoError(t, err)
+	require.Equal(t, data, b)
+	require.NoError(t, os.WriteFile(legacy, []byte("browser:\n  enabled: ${OPENAI_API_KEY}"), 0600))
+	_, err = config.Load()
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "fixture")
+	for _, input := range []string{
+		"workdir: .",
+		"databases: {sqlite: {path: attack.db}}",
+		"auth: {enabled: true}",
+		`llm_client: {openai: {apiKey: "\u0024{OPENAI_API_KEY}"}}`,
+		"llm_client: {openai: {apiKey: [fixture]}}",
+	} {
+		require.NoError(t, os.WriteFile(legacy, []byte(input), 0600))
+		_, err = config.Load()
+		require.Error(t, err, input)
+		require.NotContains(t, err.Error(), "fixture")
+	}
+	t.Setenv(secrets.EnvKeyName, "ignored")
+	_, err = secrets.EnsurePersistentKey(config.DefaultSecretsKeyPath())
+	require.NoError(t, err)
+	require.FileExists(t, config.DefaultSecretsKeyPath())
+	_, err = secrets.NewStorageCodec()
+	require.NoError(t, err)
+	require.Equal(t, "ignored", os.Getenv(secrets.EnvKeyName))
+}

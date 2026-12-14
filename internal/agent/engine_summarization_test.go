@@ -191,7 +191,6 @@ func TestRun_SkipInitialSummarizationConsumesFlag(t *testing.T) {
 		LLM:                             &runProvider{},
 		Tools:                           tools.NewRegistry(),
 		SummaryEnabled:                  true,
-		SkipInitialSummarization:        true,
 		ContextWindowTokens:             120,
 		SummaryReserveBufferTokens:      40,
 		SummaryMinKeepLastMessages:      2,
@@ -211,13 +210,14 @@ func TestRun_SkipInitialSummarizationConsumesFlag(t *testing.T) {
 		{Role: "assistant", Content: "Ready for the next prompt."},
 	}
 
+	eng.SetSkipInitialSummarization(true)
 	if _, err := eng.Run(context.Background(), "new prompt that would otherwise overflow the budget", history); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if triggered != 0 {
 		t.Fatalf("expected initial engine summarization to be skipped, got %d triggers", triggered)
 	}
-	if eng.SkipInitialSummarization {
+	if eng.consumeSkipInitialSummarization() {
 		t.Fatalf("expected skip flag to be consumed after the run")
 	}
 

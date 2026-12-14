@@ -340,7 +340,7 @@ func (d *Delegator) configureRuntimeFeatures(eng *agent.Engine, cfg delegateRunC
 		eng.PolicyEnforcer = nil
 		eng.DisableBeliefMemory = true
 		eng.SummaryEnabled = false
-		eng.SkipInitialSummarization = true
+		eng.SetSkipInitialSummarization(true)
 	}
 	if !cfg.imageGeneration && !cfg.videoGeneration && !req.DisableEvolvingMemory && d.evolvingMemory != nil && d.reMemLLM != nil {
 		eng.ReMemEnabled = true

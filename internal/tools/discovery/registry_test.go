@@ -108,4 +108,16 @@ func TestDiscoveryRunIsolationAndRecovery(t *testing.T) {
 	tools.RestoreDiscovery(second, tools.LoadedToolNames([]byte(exact)))
 	require.ElementsMatch(t, tools.SchemaNames(first), tools.SchemaNames(second))
 	require.ElementsMatch(t, []string{"bootstrap", "tool_search", "overlay"}, tools.SchemaNames(shared))
+
+	for _, name := range []string{"create_tab", "send_mail"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			sibling := tools.ForRun(shared)
+			result, err := sibling.Dispatch(t.Context(), "tool_search", json.RawMessage(`{"names":["`+name+`","not_permitted"]}`))
+			require.NoError(t, err)
+			require.Equal(t, []string{name}, tools.LoadedToolNames(result))
+			require.ElementsMatch(t, []string{"bootstrap", "tool_search", "overlay", name}, tools.SchemaNames(sibling))
+			require.ElementsMatch(t, []string{"bootstrap", "tool_search", "overlay"}, tools.SchemaNames(shared))
+		})
+	}
 }

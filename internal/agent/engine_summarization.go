@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"manifold/internal/agent/memory"
@@ -12,12 +13,18 @@ import (
 	"manifold/internal/observability"
 )
 
-func (e *Engine) consumeSkipInitialSummarization() bool {
-	if !e.SkipInitialSummarization {
-		return false
+// SetSkipInitialSummarization configures the template before dispatch. When
+// chat memory has already summarized history, only the next preparation skips.
+func (e *Engine) SetSkipInitialSummarization(skip bool) {
+	e.skipSummary = nil
+	if skip {
+		e.skipSummary = new(atomic.Bool)
+		e.skipSummary.Store(true)
 	}
-	e.SkipInitialSummarization = false
-	return true
+}
+
+func (e *Engine) consumeSkipInitialSummarization() bool {
+	return e.skipSummary != nil && e.skipSummary.Swap(false)
 }
 
 func (e *Engine) maybeSummarize(ctx context.Context, msgs []llm.Message) []llm.Message {

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"manifold/internal/agent/harness"
@@ -40,7 +41,6 @@ type Engine struct {
 	ToolSourceMessageID func(callID string) string
 	memoryCandidates    []memory.RenderedPassage
 	evidenceMessage     string
-	renderedEvidence    []memory.RenderedPassage
 	SummaryInstructions prompts.SummaryInstructions
 	LLM                 llm.Provider
 	Tools               tools.Registry
@@ -136,9 +136,8 @@ type Engine struct {
 	LexMinifyCurrentMax int
 	// Rolling summarization configuration (token-based only)
 	SummaryEnabled bool
-	// SkipInitialSummarization suppresses the engine's first pre-run summary pass
-	// for a single run when chat memory already summarized the persisted history.
-	SkipInitialSummarization bool
+	// A one-shot skip is shared by copies of the prepared template.
+	skipSummary *atomic.Bool
 	// SummaryReserveBufferTokens is the number of tokens to reserve for model output
 	// (including reasoning tokens). OpenAI recommends ~25,000 for reasoning models.
 	// Default: 25000.
@@ -191,6 +190,8 @@ type Engine struct {
 	// OnContextMetrics, if set, receives token budget snapshots at key prompt
 	// assembly and compaction boundaries.
 	OnContextMetrics func(ContextMetrics)
+	// OnRenderedEvidence receives only passages retained in each model request.
+	OnRenderedEvidence func([]memory.RenderedPassage)
 	// OnMemoryContext, if set, is called when memory context is added to the
 	// current user prompt.
 	OnMemoryContext func(memory.ContextBlock, memory.Diagnostics)

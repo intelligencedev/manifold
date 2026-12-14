@@ -43,7 +43,7 @@ func SanitizeImageGenerationBuild(build BuildResult) BuildResult {
 	build.Engine.SummaryEnabled = false
 	build.Engine.HarnessEnabled = false
 	build.Engine.HarnessConfig = harness.RunConfig{}
-	build.Engine.SkipInitialSummarization = true
+	build.Engine.SetSkipInitialSummarization(true)
 	return build
 }
 

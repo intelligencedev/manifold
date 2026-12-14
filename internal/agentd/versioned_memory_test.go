@@ -161,10 +161,12 @@ func TestInspectorVersionActionsInFreshSessions(t *testing.T) {
 			model = &testhelpers.FakeProvider{Resp: llm.Message{Role: "assistant", Content: want}}
 		}
 		eng := agent.Engine{LLM: model, Memory: env.Runtime, Tools: tools.NewRegistry(), AgentRole: "orchestrator", SessionID: fresh, ProjectID: "birch", MaxSteps: 1, System: "Answer with just the value of the requested project record, or DISPUTED if its value is disputed."}
+		collector := newChatTurnCollector("", "birch", nil)
+		collector.attach(&eng)
 		reply, err := eng.Run(ctx, q, nil)
 		require.NoError(t, err)
 		require.Equal(t, want, strings.TrimSpace(reply))
-		require.NoError(t, storeChatTurnWithHistory(ctx, chat, chatTurnHistoryRecord{SessionID: fresh, ProjectID: "birch", Rendered: eng.RenderedEvidence(), AssistantMessageID: "answer-" + fresh, UserContent: q, FinalContent: reply, TurnMessages: []llm.Message{{Role: "assistant", Content: reply}}}))
+		require.NoError(t, storeChatTurnWithHistory(ctx, chat, chatTurnHistoryRecord{SessionID: fresh, ProjectID: "birch", Rendered: collector.rendered, AssistantMessageID: "answer-" + fresh, UserContent: q, FinalContent: reply, TurnMessages: []llm.Message{{Role: "assistant", Content: reply}}}))
 		view := inspect(fresh)
 		require.Len(t, view.Answers, 1)
 		require.Len(t, view.Answers[0].Versions, 1)
@@ -229,9 +231,11 @@ func TestConflictingGateQuestionsInFreshSessions(t *testing.T) {
 			}
 			capture := &feedbackPromptCapture{Provider: provider}
 			engine := agent.Engine{LLM: capture, AgentRole: "orchestrator", Tools: tools.NewRegistry(), MaxSteps: 1, ProjectID: "birch", SessionID: fresh, Memory: env.Runtime, System: "Answer with only the requested gate name. If there is no evidence, reply UNKNOWN."}
+			collector := newChatTurnCollector("", "birch", nil)
+			collector.attach(&engine)
 			result, err := engine.Run(ctx, c.question, nil)
 			require.NoError(t, err)
-			ev := engine.RenderedEvidence()
+			ev := collector.rendered
 			require.Len(t, ev, 1)
 			require.Equal(t, c.id, ev[0].ID)
 			raw, err := json.Marshal(capture.messages)

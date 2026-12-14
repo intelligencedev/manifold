@@ -34,6 +34,19 @@ func (a *app) cloneEngine() *agent.Engine {
 	clone.OnDelta = nil
 	clone.OnTool = nil
 	clone.OnToolStart = nil
+	clone.OnRenderedEvidence = nil
+	clone.OnToolWithTitle = nil
+	clone.OnToolStartWithTitle = nil
+	clone.OnTurnMessage = nil
+	clone.OnThoughtSummary = nil
+	clone.OnStreamRollback = nil
+	clone.OnSummaryTriggered = nil
+	clone.OnSkillState = nil
+	clone.OnLLMRequest = nil
+	clone.OnContextMetrics = nil
+	clone.OnMemoryContext = nil
+	clone.OnMemoryEvent = nil
+	clone.ToolSourceMessageID = nil
 	return &clone
 }
 

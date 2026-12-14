@@ -149,3 +149,60 @@ func BenchmarkScriptedInvocation(b *testing.B) {
 		})
 	}
 }
+
+func TestConcurrentInvocationsLeaveTemplateUntouched(t *testing.T) {
+	t.Parallel()
+	eng := &Engine{Tools: tools.NewRegistry(), LLM: &memoryTestProvider{chatResponse: "plain", streamResponse: "delta"}, MaxSteps: 1, evidenceMessage: "template", SummaryEnabled: true}
+	eng.SetSkipInitialSummarization(true)
+	history := make([]llm.Message, 1, 8)
+	history[0] = llm.Message{Role: "assistant", Content: "before"}
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprint(stream), func(t *testing.T) {
+			t.Parallel()
+			run, want := eng.Run, "plain"
+			if stream {
+				run, want = eng.RunStream, "delta"
+			}
+			out, err := run(t.Context(), want, history)
+			require.NoError(t, err)
+			require.Equal(t, want, out)
+		})
+	}
+	t.Cleanup(func() {
+		require.Equal(t, "template", eng.evidenceMessage)
+		require.False(t, eng.consumeSkipInitialSummarization())
+		require.Equal(t, make([]llm.Message, cap(history)-1), history[:cap(history)][1:])
+	})
+}
+
+func TestInvocationArchiveAndSummaryIsolation(t *testing.T) {
+	t.Parallel()
+	shared := newResultContext(t.Context())
+	require.True(t, archiveFrom(shared).put("ref", archivedResult{Text: "outer"}))
+	eng := &Engine{}
+	eng.SetSkipInitialSummarization(true)
+	skipped := make(chan bool, 2)
+	for _, value := range []string{"first", "second"} {
+		t.Run(value, func(t *testing.T) {
+			t.Parallel()
+			local := *eng
+			skipped <- local.consumeSkipInitialSummarization()
+			ctx := newResultContext(shared)
+			a := archiveFrom(ctx)
+			_, ok := a.get("ref")
+			require.False(t, ok)
+			require.True(t, a.put("ref", archivedResult{Text: value}))
+			result, ok := a.get("ref")
+			require.True(t, ok)
+			require.Equal(t, value, result.Text)
+		})
+	}
+	t.Cleanup(func() {
+		require.NotEqual(t, <-skipped, <-skipped)
+		result, ok := archiveFrom(shared).get("ref")
+		require.True(t, ok)
+		require.Equal(t, "outer", result.Text)
+		eng.SetSkipInitialSummarization(false)
+		require.False(t, eng.consumeSkipInitialSummarization())
+	})
+}

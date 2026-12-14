@@ -224,7 +224,7 @@ func writeStreamChatError(stream *chatSSEWriter, err error, structured bool) {
 
 func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurnCollector, eng *agent.Engine, req streamChatSuccessRequest) error {
 	result := collector.resultText(req.Result)
-	verificationPayload, hasVerification := a.zeroMemAnswerVerification(req.Context, usesZeroMem(eng), req.UserID, req.Request.Prompt, result, eng.RenderedEvidence())
+	verificationPayload, hasVerification := a.zeroMemAnswerVerification(req.Context, usesZeroMem(eng), req.UserID, req.Request.Prompt, result, collector.rendered)
 	if err := a.storeStreamChatTurn(req.StoreCtx, collector, eng, req, result); err != nil {
 		log.Error().Err(err).Str("session", req.Request.SessionID).Msg("store_chat_turn_stream")
 		stream.write(map[string]any{"type": "error", "data": "(error) failed to save completed chat turn"})
@@ -245,7 +245,7 @@ func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurn
 
 func (a *app) storeStreamChatTurn(ctx context.Context, collector *chatTurnCollector, eng *agent.Engine, req streamChatSuccessRequest, result string) error {
 	durationMs := req.DurationMs
-	return storeChatTurnWithHistory(ctx, a.chatStore, chatTurnHistoryRecord{Rendered: eng.RenderedEvidence(), ProjectID: req.Request.ProjectID,
+	return storeChatTurnWithHistory(ctx, a.chatStore, chatTurnHistoryRecord{Rendered: collector.rendered, ProjectID: req.Request.ProjectID,
 		UserID:             req.UserID,
 		SessionID:          req.Request.SessionID,
 		UserMessageID:      req.Request.UserMessageID,

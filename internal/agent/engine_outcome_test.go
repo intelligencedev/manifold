@@ -59,9 +59,10 @@ func TestRunEpisodeSavesSameCheckInBothMemories(t *testing.T) {
 }
 
 func TestVerificationUsesPassagesPresentAfterBudgeting(t *testing.T) {
-	e := Engine{evidenceMessage: "retained excerpt\nclipped excerpt", memoryCandidates: []memory.RenderedPassage{{ID: "a", Text: "retained excerpt", End: len("retained excerpt")}, {ID: "b", Text: "clipped excerpt", End: len("retained excerpt\nclipped excerpt")}}}
+	var rendered []memory.RenderedPassage
+	e := Engine{OnRenderedEvidence: func(passages []memory.RenderedPassage) { rendered = passages }, evidenceMessage: "retained excerpt\nclipped excerpt", memoryCandidates: []memory.RenderedPassage{{ID: "a", Text: "retained excerpt", End: len("retained excerpt")}, {ID: "b", Text: "clipped excerpt", End: len("retained excerpt\nclipped excerpt")}}}
 	e.emitLLMRequest(t.Context(), []llm.Message{{Role: "user", Content: "clipped excerpt"}, {Role: "user", CarriesMemory: true, Content: "retained excerpt\n[Additional memory context omitted due to prompt budget.]"}}, nil, "model")
-	require.Equal(t, []memory.RenderedPassage{{ID: "a", Text: "retained excerpt", End: len("retained excerpt")}}, e.RenderedEvidence())
+	require.Equal(t, []memory.RenderedPassage{{ID: "a", Text: "retained excerpt", End: len("retained excerpt")}}, rendered)
 	e.emitLLMRequest(t.Context(), []llm.Message{{Role: "user", Content: "no memory in this request"}}, nil, "model")
-	require.Empty(t, e.RenderedEvidence())
+	require.Empty(t, rendered)
 }

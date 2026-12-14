@@ -41,6 +41,6 @@ func (a *app) prepareChatHistoryForBuild(ctx context.Context, userID *int64, ses
 		return nil, nil, err
 	}
 	// Measured in engine preparation after runtime memory and tool context are assembled.
-	eng.SkipInitialSummarization = false
+	eng.SetSkipInitialSummarization(false)
 	return history, summary, nil
 }

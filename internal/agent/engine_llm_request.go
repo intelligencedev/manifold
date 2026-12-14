@@ -25,7 +25,7 @@ type LLMRequestSnapshot struct {
 }
 
 func (e *Engine) emitLLMRequest(ctx context.Context, msgs []llm.Message, schemas []llm.ToolSchema, model string) string {
-	e.renderedEvidence = nil
+	var rendered []memory.RenderedPassage
 	for _, m := range msgs {
 		if !m.CarriesMemory || m.Role != "user" {
 			continue
@@ -38,10 +38,13 @@ func (e *Engine) emitLLMRequest(ctx context.Context, msgs []llm.Message, schemas
 		}
 		for _, p := range e.memoryCandidates {
 			if p.End > 0 && p.End <= common {
-				e.renderedEvidence = append(e.renderedEvidence, p)
+				rendered = append(rendered, p)
 			}
 		}
 		break
+	}
+	if e.OnRenderedEvidence != nil {
+		e.OnRenderedEvidence(rendered)
 	}
 	if e.OnLLMRequest == nil || browser.Used(ctx) {
 		return ""
@@ -142,12 +145,4 @@ func cloneMap(in map[string]any) map[string]any {
 		out[k] = v
 	}
 	return out
-}
-
-// RenderedEvidence returns the Zero-Mem passages present in the last specialist request.
-func (e *Engine) RenderedEvidence() []memory.RenderedPassage {
-	if e == nil {
-		return nil
-	}
-	return append([]memory.RenderedPassage(nil), e.renderedEvidence...)
 }

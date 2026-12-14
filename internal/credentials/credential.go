@@ -11,6 +11,9 @@ type Kind string
 const (
 	KindAPIKey Kind = "api_key"
 	KindOAuth  Kind = "oauth"
+	// KindDetachedAPIKey retains a previous endpoint's encrypted key for
+	// recovery. It must never be selected for authentication.
+	KindDetachedAPIKey Kind = "detached_api_key"
 )
 
 // Credential is the decrypted, versioned payload stored for a provider.
@@ -41,7 +44,7 @@ func APIKeyCredential(key string) Credential {
 // Valid reports whether the credential contains the secret required by its kind.
 func (c Credential) Valid() bool {
 	switch c.Kind {
-	case KindAPIKey:
+	case KindAPIKey, KindDetachedAPIKey:
 		return strings.TrimSpace(c.APIKey) != ""
 	case KindOAuth:
 		return strings.TrimSpace(c.AccessToken) != ""

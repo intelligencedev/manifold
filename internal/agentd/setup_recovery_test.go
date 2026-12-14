@@ -154,3 +154,45 @@ func TestSetupCommitSignals(t *testing.T) {
 		})
 	}
 }
+
+func TestKeylessSetupDoesNotRestoreEarlierKey(t *testing.T) {
+	a, _, mux := newSetupApp(t)
+	dir := t.TempDir()
+	store, err := credentials.NewFileStore(filepath.Join(dir, "credentials.json"), filepath.Join(dir, "key"))
+	require.NoError(t, err)
+	require.NoError(t, store.Save("local", "earlier"))
+	a.primaryCredentialStore = store
+	response := postSetup(t, mux, `{"provider":"local","baseURL":"http://localhost:9090/v1","model":"offline"}`)
+	require.Equal(t, 200, response.Code)
+	require.Empty(t, a.cfg.LLMClient.ActiveAPIKey())
+	reopened, err := credentials.NewFileStore(filepath.Join(dir, "credentials.json"), filepath.Join(dir, "key"))
+	require.NoError(t, err)
+	require.NoError(t, hydratePrimaryCredential(a.cfg, reopened))
+	require.Empty(t, a.cfg.LLMClient.ActiveAPIKey())
+	saved, found, err := reopened.LoadCredential("local")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, "earlier", saved.APIKey)
+	require.NoError(t, reopened.Save("local", "replacement"))
+	require.NoError(t, hydratePrimaryCredential(a.cfg, reopened))
+	require.Equal(t, "replacement", a.cfg.LLMClient.ActiveAPIKey())
+}
+
+func TestKeylessSetupRollback(t *testing.T) {
+	dir := t.TempDir()
+	store, err := credentials.NewFileStore(filepath.Join(dir, "credentials.json"), filepath.Join(dir, "key"))
+	require.NoError(t, err)
+	require.NoError(t, store.Save("local", "earlier"))
+	fail := errors.New("injected")
+	err = commitSetup(store, config.LLMClientConfig{Provider: "local"}, func() error {
+		_, found, err := store.Load("local")
+		require.NoError(t, err)
+		require.False(t, found)
+		return fail
+	})
+	require.ErrorIs(t, err, fail)
+	key, found, err := store.Load("local")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, "earlier", key)
+}

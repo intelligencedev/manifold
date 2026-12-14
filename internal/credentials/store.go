@@ -42,7 +42,7 @@ func NewFileStore(path, keyPath string) (*FileStore, error) {
 	return &FileStore{path: path, keyPath: keyPath}, nil
 }
 
-// Load returns an API key for provider. OAuth records deliberately appear
+// Load returns an API key for provider. Detached and OAuth records appear
 // absent so legacy callers cannot accidentally send bearer tokens as API keys.
 func (s *FileStore) Load(provider string) (string, bool, error) {
 	cred, found, err := s.LoadCredential(provider)
@@ -121,7 +121,7 @@ func (s *FileStore) SaveCredential(provider string, cred Credential) error {
 	if err != nil {
 		return err
 	}
-	if document.Version < credentialStoreVersion && cred.Kind == KindOAuth {
+	if document.Version < credentialStoreVersion && cred.Kind != KindAPIKey {
 		if err := s.upgradeLocked(document, codec); err != nil {
 			return err
 		}

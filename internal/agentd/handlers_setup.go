@@ -489,14 +489,26 @@ func (a *app) persistSetup(cfg *config.Config) error {
 // This legacy pair of files cannot guarantee rollback across process loss.
 func commitSetup(store PrimaryCredentialStore, client config.LLMClientConfig, publish func() error) error {
 	provider, key := client.Provider, client.ActiveAPIKey()
-	if store == nil || key == "" || providerauth.IsOAuthProvider(provider) {
+	if store == nil || providerauth.IsOAuthProvider(provider) {
 		return publish()
 	}
 	prior, found, err := store.LoadCredential(provider)
 	if err != nil {
 		return errSetupRead
 	}
-	if err := store.Save(provider, key); err != nil {
+	if key == "" {
+		// Startup looks up keys by provider alone. Keep the old key for
+		// rollback without authorizing it for the new endpoint.
+		if !found || prior.Kind != credentials.KindAPIKey {
+			return publish()
+		}
+		detached := prior
+		detached.Kind = credentials.KindDetachedAPIKey
+		err = store.SaveCredential(provider, detached)
+	} else {
+		err = store.Save(provider, key)
+	}
+	if err != nil {
 		return errSetupSave
 	}
 	if err := publish(); err != nil {

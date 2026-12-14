@@ -112,7 +112,6 @@ import PulseButton from "@/components/icons/PulseButton.vue";
 import Realtime from "@/components/icons/Realtime.vue";
 import SettingsButton from "@/components/icons/SettingsButton.vue";
 import SpecialistsButton from "@/components/icons/SpecialistsButton.vue";
-import { betaGateEnabled, isNamedRouteGateOpen } from "@/router/gates";
 import MIconButton from "./MIconButton.vue";
 import SidebarItem from "./SidebarItem.vue";
 
@@ -120,77 +119,54 @@ defineEmits<{ toggle: [] }>();
 defineProps<{ collapsed: boolean }>();
 
 type NavItem = { name: string; label: string; glyph: string; icon?: Component };
-const betaEnabled = betaGateEnabled();
 const route = useRoute();
 const router = useRouter();
 const isChatRoute = computed(() => route.name === "chat");
 
-// Every item is declared unconditionally; whether it is shown comes from the
-// route's own `meta.gate`, so adding a gated surface means touching the router
-// and nothing else.
-const allGroups = computed<Array<{ label: string; items: NavItem[] }>>(() => [
-  {
-    label: "Work",
-    items: [
-      { name: "chat", label: "Chat", glyph: "CH", icon: ChatButton },
-      { name: "realtime", label: "Realtime", glyph: "RT", icon: Realtime },
-      {
-        name: "projects",
-        label: "Projects",
-        glyph: "PR",
-        icon: ProjectsButton,
-      },
-    ],
-  },
+// Grouping and icons belong to the sidebar. Navigation names, labels
+// and keyboard-search entries come from the same route metadata.
+const sections = [
+  { label: "Work", names: ["chat", "realtime", "projects"] },
   {
     label: "Build",
-    items: [
-      {
-        name: "specialists",
-        label: "Specialists",
-        glyph: "SP",
-        icon: SpecialistsButton,
-      },
-      {
-        name: "playground",
-        label: "Playground",
-        glyph: "PL",
-        icon: PlaygroundButton,
-      },
-      { name: "mass", label: "MASS", glyph: "MA" },
-      { name: "decisions", label: "Decisions", glyph: "DC" },
-      { name: "flow", label: "Flow", glyph: "FL", icon: FlowButton },
-    ],
+    names: ["specialists", "playground", "mass", "decisions", "flow"],
   },
   {
     label: "Operate",
-    items: [
-      {
-        name: "overview",
-        label: "Overview",
-        glyph: "OV",
-        icon: OverviewButton,
-      },
-      { name: "pulse", label: "Pulse", glyph: "PU", icon: PulseButton },
-      { name: "durable", label: "Durable tasks", glyph: "DU" },
-      { name: "codeqa", label: "Code QA", glyph: "QA" },
-      { name: "beliefs", label: "Beliefs", glyph: "BL" },
-    ],
+    names: ["overview", "pulse", "durable", "codeqa", "beliefs"],
   },
-]);
-
-// A group with every item gated away is dropped entirely rather than rendering
-// a heading over nothing.
-const groups = computed(() =>
-  allGroups.value
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) =>
-        isNamedRouteGateOpen(router.getRoutes(), item.name, betaEnabled),
-      ),
-    }))
-    .filter((group) => group.items.length > 0),
-);
+];
+const icons: Partial<Record<string, Component>> = {
+  chat: ChatButton,
+  realtime: Realtime,
+  projects: ProjectsButton,
+  specialists: SpecialistsButton,
+  playground: PlaygroundButton,
+  flow: FlowButton,
+  overview: OverviewButton,
+  pulse: PulseButton,
+};
+const groups = computed(() => {
+  const routes = new Map(
+    router.getRoutes().map((record) => [record.name, record.meta]),
+  );
+  return sections
+    .map(({ label, names }) => {
+      const items: NavItem[] = [];
+      for (const name of names) {
+        const meta = routes.get(name);
+        if (meta?.nav)
+          items.push({
+            name,
+            label: String(meta.label),
+            glyph: String(meta.glyph),
+            icon: icons[name],
+          });
+      }
+      return { label, items };
+    })
+    .filter((group) => group.items.length > 0);
+});
 
 function isActive(name: string) {
   if (name === "playground")

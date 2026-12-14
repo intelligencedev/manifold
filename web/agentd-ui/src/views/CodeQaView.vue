@@ -94,7 +94,7 @@
           {{ startMutation.isPending.value ? "Starting…" : "Start run" }}
         </button>
       </div>
-      <p v-if="startError" class="col-span-5 text-xs text-danger">
+      <p v-if="startError" role="alert" class="col-span-5 text-xs text-danger">
         {{ startError }}
       </p>
     </form>
@@ -624,9 +624,9 @@ const startMutation = useMutation({
     await queryClient.invalidateQueries({ queryKey: ["codeqa-runs"] });
     await router.push({ name: "codeqa", params: { runId: result.run_id } });
   },
-  onError: (error) => {
+  onError: () => {
     startError.value =
-      error instanceof Error ? error.message : "Failed to start Code QA run";
+      "Could not start the review. Check the repository, project and Git references, then retry.";
   },
 });
 
@@ -748,8 +748,10 @@ onBeforeUnmount(() => {
   stopStreaming?.();
 });
 
-async function launchRun() {
-  await startMutation.mutateAsync({
+function launchRun() {
+  if (startMutation.isPending.value) return;
+  startError.value = "";
+  startMutation.mutate({
     project_id: draft.project_id.trim() || undefined,
     repository_path: draft.repository_path.trim() || undefined,
     base_ref: draft.base_ref.trim() || undefined,

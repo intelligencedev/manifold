@@ -2,8 +2,6 @@
 param(
     [ValidateSet("amd64", "arm64")]
     [string]$Architecture = "amd64",
-    [ValidateSet("stable", "beta")]
-    [string]$FeatureGate = "stable",
     [string]$BuildTags = "forge",
     [switch]$Installer,
     [switch]$SkipFrontend
@@ -44,12 +42,10 @@ if (-not $SkipFrontend) {
         if ($LASTEXITCODE -ne 0) { throw "pnpm install failed with exit code $LASTEXITCODE" }
         & pnpm run lint
         if ($LASTEXITCODE -ne 0) { throw "pnpm lint failed with exit code $LASTEXITCODE" }
-        $env:VITE_MANIFOLD_FEATURE_GATE = $FeatureGate
         & pnpm run build
         if ($LASTEXITCODE -ne 0) { throw "pnpm build failed with exit code $LASTEXITCODE" }
     }
     finally {
-        Remove-Item Env:VITE_MANIFOLD_FEATURE_GATE -ErrorAction SilentlyContinue
         Pop-Location
     }
 

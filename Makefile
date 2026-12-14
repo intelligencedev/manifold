@@ -80,7 +80,6 @@ help:
 	@echo "  make package-desktop-windows # create a Windows NSIS installer"
 	@echo "  make check-desktop-package # inspect the packaged app; DESKTOP_PACKAGE_START=1 also starts it"
 	@echo "  make release-desktop-macos # Developer ID sign, notarize, and package a DMG"
-	@echo "  make build-manifold-beta # build standard Manifold binary with beta UI links"
 	@echo "  make build-agentd       # build Manifold server without refreshing embedded frontend"
 	@echo "  make build-agent        # build only the one-shot agent CLI"
 	@echo "  make frontend           # install frontend deps, lint, then build Vue.js assets"
@@ -240,22 +239,19 @@ FRONTEND_DIR := web/agentd-ui
 FRONTEND_SRC_DIST := $(FRONTEND_DIR)/dist
 FRONTEND_EMBED_DIR := internal/webui/dist
 PNPM := pnpm
-FEATURE_GATE ?= stable
 
 # Opens windows and takes keyboard focus. See tests/desktop/README.md.
 .PHONY: test-desktop-native
 test-desktop-native: frontend
 	MANIFOLD_DESKTOP_NATIVE=1 go test -count=1 -timeout 15m -artifacts -outputdir "$(abspath $(DIST))" -run TestNative -v ./tests/desktop
 
-.PHONY: build-manifold build-manifold-beta build-desktop
+.PHONY: build-manifold build-desktop
 build-manifold: frontend | $(DIST)
 	@echo "Building standard Manifold with Forge backend and embedded frontend using tags '$(FORGE_BUILD_TAGS)' -> $(DIST)/manifold"
 	@rm -f $(DIST)/agentd
 	go build -tags "$(FORGE_BUILD_TAGS)" -o $(DIST)/manifold ./cmd/agentd
 	@echo "Standard Manifold build complete"
 
-build-manifold-beta: FEATURE_GATE := beta
-build-manifold-beta: build-manifold
 
 # The UI's typed calls to the services that cmd/manifold-desktop registers.
 .PHONY: bindings bindings-check
@@ -291,7 +287,7 @@ build-desktop-app-macos: frontend package-chrome-extension | $(DIST)
 
 build-desktop-app-windows: frontend | $(DIST)
 	@echo "Packaging Windows application (windows/$(DESKTOP_WINDOWS_ARCH)) -> $(DIST)/Manifold.exe"
-	powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop-windows.ps1 -Architecture "$(DESKTOP_WINDOWS_ARCH)" -FeatureGate "$(FEATURE_GATE)" -BuildTags "$(FORGE_BUILD_TAGS)" -SkipFrontend
+	powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop-windows.ps1 -Architecture "$(DESKTOP_WINDOWS_ARCH)" -BuildTags "$(FORGE_BUILD_TAGS)" -SkipFrontend
 
 build-desktop-app-universal: DESKTOP_MACOS_ARCH := universal
 build-desktop-app-universal: build-desktop-app-macos
@@ -301,7 +297,7 @@ package-desktop-dmg: build-desktop-app-macos
 
 package-desktop-windows: frontend | $(DIST)
 	@echo "Packaging Windows installer (windows/$(DESKTOP_WINDOWS_ARCH))"
-	powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop-windows.ps1 -Architecture "$(DESKTOP_WINDOWS_ARCH)" -FeatureGate "$(FEATURE_GATE)" -BuildTags "$(FORGE_BUILD_TAGS)" -Installer -SkipFrontend
+	powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop-windows.ps1 -Architecture "$(DESKTOP_WINDOWS_ARCH)" -BuildTags "$(FORGE_BUILD_TAGS)" -Installer -SkipFrontend
 
 # Inspects the packaged app: real UI, bundled skills, Chrome extension, no test
 # support. DESKTOP_PACKAGE_START=1 also launches it on an empty temporary home;
@@ -329,8 +325,8 @@ frontend:
 	cd $(FRONTEND_DIR) && $(PNPM) install --frozen-lockfile
 	@echo "Linting frontend in $(FRONTEND_DIR)"
 	cd $(FRONTEND_DIR) && $(PNPM) run lint
-	@echo "Building frontend in $(FRONTEND_DIR) with feature gate '$(FEATURE_GATE)'"
-	cd $(FRONTEND_DIR) && VITE_MANIFOLD_FEATURE_GATE=$(FEATURE_GATE) $(PNPM) run build
+	@echo "Building frontend in $(FRONTEND_DIR)"
+	cd $(FRONTEND_DIR) && $(PNPM) run build
 	@if [ ! -d "$(FRONTEND_SRC_DIST)" ]; then \
 		echo "Frontend build output not found at $(FRONTEND_SRC_DIST)"; \
 		exit 1; \

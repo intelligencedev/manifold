@@ -73,8 +73,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
-import { betaGateEnabled, visibleNavRoutes } from "@/router/gates";
-
 type CommandItem = {
   name: string;
   label: string;
@@ -92,10 +90,11 @@ const query = ref("");
 const inputRef = ref<HTMLInputElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
 const previousActive = ref<HTMLElement | null>(null);
-const betaEnabled = betaGateEnabled();
 
 const items = computed<CommandItem[]>(() =>
-  visibleNavRoutes(router.getRoutes(), betaEnabled)
+  router
+    .getRoutes()
+    .filter((record) => record.meta.nav && typeof record.name === "string")
     .map((record) => ({
       name: record.name as string,
       label: String(record.meta.label ?? record.name),

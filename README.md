@@ -143,19 +143,6 @@ For the full deployment walkthrough, see:
 
 ## Developers
 
-### Frontend feature gates
-
-`make build-manifold` is the standard host build for Manifold. It builds `dist/manifold` with the Forge backend, embedded frontend, and stable UI feature gate. Stable builds do render frontend undocumented features still in active development.
-
-To build the same backend and embedded frontend with beta UI links enabled, use either command:
-
-```bash
-make build-manifold-beta
-make build-manifold FEATURE_GATE=beta
-```
-
-The build passes `FEATURE_GATE` through to Vite as `VITE_MANIFOLD_FEATURE_GATE`.
-
 ### Release packages
 
 Release artifacts are zip files that contain the runtime `manifold` binary and the example configuration files needed to bootstrap a deployment:

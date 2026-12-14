@@ -135,6 +135,9 @@ func TestNative(t *testing.T) {
 			{"Specialists", Heading, "Specialists & Teams"},
 			{"Pulse", Heading, "Scheduled tasks"},
 			{"MASS", Heading, "MASS studies"},
+			{"Flow", Button, "Validate"},
+			{"Code QA", Button, "New run"},
+			{"Beliefs", Heading, "Belief operations"},
 		} {
 			require.NoError(t, a.press(Link, view.link, readyTimeout))
 			require.NoError(t, a.waitFor(view.role, view.name, readyTimeout))

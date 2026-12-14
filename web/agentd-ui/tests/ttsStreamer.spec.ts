@@ -43,6 +43,32 @@ afterEach(() => {
 });
 
 describe("SupertonicStreamer", () => {
+  it("closes the playback context exactly once on disposal", async () => {
+    const ctx = Object.assign(new FakeAudioContext(), {
+      close: vi.fn(async () => {}),
+    });
+    Object.defineProperty(window, "AudioContext", {
+      configurable: true,
+      value: class {
+        constructor() {
+          return ctx;
+        }
+      },
+    });
+    const streamer = new SupertonicStreamer({
+      getSettings: () => ({
+        defaultEnabled: true,
+        streamChunking: "sentence",
+        sessionEnabled: {},
+      }),
+      isEnabledForSession: () => true,
+    });
+    await streamer.unlockAudio();
+    streamer.dispose();
+    streamer.dispose();
+    expect(ctx.close).toHaveBeenCalledOnce();
+  });
+
   it("schedules each streamed PCM chunk as soon as it arrives", async () => {
     const audioContext = new FakeAudioContext();
     Object.defineProperty(window, "AudioContext", {
@@ -276,6 +302,102 @@ describe("SupertonicStreamer chunking modes", () => {
     });
   }
 
+  it("withdraws rejected speech even when synthesis is already in flight", async () => {
+    const streamer = mountStreamer("sentence");
+    const rejected = "This response is rejected.";
+    streamer.pushDelta("s", "m", rejected);
+    const { signal } = engineMock.synthesizeStream.mock.calls[0][0];
+    streamer.rollback("s", "m", rejected.length);
+    expect(signal.aborted).toBe(true);
+    streamer.finalize("s", "m", "Corrected.");
+    await vi.waitFor(() =>
+      expect(engineMock.synthesizeStream).toHaveBeenCalledTimes(2),
+    );
+    expect(engineMock.synthesizeStream.mock.calls[1][0].text).toBe(
+      "Corrected.",
+    );
+    streamer.stop();
+  });
+
+  it("holds back synthesis when playback stalls and frees the reader on stop", async () => {
+    vi.useFakeTimers();
+    const ctx = new FakeAudioContext();
+    const streamer = mountStreamer("sentence");
+    Object.defineProperty(window, "AudioContext", {
+      configurable: true,
+      value: class {
+        constructor() {
+          return ctx;
+        }
+      },
+    });
+    ctx.createBuffer.mockReturnValue({ duration: 1, copyToChannel: vi.fn() });
+    const done = vi.fn();
+    engineMock.synthesizeStream.mockImplementation(
+      async ({ signal }, onChunk) => {
+        for (let i = 0; i < 500 && !signal.aborted; ++i)
+          await onChunk(new Float32Array([0.5]), 8000);
+        done();
+      },
+    );
+    try {
+      streamer.finalize("s", "m", "Speak this.");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(ctx.source.start).toHaveBeenCalledTimes(3);
+      expect(done).not.toHaveBeenCalled();
+      ctx.currentTime += 1;
+      await vi.advanceTimersByTimeAsync(100);
+      expect(ctx.source.start).toHaveBeenCalledTimes(4);
+      streamer.stop();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(done).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      streamer.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("never lets an old barge-in timer stop a newer response", async () => {
+    vi.useFakeTimers();
+    const ctx = new FakeAudioContext();
+    const streamer = mountStreamer("sentence");
+    Object.defineProperty(window, "AudioContext", {
+      configurable: true,
+      value: class {
+        constructor() {
+          return ctx;
+        }
+      },
+    });
+    try {
+      streamer.finalize("s", "first", "First");
+      await vi.advanceTimersByTimeAsync(1);
+      const draining = streamer.gracefulStop("s");
+      streamer.finalize("s", "second", "Next");
+      await vi.advanceTimersByTimeAsync(1);
+      ctx.currentTime += 1;
+      await vi.advanceTimersByTimeAsync(200);
+      await draining;
+      expect(ctx.source.start).toHaveBeenCalledTimes(2);
+      expect(ctx.source.stop).toHaveBeenCalledTimes(1);
+    } finally {
+      streamer.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops oversized speech once without resurrecting it on final", async () => {
+    const streamer = mountStreamer("message");
+    const large = "word ".repeat(20000);
+    streamer.pushDelta("s", "m", large);
+    streamer.pushDelta("s", "m", "small");
+    streamer.finalize("s", "m", large);
+    expect(engineMock.synthesizeStream).not.toHaveBeenCalled();
+    streamer.finalize("s", "next", "Small");
+    expect(engineMock.synthesizeStream).toHaveBeenCalledOnce();
+    streamer.stop();
+  });
   const reply = "First sentence here. Second sentence here. Third one here.";
 
   it("sends one request per sentence by default", async () => {

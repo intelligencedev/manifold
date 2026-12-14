@@ -1,12 +1,16 @@
-// @ts-nocheck
 import { routeSpeech } from "@/lib/audioOutput";
 import { serverEngine as supertonicEngine } from "./serverEngine";
 import type { SupertonicTtsSettings } from "./settings";
+
+const maxSpeechChars = 64 * 1024;
+const playbackAheadSec = 3;
+const maxSources = 128;
 
 type StreamerOptions = {
   getSettings: () => SupertonicTtsSettings;
   isEnabledForSession: (sessionId: string) => boolean;
   isRealtimeSession?: (sessionId: string) => boolean;
+  onPlaybackError?: (message: string) => void;
   onPlaybackStateChange?: (sessionId: string, speaking: boolean) => void;
 };
 
@@ -16,10 +20,9 @@ type ActiveStream = {
   buffer: string;
   spokenLength: number;
   finalized: boolean;
-  queue: string[];
+  flushThrough: number;
   abort: AbortController;
   running: boolean;
-  generation: number;
   flushTimer?: ReturnType<typeof setTimeout>;
 };
 
@@ -39,7 +42,6 @@ export class SupertonicStreamer {
   private scheduled: ScheduledSource[] = [];
   private speakingSessions = new Set<string>();
   private options: StreamerOptions;
-  private generation = 0;
 
   constructor(options: StreamerOptions) {
     this.options = options;
@@ -53,10 +55,9 @@ export class SupertonicStreamer {
       buffer: "",
       spokenLength: 0,
       finalized: false,
-      queue: [],
+      flushThrough: 0,
       abort: new AbortController(),
       running: false,
-      generation: ++this.generation,
     };
     this.streams.set(sessionId, stream);
   }
@@ -69,8 +70,12 @@ export class SupertonicStreamer {
       this.begin(sessionId, messageId);
       stream = this.streams.get(sessionId)!;
     }
+    if (stream.finalized) return;
+    if (stream.buffer.length + delta.length > maxSpeechChars) {
+      this.rejectOversize(stream);
+      return;
+    }
     stream.buffer += delta;
-    this.enqueueReady(stream, false);
     void this.pump(stream);
     this.scheduleRealtimeFlush(stream);
   }
@@ -81,34 +86,48 @@ export class SupertonicStreamer {
     if (!stream || stream.messageId !== messageId) {
       this.begin(sessionId, messageId);
       stream = this.streams.get(sessionId)!;
-      if (fullText) stream.buffer = fullText;
-    } else if (fullText && fullText.length >= stream.buffer.length) {
+    }
+    if (stream.finalized) return;
+    if (fullText && fullText.length > maxSpeechChars) {
+      this.rejectOversize(stream);
+      return;
+    }
+    if (fullText && fullText.length >= stream.buffer.length) {
       stream.buffer = fullText;
     }
     if (stream.flushTimer) clearTimeout(stream.flushTimer);
     stream.flushTimer = undefined;
     stream.finalized = true;
-    this.enqueueReady(stream, true);
     void this.pump(stream);
   }
 
-  /**
-   * Discard the last `chars` characters of buffered text for a message that
-   * the harness rejected. Trims the buffer, clamps the spoken cursor, and drops
-   * any not-yet-synthesized chunks derived from the rejected text. Audio that
-   * already started playing cannot be recalled — but in the chat (guarded_chat)
-   * flow the spoken final answer is never rejected, so this is a rare cleanup.
-   */
+  private rejectOversize(stream: ActiveStream) {
+    this.stop(stream.sessionId);
+    // Keep only the message identity so a late final cannot replay a suffix.
+    stream.buffer = "";
+    stream.finalized = true;
+    this.streams.set(stream.sessionId, stream);
+    this.options.onPlaybackError?.(
+      "Reply too long for speech. Read it in chat.",
+    );
+  }
+
   rollback(sessionId: string, messageId: string, chars: number) {
     if (chars <= 0) return;
     const stream = this.streams.get(sessionId);
-    if (!stream || stream.messageId !== messageId) return;
-    const newLength = Math.max(0, stream.buffer.length - chars);
-    stream.buffer = stream.buffer.slice(0, newLength);
-    stream.spokenLength = Math.min(stream.spokenLength, stream.buffer.length);
-    // Queued chunks were extracted from the (now-trimmed) tail; drop the ones
-    // that have not been synthesized yet so the rejected text is not spoken.
-    stream.queue = [];
+    if (!stream || stream.messageId !== messageId || stream.finalized) return;
+    const length = Math.max(0, stream.buffer.length - chars);
+    stream.buffer = stream.buffer.slice(0, length);
+    stream.flushThrough = Math.min(length, stream.flushThrough);
+    if (length < stream.spokenLength) {
+      // Previously accepted text is already in synthesis or scheduled. Silence
+      // it immediately and continue at the correction without repeating it.
+      this.begin(sessionId, messageId);
+      const replacement = this.streams.get(sessionId)!;
+      replacement.buffer = stream.buffer;
+      replacement.spokenLength = length;
+      return;
+    }
     this.scheduleRealtimeFlush(stream);
   }
 
@@ -160,7 +179,6 @@ export class SupertonicStreamer {
     if (stream) {
       if (stream.flushTimer) clearTimeout(stream.flushTimer);
       stream.flushTimer = undefined;
-      stream.queue = [];
       stream.finalized = true;
       // Abort in-flight synthesis so later sentences are never queued.
       stream.abort.abort();
@@ -179,14 +197,16 @@ export class SupertonicStreamer {
       remaining.reduce((latest, entry) => Math.max(latest, entry.endAt), 0) +
       0.08;
 
+    // A suspended context has a stationary audio clock.
+    const until = performance.now() + 1000 * (playbackAheadSec + 2);
     return new Promise((resolve) => {
       const poll = () => {
-        if (!this.scheduled.some((entry) => entry.sessionId === sessionId)) {
+        if (!remaining.some((entry) => this.scheduled.includes(entry))) {
           resolve();
           return;
         }
         const now = this.audioCtx?.currentTime || 0;
-        if (now >= deadline) {
+        if (now >= deadline || performance.now() >= until) {
           // Safety net so a stuck buffer cannot block the next user turn.
           this.stop(sessionId);
           resolve();
@@ -196,6 +216,13 @@ export class SupertonicStreamer {
       };
       poll();
     });
+  }
+
+  dispose() {
+    this.stop();
+    const ctx = this.audioCtx;
+    this.audioCtx = null;
+    if (ctx && ctx.state !== "closed") void ctx.close().catch(() => {});
   }
 
   async unlockAudio() {
@@ -216,39 +243,27 @@ export class SupertonicStreamer {
     return this.options.getSettings().streamChunking === "message";
   }
 
-  private enqueueReady(stream: ActiveStream, forceTail: boolean) {
+  // Pull one chunk only when synthesis can accept it. The transcript is the
+  // only queue, so rollback cannot leave separate copies waiting for playback.
+  private nextChunk(stream: ActiveStream): string {
     const remaining = stream.buffer.slice(stream.spokenLength);
-    if (!remaining.trim()) return;
-    if (!forceTail && this.speaksWholeMessage()) return;
-
-    if (forceTail) {
-      const text = remaining.trim();
-      if (text) {
-        stream.queue.push(text);
-        stream.spokenLength = stream.buffer.length;
-      }
-      return;
+    if (!remaining.trim()) return "";
+    let end = 0;
+    if (this.speaksWholeMessage()) {
+      if (!stream.finalized) return "";
+      end = remaining.length;
+    } else {
+      const sentence = remaining.match(/^[\s\S]{12,}?[.!?…](?:\s+|$)/u);
+      if (sentence) end = sentence[0].length;
+      else if (remaining.length >= 220) {
+        const cut = remaining.lastIndexOf(" ", 200);
+        end = cut > 40 ? cut : 200;
+      } else if (stream.finalized) end = remaining.length;
+      else if (stream.flushThrough > stream.spokenLength)
+        end = stream.flushThrough - stream.spokenLength;
     }
-
-    // Prefer completed sentences; fall back to long clause chunks.
-    const sentenceMatch = remaining.match(/^([\s\S]{12,}?[.!?…])(?:\s+|$)/u);
-    if (sentenceMatch) {
-      const chunk = sentenceMatch[1].trim();
-      if (chunk) stream.queue.push(chunk);
-      stream.spokenLength += sentenceMatch[0].length;
-      // Keep draining if more complete sentences are already buffered.
-      this.enqueueReady(stream, false);
-      return;
-    }
-
-    if (remaining.length >= 220) {
-      const cut = remaining.lastIndexOf(" ", 200);
-      const end = cut > 40 ? cut : 200;
-      const chunk = remaining.slice(0, end).trim();
-      if (chunk) stream.queue.push(chunk);
-      stream.spokenLength += end;
-      this.enqueueReady(stream, false);
-    }
+    stream.spokenLength += end;
+    return remaining.slice(0, end).trim();
   }
 
   private scheduleRealtimeFlush(stream: ActiveStream) {
@@ -267,8 +282,7 @@ export class SupertonicStreamer {
       const clause = remaining.slice(0, lastWhitespace + 1).trim();
       const words = clause.split(/\s+/u).filter(Boolean);
       if (clause.length < 18 && words.length < 4) return;
-      stream.queue.push(clause);
-      stream.spokenLength += lastWhitespace + 1;
+      stream.flushThrough = stream.spokenLength + lastWhitespace + 1;
       void this.pump(stream);
     }, 140);
   }
@@ -278,27 +292,21 @@ export class SupertonicStreamer {
     stream.running = true;
     try {
       while (!stream.abort.signal.aborted) {
-        const next = stream.queue.shift();
-        if (!next) {
-          if (stream.finalized) break;
-          break;
-        }
+        const next = this.nextChunk(stream);
+        if (!next) break;
         await this.speakChunk(stream, next);
+      }
+    } catch {
+      // The stream reader rejects on abort, including normal barge-in.
+      if (!stream.abort.signal.aborted) {
+        this.stop(stream.sessionId);
+        this.options.onPlaybackError?.(
+          "Speech playback stopped. Check the audio device.",
+        );
       }
     } finally {
       stream.running = false;
-      // If more work arrived while speaking, continue.
-      if (
-        !stream.abort.signal.aborted &&
-        (stream.queue.length > 0 ||
-          (!stream.finalized &&
-            stream.buffer.length - stream.spokenLength >= 12))
-      ) {
-        this.enqueueReady(stream, stream.finalized);
-        if (stream.queue.length) void this.pump(stream);
-      } else if (stream.finalized && stream.queue.length === 0) {
-        // leave stream entry until next message starts
-      }
+      if (stream.finalized) stream.buffer = "";
     }
   }
 
@@ -331,11 +339,11 @@ export class SupertonicStreamer {
       this.audioCtx = new Ctx();
       this.playHead = this.audioCtx.currentTime;
     }
-    if (this.audioCtx.state === "suspended") {
-      await this.audioCtx.resume();
-    }
-    await routeSpeech(this.audioCtx);
-    return this.audioCtx;
+    const ctx = this.audioCtx;
+    if (ctx.state === "suspended") await ctx.resume();
+    if (ctx !== this.audioCtx) throw new DOMException("Stopped", "AbortError");
+    await routeSpeech(ctx);
+    return ctx;
   }
 
   private async enqueueAudio(
@@ -347,6 +355,34 @@ export class SupertonicStreamer {
     const ctx = await this.ensureAudioContext();
     if (signal.aborted) return;
 
+    // Backpressure reaches the stream reader. Also bound the number of
+    // sources for backends that deliver many very short frames.
+    for (let offset = 0; offset < samples.length; offset += sampleRate) {
+      const deadline = performance.now() + 8000;
+      while (
+        this.scheduled.length >= maxSources ||
+        this.playHead - ctx.currentTime >= playbackAheadSec
+      ) {
+        if (signal.aborted) return;
+        if (performance.now() >= deadline) throw new Error("Playback stalled");
+        await new Promise<void>((resolve) => setTimeout(resolve, 25));
+      }
+      if (signal.aborted) return;
+      this.schedule(
+        ctx,
+        sessionId,
+        samples.subarray(offset, offset + sampleRate),
+        sampleRate,
+      );
+    }
+  }
+
+  private schedule(
+    ctx: AudioContext,
+    sessionId: string,
+    samples: Float32Array,
+    sampleRate: number,
+  ) {
     const buffer = ctx.createBuffer(1, samples.length, sampleRate);
     const channel = new Float32Array(samples);
     buffer.copyToChannel(channel, 0);

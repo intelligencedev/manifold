@@ -1,4 +1,4 @@
-import { computed, ref } from "vue";
+import { computed, onScopeDispose, ref } from "vue";
 import { defineStore } from "pinia";
 import {
   defaultSupertonicTtsSettings,
@@ -15,6 +15,7 @@ import { SupertonicStreamer } from "@/lib/tts/supertonic/streamer";
 export const useTtsStore = defineStore("supertonic-tts", () => {
   const settings = ref<SupertonicTtsSettings>(loadSupertonicTtsSettings());
   const engineStatus = ref<EngineStatus>(supertonicEngine.getStatus());
+  const playbackError = ref("");
   const engineError = ref("");
   const realtimeSessions = ref<Record<string, boolean>>({});
   const speakingSessions = ref<Record<string, boolean>>({});
@@ -24,7 +25,11 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
     isEnabledForSession: (sessionId: string) => isEnabledForSession(sessionId),
     isRealtimeSession: (sessionId: string) =>
       Boolean(realtimeSessions.value[sessionId]),
+    onPlaybackError: (message) => {
+      playbackError.value = message;
+    },
     onPlaybackStateChange: (sessionId: string, speaking: boolean) => {
+      if (speaking) playbackError.value = "";
       speakingSessions.value = {
         ...speakingSessions.value,
         [sessionId]: speaking,
@@ -33,11 +38,13 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
   });
 
   if (typeof window !== "undefined") {
-    supertonicEngine.onStatus((status) => {
+    const unsubscribe = supertonicEngine.onStatus((status) => {
       engineStatus.value = status;
       engineError.value = supertonicEngine.getError();
     });
+    onScopeDispose(unsubscribe);
   }
+  onScopeDispose(() => streamer.dispose());
 
   /**
    * Pulls the server's tts.defaultEnabled. Speech settings are server-owned, so
@@ -143,10 +150,12 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
 
   // The host renders on demand, so there is no download or warm-up to report:
   // the engine is ready until a request fails.
-  const statusLabel = computed(() =>
-    engineStatus.value === "error"
-      ? engineError.value || "TTS backend error"
-      : "Ready",
+  const statusLabel = computed(
+    () =>
+      playbackError.value ||
+      (engineStatus.value === "error"
+        ? engineError.value || "TTS backend error"
+        : "Ready"),
   );
 
   return {

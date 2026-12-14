@@ -14,6 +14,16 @@ func Validate(e Entry) error {
 	if e.Event == nil {
 		return errors.New("signals: nil event")
 	}
+	// Pointers and types embedding an event also satisfy Event, but may be
+	// nil, mutable or carry additional fields. Reject them before calling any
+	// methods, including Name on an error path.
+	switch e.Event.(type) {
+	case LaunchStarted, LaunchPhaseEnded, LaunchEnded, SetupStepEnded,
+		RunStarted, RunStateChanged, RunFirstVisible, RunEnded,
+		AttemptStarted, AttemptFirstContent, AttemptEnded:
+	default:
+		return errors.New("signals: expected a catalog event value")
+	}
 	if e.Time.IsZero() {
 		return invalid(e.Event, "time is not set")
 	}

@@ -51,12 +51,17 @@ type Composition struct {
 // maxModelLen bounds a model name.
 const maxModelLen = 128
 
-// CleanModel returns a model name that is safe to record. A local model is
+// CleanModel normalizes a configured model name and drops URLs. A local model is
 // often configured as a file path; only its last element is kept. Characters
 // outside ASCII letters, digits and "._:/@+-" become '_', and the result is
 // cut to 128 bytes.
 func CleanModel(name string) string {
 	name = strings.TrimSpace(name)
+	// Reject URLs before replacing punctuation. Scrubbing a delimiter does
+	// nothing to protect credentials in the authority, path or query.
+	if strings.Contains(name, "://") || strings.HasPrefix(name, "//") {
+		return ""
+	}
 	if looksLikePath(name) {
 		name = name[strings.LastIndexAny(name, `/\`)+1:]
 	}

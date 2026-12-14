@@ -53,3 +53,10 @@ func TestCleanModel(t *testing.T) {
 		})
 	}
 }
+
+func TestCleanModelDropsURLs(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{"https://api.invalid/model", "https://user:secret@api.invalid/model?token=fixture", "//user:secret@host.invalid/model", "file:///private/fixture"} {
+		assert.Empty(t, CleanModel(raw))
+	}
+}

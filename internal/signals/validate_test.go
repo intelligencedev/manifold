@@ -163,3 +163,16 @@ func TestNewEntryReadsTheContextAndUsesUTC(t *testing.T) {
 	var none context.Context
 	assert.Equal(t, Correlation{}, NewEntry(none, testTime, LaunchStarted{}).Correlation)
 }
+
+// Pointer method sets and embedding can satisfy Event without supplying an
+// immutable event value. Never invoke their methods during validation.
+func TestValidateRequiresCatalogValues(t *testing.T) {
+	t.Parallel()
+	type extended struct {
+		LaunchStarted
+		Private string
+	}
+	for _, event := range []Event{extended{Private: "fixture-private"}, &LaunchStarted{}, (*LaunchStarted)(nil)} {
+		assert.Error(t, Validate(entry(Correlation{}, event)))
+	}
+}

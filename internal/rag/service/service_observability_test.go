@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"manifold/internal/config"
@@ -9,6 +10,8 @@ import (
 	"manifold/internal/persistence/databases"
 	"manifold/internal/rag/obs"
 	"manifold/internal/rag/retrieve"
+
+	"github.com/stretchr/testify/require"
 )
 
 type captureEmbedder struct {
@@ -199,4 +202,23 @@ func TestRetrieve_DefaultsToHybridRRFWhenRerankingInactive(t *testing.T) {
 	if !seen["chunk:doc:lexical:0"] || !seen["chunk:doc:semantic:0"] {
 		t.Fatalf("expected hybrid lexical/vector results, got %#v", resp.Items)
 	}
+}
+
+func TestScopedRetrievalDoesNotHydrateOtherProjects(t *testing.T) {
+	ctx := t.Context()
+	search := databases.NewMemorySearch()
+	require.NoError(t, search.Index(ctx, "chunk", "other-project-text", map[string]string{"project_id": "other"}))
+	require.NoError(t, search.Index(ctx, "doc", "document", map[string]string{"project_id": "other", "title": "other-project-title"}))
+	s := New(databases.Manager{Search: search})
+	rr := new(captureReranker)
+	s.rerank = rr
+	opt := retrieve.RetrieveOptions{K: 5, Filter: map[string]string{"project_id": "this"}, IncludeText: true, IncludeSnippet: true, Rerank: true}
+	plan := retrieve.BuildQueryPlan(ctx, "text", opt)
+	items := []retrieve.RetrievedItem{{ID: "chunk", DocID: "doc", Metadata: map[string]string{"project_id": "this"}}}
+	enriched, _, _, err := s.augmentAndAssembleRetrieve(ctx, "text", opt, plan, items)
+	require.NoError(t, err)
+	require.NotContains(t, fmt.Sprint(rr.items), "other-project")
+	packed, _ := s.packageRetrieveItems(ctx, plan, opt, items)
+	require.NotContains(t, fmt.Sprint(packed), "other-project")
+	require.NotContains(t, fmt.Sprint(enriched), "other-project")
 }

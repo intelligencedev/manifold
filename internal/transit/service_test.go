@@ -9,6 +9,8 @@ import (
 	"manifold/internal/embedding"
 	"manifold/internal/persistence/databases"
 	transit "manifold/internal/transit"
+
+	"github.com/stretchr/testify/require"
 )
 
 type recordingTransitEmbedder struct {
@@ -316,5 +318,26 @@ func TestServiceVectorSearchUsesQueryInstructionAndRawRecordEmbedding(t *testing
 	}
 	if !strings.HasPrefix(recorder.texts[1], "Instruct: "+embedding.DefaultTransitQueryInstruction+"\nQuery: durable shared") {
 		t.Fatalf("expected formatted transit query embedding, got %q", recorder.texts[1])
+	}
+}
+
+type mixedScopeStore struct{ transit.Store }
+
+func (mixedScopeStore) SearchText(context.Context, int64, transit.SearchRequest) ([]transit.SearchCandidate, error) {
+	return []transit.SearchCandidate{
+		{Record: transit.Record{KeyName: "one/b", TenantID: 1}},
+		{Record: transit.Record{KeyName: "two/a", TenantID: 1}},
+		{Record: transit.Record{KeyName: "one/foreign", TenantID: 2}},
+		{Record: transit.Record{KeyName: "one/a", TenantID: 1}},
+	}, nil
+}
+func TestTransitRechecksScopeBeforeRanking(t *testing.T) {
+	service := transit.NewService(transit.ServiceConfig{Store: mixedScopeStore{}})
+	for _, query := range []string{"", "query"} {
+		hits, err := service.SearchMemories(t.Context(), 1, transit.SearchRequest{Query: query, Prefix: "one/"})
+		require.NoError(t, err)
+		require.Len(t, hits, 2)
+		require.Equal(t, "one/a", hits[0].Record.KeyName)
+		require.Equal(t, "one/b", hits[1].Record.KeyName)
 	}
 }

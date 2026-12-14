@@ -74,7 +74,7 @@ func concatRetrieveItems(ftRes []databases.SearchResult, vecRes []databases.Vect
 
 func (s *Service) augmentAndAssembleRetrieve(ctx context.Context, q string, opt retrieve.RetrieveOptions, plan retrieve.QueryPlan, items []retrieve.RetrievedItem) ([]retrieve.RetrievedItem, map[string]any, map[string]any, error) {
 	if opt.Rerank && s.rerank != nil {
-		items = s.hydrateRerankText(ctx, items)
+		items = hydrateRerankText(ctx, s.scopedSearch(plan), items)
 	}
 	items, magmaGraphDbg, err := s.maybeAugmentMagmaGraph(ctx, q, opt, plan, items)
 	if err != nil {
@@ -119,13 +119,14 @@ func (s *Service) recordAssembleMetrics(tenant string, addDbg map[string]any) {
 
 func (s *Service) packageRetrieveItems(ctx context.Context, plan retrieve.QueryPlan, opt retrieve.RetrieveOptions, items []retrieve.RetrievedItem) ([]retrieve.RetrievedItem, int64) {
 	pkgStart := s.clock.Now()
+	search := s.scopedSearch(plan)
 	if opt.IncludeSnippet {
-		items = retrieve.GenerateSnippets(ctx, s.search, items, retrieve.SnippetOptions{Lang: plan.Lang, Query: plan.Query})
+		items = retrieve.GenerateSnippets(ctx, search, items, retrieve.SnippetOptions{Lang: plan.Lang, Query: plan.Query})
 	}
 	if opt.IncludeText && s.search != nil {
-		items = s.fillRetrieveText(ctx, items)
+		items = fillRetrieveText(ctx, search, items)
 	}
-	items = retrieve.AttachDocMetadata(ctx, s.search, items)
+	items = retrieve.AttachDocMetadata(ctx, search, items)
 	ensureRetrieveExplanations(items)
 	pkgMS := ms(s.clock.Now().Sub(pkgStart))
 	s.metrics.ObserveHistogram("retrieval_stage_ms", float64(pkgMS), map[string]string{"stage": "package", "tenant": plan.Tenant})
@@ -135,12 +136,12 @@ func (s *Service) packageRetrieveItems(ctx context.Context, plan retrieve.QueryP
 	return items, pkgMS
 }
 
-func (s *Service) fillRetrieveText(ctx context.Context, items []retrieve.RetrievedItem) []retrieve.RetrievedItem {
+func fillRetrieveText(ctx context.Context, search databases.FullTextSearch, items []retrieve.RetrievedItem) []retrieve.RetrievedItem {
 	for i := range items {
 		if items[i].Text != "" {
 			continue
 		}
-		if doc, ok, _ := s.search.GetByID(ctx, items[i].ID); ok {
+		if doc, ok, _ := search.GetByID(ctx, items[i].ID); ok {
 			items[i].Text = doc.Text
 		}
 	}
@@ -209,4 +210,25 @@ func addRetrieveDiagnostics(debug map[string]any, addDbg map[string]any, magmaGr
 	if rv, ok := addDbg["rerank_ms"]; ok {
 		dm["rerank_ms"] = rv
 	}
+}
+
+// A vector hit can outlive its source. Recheck the current document before
+// returning text, building snippets, or sending any text to the reranker.
+type scopedLookup struct {
+	databases.FullTextSearch
+	plan retrieve.QueryPlan
+}
+
+func (s *Service) scopedSearch(plan retrieve.QueryPlan) databases.FullTextSearch {
+	if s.search == nil || plan.InScope(nil) {
+		return s.search
+	}
+	return scopedLookup{s.search, plan}
+}
+func (s scopedLookup) GetByID(ctx context.Context, id string) (databases.SearchResult, bool, error) {
+	doc, ok, err := s.FullTextSearch.GetByID(ctx, id)
+	if err != nil || !ok || doc.ID != id || !s.plan.InScope(doc.Metadata) {
+		return databases.SearchResult{}, false, err
+	}
+	return doc, true, nil
 }

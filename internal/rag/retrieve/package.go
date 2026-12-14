@@ -2,6 +2,7 @@ package retrieve
 
 import (
 	"context"
+	"slices"
 	"time"
 )
 
@@ -28,13 +29,15 @@ func AssembleResults(ctx context.Context, g GraphFacade, rr Reranker, plan Query
 		}
 	}
 
+	outside := func(item RetrievedItem) bool { return !plan.InScope(item.Metadata) }
+	items = slices.DeleteFunc(items, outside)
 	if opt.Rerank && rr != nil {
 		t0 := time.Now()
 		out, err := rr.Rerank(ctx, plan.Query, items)
 		if err != nil {
 			return items, debug, err
 		}
-		items = out
+		items = slices.DeleteFunc(out, outside)
 		debug["rerank_ms"] = time.Since(t0).Milliseconds()
 	}
 

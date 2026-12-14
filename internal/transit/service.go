@@ -210,19 +210,16 @@ func (s *Service) collectSearch(ctx context.Context, tenantID int64, req SearchR
 		merged[candidate.Record.KeyName] = candidate
 	}
 
-	if strings.TrimSpace(req.Query) == "" {
-		return rankCandidates(merged, req.Limit), nil
+	if strings.TrimSpace(req.Query) != "" {
+		s.mergeSearchIndexResults(ctx, tenantID, req, merged)
+		s.mergeVectorSearchResults(ctx, tenantID, req, merged)
 	}
-
-	s.mergeSearchIndexResults(ctx, tenantID, req, merged)
-	s.mergeVectorSearchResults(ctx, tenantID, req, merged)
-
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	for key, candidate := range merged {
-		if candidate.Record.KeyName == "" {
-			delete(merged, key)
-			continue
-		}
-		if !matchesTimeFilter(candidate.Record, req) {
+		record := candidate.Record
+		if key == "" || record.KeyName != key || record.TenantID != tenantID || !strings.HasPrefix(key, req.Prefix) || !matchesTimeFilter(record, req) {
 			delete(merged, key)
 		}
 	}
@@ -291,7 +288,10 @@ func (s *Service) hydrateCandidates(ctx context.Context, tenantID int64, keys []
 		return
 	}
 	for _, record := range records {
-		candidate := merged[record.KeyName]
+		candidate, ok := merged[record.KeyName]
+		if !ok || record.TenantID != tenantID {
+			continue
+		}
 		candidate.Record = record
 		merged[record.KeyName] = candidate
 	}
@@ -304,6 +304,9 @@ func rankCandidates(merged map[string]SearchCandidate, limit int) []SearchCandid
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Score == out[j].Score {
+			if out[i].Record.UpdatedAt.Equal(out[j].Record.UpdatedAt) {
+				return out[i].Record.KeyName < out[j].Record.KeyName
+			}
 			return out[i].Record.UpdatedAt.After(out[j].Record.UpdatedAt)
 		}
 		return out[i].Score > out[j].Score

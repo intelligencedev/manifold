@@ -38,12 +38,19 @@ func BuildQueryPlan(ctx context.Context, q string, opt RetrieveOptions) QueryPla
 	// Defensive: only allow up to maxFilterEntries nonempty entries in the filters map,
 	// regardless of the size of opt.Filter, to prevent excessive allocation or overflow.
 	entriesAdded := 0
-	filters := make(map[string]string, maxFilterEntries+2)
+	filters := make(map[string]string, min(len(opt.Filter), maxFilterEntries)+2)
+	// Scope constraints cannot be lost to map iteration order or filter limits.
+	for _, key := range scopeKeys {
+		if value := opt.Filter[key]; value != "" {
+			filters[key] = value
+			entriesAdded++
+		}
+	}
 	for k, v := range opt.Filter {
 		if entriesAdded >= maxFilterEntries {
 			break
 		}
-		if v != "" {
+		if v != "" && filters[k] == "" {
 			filters[k] = v
 			entriesAdded++
 		}
@@ -136,4 +143,20 @@ func splitBudgets(k int, opt RetrieveOptions) (int, int) {
 		ft = k - 1
 	}
 	return ft, vc
+}
+
+var scopeKeys = [...]string{"tenant", "tenant_id", "user_id", "project_id", "objective_id"}
+
+// InScope checks ownership independently of search adapter capabilities.
+// Missing scope metadata cannot substantiate a scoped match.
+func (p QueryPlan) InScope(metadata map[string]string) bool {
+	if p.Tenant != "" && metadata["tenant"] != p.Tenant {
+		return false
+	}
+	for _, key := range scopeKeys {
+		if want := p.Filters[key]; want != "" && metadata[key] != want {
+			return false
+		}
+	}
+	return true
 }

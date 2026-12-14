@@ -3,10 +3,13 @@ package retrieve
 import (
 	"context"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"manifold/internal/persistence/databases"
 	sqlitep "manifold/internal/persistence/sqlite"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestParallelCandidates_Memory(t *testing.T) {
@@ -76,4 +79,42 @@ func TestParallelCandidates_SQLiteFallsBackToDocumentsForChunkAwareSearch(t *tes
 	if diag.FtCount != 1 {
 		t.Fatalf("expected one FTS diagnostic count, got %+v", diag)
 	}
+}
+
+type fallbackSearch struct{ databases.FullTextSearch }
+type unfilteredVector struct{ databases.VectorStore }
+
+func (v unfilteredVector) SimilaritySearch(ctx context.Context, vec []float32, k int, _ map[string]string) ([]databases.VectorResult, error) {
+	return v.VectorStore.SimilaritySearch(ctx, vec, k, nil)
+}
+func TestScopedSearchFiltersUnscopedAdapters(t *testing.T) {
+	ctx := t.Context()
+	search := fallbackSearch{databases.NewMemorySearch()}
+	vector := unfilteredVector{databases.NewMemoryVector()}
+	for _, id := range []string{"other", "this", "unscoped"} {
+		meta := map[string]string{}
+		if id != "unscoped" {
+			meta["project_id"] = id
+		}
+		require.NoError(t, search.Index(ctx, id, "matching text", meta))
+		require.NoError(t, vector.Upsert(ctx, id, []float32{1, 0}, meta))
+	}
+	plan := QueryPlan{Query: "matching", FtK: 10, VecK: 10, Filters: map[string]string{"project_id": "this"}}
+	texts, vectors, diag, err := ParallelCandidates(ctx, search, vector, plan, []float32{1, 0})
+	require.NoError(t, err)
+	require.Equal(t, 1, diag.FtCount)
+	require.Equal(t, 1, diag.VecCount)
+	require.Equal(t, "this", texts[0].ID)
+	require.Equal(t, "this", vectors[0].ID)
+}
+
+func TestQueryPlanRetainsScopeAtFilterLimit(t *testing.T) {
+	f := map[string]string{"project_id": "one", "tenant": "owner"}
+	for i := range maxFilterEntries * 2 {
+		f[strconv.Itoa(i)] = "v"
+	}
+	plan := BuildQueryPlan(t.Context(), "example", RetrieveOptions{Filter: f})
+	require.False(t, plan.InScope(nil))
+	require.False(t, plan.InScope(map[string]string{"tenant": "owner", "project_id": "other"}))
+	require.True(t, plan.InScope(map[string]string{"tenant": "owner", "project_id": "one"}))
 }

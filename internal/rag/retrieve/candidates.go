@@ -2,6 +2,7 @@ package retrieve
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"manifold/internal/persistence/databases"
@@ -71,6 +72,11 @@ func ParallelCandidates(ctx context.Context, search databases.FullTextSearch, ve
 	if vco.err != nil {
 		return nil, nil, SourceDiagnostics{}, vco.err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, SourceDiagnostics{}, err
+	}
+	fto.res = slices.DeleteFunc(fto.res, func(hit databases.SearchResult) bool { return !plan.InScope(hit.Metadata) })
+	vco.res = slices.DeleteFunc(vco.res, func(hit databases.VectorResult) bool { return !plan.InScope(hit.Metadata) })
 	diag = SourceDiagnostics{FtLatency: fto.dur, VecLatency: vco.dur, FtCount: len(fto.res), VecCount: len(vco.res)}
 	return fto.res, vco.res, diag, nil
 }

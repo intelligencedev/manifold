@@ -331,10 +331,11 @@ func (s *Service) Retrieve(ctx context.Context, q string, opt retrieve.RetrieveO
 	rStart := s.clock.Now()
 	opt = s.normalizeRetrieveOptions(opt)
 	opt.Magma = s.normalizeMagmaRetrieveOptions(opt.Magma)
-	if opt.Magma.Enabled && s.magma != nil {
+	plan := retrieve.BuildQueryPlan(ctx, q, opt)
+	// MAGMA is tenant scoped. More specific requests require the filtered indexes.
+	if opt.Magma.Enabled && s.magma != nil && plan.InScope(map[string]string{"tenant": opt.Tenant}) {
 		return s.retrieveMagma(ctx, q, opt, rStart)
 	}
-	plan := retrieve.BuildQueryPlan(ctx, q, opt)
 	qvec, instruction, instructionUsed, err := s.retrieveQueryVector(ctx, plan, opt)
 	if err != nil {
 		return retrieve.RetrieveResponse{}, err
@@ -493,8 +494,8 @@ func magmaServiceConfig(cfg config.MagmaConfig, observer magma.Observer, provide
 	}
 }
 
-func (s *Service) hydrateRerankText(ctx context.Context, items []retrieve.RetrievedItem) []retrieve.RetrievedItem {
-	if s.search == nil || len(items) == 0 {
+func hydrateRerankText(ctx context.Context, search databases.FullTextSearch, items []retrieve.RetrievedItem) []retrieve.RetrievedItem {
+	if search == nil || len(items) == 0 {
 		return items
 	}
 	out := append([]retrieve.RetrievedItem(nil), items...)
@@ -502,7 +503,7 @@ func (s *Service) hydrateRerankText(ctx context.Context, items []retrieve.Retrie
 		if out[i].Text != "" || out[i].Snippet != "" {
 			continue
 		}
-		doc, ok, err := s.search.GetByID(ctx, out[i].ID)
+		doc, ok, err := search.GetByID(ctx, out[i].ID)
 		if err != nil || !ok {
 			continue
 		}

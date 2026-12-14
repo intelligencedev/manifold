@@ -18,6 +18,7 @@ import (
 
 	"manifold/internal/config"
 	"manifold/internal/credentials"
+	"manifold/internal/observability"
 )
 
 const (
@@ -45,19 +46,20 @@ type desktopSettings struct {
 }
 
 type settingsDocument struct {
-	LogLevel       string               `json:"logLevel,omitempty"`
-	LegacySnapshot string               `json:"legacySnapshot,omitempty"`
-	Chrome         *chromePreferences   `json:"chrome,omitempty"`
-	Speech         *config.TTSConfig    `json:"speech,omitempty"`
-	Transcription  *config.STTConfig    `json:"transcription,omitempty"`
-	Embedding      embeddingPreferences `json:"embedding,omitzero"`
-	Execution      executionPreferences `json:"execution,omitzero"`
-	Disconnected   bool                 `json:"disconnected,omitempty"`
-	BeforeSetup    bool                 `json:"beforeSetup,omitempty"`
-	Version        int                  `json:"schemaVersion"`
-	Revision       uint64               `json:"revision"`
-	Imported       bool                 `json:"imported"`
-	Primary        verifiedProvider     `json:"primary"`
+	Prices         []observability.PriceRule `json:"prices,omitzero"`
+	LogLevel       string                    `json:"logLevel,omitempty"`
+	LegacySnapshot string                    `json:"legacySnapshot,omitempty"`
+	Chrome         *chromePreferences        `json:"chrome,omitempty"`
+	Speech         *config.TTSConfig         `json:"speech,omitempty"`
+	Transcription  *config.STTConfig         `json:"transcription,omitempty"`
+	Embedding      embeddingPreferences      `json:"embedding,omitzero"`
+	Execution      executionPreferences      `json:"execution,omitzero"`
+	Disconnected   bool                      `json:"disconnected,omitempty"`
+	BeforeSetup    bool                      `json:"beforeSetup,omitempty"`
+	Version        int                       `json:"schemaVersion"`
+	Revision       uint64                    `json:"revision"`
+	Imported       bool                      `json:"imported"`
+	Primary        verifiedProvider          `json:"primary"`
 }
 
 // Persisted revisions compare content, including any nested engine options.

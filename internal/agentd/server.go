@@ -409,6 +409,13 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 	applyDesktopDefaults(&cfg, opts)
 	profile.applyChrome(&cfg, opts)
 	profile.prepareImport(&cfg)
+	if profile != nil {
+		prices, err := observability.CompilePrices(profile.current.Prices)
+		if err != nil {
+			return failed(errSetupInvalid)
+		}
+		recorder.SetPrices(prices)
+	}
 	// Publish configured model metadata before anything budgets context: a model
 	// missing from the built-in table otherwise falls back to a conservative 32k
 	// window, which truncates tool results and can strand agents in retry loops.

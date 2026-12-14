@@ -9,6 +9,7 @@ import (
 
 	"manifold/internal/config"
 	"manifold/internal/desktopauth"
+	"manifold/internal/observability"
 )
 
 // These settings are frozen together at launch. Zero steps explicitly means
@@ -48,6 +49,9 @@ func (p executionPreferences) valid() bool {
 }
 
 func (doc settingsDocument) validExecution() bool {
+	if _, err := observability.CompilePrices(doc.Prices); err != nil {
+		return false
+	}
 	if doc.LogLevel != "" && !validLogLevel(doc.LogLevel) {
 		return false
 	}
@@ -66,7 +70,7 @@ func (doc settingsDocument) validExecution() bool {
 	// A pre-onboarding revision must have a reason to exist.
 	return doc.Primary == (verifiedProvider{}) && (doc.Disconnected ||
 		doc.LogLevel != "" || doc.Execution.valid() || doc.Embedding.Endpoint != "" ||
-		doc.Speech != nil || doc.Transcription != nil || doc.Chrome != nil)
+		doc.Prices != nil || doc.Speech != nil || doc.Transcription != nil || doc.Chrome != nil)
 }
 
 func (d *desktopSettings) commitExecution(expected uint64, prefs executionPreferences) error {

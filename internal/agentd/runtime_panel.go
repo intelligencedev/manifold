@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"regexp"
 
 	"manifold/internal/config"
 	"manifold/internal/llm"
@@ -22,6 +23,9 @@ func runtimeEdit(current config.RuntimePreferences, patch map[string]any) (confi
 		}
 		var target any
 		switch group {
+		case "imageTool":
+			current.ImageTool = new(config.ImageToolConfig)
+			target = current.ImageTool
 		case "models":
 			current.Models = new(config.ModelsConfig)
 			target = current.Models
@@ -47,8 +51,19 @@ func runtimeEdit(current config.RuntimePreferences, patch map[string]any) (confi
 			return current, false
 		}
 	}
+	return current, validRuntime(current)
+}
+
+var imageCredentialName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.@-]{0,127}$`)
+
+func validRuntime(current config.RuntimePreferences) bool {
+	if v := current.ImageTool; v != nil {
+		if !validCredentialDestination(v.BaseURL, v.APIKeySecret) || v.APIKeySecret != "" && !imageCredentialName.MatchString(v.APIKeySecret) {
+			return false
+		}
+	}
 	var cfg config.Config
-	return current, cfg.ApplyRuntime(current) == nil
+	return cfg.ApplyRuntime(current) == nil
 }
 
 func (a *app) saveRuntimePanel(w http.ResponseWriter, patch map[string]any, revision uint64) {

@@ -255,6 +255,12 @@
           :saving="agentdSaving"
           @save="saveConfigGroup"
         />
+        <VisionSettings
+          v-if="appHost === 'desktop'"
+          :value="agentdSettings.serverConfig?.imageTool"
+          :saving="agentdSaving"
+          @save="saveConfigGroup"
+        />
         <ConfigGroupsForm
           v-if="providerConfigGroups.length"
           :config="providerConfig"
@@ -1803,6 +1809,7 @@ import {
   type SpecialistProviderDefaults,
 } from "@/api/client";
 import { providerNames } from "@/utils/specialists";
+import VisionSettings from "@/components/settings/VisionSettings.vue";
 import ContextWindows from "@/components/settings/ContextWindows.vue";
 import ModelSettings from "@/components/settings/ModelSettings.vue";
 import { isDesktop } from "@/lib/native";
@@ -2521,7 +2528,9 @@ const runtimeConfigGroups: ConfigGroup[] = [
     title: "Image tool",
     description: "Image-description endpoint and model overrides.",
   },
-];
+].filter(
+  ({ key }) => appHost !== "desktop" || !["imageTool", "projects", "tokenization"].includes(key),
+);
 
 const decisionConfigGroups: ConfigGroup[] = [
   {

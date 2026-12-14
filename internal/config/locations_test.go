@@ -30,6 +30,7 @@ func TestDesktopStorageSelection(t *testing.T) {
 	claim()
 	cfg, err := Load()
 	require.NoError(t, err)
+	require.Zero(t, cfg.ImageTool)
 	require.Equal(t, path, cfg.Databases.SQLite.Path)
 	require.Equal(t, loc.Workdir, cfg.Workdir)
 	original, err := ConfiguredDatabase()

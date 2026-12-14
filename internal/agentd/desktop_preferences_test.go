@@ -172,3 +172,32 @@ func TestDesktopAdvancedRevision(t *testing.T) {
 	require.Empty(t, cfg.Models.ContextWindows)
 	require.NotEqual(t, 48000, llm.ResolveContextWindow("local", 0))
 }
+
+func TestDesktopVisionSettings(t *testing.T) {
+	a, send := preferenceFixture(t)
+	for _, bad := range []string{
+		`"baseURL":"https://user:pass@host","model":"test"`,
+		`"baseURL":"https://host?token=test","model":"test"`,
+		`"baseURL":"http://remote.test","model":"test"`,
+		`"baseURL":"https://host","model":""`,
+		`"apiKeySecret":"key"`,
+		`"baseURL":"https://host","model":"test","apiKeySecret":"not a name"`,
+		`"apiKey":"key"`,
+	} {
+		send(`{"settingsRevision":0,"configPatch":{"imageTool":{`+bad+`}}}`, 400)
+	}
+	const edit = `{"settingsRevision":0,"configPatch":{"imageTool":{"baseURL":"http://127.0.0.1:3030/v1","model":"local","apiKeySecret":"vision.local"}}}`
+	send(edit, 200)
+	send(strings.Replace(edit, "3030", "3031", 1), 409)
+	got := a.currentAgentdSettings().ServerConfig.ImageTool
+	require.Equal(t, "vision.local", got.APIKeySecret)
+	require.Equal(t, "local", got.Model)
+	d := a.desktopSettings
+	fresh := desktopSettings{dir: d.dir, keys: d.keys}
+	var cfg config.Config
+	require.NoError(t, fresh.restore(&cfg))
+	require.Equal(t, got, cfg.ImageTool)
+	send(`{"settingsRevision":1,"configPatch":{"imageTool":{"baseURL":"","model":""}}}`, 200)
+	require.NoError(t, fresh.restore(&cfg))
+	require.Zero(t, cfg.ImageTool)
+}

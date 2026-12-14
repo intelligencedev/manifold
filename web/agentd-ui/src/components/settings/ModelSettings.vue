@@ -117,8 +117,8 @@ async function disconnect() {
     </div>
     <p class="text-xs text-subtle-foreground">
       Changing the primary model updates chat after verification. Specialists
-      can use their own providers. Vision uses the selected chat model when
-      supported.
+      can use their own providers. Image descriptions use the calling model by
+      default.
     </p>
     <div class="divide-y divide-border rounded border border-border text-sm">
       <button

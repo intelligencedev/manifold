@@ -20,8 +20,11 @@ func (a *app) transcriptionConfig() config.STTConfig {
 }
 
 func validSpeechDestination(base, secret, path string) bool {
-	if len(base) > 2048 || len(secret) > 256 || len(path) > 4096 || strings.ContainsAny(secret+path, "\x00\r\n") ||
-		strings.TrimSpace(secret) != secret || path != "" && !filepath.IsAbs(path) {
+	return len(path) <= 4096 && !strings.ContainsAny(path, "\x00\r\n") && (path == "" || filepath.IsAbs(path)) && validCredentialDestination(base, secret)
+}
+
+func validCredentialDestination(base, secret string) bool {
+	if len(base) > 2048 || len(secret) > 256 || strings.ContainsAny(secret, "\x00\r\n") || strings.TrimSpace(secret) != secret {
 		return false
 	}
 	if base == "" {

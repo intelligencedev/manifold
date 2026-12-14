@@ -55,8 +55,7 @@ func (doc settingsDocument) validExecution() bool {
 	if doc.LogLevel != "" && !validLogLevel(doc.LogLevel) {
 		return false
 	}
-	var cfg config.Config
-	if cfg.ApplyRuntime(doc.Runtime) != nil {
+	if !validRuntime(doc.Runtime) {
 		return false
 	}
 	if doc.Prompts != nil && !doc.Prompts.valid() {

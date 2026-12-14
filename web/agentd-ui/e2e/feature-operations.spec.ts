@@ -440,3 +440,72 @@ test("a context window survives a stale save and relaunch", async ({
     },
   });
 });
+
+test("vision settings bind the key to the chosen destination", async ({
+  page,
+}) => {
+  const path = "/settings?section=llm";
+  await useDesktop(page, path);
+  let settingsRevision = 4;
+  let imageTool = {
+    baseURL: "https://previous.example/v1",
+    model: "vision",
+    apiKeySecret: "old-key",
+  };
+  const changes: unknown[] = [];
+  await page.route("**/api/secrets", (route) =>
+    route.fulfill({
+      json: [
+        { name: "old-key", hasValue: true },
+        { name: "local-key", hasValue: true },
+      ],
+    }),
+  );
+  await page.route("**/api/config/agentd", async (route) => {
+    if (route.request().method() !== "GET") {
+      const edit = route.request().postDataJSON();
+      changes.push(edit);
+      imageTool = edit.configPatch.imageTool;
+      settingsRevision++;
+    }
+    await route.fulfill({
+      json: { settingsRevision, serverConfig: { imageTool } },
+    });
+  });
+  await page.goto(path);
+  const key = page.getByLabel("Image credential");
+  const url = page.getByLabel("Image provider URL");
+  await expect(key).toHaveValue("old-key");
+  await url.fill("http://127.0.0.1:4012/v1");
+  await expect(key).toHaveValue("");
+  await key.selectOption("local-key");
+  await page.getByRole("button", { name: "Save image settings" }).click();
+  await expect
+    .poll(() => changes)
+    .toEqual([
+      {
+        settingsRevision: 4,
+        configPatch: {
+          imageTool: {
+            baseURL: "http://127.0.0.1:4012/v1",
+            model: "vision",
+            apiKeySecret: "local-key",
+          },
+        },
+      },
+    ]);
+  await page.reload();
+  await expect(key).toHaveValue("local-key");
+  await page
+    .getByRole("button", { name: "Use chat provider and model" })
+    .click();
+  await expect(url).toHaveValue("");
+  await expect(key).toBeDisabled();
+  await page.getByRole("button", { name: "Save image settings" }).click();
+  await expect
+    .poll(() => changes[1])
+    .toEqual({
+      settingsRevision: 5,
+      configPatch: { imageTool: { baseURL: "", model: "", apiKeySecret: "" } },
+    });
+});

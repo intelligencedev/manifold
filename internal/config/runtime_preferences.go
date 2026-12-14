@@ -10,6 +10,7 @@ import (
 // RuntimePreferences contains only the panels explicitly saved in this
 // desktop profile. Missing panels retain their launch values.
 type RuntimePreferences struct {
+	ImageTool   *ImageToolConfig   `json:"imageTool,omitempty"`
 	Models      *ModelsConfig      `json:"models,omitempty"`
 	SkillState  *SkillStateConfig  `json:"skillState,omitempty"`
 	Harness     *HarnessConfig     `json:"harness,omitempty"`
@@ -20,6 +21,12 @@ type RuntimePreferences struct {
 // caller treats published maps and slices as immutable launch configuration.
 func (c *Config) ApplyRuntime(p RuntimePreferences) error {
 	next := *c
+	if v := p.ImageTool; v != nil {
+		if v.BaseURL != "" && v.Model == "" || strings.TrimSpace(v.Model) != v.Model || len(v.Model) > 512 || strings.IndexFunc(v.Model, unicode.IsControl) >= 0 {
+			return errors.New("invalid image model")
+		}
+		next.ImageTool = *v
+	}
 	if v := p.Models; v != nil {
 		if v.DefaultContextWindowTokens < 0 || v.DefaultContextWindowTokens > math.MaxInt32 {
 			return errors.New("invalid default context window")

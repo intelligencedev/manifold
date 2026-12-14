@@ -115,6 +115,7 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
         "archaeology",
         "harness",
         "skillState",
+        "imageTool",
       ].includes(group)
     )
       patch.settingsRevision = saved.settingsRevision;

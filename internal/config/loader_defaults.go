@@ -602,10 +602,10 @@ func applyEmbeddingAndRerankingDefaults(cfg *Config) {
 	if cfg.Reranking.Timeout <= 0 {
 		cfg.Reranking.Timeout = 30
 	}
-	if cfg.ImageTool.BaseURL == "" {
+	if !profile.DesktopActive() && cfg.ImageTool.BaseURL == "" {
 		cfg.ImageTool.BaseURL = OpenAIAPIV1BaseURL
 	}
-	if cfg.ImageTool.Model == "" {
+	if !profile.DesktopActive() && cfg.ImageTool.Model == "" {
 		cfg.ImageTool.Model = "gpt-5.4-mini"
 	}
 }

@@ -3,6 +3,11 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"manifold/internal/durable"
 
 	"manifold/internal/warpp"
 	"manifold/internal/warpp/runtime"
@@ -58,4 +63,33 @@ func TestServiceExposesWorkflowState(t *testing.T) {
 	if _, err := service.ListWorkflowSummaries(context.Background(), 42); err != nil {
 		t.Fatalf("ListWorkflowSummaries() error = %v", err)
 	}
+}
+
+type countingState struct {
+	testState
+	events int
+}
+
+func (s *countingState) AppendRunEvent(int64, string, warpp.Event) bool { s.events++; return true }
+
+func TestEngineSkipsEventMirrorWhenAttemptIsStale(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	state := &countingState{}
+	svc := New(Deps{State: state})
+	store := durable.NewMemoryStore()
+	_, _, err := store.SpawnTask(ctx, durable.SpawnRequest{Name: "flow"})
+	require.NoError(t, err)
+	task, run, ok, err := store.ClaimNext(ctx, []string{durable.DefaultQueue}, "worker", time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	attempt := durable.WithTaskContext(ctx, durable.TaskContext{Task: task, Run: run, Store: store})
+	engine := svc.NewEngine(attempt, 0, task.ID, warpp.Document{})
+	engine.Emit(warpp.Event{Type: warpp.EventRunStarted})
+	require.Equal(t, 1, state.events)
+	require.NoError(t, store.CancelTask(ctx, 0, task.ID))
+	engine.Emit(warpp.Event{Type: warpp.EventRunFailed})
+	require.Equal(t, 1, state.events)
+	svc.NewEngine(ctx, 0, "sync", warpp.Document{}).Emit(warpp.Event{Type: warpp.EventRunStarted})
+	require.Equal(t, 2, state.events)
 }

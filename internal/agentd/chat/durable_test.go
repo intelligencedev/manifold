@@ -50,19 +50,16 @@ func TestDurableHelpers(t *testing.T) {
 }
 
 func TestRunDurableTaskClosesLifecycleOnUnavailableEngine(t *testing.T) {
-	var started, flushed, stopped bool
+	var started, flushed bool
 	_, err := RunDurableTask(context.Background(), nil, func(context.Context, map[string]any) (DurableExecution, error) {
 		return DurableExecution{
-			Start: func() { started = true },
-			Flush: func() { flushed = true },
-			StartHeartbeat: func() func() {
-				return func() { stopped = true }
-			},
+			Start:       func() { started = true },
+			Flush:       func() { flushed = true },
 			HandleError: func(err error) (map[string]any, error) { return nil, err },
 		}, nil
 	})
-	if err == nil || !started || !flushed || !stopped {
-		t.Fatalf("err=%v started=%v flushed=%v stopped=%v", err, started, flushed, stopped)
+	if err == nil || !started || !flushed {
+		t.Fatalf("err=%v started=%v flushed=%v", err, started, flushed)
 	}
 }
 

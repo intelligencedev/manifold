@@ -49,6 +49,9 @@ func Step[T any](ctx context.Context, name string, fn func(context.Context) (T, 
 		}
 		return out, nil
 	}
+	if err := CheckAttempt(ctx); err != nil {
+		return zero, err
+	}
 	value, err := fn(ctx)
 	if err != nil {
 		return zero, err

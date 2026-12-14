@@ -218,7 +218,11 @@ func (s *Service) NewEngine(ctx context.Context, userID int64, runID string, doc
 		return nil
 	}
 	emit := func(ev warpp.Event) {
-		if recorded, err := durable.RecordEvent(ctx, "warpp."+string(ev.Type), runtime.EventPayload(ev)); err == nil {
+		if _, ok := durable.FromContext(ctx); ok {
+			recorded, err := durable.RecordEvent(ctx, "warpp."+string(ev.Type), runtime.EventPayload(ev))
+			if err != nil {
+				return
+			}
 			ev.Sequence = recorded.Sequence
 			ev.OccurredAt = recorded.OccurredAt
 		}
@@ -246,7 +250,7 @@ func (s *Service) Execute(ctx context.Context, userID int64, runID string, doc w
 	if projectID := strings.TrimSpace(doc.ProjectID); projectID != "" && s.deps.ProjectContext != nil {
 		projectCtx, err := s.deps.ProjectContext(ctx, userID, projectID, "warpp-"+doc.ID)
 		if err != nil {
-			if s.deps.State != nil {
+			if s.deps.State != nil && durable.CheckAttempt(ctx) == nil {
 				s.deps.State.AppendRunEvent(userID, runID, warpp.Event{Type: warpp.EventRunStarted, Status: warpp.StatusRunning, Message: "run started"})
 				s.deps.State.AppendRunEvent(userID, runID, warpp.Event{Type: warpp.EventRunFailed, Status: warpp.StatusFailed, Error: fmt.Sprintf("project %q: %v", projectID, err), Message: "run failed"})
 			}
@@ -325,6 +329,9 @@ func (s *Service) RunDurableTask(ctx context.Context, params map[string]any) (ma
 	diagnostics := warpp.Validate(doc, s.Resolver(ctx, taskContext.Task.UserID))
 	if warpp.HasErrors(diagnostics) {
 		return nil, fmt.Errorf("workflow validation failed: %s", DiagnosticSummary(diagnostics))
+	}
+	if err := durable.CheckAttempt(ctx); err != nil {
+		return nil, err
 	}
 	s.deps.State.CreateRunWithID(taskContext.Task.UserID, doc.ID, taskContext.Task.ID, input)
 	result := s.Execute(ctx, taskContext.Task.UserID, taskContext.Task.ID, doc, input)

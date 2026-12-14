@@ -165,7 +165,17 @@ func (s *SQLiteStore) SpawnTask(ctx context.Context, req SpawnRequest) (Task, bo
 			return existing, false, err
 		}
 	}
-	row := s.db.QueryRowContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Task{}, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if tc, ok := FromContext(ctx); ok {
+		if err := sqliteLockWriter(ctx, tx, tc.Task.ID); err != nil {
+			return Task{}, false, err
+		}
+	}
+	row := tx.QueryRowContext(ctx, `
 INSERT INTO durable_tasks (
 	id, queue, name, user_id, params, headers, status, idempotency_key, parent_task_id, parent_run_id,
 	retry_policy, available_at, created_at, updated_at
@@ -174,13 +184,14 @@ RETURNING id, queue, name, user_id, params, headers, status, idempotency_key, CO
 `, newID("dtask"), req.Queue, req.Name, req.UserID, string(params), string(headers), string(TaskStatusQueued), req.IdempotencyKey, req.ParentTaskID, req.ParentRunID, string(retryPolicy), req.AvailableAt.UTC(), now, now)
 	var task Task
 	if err := scanTask(row, &task); err != nil {
+		_ = tx.Rollback()
 		if req.IdempotencyKey != "" && strings.Contains(strings.ToLower(err.Error()), "constraint") {
 			existing, ok, getErr := s.getTaskByIdempotency(ctx, req.UserID, req.Queue, req.IdempotencyKey)
 			return existing, false, getErrOrMissing(getErr, ok, err)
 		}
 		return Task{}, false, err
 	}
-	return task, true, nil
+	return task, true, tx.Commit()
 }
 
 func (s *SQLiteStore) getTaskByIdempotency(ctx context.Context, userID int64, queue, idempotencyKey string) (Task, bool, error) {
@@ -410,6 +421,11 @@ func (s *SQLiteStore) appendTaskEvent(ctx context.Context, taskID string, eventK
 	if _, err := tx.ExecContext(ctx, `UPDATE durable_tasks SET updated_at = updated_at WHERE id = ?`, taskID); err != nil {
 		return Event{}, err
 	}
+	if tc, ok := FromContext(ctx); ok {
+		if _, err := sqliteActiveRun(ctx, tx, taskID, tc.Run.ID); err != nil {
+			return Event{}, err
+		}
+	}
 	ev, err := sqliteAppendTaskEvent(ctx, tx, taskID, eventKey, name, payload)
 	if err != nil {
 		return Event{}, err
@@ -555,6 +571,8 @@ func (s *SQLiteStore) ClaimNext(ctx context.Context, queues []string, workerID s
 		return Task{}, Run{}, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// UTC timestamps here have a variable-length fraction. Removing the
+	// trailing Z orders exact seconds before later fractions of that second.
 	now := time.Now().UTC()
 	if _, err := tx.ExecContext(ctx, `
 UPDATE durable_tasks
@@ -562,11 +580,11 @@ SET status = 'queued', updated_at = ?
 WHERE status = 'running'
   AND EXISTS (
 	SELECT 1 FROM durable_runs r
-	WHERE r.task_id = durable_tasks.id AND r.status = 'running' AND r.lease_until <= ?
+	WHERE r.task_id = durable_tasks.id AND r.status = 'running' AND rtrim(r.lease_until, 'Z') <= rtrim(?, 'Z')
   )`, now, now); err != nil {
 		return Task{}, Run{}, false, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE durable_runs SET status = 'failed', error = 'lease expired', completed_at = ? WHERE status = 'running' AND lease_until <= ?`, now, now); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE durable_runs SET status = 'failed', error = 'lease expired', completed_at = ? WHERE status = 'running' AND rtrim(lease_until, 'Z') <= rtrim(?, 'Z')`, now, now); err != nil {
 		return Task{}, Run{}, false, err
 	}
 	inSQL, args := sqliteInClause(queues)
@@ -574,7 +592,7 @@ WHERE status = 'running'
 	candidateSQL := fmt.Sprintf(`
 SELECT id
 FROM durable_tasks
-WHERE queue IN (%s) AND status = 'queued' AND available_at <= ?
+WHERE queue IN (%s) AND status = 'queued' AND rtrim(available_at, 'Z') <= rtrim(?, 'Z')
 ORDER BY available_at ASC, created_at ASC
 LIMIT 1`, inSQL)
 	var taskID string
@@ -610,10 +628,22 @@ func (s *SQLiteStore) Heartbeat(ctx context.Context, taskID, runID, workerID str
 	if err := s.Init(ctx); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `
-UPDATE durable_runs SET lease_until = ?
-WHERE id = ? AND task_id = ? AND worker_id = ? AND status = 'running'`, leaseUntil.UTC(), runID, taskID, workerID)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	owner, err := sqliteLockRun(ctx, tx, taskID, runID)
+	if err != nil {
+		return err
+	}
+	if owner != workerID {
+		return ErrStaleRun
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE durable_runs SET lease_until=? WHERE id=?", leaseUntil.UTC(), runID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *SQLiteStore) CompleteTask(ctx context.Context, taskID, runID string, result json.RawMessage) error {
@@ -625,24 +655,12 @@ func (s *SQLiteStore) CompleteTask(ctx context.Context, taskID, runID string, re
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := sqliteLockRun(ctx, tx, taskID, runID); err != nil {
+		return err
+	}
 	now := time.Now().UTC()
-	cmd, err := tx.ExecContext(ctx, `
-UPDATE durable_tasks
-SET status = 'completed', result = ?, updated_at = ?, completed_at = ?
-WHERE id = ? AND status = 'running'
-  AND EXISTS (
-	SELECT 1 FROM durable_runs r
-	WHERE r.id = ? AND r.task_id = durable_tasks.id AND r.status = 'running'
-  )`, string(nullJSON(result)), now, now, taskID, runID)
-	if err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE durable_tasks SET status='completed', result=?, updated_at=?, completed_at=? WHERE id=?`, string(nullJSON(result)), now, now, taskID); err != nil {
 		return err
-	}
-	rows, err := cmd.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rows == 0 {
-		return sqliteRejectedWriteError(ctx, tx, taskID)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE durable_runs SET status = 'completed', completed_at = ? WHERE id = ? AND task_id = ?`, now, runID, taskID); err != nil {
 		return err
@@ -656,23 +674,6 @@ WHERE id = ? AND status = 'running'
 	return tx.Commit()
 }
 
-// sqliteRejectedWriteError explains why an attempt-guarded update matched no
-// row. It runs in the transaction of that update, so the answer cannot race it.
-func sqliteRejectedWriteError(ctx context.Context, tx *sql.Tx, taskID string) error {
-	var status string
-	err := tx.QueryRowContext(ctx, `SELECT status FROM durable_tasks WHERE id = ?`, taskID).Scan(&status)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return ErrTaskNotFound
-	case err != nil:
-		return err
-	case TaskStatus(status) == TaskStatusCancelled:
-		return ErrCancelled
-	default:
-		return ErrStaleRun
-	}
-}
-
 func (s *SQLiteStore) FailTask(ctx context.Context, taskID, runID string, failure json.RawMessage, errText string, nextAttemptAt time.Time) error {
 	if err := s.Init(ctx); err != nil {
 		return err
@@ -684,18 +685,10 @@ func (s *SQLiteStore) FailTask(ctx context.Context, taskID, runID string, failur
 	defer func() { _ = tx.Rollback() }()
 	var attempt int
 	var rawPolicy []byte
-	err = tx.QueryRowContext(ctx, `
-UPDATE durable_tasks SET updated_at = updated_at
-WHERE id = ? AND status = 'running'
-  AND EXISTS (
-	SELECT 1 FROM durable_runs r
-	WHERE r.id = ? AND r.task_id = durable_tasks.id AND r.status = 'running'
-  )
-RETURNING attempt, retry_policy`, taskID, runID).Scan(&attempt, &rawPolicy)
-	if errors.Is(err, sql.ErrNoRows) {
-		return sqliteRejectedWriteError(ctx, tx, taskID)
+	if _, err := sqliteLockRun(ctx, tx, taskID, runID); err != nil {
+		return err
 	}
-	if err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT attempt,retry_policy FROM durable_tasks WHERE id=?", taskID).Scan(&attempt, &rawPolicy); err != nil {
 		return err
 	}
 	var policy RetryPolicy
@@ -739,6 +732,9 @@ func (s *SQLiteStore) MarkTaskWaiting(ctx context.Context, taskID, runID string)
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := sqliteLockRun(ctx, tx, taskID, runID); err != nil {
+		return err
+	}
 	now := time.Now().UTC()
 	var woken int
 	if err := tx.QueryRowContext(ctx, `
@@ -782,6 +778,9 @@ func (s *SQLiteStore) CancelTaskTree(ctx context.Context, userID int64, taskID s
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := sqliteLockWriter(ctx, tx, taskID); err != nil {
+		return nil, err
+	}
 	taskIDs, err := s.cancelTaskTreeIDs(ctx, tx, userID, strings.TrimSpace(taskID))
 	if err != nil {
 		return nil, err
@@ -954,21 +953,39 @@ func (s *SQLiteStore) SaveCheckpoint(ctx context.Context, taskID, stepKey string
 	if err := s.Init(ctx); err != nil {
 		return nil, err
 	}
-	row := s.db.QueryRowContext(ctx, `
-INSERT INTO durable_checkpoints(task_id, step_key, result, created_at, updated_at)
-VALUES(?, ?, ?, ?, ?)
-ON CONFLICT(task_id, step_key) DO UPDATE SET step_key = durable_checkpoints.step_key
-RETURNING result
-`, taskID, stepKey, string(nullJSON(value)), time.Now().UTC(), time.Now().UTC())
-	var raw []byte
-	if err := row.Scan(&raw); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return nil, err
 	}
-	return append(json.RawMessage(nil), raw...), nil
+	defer func() { _ = tx.Rollback() }()
+	if err := sqliteLockWriter(ctx, tx, taskID); err != nil {
+		return nil, err
+	}
+	row := tx.QueryRowContext(ctx, `
+INSERT INTO durable_checkpoints(task_id, step_key, result, created_at, updated_at)
+SELECT ?, ?, ?, ?, ? WHERE EXISTS(SELECT 1 FROM durable_tasks WHERE id=?)
+ON CONFLICT(task_id, step_key) DO UPDATE SET step_key = durable_checkpoints.step_key
+RETURNING result
+`, taskID, stepKey, string(nullJSON(value)), time.Now().UTC(), time.Now().UTC(), taskID)
+	var raw []byte
+	if err := row.Scan(&raw); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTaskNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	return append(json.RawMessage(nil), raw...), tx.Commit()
 }
 
 func (s *SQLiteStore) CreateWait(ctx context.Context, wait Wait) (Wait, error) {
 	if err := s.Init(ctx); err != nil {
+		return Wait{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Wait{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := sqliteLockRun(ctx, tx, wait.TaskID, wait.RunID); err != nil {
 		return Wait{}, err
 	}
 	// Re-arm cancelled waits on retry, but preserve fired event waits so
@@ -977,7 +994,7 @@ func (s *SQLiteStore) CreateWait(ctx context.Context, wait Wait) (Wait, error) {
 	// AwaitChild reading the result and registering its wait. A child
 	// that was retried needs a fresh wait even if the old one fired.
 	now := time.Now().UTC()
-	row := s.db.QueryRowContext(ctx, `
+	row := tx.QueryRowContext(ctx, `
 WITH child(done) AS (
 	SELECT ? = 'child' AND EXISTS (
 		SELECT 1 FROM durable_tasks c JOIN durable_tasks p ON c.user_id = p.user_id
@@ -995,7 +1012,11 @@ ON CONFLICT(id) DO UPDATE SET
 RETURNING id, task_id, COALESCE(run_id,''), kind, event_name, child_task_id, wake_at, status, created_at, fired_at
 `, string(wait.Kind), wait.ChildTaskID, wait.TaskID,
 		wait.ID, wait.TaskID, wait.RunID, string(wait.Kind), wait.EventName, wait.ChildTaskID, wait.WakeAt, nonEmpty(wait.Status, "waiting"), now, now)
-	return scanWait(row)
+	out, err := scanWait(row)
+	if err != nil {
+		return Wait{}, err
+	}
+	return out, tx.Commit()
 }
 
 func (s *SQLiteStore) GetWait(ctx context.Context, waitID string) (Wait, bool, error) {

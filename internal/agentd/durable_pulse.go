@@ -240,6 +240,9 @@ func (a *app) runDurablePulseTask(ctx context.Context, params map[string]any) (m
 	if !ok {
 		return nil, fmt.Errorf("durable task context unavailable")
 	}
+	if err := durable.CheckAttempt(ctx); err != nil {
+		return nil, err
+	}
 	run, err := parseDurablePulseRunParams(params)
 	if err != nil {
 		return nil, err
@@ -258,10 +261,16 @@ func (a *app) runDurablePulseTask(ctx context.Context, params map[string]any) (m
 	now := time.Now().UTC()
 	prompt := buildSingleTaskPulsePrompt(now, room, task, run.routeTarget)
 
+	if err := durable.CheckAttempt(ctx); err != nil {
+		return nil, err
+	}
 	recordDurablePulseStarted(ctx, run, task)
 	result, runErr := a.runPulseScope(ctx, run.roomID, run.routeTarget, run.projectID, prompt, task.Title)
+	if err := durable.CheckAttempt(ctx); err != nil {
+		return nil, err
+	}
 	recordDurablePulseFinished(ctx, run, result, runErr)
-	if err := a.completeDurablePulseRun(context.WithoutCancel(ctx), tc.Task.ID, run, result, runErr); err != nil {
+	if err := a.completeDurablePulseRun(ctx, tc.Task.ID, run, result, runErr); err != nil {
 		if runErr != nil {
 			return nil, fmt.Errorf("%w; complete pulse: %v", runErr, err)
 		}

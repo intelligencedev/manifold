@@ -11,7 +11,7 @@ Background task queue of the desktop app: tasks, attempts (runs), checkpoints, w
 | `store_contract_test.go` | Behavior both stores share. Every test runs against memory and a temporary SQLite file, some after closing and reopening that file. |
 | `completion_test.go` | The attempt guard on `CompleteTask` (D01) and the helpers that run one test against every store. |
 | `store_difference_test.go` | What each store does today where the two disagree. One test per row of the first table below. |
-| `store_gap_test.go` | Defects both stores share. One test per row of the second table below. |
+| `lease_test.go` | Reject stale worker writes, renewal and shutdown under a controlled clock. |
 
 Tests that need a lease to run out run inside a `testing/synctest` bubble and sleep past it. No clock is injected
 into the stores.
@@ -42,24 +42,24 @@ author's.
 | `EmitEvent` when an answer is already checkpointed | Replaces it | Keeps the first | `TestStoreDifferenceEmitEventOverAnExistingAnswer` | Open (D02). Recommend keeping the first, as `SaveCheckpoint` does. |
 | Empty params, headers, payload, checkpoint value | `nil` map, empty value, answer `null` | Empty map, `{}`, answer `{}` | `TestStoreDifferenceEmptyValues` | Open (D02). Only visible to Go callers that compare with `nil`. |
 | `FailTask` with a retry left | Does not store failure and error | Stores them on the queued task; a later completion does not clear them | `TestStoreDifferenceFailTask` | Open (D02) |
-| `MarkTaskWaiting` for a missing task or attempt | Invents empty records for both | Changes nothing | `TestStoreDifferenceMarkTaskWaitingOfAnUnknownTask` | D02C |
 | `FireDueTimers` with limit 0 | No limit | 100 | `TestStoreDifferenceFireDueTimersWithoutLimit` | Open (D02) |
 | `ClaimNext` queue argument | Left alone | Normalized in the caller's slice | `TestStoreDifferenceClaimNextAndItsQueueArgument` | Open (D02). Recommend copying. |
-| `Heartbeat` for an unknown attempt | `ErrTaskNotFound` | `nil` | `TestStoreDifferenceHeartbeatOfAnUnknownAttempt` | D02C |
 | Trimming of event names and task ids | Not trimmed | Trimmed | `TestStoreDifferenceTrimmedArguments` | Open (D02) |
 | `ListTasksPage` offset past the end | Reports the clamped offset | Reports the requested offset | `TestStoreDifferenceOffsetBeyondTheLastTask` | Open (D02) |
-| `SaveCheckpoint` for a missing task | Stores it | Fails on the foreign key | `TestStoreDifferenceCheckpointOfAnUnknownTask` | D02C |
-| Cancelled context | Ignored: the write is applied | The write fails with the context's error | `TestStoreDifferenceWriteWithACancelledContext` | Intended. Memory never blocks. The worker must not rely on either (D02C). |
-| Time comparison | `time.Time` | RFC 3339 text of varying length, compared as text: exact to the second only | `TestSQLiteStoreComparesTimesAsText` | Open (D02). Affects claim order, lease expiry, timers and pruning by less than a second. |
+| Time comparison | `time.Time` | RFC 3339 text of varying length, compared as text: exact to the second only | `TestSQLiteStoreComparesTimesAsText` | Open (D02). Affects claim order, timers and pruning by less than a second. |
 | Task and attempt ids | `dtask_1`, `drun_1`, counted per store | Random hex | — | Intended |
 
-## Defects both stores share
+## Attempt ownership
 
-| Defect | Test | Closed by |
-|---|---|---|
-| After a reclaim the old attempt can still park the task, renew, and write events, checkpoints and waits | `TestStoreKnownGapStaleAttemptWritesAfterReclaim` | D02C |
-| A renewal after the lease ran out revives the attempt | `TestStoreKnownGapRenewalRevivesAnExpiredLease` | D02C |
-| The worker never renews a lease, so long work is handed out twice | `TestWorkerKnownGapLongWorkOutlivesItsLease` | D02C |
+The worker renews each claim every third of its lease, including during chat, Pulse and Warpp handlers.
+It cancels the handler on renewal failure and joins the watcher before publication or shutdown.
+A locally expired lease is invalid immediately, even before another worker reclaims it.
+
+Pass the original worker context to event, checkpoint, child and wait operations. Its task and run
+identify the writer. Both local stores check that identity and the lease inside the write transaction
+or lock. Manual control events such as closing an approval use a separate controller context.
+`CheckAttempt` guards the start of external work and adapter callbacks. It cannot roll back an
+action already sent to another service, so keep checkpoint and replay policy explicit.
 
 ## Shared behavior that still needs a decision
 

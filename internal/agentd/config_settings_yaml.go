@@ -1,7 +1,9 @@
 package agentd
 
 import (
+	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 
 	yaml "gopkg.in/yaml.v3"
@@ -21,25 +23,48 @@ func editSettingsYAML(cfg *config.Config, edit func(map[string]any)) error {
 		return err
 	}
 
-	root := map[string]any{}
-	if b, err := os.ReadFile(path); err == nil {
-		if err := yaml.Unmarshal(b, &root); err != nil {
-			return err
-		}
-		if root == nil {
-			root = map[string]any{}
-		}
-	} else if !os.IsNotExist(err) {
+	root, err := readSettingsYAML(path)
+	if err != nil {
 		return err
 	}
-
 	edit(root)
-
 	b, err := yaml.Marshal(root)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0o644)
+	return writeSettingsFile(path, b)
+}
+
+func readSettingsYAML(path string) (map[string]any, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]any{}, nil
+	}
+	if err != nil {
+		return nil, errors.New("cannot read existing settings")
+	}
+	var root map[string]any
+	if err := yaml.Unmarshal(b, &root); err != nil || root == nil {
+		return nil, errSetupInvalid
+	}
+	return root, nil
+}
+
+// Publish a complete private file. A failed write must not truncate the
+// previous settings or leave a world-readable copy behind.
+func writeSettingsFile(path string, b []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".settings-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if _, err = file.Write(b); err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err != nil || closeErr != nil {
+		return errors.Join(err, closeErr)
+	}
+	return os.Rename(file.Name(), path)
 }
 
 func resolveConfigYAMLPath(cfg *config.Config) string {

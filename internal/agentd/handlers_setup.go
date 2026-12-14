@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -40,16 +38,21 @@ func (a *app) setupCompleteHandler() http.HandlerFunc {
 
 func (a *app) setupHandlerDeps() onboarding.Deps {
 	return onboarding.Deps{
-		Config:         a.cfg,
-		AuthEnabled:    a.cfg.Auth.Enabled,
-		ListenAddr:     a.listenAddr,
-		PublicURL:      a.publicURL,
-		ConfigPath:     func() string { return firstNonEmptyTrimmed(a.cfg.ConfigPath, findConfigYAMLPath()) },
-		ResolveModel:   resolveLLMClientModel,
-		RequireUserID:  a.requireUserID,
-		ApplyComplete:  a.applySetupComplete,
-		SeedPrompt:     a.seedOnboardingPrompt,
-		HasCredentials: a.hasPrimaryCredential,
+		Config:      a.cfg,
+		AuthEnabled: a.cfg.Auth.Enabled,
+		ListenAddr:  a.listenAddr,
+		PublicURL:   a.publicURL,
+		Snapshot: func() (*config.Config, bool) {
+			a.settingsMu.Lock()
+			defer a.settingsMu.Unlock()
+			snapshot := *a.cfg
+			snapshot.ConfigPath = firstNonEmptyTrimmed(snapshot.ConfigPath, findConfigYAMLPath())
+			return &snapshot, a.hasPrimaryCredential()
+		},
+		ResolveModel:  resolveLLMClientModel,
+		RequireUserID: a.requireUserID,
+		ApplyComplete: a.applySetupComplete,
+		SeedPrompt:    a.seedOnboardingPrompt,
 	}
 }
 
@@ -154,6 +157,9 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 	// omits baseURL. Never carry a credential across that boundary.
 	if apiKey == "" && draft.LLMClient.ActiveBaseURL() != a.cfg.LLMClient.ActiveBaseURL() {
 		draft.LLMClient.SetActiveAPIKey("")
+	}
+	if !sameProviderEndpoint(draft.LLMClient, a.cfg.LLMClient) && pd.Backend == "openai" {
+		draft.LLMClient.OpenAI.ExtraHeaders = nil
 	}
 	applyProviderDefaultExtraParams(&draft, provider)
 	seedDependentLLMClients(&draft)
@@ -343,20 +349,6 @@ func cloneSetupAnyValue(value any) any {
 	}
 }
 
-func (a *app) persistPrimaryCredential() error {
-	if a == nil || a.cfg == nil || a.primaryCredentialStore == nil {
-		return nil
-	}
-	if providerauth.IsOAuthProvider(a.cfg.LLMClient.Provider) {
-		return nil
-	}
-	credential := a.cfg.LLMClient.ActiveAPIKey()
-	if credential == "" {
-		return nil
-	}
-	return a.primaryCredentialStore.Save(a.cfg.LLMClient.Provider, credential)
-}
-
 func (a *app) persistSetup(cfg *config.Config) error {
 	persistPrimaryAPIKey := a.primaryCredentialStore == nil
 	if cfg == nil {
@@ -367,19 +359,18 @@ func (a *app) persistSetup(cfg *config.Config) error {
 		return err
 	}
 
-	root := map[string]any{}
-	if b, err := os.ReadFile(path); err == nil {
-		if err := yaml.Unmarshal(b, &root); err != nil || root == nil {
-			return errSetupInvalid
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return errors.New("cannot read existing settings")
+	root, err := readSettingsYAML(path)
+	if err != nil {
+		return err
 	}
 
 	setNestedMapValue(root, []string{"llm_client", "provider"}, cfg.LLMClient.Provider)
 	persistBackend := "openai"
 	if pd, ok := config.ProviderDefaults(cfg.LLMClient.Provider); ok {
 		persistBackend = pd.Backend
+	}
+	if !sameProviderEndpoint(a.cfg.LLMClient, cfg.LLMClient) {
+		deleteNestedMapValue(root, []string{"llm_client", persistBackend, "extraHeaders"})
 	}
 	if !persistPrimaryAPIKey {
 		deleteNestedMapValue(root, []string{"llm_client", persistBackend, "apiKey"})
@@ -467,18 +458,7 @@ func (a *app) persistSetup(cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".setup-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	if _, err = file.Write(b); err == nil {
-		err = file.Sync()
-	}
-	if closeErr := file.Close(); err != nil || closeErr != nil {
-		return errors.Join(err, closeErr)
-	}
-	if err := commitSetup(a.primaryCredentialStore, cfg.LLMClient, func() error { return os.Rename(file.Name(), path) }); err != nil {
+	if err := commitSetup(a.primaryCredentialStore, cfg.LLMClient, func() error { return writeSettingsFile(path, b) }); err != nil {
 		return err
 	}
 	cfg.ConfigPath = path

@@ -1,7 +1,6 @@
 package agentd
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -370,42 +369,71 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 	// sandboxModePending (Settings > Timeouts & Safety) and persisted to
 	// config.yaml below. Config source/patch saves are also next-start
 	// configuration and are handled on their own paths above.
-	if err := applyAgentdSettings(a.cfg, payload); err != nil {
+	draft := *a.cfg
+	if err := applyAgentdSettings(&draft, payload); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := a.persistPrimaryCredential(); err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Errorf("persist encrypted credential: %w", err))
-		return
-	}
-	// Load the newly selected embedding secret into the live config so the
-	// endpoint keeps working without a restart.
-	resolveEmbeddingAPIKey(r.Context(), a.namedSecretsStore, a.cfg)
-	a.refreshLexMinifyRuntime()
-	a.refreshToolOutputRuntime()
-
-	// Rebuild primary LLM when provider credentials changed.
+	next := a.llm
 	if a.httpClient != nil {
-		if llm, err := a.buildProvider(a.cfg.LLMClient); err == nil {
-			a.llm = llm
-			if a.engine != nil {
-				a.engine.LLM = llm
-				a.engine.Model = resolveLLMClientModel(a.cfg.LLMClient)
-			}
+		next, err = a.buildProvider(draft.LLMClient)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("could not prepare the selected provider"))
+			return
 		}
 	}
-
-	// Persist to config.yaml to survive restarts.
-	persistedPayload := payload
-	if a.primaryCredentialStore != nil {
-		persistedPayload.LLMAPIKey = ""
-	}
-	if err := persistToConfigYAML(a.cfg, persistedPayload); err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Errorf("persist config.yaml: %w", err))
+	resolveEmbeddingAPIKey(r.Context(), a.namedSecretsStore, &draft)
+	resolveZeroMemAPIKey(r.Context(), a.namedSecretsStore, &draft)
+	resolveSummaryAPIKey(r.Context(), a.namedSecretsStore, &draft)
+	summary, model, err := buildSummaryLLMWithAuth(&draft, a.httpClient, a.providerAuth)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("could not prepare the summary provider"))
 		return
 	}
+	if a.mgr != nil && (a.mgr.Chat == nil || a.mgr.SpecialistActivity == nil || a.mgr.LLMRequests == nil) {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("chat storage is unavailable"))
+		return
+	}
+
+	persisted := payload
+	if err := commitSetup(a.primaryCredentialStore, draft.LLMClient, func() error {
+		return editSettingsYAML(&draft, func(root map[string]any) {
+			if !sameProviderEndpoint(a.cfg.LLMClient, draft.LLMClient) {
+				block := draft.LLMClient.Backend()
+				deleteNestedMapValue(root, []string{"llm_client", block, "extraHeaders"})
+				deleteNestedMapValue(root, []string{"llm_client", block, "apiKey"})
+			}
+			if a.primaryCredentialStore != nil {
+				persisted.LLMAPIKey = ""
+				deleteNestedMapValue(root, []string{"llm_client", draft.LLMClient.Backend(), "apiKey"})
+			}
+			applyAgentdSettingsYAML(root, persisted)
+		})
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("could not save settings. Check storage and retry"))
+		return
+	}
+	// All fallible provider construction and persistence precedes activation.
+	// Apply only the edited fields. Other services read launch-only fields.
+	if err := applyAgentdSettings(a.cfg, payload); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	a.cfg.LLMClient = draft.LLMClient
+	a.cfg.Embedding = draft.Embedding
+	a.cfg.Summary.LLMClient = draft.Summary.LLMClient
+	a.cfg.Memory.ZeroMem = draft.Memory.ZeroMem
+	a.refreshLexMinifyRuntime()
+	a.refreshToolOutputRuntime()
+	if a.httpClient != nil {
+		a.llm = next
+		if a.engine != nil {
+			a.engine.LLM = next
+			a.engine.Model = resolveLLMClientModel(draft.LLMClient)
+		}
+	}
 	a.publishSummaryInstructions(normalizedSummaryInstructions(payload.SummaryInstructions))
-	if err := a.refreshSummaryRuntime(); err != nil {
+	if err := a.refreshSummaryRuntime(summary, model); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("refresh summary runtime: %w", err))
 		return
 	}
@@ -639,7 +667,10 @@ func persistConfigSource(source string) error {
 		return err
 	}
 
-	existing := readConfigMap()
+	existing, err := readSettingsYAML(findConfigYAMLPath())
+	if err != nil {
+		return err
+	}
 	restoreRedactedConfigValues(next, existing)
 	return writeConfigMap(next)
 }
@@ -648,7 +679,10 @@ func persistConfigPatch(patch map[string]any) (*config.DecisionsConfig, error) {
 	if len(patch) == 0 {
 		return nil, fmt.Errorf("configuration patch is required")
 	}
-	root := readConfigMap()
+	root, err := readSettingsYAML(findConfigYAMLPath())
+	if err != nil {
+		return nil, err
+	}
 	for group, next := range patch {
 		if strings.TrimSpace(group) == "" {
 			return nil, fmt.Errorf("configuration group name is required")
@@ -754,14 +788,6 @@ func normalizedConfigKey(key string) string {
 	return strings.NewReplacer("_", "", "-", "").Replace(key)
 }
 
-func readConfigMap() map[string]any {
-	root := map[string]any{}
-	if contents, err := os.ReadFile(findConfigYAMLPath()); err == nil {
-		_ = yaml.Unmarshal(contents, &root)
-	}
-	return root
-}
-
 func writeConfigMap(root map[string]any) error {
 	contents, err := yaml.Marshal(root)
 	if err != nil {
@@ -771,7 +797,7 @@ func writeConfigMap(root map[string]any) error {
 	if err := ensureConfigParentDir(path); err != nil {
 		return err
 	}
-	return os.WriteFile(path, contents, 0o644)
+	return writeSettingsFile(path, contents)
 }
 
 func validateConfigSource(source string) error {
@@ -817,19 +843,7 @@ func restoreRedactedConfigValues(next, existing map[string]any) {
 	}
 }
 
-func (a *app) refreshSummaryRuntime() error {
-	if a == nil || a.cfg == nil {
-		return nil
-	}
-	// The settings UI can change the selected Manifold secret without a
-	// restart. Resolve it before rebuilding the Zero-Mem service so the new Jev
-	// selector receives the live credential just like the embedding service.
-	resolveZeroMemAPIKey(context.Background(), a.namedSecretsStore, a.cfg)
-	resolveSummaryAPIKey(context.Background(), a.namedSecretsStore, a.cfg)
-	summaryLLM, summaryModel, err := buildSummaryLLMWithAuth(a.cfg, a.httpClient, a.providerAuth)
-	if err != nil {
-		return err
-	}
+func (a *app) refreshSummaryRuntime(summaryLLM llm.Provider, summaryModel string) error {
 	a.summaryLLM = summaryLLM
 	if a.mgr != nil {
 		if err := a.initChatMemory(a.cfg, *a.mgr, summaryLLM, summaryModel); err != nil {

@@ -25,6 +25,8 @@ import (
 )
 
 func (a *app) cloneEngine() *agent.Engine {
+	a.settingsMu.Lock()
+	defer a.settingsMu.Unlock()
 	if a.engine == nil {
 		return nil
 	}

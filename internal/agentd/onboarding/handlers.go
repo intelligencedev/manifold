@@ -42,16 +42,16 @@ type CompleteRequest struct {
 // Deps contains the narrow composition-root callbacks needed by the setup
 // handlers. Config mutation and prompt seeding remain outside this package.
 type Deps struct {
-	Config         *config.Config
-	AuthEnabled    bool
-	ListenAddr     string
-	PublicURL      string
-	ConfigPath     func() string
-	ResolveModel   func(config.LLMClientConfig) string
-	RequireUserID  func(*http.Request) (int64, error)
-	ApplyComplete  func(context.Context, CompleteRequest) error
-	SeedPrompt     func(context.Context, int64) error
-	HasCredentials func() bool
+	Config        *config.Config
+	AuthEnabled   bool
+	ListenAddr    string
+	PublicURL     string
+	ConfigPath    func() string
+	ResolveModel  func(config.LLMClientConfig) string
+	RequireUserID func(*http.Request) (int64, error)
+	ApplyComplete func(context.Context, CompleteRequest) error
+	SeedPrompt    func(context.Context, int64) error
+	Snapshot      func() (*config.Config, bool)
 }
 
 // StatusHandler returns the GET-only setup status handler.
@@ -66,8 +66,7 @@ func StatusHandler(deps Deps) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, fmt.Errorf("config unavailable"))
 			return
 		}
-		ready := setupHasCredentials(deps)
-		writeJSON(w, http.StatusOK, setupStatus(deps, ready))
+		writeJSON(w, http.StatusOK, setupStatus(deps))
 	}
 }
 
@@ -114,19 +113,17 @@ func CompleteHandler(deps Deps) http.HandlerFunc {
 				return
 			}
 		}
-		ready := setupHasCredentials(deps)
-		writeJSON(w, http.StatusOK, setupStatus(deps, ready))
+		writeJSON(w, http.StatusOK, setupStatus(deps))
 	}
 }
 
-func setupHasCredentials(deps Deps) bool {
-	if deps.HasCredentials != nil {
-		return deps.HasCredentials()
+func setupStatus(deps Deps) StatusResponse {
+	var ready bool
+	if deps.Snapshot != nil {
+		deps.Config, ready = deps.Snapshot()
+	} else {
+		ready = config.HasPrimaryLLMCredentials(deps.Config)
 	}
-	return config.HasPrimaryLLMCredentials(deps.Config)
-}
-
-func setupStatus(deps Deps, ready bool) StatusResponse {
 	model := ""
 	if deps.ResolveModel != nil {
 		model = deps.ResolveModel(deps.Config.LLMClient)

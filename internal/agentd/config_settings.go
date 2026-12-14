@@ -692,6 +692,10 @@ func deleteNestedMapValue(root map[string]any, path []string) {
 	delete(current, path[len(path)-1])
 }
 
+func sameProviderEndpoint(a, b config.LLMClientConfig) bool {
+	return config.NormalizeProvider(a.Provider) == config.NormalizeProvider(b.Provider) && a.ActiveBaseURL() == b.ActiveBaseURL()
+}
+
 func applyPrimaryLLMSettings(cfg *config.Config, settings agentdSettings) error {
 	provider := strings.ToLower(strings.TrimSpace(settings.LLMProvider))
 	if provider == "" {
@@ -703,14 +707,12 @@ func applyPrimaryLLMSettings(cfg *config.Config, settings agentdSettings) error 
 	if _, ok := config.ProviderDefaults(provider); !ok {
 		return fmt.Errorf("llmProvider must be one of %s (got %q)", strings.Join(config.KnownProviders(), ", "), settings.LLMProvider)
 	}
+	prior := cfg.LLMClient
 	cfg.LLMClient.Provider = provider
 	pd, _ := config.ProviderDefaults(provider)
 	apiKey := strings.TrimSpace(settings.LLMAPIKey)
 	model := strings.TrimSpace(settings.LLMModel)
 	baseURL := strings.TrimSpace(settings.LLMBaseURL)
-	if apiKey != "" {
-		cfg.LLMClient.SetActiveAPIKey(apiKey)
-	}
 	if model != "" {
 		cfg.LLMClient.SetActiveModel(model)
 	}
@@ -719,6 +721,12 @@ func applyPrimaryLLMSettings(cfg *config.Config, settings agentdSettings) error 
 		cfg.LLMClient.SetActiveBaseURL(baseURL)
 	case pd.BaseURL != "":
 		cfg.LLMClient.SetActiveBaseURL(pd.BaseURL)
+	}
+	if !sameProviderEndpoint(prior, cfg.LLMClient) && pd.Backend == "openai" {
+		cfg.LLMClient.OpenAI.ExtraHeaders = nil
+	}
+	if apiKey != "" || !sameProviderEndpoint(prior, cfg.LLMClient) {
+		cfg.LLMClient.SetActiveAPIKey(apiKey)
 	}
 	if config.ProviderBackend(provider) == "openai" {
 		if provider == "local" {

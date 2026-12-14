@@ -156,7 +156,10 @@ func sqliteQuestionPlaceholders(query string) string {
 			builder.WriteByte(query[i])
 			continue
 		}
+		// SQLite numbers anonymous placeholders in encounter order. Retain
+		// the explicit index for reordered or repeated parameters.
 		builder.WriteByte('?')
+		builder.WriteString(query[i+1 : j])
 		i = j - 1
 	}
 	return builder.String()

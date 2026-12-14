@@ -223,7 +223,7 @@ func (s *Server) handleCreateExperiment(w http.ResponseWriter, r *http.Request) 
 	}
 	created, err := s.service.CreateExperiment(ctx, spec)
 	if err != nil {
-		respondError(w, http.StatusInternalServerError, err)
+		respondError(w, statusFromError(err), err)
 		return
 	}
 	respondJSON(w, http.StatusCreated, created)

@@ -14,7 +14,7 @@ import (
 // the global propagator so inbound requests continue an existing trace, starts
 // a server span per request, and records http.server.* metrics via otelhttp.
 // Span names use the matched route pattern when the router records one on the
-// request (http.Request.Pattern), falling back to method plus path.
+// request (http.Request.Pattern), falling back to an opaque label for unmatched routes.
 func Tracing(next http.Handler) http.Handler {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r)
@@ -35,10 +35,7 @@ func Tracing(next http.Handler) http.Handler {
 func requestSpanName(r *http.Request) string {
 	pattern := strings.TrimSpace(r.Pattern)
 	if pattern == "" {
-		pattern = strings.TrimSpace(r.URL.Path)
-	}
-	if pattern == "" {
-		return r.Method
+		return r.Method + " unmatched"
 	}
 	if strings.Contains(pattern, " ") {
 		// Pattern already includes the method (e.g. "GET /api/x").

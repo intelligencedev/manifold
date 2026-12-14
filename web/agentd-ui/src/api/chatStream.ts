@@ -115,6 +115,7 @@ export interface StreamAgentRunOptions {
   /** Runs the named skill. A skill declaring state mode switches the run to the
    * SKILL.state loop, where an execution state replaces the transcript. */
   skillId?: string;
+  chromeOnly?: boolean;
   memoryEnabled?: boolean;
   evolvingMemoryEnabled?: boolean;
   beliefMemoryEnabled?: boolean;
@@ -246,6 +247,7 @@ async function postAgentRun(
   if (assistantMessageId && assistantMessageId.trim())
     payload.assistant_message_id = assistantMessageId.trim();
   if (projectId && projectId.trim()) payload.project_id = projectId.trim();
+  if (options.chromeOnly) payload.chrome_only = true;
   if (options.skillId && options.skillId.trim())
     payload.skill_id = options.skillId.trim();
   if (typeof memoryEnabled === "boolean")
@@ -410,6 +412,7 @@ async function postAgentVisionRun(
     session_id: sessionId,
     assistant_message_id: assistantMessageId?.trim() || undefined,
     project_id: projectId?.trim() || undefined,
+    chrome_only: options.chromeOnly || undefined,
     images: await Promise.all(
       files.map(async (file) => ({
         name: file.name,

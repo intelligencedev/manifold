@@ -6,12 +6,27 @@
       @drop.prevent="model.handleDrop"
       @submit.prevent="model.sendCurrentPrompt"
     >
+      <div
+        v-if="model.chromeOnly"
+        class="flex flex-wrap items-center gap-2 px-2 text-xs"
+      >
+        <span role="status">Next message · Chrome only · Read-only</span>
+        <button
+          class="underline"
+          type="button"
+          @click="model.setChromeOnly(false)"
+        >
+          Remove restriction
+        </button>
+        <span v-if="model.chromeError" role="alert" class="text-danger">{{
+          model.chromeError
+        }}</span>
+      </div>
       <p
         v-if="model.requiresProjectSelection"
         class="rounded-4 border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger"
       >
-        Select a project to run the agent. If you don't see any projects,
-        contact an administrator.
+        Select or create a project to run the agent.
       </p>
       <div class="halo-surface chat-prompt-input relative p-1.5">
         <div

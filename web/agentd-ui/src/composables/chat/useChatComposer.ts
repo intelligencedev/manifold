@@ -1,4 +1,4 @@
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type { ComponentPublicInstance } from "vue";
 import type { Ref } from "vue";
 import type { ChatAttachment, ChatMessage } from "@/types/chat";
@@ -90,6 +90,15 @@ export function useChatComposer({
   chatMentionTargets: ReturnType<typeof useChatTargeting>["chatMentionTargets"];
   autoScrollEnabled: Ref<boolean>;
 }) {
+  const chromeOnly = ref(false);
+  const chromeError = ref("");
+  function setChromeOnly(enabled: boolean) {
+    chromeOnly.value = enabled;
+    chromeError.value = "";
+  }
+  watch([activeSessionId, selectedProjectId], () => setChromeOnly(false), {
+    flush: "sync",
+  });
   const fileInput = ref<HTMLInputElement | null>(null);
   const pendingAttachments = ref<ChatAttachment[]>([]);
   const attachmentError = ref("");
@@ -491,6 +500,25 @@ export function useChatComposer({
     if (!projectSelected.value) return;
     if (!content && !pendingAttachments.value.length) return;
 
+    const restrict = chromeOnly.value;
+    const mentioned = resolveLeadingChatMention(
+      content,
+      chatMentionTargets.value,
+    );
+    chromeError.value = "";
+    if (
+      restrict &&
+      (selectedTeam.value ||
+        mentioned.kind === "team" ||
+        selectedSkillId.value ||
+        imagePrompt.value ||
+        pendingAttachments.value.length)
+    ) {
+      chromeError.value =
+        "Chrome-only research requires a text message without a team, skill or attachment.";
+      return;
+    }
+    setChromeOnly(false);
     responseTimers.stopAllResponseTimers();
 
     const previousDraft = draft.value;
@@ -513,10 +541,6 @@ export function useChatComposer({
           (att) => att.kind !== "image",
         );
       }
-      const mentioned = resolveLeadingChatMention(
-        content,
-        chatMentionTargets.value,
-      );
       let teamName = (selectedTeam.value || "").trim() || undefined;
       let routingSpecialist =
         (selectedSpecialist.value || "orchestrator").trim() || "orchestrator";
@@ -548,6 +572,7 @@ export function useChatComposer({
         filesByAttachmentSnapshot,
         {
           ...options,
+          chromeOnly: restrict || undefined,
           specialist,
           routingSpecialist,
           routingTargetName,
@@ -735,6 +760,9 @@ export function useChatComposer({
   }
 
   return {
+    chromeOnly,
+    chromeError,
+    setChromeOnly,
     fileInput,
     pendingAttachments,
     attachmentError,

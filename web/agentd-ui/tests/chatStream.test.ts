@@ -252,6 +252,11 @@ describe("skill selection in the run payload", () => {
     return JSON.parse(String(init.body));
   }
 
+  it("sends Chrome-only as a turn option without changing the prompt", async () => {
+    const limited = await capturePayload({ chromeOnly: true });
+    expect(limited).toMatchObject({ prompt: "test", chrome_only: true });
+    expect(await capturePayload({})).not.toHaveProperty("chrome_only");
+  });
   it("sends skill_id when a skill is selected", async () => {
     const payload = await capturePayload({
       projectId: "demo",

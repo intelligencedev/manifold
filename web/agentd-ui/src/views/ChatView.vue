@@ -19,6 +19,8 @@
               v-if="headerPanel.activeSession"
               :key="'chrome-' + headerPanel.activeSession.id"
               chrome
+              :chrome-only="composerPanel.chromeOnly"
+              @update:chrome-only="composerPanel.setChromeOnly"
               :chat="headerPanel.activeSession.id"
               :disabled="headerPanel.projectSaving"
             />

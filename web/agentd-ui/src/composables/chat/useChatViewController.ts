@@ -884,6 +884,9 @@ export function useChatViewController() {
   }));
 
   const composerPanel = computed(() => ({
+    chromeOnly: composerActions.chromeOnly.value,
+    chromeError: composerActions.chromeError.value,
+    setChromeOnly: composerActions.setChromeOnly,
     requiresProjectSelection: requiresProjectSelection.value,
     projectSelected: projectSelected.value,
     hasPendingInputRequest: hasPendingInputRequest.value,

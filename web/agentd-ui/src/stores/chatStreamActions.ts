@@ -37,6 +37,7 @@ type SendPromptOptions = {
   skillId?: string;
   image?: boolean;
   imageSize?: string;
+  chromeOnly?: boolean;
   memoryEnabled?: boolean;
   evolvingMemoryEnabled?: boolean;
   beliefMemoryEnabled?: boolean;
@@ -181,6 +182,7 @@ export function createChatStreamActions(
           teamName: options.teamName,
           projectId: options.projectId,
           skillId: options.skillId,
+          chromeOnly: options.chromeOnly,
           memoryEnabled: options.memoryEnabled,
           evolvingMemoryEnabled: options.evolvingMemoryEnabled,
           beliefMemoryEnabled: options.beliefMemoryEnabled,
@@ -197,6 +199,7 @@ export function createChatStreamActions(
           teamName: options.teamName,
           projectId: options.projectId,
           skillId: options.skillId,
+          chromeOnly: options.chromeOnly,
           memoryEnabled: options.memoryEnabled,
           evolvingMemoryEnabled: options.evolvingMemoryEnabled,
           beliefMemoryEnabled: options.beliefMemoryEnabled,
@@ -509,6 +512,7 @@ export function createChatStreamActions(
       teamName: options.teamName,
       projectId: options.projectId,
       skillId: options.skillId,
+      chromeOnly: options.chromeOnly,
       memoryEnabled: options.memoryEnabled,
       evolvingMemoryEnabled: options.evolvingMemoryEnabled,
       beliefMemoryEnabled: options.beliefMemoryEnabled,

@@ -96,6 +96,21 @@
         Draft edits require separate approval. The site may save changes
         immediately.
       </p>
+      <label
+        v-if="chrome && state.origin && chromeOnly !== undefined"
+        class="my-2 flex items-start gap-2 text-sm"
+      >
+        <input
+          type="checkbox"
+          :checked="chromeOnly"
+          :disabled="disabled"
+          @change="emit('update:chromeOnly', !chromeOnly)"
+        />
+        <span
+          >Use only Chrome for the next message. Read-only, without delegation
+          or other tools.</span
+        >
+      </label>
       <p v-if="state.origin" role="status">
         {{
           state.origin === "https://*"
@@ -196,7 +211,9 @@ const props = defineProps<{
   chat: string;
   disabled?: boolean;
   chrome?: boolean;
+  chromeOnly?: boolean;
 }>();
+const emit = defineEmits<{ "update:chromeOnly": [enabled: boolean] }>();
 const connection = ref<HTMLDialogElement>();
 const connecting = ref(false);
 function openConnection() {

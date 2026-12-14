@@ -21,6 +21,7 @@
       >
         <div
           role="tablist"
+          @keydown="navigateTabs"
           aria-label="Edit Specialist"
           class="flex min-w-0 flex-wrap gap-2"
         >
@@ -40,7 +41,6 @@
                 : 'border-border/50 text-subtle-foreground hover:border-border'
             "
             @click="activeTab = t.id"
-            @keydown="onTabKeydown($event, t.id)"
           >
             <span>{{ t.label }}</span>
             <span
@@ -849,8 +849,12 @@
               v-model:terminal-tools="draft.harnessTerminalTools"
               v-model:required-steps="draft.harnessRequiredSteps"
               v-model:compact-enabled="draft.harnessCompactEnabled"
-              v-model:compact-keep-recent-steps="draft.harnessCompactKeepRecentSteps"
-              v-model:compact-phase-thresholds="draft.harnessCompactPhaseThresholds"
+              v-model:compact-keep-recent-steps="
+                draft.harnessCompactKeepRecentSteps
+              "
+              v-model:compact-phase-thresholds="
+                draft.harnessCompactPhaseThresholds
+              "
             />
           </section>
         </div>
@@ -871,6 +875,7 @@
 </template>
 
 <script setup lang="ts">
+import { navigateTabs } from "@/lib/tabNavigation";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useQueryClient } from "@tanstack/vue-query";
 import { RouterLink, useRouter } from "vue-router";
@@ -1801,15 +1806,6 @@ async function onCancel() {
     if (!ok) return;
   }
   emit("cancel");
-}
-
-function onTabKeydown(e: KeyboardEvent, id: TabId) {
-  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-  e.preventDefault();
-  const idx = tabs.findIndex((t) => t.id === id);
-  const delta = e.key === "ArrowRight" ? 1 : -1;
-  const next = (idx + delta + tabs.length) % tabs.length;
-  activeTab.value = tabs[next].id;
 }
 
 function onProviderChange() {

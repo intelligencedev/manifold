@@ -270,3 +270,92 @@ test("Pulse reports failed pauses, survives reopen, and tracks a manual run by k
     ),
   );
 });
+
+test("specialist pause changes only its state and a team saves by membership", async ({
+  page,
+}) => {
+  await useDesktop(page, "/specialists");
+  const specialist = {
+    id: 14,
+    name: "reviewer",
+    model: "fixture",
+    provider: "local",
+    baseURL: "http://localhost:8181/v1",
+    apiKey: "[REDACTED]",
+    paused: false,
+    enableTools: true,
+  };
+  const updates: unknown[] = [];
+  const teams: Record<string, unknown>[] = [];
+  await page.route("**/api/specialists", (route) =>
+    route.fulfill({ json: [specialist] }),
+  );
+  await page.route("**/api/specialists/defaults", (route) =>
+    route.fulfill({ json: {} }),
+  );
+  await page.route("**/api/specialists/reviewer", (route) => {
+    const req = route.request();
+    const body = req.postDataJSON();
+    updates.push([req.method(), body]);
+    specialist.paused = body.paused;
+    return route.fulfill({ status: 204 });
+  });
+  let retry = true;
+  await page.route("**/api/teams", (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({ json: teams });
+    if (retry) {
+      retry = false;
+      return route.fulfill({ status: 503, json: { error: "private failure" } });
+    }
+    const team = route.request().postDataJSON();
+    teams.push({ ...team, id: 7 });
+    return route.fulfill({ json: teams[0] });
+  });
+  await page.goto("/specialists");
+  const pause = page.getByRole("button", { name: "Pause specialist" });
+  const resume = page.getByRole("button", { name: "Resume specialist" });
+  await pause.press("Enter");
+  await expect(resume).toBeVisible();
+  expect(updates).toEqual([["PATCH", { id: 14, paused: true }]]);
+  await resume.press("Enter");
+  await expect(pause).toBeVisible();
+  expect(updates[1]).toEqual(["PATCH", { id: 14, paused: false }]);
+  await page.getByRole("button", { name: "New team" }).click();
+  await page.locator("#team-name").fill("review");
+  await page.locator("#team-description").fill("Local review");
+  const orchestrator = page.getByRole("tab", {
+    name: "Orchestrator",
+    exact: true,
+  });
+  await page.getByRole("tab", { name: "Details", exact: true }).press("End");
+  await page
+    .getByRole("tab", { name: "Members", exact: true })
+    .press("ArrowLeft");
+  await expect(orchestrator).toBeFocused();
+  await page.locator("#team-orchestrator-name").selectOption("reviewer");
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Could not save the team" }),
+  ).toBeVisible();
+  await expect(page.locator("#team-orchestrator-name")).toHaveValue("reviewer");
+  await save.click();
+  await expect.poll(() => teams.length).toBe(1);
+  expect(teams[0]).toEqual({
+    id: 7,
+    name: "review",
+    description: "Local review",
+    orchestratorName: "reviewer",
+    members: ["reviewer"],
+  });
+  await page.reload();
+  await page.getByRole("tab", { name: /^Specialists/ }).press("ArrowRight");
+  await expect(page.getByRole("tab", { name: /^Teams/ })).toBeFocused();
+  await expect(
+    page.getByRole("heading", { name: "review", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.locator("#team-name")).toBeDisabled();
+  await expect(page.locator("#team-description")).toHaveValue("Local review");
+});

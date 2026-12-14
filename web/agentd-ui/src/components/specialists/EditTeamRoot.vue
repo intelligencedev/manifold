@@ -31,6 +31,7 @@
 
       <div
         role="tablist"
+        @keydown="navigateTabs"
         aria-label="Edit Team"
         class="flex flex-wrap gap-2 px-4 pb-3"
       >
@@ -61,6 +62,7 @@
     >
       <div
         v-if="actionError"
+        role="alert"
         class="mb-4 rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
       >
         {{ actionError }}
@@ -284,6 +286,7 @@
 </template>
 
 <script setup lang="ts">
+import { navigateTabs } from "@/lib/tabNavigation";
 import { computed, reactive, ref, watch } from "vue";
 import { type Specialist, type SpecialistTeam, upsertTeam } from "@/api/client";
 import FormSection from "./edit/FormSection.vue";
@@ -435,7 +438,6 @@ function buildPayload(): SpecialistTeam {
     name: draft.name.trim(),
     description: draft.description || "",
     orchestratorName: orchestratorName.value.trim(),
-    orchestrator: baseline.value?.orchestrator || ({} as Specialist),
     members: Array.from(selectedMembers.value).sort((a, b) =>
       a.localeCompare(b, undefined, { sensitivity: "base" }),
     ),
@@ -443,6 +445,7 @@ function buildPayload(): SpecialistTeam {
 }
 
 async function onSave() {
+  if (saving.value) return;
   actionError.value = null;
   successMsg.value = null;
   if (!draft.name.trim()) {
@@ -465,9 +468,9 @@ async function onSave() {
     initFromInitial(saved);
     successMsg.value = "Saved.";
     emit("saved", saved);
-  } catch (e: any) {
-    const msg = e?.response?.data || e?.message || "Failed to save team.";
-    actionError.value = String(msg);
+  } catch {
+    actionError.value =
+      "Could not save the team. Check that the orchestrator is active and retry.";
   } finally {
     saving.value = false;
   }

@@ -160,6 +160,14 @@ export async function upsertSpecialist(sp: Specialist): Promise<Specialist> {
   return data;
 }
 
+export async function setSpecialistPaused(
+  name: string,
+  id: number,
+  paused: boolean,
+): Promise<void> {
+  await apiClient.patch(`/specialists/${encodeURIComponent(name)}`, { id, paused });
+}
+
 export async function deleteSpecialist(name: string): Promise<void> {
   await apiClient.delete(`/specialists/${encodeURIComponent(name)}`);
 }

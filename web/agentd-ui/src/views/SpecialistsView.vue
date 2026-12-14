@@ -2,6 +2,7 @@
   <section class="native-view flex flex-col h-full min-h-0">
     <div
       v-if="actionError"
+      role="alert"
       class="rounded-lg border border-danger/60 bg-danger/10 p-3 text-danger-foreground text-sm"
     >
       {{ actionError }}
@@ -34,6 +35,7 @@
         <div class="mb-3 flex flex-wrap items-center gap-2">
           <div
             role="tablist"
+            @keydown="navigateTabs"
             aria-label="Specialists and teams"
             class="inline-flex shrink-0 rounded-md border border-border/60 bg-surface-muted/20 p-0.5"
           >
@@ -226,7 +228,7 @@
                 </button>
                 <button
                   type="button"
-                  @click="removeTeam(t)"
+                  @click.stop="removeTeam(t)"
                   class="rounded-md border border-danger/60 px-3 py-1.5 text-xs font-semibold text-danger/80 transition hover:bg-danger/10"
                 >
                   Delete
@@ -381,7 +383,9 @@
                 </button>
                 <button
                   type="button"
-                  @click="togglePause(s)"
+                  v-if="s.id && s.name.toLowerCase() !== 'orchestrator'"
+                  :disabled="pendingPauses.has(s.id)"
+                  @click.stop="togglePause(s)"
                   class="inline-flex items-center gap-1 rounded-md border border-border px-3 py-1.5 text-xs font-semibold text-subtle-foreground transition hover:border-accent/40 hover:text-accent"
                   :title="s.paused ? 'Resume specialist' : 'Pause specialist'"
                   :aria-label="
@@ -394,7 +398,7 @@
                 </button>
                 <button
                   type="button"
-                  @click="remove(s)"
+                  @click.stop="remove(s)"
                   class="rounded-md border border-danger/60 px-3 py-1.5 text-xs font-semibold text-danger/80 transition hover:bg-danger/10"
                   :disabled="!!specialistDeletionBlockReason(s)"
                   :title="specialistDeletionBlockReason(s)"
@@ -462,11 +466,12 @@
 </template>
 
 <script setup lang="ts">
+import { navigateTabs } from "@/lib/tabNavigation";
 import { ref, computed } from "vue";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import {
   listSpecialists,
-  upsertSpecialist,
+  setSpecialistPaused,
   deleteSpecialist,
   listSpecialistDefaults,
   listTeams,
@@ -562,7 +567,9 @@ const filteredSpecialists = computed<Specialist[]>(() => {
   return list;
 });
 
-const providerOptions = computed(() => providerNames(providerDefaultsMap.value));
+const providerOptions = computed(() =>
+  providerNames(providerDefaultsMap.value),
+);
 
 const teamNames = computed(() =>
   teams.value
@@ -646,13 +653,6 @@ function specialistDeletionBlockReason(
   specialist: Specialist,
 ): string | undefined {
   return getSpecialistDeletionBlockReason(specialist, teams.value);
-}
-
-function setErr(e: unknown, fallback: string) {
-  actionError.value = null;
-  const anyErr = e as any;
-  const msg = anyErr?.response?.data || anyErr?.message || fallback;
-  actionError.value = String(msg);
 }
 
 // Bootstrap tool allow-list applied to newly created specialists. Keep in sync
@@ -881,21 +881,23 @@ function onTeamSaved(saved: SpecialistTeam) {
   void qc.invalidateQueries({ queryKey: ["teams"] });
   void qc.invalidateQueries({ queryKey: ["specialists"] });
 }
+const pendingPauses = ref(new Set<number>());
 async function togglePause(s: Specialist) {
+  const id = s.id;
+  if (!id || pendingPauses.value.has(id)) return;
+  pendingPauses.value.add(id);
+  actionError.value = null;
   try {
-    const { apiKey: _apiKey, ...rest } = s;
-    const saved = await upsertSpecialist({
-      ...rest,
-      paused: !s.paused,
-    });
-    actionError.value = null;
-    qc.setQueryData<Specialist[]>(["specialists"], (current) =>
-      mergeSpecialist(current, saved),
-    );
-    await qc.invalidateQueries({ queryKey: ["specialists"] });
-    await qc.invalidateQueries({ queryKey: ["agent-status"] });
-  } catch (e) {
-    setErr(e, "Failed to update pause state.");
+    await setSpecialistPaused(s.name, id, !s.paused);
+  } catch {
+    actionError.value =
+      "Could not change the specialist’s pause state. Check its current status and retry.";
+  } finally {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["specialists"] }),
+      qc.invalidateQueries({ queryKey: ["agent-status"] }),
+    ]);
+    pendingPauses.value.delete(id);
   }
 }
 async function remove(s: Specialist) {
@@ -925,8 +927,9 @@ async function remove(s: Specialist) {
     await qc.invalidateQueries({ queryKey: ["specialists"] });
     await qc.invalidateQueries({ queryKey: ["teams"] });
     await qc.invalidateQueries({ queryKey: ["agent-status"] });
-  } catch (e) {
-    setErr(e, "Failed to delete specialist.");
+  } catch {
+    actionError.value =
+      "Could not delete the specialist. Check team membership and retry.";
   }
 }
 
@@ -954,8 +957,8 @@ async function removeTeam(t: SpecialistTeam) {
     }
     await qc.invalidateQueries({ queryKey: ["teams"] });
     await qc.invalidateQueries({ queryKey: ["specialists"] });
-  } catch (e) {
-    setErr(e, "Failed to delete team.");
+  } catch {
+    actionError.value = "Could not delete the team. Refresh and retry.";
   }
 }
 </script>

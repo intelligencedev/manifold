@@ -10,8 +10,14 @@
     <p v-if="snapshot?.latest" class="text-xs text-muted-foreground">
       Latest observation {{ new Date(snapshot.latest).toLocaleString() }}
     </p>
-    <p v-if="snapshot?.partial" class="text-xs text-muted-foreground">
-      Partial coverage. Some intervals have no recorded activity.
+    <p v-if="snapshot?.coverage?.minutes" class="text-xs text-muted-foreground">
+      Recorder active in {{ snapshot.coverage.sampled.toLocaleString() }} of
+      {{ snapshot.coverage.minutes.toLocaleString() }} minutes, including idle
+      checks.
+      <span v-if="snapshot.partial">Some data may be missing.</span>
+    </p>
+    <p v-else-if="snapshot?.partial" class="text-xs text-muted-foreground">
+      Recording coverage unavailable.
     </p>
     <p v-if="!snapshot" class="text-sm text-muted-foreground">{{ message }}</p>
     <nav class="flex flex-wrap gap-3 text-sm" aria-label="Inspect diagnostics">

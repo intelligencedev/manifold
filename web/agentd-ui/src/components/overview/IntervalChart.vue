@@ -31,6 +31,7 @@
         <thead>
           <tr>
             <th>Period start</th>
+            <th>Minutes recorded</th>
             <th v-for="s in series" :key="s.label">{{ s.label }}</th>
           </tr>
         </thead>
@@ -41,6 +42,13 @@
             class="border-t border-border"
           >
             <th scope="row" class="py-2 font-normal">{{ format(point.at) }}</th>
+            <td>
+              {{
+                point.coverage
+                  ? point.coverage.sampled + " of " + point.coverage.minutes
+                  : "—"
+              }}
+            </td>
             <td v-for="s in series" :key="s.label">
               {{ s.values[i]?.toLocaleString() ?? "—" }}
             </td>

@@ -15,6 +15,7 @@ export function snapshotFixture(): Snapshot {
     requestedStart: "2026-12-12T23:59:59Z",
     start: "2026-12-13T00:00:00Z",
     resolutionSeconds: 1800,
+    coverage: { minutes: 1440, sampled: 1410 },
     partial: true,
     persistent: true,
     degraded: false,
@@ -51,6 +52,7 @@ export function snapshotFixture(): Snapshot {
     points: Array.from({ length: 48 }, (_, i) => ({
       at: new Date(Date.UTC(2026, 11, 13, 0, i * 30)).toISOString(),
       observed: i !== 20,
+      coverage: { minutes: 30, sampled: i === 20 ? 0 : 30 },
       runs:
         i === 47
           ? runs

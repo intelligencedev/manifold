@@ -158,6 +158,18 @@ test("keyboard opens exact values and run detail, then returns to the same row",
   const outcomes = page.locator("[data-panel=outcomes]");
   await outcomes.getByRole("button", { name: "Data table" }).press("Enter");
   await expect(outcomes.getByRole("table")).toBeVisible();
+  await expect(
+    outcomes.getByRole("columnheader", { name: "Minutes recorded" }),
+  ).toBeVisible();
+  await expect(
+    outcomes.getByRole("cell", { name: "0 of 30", exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    outcomes.getByRole("cell", { name: "30 of 30", exact: true }),
+  ).toHaveCount(47);
+  await expect(page.locator("[data-panel=diagnostics]")).toContainText(
+    "Recorder active in 1,410 of 1,440 minutes",
+  );
   await outcomes.getByRole("button", { name: "Chart" }).press("Enter");
   const row = page.locator("[data-panel=runs] tbody button").first();
   await row.focus();

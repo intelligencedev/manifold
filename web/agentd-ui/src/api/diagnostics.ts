@@ -25,7 +25,13 @@ interface Counts {
   reasoning: number;
 }
 
+export interface RecordingCoverage {
+  sampled: number;
+  minutes: number;
+}
+
 export interface Interval {
+  coverage: RecordingCoverage;
   at: string;
   observed: boolean;
   runs: Outcomes;
@@ -40,6 +46,7 @@ export interface BrowserSummary extends Outcomes, Latency {
 }
 
 export interface Snapshot {
+  coverage: RecordingCoverage;
   activeRuns?: number | null;
   browser: BrowserSummary[] | null;
   browserGrants: number | null;

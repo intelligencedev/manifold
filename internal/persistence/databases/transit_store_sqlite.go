@@ -116,38 +116,34 @@ func (s *sqliteTransitStore) Update(ctx context.Context, tenantID, actorID int64
 	if err := s.Init(ctx); err != nil {
 		return transit.Record{}, err
 	}
-	existingRows, err := s.Get(ctx, tenantID, []string{req.KeyName})
-	if err != nil {
-		return transit.Record{}, err
-	}
-	if len(existingRows) == 0 {
-		return transit.Record{}, transit.NotFoundError(req.KeyName)
-	}
-	existing := existingRows[0]
-	if req.IfVersion > 0 && existing.Version != req.IfVersion {
-		return transit.Record{}, persist.ErrRevisionConflict
-	}
-	if req.Base64 != nil {
-		existing.Base64 = *req.Base64
-	}
-	if req.Embed != nil {
-		existing.Embed = *req.Embed
-	}
+	// Check and advance the version in the same write. An optional field
+	// left unset must retain its value at write time.
+	var source *string
 	if strings.TrimSpace(req.EmbedSource) != "" {
-		existing.EmbedSource = transit.NormalizeEmbedSource(req.EmbedSource)
+		source = new(transit.NormalizeEmbedSource(req.EmbedSource))
 	}
-	existing.Value = req.Value
-	existing.Version++
-	existing.UpdatedBy = actorID
-	existing.UpdatedAt = time.Now().UTC()
-
 	row := s.db.QueryRowContext(ctx, `
 UPDATE transit_memories
-SET value = ?, base64 = ?, embed = ?, embed_source = ?, updated_by = ?, updated_at = ?, version = ?
-WHERE tenant_id = ? AND key_name = ?
+SET value = ?, base64 = COALESCE(?, base64), embed = COALESCE(?, embed),
+    embed_source = COALESCE(?, embed_source), updated_by = ?, updated_at = ?, version = version + 1
+WHERE tenant_id = ? AND key_name = ? AND (? <= 0 OR version = ?)
 RETURNING id, tenant_id, key_name, description, value, base64, embed, embed_source, version, created_by, updated_by, created_at, updated_at
-`, existing.Value, existing.Base64, existing.Embed, existing.EmbedSource, existing.UpdatedBy, existing.UpdatedAt, existing.Version, tenantID, req.KeyName)
-	return scanSQLiteTransitRecord(row)
+`, req.Value, req.Base64, req.Embed, source, actorID, time.Now().UTC(), tenantID, req.KeyName, req.IfVersion, req.IfVersion)
+	record, err := scanSQLiteTransitRecord(row)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return record, err
+	}
+	if req.IfVersion > 0 {
+		var found bool
+		err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM transit_memories WHERE tenant_id = ? AND key_name = ?)`, tenantID, req.KeyName).Scan(&found)
+		if err != nil {
+			return transit.Record{}, err
+		}
+		if found {
+			return transit.Record{}, persist.ErrRevisionConflict
+		}
+	}
+	return transit.Record{}, transit.NotFoundError(req.KeyName)
 }
 
 func (s *sqliteTransitStore) Delete(ctx context.Context, tenantID int64, keys []string) error {
@@ -174,9 +170,9 @@ func (s *sqliteTransitStore) ListKeys(ctx context.Context, tenantID int64, req t
 	rows, err := s.db.QueryContext(ctx, `
 SELECT key_name, description, base64, embed, embed_source, version, created_at, updated_at
 FROM transit_memories
-WHERE tenant_id = ? AND (? = '' OR key_name LIKE ?)
+WHERE tenant_id = ? AND instr(key_name, ?) = 1
 ORDER BY key_name ASC
-LIMIT ?`, tenantID, req.Prefix, req.Prefix+"%", normalizeTransitLimit(req.Limit))
+LIMIT ?`, tenantID, req.Prefix, normalizeTransitLimit(req.Limit))
 	if err != nil {
 		return nil, err
 	}
@@ -191,9 +187,9 @@ func (s *sqliteTransitStore) ListRecent(ctx context.Context, tenantID int64, req
 	rows, err := s.db.QueryContext(ctx, `
 SELECT key_name, description, base64, embed, embed_source, version, created_at, updated_at
 FROM transit_memories
-WHERE tenant_id = ? AND (? = '' OR key_name LIKE ?)
+WHERE tenant_id = ? AND instr(key_name, ?) = 1
 ORDER BY updated_at DESC, key_name ASC
-LIMIT ?`, tenantID, req.Prefix, req.Prefix+"%", normalizeTransitLimit(req.Limit))
+LIMIT ?`, tenantID, req.Prefix, normalizeTransitLimit(req.Limit))
 	if err != nil {
 		return nil, err
 	}
@@ -208,9 +204,9 @@ func (s *sqliteTransitStore) SearchText(ctx context.Context, tenantID int64, req
 	query := strings.ToLower(strings.TrimSpace(req.Query))
 	rows, err := s.db.QueryContext(ctx, sqliteTransitSelectSQL+`
 WHERE tenant_id = ?
-  AND (? = '' OR key_name LIKE ?)
+  AND instr(key_name, ?) = 1
 ORDER BY updated_at DESC
-LIMIT ?`, tenantID, req.Prefix, req.Prefix+"%", normalizeTransitLimit(req.Limit)*10)
+LIMIT ?`, tenantID, req.Prefix, normalizeTransitLimit(req.Limit)*10)
 	if err != nil {
 		return nil, err
 	}

@@ -19,7 +19,7 @@ describe("KeyValueSecretEditor", () => {
     });
     const secretInput = wrapper
       .findAll("input")
-      .find((i) => (i.element as HTMLInputElement).value === SECRET_MASK);
+      .find((i) => i.attributes("placeholder") === SECRET_MASK);
     expect(secretInput).toBeTruthy();
     expect(secretInput!.attributes("type")).toBe("password");
   });
@@ -45,15 +45,18 @@ describe("KeyValueSecretEditor", () => {
     expect(emitted![0][0]).toEqual({});
   });
 
-  it("clears the mask on focus so typing replaces the secret", async () => {
+  it("preserves stored values on focus and removes them only by request", async () => {
     const wrapper = mountEditor({
       modelValue: {},
       secretKeys: ["BRAVE_API_KEY"],
     });
     const secretInput = wrapper
       .findAll("input")
-      .find((i) => (i.element as HTMLInputElement).value === SECRET_MASK);
+      .find((i) => i.attributes("placeholder") === SECRET_MASK);
     await secretInput!.trigger("focus");
+    await secretInput!.trigger("blur");
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+    await wrapper.get('[data-test="remove-BRAVE_API_KEY"]').trigger("click");
     const emitted = wrapper.emitted("update:modelValue");
     expect(emitted![0][0]).toEqual({ BRAVE_API_KEY: "" });
   });

@@ -18,6 +18,7 @@ export {
   DesktopNotifications,
   Diagnostics,
   FlowTemplates,
+  MCPPrograms,
   MicrophonePermissions,
   PlaygroundExports,
   ProjectMounts,

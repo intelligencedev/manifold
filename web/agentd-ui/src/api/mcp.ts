@@ -43,11 +43,15 @@ export const stripUnchangedSecrets = (
   return out;
 };
 
-export const validateMCPServer = async (data: CreateMCPServerRequest) =>
+export const validateMCPServer = async (
+  data: CreateMCPServerRequest,
+  signal?: AbortSignal,
+) =>
   (
     await apiClient.post<{ ok: boolean; error?: string; toolCount: number }>(
       "/mcp/servers/validate",
       data,
+      { signal },
     )
   ).data;
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, onMounted, onScopeDispose, watch } from "vue";
+import { isDesktop, MCPPrograms } from "@/lib/native";
 import KeyValueSecretEditor from "./KeyValueSecretEditor.vue";
 import {
   listMCPServers,
@@ -35,13 +36,54 @@ const saving = ref(false);
 // can switch to Remote before any URL has been typed.
 const transport = ref<"local" | "remote">("local");
 
-const message = (e: unknown, fallback: string) => {
-  if (typeof e === "object" && e !== null) {
-    const response = (e as { response?: { data?: unknown } }).response;
-    const data = response?.data;
-    if (typeof data === "string" && data.trim()) return data.trim();
-    if (e instanceof Error && e.message) return e.message;
+const desktop = isDesktop();
+const picking = ref(false);
+let probe: AbortController | undefined;
+let disposed = false;
+
+function stopProbe() {
+  probe?.abort();
+  probe = undefined;
+  validating.value = false;
+  validation.value = null;
+}
+watch(draft, stopProbe, { deep: true, flush: "sync" });
+onScopeDispose(() => {
+  disposed = true;
+  stopProbe();
+});
+
+async function chooseProgram() {
+  const target = draft.value;
+  if (!target || picking.value || saving.value) return;
+  const previous = target.command;
+  picking.value = true;
+  error.value = "";
+  try {
+    const path = await MCPPrograms.Choose();
+    if (
+      !disposed &&
+      draft.value === target &&
+      transport.value === "local" &&
+      target.command === previous &&
+      path
+    )
+      target.command = path;
+  } catch {
+    if (!disposed && draft.value === target)
+      error.value = "Choose one executable program, or enter its full path.";
+  } finally {
+    picking.value = false;
   }
+}
+
+const message = (e: unknown, fallback: string) => {
+  const status = (e as { response?: { status?: number } } | null)?.response
+    ?.status;
+  if (status === 409)
+    return "Use a new connection name for a different program, arguments or address. Saved credentials stay with the original connection.";
+  if (status === 400)
+    return "Check the connection name and select a program or a server URL.";
   return fallback;
 };
 
@@ -71,6 +113,7 @@ function startCreate() {
 }
 
 function startEdit(server: MCPServer) {
+  if (saving.value) return;
   editingName.value = server.name;
   validation.value = null;
   transport.value = server.url ? "remote" : "local";
@@ -131,6 +174,13 @@ function payload(): CreateMCPServerRequest {
       current.headerSecretKeys || [],
     ),
   };
+  // Omission preserves a stored key. An explicit empty value removes it.
+  const original = servers.value.find(
+    (server) => server.name === editingName.value,
+  );
+  for (const key of Object.keys(original?.env ?? {})) {
+    if (base.env && !Object.hasOwn(current.env, key)) base.env[key] = "";
+  }
   if (transport.value === "local") {
     return { ...base, url: "" };
   }
@@ -138,22 +188,45 @@ function payload(): CreateMCPServerRequest {
 }
 
 async function validate() {
+  if (!draft.value || saving.value || picking.value) return;
+  stopProbe();
+  error.value = "";
+  const request = new AbortController();
+  probe = request;
   validating.value = true;
   try {
-    validation.value = await validateMCPServer(payload());
+    const result = await validateMCPServer(payload(), request.signal);
+    if (probe !== request) return;
+    validation.value = result.ok
+      ? result
+      : {
+          ok: false,
+          toolCount: 0,
+          error:
+            transport.value === "local"
+              ? "Check the program, its arguments and permissions."
+              : "Check the address, connection and credentials.",
+        };
   } catch (e) {
-    validation.value = {
-      ok: false,
-      error: message(e, "Validation failed"),
-      toolCount: 0,
-    };
+    if (probe === request)
+      validation.value = {
+        ok: false,
+        toolCount: 0,
+        error: message(
+          e,
+          "Connection test failed. Check the server and try again.",
+        ),
+      };
   } finally {
-    validating.value = false;
+    if (probe === request) {
+      probe = undefined;
+      validating.value = false;
+    }
   }
 }
 
 async function save() {
-  if (!draft.value) return;
+  if (!draft.value || saving.value || picking.value || validating.value) return;
   error.value = "";
   saving.value = true;
   try {
@@ -177,7 +250,7 @@ async function toggleDisabled(server: MCPServer) {
   error.value = "";
   if (server.source === "config") {
     error.value =
-      "This server is defined in config; set disabled there instead.";
+      "This legacy configuration is read-only. Add a new server to manage it here.";
     return;
   }
   const disabled = !server.disabled;
@@ -219,8 +292,7 @@ async function toggleDisabled(server: MCPServer) {
 async function removeServer(server: MCPServer) {
   error.value = "";
   if (server.source === "config") {
-    error.value =
-      "This server is defined in config and cannot be deleted from the UI.";
+    error.value = "This legacy configuration is read-only.";
     return;
   }
   // Snapshot a copy so rollback cannot share the live reactive array.
@@ -267,6 +339,7 @@ defineExpose({ refresh });
       <button
         type="button"
         data-test="add-server"
+        :disabled="saving"
         class="rounded-sm border border-border px-2 py-1 font-mono text-[11px]"
         @click="startCreate"
       >
@@ -274,7 +347,12 @@ defineExpose({ refresh });
       </button>
     </header>
 
-    <p v-if="error" data-test="error" class="text-[12px] text-red-400">
+    <p
+      v-if="error"
+      data-test="error"
+      role="alert"
+      class="text-[12px] text-red-400"
+    >
       {{ error }}
     </p>
     <p v-if="loading" class="text-[12px] text-faint-foreground">Loading…</p>
@@ -308,7 +386,7 @@ defineExpose({ refresh });
               :disabled="server.source === 'config'"
               :title="
                 server.source === 'config'
-                  ? 'Defined in config; set disabled there instead'
+                  ? 'Read-only legacy configuration'
                   : server.disabled
                     ? 'Connect this server again'
                     : 'Keep the configuration but stop connecting to this server'
@@ -344,7 +422,7 @@ defineExpose({ refresh });
               :data-test="`remove-${server.name}`"
               :title="
                 server.source === 'config'
-                  ? 'Defined in config; remove it from the config file instead'
+                  ? 'Read-only legacy configuration'
                   : 'Delete this MCP server'
               "
               @click.stop.prevent="removeServer(server)"
@@ -363,13 +441,15 @@ defineExpose({ refresh });
       No MCP servers configured yet.
     </p>
 
-    <div
+    <fieldset
       v-if="draft"
+      :disabled="saving"
       data-test="editor"
       class="flex flex-col gap-3 rounded-sm border border-border p-3"
     >
       <input
         v-model="draft.name"
+        :readonly="!!editingName"
         data-test="name"
         placeholder="server name"
         aria-label="Server name"
@@ -401,10 +481,24 @@ defineExpose({ refresh });
         <input
           v-model="draft.command"
           data-test="command"
-          placeholder="command (e.g. docker, npx)"
+          placeholder="Program name or full path"
           aria-label="Command"
           class="rounded-sm border border-border bg-surface-muted px-2 py-1 font-mono text-[12px]"
         />
+        <button
+          v-if="desktop"
+          type="button"
+          data-test="choose-program"
+          class="justify-self-start rounded border border-border px-3 py-1 text-sm"
+          :disabled="picking || validating || saving"
+          @click="chooseProgram"
+        >
+          Choose program…
+        </button>
+        <p class="text-xs text-subtle-foreground">
+          Testing or saving can run this program with the arguments and
+          environment below. Choose a program you trust.
+        </p>
         <textarea
           :value="(draft.args || []).join('\n')"
           data-test="args"
@@ -441,6 +535,7 @@ defineExpose({ refresh });
           v-model="draft.headers"
           :secret-keys="draft.headerSecretKeys"
           label="Headers"
+          confidential
           key-placeholder="Header-Name"
         />
       </template>
@@ -450,14 +545,18 @@ defineExpose({ refresh });
           type="button"
           data-test="validate"
           class="rounded-sm border border-border px-2 py-1 font-mono text-[11px]"
-          :disabled="validating"
+          :disabled="picking || saving || validating"
           @click="validate"
         >
           {{ validating ? "Testing…" : "Test connection" }}
         </button>
+        <button v-if="validating" type="button" @click="stopProbe">
+          Stop test
+        </button>
         <span
           v-if="validation"
           data-test="validation-result"
+          role="status"
           class="font-mono text-[11px]"
           :class="validation.ok ? 'text-green-400' : 'text-red-400'"
         >
@@ -474,7 +573,7 @@ defineExpose({ refresh });
           type="button"
           data-test="save"
           class="rounded-sm border border-border px-2 py-1 font-mono text-[11px]"
-          :disabled="saving"
+          :disabled="saving || picking || validating"
           @click="save"
         >
           {{ saving ? "Saving…" : "Save" }}
@@ -482,12 +581,13 @@ defineExpose({ refresh });
         <button
           type="button"
           data-test="cancel"
+          :disabled="saving"
           class="rounded-sm border border-border px-2 py-1 font-mono text-[11px]"
           @click="cancel"
         >
           Cancel
         </button>
       </div>
-    </div>
+    </fieldset>
   </section>
 </template>

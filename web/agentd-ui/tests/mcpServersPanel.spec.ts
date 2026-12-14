@@ -1,3 +1,4 @@
+import { MCPPrograms } from "@/lib/native";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 
@@ -251,4 +252,85 @@ describe("MCPServersPanel", () => {
     ).toBeDefined();
     expect(updateMCPServer).not.toHaveBeenCalled();
   });
+});
+
+it("picks a local program only into the active unsaved draft", async () => {
+  document.documentElement.dataset.host = "desktop";
+  try {
+    const wrapper = mount(MCPServersPanel);
+    await flushPromises();
+    await wrapper.get('[data-test="edit-brave"]').trigger("click");
+    const choose = wrapper.get('[data-test="choose-program"]');
+    const path = () =>
+      (wrapper.get('[data-test="command"]').element as HTMLInputElement).value;
+    vi.mocked(MCPPrograms.Choose).mockResolvedValueOnce("");
+    await choose.trigger("click");
+    await flushPromises();
+    expect(path()).toBe("docker");
+    vi.mocked(MCPPrograms.Choose).mockResolvedValueOnce("/fixture/my program");
+    await choose.trigger("click");
+    await flushPromises();
+    expect(path()).toBe("/fixture/my program");
+    vi.mocked(MCPPrograms.Choose).mockRejectedValueOnce(
+      new Error("private-file"),
+    );
+    await choose.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("private-file");
+    expect(path()).toBe("/fixture/my program");
+    wrapper.unmount();
+  } finally {
+    delete document.documentElement.dataset.host;
+  }
+});
+
+it("cancels the old test when the draft changes and ignores a late success", async () => {
+  let finish!: () => void;
+  vi.mocked(validateMCPServer).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ ok: true, toolCount: 22 });
+      }),
+  );
+  const wrapper = mount(MCPServersPanel);
+  await flushPromises();
+  await wrapper.get('[data-test="edit-brave"]').trigger("click");
+  await wrapper.get('[data-test="validate"]').trigger("click");
+  const signal = vi.mocked(validateMCPServer).mock.calls.at(-1)?.[1];
+  expect(signal?.aborted).toBe(false);
+  await wrapper.get('[data-test="command"]').setValue("changed");
+  expect(signal?.aborted).toBe(true);
+  finish();
+  await flushPromises();
+  expect(wrapper.find('[data-test="validation-result"]').exists()).toBe(false);
+  vi.mocked(validateMCPServer).mockRejectedValueOnce({
+    response: { status: 409, data: "private-token" },
+  });
+  await wrapper.get('[data-test="validate"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.text()).toContain("new connection name");
+  expect(wrapper.text()).not.toContain("private-token");
+  wrapper.unmount();
+});
+
+it("sends explicit deletions without deleting a focused secret", async () => {
+  vi.clearAllMocks();
+  const wrapper = mount(MCPServersPanel);
+  await flushPromises();
+  await wrapper.get('[data-test="edit-brave"]').trigger("click");
+  const key = wrapper.get(
+    '[data-test="row-BRAVE_API_KEY"] input[type=password]',
+  );
+  await key.trigger("focus");
+  await key.setValue("replacement");
+  await key.setValue("");
+  await wrapper
+    .get('[data-test="remove-BRAVE_MCP_TRANSPORT"]')
+    .trigger("click");
+  await wrapper.get('[data-test="save"]').trigger("click");
+  await flushPromises();
+  expect(vi.mocked(updateMCPServer).mock.calls.at(-1)?.[1].env).toEqual({
+    BRAVE_MCP_TRANSPORT: "",
+  });
+  wrapper.unmount();
 });

@@ -9,6 +9,7 @@ const props = withDefaults(
     label: string;
     keyPlaceholder?: string;
     hint?: string;
+    confidential?: boolean;
   }>(),
   { secretKeys: () => [], keyPlaceholder: "KEY", hint: "" },
 );
@@ -22,7 +23,7 @@ const emit = defineEmits<{
 const rows = computed<[string, string][]>(() => {
   const merged: Record<string, string> = { ...props.modelValue };
   for (const key of props.secretKeys) {
-    if (!(key in merged)) merged[key] = SECRET_MASK;
+    if (!Object.hasOwn(merged, key)) merged[key] = SECRET_MASK;
   }
   return Object.entries(merged);
 });
@@ -34,7 +35,12 @@ function emitRows(next: Record<string, string>) {
 }
 
 function updateKey(oldKey: string, newKey: string) {
-  const next: Record<string, string> = {};
+  if (
+    isSecret(oldKey) ||
+    (oldKey !== newKey && rows.value.some(([key]) => key === newKey))
+  )
+    return;
+  const next: Record<string, string> = Object.create(null);
   for (const [key, value] of rows.value) {
     next[key === oldKey ? newKey : key] = value;
   }
@@ -42,18 +48,18 @@ function updateKey(oldKey: string, newKey: string) {
 }
 
 function updateValue(key: string, value: string) {
-  emitRows({ ...Object.fromEntries(rows.value), [key]: value });
+  emitRows({
+    ...Object.fromEntries(rows.value),
+    [key]: isSecret(key) && value === "" ? SECRET_MASK : value,
+  });
 }
 
-// Clear the mask on focus so typing replaces the secret instead of appending
-// to a placeholder that was never the real value.
-function clearMaskOnFocus(key: string, value: string) {
-  if (isSecret(key) && value === SECRET_MASK) updateValue(key, "");
-}
-
+// Focusing a saved secret is a read. Only an explicit removal emits
+// the empty value the server understands as a deletion.
 function removeRow(key: string) {
-  const next = { ...Object.fromEntries(rows.value) };
-  delete next[key];
+  const next = Object.fromEntries(rows.value);
+  if (isSecret(key)) next[key] = next[key] === "" ? SECRET_MASK : "";
+  else delete next[key];
   emitRows(next);
 }
 
@@ -79,17 +85,30 @@ function addRow() {
       <input
         class="w-1/3 rounded-sm border border-border bg-surface-muted px-2 py-1 font-mono text-[12px]"
         :value="key"
+        :readonly="isSecret(key)"
         :placeholder="keyPlaceholder"
         :aria-label="`${label} name`"
         @change="updateKey(key, ($event.target as HTMLInputElement).value)"
       />
       <input
         class="flex-1 rounded-sm border border-border bg-surface-muted px-2 py-1 font-mono text-[12px]"
-        :type="isSecret(key) ? 'password' : 'text'"
-        :value="value"
-        placeholder="value"
+        :type="
+          confidential ||
+          isSecret(key) ||
+          /key|token|secret|password|credential|auth/i.test(key)
+            ? 'password'
+            : 'text'
+        "
+        :value="isSecret(key) && value === SECRET_MASK ? '' : value"
+        :placeholder="
+          isSecret(key)
+            ? value === ''
+              ? 'Removed on save'
+              : SECRET_MASK
+            : 'value'
+        "
+        autocomplete="off"
         :aria-label="`${label} value`"
-        @focus="clearMaskOnFocus(key, value)"
         @input="updateValue(key, ($event.target as HTMLInputElement).value)"
       />
       <button
@@ -98,7 +117,7 @@ function addRow() {
         :data-test="`remove-${key}`"
         @click="removeRow(key)"
       >
-        Remove
+        {{ isSecret(key) && value === "" ? "Undo removal" : "Remove" }}
       </button>
     </div>
     <button

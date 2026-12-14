@@ -44,6 +44,7 @@ export const DesktopNotifications = {
   SendApprovalRequested: vi.fn(),
 };
 export const MicrophonePermissions = { RequestAccess: vi.fn() };
+export const MCPPrograms = { Choose: vi.fn() };
 export const FlowTemplates = { Import: vi.fn(), Export: vi.fn() };
 export const PlaygroundExports = { Save: vi.fn() };
 export const ProjectMounts = {

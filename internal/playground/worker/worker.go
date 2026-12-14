@@ -96,6 +96,9 @@ func NewWorkerWithRunner(runner TaskRunner, artifacts artifacts.Store) *Worker {
 
 // ExecuteTask renders the prompt, invokes the provider, and persists artifacts.
 func (w *Worker) ExecuteTask(ctx context.Context, task Task) (Result, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
 	rendered, err := renderTemplate(task.PromptTemplate, task.Row.Inputs)
 	if err != nil {
 		return Result{}, fmt.Errorf("render template: %w", err)
@@ -106,17 +109,22 @@ func (w *Worker) ExecuteTask(ctx context.Context, task Task) (Result, error) {
 		return Result{}, fmt.Errorf("provider execute: %w", err)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	resultID := uuid.NewString()
 	ares := make(map[string]string)
 	if w.artifacts != nil {
-		artifactName := fmt.Sprintf("%s-%s.txt", task.ShardID, task.Row.ID)
+		artifactName := resultID + ".txt"
 		path, storeErr := w.artifacts.Save(ctx, task.RunID, artifacts.Artifact{
 			Name:        artifactName,
 			ContentType: "text/plain",
 			Bytes:       []byte(resp.Output),
 		})
-		if storeErr == nil {
-			ares[artifactName] = path
+		if storeErr != nil {
+			return Result{}, fmt.Errorf("save response artifact: %w", storeErr)
 		}
+		ares[artifactName] = path
 	}
 
 	model := resp.Model
@@ -125,7 +133,7 @@ func (w *Worker) ExecuteTask(ctx context.Context, task Task) (Result, error) {
 	}
 
 	return Result{
-		ID:              uuid.NewString(),
+		ID:              resultID,
 		RunID:           task.RunID,
 		ShardID:         task.ShardID,
 		RowID:           task.Row.ID,

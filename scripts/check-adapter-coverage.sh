@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-adapters=(durableapi fleetapi mcpapi specialistsapi teamsapi)
+adapters=(chat durableapi fleetapi mcpapi specialistsapi teamsapi)
 packages=()
 for adapter in "${adapters[@]}"; do
   packages+=("./internal/agentd/$adapter")

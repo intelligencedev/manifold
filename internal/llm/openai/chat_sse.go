@@ -24,6 +24,7 @@ import (
 func (c *Client) chatStreamSSEFallback(ctx context.Context, msgs []llm.Message, tools []llm.ToolSchema, model string, h llm.StreamHandler) error {
 	log := observability.LoggerWithTrace(ctx)
 	ctx, span := llm.StartRequestSpan(ctx, "OpenAI ChatStream (SSE Fallback)", firstNonEmpty(model, c.model), len(tools), len(msgs))
+	h = llm.ObserveDeltas(ctx, h)
 	defer span.End()
 
 	payload, err := c.chatStreamSSEPayload(msgs, tools, model)
@@ -267,6 +268,7 @@ func (c *Client) recordChatStreamSSEMetrics(ctx context.Context, span trace.Span
 	completionTokens := state.reportedCompletionTokens
 	totalTokens := state.reportedTotalTokens
 	if promptTokens == 0 && completionTokens == 0 && totalTokens == 0 {
+		llm.MarkUsageEstimated(span)
 		promptTokens = c.tokenizeCount(ctx, buildPromptText(msgs))
 		completionTokens = c.tokenizeCount(ctx, state.assistantContent.String())
 		totalTokens = promptTokens + completionTokens

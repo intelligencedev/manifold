@@ -165,11 +165,13 @@ func (c *Client) recordChatCompletionUsage(
 	completionTokens := int(usage.CompletionTokens)
 	totalTokens := int(usage.TotalTokens)
 	if c.isSelfHosted() && !hasChatCompletionUsage(usage) {
+		llm.MarkUsageEstimated(span)
 		promptTokens = c.tokenizeCount(ctx, buildPromptText(msgs))
 		completionTokens = c.tokenizeCount(ctx, content)
 		totalTokens = promptTokens + completionTokens
 	}
 	llm.RecordTokenAttributes(span, promptTokens, completionTokens, totalTokens)
+	llm.RecordUsageDetails(span, usage.PromptTokensDetails.CachedTokens, usage.CompletionTokensDetails.ReasoningTokens)
 	llm.RecordTokenMetricsFromContext(ctx, model, promptTokens, completionTokens)
 }
 
@@ -232,6 +234,7 @@ func (c *Client) streamVideoChatResult(ctx context.Context, msgs []llm.Message, 
 func (c *Client) chatCompletionStream(ctx context.Context, msgs []llm.Message, tools []llm.ToolSchema, model string, h llm.StreamHandler) error {
 	log := observability.LoggerWithTrace(ctx)
 	ctx, span := llm.StartRequestSpan(ctx, "OpenAI ChatStream", firstNonEmpty(model, c.model), len(tools), len(msgs))
+	h = llm.ObserveDeltas(ctx, h)
 	defer span.End()
 
 	params := c.chatCompletionStreamParams(msgs, tools, model)
@@ -256,6 +259,7 @@ func (c *Client) chatCompletionStream(ctx context.Context, msgs []llm.Message, t
 		span.RecordError(err)
 	} else {
 		if c.isSelfHosted() {
+			llm.MarkUsageEstimated(span)
 			state.promptTokens = c.tokenizeCount(ctx, buildPromptText(msgs))
 			state.completionTokens = c.tokenizeCount(ctx, state.assistantContent())
 			state.totalTokens = state.promptTokens + state.completionTokens
@@ -421,6 +425,7 @@ func (s *chatCompletionStreamState) assistantContent() string {
 
 func (s *chatCompletionStreamState) recordSuccess(ctx context.Context, span trace.Span, model string) {
 	llm.RecordTokenAttributes(span, s.promptTokens, s.completionTokens, s.totalTokens)
+	llm.RecordUsageDetails(span, int64(s.promptDetails["cached_tokens"]), int64(s.completionDetails["reasoning_tokens"]))
 
 	if s.promptTokens > 0 || s.completionTokens > 0 {
 		llm.RecordTokenMetricsFromContext(ctx, model, s.promptTokens, s.completionTokens)

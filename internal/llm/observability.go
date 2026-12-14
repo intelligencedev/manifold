@@ -325,13 +325,16 @@ func StartRequestSpan(ctx context.Context, operation string, model string, tools
 		attrs = append(attrs, attribute.String(endUserIDAttr, fmt.Sprint(uid)))
 	}
 	span.SetAttributes(attrs...)
-	return ctx, span
+	return observeCall(ctx, span, operation, model)
 }
 
 // RecordTokenAttributes sets token count attributes on the provided span.
 func RecordTokenAttributes(span trace.Span, promptTokens, completionTokens, totalTokens int) {
 	if span == nil {
 		return
+	}
+	if s, ok := span.(*attemptSpan); ok {
+		s.tokens(promptTokens, completionTokens)
 	}
 	span.SetAttributes(attribute.Int("llm.prompt_tokens", promptTokens), attribute.Int("llm.completion_tokens", completionTokens), attribute.Int("llm.total_tokens", totalTokens))
 }

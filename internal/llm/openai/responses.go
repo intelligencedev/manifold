@@ -477,6 +477,7 @@ func (c *Client) recordResponsesUsage(ctx context.Context, span trace.Span, mana
 	if c.isSelfHosted() {
 		p := c.tokenizeCount(ctx, buildPromptText(managedMsgs))
 		a := c.tokenizeCount(ctx, content)
+		llm.MarkUsageEstimated(span)
 		llm.RecordTokenAttributes(span, p, a, p+a)
 		llm.RecordTokenMetricsFromContext(ctx, effectiveModel, p, a)
 		return

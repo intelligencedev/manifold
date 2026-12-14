@@ -16,6 +16,7 @@ import (
 
 	"manifold/internal/config"
 	"manifold/internal/llm"
+	"manifold/internal/signals"
 )
 
 type Client struct {
@@ -63,6 +64,7 @@ func New(c config.OpenAIConfig, httpClient *http.Client) *Client {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
+	httpClient = llm.ObserveClient(httpClient, signals.ProviderOpenAI)
 
 	if c.CodexAccount {
 		innerTransport := httpClient.Transport

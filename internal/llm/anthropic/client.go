@@ -18,6 +18,7 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
+	"manifold/internal/signals"
 )
 
 const defaultMaxTokens int64 = 4096
@@ -48,6 +49,7 @@ func New(cfg config.AnthropicConfig, httpClient *http.Client) *Client {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
+	httpClient = llm.ObserveClient(httpClient, signals.ProviderAnthropic)
 	opts := []option.RequestOption{
 		option.WithAPIKey(strings.TrimSpace(cfg.APIKey)),
 		option.WithHTTPClient(httpClient),
@@ -150,6 +152,7 @@ func (c *Client) Chat(ctx context.Context, msgs []llm.Message, tools []llm.ToolS
 	totalTokens := promptTokens + completionTokens
 
 	llm.RecordTokenAttributes(span, promptTokens, completionTokens, totalTokens)
+	llm.RecordUsageDetails(span, resp.Usage.CacheReadInputTokens, 0)
 	llm.RecordTokenMetricsFromContext(ctx, string(params.Model), promptTokens, completionTokens)
 
 	stopReason := string(resp.StopReason)
@@ -383,6 +386,7 @@ func recordAnthropicUsage(ctx context.Context, span trace.Span, model string, us
 	completionTokens := int(usage.OutputTokens)
 	totalTokens := promptTokens + completionTokens
 	llm.RecordTokenAttributes(span, promptTokens, completionTokens, totalTokens)
+	llm.RecordUsageDetails(span, usage.CacheReadInputTokens, 0)
 	llm.RecordTokenMetricsFromContext(ctx, model, promptTokens, completionTokens)
 }
 
@@ -417,6 +421,7 @@ func (c *Client) ChatStream(ctx context.Context, msgs []llm.Message, tools []llm
 	}
 	params := c.newMessageParams(model, converted, sys, toolDefs)
 	ctx, span := llm.StartRequestSpan(ctx, "Anthropic ChatStream", string(params.Model), len(tools), len(msgs))
+	h = llm.ObserveDeltas(ctx, h)
 	defer span.End()
 
 	logger := observability.LoggerWithTrace(ctx)

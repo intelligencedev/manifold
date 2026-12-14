@@ -20,6 +20,7 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
+	"manifold/internal/signals"
 )
 
 type Client struct {
@@ -61,6 +62,7 @@ func New(cfg config.GoogleConfig, httpClient *http.Client) (*Client, error) {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
+	httpClient = llm.ObserveClient(httpClient, signals.ProviderGoogle)
 
 	model := strings.TrimSpace(cfg.Model)
 	if model == "" {
@@ -271,6 +273,7 @@ func (c *Client) Chat(ctx context.Context, msgs []llm.Message, tools []llm.ToolS
 		return llm.Message{}, err
 	}
 
+	recordResponseUsage(span, resp)
 	msg, err := messageFromResponse(resp)
 	if err != nil {
 		span.RecordError(err)
@@ -317,6 +320,7 @@ func (c *Client) ChatWithImageAttachments(ctx context.Context, msgs []llm.Messag
 		return c.streamGoogleImageFallback(ctx, effectiveModel, contents, toolDecls, toolCfg, span, log, start)
 	}
 
+	recordResponseUsage(span, resp)
 	msg, err := messageFromResponse(resp)
 	if err != nil {
 		span.RecordError(err)
@@ -447,6 +451,7 @@ func (c *Client) ChatStream(ctx context.Context, msgs []llm.Message, tools []llm
 	effectiveModel := c.pickModel(model)
 
 	ctx, span := llm.StartRequestSpan(ctx, "Google ChatStream", effectiveModel, len(tools), len(msgs))
+	h = llm.ObserveDeltas(ctx, h)
 	defer span.End()
 
 	log := observability.LoggerWithTrace(ctx)
@@ -511,6 +516,7 @@ func (s *googleStreamState) consume(stream iter.Seq2[*genai.GenerateContentRespo
 }
 
 func (s *googleStreamState) handleChunk(resp *genai.GenerateContentResponse, h llm.StreamHandler, span trace.Span, log *zerolog.Logger, start time.Time) error {
+	recordResponseUsage(span, resp)
 	msg, summaryDelta, skip, err := messageFromStreamResponse(resp)
 	if err != nil {
 		dur := time.Since(start)
@@ -556,4 +562,15 @@ func (s *googleStreamState) logComplete(log *zerolog.Logger, start time.Time) {
 		return
 	}
 	log.Debug().Dur("duration", dur).Int("tool_calls", s.toolCallCount).Int("thought_summaries", s.thoughtSummaryCount).Msg("google_stream_ok")
+}
+
+func recordResponseUsage(span trace.Span, resp *genai.GenerateContentResponse) {
+	if resp == nil || resp.UsageMetadata == nil {
+		return
+	}
+	u := resp.UsageMetadata
+	input := int(u.PromptTokenCount) + int(u.ToolUsePromptTokenCount)
+	output := int(u.CandidatesTokenCount) + int(u.ThoughtsTokenCount)
+	llm.RecordTokenAttributes(span, input, output, input+output)
+	llm.RecordUsageDetails(span, int64(u.CachedContentTokenCount), int64(u.ThoughtsTokenCount))
 }

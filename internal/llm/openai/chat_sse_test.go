@@ -10,8 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"manifold/internal/config"
 	"manifold/internal/llm"
+	"manifold/internal/signals"
+	"manifold/internal/signals/signalstest"
 )
 
 // dialFlakyRoundTripper simulates a local network server whose first
@@ -58,10 +62,17 @@ func TestChatStreamSelfHostedRecoversFromTransientDialFailure(t *testing.T) {
 	}, &http.Client{Transport: fake})
 
 	handler := &testStreamHandler{}
-	err := client.ChatStream(context.Background(), []llm.Message{{Role: "user", Content: "hi"}}, nil, "tess-4", handler)
+	rec := signalstest.New(t, nil)
+	err := client.ChatStream(llm.WithAttemptRecorder(t.Context(), rec), []llm.Message{{Role: "user", Content: "hi"}}, nil, "tess-4", handler)
 	if err != nil {
 		t.Fatalf("ChatStream() error = %v, want the transient dial failure to be retried transparently", err)
 	}
+	require.Equal(t, []signals.Name{signals.NameAttemptStarted, signals.NameAttemptEnded, signals.NameAttemptStarted, signals.NameAttemptFirstContent, signals.NameAttemptEnded}, rec.Names())
+	ends := signalstest.Of[signals.AttemptEnded](rec)
+	require.Equal(t, ends[0].Attempt.Call, ends[1].Attempt.Call)
+	require.Equal(t, signals.OutcomeFailed, ends[0].Outcome)
+	require.Equal(t, signals.OutcomeSuccess, ends[1].Outcome)
+	require.Equal(t, signals.Usage{State: signals.UsageMeasured, Input: 5, Output: 2}, ends[1].Usage)
 	if fake.calls != 2 {
 		t.Fatalf("inner transport calls = %d, want 2 (one dial failure, one success)", fake.calls)
 	}

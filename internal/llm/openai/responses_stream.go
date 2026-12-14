@@ -32,6 +32,7 @@ const responsesStreamMaxAttempts = 3
 func (c *Client) chatStreamResponses(ctx context.Context, msgs []llm.Message, tools []llm.ToolSchema, model string, h llm.StreamHandler) error {
 	effectiveModel := firstNonEmpty(model, c.model)
 	ctx, span := llm.StartRequestSpan(ctx, "OpenAI Responses ChatStream", effectiveModel, len(tools), len(msgs))
+	h = llm.ObserveDeltas(ctx, h)
 	defer span.End()
 	log := observability.LoggerWithTrace(ctx)
 
@@ -522,6 +523,7 @@ func (c *Client) recordResponsesStreamSuccess(ctx context.Context, span trace.Sp
 	if c.isSelfHosted() {
 		p := c.tokenizeCount(ctx, buildPromptText(managedMsgs))
 		a := c.tokenizeCount(ctx, state.assistantContent.String())
+		llm.MarkUsageEstimated(span)
 		llm.RecordTokenAttributes(span, p, a, p+a)
 		if p > 0 || a > 0 {
 			llm.RecordTokenMetricsFromContext(ctx, effectiveModel, p, a)

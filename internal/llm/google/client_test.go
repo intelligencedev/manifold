@@ -8,8 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"manifold/internal/config"
 	"manifold/internal/llm"
+	"manifold/internal/signals"
+	"manifold/internal/signals/signalstest"
 )
 
 type streamRecorder struct {
@@ -40,7 +44,7 @@ func TestChatSuccess(t *testing.T) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[{"text":"hello"}]}}]}`))
+		_, _ = w.Write([]byte(`{"usageMetadata":{"promptTokenCount":12,"cachedContentTokenCount":4,"candidatesTokenCount":6,"thoughtsTokenCount":2},"candidates":[{"content":{"role":"model","parts":[{"text":"hello"}]}}]}`))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -54,7 +58,8 @@ func TestChatSuccess(t *testing.T) {
 		t.Fatalf("New returned error: %v", err)
 	}
 
-	msg, err := client.Chat(context.Background(), []llm.Message{
+	rec := signalstest.New(t, nil)
+	msg, err := client.Chat(llm.WithAttemptRecorder(t.Context(), rec), []llm.Message{
 		{Role: "system", Content: "do"},
 		{Role: "user", Content: "hi"},
 	}, nil, "")
@@ -64,6 +69,9 @@ func TestChatSuccess(t *testing.T) {
 	if msg.Content != "hello" {
 		t.Fatalf("expected hello, got %q", msg.Content)
 	}
+	ends := signalstest.Of[signals.AttemptEnded](rec)
+	require.Len(t, ends, 1)
+	require.Equal(t, signals.Usage{State: signals.UsageMeasured, Input: 12, Output: 8, Cached: 4, Reasoning: 2}, ends[0].Usage)
 	if gotPath != "/v1beta/models/test-model:generateContent" {
 		t.Fatalf("unexpected path %q", gotPath)
 	}

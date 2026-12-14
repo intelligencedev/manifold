@@ -195,11 +195,16 @@ func buildProvider(provider string, base config.LLMClientConfig, sc config.Speci
 	if len(sc.ExtraHeaders) > 0 {
 		tr = &headerTransport{base: tr, headers: sc.ExtraHeaders}
 	}
-	hc = &http.Client{Transport: tr}
+	client := *hc
+	client.Transport = tr
+	hc = &client
 
 	provider = config.NormalizeProvider(provider)
+	base = scopedBase(base, provider, sc.BaseURL, strings.TrimSpace(sc.APIKey) != "")
+	if sc.ExtraHeaders != nil {
+		base.OpenAI.ExtraHeaders = nil
+	}
 	cfg := base
-	cfg.Provider = provider
 	model := ""
 
 	switch config.ProviderBackend(provider) {

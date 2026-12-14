@@ -42,6 +42,9 @@ func BuildWithAuth(cfg config.LLMClientConfig, httpClient *http.Client, resolver
 	case "", "openai":
 		return openaillm.New(cfg.OpenAI, httpClient), nil
 	case "local":
+		if cfg.ActiveBaseURL() == "" {
+			return nil, fmt.Errorf("local provider requires an explicit endpoint")
+		}
 		oc := cfg.OpenAI
 		oc.API = "completions"
 		return openaillm.New(oc, httpClient), nil

@@ -20,6 +20,10 @@ const OrchestratorName = config.OrchestratorSpecialistName
 func ConfigsFromStore(list []persistence.Specialist) []config.SpecialistConfig {
 	out := make([]config.SpecialistConfig, 0, len(list))
 	for _, s := range list {
+		// Do not activate a named credential that is missing or unreadable.
+		if strings.TrimSpace(s.APIKeySecret) != "" && strings.TrimSpace(s.APIKey) == "" {
+			continue
+		}
 		if isOrchestrator(s.Name) {
 			continue
 		}

@@ -13,6 +13,7 @@ import (
 	specialistsapi "manifold/internal/agentd/specialistsapi"
 	"manifold/internal/config"
 	"manifold/internal/defaultprompt"
+	"manifold/internal/observability"
 	persist "manifold/internal/persistence"
 	"manifold/internal/specialists"
 	agenttools "manifold/internal/tools/agents"
@@ -157,7 +158,15 @@ func (a *app) orchestratorSpecialist(ctx context.Context, userID int64) persist.
 			out.Model, out.BaseURL, out.APIKey, out.ExtraHeaders, out.ExtraParams = a.providerDefaults(out.Provider)
 		}
 		if strings.TrimSpace(sp.BaseURL) != "" {
+			if strings.TrimRight(strings.TrimSpace(sp.BaseURL), "/") != strings.TrimRight(out.BaseURL, "/") {
+				out.APIKey = ""
+				out.ExtraHeaders = nil
+			}
 			out.BaseURL = sp.BaseURL
+		}
+		if strings.TrimSpace(sp.APIKeySecret) != "" || strings.TrimSpace(sp.APIKey) != "" {
+			out.APIKey = ""
+			out.ExtraHeaders = nil
 		}
 		if strings.TrimSpace(sp.APIKey) != "" {
 			out.APIKey = sp.APIKey
@@ -347,16 +356,44 @@ func (a *app) applyOrchestratorUpdate(ctx context.Context, sp persist.Specialist
 	if a.engine == nil {
 		return errors.New("orchestrator overlay requires an initialized agent engine")
 	}
-	// The named secret holds the credential; resolve it so the live LLM client
-	// is built with the key the operator selected. The reference itself is what
-	// gets persisted below, never the resolved value.
-	apiKeySecret := strings.TrimSpace(sp.APIKeySecret)
-	provider := specialists.ApplyOrchestratorConfig(a.cfg, a.resolveSpecialistAPIKey(ctx, systemUserID, sp))
-
-	llm, err := a.buildProvider(a.cfg.LLMClient)
+	a.settingsMu.Lock()
+	defer a.settingsMu.Unlock()
+	if sp.APIKey == observability.RedactedValue {
+		sp.APIKey = ""
+	}
+	resolved := a.resolveSpecialistAPIKey(ctx, systemUserID, sp)
+	if strings.TrimSpace(sp.APIKeySecret) != "" && strings.TrimSpace(resolved.APIKey) == "" {
+		return errors.New("choose an available specialist credential in Settings")
+	}
+	// Stage the client first. Neither construction nor a failed write may
+	// change what the running engine uses.
+	draft := *a.cfg
+	provider := specialists.ApplyOrchestratorConfig(&draft, resolved)
+	llm, err := a.buildProvider(draft.LLMClient)
 	if err != nil {
 		return err
 	}
+	sp.Name = specialists.OrchestratorName
+	sp.UserID = systemUserID
+	sp.Provider = provider
+	sp.Paused = false
+	sp.RequestInfoEnabled = boolPtr(config.RequestInfoEnabled(draft.RequestInfoEnabled))
+	sp.AutoDiscover = boolPtr(draft.AutoDiscover)
+	sp.BaseURL = draft.LLMClient.ActiveBaseURL()
+	sp.Model = draft.LLMClient.ActiveModel()
+	sp.System = strings.TrimSpace(draft.SystemPrompt)
+	if sp.System == "" {
+		sp.System = specialists.DefaultOrchestratorPrompt
+	}
+	// Store only explicit credentials. An inherited key or a resolved named
+	// secret belongs to its original owner.
+	if strings.TrimSpace(sp.APIKeySecret) != "" {
+		sp.APIKey = ""
+	}
+	if _, err := a.specStore.Upsert(ctx, systemUserID, sp); err != nil {
+		return err
+	}
+	specialists.ApplyOrchestratorConfig(a.cfg, resolved)
 	a.llm = llm
 	a.engine.LLM = llm
 	a.engine.Model = a.orchestratorModel(provider, sp.Model)
@@ -372,48 +409,8 @@ func (a *app) applyOrchestratorUpdate(ctx context.Context, sp persist.Specialist
 		}
 	}
 
-	toSave := persist.Specialist{
-		Name:                       specialists.OrchestratorName,
-		Description:                sp.Description,
-		EnableTools:                a.cfg.EnableTools,
-		RequestInfoEnabled:         boolPtr(config.RequestInfoEnabled(a.cfg.RequestInfoEnabled)),
-		AutoDiscover:               boolPtr(a.cfg.EnableTools),
-		Paused:                     false,
-		AllowTools:                 append([]string(nil), a.cfg.ToolAllowList...),
-		System:                     a.orchestratorSystemPrompt(),
-		Provider:                   provider,
-		APIKeySecret:               apiKeySecret,
-		ExtraParams:                sp.ExtraParams,
-		SummaryContextWindowTokens: sp.SummaryContextWindowTokens,
-		Harness:                    sp.Harness,
-	}
-	switch config.ProviderBackend(provider) {
-	case "anthropic":
-		toSave.BaseURL = a.cfg.LLMClient.Anthropic.BaseURL
-		toSave.APIKey = a.cfg.LLMClient.Anthropic.APIKey
-		toSave.Model = a.cfg.LLMClient.Anthropic.Model
-	case "google":
-		toSave.BaseURL = a.cfg.LLMClient.Google.BaseURL
-		toSave.APIKey = a.cfg.LLMClient.Google.APIKey
-		toSave.Model = a.cfg.LLMClient.Google.Model
-	default:
-		toSave.BaseURL = a.cfg.LLMClient.OpenAI.BaseURL
-		toSave.APIKey = a.cfg.LLMClient.OpenAI.APIKey
-		toSave.Model = a.cfg.LLMClient.OpenAI.Model
-		toSave.ExtraHeaders = a.cfg.LLMClient.OpenAI.ExtraHeaders
-		toSave.ReasoningEffort = sp.ReasoningEffort
-	}
-	if apiKeySecret != "" {
-		// The resolved credential lives in the live config; keep it out of the
-		// inline column so the secret stays the single source of truth.
-		toSave.APIKey = ""
-	}
-	toSave.UserID = systemUserID
-	if _, err := a.specStore.Upsert(ctx, systemUserID, toSave); err != nil {
-		log.Error().Err(err).Msg("failed to persist orchestrator configuration")
-		return err
-	}
 	if list, err := a.specStore.List(ctx, systemUserID); err == nil {
+		list = a.resolveSpecialistsAPIKeys(ctx, systemUserID, list)
 		a.specRegistry.ReplaceFromConfigs(a.cfg.LLMClient, specialists.ConfigsFromStore(list), a.httpClient, a.baseToolRegistry)
 		a.specRegistry.SetPromptOverrides(promptInstructionOverrides(a.cfg))
 		a.specRegistry.SetRequestInfoEnabled(config.RequestInfoEnabled(a.cfg.RequestInfoEnabled))

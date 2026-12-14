@@ -2,6 +2,8 @@ package specialists
 
 import (
 	"maps"
+	"net"
+	"net/url"
 	"strings"
 
 	"manifold/internal/config"
@@ -11,6 +13,33 @@ import (
 // DefaultOrchestratorPrompt is used when no persisted system prompt is available.
 const DefaultOrchestratorPrompt = "You are a helpful assistant with access to tools and specialists to help you complete objectives."
 
+// scopedBase preserves model-only inheritance but never lends credentials
+// to another provider or endpoint, including another path on the same host.
+func scopedBase(base config.LLMClientConfig, provider, endpoint string, ownCredential bool) config.LLMClientConfig {
+	changed := config.NormalizeProvider(base.Provider) != config.NormalizeProvider(provider)
+	target := strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	moved := target != "" && target != strings.TrimRight(base.ActiveBaseURL(), "/")
+	base.Provider = provider
+	if changed {
+		if pd, ok := config.ProviderDefaults(provider); ok {
+			// A local profile may already point at a loopback server.
+			// Never fall through to a hosted SDK default for an empty local URL.
+			u, err := url.Parse(base.ActiveBaseURL())
+			if pd.Value != "local" || err != nil || !(strings.EqualFold(u.Hostname(), "localhost") || net.ParseIP(u.Hostname()).IsLoopback()) {
+				base.SetActiveBaseURL(pd.BaseURL)
+			}
+			if pd.Backend == "openai" {
+				base.OpenAI.API = pd.API
+			}
+		}
+	}
+	if changed || moved || ownCredential || isAccountProvider(provider) {
+		base.SetActiveAPIKey("")
+		base.OpenAI.ExtraHeaders = nil
+	}
+	return base
+}
+
 // ApplyLLMClientOverride overlays persisted specialist fields onto an LLM client config.
 // It returns the updated config and resolved provider name.
 func ApplyLLMClientOverride(base config.LLMClientConfig, sp persistence.Specialist) (config.LLMClientConfig, string) {
@@ -18,8 +47,7 @@ func ApplyLLMClientOverride(base config.LLMClientConfig, sp persistence.Speciali
 	if provider == "" {
 		provider = base.Provider
 	}
-	cfg := base
-	cfg.Provider = provider
+	cfg := scopedBase(base, provider, sp.BaseURL, strings.TrimSpace(sp.APIKeySecret) != "" || strings.TrimSpace(sp.APIKey) != "")
 
 	switch config.ProviderBackend(provider) {
 	case "anthropic":

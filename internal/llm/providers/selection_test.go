@@ -65,3 +65,9 @@ func TestAccountsRequireTheirOwnEndpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingLocalEndpointNeverUsesHostedDefault(t *testing.T) {
+	if _, err := BuildFromLLMClientConfig(config.LLMClientConfig{Provider: "local"}, nil); err == nil {
+		t.Fatal("local provider accepted empty endpoint")
+	}
+}

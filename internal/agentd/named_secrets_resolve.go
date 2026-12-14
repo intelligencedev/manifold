@@ -14,7 +14,11 @@ import (
 // Inline APIKey values remain for legacy configurations.
 func (a *app) resolveSpecialistAPIKey(ctx context.Context, userID int64, sp persist.Specialist) persist.Specialist {
 	name := strings.TrimSpace(sp.APIKeySecret)
-	if name == "" || a.namedSecretsStore == nil {
+	if name == "" {
+		return sp
+	}
+	sp.APIKey = ""
+	if a.namedSecretsStore == nil {
 		return sp
 	}
 	value, ok, err := a.namedSecretsStore.GetValue(ctx, userID, name)

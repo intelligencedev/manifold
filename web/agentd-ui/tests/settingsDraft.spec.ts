@@ -43,6 +43,7 @@ it("preserves an unrelated edit on group save and updates revision without submi
   await model.saveAgentdSettings();
   expect(api.updateAgentdSettings).toHaveBeenLastCalledWith({
     summaryInstructions: "draft",
+    settingsRevision: 6,
   });
   scope.stop();
 });
@@ -116,5 +117,27 @@ it("submits the exact Decisions pair with its desktop revision", async () => {
     settingsRevision: 4,
     configPatch: { decisions },
   });
+  scope.stop();
+});
+
+it("edits just the changed prompt fields and preserves an unrelated unsaved edit", async () => {
+  const { scope, model } = await fixture();
+  model.agentdSettings.value.summaryMinKeepLastMessages = 8;
+  model.agentdSettings.value.promptMemoryInstructions = "Keep tags";
+  model.agentdSettings.value.summaryInstructions = "Compact";
+  api.updateAgentdSettings.mockResolvedValueOnce({
+    settingsRevision: 5,
+    promptMemoryInstructions: "Keep tags",
+    summaryInstructions: "Compact",
+  });
+  await model.saveAgentdSettings();
+  expect(api.updateAgentdSettings).toHaveBeenLastCalledWith({
+    promptMemoryInstructions: "Keep tags",
+    summaryInstructions: "Compact",
+    settingsRevision: 4,
+  });
+  expect(model.agentdSuccess.value).toContain("Restart");
+  expect(model.agentdSuccess.value).toContain("unsaved");
+  expect(model.agentdSettings.value.summaryMinKeepLastMessages).toBe(8);
   scope.stop();
 });

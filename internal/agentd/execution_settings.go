@@ -55,6 +55,9 @@ func (doc settingsDocument) validExecution() bool {
 	if doc.LogLevel != "" && !validLogLevel(doc.LogLevel) {
 		return false
 	}
+	if doc.Prompts != nil && !doc.Prompts.valid() {
+		return false
+	}
 	if doc.Decisions != nil && !validDecisions(*doc.Decisions) {
 		return false
 	}
@@ -73,7 +76,7 @@ func (doc settingsDocument) validExecution() bool {
 	// A pre-onboarding revision must have a reason to exist.
 	return doc.Primary == (verifiedProvider{}) && (doc.Disconnected ||
 		doc.LogLevel != "" || doc.Execution.valid() || doc.Embedding.Endpoint != "" ||
-		doc.Decisions != nil || doc.Memory != nil || doc.Prices != nil || doc.Speech != nil || doc.Transcription != nil || doc.Chrome != nil)
+		doc.Prompts != nil || doc.Decisions != nil || doc.Memory != nil || doc.Prices != nil || doc.Speech != nil || doc.Transcription != nil || doc.Chrome != nil)
 }
 
 func (d *desktopSettings) commitExecution(expected uint64, prefs executionPreferences) error {

@@ -46,6 +46,7 @@ type desktopSettings struct {
 }
 
 type settingsDocument struct {
+	Prompts        *promptPreferences        `json:"prompts,omitempty"`
 	Decisions      *config.DecisionsConfig   `json:"decisions,omitempty"`
 	Memory         *config.MemoryPreferences `json:"memoryPreferences,omitempty"`
 	Prices         []observability.PriceRule `json:"prices,omitzero"`
@@ -214,6 +215,9 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 	}
 	if active.Revision == 0 {
 		return nil
+	}
+	if active.Prompts != nil {
+		active.Prompts.apply(cfg)
 	}
 	if active.Decisions != nil {
 		cfg.Decisions = *active.Decisions

@@ -16,7 +16,7 @@ func desktopEditAllowed(w http.ResponseWriter, r *http.Request, singleUser bool,
 		http.Error(w, "Desktop access required", http.StatusForbidden)
 		return false
 	}
-	if len(raw) != 2 || raw[field] == nil || string(raw[field]) == "null" || raw["settingsRevision"] == nil || string(raw["settingsRevision"]) == "null" {
+	if (field != "" && (len(raw) != 2 || raw[field] == nil || string(raw[field]) == "null")) || raw["settingsRevision"] == nil || string(raw["settingsRevision"]) == "null" {
 		writeError(w, http.StatusBadRequest, errSetupInvalid)
 		return false
 	}

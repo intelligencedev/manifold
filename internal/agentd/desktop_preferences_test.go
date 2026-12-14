@@ -79,3 +79,44 @@ func TestDesktopDecisionRevision(t *testing.T) {
 	require.NoError(t, fresh.restore(&cfg))
 	require.Equal(t, config.DecisionsConfig{}, cfg.Decisions)
 }
+
+func TestDesktopPromptRevision(t *testing.T) {
+	a, send := preferenceFixture(t)
+	a.cfg.PromptOverrides.MemoryInstructions = "previous"
+	const summary = `{"summaryInstructions":"  keep IDs  ","settingsRevision":0}`
+	const prompts = `{"promptBaseSystem":"new instructions","promptToolDiscoveryDirective":"test","settingsRevision":1}`
+	send(summary, 200)
+	send(summary, 200)
+	require.Equal(t, "keep IDs", a.currentSummaryInstructions())
+	require.Equal(t, "keep IDs", a.currentAgentdSettings().SummaryInstructions)
+	send(prompts, 200)
+	send(strings.Replace(summary, "keep IDs", "no", 1), 409)
+	send(`{"settingsRevision":2,"promptSkillDiscoveryInstructions":"load carefully"}`, 200)
+	send(`{"settingsRevision":3,"promptBaseSystem":null}`, 400)
+	send(`{"summaryInstructions":"secret"}`, 400)
+	send(`{"settingsRevision":3,"promptMemoryInstructions":"sample","configSource":"private"}`, 400)
+	send(`{"settingsRevision":3,"promptMemoryInstructions":"bad\u0000text"}`, 400)
+	require.Empty(t, a.cfg.PromptOverrides.BaseSystem)
+	settings := a.currentAgentdSettings()
+	require.Equal(t, "load carefully", settings.PromptSkillDiscoveryInstructions)
+	require.Equal(t, "test", settings.PromptToolDiscoveryDirective)
+	require.Equal(t, "previous", settings.PromptMemoryInstructions)
+	require.Contains(t, settings.PromptBaseSystem, "new instructions")
+	d := a.desktopSettings
+	fresh := desktopSettings{dir: d.dir, keys: d.keys}
+	var cfg config.Config
+	require.NoError(t, fresh.restore(&cfg))
+	require.Equal(t, "keep IDs", cfg.Summary.Instructions)
+	require.Equal(t, "previous", cfg.PromptOverrides.MemoryInstructions)
+	require.Equal(t, "new instructions", cfg.PromptOverrides.BaseSystem)
+	require.Equal(t, "load carefully", cfg.PromptOverrides.SkillDiscoveryInstructions)
+	send(`{"settingsRevision":3,"summaryInstructions":"","promptBaseSystem":""}`, 200)
+	require.NoError(t, fresh.restore(&cfg))
+	require.Empty(t, cfg.PromptOverrides.BaseSystem)
+	require.Empty(t, cfg.Summary.Instructions)
+	require.Empty(t, a.currentSummaryInstructions())
+	root := map[string]any{}
+	applyOtherSettingsYAML(root, settings)
+	require.NotContains(t, root, "promptOverrides")
+	require.NotContains(t, root["summary"], "instructions")
+}

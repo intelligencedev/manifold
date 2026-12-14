@@ -309,6 +309,10 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, errSetupInvalid)
 			return
 		}
+		if promptEdit(rawPayload) {
+			a.saveDesktopPrompts(w, r, rawPayload, payload.SettingsRevision)
+			return
+		}
 		if patchContains(payload.ConfigPatch, "decisions") {
 			if desktopEditAllowed(w, r, a.singleUser, rawPayload, "configPatch") {
 				a.saveDesktopDecisions(w, payload.ConfigPatch, payload.SettingsRevision)
@@ -520,7 +524,9 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			a.engine.Model = resolveLLMClientModel(draft.LLMClient)
 		}
 	}
-	a.publishSummaryInstructions(normalizedSummaryInstructions(payload.SummaryInstructions))
+	if a.desktopSettings == nil {
+		a.publishSummaryInstructions(normalizedSummaryInstructions(payload.SummaryInstructions))
+	}
 	if err := a.refreshSummaryRuntime(summary, model); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("refresh summary runtime: %w", err))
 		return
@@ -1021,6 +1027,10 @@ func (a *app) projectLaunchSettings(settings *agentdSettings, cfg *config.Config
 		settings.ConfigSource = currentConfigSource()
 		settings.SandboxModePending = configuredSandboxMode(settings.ConfigSource)
 		return
+	}
+	if p := a.desktopSettings.current.Prompts; p != nil {
+		p.apply(cfg)
+		projectPromptAgentdSettings(settings, cfg, cfg.Exec.Sandbox.EffectiveMode())
 	}
 	if p := a.desktopSettings.current.Memory; p != nil {
 		// The document was validated before publication. Project the next launch

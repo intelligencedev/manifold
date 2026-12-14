@@ -4,7 +4,11 @@ import {
   updateAgentdSettings,
   type AgentdSettings,
 } from "@/api/client";
-import { normalizeAgentdSettings, draftChanges } from "@/config/settingsDraft";
+import {
+  normalizeAgentdSettings,
+  draftChanges,
+  promptOverrideFields,
+} from "@/config/settingsDraft";
 import { useTtsStore } from "@/stores/tts";
 
 function saveFailure(error: unknown) {
@@ -157,6 +161,25 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
   function saveAgentdSettings() {
     const payload = normalizeAgentdSettings(agentdSettings.value);
     const edited = draftChanges(saved, payload);
+    if (appHost === "desktop") {
+      const prompts: Partial<AgentdSettings> = {};
+      for (const { key } of promptOverrideFields) {
+        if (key in edited) prompts[key] = edited[key];
+      }
+      const names = Object.keys(prompts);
+      if (names.length) {
+        const restart = names.some((key) => key !== "summaryInstructions");
+        const pending = Object.keys(edited).length > names.length;
+        return persist(
+          { ...prompts, settingsRevision: saved.settingsRevision },
+          (restart
+            ? "Prompts saved. Restart to apply the instruction blocks."
+            : "Summary instructions saved and active.") +
+            (pending ? " Other edits are still unsaved." : ""),
+          { ...saved, ...prompts },
+        );
+      }
+    }
     const changes: Partial<AgentdSettings> =
       Object.keys(edited).length === 1 && "summaryInstructions" in edited
         ? edited
@@ -168,6 +191,7 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
     )
       delete changes.sandboxModePending;
     if (appHost === "desktop") {
+      for (const { key } of promptOverrideFields) delete changes[key];
       delete changes.memoryEnabled;
       delete changes.otelExporterOtlpEndpoint;
       delete changes.otelServiceName;

@@ -80,6 +80,8 @@ func applyAgentdSettingsYAML(root map[string]any, settings agentdSettings) {
 	applyPrimaryLLMSettingsYAML(root, settings)
 	applyEmbeddingSettingsYAML(root, settings)
 	setNestedMapValue(root, []string{"memory", "enabled"}, settings.MemoryEnabled)
+	applyPromptOverrideSettingsYAML(root, settings)
+	setNestedMapValue(root, []string{"summary", "instructions"}, normalizedSummaryInstructions(settings.SummaryInstructions))
 	applyOtherSettingsYAML(root, settings)
 }
 
@@ -90,7 +92,6 @@ func applyOtherSettingsYAML(root map[string]any, settings agentdSettings) {
 	// config.yaml by the removed Settings > General checkbox.
 	setNestedMapValue(root, []string{"requestInfoEnabled"}, true)
 	applyLexMinifySettingsYAML(root, settings)
-	applyPromptOverrideSettingsYAML(root, settings)
 	applyEmbeddingInstructionsYAML(root, settings)
 	applyRerankSettingsYAML(root, settings)
 	applyTimeoutSettingsYAML(root, settings)
@@ -133,7 +134,6 @@ func applyPromptOverrideSettingsYAML(root map[string]any, settings agentdSetting
 }
 
 func applySummarySettingsYAML(root map[string]any, settings agentdSettings) {
-	setNestedMapValue(root, []string{"summary", "instructions"}, normalizedSummaryInstructions(settings.SummaryInstructions))
 	setNestedMapValue(root, []string{"summaryEnabled"}, settings.SummaryEnabled)
 	setNestedMapValue(root, []string{"summary", "enabled"}, settings.SummaryEnabled)
 	setNestedMapValue(root, []string{"summaryContextWindowTokens"}, settings.SummaryContextWindowTokens)

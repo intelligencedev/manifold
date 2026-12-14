@@ -375,6 +375,7 @@ func TestBuildChatEnginesCarryHarnessConfig(t *testing.T) {
 		t.Fatalf("upsert team: %v", err)
 	}
 
+	app.cfg.MaxToolParallelism = 3
 	orchestrator := app.buildOrchestratorChatEngine(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
 	specialist := app.buildSpecialistChatEngine(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", 7))
 	team := app.buildTeamChatEngine(ctx, buildTeamTestRequest("ops", "sess-3", 9))
@@ -386,6 +387,9 @@ func TestBuildChatEnginesCarryHarnessConfig(t *testing.T) {
 	} {
 		if result.Err != nil {
 			t.Fatalf("%s build error: %v", name, result.Err)
+		}
+		if result.Engine == nil || result.Engine.MaxToolParallelism != 3 {
+			t.Fatalf("%s did not inherit the configured parallel tool limit", name)
 		}
 		if result.Engine == nil || !result.Engine.HarnessEnabled {
 			t.Fatalf("%s expected harness enabled, got %+v", name, result.Engine)

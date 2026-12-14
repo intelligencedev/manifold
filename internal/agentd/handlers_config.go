@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -292,12 +293,13 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("desktop diagnostics stay local"))
 			return
 		}
-		for name := range payload.ConfigPatch {
-			switch normalizedConfigKey(name) {
-			case "obs", "databases":
-				writeError(w, http.StatusBadRequest, fmt.Errorf("use Diagnostics or Workspace & data for local storage"))
-				return
-			}
+		if patchContains(payload.ConfigPatch, "obs", "databases") {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("use Diagnostics or Workspace & data for local storage"))
+			return
+		}
+		if patchContains(payload.ConfigPatch, "maxsteps", "maxtoolparallelism") {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("use Agent limits and sandbox to change execution limits"))
+			return
 		}
 		for name, patch := range payload.ConfigPatch {
 			group := normalizedConfigKey(name)
@@ -314,7 +316,7 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		// Changes to the primary selection go through the same verification command
 		// as onboarding. Other settings saves must not rewrite a legacy provider.
 		primary := a.cfg.LLMClient
-		if payload.ConfigSource != "" || changesProvider(payload.ConfigPatch) || payload.LLMAPIKey != "" || config.NormalizeProvider(payload.LLMProvider) != config.NormalizeProvider(primary.Provider) || payload.LLMModel != primary.ActiveModel() || payload.LLMBaseURL != primary.ActiveBaseURL() {
+		if payload.ConfigSource != "" || patchContains(payload.ConfigPatch, "llmclient") || payload.LLMAPIKey != "" || config.NormalizeProvider(payload.LLMProvider) != config.NormalizeProvider(primary.Provider) || payload.LLMModel != primary.ActiveModel() || payload.LLMBaseURL != primary.ActiveBaseURL() {
 			writeError(w, http.StatusConflict, fmt.Errorf("Use Change provider to verify this selection before saving."))
 			return
 		}
@@ -578,15 +580,15 @@ func decodeSettingsUpdate(current agentdSettings, raw map[string]json.RawMessage
 	return payload, nil
 }
 
-func changesProvider(patch map[string]any) bool {
+func patchContains(patch map[string]any, keys ...string) bool {
 	for group, next := range patch {
 		if group == "__root" {
 			values, _ := next.(map[string]any)
-			if changesProvider(values) {
+			if patchContains(values, keys...) {
 				return true
 			}
 		}
-		if normalizedConfigKey(group) == "llmclient" {
+		if slices.Contains(keys, normalizedConfigKey(group)) {
 			return true
 		}
 	}

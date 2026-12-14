@@ -60,6 +60,7 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 		return BuildResult{StatusCode: http.StatusServiceUnavailable, Err: fmt.Errorf("agent unavailable")}
 	}
 	eng.MaxSteps = d.maxSteps()
+	eng.MaxToolParallelism = d.Cfg.MaxToolParallelism
 	if override := strings.TrimSpace(req.SystemPromptOverride); override != "" && d.ComposeSystemPromptForUserWithOverride != nil {
 		eng.System = d.ComposeSystemPromptForUserWithOverride(ctx, req.Owner, override)
 	}
@@ -125,6 +126,7 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 		LLM:                          prov,
 		Tools:                        toolReg,
 		MaxSteps:                     d.maxSteps(),
+		MaxToolParallelism:           d.Cfg.MaxToolParallelism,
 		System:                       systemPrompt,
 		UserPromptContext:            ComposeUserPromptContext(d.Cfg, "", layers),
 		Model:                        sp.Model,
@@ -231,6 +233,7 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 		LLM:                          userLLM,
 		Tools:                        toolReg,
 		MaxSteps:                     d.maxSteps(),
+		MaxToolParallelism:           d.Cfg.MaxToolParallelism,
 		System:                       systemPrompt,
 		UserPromptContext:            ComposeUserPromptContext(d.Cfg, "", layers),
 		Model:                        currentModel,

@@ -30,15 +30,16 @@ type legacyPreferences struct {
 }
 
 type importStatus struct {
-	Available bool   `json:"available"`
-	Imported  bool   `json:"imported"`
-	Revision  uint64 `json:"revision"`
-	Ticket    string `json:"ticket,omitempty"`
-	Chrome    bool   `json:"chrome"`
-	Sites     int    `json:"sites"`
-	Drafts    bool   `json:"drafts"`
-	Sandbox   string `json:"sandbox,omitempty"`
-	MaxSteps  int    `json:"maxSteps"`
+	MaxToolParallelism *int   `json:"maxToolParallelism,omitempty"`
+	Available          bool   `json:"available"`
+	Imported           bool   `json:"imported"`
+	Revision           uint64 `json:"revision"`
+	Ticket             string `json:"ticket,omitempty"`
+	Chrome             bool   `json:"chrome"`
+	Sites              int    `json:"sites"`
+	Drafts             bool   `json:"drafts"`
+	Sandbox            string `json:"sandbox,omitempty"`
+	MaxSteps           int    `json:"maxSteps"`
 }
 
 func (doc settingsDocument) validImport() bool {
@@ -75,7 +76,7 @@ func (d *desktopSettings) prepareImport(cfg *config.Config) {
 			Origins:    slices.Clone(c.Chrome.Origins),
 			Drafts:     c.DesktopChrome && c.ConnectedWrites && c.Chrome.Drafts,
 		},
-		execution: executionPreferences{MaxSteps: cfg.MaxSteps, Sandbox: mode.Mode.String()},
+		execution: executionPreferences{MaxSteps: cfg.MaxSteps, MaxToolParallelism: new(max(0, cfg.MaxToolParallelism)), Sandbox: mode.Mode.String()},
 	}
 	if d.current.Chrome != nil {
 		p.chrome = *d.current.Chrome
@@ -105,6 +106,7 @@ func (d *desktopSettings) importSummary() importStatus {
 	state.Available, state.Ticket = true, p.ticket
 	state.Chrome, state.Sites, state.Drafts = c.Enabled, len(c.Origins), c.Drafts
 	state.Sandbox, state.MaxSteps = e.Sandbox, e.MaxSteps
+	state.MaxToolParallelism = e.MaxToolParallelism
 	return state
 }
 

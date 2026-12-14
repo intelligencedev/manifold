@@ -221,6 +221,9 @@ func TestDesktopDiagnosticsStayLocal(t *testing.T) {
 		`{"otelExporterOtlpEndpoint":"https://private.invalid"}`,
 		`{"configPatch":{"Obs":{"clickhouse":{"dsn":"private-secret"}}}}`,
 		`{"configPatch":{"databases":{"backend":"postgres"}}}`,
+		`{"configPatch":{"__root":{"data_bases":{}}}}`,
+		`{"configPatch":{"__root":{"maxToolParallelism":2}}}`,
+		`{"configPatch":{"maxSteps":12}}`,
 	} {
 		w := httptest.NewRecorder()
 		a.handleUpdateAgentdConfig(w, httptest.NewRequestWithContext(t.Context(), "PUT", "/", strings.NewReader(body)))

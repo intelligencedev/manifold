@@ -9,6 +9,7 @@ type Summary = {
   revision: number;
   ticket?: string;
   sandbox?: string;
+  maxToolParallelism?: number;
   maxSteps: number;
   sites: number;
   chrome: boolean;
@@ -104,6 +105,18 @@ onBeforeUnmount(() => lifetime.abort());
               : "No step limit"
           }}
         </dd>
+        <template v-if="state.maxToolParallelism !== undefined">
+          <dt>Parallel tool calls</dt>
+          <dd>
+            {{
+              state.maxToolParallelism === 0
+                ? "No limit"
+                : state.maxToolParallelism === 1
+                  ? "One tool at a time"
+                  : state.maxToolParallelism + " per step"
+            }}
+          </dd>
+        </template>
         <dt>Chrome</dt>
         <dd>
           {{ state.chrome ? "Pairing available" : "Pairing disabled" }} ·

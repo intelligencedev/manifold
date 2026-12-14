@@ -9,7 +9,7 @@ const { get, put, confirmDialog } = vi.hoisted(() => ({
 }));
 vi.mock("@/api/client", () => ({ apiClient: { get, put } }));
 vi.mock("@/composables/dialogs", () => ({ confirmDialog }));
-const active = { maxSteps: 10, sandbox: "enforced" };
+const active = { maxSteps: 10, maxToolParallelism: 0, sandbox: "enforced" };
 const current = { data: { revision: 5, active, next: active } };
 async function openPanel() {
   const panel = mount(ExecutionSettings);
@@ -35,15 +35,35 @@ describe("execution preferences", () => {
     await flushPromises();
     expect(put).toHaveBeenCalledWith(
       "/settings/execution",
-      { revision: 5, maxSteps: 0, sandbox: "enforced" },
+      { revision: 5, maxSteps: 0, maxToolParallelism: 0, sandbox: "enforced" },
       expect.objectContaining({ signal: expect.anything() }),
     );
     expect(panel.findAll("dd").map((item) => item.text())).toEqual([
-      "10 steps · enforced",
-      "Unlimited steps · enforced",
+      "10 steps · No parallel limit · enforced",
+      "Unlimited steps · No parallel limit · enforced",
     ]);
     expect(panel.get('[role="status"]').text()).toBe("Restart required");
     expect(panel.emitted("saved")).toEqual([[5, 6]]);
+    panel.unmount();
+  });
+  it("validates the parallel limit, supports discard, and shows the pending restart", async () => {
+    const panel = await openPanel();
+    const field = panel.get("#agent-max-parallel");
+    for (const invalid of ["", "-1", "2.2", "9007199254740992"]) {
+      await field.setValue(invalid);
+      expect(panel.get("button").attributes("disabled")).toBeDefined();
+    }
+    await field.setValue("4");
+    await panel.findAll("button")[1].trigger("click");
+    expect((field.element as HTMLInputElement).value).toBe("0");
+    await field.setValue("1");
+    const next = { ...active, maxToolParallelism: 1 };
+    put.mockResolvedValueOnce({ data: { revision: 6, active, next } });
+    await panel.get("button").trigger("click");
+    await flushPromises();
+    expect(put.mock.calls.at(-1)?.[1]).toEqual({ ...next, revision: 5 });
+    expect(panel.text()).toContain("One tool at a time");
+    expect(panel.text()).toContain("Restart required");
     panel.unmount();
   });
   it("requires confirmation before disabling the sandbox", async () => {

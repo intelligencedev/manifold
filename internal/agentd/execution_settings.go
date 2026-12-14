@@ -14,23 +14,27 @@ import (
 // These settings are frozen together at launch. Zero steps explicitly means
 // unbounded. An empty sandbox only occurs in older, provider-only documents.
 type executionPreferences struct {
-	MaxSteps int    `json:"maxSteps"`
-	Sandbox  string `json:"sandbox"`
+	// Older documents leave the configured limit unchanged. Zero explicitly
+	// lets every independent call in a step run concurrently.
+	MaxToolParallelism *int   `json:"maxToolParallelism,omitempty"`
+	MaxSteps           int    `json:"maxSteps"`
+	Sandbox            string `json:"sandbox"`
 }
 
 // UnmarshalJSON distinguishes an explicit unlimited run from a missing limit.
 // Provider-only documents omit the entire execution object.
 func (p *executionPreferences) UnmarshalJSON(data []byte) error {
 	var fields struct {
-		MaxSteps *int   `json:"maxSteps"`
-		Sandbox  string `json:"sandbox"`
+		MaxToolParallelism *int   `json:"maxToolParallelism"`
+		MaxSteps           *int   `json:"maxSteps"`
+		Sandbox            string `json:"sandbox"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&fields) != nil || fields.MaxSteps == nil {
 		return errSetupInvalid
 	}
-	next := executionPreferences{MaxSteps: *fields.MaxSteps, Sandbox: fields.Sandbox}
+	next := executionPreferences{MaxSteps: *fields.MaxSteps, Sandbox: fields.Sandbox, MaxToolParallelism: fields.MaxToolParallelism}
 	if !next.valid() {
 		return errSetupInvalid
 	}
@@ -40,7 +44,7 @@ func (p *executionPreferences) UnmarshalJSON(data []byte) error {
 
 func (p executionPreferences) valid() bool {
 	mode, err := config.ParseSandboxMode(p.Sandbox)
-	return err == nil && mode.String() == p.Sandbox && p.Sandbox != "" && p.MaxSteps >= 0
+	return err == nil && mode.String() == p.Sandbox && p.Sandbox != "" && p.MaxSteps >= 0 && (p.MaxToolParallelism == nil || *p.MaxToolParallelism >= 0)
 }
 
 func (doc settingsDocument) validExecution() bool {
@@ -126,9 +130,10 @@ func (a *app) executionSettings(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 	case http.MethodPut:
 		var input struct {
-			Revision *uint64 `json:"revision"`
-			MaxSteps *int    `json:"maxSteps"`
-			Sandbox  string  `json:"sandbox"`
+			MaxToolParallelism *int    `json:"maxToolParallelism"`
+			Revision           *uint64 `json:"revision"`
+			MaxSteps           *int    `json:"maxSteps"`
+			Sandbox            string  `json:"sandbox"`
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 		decoder.DisallowUnknownFields()
@@ -137,7 +142,7 @@ func (a *app) executionSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		revision = *input.Revision
-		next = executionPreferences{MaxSteps: *input.MaxSteps, Sandbox: input.Sandbox}
+		next = executionPreferences{MaxSteps: *input.MaxSteps, Sandbox: input.Sandbox, MaxToolParallelism: input.MaxToolParallelism}
 		if !next.valid() {
 			writeError(w, http.StatusBadRequest, errSetupInvalid)
 			return
@@ -166,11 +171,25 @@ func (a *app) executionSnapshot(revision uint64, next executionPreferences) (exe
 		return executionStatus{}, errSetupInvalid
 	}
 	if next.Sandbox != "" {
+		if next.MaxToolParallelism == nil {
+			next.MaxToolParallelism = d.current.Execution.MaxToolParallelism
+		}
 		if err := d.commitExecution(revision, next); err != nil {
 			return executionStatus{}, err
 		}
 	}
-	state := executionStatus{Revision: d.current.Revision, Next: d.current.Execution, Active: executionPreferences{MaxSteps: a.cfg.MaxSteps, Sandbox: a.cfg.Exec.Sandbox.EffectiveMode().String()}}
+	state := executionStatus{
+		Revision: d.current.Revision,
+		Next:     d.current.Execution,
+		Active: executionPreferences{
+			MaxSteps:           a.cfg.MaxSteps,
+			MaxToolParallelism: new(max(0, a.cfg.MaxToolParallelism)),
+			Sandbox:            a.cfg.Exec.Sandbox.EffectiveMode().String(),
+		},
+	}
+	if state.Next.MaxToolParallelism == nil {
+		state.Next.MaxToolParallelism = state.Active.MaxToolParallelism
+	}
 	if state.Next.Sandbox == "" {
 		state.Next = state.Active
 	}

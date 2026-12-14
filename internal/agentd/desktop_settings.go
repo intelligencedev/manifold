@@ -223,6 +223,9 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 			return errSetupInvalid
 		}
 		cfg.MaxSteps = next.MaxSteps
+		if next.MaxToolParallelism != nil {
+			cfg.MaxToolParallelism = *next.MaxToolParallelism
+		}
 	}
 	if active.BeforeSetup {
 		if active.Disconnected {

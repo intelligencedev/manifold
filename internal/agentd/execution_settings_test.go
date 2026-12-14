@@ -111,3 +111,45 @@ func TestExecutionPreferencesUnmarshalJSON(t *testing.T) {
 		require.Equal(t, executionPreferences{Sandbox: "enforced"}, prefs)
 	}
 }
+
+func TestExecutionParallelismSurvivesOlderClientsAndRestart(t *testing.T) {
+	t.Parallel()
+	d, keys := profileFixture(t)
+	cfg := &config.Config{MaxSteps: 10, MaxToolParallelism: 6}
+	a := &app{cfg: cfg, singleUser: true, desktopSettings: d}
+	h := desktopauth.Middleware("test", http.HandlerFunc(a.executionSettings))
+	put := func(body string, status int) executionStatus {
+		req := httptest.NewRequest(http.MethodPut, "/api/settings/execution", strings.NewReader(body))
+		req.Header.Set(desktopauth.HeaderName, "test")
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		require.Equal(t, status, rr.Code, rr.Body.String())
+		var state executionStatus
+		if status == http.StatusOK {
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &state))
+		}
+		return state
+	}
+	for _, bad := range []string{"-1", "1.5", `"3"`, "true"} {
+		put(`{"revision":0,"maxSteps":1,"sandbox":"enforced","maxToolParallelism":`+bad+`}`, 400)
+	}
+	restart := func(want int) {
+		fresh := desktopSettings{dir: d.dir, keys: keys, write: writeSettingsFile}
+		next := config.Config{MaxToolParallelism: 6}
+		require.NoError(t, fresh.restore(&next))
+		require.Equal(t, want, next.MaxToolParallelism)
+		require.Equal(t, 6, cfg.MaxToolParallelism)
+	}
+	legacy := put(`{"revision":0,"maxSteps":4,"sandbox":"enforced"}`, 200)
+	require.Equal(t, new(6), legacy.Next.MaxToolParallelism)
+	restart(6)
+	state := put(`{"revision":1,"maxSteps":4,"sandbox":"enforced","maxToolParallelism":1}`, 200)
+	require.Equal(t, new(6), state.Active.MaxToolParallelism)
+	require.Equal(t, new(1), state.Next.MaxToolParallelism)
+	restart(1)
+	put(`{"revision":1,"maxSteps":4,"sandbox":"enforced","maxToolParallelism":2}`, 409)
+	put(`{"revision":2,"maxSteps":7,"sandbox":"enforced"}`, 200)
+	restart(1)
+	put(`{"revision":3,"maxSteps":7,"sandbox":"enforced","maxToolParallelism":0}`, 200)
+	restart(0)
+}

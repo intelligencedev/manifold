@@ -14,7 +14,7 @@
     </div>
     <p v-if="!state && busy" role="status">Loading execution settings…</p>
     <template v-if="state">
-      <div class="grid gap-4 sm:grid-cols-2">
+      <div class="grid gap-4 lg:grid-cols-3">
         <div>
           <label for="agent-max-steps" class="block text-sm font-medium"
             >Max steps</label
@@ -31,6 +31,25 @@
           />
           <p id="steps-help" class="mt-1 text-xs text-subtle-foreground">
             Default reasoning steps per run. Set 0 for no step limit.
+          </p>
+        </div>
+        <div>
+          <label for="agent-max-parallel" class="block text-sm font-medium"
+            >Parallel tool calls</label
+          >
+          <input
+            id="agent-max-parallel"
+            v-model="parallel"
+            type="number"
+            min="0"
+            step="1"
+            aria-describedby="parallel-help"
+            :disabled="busy"
+            class="mt-2 w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+          />
+          <p id="parallel-help" class="mt-1 text-xs text-subtle-foreground">
+            Limit concurrent calls in each step. Use 1 for one at a time or 0
+            for no limit.
           </p>
         </div>
         <div>
@@ -87,7 +106,7 @@
         >
       </div>
       <p v-if="!valid" role="alert">
-        Enter a whole number of steps, 0 or greater.
+        Both limits must be whole numbers of 0 or greater.
       </p>
     </template>
     <div v-if="error" class="flex gap-3 text-sm">
@@ -114,6 +133,7 @@ const explanation = {
 type Mode = keyof typeof explanation;
 interface Values {
   maxSteps: number;
+  maxToolParallelism: number;
   sandbox: Mode;
 }
 interface State {
@@ -124,6 +144,7 @@ interface State {
 const emit = defineEmits<{ saved: [previous: number, revision: number] }>();
 const path = "/settings/execution";
 const state = ref<State>();
+const parallel = ref<number | string>(0);
 const steps = ref<number | string>(0);
 const sandbox = ref<Mode>("enforced");
 const busy = ref(false);
@@ -131,22 +152,25 @@ const stale = ref(false);
 const error = ref("");
 const scope = new AbortController();
 onScopeDispose(() => scope.abort());
+function validLimit(value: number | string) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
 const valid = computed(
-  () =>
-    typeof steps.value === "number" &&
-    Number.isSafeInteger(steps.value) &&
-    steps.value >= 0,
+  () => validLimit(steps.value) && validLimit(parallel.value),
 );
 const changed = computed(
   () =>
     state.value &&
-    (state.value.next.maxSteps !== steps.value ||
+    (state.value.next.maxToolParallelism !== parallel.value ||
+      state.value.next.maxSteps !== steps.value ||
       state.value.next.sandbox !== sandbox.value),
 );
 const pending = computed(
   () =>
     state.value &&
-    (state.value.next.maxSteps !== state.value.active.maxSteps ||
+    (state.value.next.maxToolParallelism !==
+      state.value.active.maxToolParallelism ||
+      state.value.next.maxSteps !== state.value.active.maxSteps ||
       state.value.next.sandbox !== state.value.active.sandbox),
 );
 
@@ -158,12 +182,19 @@ function describe(v: Values) {
         ? "1 step"
         : v.maxSteps + " steps") +
     " · " +
+    (v.maxToolParallelism === 0
+      ? "No parallel limit"
+      : v.maxToolParallelism === 1
+        ? "One tool at a time"
+        : v.maxToolParallelism + " parallel calls") +
+    " · " +
     v.sandbox
   );
 }
 
 function reset() {
   if (!state.value) return;
+  parallel.value = state.value.next.maxToolParallelism;
   steps.value = state.value.next.maxSteps;
   sandbox.value = state.value.next.sandbox;
 }
@@ -212,7 +243,12 @@ async function save() {
     if (scope.signal.aborted) return;
     const { data } = await apiClient.put<State>(
       path,
-      { revision, maxSteps: steps.value, sandbox: sandbox.value },
+      {
+        revision,
+        maxSteps: steps.value,
+        maxToolParallelism: parallel.value,
+        sandbox: sandbox.value,
+      },
       { signal: scope.signal },
     );
     if (scope.signal.aborted) return;

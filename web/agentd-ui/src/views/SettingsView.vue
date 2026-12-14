@@ -2384,7 +2384,7 @@ const sectionTerms: Partial<Record<SectionKey, string>> = {
   llm: "connection api key endpoint openai anthropic google",
   browser: "sites permissions extension",
   integrations: "voice audio microphone transcription speakers",
-  timeouts: "permissions sandbox command terminal",
+  timeouts: "permissions sandbox command terminal parallel tools steps limits",
 };
 const matchingSections = computed(() => {
   const words = sectionQuery.value.toLowerCase().trim().split(/\s+/);
@@ -2466,8 +2466,7 @@ const runtimeConfigGroups: ConfigGroup[] = [
     rootKeys: [
       "workdir",
       "systemPrompt",
-      ...(appHost === "desktop" ? [] : ["maxSteps"]),
-      "maxToolParallelism",
+      ...(appHost === "desktop" ? [] : ["maxSteps", "maxToolParallelism"]),
       "enableTools",
       "allowTools",
       "maxDiscoveredTools",

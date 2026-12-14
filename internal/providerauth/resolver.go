@@ -15,15 +15,20 @@ func (e *ErrNotSignedIn) Error() string {
 	return fmt.Sprintf("provider %q is not signed in", e.Provider)
 }
 
+type accountStore interface {
+	Store
+	DeleteCredential(provider string) error
+}
+
 // Manager owns OAuth token sources and exposes account status without secrets.
 type Manager struct {
-	store   Store
+	store   accountStore
 	mu      sync.Mutex
 	sources map[string]*TokenSource
 	flows   map[string]*loginFlow
 }
 
-func NewManager(store Store) *Manager {
+func NewManager(store accountStore) *Manager {
 	return &Manager{store: store, sources: map[string]*TokenSource{}, flows: map[string]*loginFlow{}}
 }
 
@@ -77,15 +82,34 @@ func (m *Manager) Status(provider string) (Status, error) {
 	return Status{Provider: provider, SignedIn: true, Email: cred.Email, AccountID: cred.AccountID, OrgName: cred.OrgName, ExpiresAt: cred.ExpiresAt}, nil
 }
 
-// Invalidate drops an in-memory token after an explicit sign-out or reconnect.
-func (m *Manager) Invalidate(provider string) {
-	provider = strings.ToLower(strings.TrimSpace(provider))
-	m.mu.Lock()
-	source := m.sources[provider]
-	m.mu.Unlock()
-	if source != nil {
-		source.Invalidate()
+// SignOut stops pending callbacks and removes the account even if a refresh is in flight.
+func (m *Manager) SignOut(provider string) error {
+	descriptor, ok := Lookup(provider)
+	if !ok {
+		return fmt.Errorf("provider %q does not use OAuth", provider)
 	}
+	provider = descriptor.Provider
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, flow := range m.flows {
+		if flow.Provider == provider {
+			if flow.stateValue.State == "pending" {
+				m.stopFlowLocked(flow, "error", "sign-in cancelled")
+			} else {
+				delete(m.flows, id)
+			}
+		}
+	}
+	return m.changeAccountLocked(provider, func() error { return m.store.DeleteCredential(provider) })
+}
+
+// Manager mutations take the manager lock before the source lock. Refresh
+// only takes the source lock and never holds it over the network.
+func (m *Manager) changeAccountLocked(provider string, write func() error) error {
+	if source := m.sources[provider]; source != nil {
+		return source.changeAccount(write)
+	}
+	return write()
 }
 
 type Status struct {

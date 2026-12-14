@@ -161,3 +161,44 @@ func TestLoginDeadline(t *testing.T) {
 		return err == nil && state.State == "expired"
 	}, 2*time.Second, time.Millisecond)
 }
+
+func (s *memoryStore) DeleteCredential(provider string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.creds, provider)
+	return nil
+}
+
+func TestSignOutDuringRefresh(t *testing.T) {
+	m, store := loginFixture(t, nil)
+	started, release := make(chan struct{}), make(chan struct{})
+	d := descriptors[fixtureAccount]
+	d.Refresh = func(context.Context, *http.Client, credentials.Credential) (credentials.Credential, error) {
+		close(started)
+		<-release
+		return credentials.Credential{Kind: credentials.KindOAuth, AccessToken: "late", ExpiresAt: time.Now().Add(time.Hour)}, nil
+	}
+	registerDescriptor(d)
+	require.NoError(t, store.SaveCredential(fixtureAccount, credentials.Credential{
+		Kind: credentials.KindOAuth, AccessToken: "expired", RefreshToken: "refresh", ExpiresAt: time.Now().Add(-time.Minute),
+	}))
+	client, err := m.HTTPClient(fixtureAccount, nil)
+	require.NoError(t, err)
+	source := client.Transport.(*Transport).Source
+	flow := startFixture(t, m, t.Context())
+	result := make(chan error, 1)
+	go func() { _, err := source.Credential(t.Context()); result <- err }()
+	<-started
+	err = m.SignOut(fixtureAccount)
+	close(release)
+	require.NoError(t, err)
+	require.Error(t, <-result)
+	_, found, err := store.LoadCredential(fixtureAccount)
+	require.NoError(t, err)
+	require.False(t, found)
+	_, err = source.Credential(t.Context())
+	require.Error(t, err)
+	status, err := m.LoginStatus(flow.ID)
+	require.NoError(t, err)
+	require.Equal(t, "error", status.State)
+}

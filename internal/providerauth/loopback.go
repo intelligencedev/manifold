@@ -225,12 +225,9 @@ func (m *Manager) commitLogin(flow *loginFlow, cred credentials.Credential) bool
 	if !m.pendingLocked(flow) {
 		return false
 	}
-	if err := m.store.SaveCredential(flow.Provider, cred); err != nil {
+	if err := m.changeAccountLocked(flow.Provider, func() error { return m.store.SaveCredential(flow.Provider, cred) }); err != nil {
 		m.stopFlowLocked(flow, "error", "Could not save the account. Check credential storage and try again.")
 		return false
-	}
-	if source := m.sources[flow.Provider]; source != nil {
-		source.Invalidate()
 	}
 	m.stopFlowLocked(flow, "complete", "")
 	return true

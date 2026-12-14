@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -37,6 +38,7 @@ type TokenSource struct {
 	cached       credentials.Credential
 	loaded       bool
 	forceRefresh bool
+	generation   uint64
 }
 
 func NewTokenSource(descriptor Descriptor, store Store, httpClient *http.Client) *TokenSource {
@@ -54,9 +56,10 @@ func (t *TokenSource) Credential(ctx context.Context) (credentials.Credential, e
 		t.mu.RUnlock()
 		return credential, nil
 	}
+	generation := t.generation
 	t.mu.RUnlock()
 
-	value, err, _ := t.group.Do(t.descriptor.Provider, func() (any, error) {
+	value, err, _ := t.group.Do(strconv.FormatUint(generation, 10), func() (any, error) {
 		cred, found, loadErr := t.store.LoadCredential(t.descriptor.Provider)
 		if loadErr != nil {
 			return credentials.Credential{}, loadErr
@@ -65,11 +68,14 @@ func (t *TokenSource) Credential(ctx context.Context) (credentials.Credential, e
 			return credentials.Credential{}, &ErrReauthRequired{Provider: t.descriptor.Provider}
 		}
 		t.mu.RLock()
+		if generation != t.generation {
+			t.mu.RUnlock()
+			return credentials.Credential{}, &ErrReauthRequired{Provider: t.descriptor.Provider}
+		}
 		forceRefresh := t.forceRefresh
 		t.mu.RUnlock()
 		if !forceRefresh && !cred.Expired(t.now()) {
-			t.setCached(cred)
-			return cred, nil
+			return t.commit(ctx, generation, cred, false)
 		}
 		if cred.RefreshToken == "" {
 			return credentials.Credential{}, &ErrReauthRequired{Provider: t.descriptor.Provider}
@@ -82,11 +88,7 @@ func (t *TokenSource) Credential(ctx context.Context) (credentials.Credential, e
 			return credentials.Credential{}, refreshErr
 		}
 		preserveIdentity(&refreshed, cred)
-		if err := t.store.SaveCredential(t.descriptor.Provider, refreshed); err != nil {
-			return credentials.Credential{}, err
-		}
-		t.setCached(refreshed)
-		return refreshed, nil
+		return t.commit(ctx, generation, refreshed, true)
 	})
 	if err != nil {
 		return credentials.Credential{}, err
@@ -94,12 +96,38 @@ func (t *TokenSource) Credential(ctx context.Context) (credentials.Credential, e
 	return value.(credentials.Credential), nil
 }
 
-func (t *TokenSource) setCached(cred credentials.Credential) {
+func (t *TokenSource) commit(ctx context.Context, generation uint64, cred credentials.Credential, save bool) (credentials.Credential, error) {
 	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return credentials.Credential{}, err
+	}
+	if generation != t.generation {
+		return credentials.Credential{}, &ErrReauthRequired{Provider: t.descriptor.Provider}
+	}
+	if save {
+		if err := t.store.SaveCredential(t.descriptor.Provider, cred); err != nil {
+			return credentials.Credential{}, err
+		}
+	}
 	t.cached = cred
 	t.loaded = true
 	t.forceRefresh = false
-	t.mu.Unlock()
+	return cred, nil
+}
+
+// A new account must not share the old account's refresh result or cache.
+func (t *TokenSource) changeAccount(write func() error) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err := write(); err != nil {
+		return err
+	}
+	t.generation++
+	t.loaded = false
+	t.forceRefresh = false
+	t.cached = credentials.Credential{}
+	return nil
 }
 
 // Invalidate makes the next Credential call re-read and, if needed, refresh.

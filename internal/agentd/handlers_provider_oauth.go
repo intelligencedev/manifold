@@ -137,16 +137,13 @@ func (a *app) providerOAuthSignoutHandler() http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("provider %q does not support account sign-in", provider))
 			return
 		}
-		if a.primaryCredentialStore == nil {
+		if a.providerAuth == nil {
 			writeError(w, http.StatusServiceUnavailable, fmt.Errorf("account sign-in requires the Manifold desktop app"))
 			return
 		}
-		if err := a.primaryCredentialStore.DeleteCredential(provider); err != nil {
-			writeError(w, http.StatusInternalServerError, err)
+		if err := a.providerAuth.SignOut(provider); err != nil {
+			writeError(w, http.StatusInternalServerError, fmt.Errorf("could not remove the account from credential storage"))
 			return
-		}
-		if a.providerAuth != nil {
-			a.providerAuth.Invalidate(provider)
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}

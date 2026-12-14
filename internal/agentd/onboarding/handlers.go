@@ -24,7 +24,7 @@ type StatusResponse struct {
 	HasCredentials    bool   `json:"hasCredentials"`
 	MemoryEnabled     bool   `json:"memoryEnabled"`
 	EmbeddingRequired bool   `json:"embeddingRequired"`
-	ConfigPath        string `json:"configPath"`
+	ConfigPath        string `json:"configPath,omitempty"`
 	BaseURL           string `json:"baseUrl,omitempty"`
 	ListenAddr        string `json:"listenAddr,omitempty"`
 }
@@ -48,6 +48,7 @@ type CompleteRequest struct {
 // Deps contains the narrow composition-root callbacks needed by the setup
 // handlers. Config mutation and prompt seeding remain outside this package.
 type Deps struct {
+	Desktop       bool
 	Config        *config.Config
 	AuthEnabled   bool
 	ListenAddr    string
@@ -140,7 +141,9 @@ func setupStatus(deps Deps) StatusResponse {
 		model = deps.ResolveModel(deps.Config.LLMClient)
 	}
 	configPath := deps.Config.ConfigPath
-	if deps.ConfigPath != nil {
+	if deps.Desktop {
+		configPath, deps.PublicURL, deps.ListenAddr = "", "", ""
+	} else if deps.ConfigPath != nil {
 		configPath = deps.ConfigPath()
 	}
 	state := "needs_setup"
@@ -161,7 +164,7 @@ func setupStatus(deps Deps) StatusResponse {
 		Model:             model,
 		HasCredentials:    ready,
 		MemoryEnabled:     deps.Config.Memory.Enabled,
-		EmbeddingRequired: deps.Config.Memory.Enabled,
+		EmbeddingRequired: !deps.Desktop && deps.Config.Memory.Enabled,
 		ConfigPath:        configPath,
 		BaseURL:           deps.PublicURL,
 		ListenAddr:        deps.ListenAddr,

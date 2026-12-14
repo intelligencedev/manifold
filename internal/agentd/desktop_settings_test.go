@@ -3,6 +3,8 @@ package agentd
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,4 +151,41 @@ func TestProviderProfileKeylessDoesNotHydrateLegacyCredential(t *testing.T) {
 	require.Empty(t, cfg.LLMClient.ActiveAPIKey())
 	require.Equal(t, "local-model", cfg.LLMClient.ActiveModel())
 	require.Equal(t, "completions", cfg.LLMClient.OpenAI.API)
+}
+
+func TestStartupMissingProviderKeyAllowsRepairWithoutFallback(t *testing.T) {
+	t.Parallel()
+	d, keys := profileFixture(t)
+	require.NoError(t, d.commit(0, testPrimary("initial", "saved-model")))
+	require.NoError(t, keys.DeleteCredential(d.current.Primary.reference()))
+	require.NoError(t, keys.Save("openai", "old-secret"))
+	cfg := &config.Config{LLMClient: testPrimary("fallback-secret", "fallback-model"), ConfigPath: "private-path"}
+	cfg.Memory.Enabled = true
+	fresh := &desktopSettings{dir: d.dir, keys: keys, write: writeSettingsFile}
+	require.NoError(t, fresh.restoreForStartup(cfg))
+	require.True(t, fresh.managed.Load())
+	require.True(t, cfg.LLMClient.Disconnected)
+	require.Empty(t, cfg.LLMClient.ActiveAPIKey())
+	a := &app{cfg: cfg, desktopSettings: fresh, singleUser: true, listenAddr: "private-listener", publicURL: "private-url"}
+	rr := httptest.NewRecorder()
+	a.setupStatusHandler()(rr, httptest.NewRequest(http.MethodGet, "/api/setup/status", nil))
+	require.Equal(t, http.StatusOK, rr.Code)
+	var status setupStatusResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &status))
+	require.Equal(t, "repair_required", status.State)
+	require.False(t, status.Ready)
+	require.True(t, status.Verified)
+	require.False(t, status.EmbeddingRequired)
+	require.Equal(t, "saved-model", status.Model)
+	require.Equal(t, "https://fixture.invalid/v1", status.Endpoint)
+	for _, forbidden := range []string{"private-", "secret", "configPath", "listenAddr", "baseUrl", "fallback-model"} {
+		require.NotContains(t, rr.Body.String(), forbidden)
+	}
+	require.ErrorIs(t, fresh.commit(0, testPrimary("stale", "old")), errStaleRevision)
+	require.NoError(t, fresh.commit(status.Revision, testPrimary("repaired", "new-model")))
+	require.NoError(t, fresh.restoreForStartup(cfg))
+	require.True(t, a.hasPrimaryCredential())
+	require.Equal(t, "repaired", cfg.LLMClient.ActiveAPIKey())
+	require.NoError(t, os.WriteFile(filepath.Join(d.dir, settingsName), []byte("{"), 0600))
+	require.Error(t, fresh.restoreForStartup(cfg))
 }

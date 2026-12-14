@@ -26,6 +26,8 @@ const (
 	pendingSettingsName  = "settings.pending.json"
 )
 
+var errMissingProviderKey = errors.New("the saved provider key is missing")
+
 var errStaleRevision = errors.New("Settings changed. Reload before saving again.")
 
 // Access is serialized by app.settingsMu. The active file is the sole commit
@@ -184,6 +186,19 @@ func (d *desktopSettings) load() (settingsDocument, settingsDocument, error) {
 	return active, prior, d.reconcile(active, prior)
 }
 
+// restoreForStartup allows repair only for a validated document whose
+// referenced key is absent. Never fall back to another provider or key.
+func (d *desktopSettings) restoreForStartup(cfg *config.Config) error {
+	err := d.restore(cfg)
+	if !errors.Is(err, errMissingProviderKey) {
+		return err
+	}
+	cfg.LLMClient = config.LLMClientConfig{Disconnected: true}
+	cfg.Summary.LLMClient = cfg.LLMClient
+	d.managed.Store(true)
+	return nil
+}
+
 func (d *desktopSettings) restore(cfg *config.Config) error {
 	active, _, err := d.load()
 	if err != nil {
@@ -221,18 +236,9 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 		return nil
 	}
 	p := active.Primary
-	key := ""
-	if ref := p.reference(); ref != "" {
-		var found bool
-		key, found, err = d.keys.Load(ref)
-		if err != nil || !found {
-			return errSetupRead
-		}
-	}
 	client := config.LLMClientConfig{Provider: p.Provider}
 	client.SetActiveBaseURL(p.Endpoint)
 	client.SetActiveModel(p.Model)
-	client.SetActiveAPIKey(key)
 	pd, _ := config.ProviderDefaults(p.Provider)
 	if pd.Backend == "openai" {
 		client.OpenAI.API = pd.API
@@ -244,6 +250,19 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 			return errSetupRead
 		}
 	}
+	key := ""
+	if ref := p.reference(); ref != "" {
+		var found bool
+		key, found, err = d.keys.Load(ref)
+		if err != nil {
+			return errSetupRead
+		}
+		if !found {
+			d.current = active
+			return errMissingProviderKey
+		}
+	}
+	client.SetActiveAPIKey(key)
 	inherits := sameProviderEndpoint(cfg.Summary.LLMClient, cfg.LLMClient) && cfg.Summary.LLMClient.ActiveModel() == cfg.LLMClient.ActiveModel()
 	cfg.LLMClient = client
 	if p.OptionsID == "" {

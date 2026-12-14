@@ -383,7 +383,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 			return failed(errors.New("cannot open the desktop settings directory"))
 		}
 		profile = &desktopSettings{dir: home, keys: opts.PrimaryCredentialStore, write: writeSettingsFile}
-		if err := profile.restore(&cfg); err != nil {
+		if err := profile.restoreForStartup(&cfg); err != nil {
 			credentials(signals.ErrSettingsInvalid)
 			return failed(fmt.Errorf("cannot restore desktop settings: %w", err))
 		}

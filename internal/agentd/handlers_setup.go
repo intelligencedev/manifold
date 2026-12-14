@@ -40,18 +40,30 @@ func (a *app) setupHandlerDeps() onboarding.Deps {
 	return onboarding.Deps{
 		Config:      a.cfg,
 		AuthEnabled: a.cfg.Auth.Enabled,
+		Desktop:     a.singleUser,
 		ListenAddr:  a.listenAddr,
 		PublicURL:   a.publicURL,
 		Snapshot: func() (*config.Config, bool, uint64, bool) {
 			a.settingsMu.Lock()
 			defer a.settingsMu.Unlock()
 			snapshot := *a.cfg
-			snapshot.ConfigPath = firstNonEmptyTrimmed(snapshot.ConfigPath, findConfigYAMLPath())
-			var revision uint64
-			if a.desktopSettings != nil {
-				revision = a.desktopSettings.current.Revision
+			if !a.singleUser {
+				snapshot.ConfigPath = firstNonEmptyTrimmed(snapshot.ConfigPath, findConfigYAMLPath())
 			}
-			return &snapshot, a.hasPrimaryCredential(), revision, revision != 0 && !a.desktopSettings.current.BeforeSetup
+			ready := a.hasPrimaryCredential()
+			if a.desktopSettings == nil {
+				return &snapshot, ready, 0, false
+			}
+			doc := a.desktopSettings.current
+			verified := doc.Revision != 0 && !doc.BeforeSetup
+			if verified && !ready {
+				// Show only the last verified destination, even when the live
+				// client is disconnected. No credentials enter the repair draft.
+				snapshot.LLMClient = config.LLMClientConfig{Provider: doc.Primary.Provider}
+				snapshot.LLMClient.SetActiveBaseURL(doc.Primary.Endpoint)
+				snapshot.LLMClient.SetActiveModel(doc.Primary.Model)
+			}
+			return &snapshot, ready, doc.Revision, verified
 		},
 		ResolveModel:  resolveLLMClientModel,
 		RequireUserID: a.requireUserID,
@@ -303,7 +315,7 @@ func (a *app) recordSetupStep(ctx context.Context, trace signals.Correlation, st
 }
 
 func (a *app) hasPrimaryCredential() bool {
-	if a == nil || a.cfg == nil {
+	if a == nil || a.cfg == nil || a.cfg.LLMClient.Disconnected {
 		return false
 	}
 	provider := config.NormalizeProvider(a.cfg.LLMClient.Provider)

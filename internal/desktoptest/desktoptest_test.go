@@ -1,6 +1,7 @@
 package desktoptest
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,13 +33,17 @@ func TestMain(m *testing.M) {
 	_, _ = os.Stdout.WriteString(strings.Join(append(os.Environ(), "cwd="+dir), "\n"))
 }
 
+// prepare returns the helper's output, or what it reported when it failed.
 func prepare(t *testing.T, env ...string) (string, error) {
 	t.Helper()
 	executable, err := os.Executable()
 	require.NoError(t, err)
 	cmd := exec.Command(executable)
 	cmd.Env = append(env, helperEnv+"=1")
-	output, err := cmd.CombinedOutput()
+	output, err := cmd.Output()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		return string(exit.Stderr), err
+	}
 	return string(output), err
 }
 

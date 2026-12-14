@@ -22,8 +22,13 @@ import (
 // When auth is enabled, path-dependent MCP servers get per-user instances with
 // project paths injected.
 type MCPServerPool struct {
-	mu  sync.RWMutex
-	cfg *config.Config
+	closeOnce  sync.Once
+	closed     bool
+	stopReaper context.CancelFunc
+	reaper     sync.WaitGroup
+	sharedMu   sync.Mutex
+	mu         sync.RWMutex
+	cfg        *config.Config
 
 	// shared holds sessions for non-path-dependent servers (shared globally)
 	shared *Manager
@@ -151,6 +156,14 @@ func (p *MCPServerPool) RequiresPerUserMCP() bool {
 // Non-path-dependent servers are registered to the shared manager.
 // Path-dependent servers are deferred until user context is available.
 func (p *MCPServerPool) RegisterFromConfig(ctx context.Context, reg tools.Registry) error {
+	p.sharedMu.Lock()
+	defer p.sharedMu.Unlock()
+	p.mu.RLock()
+	closed := p.closed
+	p.mu.RUnlock()
+	if closed {
+		return context.Canceled
+	}
 	for _, srv := range p.cfg.MCP.Servers {
 		if srv.PathDependent && p.RequiresPerUserMCP() {
 			// Skip path-dependent servers when per-user MCP is required - they're registered per-user
@@ -237,7 +250,10 @@ func (p *MCPServerPool) EnsureUserSession(
 	}
 
 	p.mu.Lock()
-
+	if p.closed {
+		p.mu.Unlock()
+		return context.Canceled
+	}
 	state, exists := p.perUser[userID]
 	if exists && state.projectID == projectID && state.workspacePath == workspacePath {
 		// Already configured for this project - just update access time
@@ -335,7 +351,13 @@ func (p *MCPServerPool) cleanupUserStateLocked(reg tools.Registry, _ int64, stat
 
 // StartReaper starts a background goroutine that cleans up idle user sessions.
 func (p *MCPServerPool) StartReaper(ctx context.Context, reg tools.Registry, interval, maxIdle time.Duration) {
-	go func() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed || p.stopReaper != nil || interval <= 0 {
+		return
+	}
+	ctx, p.stopReaper = context.WithCancel(ctx)
+	p.reaper.Go(func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 
@@ -347,7 +369,32 @@ func (p *MCPServerPool) StartReaper(ctx context.Context, reg tools.Registry, int
 				p.reapIdleSessions(reg, maxIdle)
 			}
 		}
-	}()
+	})
+}
+
+// Close prevents further checkouts and joins the reaper before releasing
+// the runtime's sessions. Session shutdown can call external code.
+func (p *MCPServerPool) Close() {
+	p.closeOnce.Do(func() {
+		p.mu.Lock()
+		p.closed = true
+		stop := p.stopReaper
+		users := p.perUser
+		p.perUser = nil
+		p.toolsChanged = nil
+		p.toolRegistry = nil
+		p.mu.Unlock()
+		if stop != nil {
+			stop()
+		}
+		p.reaper.Wait()
+		for _, state := range users {
+			state.manager.Close()
+		}
+		p.sharedMu.Lock()
+		defer p.sharedMu.Unlock()
+		p.shared.Close()
+	})
 }
 
 // reapIdleSessions removes user sessions that haven't been accessed within maxIdle.

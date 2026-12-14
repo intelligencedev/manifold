@@ -256,3 +256,19 @@ func TestMCPServerPool_ReapIdleSessionsNotifiesToolsChanged(t *testing.T) {
 		t.Fatalf("expected idle session to be removed, got %d", len(pool.perUser))
 	}
 }
+
+func TestPoolCloseJoinsReaperAndRejectsRestart(t *testing.T) {
+	t.Parallel()
+	cfg := &config.Config{}
+	cfg.Auth.Enabled = true
+	cfg.MCP.Servers = []config.MCPServerConfig{{Name: "local", PathDependent: true}}
+	pool := NewMCPServerPool(cfg, nil, nil)
+	reg := tools.NewRegistry()
+	pool.perUser[7] = &userMCPState{manager: NewManager(), projectID: "p", lastAccess: time.Now()}
+	pool.StartReaper(t.Context(), reg, time.Millisecond, time.Hour)
+	pool.Close()
+	pool.Close()
+	require.Empty(t, pool.perUser)
+	require.ErrorIs(t, pool.RegisterFromConfig(t.Context(), reg), context.Canceled)
+	require.ErrorIs(t, pool.EnsureUserSession(t.Context(), reg, 7, "p", "path"), context.Canceled)
+}

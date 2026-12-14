@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -204,4 +205,32 @@ func TestChromeWideOrigins(t *testing.T) {
 	}
 	require.True(t, chromeSiteAllowed(ChromeWide, "https://news.test"))
 	require.False(t, chromeSiteAllowed("https://shop.test", "https://news.test"))
+}
+
+func TestChromeCloseDuringPairing(t *testing.T) {
+	t.Parallel()
+	db, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "pair.sqlite")})
+	require.NoError(t, err)
+	defer db.Close()
+	broker := NewChrome(db, nil, false)
+	defer broker.Close()
+	token, err := broker.Pair()
+	require.NoError(t, err)
+	port, _, _ := strings.Cut(token, ".")
+	conn, _, err := websocket.DefaultDialer.Dial("ws://127.0.0.1:"+port+"/chrome", http.Header{"Origin": {extensionOrigin}})
+	require.NoError(t, err)
+	defer conn.Close()
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(time.Second)))
+	_, _, err = conn.ReadMessage()
+	require.NoError(t, err)
+	broker.Close()
+	require.False(t, broker.Status().Pending)
+	_, _, err = conn.ReadMessage()
+	require.Error(t, err)
+	var timeout interface{ Timeout() bool }
+	if errors.As(err, &timeout) {
+		require.False(t, timeout.Timeout(), "pending connection survived shutdown")
+	}
+	_, err = broker.Pair()
+	require.ErrorIs(t, err, Denied)
 }

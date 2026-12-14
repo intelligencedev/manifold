@@ -24,6 +24,8 @@ import (
 // Chrome owns one explicitly selected profile, window and origin at a time.
 // No listening socket exists until a desktop user requests a pairing.
 type Chrome struct {
+	workers sync.WaitGroup
+	sockets map[*websocket.Conn]struct{}
 	mu      sync.Mutex
 	db      *sql.DB
 	sites   []string
@@ -120,7 +122,14 @@ func (c *Chrome) Disconnect() {
 	c.link = nil
 	c.issue = ""
 	c.pending = nil
+	// Upgraded connections are outside net/http's ownership even before
+	// they authenticate. Disconnect must revoke those sockets too.
+	sockets := c.sockets
+	c.sockets = nil
 	c.mu.Unlock()
+	for conn := range sockets {
+		conn.Close()
+	}
 	if ln != nil {
 		ln.Close()
 	}
@@ -134,6 +143,7 @@ func (c *Chrome) Close() {
 		c.closed = true
 		c.mu.Unlock()
 		c.Disconnect()
+		c.workers.Wait()
 	}
 }
 
@@ -173,11 +183,25 @@ func (c *Chrome) Pair() (string, error) {
 			return
 		}
 		defer conn.Close()
+		c.mu.Lock()
+		if c.closed || c.pending != ln {
+			c.mu.Unlock()
+			return
+		}
+		if c.sockets == nil {
+			c.sockets = make(map[*websocket.Conn]struct{})
+		}
+		c.sockets[conn] = struct{}{}
+		c.workers.Add(1)
+		c.mu.Unlock()
+		defer c.workers.Done()
+		defer func() { c.mu.Lock(); delete(c.sockets, conn); c.mu.Unlock() }()
 		c.accept(ln, key, conn)
 	})
-	go func() {
+	c.workers.Go(func() {
 		timer := time.AfterFunc(time.Minute, func() { ln.Close() })
 		_ = server.Serve(ln)
+		_ = server.Close()
 		timer.Stop()
 		c.mu.Lock()
 		if c.pending == ln {
@@ -185,7 +209,7 @@ func (c *Chrome) Pair() (string, error) {
 			c.issue = "expired"
 		}
 		c.mu.Unlock()
-	}()
+	})
 	return fmt.Sprintf("%d.%s", ln.Addr().(*net.TCPAddr).Port, base64.RawURLEncoding.EncodeToString(key)), nil
 }
 

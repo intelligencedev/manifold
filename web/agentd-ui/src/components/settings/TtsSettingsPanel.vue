@@ -41,6 +41,7 @@
            are filled in from server-side discovery, because nobody remembers a
            model path or a voice id from memory. -->
       <template v-if="isBorn">
+        <VoiceAssets v-if="isDesktop()" @changed="loadBornInfo" />
         <div class="space-y-1">
           <label for="tts-model-dir" class="field-label">Model directory</label>
           <input
@@ -316,6 +317,8 @@
 import { computed, ref, watch } from "vue";
 
 import { fetchTtsBornInfo, type TtsBornInfo } from "@/api/tts";
+import VoiceAssets from "./VoiceAssets.vue";
+import { isDesktop } from "@/lib/native";
 import type { NamedSecret } from "@/api/secrets";
 import DropdownSelect from "@/components/DropdownSelect.vue";
 import { availableLanguages } from "@/lib/tts/supertonic/constants";
@@ -396,7 +399,7 @@ const ENGINE_DESCRIPTIONS: Record<string, string> = {
   openai:
     "Proxies to any OpenAI-compatible /v1/audio/speech (OpenAI, OpenRouter, a self-hosted server).",
   supertonic:
-    "Proxies to the Python Supertonic sidecar; point the base URL at it, e.g. http://127.0.0.1:8890/v1.",
+    "Use an existing Supertonic provider. For local playback, select the built-in engine.",
 };
 
 const ttsStore = useTtsStore();
@@ -597,7 +600,7 @@ const bornStatus = computed(() => {
   if (bornLoading.value) return "Looking for a model directory…";
   if (bornInfo.value.problem) return bornInfo.value.problem;
   if (!bornInfo.value.ready) {
-    return "No Supertonic model directory found. Download one (onnx/ + voice_styles/) and give its path here.";
+    return "No Supertonic model directory found. Download voices or choose an existing folder.";
   }
   const count = bornInfo.value.voices.length;
   return bornInfo.value.source === "discovered"

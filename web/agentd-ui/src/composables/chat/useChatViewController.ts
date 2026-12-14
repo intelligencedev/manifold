@@ -281,8 +281,9 @@ export function useChatViewController() {
   const ttsEnabled = computed(() =>
     ttsStore.isEnabledForSession(activeSessionId.value),
   );
-  const ttsNotice = computed(() => ttsStore.preparationLabel ||
-    (ttsStore.engineStatus === "error" ? ttsStore.statusLabel : ""));
+  const ttsNotice = computed(() =>
+    ttsStore.engineStatus === "error" ? ttsStore.statusLabel : "",
+  );
   const ttsStatusTitle = "Speak assistant replies in this conversation";
 
   // Every unanswered request across the conversation, oldest first. Parallel

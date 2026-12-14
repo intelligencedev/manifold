@@ -22,16 +22,23 @@ export async function fetchTtsSettings(): Promise<TtsSettings> {
   };
 }
 
-/**
- * What the Text to speech settings panel needs to configure the in-process
- * `born` engine: where a Supertonic model directory is and which voices it
- * ships. Discovery is server-side because the path is a server-local path.
- */
-export async function prepareBorn(start: boolean) {
-  type Preparation = { state: "idle" | "downloading" | "ready" | "error"; error?: string; received: number; total: number };
+export type VoiceAssetAction = "status" | "install" | "cancel" | "remove";
+export type VoiceAssetState = {
+  state: "idle" | "downloading" | "ready" | "error";
+  error?: string;
+  received: number;
+  total: number;
+  stored: number;
+};
+
+export async function voiceAssets(action: VoiceAssetAction) {
   const path = "/tts/born/prepare";
-  const response = start ? await apiClient.post<Preparation>(path) : await apiClient.get<Preparation>(path);
-  return response.data;
+  if (action === "status")
+    return (await apiClient.get<VoiceAssetState>(path)).data;
+  if (action === "install")
+    return (await apiClient.post<VoiceAssetState>(path)).data;
+  return (await apiClient.delete<VoiceAssetState>(path, { params: { action } }))
+    .data;
 }
 
 export type TtsBornInfo = {

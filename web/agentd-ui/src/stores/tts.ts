@@ -7,7 +7,7 @@ import {
   saveSupertonicTtsSettings,
   type SupertonicTtsSettings,
 } from "@/lib/tts/supertonic/settings";
-import { fetchTtsSettings, prepareBorn } from "@/api/tts";
+import { fetchTtsSettings } from "@/api/tts";
 import type { EngineStatus } from "@/lib/tts/supertonic/constants";
 import { serverEngine as supertonicEngine } from "@/lib/tts/supertonic/serverEngine";
 import { SupertonicStreamer } from "@/lib/tts/supertonic/streamer";
@@ -72,31 +72,6 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
     return settings.value.defaultEnabled;
   }
 
-  const preparationLabel = ref("");
-  let preparing: Promise<void> | undefined;
-  let prepared = false;
-  function prepareSpeech() {
-    if (preparing) return preparing;
-    preparing = (async () => {
-      try {
-        let info = await prepareBorn(true);
-        while (info.state === "downloading") {
-          preparationLabel.value = `Downloading speech model · ${Math.floor(100 * info.received / info.total)}%`;
-          await new Promise(resolve => setTimeout(resolve, 500));
-          info = await prepareBorn(false);
-        }
-        prepared = info.state === "ready";
-        preparationLabel.value = prepared ? "" : info.error || "Speech model preparation interrupted";
-      } catch (error) {
-        prepared = false;
-        preparationLabel.value = error instanceof Error ? error.message : "Speech model preparation failed";
-      } finally {
-        preparing = undefined;
-      }
-    })();
-    return preparing;
-  }
-
   async function setSessionEnabled(sessionId: string, enabled: boolean) {
     const next = {
       ...settings.value.sessionEnabled,
@@ -104,7 +79,6 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
     };
     patchSettings({ sessionEnabled: next });
     if (!enabled) streamer.stop(sessionId);
-    else await prepareSpeech();
   }
 
   async function unlockAudio() {
@@ -125,7 +99,6 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
 
   function beginAssistantSpeech(sessionId: string, messageId: string) {
     if (!isEnabledForSession(sessionId)) return;
-    if (!prepared && !preparationLabel.value) void prepareSpeech();
     streamer.begin(sessionId, messageId);
   }
 
@@ -182,7 +155,6 @@ export const useTtsStore = defineStore("supertonic-tts", () => {
     engineError,
     realtimeSessions,
     speakingSessions,
-    preparationLabel,
     statusLabel,
     isEnabledForSession,
     setSessionEnabled,

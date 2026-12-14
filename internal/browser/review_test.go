@@ -41,3 +41,30 @@ func TestReview(t *testing.T) {
 		}
 	}
 }
+
+func TestStopDuringReviewRejectsLateApproval(t *testing.T) {
+	l := fixture(t)
+	chat, err := NewManagedChat(l.svc, []string{site}, true)
+	require.NoError(t, err)
+	defer chat.Close()
+	require.NoError(t, chat.Arm(0, "chat", "p", site))
+	ctx, end := StartTurn(t.Context(), 0, "chat", "p", "orchestrator")
+	defer end()
+	done := make(chan error, 1)
+	go func() {
+		_, err := chat.Call(WithCall(ctx, "draft"), []byte(`{"action":"fill","document":"d","ref":"f","values":["Paris"]}`))
+		done <- err
+	}()
+	var pending *Review
+	require.Eventually(t, func() bool { pending = chat.Status(0, "chat", "p").Review; return pending != nil }, time.Second, time.Millisecond)
+	chat.Stop(0, "chat")
+	require.Error(t, chat.Decide(0, "chat", "p", pending.ID, true))
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, Stale)
+	case <-time.After(time.Second):
+		t.Fatal("stop did not release pending review")
+	}
+	require.Empty(t, l.f.calls)
+	require.Nil(t, chat.Status(0, "chat", "p").Review)
+}

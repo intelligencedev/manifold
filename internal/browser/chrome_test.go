@@ -87,6 +87,52 @@ func TestChromePairing(t *testing.T) {
 			require.True(t, c.Status().Connected)
 			require.Empty(t, c.Status().Issue)
 			require.False(t, c.Status().Pending)
+			// Drive a real paired read against this synthetic peer, then offer
+			// its opaque receipt to the wrong turn and to its owner twice.
+			chat := c.Chat()
+			require.NoError(t, chat.Arm(0, "paired", "project", hello.Origin))
+			ctx, finish := StartTurn(t.Context(), 0, "paired", "project", "orchestrator")
+			defer finish()
+			c.BindTurn(ctx)
+			type reply struct {
+				receipt any
+				err     error
+			}
+			done := make(chan reply, 1)
+			go func() {
+				v, e := chat.Call(WithCall(ctx, "first"), []byte(`{"action":"chrome_observe"}`))
+				done <- reply{v, e}
+			}()
+			command := read(conn, "3")
+			require.Equal(t, "execute", command.Type)
+			require.NotNil(t, command.Command)
+			require.Equal(t, "observe", command.Command.Action)
+			require.NotEmpty(t, command.Lease)
+			answer, err := json.Marshal(chromePacket{ID: command.ID, Type: "result", Origin: hello.Origin, Status: "ok", Text: "private fixture text", Document: "doc"})
+			require.NoError(t, err)
+			nonce := make([]byte, 12)
+			rand.Read(nonce)
+			require.NoError(t, conn.WriteMessage(websocket.BinaryMessage, aead.Seal(nonce, nonce, answer, []byte("manifold:1:extension:2"))))
+			var result reply
+			select {
+			case result = <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatal("paired read timed out")
+			}
+			require.NoError(t, result.err)
+			receipt, err := json.Marshal(result.receipt)
+			require.NoError(t, err)
+			require.NotContains(t, string(receipt), "private fixture text")
+			other, end := StartTurn(t.Context(), 0, "other", "project", "orchestrator")
+			defer end()
+			for _, test := range []struct {
+				turn context.Context
+				want string
+			}{{other, "stale_browser_binding"}, {ctx, "private fixture text"}, {ctx, "stale_browser_binding"}} {
+				text, image := TakeResult(test.turn, receipt)
+				require.Contains(t, string(text), test.want)
+				require.Empty(t, image)
+			}
 			require.NoError(t, conn.WriteMessage(websocket.BinaryMessage, frame))
 		}
 		_, _, err = conn.ReadMessage()

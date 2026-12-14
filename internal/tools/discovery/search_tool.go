@@ -11,6 +11,7 @@ import (
 )
 
 type promoter interface {
+	canDiscover(name string) bool
 	Promote(names []string) []string
 	IsActive(name string) bool
 }
@@ -76,6 +77,9 @@ func (t *searchTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 	resultsByName := map[string]ToolSearchResult{}
 	var names []string
 	add := func(result ToolSearchResult) {
+		if !t.registry.canDiscover(result.Name) {
+			return
+		}
 		if _, seen := resultsByName[result.Name]; seen {
 			return
 		}

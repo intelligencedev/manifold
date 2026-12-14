@@ -17,10 +17,6 @@ func sanitizeImageGenerationBuild(build chatEngineBuildResult) chatEngineBuildRe
 	return chatpkg.SanitizeImageGenerationBuild(build)
 }
 
-func (a *app) resolveAutoDiscover(_ *bool, enableTools bool) bool {
-	return enableTools
-}
-
 func (a *app) resolveRequestInfoEnabled(requestInfoEnabled *bool) bool {
 	if requestInfoEnabled != nil {
 		return *requestInfoEnabled
@@ -32,16 +28,20 @@ func (a *app) chatSummaryContextSize(configured int, model string) int {
 	return llm.ResolveContextWindow(model, firstPositiveInt(configured, a.cfg.Summary.ContextWindowTokens, a.cfg.SummaryContextWindowTokens))
 }
 
-func (a *app) chatToolRegistry(enableTools bool, allowTools []string, autoDiscover, requestInfoEnabled *bool) tools.Registry {
-	resolvedAutoDiscover := a.resolveAutoDiscover(autoDiscover, enableTools)
-	resolvedRequestInfo := a.resolveRequestInfoEnabled(requestInfoEnabled)
+func (a *app) chatToolRegistry(enableTools bool, allowTools []string, _ *bool, requestInfoEnabled *bool) tools.Registry {
+	return agentToolRegistry(a.baseToolRegistry, a.toolIndex, enableTools, allowTools, a.cfg.MaxDiscoveredTools, a.resolveRequestInfoEnabled(requestInfoEnabled))
+}
+
+// Startup, Settings reload and individual chats must enforce the same view.
+// Discovery is available whenever the run has tools and a search index.
+func agentToolRegistry(base tools.Registry, index *tooldiscovery.ToolIndex, enabled bool, allowed []string, maxDiscovered int, requestInfo bool) tools.Registry {
 	var reg tools.Registry
-	if resolvedAutoDiscover && enableTools && a.toolIndex != nil {
-		reg = tooldiscovery.NewDiscoverableRegistry(a.baseToolRegistry, a.toolIndex, allowTools, a.cfg.MaxDiscoveredTools)
+	if enabled && index != nil {
+		reg = tooldiscovery.NewDiscoverableRegistry(base, index, allowed, maxDiscovered)
 	} else {
-		reg = tools.ApplyTopLevelPolicy(a.baseToolRegistry, enableTools, allowTools)
+		reg = tools.ApplyTopLevelPolicy(base, enabled, allowed)
 	}
-	return withChatInputRequestTool(reg, enableTools && resolvedRequestInfo)
+	return withChatInputRequestTool(reg, enabled && requestInfo)
 }
 
 func withChatInputRequestTool(reg tools.Registry, enabled bool) tools.Registry {

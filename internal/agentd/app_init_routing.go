@@ -128,13 +128,7 @@ func initMCPPool(ctx context.Context, mcpPool *mcpclient.MCPServerPool, baseTool
 
 func applyToolDiscoveryPolicy(cfg *config.Config, baseToolRegistry tools.Registry, specReg *specialists.Registry) (tools.Registry, *tooldiscovery.ToolIndex) {
 	toolIndex := tooldiscovery.NewToolIndex(baseToolRegistry.Schemas())
-	var toolRegistry tools.Registry
-	if cfg.EnableTools {
-		toolRegistry = tooldiscovery.NewDiscoverableRegistry(baseToolRegistry, toolIndex, cfg.ToolAllowList, cfg.MaxDiscoveredTools)
-	} else {
-		toolRegistry = tools.ApplyTopLevelPolicy(baseToolRegistry, cfg.EnableTools, cfg.ToolAllowList)
-	}
-	toolRegistry = withChatInputRequestTool(toolRegistry, cfg.EnableTools && config.RequestInfoEnabled(cfg.RequestInfoEnabled))
+	toolRegistry := agentToolRegistry(baseToolRegistry, toolIndex, cfg.EnableTools, cfg.ToolAllowList, cfg.MaxDiscoveredTools, config.RequestInfoEnabled(cfg.RequestInfoEnabled))
 	specReg.SetToolDiscovery(toolIndex, cfg.EnableTools, cfg.MaxDiscoveredTools)
 	specReg.SetRequestInfoEnabled(config.RequestInfoEnabled(cfg.RequestInfoEnabled))
 	log.Info().Bool("enableTools", cfg.EnableTools).Bool("autoDiscover", cfg.AutoDiscover).Strs("allowList", cfg.ToolAllowList).Strs("tools", tools.SchemaNames(toolRegistry)).Msg("tool_registry_contents")

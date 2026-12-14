@@ -15,10 +15,11 @@ import (
 const defaultMaxDiscoveredTools = 20
 
 type DiscoverableRegistry struct {
-	base          tools.Registry
-	index         *ToolIndex
-	searchTool    tools.Tool
-	maxDiscovered int
+	base           tools.Registry
+	index          *ToolIndex
+	searchTool     tools.Tool
+	maxDiscovered  int
+	browserAllowed bool
 
 	mu       sync.RWMutex
 	active   map[string]bool
@@ -30,11 +31,12 @@ func NewDiscoverableRegistry(base tools.Registry, index *ToolIndex, bootstrapNam
 		maxDiscovered = defaultMaxDiscoveredTools
 	}
 	reg := &DiscoverableRegistry{
-		base:          base,
-		index:         index,
-		maxDiscovered: maxDiscovered,
-		active:        make(map[string]bool, len(bootstrapNames)),
-		promoted:      make(map[string]bool),
+		base:           base,
+		index:          index,
+		maxDiscovered:  maxDiscovered,
+		browserAllowed: tools.BrowserAllowed(bootstrapNames),
+		active:         make(map[string]bool, len(bootstrapNames)),
+		promoted:       make(map[string]bool),
 	}
 	if index != nil {
 		if len(bootstrapNames) == 0 {
@@ -61,7 +63,7 @@ func (r *DiscoverableRegistry) ForRun() tools.Registry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	fresh := &DiscoverableRegistry{
-		base: r.base, index: r.index, maxDiscovered: r.maxDiscovered,
+		base: r.base, index: r.index, maxDiscovered: r.maxDiscovered, browserAllowed: r.browserAllowed,
 		active: make(map[string]bool, len(r.active)), promoted: make(map[string]bool),
 	}
 	fresh.searchTool = NewSearchTool(fresh.index, fresh)
@@ -139,7 +141,14 @@ func (r *DiscoverableRegistry) Dispatch(ctx context.Context, name string, raw js
 		payload, _ := json.Marshal(result)
 		return payload, nil
 	}
+	if !r.canDiscover(name) {
+		return []byte(`{"error":"tool not allowed"}`), nil
+	}
 	return r.base.Dispatch(ctx, name, raw)
+}
+
+func (r *DiscoverableRegistry) canDiscover(name string) bool {
+	return name != "browser" || r.browserAllowed
 }
 
 func (r *DiscoverableRegistry) Promote(names []string) []string {
@@ -147,6 +156,9 @@ func (r *DiscoverableRegistry) Promote(names []string) []string {
 	defer r.mu.Unlock()
 	promoted := make([]string, 0, len(names))
 	for _, name := range names {
+		if !r.canDiscover(name) {
+			continue
+		}
 		if r.index != nil {
 			if _, ok := r.index.Lookup(name); !ok {
 				continue

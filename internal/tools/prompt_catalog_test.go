@@ -161,3 +161,15 @@ func TestSplitAtDiscoveryCatalog(t *testing.T) {
 		t.Fatalf("split on a mere mention: %q / %q", p, c)
 	}
 }
+
+func TestBrowserAllowed(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		names []string
+		want  bool
+	}{{nil, true}, {[]string{"browser"}, true}, {[]string{"web_fetch"}, false}} {
+		if got := BrowserAllowed(tc.names); got != tc.want {
+			t.Errorf("BrowserAllowed(%v) = %v", tc.names, got)
+		}
+	}
+}

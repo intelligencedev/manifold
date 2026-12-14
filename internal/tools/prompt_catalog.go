@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -18,6 +19,12 @@ const discoveryCatalogClose = "[/available_tools]"
 // discoveryCatalogPreface tells the model what the bare name list is for.
 // Without it the block reads as an unexplained blob of identifiers.
 const discoveryCatalogPreface = "Tools that exist but are not loaded, and so are not callable yet. Pass an exact name to tool_search to load one: it returns that tool's description and schema and makes it callable for the rest of the run."
+
+// BrowserAllowed applies the browser opt-out before discovery. Other bootstrap
+// entries control initial visibility, including tools that can be loaded later.
+func BrowserAllowed(selected []string) bool {
+	return len(selected) == 0 || slices.Contains(selected, "browser")
+}
 
 // AppendDiscoveryCatalog publishes, by name alone, the tools an agent can reach
 // through tool_search but that are not in its tool list, so the model treats a
@@ -53,11 +60,12 @@ func AppendDiscoveryCatalog(systemPrompt string, registry Registry, selected []s
 		selectedNames[normalizeToolName(name)] = true
 	}
 	allowAny := len(selectedNames) == 0
+	browserAllowed := BrowserAllowed(selected)
 
 	undiscovered := make([]string, 0)
 	for _, schema := range registry.Schemas() {
 		name := strings.TrimSpace(schema.Name)
-		if name == "" {
+		if name == "" || (name == "browser" && !browserAllowed) {
 			continue
 		}
 		if selectedNames[name] || (allowAny && Origin(registry, name) != ToolOriginMCP) {

@@ -15,9 +15,7 @@ import (
 	"manifold/internal/defaultprompt"
 	persist "manifold/internal/persistence"
 	"manifold/internal/specialists"
-	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
-	tooldiscovery "manifold/internal/tools/discovery"
 )
 
 func (a *app) statusHandler() http.HandlerFunc {
@@ -449,10 +447,5 @@ func (a *app) orchestratorModel(provider string, override string) string {
 }
 
 func (a *app) refreshOrchestratorToolRegistry() {
-	if a.cfg.EnableTools && a.toolIndex != nil {
-		a.toolRegistry = tooldiscovery.NewDiscoverableRegistry(a.baseToolRegistry, a.toolIndex, a.cfg.ToolAllowList, a.cfg.MaxDiscoveredTools)
-	} else {
-		a.toolRegistry = tools.ApplyTopLevelPolicy(a.baseToolRegistry, a.cfg.EnableTools, a.cfg.ToolAllowList)
-	}
-	a.toolRegistry = withChatInputRequestTool(a.toolRegistry, a.cfg.EnableTools && config.RequestInfoEnabled(a.cfg.RequestInfoEnabled))
+	a.toolRegistry = agentToolRegistry(a.baseToolRegistry, a.toolIndex, a.cfg.EnableTools, a.cfg.ToolAllowList, a.cfg.MaxDiscoveredTools, config.RequestInfoEnabled(a.cfg.RequestInfoEnabled))
 }

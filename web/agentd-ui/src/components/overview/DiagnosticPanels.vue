@@ -34,8 +34,15 @@
     </nav>
   </section>
   <div v-if="panel" class="col-span-full min-w-0" style="height: 30rem">
+    <AppActivityPanel
+      v-if="panel === 'App activity'"
+      :range="range"
+      :activity="snapshot?.lifecycle"
+      :partial="snapshot?.partial"
+      :message="snapshot ? '' : message"
+    />
     <LogsPanel
-      v-if="panel === 'Logs'"
+      v-else-if="panel === 'Logs'"
       :time-range="range"
       :selected-log-id="selectedLogId"
       @select-log="openLogDetail"
@@ -76,12 +83,14 @@ import LogsPanel from "@/components/observability/LogsPanel.vue";
 import TracesPanel from "@/components/observability/TracesPanel.vue";
 import MemoryPanel from "@/components/observability/MemoryPanel.vue";
 import MemoryMetricsPanel from "@/components/observability/MemoryMetricsPanel.vue";
+import AppActivityPanel from "./AppActivityPanel.vue";
 import AgentsPanel from "./AgentsPanel.vue";
 
 defineProps<{ range: HistoryWindow; snapshot?: Snapshot; message: string }>();
 const panels = [
   "Logs",
   "Traces",
+  "App activity",
   "Specialists",
   "Memory metrics",
   "Memory sessions",

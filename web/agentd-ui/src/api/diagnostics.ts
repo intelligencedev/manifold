@@ -45,7 +45,21 @@ export interface BrowserSummary extends Outcomes, Latency {
   stale: number;
 }
 
+export interface AppActivity {
+  starts: number;
+  launches: Outcomes;
+  startup: Latency;
+  shows: number;
+  hides: number;
+  handoffs: number;
+  trayFailures: number;
+  sleeps: number;
+  wakes: number;
+  shutdownsStarted: number;
+}
+
 export interface Snapshot {
+  lifecycle?: AppActivity;
   estimates?: { currency: string; amount: number; priced: number }[];
   coverage: RecordingCoverage;
   activeRuns?: number | null;

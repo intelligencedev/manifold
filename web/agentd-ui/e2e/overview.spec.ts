@@ -428,3 +428,52 @@ test("desktop pricing opens from Overview and saves explicit rates", async ({
     },
   ]);
 });
+
+test("app activity keeps startup samples distinct from host actions", async ({
+  page,
+  context,
+}) => {
+  const fixture = snapshotFixture();
+  fixture.lifecycle = {
+    starts: 6,
+    launches: { ended: 5, success: 4, failed: 1, cancelled: 0, timeout: 0 },
+    startup: { samples: 4, medianSeconds: 1.25, p95Seconds: null },
+    shows: 12,
+    hides: 7,
+    handoffs: 3,
+    trayFailures: 1,
+    sleeps: 2,
+    wakes: 3,
+    shutdownsStarted: 4,
+  };
+  await context.route("**/api/diagnostics/overview**", (route) =>
+    route.fulfill({ json: fixture }),
+  );
+  await context.route("**/api/diagnostics/events**", (route) =>
+    route.fulfill({ json: pageFixture() }),
+  );
+  await page.setViewportSize({ width: 900, height: 720 });
+  await page.goto("/overview");
+  const button = page.getByRole("button", {
+    name: "App activity",
+    exact: true,
+  });
+  await button.press("Enter");
+  const panel = page.getByRole("region", { name: "App activity" });
+  await expect(panel).toContainText("1.25 s");
+  await expect(panel).toContainText("4 startup samples");
+  await expect(panel).toContainText("Partial history");
+  await expect(
+    panel.getByText("Show or focus", { exact: true }).locator(".."),
+  ).toContainText("12");
+  await expect(
+    panel.getByText("Shutdown requests", { exact: true }).locator(".."),
+  ).toContainText("4");
+  await expect(panel).not.toContainText("0 s");
+  expect(
+    await panel.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await button.press("Space");
+  await expect(panel).toHaveCount(0);
+  await expect(button).toBeFocused();
+});

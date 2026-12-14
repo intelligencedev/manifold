@@ -192,3 +192,18 @@ describe("Overview", () => {
     );
   });
 });
+
+it("does not infer activity when the host sent no observations", async () => {
+  vi.mocked(fetchOverview).mockResolvedValueOnce(snapshotFixture());
+  const wrapper = mount(OverviewView);
+  await flushPromises();
+  const toggle = wrapper
+    .findAll("button")
+    .find((b) => b.text() === "App activity");
+  expect(toggle).toBeDefined();
+  await toggle!.trigger("click");
+  const panel = wrapper.get('[aria-label="App activity"]');
+  expect(panel.text()).toContain("No app activity recorded");
+  expect(panel.text()).not.toContain("0 starts");
+  wrapper.unmount();
+});

@@ -95,7 +95,7 @@ func run(cfg *config.Config, query string, maxSteps int, specialistName string) 
 	}
 	defer specs.Close()
 
-	httpClient := newCLIHTTPClient(cfg)
+	httpClient := observability.NewHTTPClient(nil)
 	llm, err := llmproviders.Build(*cfg, httpClient)
 	if err != nil {
 		return fmt.Errorf("build llm provider: %w", err)
@@ -148,14 +148,6 @@ func initObservability(ctx context.Context, cfg *config.Config) func(context.Con
 	}
 	observability.EnableOTelLogging(cfg.Obs.ServiceName)
 	return shutdown
-}
-
-func newCLIHTTPClient(cfg *config.Config) *http.Client {
-	httpClient := observability.NewHTTPClient(nil)
-	if len(cfg.LLMClient.OpenAI.ExtraHeaders) > 0 {
-		httpClient = observability.WithHeaders(httpClient, cfg.LLMClient.OpenAI.ExtraHeaders)
-	}
-	return httpClient
 }
 
 type cliSpecialists struct {

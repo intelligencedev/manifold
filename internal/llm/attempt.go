@@ -20,6 +20,9 @@ type callKey struct{}
 // requests to the last provider constructed with it.
 func ObserveClient(client *http.Client, family signals.ProviderFamily) *http.Client {
 	c := *client
+	// Generation bodies and custom credentials must never be replayed
+	// to a destination selected by an HTTP redirect.
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	next := c.Transport
 	if next == nil {
 		next = http.DefaultTransport
@@ -46,7 +49,7 @@ func (t attemptTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		call.fail(err)
 		call.received(try)
 	} else {
-		if resp.StatusCode >= 400 {
+		if resp.StatusCode >= 300 {
 			call.reject(resp.StatusCode)
 		}
 		if resp.Body != nil {

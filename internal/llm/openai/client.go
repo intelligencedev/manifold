@@ -16,6 +16,7 @@ import (
 
 	"manifold/internal/config"
 	"manifold/internal/llm"
+	"manifold/internal/observability"
 	"manifold/internal/signals"
 )
 
@@ -64,6 +65,7 @@ func New(c config.OpenAIConfig, httpClient *http.Client) *Client {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
+	httpClient = observability.WithHeaders(httpClient, c.ExtraHeaders)
 	httpClient = llm.ObserveClient(httpClient, signals.ProviderOpenAI)
 
 	if c.CodexAccount {

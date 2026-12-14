@@ -59,9 +59,6 @@ type appStartupDeps struct {
 
 func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *providerauth.Manager, accessToken string) (appStartupDeps, error) {
 	httpClient := observability.NewHTTPClient(nil)
-	if len(cfg.LLMClient.OpenAI.ExtraHeaders) > 0 {
-		httpClient = observability.WithHeaders(httpClient, cfg.LLMClient.OpenAI.ExtraHeaders)
-	}
 	llmpkg.ConfigureLocalBuffers(cfg.Obs.Local.MaxTraces, cfg.Obs.Local.MaxSpansPerTrace)
 	llm, err := llmproviders.BuildWithAuth(cfg.LLMClient, httpClient, providerAuth)
 	if err != nil {

@@ -17,6 +17,7 @@ import (
 	sdk "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/packages/param"
 
+	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
 )
@@ -172,7 +173,7 @@ func (c *Client) doVideoJSON(ctx context.Context, method, reqURL string, payload
 		req.Header.Set("Content-Type", "application/json")
 	}
 	c.applyAuthHeader(req)
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doVideoRequest(req)
 	if err != nil {
 		return nil, err
 	}
@@ -191,10 +192,20 @@ func (c *Client) doVideoJSON(ctx context.Context, method, reqURL string, payload
 	return out, nil
 }
 
+// Poll and result URLs are provider output. The client carries credentials
+// even on GET, so restrict both to the configured origin before sending.
+func (c *Client) doVideoRequest(req *http.Request) (*http.Response, error) {
+	base, err := url.Parse(c.videoEndpointURL("videos"))
+	if err != nil || base.Host == "" || req.URL.User != nil || req.URL.Scheme != base.Scheme || !strings.EqualFold(req.URL.Host, base.Host) {
+		return nil, fmt.Errorf("video URL must use the configured provider origin")
+	}
+	return c.httpClient.Do(req)
+}
+
 func (c *Client) videoEndpointURL(path string) string {
 	base := strings.TrimRight(strings.TrimSpace(c.baseURL), "/")
 	if base == "" {
-		base = "https:/api.openai.com/v1"
+		base = config.OpenAIAPIV1BaseURL
 	}
 	if strings.HasSuffix(base, "/chat/completions") || strings.HasSuffix(base, "/responses") || strings.HasSuffix(base, "/images/generations") || strings.HasSuffix(base, "/videos") {
 		base = strings.TrimRight(base[:strings.LastIndex(base, "/")], "/")
@@ -298,7 +309,7 @@ func (c *Client) downloadGeneratedVideo(ctx context.Context, videoURL, mimeType 
 		return llm.GeneratedVideo{}, err
 	}
 	c.applyAuthHeader(req)
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doVideoRequest(req)
 	if err != nil {
 		return llm.GeneratedVideo{}, err
 	}

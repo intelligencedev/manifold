@@ -32,7 +32,13 @@ func BuildFromLLMClientConfig(cfg config.LLMClientConfig, httpClient *http.Clien
 
 // BuildWithAuth constructs an LLM provider, resolving account credentials when required.
 func BuildWithAuth(cfg config.LLMClientConfig, httpClient *http.Client, resolver AuthResolver) (llm.Provider, error) {
-	switch strings.ToLower(strings.TrimSpace(cfg.Provider)) {
+	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	if pd, ok := config.ProviderDefaults(provider); ok && pd.Auth == "oauth" {
+		if endpoint := strings.TrimRight(cfg.ActiveBaseURL(), "/"); endpoint != "" && endpoint != pd.BaseURL {
+			return nil, fmt.Errorf("account provider %q requires its built-in endpoint", provider)
+		}
+	}
+	switch provider {
 	case "", "openai":
 		return openaillm.New(cfg.OpenAI, httpClient), nil
 	case "local":
@@ -56,9 +62,7 @@ func BuildWithAuth(cfg config.LLMClientConfig, httpClient *http.Client, resolver
 		oc.APIKey = ""
 		oc.API = "responses"
 		oc.CodexAccount = true
-		if strings.TrimSpace(oc.BaseURL) == "" {
-			oc.BaseURL = config.CodexBackendBaseURL
-		}
+		oc.BaseURL = config.CodexBackendBaseURL
 		return openaillm.New(oc, client), nil
 	case "anthropic":
 		return anthropic.New(cfg.Anthropic, httpClient), nil
@@ -70,9 +74,7 @@ func BuildWithAuth(cfg config.LLMClientConfig, httpClient *http.Client, resolver
 		ac := cfg.Anthropic
 		ac.APIKey = ""
 		ac.OAuthMode = true
-		if strings.TrimSpace(ac.BaseURL) == "" {
-			ac.BaseURL = "https://api.anthropic.com"
-		}
+		ac.BaseURL = "https://api.anthropic.com"
 		return anthropic.New(ac, client), nil
 	case "google":
 		g, err := google.New(cfg.Google, httpClient)

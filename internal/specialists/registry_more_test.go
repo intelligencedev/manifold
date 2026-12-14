@@ -488,13 +488,17 @@ func (f specialistRoundTripperFunc) RoundTrip(req *http.Request) (*http.Response
 func TestRegistryOpenAIAccountUsesOAuthResolverInsteadOfSpecialistAPIKey(t *testing.T) {
 	var authorization string
 	var apiKeyHeader string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	client := &http.Client{Transport: specialistRoundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		if !strings.HasPrefix(r.URL.String(), config.CodexBackendBaseURL+"/") {
+			t.Fatalf("unexpected endpoint %s", r.URL.Host)
+		}
+		w := httptest.NewRecorder()
 		authorization = r.Header.Get("Authorization")
 		apiKeyHeader = r.Header.Get("x-api-key")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"id":"resp_1","output":[{"type":"message","id":"msg_1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"oauth-ok"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`))
-	}))
-	defer server.Close()
+		return w.Result(), nil
+	})}
 
 	base := config.LLMClientConfig{
 		Provider: "openrouter",
@@ -507,10 +511,10 @@ func TestRegistryOpenAIAccountUsesOAuthResolverInsteadOfSpecialistAPIKey(t *test
 	registry := NewRegistry(base, []config.SpecialistConfig{{
 		Name:     "codex-specialist",
 		Provider: "openai-account",
-		BaseURL:  server.URL,
+		BaseURL:  config.CodexBackendBaseURL,
 		APIKey:   "sk-or-v1-specialist-key",
 		Model:    "gpt-5.1-codex",
-	}}, server.Client(), nil)
+	}}, client, nil)
 	if _, ok := registry.Get("codex-specialist"); ok {
 		t.Fatal("account specialist should require an auth resolver")
 	}

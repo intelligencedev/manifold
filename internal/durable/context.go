@@ -6,8 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
+
+	"manifold/internal/signals"
 )
 
 type taskContextKey struct{}
@@ -19,7 +22,23 @@ type TaskContext struct {
 	Client *Client
 }
 
+// Queue delivery always starts a fresh trace, including after a manual
+// retry resets Attempt to one. Only the root identity crosses that boundary.
+const traceHeader = "_manifold_trace"
+
 func WithTaskContext(ctx context.Context, tc TaskContext) context.Context {
+	c := signals.Correlation{RunID: tc.Task.ID, TaskID: tc.Task.ID, Attempt: tc.Run.Attempt}
+	if tc.Task.ParentTaskID != "" {
+		if raw, ok := tc.Task.Headers[traceHeader].(map[string]any); ok {
+			root, _ := raw["run_id"].(string)
+			operation, _ := raw["operation"].(string)
+			if signals.ValidID(root) {
+				c.RunID = root
+				c.Operation = signals.Operation(operation)
+			}
+		}
+	}
+	ctx = signals.WithCorrelation(ctx, c.ChildSpan())
 	return context.WithValue(ctx, taskContextKey{}, tc)
 }
 
@@ -164,6 +183,12 @@ func SpawnChild(ctx context.Context, name string, req SpawnRequest) (SpawnResult
 		}
 		return out, nil
 	}
+	req.Headers = maps.Clone(req.Headers)
+	if req.Headers == nil {
+		req.Headers = make(map[string]any)
+	}
+	c := signals.CorrelationFrom(ctx)
+	req.Headers[traceHeader] = map[string]any{"run_id": c.RunID, "operation": string(c.Operation)}
 	req.ParentTaskID = tc.Task.ID
 	req.ParentRunID = tc.Run.ID
 	if req.UserID == 0 {

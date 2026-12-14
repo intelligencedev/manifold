@@ -22,6 +22,7 @@ import (
 	"manifold/internal/llm"
 	persist "manifold/internal/persistence"
 	"manifold/internal/sandbox"
+	"manifold/internal/signals"
 	"manifold/internal/workspaces"
 )
 
@@ -108,6 +109,7 @@ func (a *app) newDurableChatExecution(ctx context.Context, params map[string]any
 	if !ok {
 		return durableChatExecution{}, fmt.Errorf("durable task context unavailable")
 	}
+	ctx = chatRunContext(ctx, tc.Task.ID)
 	parsed, err := durableChatTaskParamsFromMap(params)
 	if err != nil {
 		return durableChatExecution{}, err
@@ -120,6 +122,7 @@ func (a *app) newDurableChatExecution(ctx context.Context, params map[string]any
 	activityCollector := a.newStreamActivityCollector(prepared.exec.RunRequest, tc.Task.ID, prepared.exec.UserID)
 	a.configureDurableChatEngine(tc.Task, prepared, writer, activityCollector)
 	runCtx := a.durableChatRunContext(tc.Task.ID, prepared, writer)
+	runCtx = signals.WithCorrelation(runCtx, signals.CorrelationFrom(ctx))
 	collector := newChatTurnCollector(sandbox.ResolveBaseDir(runCtx, a.cfg.Workdir), prepared.exec.RunRequest.ProjectID, writer)
 	collector.attach(prepared.exec.Engine)
 	return durableChatExecution{runCtx: runCtx, task: tc.Task, prepared: prepared, writer: writer, collector: collector, activityCollector: activityCollector}, nil

@@ -20,6 +20,7 @@ import (
 	"manifold/internal/fleet"
 	"manifold/internal/llm"
 	"manifold/internal/sandbox"
+	"manifold/internal/signals"
 	"manifold/internal/tools"
 	"manifold/internal/workspaces"
 )
@@ -577,8 +578,20 @@ type chatExecutionRequest struct {
 	CheckedOutWorkspace *workspaces.Workspace
 }
 
+func chatRunContext(ctx context.Context, id string) context.Context {
+	c := signals.CorrelationFrom(ctx)
+	if c.RunID == "" {
+		c.RunID = id
+	}
+	c.Operation = signals.OperationChat
+	if c.SpanID == "" {
+		c = c.ChildSpan()
+	}
+	return signals.WithCorrelation(ctx, c)
+}
+
 func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec chatExecutionRequest, opts chatStreamOptions) {
-	runCtx := exec.RunContext
+	runCtx := chatRunContext(exec.RunContext, exec.RunID)
 	eng := exec.Engine
 	req := exec.RunRequest
 	history := exec.History
@@ -595,6 +608,7 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 	}
 
 	activityCollector := a.newStreamActivityCollector(req, runID, userID)
+	r = r.WithContext(signals.WithCorrelation(r.Context(), signals.CorrelationFrom(runCtx)))
 	defer a.flushStreamActivities(r.Context(), req, userID, activityCollector)
 	attachChatEngineRuntime(a.chatDeps(), chatEngineAttachConfig{
 		Engine:             eng,
@@ -683,7 +697,8 @@ func (a *app) executeJSONChat(w http.ResponseWriter, r *http.Request, exec chatE
 }
 
 func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecutionRequest, opts chatJSONOptions) (map[string]any, error) {
-	runCtx := exec.RunContext
+	runCtx := chatRunContext(exec.RunContext, exec.RunID)
+	storeCtx = signals.WithCorrelation(storeCtx, signals.CorrelationFrom(runCtx))
 	eng := exec.Engine
 	req := exec.RunRequest
 	history := exec.History

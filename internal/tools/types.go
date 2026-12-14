@@ -10,6 +10,7 @@ import (
 	"manifold/internal/durable"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
+	"manifold/internal/signals"
 )
 
 // Tool is an executable capability the agent can call.
@@ -23,6 +24,9 @@ type Tool interface {
 // its own call instead of crashing the process. Registries call tools only
 // through this function.
 func Call(ctx context.Context, t Tool, raw json.RawMessage) (val any, err error) {
+	if c := signals.CorrelationFrom(ctx); c.RunID != "" {
+		ctx = signals.WithCorrelation(ctx, c.ChildSpan())
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			observability.LoggerWithTrace(ctx).Error().Str("tool", t.Name()).Interface("panic", r).Str("stack", string(debug.Stack())).Msg("tool_panic")

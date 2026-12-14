@@ -118,6 +118,7 @@ func (s *Service) GroundEdge(ctx context.Context, selector EdgeSelector, evidenc
 			edge.Props = map[string]any{}
 		}
 		existing := evidenceList(edge.Props["evidence"])
+		before := len(existing)
 		for _, ref := range evidence {
 			if strings.TrimSpace(ref.SourceKind) == "" || strings.TrimSpace(ref.SourceID) == "" {
 				continue
@@ -126,6 +127,9 @@ func (s *Service) GroundEdge(ctx context.Context, selector EdgeSelector, evidenc
 				"sourceKind": strings.TrimSpace(ref.SourceKind),
 				"sourceId":   strings.TrimSpace(ref.SourceID),
 			})
+		}
+		if len(existing) == before {
+			return edge
 		}
 		edge.Props["evidence"] = existing
 		if stringProp(edge.Props, "review_state") == "needs_review" && stringProp(edge.Props, "review_reason") == "ungrounded_causal" {

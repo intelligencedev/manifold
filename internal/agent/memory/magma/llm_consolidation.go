@@ -64,6 +64,7 @@ func (s *Service) extractWithLLM(ctx context.Context, event EventNode) (llmExtra
 			Name: name,
 		})
 	}
+	sourceCause, sourceEffect, explicit := ExtractCausalStatement(event.Text)
 	for _, causal := range payload.Causal {
 		cause := strings.TrimSpace(causal.Cause)
 		effect := strings.TrimSpace(causal.Effect)
@@ -91,7 +92,9 @@ func (s *Service) extractWithLLM(ctx context.Context, event EventNode) (llmExtra
 				"effect_text": effect,
 			},
 		})
-		if s.cfg.RequireCausalGrounding {
+		// Keep unverified suggestions available for review. Order alone or
+		// the reverse relationship in the source cannot justify retrieval.
+		if s.cfg.RequireCausalGrounding || !explicit || !sameClause(cause, sourceCause) || !sameClause(effect, sourceEffect) {
 			edge := &extracted.CausalEdges[len(extracted.CausalEdges)-1]
 			edge.Props["review_state"] = "needs_review"
 			edge.Props["review_reason"] = "ungrounded_causal"
@@ -99,6 +102,11 @@ func (s *Service) extractWithLLM(ctx context.Context, event EventNode) (llmExtra
 		}
 	}
 	return extracted, extracted.TemporalAttrs != (TemporalAttrs{}) || len(extracted.Entities) > 0 || len(extracted.CausalEdges) > 0
+}
+
+func sameClause(a, b string) bool {
+	normalize := func(s string) string { return strings.TrimRight(strings.Join(strings.Fields(s), " "), ".!") }
+	return strings.EqualFold(normalize(a), normalize(b))
 }
 
 // DefaultConsolidationSystemPrompt returns the built-in consolidation

@@ -12,6 +12,7 @@ import (
 	"manifold/internal/persistence/databases"
 	"manifold/internal/rag/embedder"
 
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -1422,5 +1423,30 @@ func TestNeighborEdgesUsesIndexedReader(t *testing.T) {
 	edges, err := NewStore(reader).NeighborEdges(t.Context(), "source", GraphSemantic, "SIMILAR_TO")
 	if err != nil || len(edges) != 1 || edges[0].Target != "target" {
 		t.Fatalf("indexed neighbor lookup returned %v, %v", edges, err)
+	}
+}
+
+func TestTemporalOrderDoesNotVerifyCausation(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		text string
+		skip bool
+	}{
+		{"The build finished. Then the tests ran.", true},
+		{"The tests ran because the build finished.", false},
+		{"The build finished because the tests ran.", true},
+	} {
+		t.Run(test.text, func(t *testing.T) {
+			provider := &fakeConsolidationLLM{response: `{"causal":[{"cause":"the build finished","effect":"the tests ran","confidence":0.99}]}`}
+			svc := &Service{cfg: ServiceConfig{LLM: provider}}
+			extraction, ok := svc.extractWithLLM(t.Context(), EventNode{ID: "id", Text: test.text})
+			require.True(t, ok)
+			require.Len(t, extraction.CausalEdges, 1)
+			edge := extraction.CausalEdges[0]
+			require.Equal(t, test.skip, svc.skipEdgeForRetrieval(edge))
+			if test.skip {
+				require.Equal(t, "ungrounded_causal", edge.Props["review_reason"])
+			}
+		})
 	}
 }

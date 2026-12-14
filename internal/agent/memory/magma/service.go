@@ -483,13 +483,13 @@ func (s *Service) entityCoReferenceEnabled(event EventNode) bool {
 }
 
 func (s *Service) skipEdgeForRetrieval(edge Edge) bool {
-	if edgeReviewState(edge) == "retracted" {
+	state := edgeReviewState(edge)
+	if state == "retracted" || (state == "needs_review" && stringProp(edge.Props, "review_reason") == "ungrounded_causal") {
 		return true
 	}
 	if s == nil || !s.cfg.Lifecycle.RequireReviewApproval {
 		return false
 	}
-	state := edgeReviewState(edge)
 	return state != "" && state != "approved"
 }
 

@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"crypto/sha256"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -129,6 +130,7 @@ func TestDesktopLaunchInputs(t *testing.T) {
 	cfg, err = config.Load()
 	require.NoError(t, err)
 	require.Equal(t, legacy, findConfigYAMLPath())
+	require.Equal(t, sha256.Sum256(data), cfg.ConfigDigest)
 	require.True(t, cfg.Browser.ChromeExplicitlyDisabled)
 	require.Equal(t, []string{"https://docs.example.org"}, cfg.Browser.Chrome.Origins)
 	b, err := os.ReadFile(legacy)

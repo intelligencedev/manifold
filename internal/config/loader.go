@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -162,6 +163,9 @@ func loadMainConfig(path string, cfg *Config) error {
 		return fmt.Errorf("%s: could not parse configuration: %w", path, err)
 	}
 
+	if profile.DesktopActive() && len(data) > 0 {
+		cfg.ConfigDigest = sha256.Sum256(data)
+	}
 	var aliases struct {
 		Browser struct {
 			Enabled *bool `yaml:"enabled"`

@@ -66,6 +66,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/browser/settings", a.browserSettings)
 	mux.HandleFunc("/api/settings/execution", a.executionSettings)
 	mux.HandleFunc("/api/settings/chrome", a.chromePreferences)
+	mux.HandleFunc("/api/settings/import", a.importPreferences)
 	mux.HandleFunc("/api/settings/provider/disconnect", a.disconnectPrimary)
 	mux.HandleFunc("/api/settings/embeddings", a.embeddingSettings)
 	mux.HandleFunc("/api/browser/session", a.browserSession)

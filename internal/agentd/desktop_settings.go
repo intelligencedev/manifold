@@ -36,20 +36,22 @@ type desktopSettings struct {
 	write   func(string, []byte) error
 	current settingsDocument
 	managed atomic.Bool
+	legacy  *legacyPreferences
 }
 
 type settingsDocument struct {
-	Chrome        *chromePreferences   `json:"chrome,omitempty"`
-	Speech        *config.TTSConfig    `json:"speech,omitempty"`
-	Transcription *config.STTConfig    `json:"transcription,omitempty"`
-	Embedding     embeddingPreferences `json:"embedding,omitzero"`
-	Execution     executionPreferences `json:"execution,omitzero"`
-	Disconnected  bool                 `json:"disconnected,omitempty"`
-	BeforeSetup   bool                 `json:"beforeSetup,omitempty"`
-	Version       int                  `json:"schemaVersion"`
-	Revision      uint64               `json:"revision"`
-	Imported      bool                 `json:"imported"`
-	Primary       verifiedProvider     `json:"primary"`
+	LegacySnapshot string               `json:"legacySnapshot,omitempty"`
+	Chrome         *chromePreferences   `json:"chrome,omitempty"`
+	Speech         *config.TTSConfig    `json:"speech,omitempty"`
+	Transcription  *config.STTConfig    `json:"transcription,omitempty"`
+	Embedding      embeddingPreferences `json:"embedding,omitzero"`
+	Execution      executionPreferences `json:"execution,omitzero"`
+	Disconnected   bool                 `json:"disconnected,omitempty"`
+	BeforeSetup    bool                 `json:"beforeSetup,omitempty"`
+	Version        int                  `json:"schemaVersion"`
+	Revision       uint64               `json:"revision"`
+	Imported       bool                 `json:"imported"`
+	Primary        verifiedProvider     `json:"primary"`
 }
 
 // Persisted revisions compare content, including any nested engine options.
@@ -129,7 +131,7 @@ func (d *desktopSettings) document(name string) (settingsDocument, error) {
 	if err != nil || !found {
 		return settingsDocument{}, err
 	}
-	if doc.Version != 1 || doc.Revision == 0 || !doc.validExecution() {
+	if doc.Version != 1 || doc.Revision == 0 || !doc.validExecution() || !doc.validImport() {
 		return settingsDocument{}, errSetupInvalid
 	}
 	return doc, nil
@@ -139,6 +141,9 @@ func (d *desktopSettings) save(name string, value any) error {
 	b, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
+	}
+	if len(b) >= 1<<20 {
+		return errSetupInvalid
 	}
 	return d.write(filepath.Join(d.dir, name), append(b, '\n'))
 }
@@ -278,7 +283,10 @@ func (d *desktopSettings) commitOptions(expected uint64, client config.LLMClient
 	if !p.valid() {
 		return errSetupInvalid
 	}
-	next := settingsDocument{Version: 1, Revision: expected + 1, Imported: active.Imported, Primary: p, Execution: active.Execution, Embedding: active.Embedding, Speech: active.Speech, Transcription: active.Transcription, Chrome: active.Chrome}
+	next := active
+	next.Version, next.Revision = 1, expected+1
+	next.Primary = p
+	next.BeforeSetup, next.Disconnected = false, false
 	intent := settingsIntent{Staged: p}
 	if previous.Revision != 0 && !previous.BeforeSetup {
 		intent.Retired = &previous.Primary

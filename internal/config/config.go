@@ -18,6 +18,8 @@ type Config struct {
 	// ConfigPath is the resolved path of the loaded (or destination) config file.
 	// It is not read from YAML; Load sets it when resolving candidates.
 	ConfigPath string `yaml:"-" json:"-"`
+	// ConfigDigest binds the desktop import preview to the bytes validated at launch.
+	ConfigDigest [32]byte `yaml:"-" json:"-"`
 	// Deprecated: systemPrompt is retained only to read older config files.
 	// New orchestrator system instructions should be configured through the
 	// persisted orchestrator specialist, and shared prompt blocks should be

@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -18,96 +20,181 @@ import (
 // changed skills and user-authored skills are never touched.
 const bundledManifestName = ".manifold-bundled.json"
 
-// InstallBundledSkills copies bundled skills from `bundled` (an FS whose root
-// contains one directory per skill) into destRoot. A skill's directory is
-// overwritten only when its bundled content has changed since the last install
-// or the destination is missing. Skills that were previously installed from the
-// bundle but are no longer present are removed. Skills in destRoot that the
-// bundle never managed (user-authored) are left untouched. It returns the names
-// of bundled skills present after installation.
+// InstallBundledSkills installs embedded skills under destRoot and returns
+// the names it still manages. A collision or a local edit transfers ownership
+// to the user, even when the embedded copy changes or disappears.
 func InstallBundledSkills(bundled fs.FS, destRoot string) ([]string, error) {
 	entries, err := fs.ReadDir(bundled, ".")
 	if err != nil {
 		return nil, fmt.Errorf("read bundled skills: %w", err)
 	}
-	if err := os.MkdirAll(destRoot, 0o755); err != nil {
-		return nil, fmt.Errorf("create skills dir %s: %w", destRoot, err)
+	if err := os.MkdirAll(destRoot, 0755); err != nil {
+		return nil, err
 	}
-
+	info, err := os.Lstat(destRoot)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("expected a local skills directory")
+	}
 	prev := loadBundledManifest(destRoot)
-	next := map[string]string{}
+	next := make(map[string]string)
 	var installed []string
-
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		name := entry.Name()
+		if !entry.IsDir() || !validSkillDir(name) {
 			continue
 		}
-		name := entry.Name()
 		hash, err := hashBundledSkill(bundled, name)
 		if err != nil {
 			return nil, fmt.Errorf("hash bundled skill %s: %w", name, err)
 		}
-		destDir := filepath.Join(destRoot, name)
-		_, statErr := os.Stat(destDir)
-		if prev[name] != hash || statErr != nil {
-			if err := os.RemoveAll(destDir); err != nil {
-				return nil, fmt.Errorf("remove %s: %w", destDir, err)
-			}
-			if err := copyBundledSkill(bundled, name, destDir); err != nil {
-				return nil, fmt.Errorf("install bundled skill %s: %w", name, err)
-			}
+		managed, err := syncSkill(bundled, destRoot, name, prev[name], hash)
+		if err != nil {
+			return nil, fmt.Errorf("install bundled skill %s: %w", name, err)
 		}
-		next[name] = hash
-		installed = append(installed, name)
+		delete(prev, name)
+		if managed {
+			next[name] = hash
+			installed = append(installed, name)
+		}
 	}
-
-	// Remove skills that were bundle-managed but dropped from a later release.
-	for name := range prev {
-		if _, ok := next[name]; ok {
+	for name, hash := range prev {
+		if !validSkillDir(name) {
 			continue
 		}
-		_ = os.RemoveAll(filepath.Join(destRoot, name))
+		if _, err := syncSkill(nil, destRoot, name, hash, ""); err != nil {
+			return nil, fmt.Errorf("retire bundled skill %s: %w", name, err)
+		}
 	}
-
 	if err := saveBundledManifest(destRoot, next); err != nil {
 		return installed, fmt.Errorf("write bundled manifest: %w", err)
 	}
-	sort.Strings(installed)
 	return installed, nil
+}
+
+// A manifest is profile data, never authority to operate on an arbitrary path.
+func validSkillDir(name string) bool {
+	return filepath.IsLocal(name) && !strings.ContainsAny(name, "/\\:") && !strings.HasPrefix(name, ".")
+}
+
+func matchesSkill(root, name, expected string) bool {
+	if len(expected) != sha256.Size*2 {
+		return false
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return false
+	}
+	defer dir.Close()
+	digest, err := hashBundledSkill(dir.FS(), name)
+	return err == nil && digest == expected
+}
+
+// syncSkill stages the replacement before moving the old copy. Recheck
+// provenance after the move to catch edits made during staging.
+func syncSkill(src fs.FS, root, name, previous, want string) (bool, error) {
+	dest := filepath.Join(root, name)
+	info, err := os.Lstat(dest)
+	exists := err == nil
+	if exists {
+		if !info.IsDir() || !matchesSkill(root, name, previous) {
+			return false, nil
+		}
+		if previous == want {
+			return true, nil
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	} else if src == nil {
+		return false, nil
+	}
+	stage, err := os.MkdirTemp(root, ".update-")
+	if err != nil {
+		return false, err
+	}
+	old := filepath.Join(stage, name)
+	staged := filepath.Join(stage, ".new")
+	preserve := false
+	defer func() {
+		if !preserve {
+			_ = os.RemoveAll(stage)
+		}
+	}()
+	if src != nil {
+		if err := copyBundledSkill(src, name, staged); err != nil {
+			return false, err
+		}
+	}
+	restore := func() error {
+		if !exists {
+			return nil
+		}
+		err := os.Rename(old, dest)
+		preserve = err != nil
+		return err
+	}
+	if exists {
+		if err := os.Rename(dest, old); err != nil {
+			return false, err
+		}
+		if !matchesSkill(stage, name, previous) {
+			return false, restore()
+		}
+	}
+	if src == nil {
+		return false, nil
+	}
+	if err := os.Rename(staged, dest); err != nil {
+		return false, errors.Join(err, restore())
+	}
+	return true, nil
 }
 
 // hashBundledSkill returns a stable content hash over all files in the bundled
 // skill's subtree (paths + bytes), so any change to any file triggers a
 // reinstall.
 func hashBundledSkill(bundled fs.FS, name string) (string, error) {
-	type entry struct {
-		path string
-		data []byte
-	}
-	var files []entry
+	// Preserve the original byte order for manifests written by older builds.
+	var paths []string
 	err := fs.WalkDir(bundled, name, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
+			entries, err := fs.ReadDir(bundled, p)
+			if err != nil {
+				return err
+			}
+			// Old manifests have no record of empty directories.
+			if len(entries) == 0 {
+				return errors.New("untracked empty directory")
+			}
 			return nil
 		}
-		data, err := fs.ReadFile(bundled, p)
-		if err != nil {
-			return err
+		if !d.Type().IsRegular() {
+			return errors.New("expected regular files in bundled skill")
 		}
-		files = append(files, entry{path: p, data: data})
+		paths = append(paths, p)
 		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].path < files[j].path })
+	sort.Strings(paths)
 	h := sha256.New()
-	for _, f := range files {
-		h.Write([]byte(f.path))
+	for _, p := range paths {
+		f, err := bundled.Open(p)
+		if err != nil {
+			return "", err
+		}
+		h.Write([]byte(p))
 		h.Write([]byte{0})
-		h.Write(f.data)
+		_, err = io.Copy(h, f)
+		if err := errors.Join(err, f.Close()); err != nil {
+			return "", err
+		}
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
@@ -143,7 +230,12 @@ func copyBundledSkill(bundled fs.FS, name, destDir string) error {
 }
 
 func loadBundledManifest(destRoot string) map[string]string {
-	data, err := os.ReadFile(filepath.Join(destRoot, bundledManifestName))
+	path := filepath.Join(destRoot, bundledManifestName)
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return map[string]string{}
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return map[string]string{}
 	}
@@ -159,5 +251,14 @@ func saveBundledManifest(destRoot string, m map[string]string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(destRoot, bundledManifestName), data, 0o644)
+	f, err := os.CreateTemp(destRoot, ".manifest-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), filepath.Join(destRoot, bundledManifestName))
 }

@@ -10,3 +10,9 @@ import "embed"
 //
 //go:embed skills
 var Skills embed.FS
+
+// DesktopSkills is the set supported without host discovery. Keep the
+// legacy bundle separate until installed profile upgrades are verified.
+//
+//go:embed skills/warpp-workflow-authoring
+var DesktopSkills embed.FS

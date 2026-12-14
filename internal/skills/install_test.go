@@ -1,10 +1,15 @@
 package skills
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+
+	"github.com/stretchr/testify/require"
+
+	"manifold/assets"
 )
 
 func bundleV1() fstest.MapFS {
@@ -71,9 +76,7 @@ func TestInstallBundledSkillsOverwritesChanged(t *testing.T) {
 	if _, err := InstallBundledSkills(bundleV1(), dest); err != nil {
 		t.Fatal(err)
 	}
-	// Edit locally, then ship a changed bundle: the change must overwrite.
-	_ = os.WriteFile(filepath.Join(dest, "alpha", "SKILL.md"), []byte("STALE"), 0o644)
-
+	// The original, untouched install follows the new upstream version.
 	v2 := bundleV1()
 	v2["alpha/SKILL.md"] = &fstest.MapFile{Data: []byte("v2 content")}
 	delete(v2, "alpha/references/x.md") // a file removed from the skill
@@ -129,5 +132,95 @@ func TestInstallBundledSkillsRecopiesMissingDest(t *testing.T) {
 	}
 	if got := read(t, dest, "alpha", "SKILL.md"); got == "" {
 		t.Fatal("missing dest should be re-copied")
+	}
+}
+
+func TestBundledSkillOwnership(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"before first install", "changed upstream", "dropped", "added file", "missing manifest", "damaged manifest"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if name != "before first install" {
+				_, err := InstallBundledSkills(bundleV1(), dir)
+				require.NoError(t, err)
+			} else {
+				require.NoError(t, os.Mkdir(filepath.Join(dir, "alpha"), 0700))
+			}
+			local := filepath.Join(dir, "alpha", "SKILL.md")
+			if name == "added file" {
+				local = filepath.Join(dir, "alpha", "notes")
+			}
+			require.NoError(t, os.WriteFile(local, []byte("my work"), 0600))
+			manifest := filepath.Join(dir, bundledManifestName)
+			switch name {
+			case "missing manifest":
+				require.NoError(t, os.Remove(manifest))
+			case "damaged manifest":
+				require.NoError(t, os.WriteFile(manifest, []byte("{"), 0600))
+			}
+			next := fstest.MapFS{"alpha/SKILL.md": {Data: []byte("upgrade")}}
+			if name == "dropped" || name == "added file" {
+				next = fstest.MapFS{}
+			}
+			for range 2 {
+				installed, err := InstallBundledSkills(next, dir)
+				require.NoError(t, err)
+				require.Equal(t, "my work", read(t, local))
+				require.NotContains(t, installed, "alpha")
+				require.NotContains(t, loadBundledManifest(dir), "alpha")
+			}
+		})
+	}
+}
+
+func TestSkillManifestConfinement(t *testing.T) {
+	t.Parallel()
+	parent := t.TempDir()
+	dest := filepath.Join(parent, "skills")
+	require.NoError(t, os.Mkdir(dest, 0700))
+	outside := filepath.Join(parent, "personal")
+	require.NoError(t, os.Mkdir(outside, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "file"), []byte("keep"), 0600))
+	require.NoError(t, saveBundledManifest(dest, map[string]string{"../personal": "ignored", ".": "invalid"}))
+	_, err := InstallBundledSkills(fstest.MapFS{}, dest)
+	require.NoError(t, err)
+	require.Equal(t, "keep", read(t, outside, "file"))
+	if err := os.Symlink(outside, filepath.Join(dest, "alpha")); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	names, err := InstallBundledSkills(bundleV1(), dest)
+	require.NoError(t, err)
+	require.Equal(t, []string{"beta"}, names)
+	require.Equal(t, "keep", read(t, outside, "file"))
+	require.NoFileExists(t, filepath.Join(outside, "SKILL.md"))
+}
+
+func TestRetireOnlyOriginalControlSkill(t *testing.T) {
+	t.Parallel()
+	for _, edit := range []bool{false, true} {
+		dir := t.TempDir()
+		all, err := fs.Sub(assets.Skills, "skills")
+		require.NoError(t, err)
+		_, err = InstallBundledSkills(all, dir)
+		require.NoError(t, err)
+		file := filepath.Join(dir, "manifold-api", "SKILL.md")
+		require.FileExists(t, file)
+		if edit {
+			require.NoError(t, os.WriteFile(file, []byte("my instructions"), 0600))
+		}
+		next, err := fs.Sub(assets.DesktopSkills, "skills")
+		require.NoError(t, err)
+		for range 2 {
+			names, err := InstallBundledSkills(next, dir)
+			require.NoError(t, err)
+			require.Contains(t, names, "warpp-workflow-authoring")
+			require.NotContains(t, names, "manifold-api")
+			if edit {
+				require.Equal(t, "my instructions", read(t, file))
+			} else {
+				require.NoDirExists(t, filepath.Dir(file))
+			}
+		}
 	}
 }

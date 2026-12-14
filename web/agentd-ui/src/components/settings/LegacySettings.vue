@@ -5,6 +5,7 @@ import { confirmDialog } from "@/composables/dialogs";
 
 type Summary = {
   available: boolean;
+  budgets?: boolean;
   canChoose?: boolean;
   imported: boolean;
   revision: number;
@@ -118,6 +119,10 @@ onBeforeUnmount(() => lifetime.abort());
         take priority.
       </p>
       <dl class="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2">
+        <template v-if="state.budgets">
+          <dt>Additional limits</dt>
+          <dd>Include saved context windows, run timeouts, tool output limits and Lex Minify options where present.</dd>
+        </template>
         <dt>Execution</dt>
         <dd>
           Sandbox {{ state.sandbox }} ·

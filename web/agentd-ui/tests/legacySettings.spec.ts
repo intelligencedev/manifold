@@ -10,6 +10,7 @@ vi.mock("@/api/clientCore", () => ({ apiClient: { get, post } }));
 vi.mock("@/composables/dialogs", () => ({ confirmDialog }));
 const preview = {
   available: true,
+  budgets: true,
   imported: false,
   revision: 3,
   ticket: "fixture",
@@ -32,6 +33,7 @@ it("shows effective limits and copies only the reviewed revision", async () => {
   expect(panel.text()).toContain("3 per step");
   expect(panel.text()).toContain("warn");
   expect(panel.text()).toContain("12 steps");
+  expect(panel.text()).toContain("context windows");
   expect(panel.text()).not.toContain("fixture");
   confirmDialog.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   post.mockResolvedValue({
@@ -86,6 +88,7 @@ it("chooses a file inside the host and asks again before committing", async () =
     expect.anything(),
   );
   expect(panel.text()).toContain("12 steps");
+  expect(panel.text()).toContain("context windows");
   expect(confirmDialog).not.toHaveBeenCalled();
   expect(panel.emitted("saved")).toBeUndefined();
   expect(post).toHaveBeenCalledTimes(2);

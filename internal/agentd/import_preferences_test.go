@@ -25,7 +25,7 @@ func TestLegacyPreferenceImport(t *testing.T) {
 	require.NoError(t, os.Mkdir(root, 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "secret.key"), []byte("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="), 0600))
 	file := filepath.Join(root, "config.yaml")
-	const fixture = "browser: {enabled: false, chrome: {origins: [https://docs.example.org]}}\nmaxSteps: 9\nunknown: synthetic-private\n"
+	const fixture = "browser: {enabled: false, chrome: {origins: [https://docs.example.org]}}\nmaxSteps: 9\nmodels: {contextWindows: {example: 50000}}\nlexMinify: {enabled: true, level: 3}\nagentRunTimeoutSeconds: 65\nunknown: synthetic-private\n"
 	require.NoError(t, os.WriteFile(file, []byte(fixture), 0600))
 	cfg := config.Config{ConfigPath: file, ConfigDigest: sha256.Sum256([]byte(fixture)), MaxSteps: 9, MaxToolParallelism: 3, LogLevel: "warn"}
 	cfg.Browser.ChromeExplicitlyDisabled = true
@@ -55,6 +55,7 @@ func TestLegacyPreferenceImport(t *testing.T) {
 	}
 	call("GET", "", "", 401)
 	status := call("GET", "", opts.AccessToken, 200)
+	require.True(t, status.Budgets)
 	require.True(t, status.Available)
 	require.NotEmpty(t, status.Ticket)
 	require.Equal(t, 1, status.Sites)
@@ -86,6 +87,10 @@ func TestLegacyPreferenceImport(t *testing.T) {
 	require.NoError(t, restart.restore(next))
 	restart.applyChrome(next, opts)
 	require.Equal(t, 9, next.MaxSteps)
+	require.Equal(t, 50000, next.Models.ContextWindows["example"])
+	require.Equal(t, 65, next.AgentRunTimeoutSeconds)
+	require.True(t, next.LexMinify.Enabled)
+	require.Equal(t, 3, next.LexMinify.Level)
 	require.Equal(t, 3, next.MaxToolParallelism)
 	require.Equal(t, "warn", next.LogLevel)
 	require.False(t, next.Browser.AllowsRoute("chrome"))
@@ -107,7 +112,8 @@ func TestLegacyPreferenceImport(t *testing.T) {
 
 func TestImportDoesNotOverwriteDesktopChanges(t *testing.T) {
 	d, _ := profileFixture(t)
-	cfg := &config.Config{ConfigPath: filepath.Join(d.dir, "config.yml"), ConfigDigest: sha256.Sum256([]byte("config"))}
+	cfg := &config.Config{ConfigPath: filepath.Join(d.dir, "config.yml"), ConfigDigest: sha256.Sum256([]byte("maxSteps: 3"))}
+	require.NoError(t, os.WriteFile(cfg.ConfigPath, []byte("maxSteps: 3"), 0600))
 	cfg.Browser.DesktopChrome = true
 	cfg.Exec.Sandbox.Resolution = config.SandboxResolution{Mode: config.SandboxMode("off"), Source: config.SandboxSourceFlag}
 	d.prepareImport(cfg)

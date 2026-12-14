@@ -55,7 +55,8 @@ func readLegacy(path string) ([]byte, error) {
 // Decode a limited set of values without running the launch loader, resolving
 // environment references, opening a database or activating a provider.
 type legacyLimits struct {
-	Auth struct {
+	Budgets legacyBudgets `yaml:",inline"`
+	Auth    struct {
 		Enabled bool `yaml:"enabled"`
 	} `yaml:"auth"`
 	Databases config.DBConfig `yaml:"databases"`
@@ -82,12 +83,12 @@ func previewLegacy(path string, baseline legacyPreferences) (*legacyPreferences,
 		return nil, errSetupInvalid
 	}
 	var limits legacyLimits
-	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	if decoder.Decode(&limits) != nil || decoder.Decode(new(any)) != io.EOF || limits.Auth.Enabled || databases.CheckDesktopStorage(limits.Databases) != nil {
+	if !decodeLegacy(data, &limits) {
 		return nil, errSetupInvalid
 	}
+	baseline.budgets = limits.Budgets
 	b := limits.Browser
-	if limits.LogLevel == nil && limits.MaxSteps == nil && limits.Parallel == nil && limits.Exec.Sandbox == nil && b.Enabled == nil && b.Chrome.Enabled == nil && len(b.Chrome.Origins) == 0 {
+	if limits.Budgets == (legacyBudgets{}) && limits.LogLevel == nil && limits.MaxSteps == nil && limits.Parallel == nil && limits.Exec.Sandbox == nil && b.Enabled == nil && b.Chrome.Enabled == nil && len(b.Chrome.Origins) == 0 {
 		return nil, errSetupInvalid
 	}
 	if limits.LogLevel != nil {
@@ -167,4 +168,9 @@ func (a *app) pickLegacy(ctx context.Context, revision uint64) error {
 		d.legacy = selected
 	}
 	return nil
+}
+
+func decodeLegacy(data []byte, limits *legacyLimits) bool {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	return decoder.Decode(limits) == nil && decoder.Decode(new(any)) == io.EOF && !limits.Auth.Enabled && databases.CheckDesktopStorage(limits.Databases) == nil && limits.Budgets.valid()
 }

@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ const legacyAAD = "manifold:desktop-settings:legacy:v1"
 // Only the launch reader or the native picker chooses the source. A request cannot name a file,
 // supply new policy values or grant the browser additional permissions.
 type legacyPreferences struct {
+	budgets   legacyBudgets
 	level     string
 	path      string
 	digest    [sha256.Size]byte
@@ -31,6 +33,7 @@ type legacyPreferences struct {
 }
 
 type importStatus struct {
+	Budgets            bool   `json:"budgets,omitempty"`
 	CanChoose          bool   `json:"canChoose,omitempty"`
 	LogLevel           string `json:"logLevel,omitempty"`
 	MaxToolParallelism *int   `json:"maxToolParallelism,omitempty"`
@@ -91,6 +94,15 @@ func (d *desktopSettings) prepareImport(cfg *config.Config) {
 	if mode.Source == config.SandboxSourceFlag || mode.Source == config.SandboxSourceEnv {
 		return
 	}
+	raw, err := readLegacy(p.path)
+	if err != nil || sha256.Sum256(raw) != p.digest || bytes.Contains(raw, []byte("${")) {
+		return
+	}
+	var data legacyLimits
+	if !decodeLegacy(raw, &data) {
+		return
+	}
+	p.budgets = data.Budgets
 	if p.chrome.valid() && p.execution.valid() {
 		d.legacy = p
 	}
@@ -111,6 +123,7 @@ func (d *desktopSettings) importSummary() importStatus {
 		e = d.current.Execution
 	}
 	state.Available, state.Ticket = true, p.ticket
+	state.Budgets = p.budgets != (legacyBudgets{})
 	state.Chrome, state.Sites, state.Drafts = c.Enabled, len(c.Origins), c.Drafts
 	state.Sandbox, state.MaxSteps = e.Sandbox, e.MaxSteps
 	state.LogLevel = firstNonEmptyTrimmed(d.current.LogLevel, p.level)
@@ -151,6 +164,7 @@ func (d *desktopSettings) importLegacy(revision uint64, ticket string) error {
 		if doc.LogLevel == "" {
 			doc.LogLevel = p.level
 		}
+		p.budgets.merge(doc)
 		doc.LegacySnapshot = snapshot
 		doc.Imported = true
 	})

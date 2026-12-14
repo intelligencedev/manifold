@@ -131,3 +131,31 @@ func TestSelectedSettingsRespectBoundaries(t *testing.T) {
 		require.ErrorIs(t, err, errSetupInvalid)
 	}
 }
+
+func TestPickRuntimePreferences(t *testing.T) {
+	base := legacyPreferences{execution: executionPreferences{MaxSteps: 5, Sandbox: "enforced"}}
+	path := filepath.Join(t.TempDir(), "settings.yml")
+	for _, v := range []string{"models: {contextWindows: {sample: -1}}", "lexMinify: {level: 420}", "streamRunTimeoutSeconds: -1", "maxSteps: 1\nmodels: {defaultContextWindowTokens: -1}"} {
+		require.NoError(t, os.WriteFile(path, []byte(v), 0600))
+		_, err := previewLegacy(path, base)
+		require.ErrorIs(t, err, errSetupInvalid)
+	}
+	require.NoError(t, os.WriteFile(path, []byte("models: {defaultContextWindowTokens: 64000}\nstreamRunTimeoutSeconds: 90\n"), 0600))
+	_, err := previewLegacy(path, base)
+	require.NoError(t, err)
+}
+
+func TestImportedBudgetsRespectCurrentEdits(t *testing.T) {
+	doc := settingsDocument{Tuning: &launchTuning{AgentRunTimeoutSeconds: new(0), LexMinifyEnabled: new(false)}}
+	doc.Runtime.Models = &config.ModelsConfig{DefaultContextWindowTokens: 40}
+	before := doc.Tuning
+	var limits legacyLimits
+	require.True(t, decodeLegacy([]byte("models: {defaultContextWindowTokens: 70}\nagentRunTimeoutSeconds: 25\nstreamRunTimeoutSeconds: 65\nlexMinify: {enabled: true, level: 4}"), &limits))
+	limits.Budgets.merge(&doc)
+	require.Nil(t, before.StreamRunTimeoutSeconds)
+	require.Equal(t, 40, doc.Runtime.Models.DefaultContextWindowTokens)
+	require.Equal(t, new(0), doc.Tuning.AgentRunTimeoutSeconds)
+	require.Equal(t, new(65), doc.Tuning.StreamRunTimeoutSeconds)
+	require.Equal(t, new(false), doc.Tuning.LexMinifyEnabled)
+	require.Equal(t, new(4), doc.Tuning.LexMinifyLevel)
+}

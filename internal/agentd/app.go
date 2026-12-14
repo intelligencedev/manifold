@@ -134,6 +134,7 @@ type app struct {
 	teamStore            persist.SpecialistTeamsStore
 	namedSecretsStore    persist.NamedSecretsStore
 	mcpStore             persist.MCPStore
+	projectSelectionMu   sync.Mutex
 	userPrefsStore       persist.UserPreferencesStore
 	commandPolicyStore   persist.CommandPolicyStore
 	mcpManager           *mcpclient.Manager

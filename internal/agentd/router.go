@@ -11,7 +11,9 @@ func newRouter(a *app) *http.ServeMux {
 	a.registerLaunchRoutes(mux)
 	a.registerDiagnostics(mux)
 	registerDocsRoutes(mux, a)
-	registerAuthRoutes(mux, a)
+	if !a.singleUser {
+		registerAuthRoutes(mux, a)
+	}
 	registerCoreAPIRoutes(mux, a)
 	registerAgentRoutes(mux, a)
 	registerMCPRoutes(mux, a)
@@ -65,6 +67,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/browser/safari/health", a.safariHealthCheck)
 	mux.HandleFunc("/api/browser/settings", a.browserSettings)
 	mux.HandleFunc("/api/settings/execution", a.executionSettings)
+	mux.HandleFunc("/api/settings/active-project", a.localProject)
 	mux.HandleFunc("/api/settings/chrome", a.chromePreferences)
 	mux.HandleFunc("/api/settings/import", a.importPreferences)
 	mux.HandleFunc("/api/settings/provider/disconnect", a.disconnectPrimary)

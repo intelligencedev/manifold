@@ -178,6 +178,8 @@ func (a *app) handleProjectUnmount(w http.ResponseWriter, r *http.Request, userI
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	a.projectSelectionMu.Lock()
+	defer a.projectSelectionMu.Unlock()
 	if err := a.projectsService.UnmountProject(r.Context(), userID, projectID); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			http.Error(w, "not found", http.StatusNotFound)

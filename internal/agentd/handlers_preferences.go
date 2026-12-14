@@ -80,17 +80,7 @@ func (a *app) handleSetPreferences(w http.ResponseWriter, r *http.Request, userI
 		return
 	}
 
-	// Set up per-user MCP sessions for the new project when required
-	if a.mcpPool != nil && a.mcpPool.RequiresPerUserMCP() && req.ActiveProjectID != "" {
-		ws, err := a.workspaceManager.Checkout(r.Context(), userID, req.ActiveProjectID, "")
-		if err != nil {
-			log.Warn().Err(err).Int64("userId", userID).Str(workspaceRefFieldCamel(), req.ActiveProjectID).Msg("workspace_checkout_for_mcp_failed")
-		} else if ws.BaseDir != "" {
-			if err := a.mcpPool.EnsureUserSession(r.Context(), a.baseToolRegistry, userID, req.ActiveProjectID, ws.BaseDir); err != nil {
-				log.Warn().Err(err).Int64("userId", userID).Str(workspaceRefFieldCamel(), req.ActiveProjectID).Msg("mcp_session_setup_failed")
-			}
-		}
-	}
+	a.prepareProjectSession(r, userID, req.ActiveProjectID)
 
 	prefs, err := a.userPrefsStore.Get(r.Context(), userID)
 	if err != nil {
@@ -155,25 +145,24 @@ func (a *app) setActiveProjectHandler() http.HandlerFunc {
 			return
 		}
 
-		// Set up per-user MCP sessions for the new project when required
-		if a.mcpPool != nil && a.mcpPool.RequiresPerUserMCP() && req.ProjectID != "" {
-			// Checkout workspace to get the materialized path
-			workspaceRef := req.ProjectID
-			ws, err := a.workspaceManager.Checkout(r.Context(), userID, workspaceRef, "")
-			if err != nil {
-				log.Warn().Err(err).Int64("userId", userID).Str(workspaceRefFieldCamel(), workspaceRef).Msg("workspace_checkout_for_mcp_failed")
-				// Non-fatal - preference is saved but MCP session not set up
-			} else if ws.BaseDir != "" {
-				if err := a.mcpPool.EnsureUserSession(r.Context(), a.baseToolRegistry, userID, workspaceRef, ws.BaseDir); err != nil {
-					log.Warn().Err(err).Int64("userId", userID).Str(workspaceRefFieldCamel(), workspaceRef).Msg("mcp_session_setup_failed")
-					// Non-fatal - agent can still work without path-dependent MCP tools
-				}
-			}
-		}
-
+		a.prepareProjectSession(r, userID, req.ProjectID)
 		log.Debug().Int64("userId", userID).Str(workspaceRefFieldCamel(), req.ProjectID).Msg("active project updated")
 
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "activeProjectId": req.ProjectID})
+	}
+}
+
+func (a *app) prepareProjectSession(r *http.Request, userID int64, projectID string) {
+	// Set up per-user MCP sessions for the new project when required
+	if a.workspaceManager != nil && a.mcpPool != nil && a.mcpPool.RequiresPerUserMCP() && projectID != "" {
+		ws, err := a.workspaceManager.Checkout(r.Context(), userID, projectID, "")
+		if err != nil {
+			log.Warn().Err(err).Int64("userId", userID).Str(workspaceRefFieldCamel(), projectID).Msg("workspace_checkout_for_mcp_failed")
+		} else if ws.BaseDir != "" {
+			if err := a.mcpPool.EnsureUserSession(r.Context(), a.baseToolRegistry, userID, projectID, ws.BaseDir); err != nil {
+				log.Warn().Err(err).Int64("userId", userID).Str(workspaceRefFieldCamel(), projectID).Msg("mcp_session_setup_failed")
+			}
+		}
 	}
 }

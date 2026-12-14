@@ -1,6 +1,8 @@
 <template>
   <div class="chat-modern flex h-full min-h-0 flex-1 overflow-hidden">
-    <Teleport to="#chat-session-panel-host">
+    <!-- Leaving setup mounts the sidebar and this view together, so wait for
+         the sidebar before looking up its host. -->
+    <Teleport defer to="#chat-session-panel-host">
       <ChatSessionPanel :model="sessionPanel" />
     </Teleport>
 

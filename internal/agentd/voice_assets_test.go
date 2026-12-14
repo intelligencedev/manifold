@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"manifold/internal/config"
@@ -132,6 +133,22 @@ func TestManagedVoiceLive(t *testing.T) {
 	require.NoError(t, verifyVoiceInstall(ctx, dir))
 	t.Setenv("SUPERTONIC_MODEL_DIR", dir)
 	t.Run("synthesis", TestTTSBornEngineLive)
+	a := ttsTestApp(&config.Config{TTS: config.TTSConfig{Engine: "born", Voice: "M1"}})
+	defer a.bornTTS.close()
+	binding := &speechBinding{}
+	binding.app.Store(a)
+	out := t.TempDir()
+	result, err := binding.tool(out).Call(ctx, []byte(`{"text":"Manifold test."}`))
+	require.NoError(t, err)
+	audio, err := os.ReadFile(filepath.Join(out, result.(map[string]any)["file_path"].(string)))
+	require.NoError(t, err)
+	require.Greater(t, len(audio), 44)
+	require.Equal(t, "RIFF", string(audio[:4]))
+	require.EqualValues(t, 44100, binary.LittleEndian.Uint32(audio[24:]))
+	unknown := httptest.NewRecorder()
+	a.ttsHandler()(unknown, httptest.NewRequest("POST", "/tts", strings.NewReader(`{"text":"test","voice":"absent"}`)))
+	require.Equal(t, 422, unknown.Code)
+	a.bornTTS.close()
 	require.NoError(t, removeBornAssets(dir, bornAssets))
 	require.False(t, inspectBornModelDir("").Ready)
 }

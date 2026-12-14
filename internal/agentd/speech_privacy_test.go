@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"io"
 	"manifold/internal/config"
+	"manifold/internal/tools/tts"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -57,7 +58,7 @@ func TestSpeechProviderBoundary(t *testing.T) {
 	}
 	for _, target := range []string{"https://example.invalid:9443/v1", "https://example.invalid/unrelated", "http://example.invalid/v1", "https://bob@example.invalid/v1"} {
 		cfg.TTS.BaseURL = target
-		backend, problem := a.ttsEndpoint(httptest.NewRequest("POST", "/", nil), cfg.TTS)
+		backend, problem := a.ttsEndpoint(t.Context(), systemUserID, cfg.TTS)
 		require.Empty(t, backend.apiKey)
 		require.NotEmpty(t, problem)
 	}
@@ -98,7 +99,7 @@ func TestSpeechPCMFrameBoundaries(t *testing.T) {
 			body := io.MultiReader(strings.NewReader("A"), strings.NewReader("BC"), strings.NewReader("D"))
 			var events []string
 			var pcm []byte
-			streamPCM(ctx, body, 24000, func(value any) error {
+			stream := speechFrames{write: func(value any) error {
 				frame := value.(map[string]any)
 				events = append(events, frame["type"].(string))
 				require.Equal(t, 24000, frame["rate"])
@@ -115,7 +116,9 @@ func TestSpeechPCMFrameBoundaries(t *testing.T) {
 					return io.ErrClosedPipe
 				}
 				return nil
-			})
+			}}
+			err := tts.ReadPCM(ctx, body, 24000, stream.chunk)
+			stream.finish(ctx, err)
 			if scenario == "split" {
 				require.Equal(t, []string{"tts_chunk", "tts_chunk", "done"}, events)
 				require.Equal(t, "ABCD", string(pcm))

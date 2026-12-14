@@ -1,25 +1,25 @@
 package agentd
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
 	"manifold/internal/config"
+	"manifold/internal/tools/tts"
 )
 
-// ttsRequest is the robot-facing /tts payload.
+// ttsRequest is the playback request.
 type ttsRequest struct {
 	Text       string  `json:"text"`
 	Voice      string  `json:"voice"`
@@ -36,115 +36,114 @@ func (a *app) speechConfig() config.TTSConfig {
 	return a.cfg.TTS
 }
 
-// ttsHandler renders speech for the given text via the configured TTS backend
-// (a host-side Supertonic sidecar when tts.engine=supertonic) and relays the
-// audio to the caller as an SSE stream of tts_chunk frames carrying base64
-// PCM16, followed by a terminal done frame. This is the endpoint the Reachy
-// Mini bot calls; it decodes the frames and plays them on the robot's speaker.
+var (
+	errVoiceAssets    = errors.New("Check voice assets in Settings.")
+	errUnknownVoice   = errors.New("Choose an installed voice.")
+	errSpeechConfig   = errors.New("Check the endpoint and speech credential in Settings.")
+	errSpeechProvider = errors.New("Speech provider rejected the request.")
+)
+
+// The agent tool and desktop playback share one engine. Only the desktop
+// adapter serializes samples into event frames.
 func (a *app) ttsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			http.Error(w, "method not allowed", 405)
 			return
 		}
-
+		user, err := a.requireUserID(r)
+		if err != nil {
+			http.Error(w, "Unauthorized", 401)
+			return
+		}
 		var req ttsRequest
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil || strings.TrimSpace(req.Text) == "" {
-			http.Error(w, "bad request", http.StatusBadRequest)
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req) != nil || strings.TrimSpace(req.Text) == "" {
+			http.Error(w, "bad request", 400)
 			return
-		}
-
-		speech := a.speechConfig()
-		// In-process pure-Go engine: no sidecar, no proxy.
-		if strings.EqualFold(strings.TrimSpace(speech.Engine), "born") {
-			a.ttsBornResponse(w, r, req, speech)
-			return
-		}
-
-		// A configured baseURL wins; otherwise fall back to the orchestrator's
-		// OpenAI-compatible provider, matching how /stt resolves its endpoint.
-		// Without that fallback, TTS was unusable unless an operator hand-wrote
-		// a tts block that no UI exposes.
-		backend, problem := a.ttsEndpoint(r, speech)
-		if problem != "" {
-			log.Warn().Str("reason", problem).Msg("tts_not_configured")
-			http.Error(w, problem, http.StatusServiceUnavailable)
-			return
-		}
-
-		payload := map[string]any{
-			"input":           req.Text,
-			"voice":           ttsVoice(req, speech),
-			"response_format": "pcm",
-		}
-		if model := strings.TrimSpace(speech.Model); model != "" {
-			payload["model"] = model
-		}
-		if lang := ttsLang(req, speech); lang != "" {
-			payload["lang"] = lang
-		}
-		// totalSteps is deliberately absent: it is a born diffusion control with
-		// no counterpart here. speed is absent too, though OpenAI does accept
-		// it, because tts.speed is presented as a born setting — send it (or
-		// cfg, seed, temperature, ...) through extraParams, which is the only
-		// thing that knows what this particular backend takes.
-		applyTTSExtraParams(payload, speech.ExtraParams)
-		bodyBytes, _ := json.Marshal(payload)
-
-		reqURL := strings.TrimRight(backend.baseURL, "/") + "/audio/speech"
-		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-		defer cancel()
-
-		outReq, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(bodyBytes))
-		if err != nil {
-			http.Error(w, "request error", http.StatusInternalServerError)
-			return
-		}
-		outReq.Header.Set("Content-Type", "application/json")
-		// Local sidecars need no credential; a hosted provider rejects the call
-		// with 401 without one. This header was missing entirely, so the proxy
-		// path could only ever have worked against an unauthenticated endpoint.
-		if backend.apiKey != "" {
-			outReq.Header.Set("Authorization", "Bearer "+backend.apiKey)
-		}
-
-		resp, err := a.speechRequest(outReq)
-		if err != nil {
-			log.Warn().Err(err).Str("endpoint", reqURL).Msg("tts_request_failed")
-			http.Error(w, "tts request failed", http.StatusBadGateway)
-			return
-		}
-		defer func() { _ = resp.Body.Close() }()
-
-		if resp.StatusCode != http.StatusOK {
-			log.Warn().Int("status", resp.StatusCode).Msg("tts_backend_error")
-			http.Error(w, "Speech provider rejected the request.", 502)
-			return
-		}
-		rate := 44100
-		if backend.hosted {
-			rate = openAIPCMSampleRate
-		}
-		if v := resp.Header.Get("X-Sample-Rate"); v != "" {
-			n, e := strconv.Atoi(v)
-			if e != nil || n < 8000 || n > 192000 {
-				http.Error(w, "Invalid speech sample rate.", 502)
-				return
-			}
-			rate = n
 		}
 		flusher, ok := w.(http.Flusher)
 		if !ok {
-			http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+			http.Error(w, "streaming unsupported", 500)
 			return
 		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Connection", "keep-alive")
-		w.WriteHeader(http.StatusOK)
-
-		streamPCM(ctx, resp.Body, rate, func(value any) error { return writeSpeechFrame(w, flusher, value) })
+		ctx := r.Context()
+		stream := speechFrames{write: func(value any) error {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-store")
+			return writeSpeechFrame(w, flusher, value)
+		}}
+		err = a.renderSpeech(ctx, user, req, a.speechConfig(), stream.chunk)
+		switch err {
+		case errSpeechProvider:
+			http.Error(w, err.Error(), 502)
+		case errSpeechConfig, errVoiceAssets:
+			http.Error(w, err.Error(), 503)
+		case errUnknownVoice:
+			http.Error(w, err.Error(), 422)
+		default:
+			stream.finish(ctx, err)
+		}
 	}
+}
+
+func (a *app) renderSpeech(ctx context.Context, user int64, req ttsRequest, speech config.TTSConfig, emit func(int, []byte) error) error {
+	if strings.EqualFold(strings.TrimSpace(speech.Engine), "born") {
+		return a.renderBorn(ctx, req, speech, emit)
+	}
+	backend, problem := a.ttsEndpoint(ctx, user, speech)
+	if problem != "" {
+		return errSpeechConfig
+	}
+	payload := map[string]any{"input": req.Text, "voice": ttsVoice(req, speech), "response_format": "pcm"}
+	if model := strings.TrimSpace(speech.Model); model != "" {
+		payload["model"] = model
+	}
+	if lang := ttsLang(req, speech); lang != "" {
+		payload["lang"] = lang
+	}
+	applyTTSExtraParams(payload, speech.ExtraParams)
+	rate := 44100
+	if backend.hosted {
+		rate = openAIPCMSampleRate
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	body, rate, err := tts.OpenPCM(ctx, a.httpClient, backend.baseURL, backend.apiKey, payload, rate)
+	if err != nil {
+		return errSpeechProvider
+	}
+	defer body.Close()
+	return tts.ReadPCM(ctx, body, rate, emit)
+}
+
+type speechFrames struct {
+	write        func(any) error
+	seq, rate    int
+	disconnected bool
+}
+
+func (s *speechFrames) chunk(rate int, b []byte) error {
+	if s.disconnected {
+		return io.ErrClosedPipe
+	}
+	err := s.write(map[string]any{"type": "tts_chunk", "bytes": len(b), "b64": base64.StdEncoding.EncodeToString(b), "rate": rate, "seq": s.seq})
+	if err != nil {
+		s.disconnected = true
+		return err
+	}
+	s.rate = rate
+	s.seq++
+	return nil
+}
+func (s *speechFrames) finish(ctx context.Context, err error) {
+	if s.disconnected || ctx.Err() != nil {
+		return
+	}
+	if err != nil || s.seq == 0 {
+		_ = s.write(map[string]any{"type": "error", "error": "Speech stream incomplete."})
+		return
+	}
+	_ = s.write(map[string]any{"type": "done", "rate": s.rate})
 }
 
 // ttsManagedPayloadKeys are set from dedicated config fields or fixed by the
@@ -251,20 +250,17 @@ type ttsBackend struct {
 // at all. Firing it anyway is worse than refusing: a hosted endpoint answers an
 // anonymous request with its own 401, which reaches the user as an opaque 502
 // from a backend they did not know was being called without a key.
-func (a *app) ttsEndpoint(r *http.Request, speech config.TTSConfig) (ttsBackend, string) {
+func (a *app) ttsEndpoint(ctx context.Context, userID int64, speech config.TTSConfig) (ttsBackend, string) {
 	configured := strings.TrimSpace(speech.BaseURL)
 
-	// Single-user desktop runs have no authenticated principal; the orchestrator
-	// overlay for user 0 is the right card there, so an error is not fatal.
-	userID, _ := a.requireUserID(r)
-	configuredKey := a.resolveTTSAPIKey(r.Context(), userID, speech.APIKeySecret)
+	configuredKey := a.resolveTTSAPIKey(ctx, userID, speech.APIKeySecret)
 	if strings.TrimSpace(speech.APIKeySecret) != "" && (configuredKey == "" || configured == "") {
 		return ttsBackend{}, "Choose an available tts.apiKeySecret and speech endpoint."
 	}
 	if configured != "" && validateSetupEndpoint(config.ProviderDefault{Auth: "optional"}, configured, configuredKey) != nil {
 		return ttsBackend{}, "Invalid speech endpoint."
 	}
-	orchestrator := a.orchestratorSpecialist(r.Context(), userID)
+	orchestrator := a.orchestratorSpecialist(ctx, userID)
 	providerBase := strings.TrimSpace(orchestrator.BaseURL)
 	providerKey := strings.TrimSpace(orchestrator.APIKey)
 
@@ -344,37 +340,4 @@ func writeSpeechFrame(w http.ResponseWriter, flusher http.Flusher, value any) er
 	}
 	flusher.Flush()
 	return nil
-}
-
-// An HTTP read can split a 16-bit sample anywhere. Hold at most one byte
-// across reads. Never follow cancellation or a partial response with done.
-func streamPCM(ctx context.Context, body io.Reader, rate int, write func(any) error) {
-	buf := make([]byte, 16*1024)
-	carry, seq := 0, 0
-	for ctx.Err() == nil {
-		n, err := body.Read(buf[carry:])
-		if ctx.Err() != nil {
-			return
-		}
-		n += carry
-		size := n &^ 1
-		if size > 0 {
-			if write(map[string]any{"type": "tts_chunk", "bytes": size, "b64": base64.StdEncoding.EncodeToString(buf[:size]), "rate": rate, "seq": seq}) != nil {
-				return
-			}
-			seq++
-		}
-		carry = n - size
-		if carry > 0 {
-			buf[0] = buf[size]
-		}
-		if err != nil {
-			if err == io.EOF && carry == 0 && seq > 0 {
-				_ = write(map[string]any{"type": "done", "rate": rate})
-			} else {
-				_ = write(map[string]any{"type": "error", "error": "Speech stream incomplete."})
-			}
-			return
-		}
-	}
 }

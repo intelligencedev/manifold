@@ -1,8 +1,7 @@
 package agentd
 
 import (
-	"encoding/base64"
-	"net/http"
+	"context"
 	"slices"
 	"sync"
 
@@ -43,101 +42,56 @@ func (h *bornTTSHolder) close() {
 	}
 }
 
-func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsRequest, speech config.TTSConfig) {
+func (a *app) renderBorn(ctx context.Context, req ttsRequest, speech config.TTSConfig, emit func(int, []byte) error) error {
 	a.bornInstaller.mu.Lock()
 	info := inspectBornModelDir(speech.ModelDir)
 	if a.bornInstaller.closed || !info.Ready {
 		a.bornInstaller.mu.Unlock()
-		http.Error(w, "Check voice assets in Settings.", http.StatusServiceUnavailable)
-		return
+		return errVoiceAssets
 	}
 	modelDir := info.ModelDir
 	a.bornTTS.mu.Lock()
 	a.bornInstaller.mu.Unlock()
 	defer a.bornTTS.mu.Unlock()
-	if r.Context().Err() != nil {
-		return
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	if modelDir == managedBornDir() && (a.bornTTS.tts == nil || a.bornTTS.dir != modelDir) {
-		if err := verifyVoiceInstall(r.Context(), modelDir); err != nil {
-			http.Error(w, "Remove and reinstall the voice model in Settings.", 503)
-			return
-		}
-	}
-	tts, err := a.bornTTS.getLocked(modelDir)
-	if err != nil {
-		log.Warn().Msg("born_tts_load_failed")
-		http.Error(w, "The local speech engine could not load.", http.StatusServiceUnavailable)
-		return
-	}
-
 	voice := ttsVoice(req, speech)
 	if voice == "" {
 		voice = "M1"
 	}
-
 	if !slices.Contains(info.Voices, voice) {
-		http.Error(w, "Choose an installed voice.", 422)
-		return
+		return errUnknownVoice
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
+	if modelDir == managedBornDir() && (a.bornTTS.tts == nil || a.bornTTS.dir != modelDir) {
+		if err := verifyVoiceInstall(ctx, modelDir); err != nil {
+			return errVoiceAssets
+		}
 	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
-
-	writeFrame := func(value any) error {
-		if err := r.Context().Err(); err != nil {
+	engine, err := a.bornTTS.getLocked(modelDir)
+	if err != nil {
+		return errVoiceAssets
+	}
+	rate := engine.SampleRate()
+	return engine.SynthesizeStream(req.Text, voice, bornTTSOptions(req, speech), func(wav []float32) error {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return writeSpeechFrame(w, flusher, value)
-	}
-	rate := tts.SampleRate()
-	seq := 0
-	err = tts.SynthesizeStream(req.Text, voice, bornTTSOptions(req, speech),
-		func(wav []float32) error {
-			if ctxErr := r.Context().Err(); ctxErr != nil {
-				return ctxErr // client went away (barge-in); stop synthesizing
+		pcm := supertonic.FloatToPCM16(wav)
+		// Limit each encoded event to less than a 64 KiB line.
+		const limit = 32 << 10
+		for len(pcm) > 0 {
+			if err := ctx.Err(); err != nil {
+				return err
 			}
-			pcm := supertonic.FloatToPCM16(wav)
-			// Sub-chunk so no SSE line grows beyond ~43KB of base64: a whole
-			// sentence group can be megabytes, and line-based consumers often
-			// cap line length (bufio.Scanner defaults to 64KB).
-			const frameBytes = 32 * 1024
-			for off := 0; off < len(pcm); off += frameBytes {
-				end := off + frameBytes
-				if end > len(pcm) {
-					end = len(pcm)
-				}
-				if err := writeFrame(map[string]any{
-					"type":  "tts_chunk",
-					"bytes": end - off,
-					"b64":   base64.StdEncoding.EncodeToString(pcm[off:end]),
-					"rate":  rate,
-					"seq":   seq,
-				}); err != nil {
-					return err
-				}
-				seq++
+			n := min(len(pcm), limit)
+			if err := emit(rate, pcm[:n]); err != nil {
+				return err
 			}
-			return nil
-		})
-	if err != nil {
-		// Headers are already sent; signal failure in-band and omit the done
-		// frame so clients do not mistake a truncated stream for success.
-		log.Warn().Msg("born_tts_synthesize_failed")
-		_ = writeFrame(map[string]any{"type": "error", "error": "Could not synthesize speech."})
-		return
-	}
-	if seq == 0 {
-		_ = writeFrame(map[string]any{"type": "error", "error": "No speech generated."})
-		return
-	}
-	_ = writeFrame(map[string]any{"type": "done", "rate": rate})
+			pcm = pcm[n:]
+		}
+		return nil
+	})
 }
 
 // bornTTSOptions takes each control from the request when the caller supplied a

@@ -37,13 +37,13 @@ import (
 	terminaltool "manifold/internal/tools/terminal"
 	"manifold/internal/tools/textsplitter"
 	transittools "manifold/internal/tools/transit"
-	"manifold/internal/tools/tts"
 	"manifold/internal/tools/utility"
 	"manifold/internal/tools/web"
 	transitdomain "manifold/internal/transit"
 )
 
 type appTooling struct {
+	speech          *speechBinding
 	registry        tools.Registry
 	baseRegistry    tools.Registry
 	cliExecutor     *cli.ExecutorImpl
@@ -107,6 +107,8 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 		exec:             exec,
 		terminalManager:  terminalManager,
 	})
+	speech := &speechBinding{}
+	toolRegistry.Register(speech.tool(cfg.Workdir))
 	registerRAGTools(toolRegistry, mgr, ragOpts)
 	runtimeRAGService := ragservice.New(mgr, ragOpts...)
 	if cfg.Magma.Enabled {
@@ -131,6 +133,7 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	registerImageTool(cfg, httpClient, llm, toolRegistry, imageKey)
 
 	return appTooling{
+		speech:          speech,
 		chromeBrowser:   chromeBrowser,
 		browserChat:     browserChat,
 		safariSessions:  safariSessions,
@@ -192,7 +195,6 @@ func registerBaseTools(opts baseToolOptions) {
 	opts.toolRegistry.Register(pulsetool.New(opts.mgr.Pulse))
 	opts.toolRegistry.Register(llmparallel.New(opts.httpClient, opts.cfg.LLMClient.OpenAI.BaseURL, opts.cfg.LLMClient.OpenAI.Model, opts.cfg.LLMClient.OpenAI.APIKey))
 	opts.toolRegistry.Register(multitool.NewParallel(opts.baseToolRegistry, multitool.WithMaxParallel(opts.cfg.MaxToolParallelism)))
-	opts.toolRegistry.Register(tts.New(*opts.cfg, opts.httpClient))
 }
 
 // Optional retrieval providers are first contacted by an explicit settings

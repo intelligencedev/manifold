@@ -237,6 +237,7 @@ func TestTTSBornEngineLive(t *testing.T) {
 		}},
 		httpClient: http.DefaultClient,
 	}
+	defer a.bornTTS.close()
 	req := httptest.NewRequest(http.MethodPost, "/tts",
 		strings.NewReader(`{"text":"Local speech playback check for Manifold.","totalSteps":5,"speed":1.05}`))
 	rec := httptest.NewRecorder()

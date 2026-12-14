@@ -118,6 +118,11 @@ func BenchmarkOverviewHistory(b *testing.B) {
 		}
 		require.NoError(b, h.write(ctx, now, batch))
 	}
+	// Simulate continuous recorder heartbeats over the retention horizon.
+	_, err = h.db.ExecContext(ctx, `WITH RECURSIVE minutes(at) AS (
+ SELECT ? UNION ALL SELECT at+60 FROM minutes WHERE at<?)
+ INSERT OR IGNORE INTO coverage SELECT at FROM minutes`, now.Add(-30*24*time.Hour).Truncate(time.Minute).Unix(), now.Truncate(time.Minute).Unix())
+	require.NoError(b, err)
 	for _, period := range []string{"24h", "30d"} {
 		b.Run(period, func(b *testing.B) {
 			var times []time.Duration

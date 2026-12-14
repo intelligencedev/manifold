@@ -121,7 +121,7 @@ func TestRetentionMigrationAndCorruptPolicy(t *testing.T) {
 	home := t.TempDir()
 	h, err := openHistory(ctx, home)
 	require.NoError(t, err)
-	for _, q := range []string{"DROP TABLE retention", "PRAGMA user_version=2"} {
+	for _, q := range []string{"DROP TABLE coverage", "DROP TABLE retention", "PRAGMA user_version=2"} {
 		_, err = h.db.ExecContext(ctx, q)
 		require.NoError(t, err)
 	}

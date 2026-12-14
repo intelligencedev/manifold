@@ -24,6 +24,7 @@ type history struct {
 	db      *sql.DB
 	path    string
 	cleaned time.Time
+	sampled time.Time
 	evicted bool
 	days    int
 	paused  bool
@@ -81,7 +82,7 @@ func (h *history) initialize(ctx context.Context) error {
 			return err
 		}
 	}
-	if !(id == historyID && (version >= 1 && version <= 3) || id == 0 && version == 0 && tables == 0) {
+	if !(id == historyID && (version >= 1 && version <= 4) || id == 0 && version == 0 && tables == 0) {
 		return errors.New("unsupported diagnostics database")
 	}
 	for _, q := range []string{"PRAGMA journal_mode=DELETE", "PRAGMA secure_delete=ON", "PRAGMA max_page_count=" + strconv.Itoa(historyBytes/pageSize)} {
@@ -89,7 +90,7 @@ func (h *history) initialize(ctx context.Context) error {
 			return err
 		}
 	}
-	if version == 3 {
+	if version == 4 {
 		return h.loadRetention(ctx)
 	}
 	tx, err := h.db.BeginTx(ctx, nil)
@@ -109,15 +110,21 @@ func (h *history) initialize(ctx context.Context) error {
 		"CREATE INDEX span_trace ON span(trace,at,id)",
 		"CREATE TABLE bucket (at INTEGER, resolution INTEGER, event TEXT, outcome TEXT, family TEXT, usage TEXT, band INTEGER, n INTEGER, input INTEGER, output INTEGER, cached INTEGER, reasoning INTEGER, PRIMARY KEY(at,resolution,event,outcome,family,usage,band)) WITHOUT ROWID",
 	}
-	if version == 1 {
-		ddl = []string{"ALTER TABLE bucket RENAME COLUMN provider TO family"}
-	}
-	if version == 2 {
+	if version > 0 {
 		ddl = nil
-	} else {
+	}
+	if version == 1 {
+		ddl = append(ddl, "ALTER TABLE bucket RENAME COLUMN provider TO family")
+	}
+	if version < 2 {
 		ddl = append(ddl, "CREATE INDEX detail_kind ON detail(json_extract(CAST(line AS TEXT),'$.event'),at,id)")
 	}
-	ddl = append(ddl, "CREATE TABLE retention (id INTEGER PRIMARY KEY CHECK(id=1),days INTEGER NOT NULL CHECK(days IN (1,7,30)), paused INTEGER NOT NULL CHECK(paused IN (0,1)))", "INSERT INTO retention VALUES(1,30,0)", "PRAGMA user_version=3")
+	if version < 3 {
+		ddl = append(ddl, "CREATE TABLE retention (id INTEGER PRIMARY KEY CHECK(id=1),days INTEGER NOT NULL CHECK(days IN (1,7,30)), paused INTEGER NOT NULL CHECK(paused IN (0,1)))", "INSERT INTO retention VALUES(1,30,0)")
+	}
+	// A receipt proves an event happened, not that the writer ran in the
+	// intervening minutes. Start coverage at upgrade without backfilling.
+	ddl = append(ddl, "CREATE TABLE coverage (at INTEGER PRIMARY KEY CHECK(at%60=0))", "PRAGMA user_version=4")
 	for _, q := range ddl {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
@@ -160,6 +167,12 @@ func (h *history) write(ctx context.Context, now time.Time, batch []logRecord) e
 	if err != nil {
 		return err
 	}
+	minute := now.Truncate(time.Minute)
+	if !minute.Equal(h.sampled) {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO coverage(at) VALUES(?) ON CONFLICT DO NOTHING", minute.Unix()); err != nil {
+			return err
+		}
+	}
 	for _, r := range batch {
 		if err := storeRecord(ctx, tx, now, r, h.days, h.paused); err != nil {
 			return err
@@ -168,6 +181,7 @@ func (h *history) write(ctx context.Context, now time.Time, batch []logRecord) e
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	h.sampled = minute
 	h.evicted = pressure
 	if cleanup {
 		h.cleaned = now
@@ -237,6 +251,8 @@ func expire(ctx context.Context, tx *sql.Tx, now time.Time, days int) error {
 		sql    string
 		cutoff int64
 	}{
+		{"DELETE FROM coverage WHERE at<?", oldest.Truncate(time.Minute).Unix()},
+		{"DELETE FROM coverage WHERE at>?", now.Unix()},
 		{"DELETE FROM receipt WHERE at<?", oldest.UnixMicro()},
 		{"DELETE FROM span WHERE at<?", now.Add(-time.Duration(min(3, days)) * 24 * time.Hour).UnixMicro()},
 		{"DELETE FROM detail WHERE at<?", now.Add(-time.Duration(min(7, days)) * 24 * time.Hour).UnixMicro()},

@@ -2,6 +2,7 @@ package observability
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"slices"
@@ -25,28 +26,29 @@ var windows = map[string]struct{ period, step time.Duration }{
 // Snapshot contains observations in one half-open time window. A nil rate
 // or latency means there were too few samples to display the measure.
 type Snapshot struct {
-	Browser        []BrowserSummary `json:"browser"`
-	Tools          []ToolSummary    `json:"tools"`
-	AsOf           time.Time        `json:"asOf"`
-	RequestedStart time.Time        `json:"requestedStart"`
-	Start          time.Time        `json:"start"`
-	Resolution     int              `json:"resolutionSeconds"`
-	Partial        bool             `json:"partial"`
-	Persistent     bool             `json:"persistent"`
-	Degraded       bool             `json:"degraded"`
-	Dropped        uint64           `json:"dropped"`
-	Queued         int              `json:"queued"`
-	Bytes          int64            `json:"bytes"`
-	Oldest         *time.Time       `json:"oldest,omitempty"`
-	Latest         *time.Time       `json:"latest,omitempty"`
-	Runs           Outcomes         `json:"runs"`
-	SuccessRate    *float64         `json:"successRate"`
-	FirstVisible   Latency          `json:"firstVisible"`
-	Providers      []ProviderUsage  `json:"providers"`
-	Measured       Counts           `json:"measured"`
-	Estimated      Counts           `json:"estimated"`
-	Missing        int64            `json:"missingUsage"`
-	Points         []Point          `json:"points"`
+	Coverage       RecordingCoverage `json:"coverage"`
+	Browser        []BrowserSummary  `json:"browser"`
+	Tools          []ToolSummary     `json:"tools"`
+	AsOf           time.Time         `json:"asOf"`
+	RequestedStart time.Time         `json:"requestedStart"`
+	Start          time.Time         `json:"start"`
+	Resolution     int               `json:"resolutionSeconds"`
+	Partial        bool              `json:"partial"`
+	Persistent     bool              `json:"persistent"`
+	Degraded       bool              `json:"degraded"`
+	Dropped        uint64            `json:"dropped"`
+	Queued         int               `json:"queued"`
+	Bytes          int64             `json:"bytes"`
+	Oldest         *time.Time        `json:"oldest,omitempty"`
+	Latest         *time.Time        `json:"latest,omitempty"`
+	Runs           Outcomes          `json:"runs"`
+	SuccessRate    *float64          `json:"successRate"`
+	FirstVisible   Latency           `json:"firstVisible"`
+	Providers      []ProviderUsage   `json:"providers"`
+	Measured       Counts            `json:"measured"`
+	Estimated      Counts            `json:"estimated"`
+	Missing        int64             `json:"missingUsage"`
+	Points         []Point           `json:"points"`
 }
 
 // BrowserSummary counts partial reads and stale failures as subsets.
@@ -78,10 +80,11 @@ type ToolSummary struct {
 }
 
 type Point struct {
-	At           time.Time `json:"at"`
-	Observed     bool      `json:"observed"`
-	Runs         Outcomes  `json:"runs"`
-	FirstVisible Latency   `json:"firstVisible"`
+	Coverage     RecordingCoverage `json:"coverage"`
+	At           time.Time         `json:"at"`
+	Observed     bool              `json:"observed"`
+	Runs         Outcomes          `json:"runs"`
+	FirstVisible Latency           `json:"firstVisible"`
 }
 type Outcomes struct {
 	Ended     int64 `json:"ended"`
@@ -167,15 +170,22 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 	}
 	ctx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
 	defer cancel()
+	// Hold the single history connection for this bounded read so a clear
+	// cannot split the coverage, receipt and event queries across revisions.
+	conn, err := h.db.Conn(ctx)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer conn.Close()
 	var oldest, latest int64
-	if err := h.db.QueryRowContext(ctx, "SELECT coalesce(min(at),0),coalesce(max(at),0) FROM receipt").Scan(&oldest, &latest); err != nil {
+	if err := conn.QueryRowContext(ctx, "SELECT coalesce(min(at),0),coalesce(max(at),0) FROM receipt").Scan(&oldest, &latest); err != nil {
 		return Snapshot{}, err
 	}
 	if oldest > 0 {
 		from, to := time.UnixMicro(oldest).UTC(), time.UnixMicro(latest).UTC()
 		s.Oldest, s.Latest = &from, &to
 	}
-	s.Partial = s.Degraded || s.Dropped != 0 || s.Oldest == nil || s.Oldest.After(start)
+
 	browserHist := map[browserKey]*rollup.Histogram{}
 	toolHist := map[signals.ToolClass]*rollup.Histogram{}
 	hist := make([]*rollup.Histogram, 0, 61)
@@ -183,7 +193,11 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 		s.Points = append(s.Points, Point{At: at})
 		hist = append(hist, rollup.NewDurationHistogram())
 	}
-	rows, err := h.db.QueryContext(ctx, "SELECT at,event,outcome,family,usage,band,n,input,output,cached,reasoning FROM bucket WHERE at>=? AND at<=? ORDER BY at,family", start.Unix(), now.Unix())
+	if err := s.readCoverage(ctx, conn); err != nil {
+		return Snapshot{}, err
+	}
+	s.Partial = s.Degraded || s.Dropped != 0 || s.Coverage.Sampled < s.Coverage.Minutes
+	rows, err := conn.QueryContext(ctx, "SELECT at,event,outcome,family,usage,band,n,input,output,cached,reasoning FROM bucket WHERE at>=? AND at<=? ORDER BY at,family", start.Unix(), now.Unix())
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -302,4 +316,48 @@ func fillBand(h *rollup.Histogram, band int, count int64) {
 	} else {
 		h.Counts[band] += n
 	}
+}
+
+// RecordingCoverage counts distinct UTC minutes in which the diagnostics
+// writer committed, including idle heartbeats. It does not measure uptime.
+type RecordingCoverage struct {
+	Sampled int `json:"sampled"`
+	Minutes int `json:"minutes"`
+}
+
+func (s *Snapshot) readCoverage(ctx context.Context, conn *sql.Conn) error {
+	for i := range s.Points {
+		point := &s.Points[i]
+		duration := min(s.AsOf.Sub(point.At), time.Duration(s.Resolution)*time.Second)
+		point.Coverage.Minutes = int((duration + time.Minute - 1) / time.Minute)
+		s.Coverage.Minutes += point.Coverage.Minutes
+	}
+	start := s.Start.Unix()
+	// At most 61 index ranges. Grouping the entire minute table by a
+	// calculated expression would sort up to 43,201 rows on every refresh.
+	rows, err := conn.QueryContext(ctx, `WITH RECURSIVE periods(i,at) AS (
+  VALUES(0,?1) UNION ALL SELECT i+1,at+?2 FROM periods WHERE i+1<?3
+ )
+ SELECT i,(SELECT count(*) FROM coverage AS c
+  WHERE c.at>=periods.at AND c.at<min(periods.at+?2,?4)) FROM periods`,
+		start, s.Resolution, len(s.Points), s.AsOf.Unix()+1)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var index, count int
+		if err := rows.Scan(&index, &count); err != nil {
+			return err
+		}
+		if index < 0 || index >= len(s.Points) {
+			continue
+		}
+		if count > s.Points[index].Coverage.Minutes {
+			return ErrQuery
+		}
+		s.Points[index].Coverage.Sampled = count
+		s.Coverage.Sampled += count
+	}
+	return rows.Err()
 }

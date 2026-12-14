@@ -73,7 +73,7 @@ func TestUpgradeKeepsCountersAndSeparatesToolClasses(t *testing.T) {
 	require.NoError(t, err)
 	now := time.Now().UTC()
 	require.NoError(t, h.write(t.Context(), now, []logRecord{historyFixture(t, now)}))
-	for _, q := range []string{"DROP TABLE retention", "DROP INDEX detail_kind", "ALTER TABLE bucket RENAME COLUMN family TO provider", "PRAGMA user_version=1"} {
+	for _, q := range []string{"DROP TABLE coverage", "DROP TABLE retention", "DROP INDEX detail_kind", "ALTER TABLE bucket RENAME COLUMN family TO provider", "PRAGMA user_version=1"} {
 		_, err = h.db.ExecContext(t.Context(), q)
 		require.NoError(t, err)
 	}
@@ -139,4 +139,74 @@ func TestBrowserSnapshotAndSupport(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, report, "browser_action")
 	require.NotContains(t, report, "marker")
+}
+
+func TestIdleMinuteCoverageAcrossRestartAndPurge(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	ctx := t.Context()
+	h, err := openHistory(ctx, home)
+	require.NoError(t, err)
+	now := time.Now().UTC().Truncate(time.Minute).Add(-time.Minute)
+	// The backwards jump invalidates the -1 sample. Do not fill that gap
+	// when the clock catches up. Duplicate commits at -4 count once.
+	for _, delta := range []int{-4, -4, -1, -2, 0} {
+		require.NoError(t, h.write(ctx, now.Add(time.Duration(delta)*time.Minute), nil))
+	}
+	require.NoError(t, h.db.Close())
+	h, err = openHistory(ctx, home)
+	require.NoError(t, err)
+	defer h.db.Close()
+	r := makeRecorder()
+	r.history.Store(h)
+	for _, window := range []string{"1h", "24h", "7d", "30d"} {
+		s, err := r.Overview(ctx, window)
+		require.NoError(t, err)
+		require.True(t, s.Partial)
+		require.Equal(t, 3, s.Coverage.Sampled)
+		require.GreaterOrEqual(t, s.Coverage.Minutes, 60)
+		require.Zero(t, s.Runs.Ended)
+		var total, sampled int
+		for _, p := range s.Points {
+			require.False(t, p.Observed)
+			require.LessOrEqual(t, p.Coverage.Sampled, p.Coverage.Minutes)
+			total += p.Coverage.Minutes
+			sampled += p.Coverage.Sampled
+		}
+		require.Equal(t, s.Coverage, RecordingCoverage{Minutes: total, Sampled: sampled})
+	}
+	require.NoError(t, h.change(ctx, now, 0, false, true))
+	require.NoError(t, h.write(ctx, now, nil))
+	s, err := r.Overview(ctx, "1h")
+	require.NoError(t, err)
+	require.Equal(t, 1, s.Coverage.Sampled)
+	require.NoError(t, h.change(ctx, now.Add(25*time.Hour), 1, false, false))
+	s, err = r.Overview(ctx, "7d")
+	require.NoError(t, err)
+	require.Zero(t, s.Coverage.Sampled)
+}
+
+func TestCoverageUpgradeDoesNotInventSamples(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	home := t.TempDir()
+	h, err := openHistory(ctx, home)
+	require.NoError(t, err)
+	now := time.Now().UTC()
+	require.NoError(t, h.write(ctx, now, []logRecord{historyFixture(t, now)}))
+	for _, q := range []string{"DROP TABLE coverage", "PRAGMA user_version=3"} {
+		_, err = h.db.ExecContext(ctx, q)
+		require.NoError(t, err)
+	}
+	require.NoError(t, h.db.Close())
+	h, err = openHistory(ctx, home)
+	require.NoError(t, err)
+	defer h.db.Close()
+	r := makeRecorder()
+	r.history.Store(h)
+	s, err := r.Overview(ctx, "1h")
+	require.NoError(t, err)
+	require.NotNil(t, s.Latest)
+	require.Zero(t, s.Coverage.Sampled)
+	require.True(t, s.Partial)
 }

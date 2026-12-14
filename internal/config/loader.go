@@ -83,6 +83,23 @@ func loadWithLocations(launchMode string, loc profile.Locations) (Config, error)
 			return Config{}, errors.New("selected database is unavailable. Choose the previous database in recovery")
 		}
 		cfg.Databases.SQLite.Path = path
+	} else if loc.ConfiguredPath != "" {
+		// A prepared rollback must never silently create an empty database
+		// or follow a legacy setting that changed after confirmation.
+		path := strings.TrimSpace(cfg.Databases.SQLite.Path)
+		if path != loc.ConfiguredPath {
+			return Config{}, errors.New("previous database location changed. Choose a verified database in recovery")
+		}
+		if strings.HasPrefix(path, "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return Config{}, errors.New("previous database location unavailable")
+			}
+			path = filepath.Join(home, strings.TrimPrefix(path, "~/"))
+		}
+		if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return Config{}, errors.New("previous database unavailable. Choose a verified database in recovery")
+		}
 	}
 	if loc.Workdir != "" {
 		cfg.Workdir = loc.Workdir

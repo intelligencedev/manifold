@@ -214,10 +214,15 @@ func (b *Backups) Restore(ctx context.Context) (bool, error) {
 	next := current
 	next.Database = "restored-" + uuid.NewString() + ".db"
 	next.Previous = profile.ActiveLocations().Database
+	next.ConfiguredPath = ""
 	if next.Previous == "" {
-		next.Previous = "manifold.db"
-		if original, e := config.ConfiguredDatabase(); e != nil || original != "" {
-			next.Previous = "configured"
+		original, err := config.ConfiguredDatabase()
+		if err == nil {
+			next.Previous = "manifold.db"
+			if path := strings.TrimSpace(original); path != "" {
+				next.Previous = "configured"
+				next.ConfiguredPath = path
+			}
 		}
 	}
 	dest := filepath.Join(root, next.Database)
@@ -250,6 +255,7 @@ func (b *Backups) Rollback(ctx context.Context) (bool, error) {
 	target := next
 	if next.Database != active.Database {
 		target.Database, target.Previous = active.Database, active.Previous
+		target.ConfiguredPath = active.ConfiguredPath
 	} else {
 		if active.Previous == "" {
 			return false, errLocation
@@ -258,13 +264,15 @@ func (b *Backups) Rollback(ctx context.Context) (bool, error) {
 		if err != nil {
 			return false, errLocation
 		}
+		target.ConfiguredPath = ""
 		previous := active.Previous
 		path := filepath.Join(root, active.Previous)
 		if previous == "configured" {
 			original, e := config.ConfiguredDatabase()
-			if e != nil || original == "" {
+			if e != nil || strings.TrimSpace(original) == "" {
 				return false, errLocation
 			}
+			target.ConfiguredPath = strings.TrimSpace(original)
 			cfg, e := sqlite.NormalizeConfig(sqlite.Config{Path: original})
 			if e != nil {
 				return false, errLocation

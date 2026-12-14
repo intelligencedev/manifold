@@ -15,7 +15,10 @@ import (
 type Locations struct {
 	Database string `json:"database"`
 	Previous string `json:"previous"`
-	Workdir  string `json:"workdir"`
+	// ConfiguredPath is a guard, never an additional source of database
+	// paths. It pins the legacy location across restore and rollback.
+	ConfiguredPath string `json:"configuredPath,omitempty"`
+	Workdir        string `json:"workdir"`
 }
 
 const locationsFile = "locations-v1.json"

@@ -22,10 +22,6 @@ jobs:
   test:
     name: Test & Lint (Go matrix)
     runs-on: [self-hosted, Linux, X64, cross-compile, target-darwin-arm64]
-    env:
-      # Linux is checked for portability only and has no GTK packages. This tag
-      # lets the Wails packages compile without them.
-      GOFLAGS: -tags=purego
     strategy:
       matrix:
         go-version: [1.26.3]
@@ -47,44 +43,40 @@ jobs:
         with:
           go-version: ${{ matrix.go-version }}
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Ensure modules tidy
-        run: go mod tidy -diff
+        run: make tidy-check
 
       - name: Check formatting (gofmt)
-        run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            echo "gofmt found unformatted files:" && echo "$unformatted"
-            exit 1
-          fi
+        run: make fmt-check
 
       - name: Check imports (goimports)
-        run: |
-          bad=$(go tool goimports -l .)
-          if [ -n "$bad" ]; then
-            echo "goimports found files with import issues:" && echo "$bad"
-            exit 1
-          fi
+        run: make imports-check
 
       - name: Run go vet
-        run: go vet ./...
+        run: make vet
 
       - name: Install golangci-lint
         run: |
           mkdir -p "${{ runner.temp }}/bin"
           curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "${{ runner.temp }}/bin" v2.12.2
+          echo "${{ runner.temp }}/bin" >> "$GITHUB_PATH"
 
       - name: Run golangci-lint
-        run: ${{ runner.temp }}/bin/golangci-lint run --timeout=5m
+        run: make lint
 
       - name: Run tests (race, coverage)
-        # The app's main package does not link with both purego and the race
-        # detector. The macOS and Windows jobs test it.
-        run: |
-          go test -race -coverprofile=coverage.out $(go list ./... | grep -v '/cmd/manifold-desktop$')
+        run: make test
 
       - name: Run Forge harness scenarios
         run: make test-forge-harness
+
+      - name: Run Chrome extension tests
+        run: make test-extension
 
       - name: Upload coverage
         uses: actions/upload-artifact@v4

@@ -40,7 +40,16 @@ ifeq ($(shell go env GOOS),darwin)
 DESKTOP_CGO_LDFLAGS += -framework UniformTypeIdentifiers
 endif
 
-.PHONY: all help fmt fmt-check imports-check vet lint test test-forge-harness test-mass modernize modernize-diff ci build cross checksums tools clean build-tui frontend openapi
+TEST_PACKAGES := ./...
+ifeq ($(shell go env GOOS),linux)
+# Linux is checked for portability only. The purego tag lets the Wails packages
+# compile without GTK, but the app's main package then cannot link with the race
+# detector. macOS and Windows test it.
+export GOFLAGS := $(strip $(shell go env GOFLAGS) -tags=purego)
+TEST_PACKAGES := $$(go list ./... | grep -v '/cmd/manifold-desktop$$')
+endif
+
+.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-forge-harness test-extension test-mass modernize modernize-diff ci build cross checksums tools clean build-tui frontend openapi
 .PHONY: sonar sonar-up sonar-down sonar-scan
 .PHONY: dev dev-backend dev-frontend dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
 
@@ -52,10 +61,12 @@ help:
 	@echo "  make fmt                # format code with gofmt"
 	@echo "  make fmt-check          # check formatting"
 	@echo "  make imports-check      # check imports with goimports"
+	@echo "  make tidy-check         # check that go.mod and go.sum are tidy"
 	@echo "  make vet                # run go vet"
 	@echo "  make lint               # run golangci-lint"
 	@echo "  make test               # run tests with -race and generate coverage.out"
 	@echo "  make test-forge-harness # run deterministic Forge harness scenario tests"
+	@echo "  make test-extension     # run the Chrome extension's offline tests"
 	@echo "  make test-mass          # run deterministic MASS loop tests (internal/mass)"
 	@echo "  make test-desktop-native # drive the compiled desktop app in this session"
 	@echo "  make modernize-diff     # preview Go modernizer changes"
@@ -82,7 +93,7 @@ help:
 	@echo "  make openapi            # generate docs/openapi/openapi.json"
 	@echo "  make cross              # build all platforms (tar/zip) into $(DIST)/"
 	@echo "  make checksums          # generate SHA256 checksums for artifacts in $(DIST)/"
-	@echo "  make ci                 # run CI checks (fmt-check, imports-check, vet, lint, test)"
+	@echo "  make ci                 # run the Go, native binding and extension checks that CI runs"
 	@echo "  make clean              # clean $(DIST) and coverage.out"
 	@echo ""
 	@echo "Dev mode (hot-reload frontend + live backend):"
@@ -106,15 +117,16 @@ fmt:
 	gofmt -w .
 
 fmt-check:
-	@unformatted=$$(gofmt -l .); if [ -n "$$unformatted" ]; then echo "gofmt needs to be run on:"; echo "$$unformatted"; exit 1; fi
+	@unformatted=$$(gofmt -l .) || exit $$?; if [ -n "$$unformatted" ]; then echo "gofmt needs to be run on:"; echo "$$unformatted"; exit 1; fi
 
 imports-check:
 	@missing=$$(go tool goimports -l .) || exit $$?; if [ -n "$$missing" ]; then echo "goimports needs to be run on:"; echo "$$missing"; exit 1; fi
 
+tidy-check:
+	go mod tidy -diff
+
 vet:
-	@echo "Running go vet (excluding tmp/)..."
-	@go vet $$(go list ./... | grep -v '/tmp/') 2>&1 | grep -v "error generated" | grep -v "^\s*|" | grep -v "^$$" || true
-	@echo "go vet completed"
+	go vet ./...
 
 lint:
 	@if ! command -v golangci-lint >/dev/null 2>&1; then \
@@ -124,11 +136,15 @@ lint:
 
 test:
 	@echo "Running tests with race detector and coverage"
-	go test -race -coverprofile=coverage.out ./...
+	go test -race -coverprofile=coverage.out $(TEST_PACKAGES)
 
 test-forge-harness:
 	@echo "Running deterministic Forge harness scenario tests"
 	go test ./internal/agent -run TestForgeHarnessScenarios
+
+# Protocol and permission rules, without a browser.
+test-extension:
+	cd extensions/browser && node --test tests/*.test.js
 
 test-mass:
 	@echo "Running deterministic MASS loop tests"
@@ -196,7 +212,7 @@ sonar-scan: sonar-up
 
 sonar: sonar-scan
 
-ci: fmt-check imports-check vet lint test
+ci: tidy-check fmt-check imports-check vet lint bindings-check test test-forge-harness test-extension
 	@echo "CI checks passed"
 
 # Build binaries for host platform. Builds each cmd/* directory (if present)

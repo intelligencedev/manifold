@@ -1,4 +1,3 @@
 #!/usr/bin/env bash
 set -euo pipefail
-echo "lint stub"
-
+exec make -C "$(dirname "${BASH_SOURCE[0]}")/.." lint

@@ -129,6 +129,12 @@ test.describe("native-quality shell", () => {
       size: { width: 1024, height: 768 },
     },
     {
+      name: "settings-models-1024",
+      route: "/settings?section=llm",
+      theme: "orbital-cobalt",
+      size: { width: 1024, height: 768 },
+    },
+    {
       name: "settings-paper-1440",
       route: "/settings",
       theme: "orbital-ceramic",
@@ -138,7 +144,11 @@ test.describe("native-quality shell", () => {
     test(`visual fixture ${fixture.name}`, async ({ page }) => {
       await page.setViewportSize(fixture.size);
       await stabilize(page, fixture.theme);
-      await page.goto(`${fixture.route}?uiTheme=${fixture.theme}`);
+      const separator = fixture.route.includes("?") ? "&" : "?";
+      await page.goto(`${fixture.route}${separator}uiTheme=${fixture.theme}`);
+      if (fixture.name === "settings-models-1024") {
+        await expect(page.getByRole("group", { name: "Primary model" })).toBeVisible();
+      }
       await expect(page.locator("[data-host='web']")).toBeVisible();
       await page.waitForLoadState("networkidle");
       await expect(page).toHaveScreenshot(`${fixture.name}.png`, {

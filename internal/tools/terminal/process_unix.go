@@ -38,13 +38,12 @@ func startProcessPTY(cmd *exec.Cmd, rows, cols int) (*os.File, *os.File, error) 
 	return master, slave, nil
 }
 
-// On Darwin pty.Open wraps a blocking descriptor. Closing a blocking file
+// The terminal ioctls leave the master blocking, on Darwin from the start and
+// on Linux because they go through File.Fd. A deadline can still be set on the
+// Linux file, so that says nothing about the mode. Closing a blocking file
 // cannot interrupt a Read when a descendant still owns a slave. Register a
-// nonblocking descriptor with the Go poller after all terminal ioctls.
+// nonblocking descriptor with the Go poller after the last ioctl.
 func pollableMaster(master *os.File) (*os.File, error) {
-	if err := master.SetReadDeadline(time.Time{}); err == nil {
-		return master, nil
-	}
 	fd, err := unix.FcntlInt(master.Fd(), unix.F_DUPFD_CLOEXEC, 0)
 	if err != nil {
 		return master, err

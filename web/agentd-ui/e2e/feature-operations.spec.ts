@@ -193,3 +193,80 @@ test("settings search reaches local controls by keyboard without losing the curr
     page.getByRole("heading", { name: "Diagnostics", exact: true }).first(),
   ).toBeVisible();
 });
+
+test("Pulse reports failed pauses, survives reopen, and tracks a manual run by keyboard", async ({
+  page,
+}) => {
+  await useDesktop(page, "/pulse");
+  const task = {
+    id: "digest",
+    title: "Local digest",
+    prompt: "Check the local schedule",
+    scheduleType: "interval",
+    intervalSeconds: 900,
+    intervalHuman: "15 minutes",
+    scheduleLabel: "Every 15 minutes",
+    enabled: true,
+    due: true,
+    createdAt: "2026-12-14T10:00:00Z",
+    updatedAt: "2026-12-14T10:00:00Z",
+  };
+  let failPause = true;
+  const changes: string[] = [];
+  await page.route(/\/api\/pulse\/tasks(?:\/.*)?$/, async (route) => {
+    const request = route.request();
+    if (request.method() === "GET")
+      return route.fulfill({ json: { tasks: [task] } });
+    const path = new URL(request.url()).pathname;
+    changes.push(request.method() + " " + path);
+    if (path.endsWith("/disable")) {
+      if (failPause) {
+        failPause = false;
+        return route.fulfill({
+          status: 503,
+          json: { error: "private failure" },
+        });
+      }
+      task.enabled = false;
+    } else if (path.endsWith("/enable")) task.enabled = true;
+    else if (path.endsWith("/run-now"))
+      Object.assign(task, {
+        activeRunStatus: "running",
+        activeRunId: "run-17",
+      });
+    else return route.fulfill({ status: 404 });
+    return route.fulfill({ json: task });
+  });
+  await page.goto("/pulse");
+  const pause = page.getByRole("button", { name: "Disable", exact: true });
+  const resume = page.getByRole("button", { name: "Enable", exact: true });
+  const run = page.getByRole("button", { name: "Run now", exact: true });
+  await pause.press("Enter");
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Could not pause" }),
+  ).toBeVisible({ timeout: 4000 });
+  await expect(page.getByText("private failure")).toHaveCount(0);
+  await pause.press("Space");
+  await expect(resume).toBeVisible();
+  await expect(run).toBeDisabled();
+  await expect(page.getByText("Could not pause", { exact: false })).toHaveCount(
+    0,
+  );
+  await page.reload();
+  await expect(run).toBeDisabled();
+  await resume.press("Enter");
+  await expect(run).toBeEnabled();
+  await run.press("Enter");
+  await expect(
+    page.getByRole("progressbar", { name: "Local digest is running" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Running…" })).toBeDisabled();
+  await expect(
+    page.getByRole("link", { name: "Durable run: run-17" }),
+  ).toBeVisible();
+  expect(changes).toEqual(
+    ["disable", "disable", "enable", "run-now"].map(
+      (action) => "POST /api/pulse/tasks/digest/" + action,
+    ),
+  );
+});

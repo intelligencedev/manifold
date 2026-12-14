@@ -118,7 +118,12 @@ function taskDurableRunId(task: PulseTask) {
   return task.activeRunId || task.lastRunId || "";
 }
 
-const { data: tasks, isPending: tasksLoading } = useQuery({
+const {
+  data: tasks,
+  isPending: tasksLoading,
+  isError: tasksFailed,
+  refetch,
+} = useQuery({
   queryKey: ["pulse-tasks"],
   queryFn: listPulseTasks,
   refetchInterval: computed(() => (fastTaskPolling.value ? 2_000 : 10_000)),
@@ -245,25 +250,19 @@ const deleteMutation = useMutation({
   },
 });
 
-const enableMutation = useMutation({
-  mutationFn: (id: string) => {
+const toggleMutation = useMutation({
+  mutationFn: ({ id, enabled }: PulseTask) => {
     togglePending.value.add(id);
-    return setPulseTaskEnabled(id, true);
+    mutErr.value = null;
+    return setPulseTaskEnabled(id, !enabled);
   },
   onSuccess: writeTaskToCache,
-  onSettled: (_data, _error, id) => {
-    togglePending.value.delete(id);
-    invalidateTasks();
+  onError: (_error, { enabled }) => {
+    mutErr.value = enabled
+      ? "Could not pause the schedule. Check its latest state and retry."
+      : "Could not resume the schedule. Check its latest state and retry.";
   },
-});
-
-const disableMutation = useMutation({
-  mutationFn: (id: string) => {
-    togglePending.value.add(id);
-    return setPulseTaskEnabled(id, false);
-  },
-  onSuccess: writeTaskToCache,
-  onSettled: (_data, _error, id) => {
+  onSettled: (_data, _error, { id }) => {
     togglePending.value.delete(id);
     invalidateTasks();
   },
@@ -295,6 +294,7 @@ async function startRun(task: PulseTask) {
 
 const runMutation = useMutation({
   mutationFn: ({ id, reviewRunId }: PulseTask) => {
+    mutErr.value = null;
     runPending.value.add(id);
     return reviewRunId ? runPulseTaskNow(id, reviewRunId) : runPulseTaskNow(id);
   },
@@ -418,8 +418,9 @@ async function submitCreate() {
   mutErr.value = null;
   try {
     await createMutation.mutateAsync();
-  } catch (e: unknown) {
-    mutErr.value = e instanceof Error ? e.message : "Failed";
+  } catch {
+    mutErr.value =
+      "Could not create the task. Check its latest state before retrying.";
   }
 }
 
@@ -430,8 +431,9 @@ async function submitPatch(id: string) {
     const patch = changedTaskFields(selectedTask.value, editDraft.value);
     if (Object.keys(patch).length === 0) return;
     await patchMutation.mutateAsync({ id, patch });
-  } catch (e: unknown) {
-    mutErr.value = e instanceof Error ? e.message : "Failed";
+  } catch {
+    mutErr.value =
+      "Could not update the task. Check its latest state before retrying.";
   }
 }
 
@@ -445,8 +447,9 @@ async function doDelete(id: string) {
   mutErr.value = null;
   try {
     await deleteMutation.mutateAsync(id);
-  } catch (e: unknown) {
-    mutErr.value = e instanceof Error ? e.message : "Failed";
+  } catch {
+    mutErr.value =
+      "Could not delete the task. Check its latest state before retrying.";
   }
 }
 </script>
@@ -466,9 +469,21 @@ async function doDelete(id: string) {
         <!-- error banner -->
         <div
           v-if="mutErr"
+          role="alert"
           class="mb-4 rounded-md border border-danger/50 bg-danger/10 px-4 py-2 text-xs text-danger-foreground"
         >
           {{ mutErr }}
+        </div>
+
+        <div
+          v-if="tasksFailed"
+          role="alert"
+          class="mb-4 text-sm text-danger-foreground"
+        >
+          Unable to refresh schedules. Check their status before running a task.
+          <button type="button" class="underline" @click="refetch()">
+            Retry
+          </button>
         </div>
 
         <!-- new task button / form -->
@@ -624,7 +639,10 @@ async function doDelete(id: string) {
           Loading tasks…
         </div>
 
-        <p v-else-if="!tasks?.length" class="text-xs text-faint-foreground">
+        <p
+          v-else-if="!tasksFailed && !tasks?.length"
+          class="text-xs text-faint-foreground"
+        >
           No scheduled tasks yet. Create one to run an agent prompt on a
           schedule.
         </p>
@@ -642,9 +660,8 @@ async function doDelete(id: string) {
             v-for="task in tasks"
             :key="task.id"
             :padded="false"
-            role="button"
-            tabindex="0"
-            :aria-pressed="selectedTaskId === task.id"
+            role="group"
+            :aria-label="task.title"
             :class="[
               'flex cursor-pointer flex-col gap-0 overflow-hidden transition-shadow',
               isPulseRunActive(task) ? 'pulse-card-running' : '',
@@ -652,8 +669,6 @@ async function doDelete(id: string) {
               selectedTaskId === task.id ? 'pulse-card-selected' : '',
             ]"
             @click="selectTask(task)"
-            @keydown.enter.prevent="selectTask(task)"
-            @keydown.space.prevent="selectTask(task)"
           >
             <!-- in-flight runs get an indeterminate progress rail -->
             <div
@@ -799,7 +814,7 @@ async function doDelete(id: string) {
                 type="button"
                 class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-warning/50 hover:text-warning disabled:opacity-50"
                 :disabled="togglePending.has(task.id)"
-                @click.stop="disableMutation.mutate(task.id)"
+                @click.stop="toggleMutation.mutate(task)"
               >
                 Disable
               </button>
@@ -808,7 +823,7 @@ async function doDelete(id: string) {
                 type="button"
                 class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-success/50 hover:text-success disabled:opacity-50"
                 :disabled="togglePending.has(task.id)"
-                @click.stop="enableMutation.mutate(task.id)"
+                @click.stop="toggleMutation.mutate(task)"
               >
                 Enable
               </button>
@@ -822,6 +837,8 @@ async function doDelete(id: string) {
                     : 'border-border/50 text-subtle-foreground hover:border-accent/50 hover:text-accent'
                 "
                 :disabled="
+                  togglePending.has(task.id) ||
+                  tasksFailed ||
                   runPending.has(task.id) ||
                   isPulseRunActive(task) ||
                   !task.enabled
@@ -836,6 +853,7 @@ async function doDelete(id: string) {
               <button
                 type="button"
                 class="rounded-md border border-border/50 px-2.5 py-1 text-[11px] font-semibold text-subtle-foreground transition hover:border-border hover:text-foreground"
+                :aria-pressed="selectedTaskId === task.id"
                 @click.stop="selectTask(task)"
               >
                 Edit

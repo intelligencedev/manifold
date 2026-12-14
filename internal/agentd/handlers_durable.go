@@ -5,80 +5,53 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
-	"strconv"
-	"strings"
-	"time"
 
 	durableapi "manifold/internal/agentd/durableapi"
 	"manifold/internal/durable"
 )
 
+// authorizeOwner names the account a private route acts for. When it cannot,
+// it answers 401, with a sign-in challenge while account sign-in is still
+// configured, and reports false. Resource adapters receive it as Authorize so
+// that this policy has one owner.
+func (a *app) authorizeOwner(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	userID, err := a.requireUserID(r)
+	if err == nil {
+		return userID, true
+	}
+	if a.cfg.Auth.Enabled {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="sio"`)
+	}
+	http.Error(w, "unauthorized", http.StatusUnauthorized)
+	return 0, false
+}
+
+func (a *app) durableAPIDeps() durableapi.Deps {
+	return durableapi.Deps{
+		Client:     a.durableClient,
+		Store:      a.durableStore,
+		Registry:   a.durableRegistry,
+		Authorize:  a.authorizeOwner,
+		Cancel:     a.cancelDurableTask,
+		WriteJSON:  writeJSON,
+		WriteError: writeDurableError,
+	}
+}
+
 func (a *app) durableTasksHandler() http.HandlerFunc {
-	return durableapi.TasksHandler(durableapi.Deps{
-		Client: a.durableClient, Store: a.durableStore, Registry: a.durableRegistry, RequireUserID: a.requireUserID,
-		AuthEnabled: func() bool { return a.cfg != nil && a.cfg.Auth.Enabled }, WriteJSON: writeJSON, WriteError: writeDurableError,
-	})
-}
-
-func durableTaskEventListFilterFromQuery(values url.Values) (durable.EventListFilter, error) {
-	filter := durable.EventListFilter{Limit: durable.DefaultEventListLimit}
-	if rawLimit := strings.TrimSpace(values.Get("limit")); rawLimit != "" {
-		limit, err := strconv.Atoi(rawLimit)
-		if err != nil || limit <= 0 {
-			return durable.EventListFilter{}, errors.New("invalid limit")
-		}
-		if limit > durable.MaxEventListLimit {
-			limit = durable.MaxEventListLimit
-		}
-		filter.Limit = limit
-	}
-	after, hasAfter, err := parseOptionalSequence(values.Get("after"))
-	if err != nil {
-		return durable.EventListFilter{}, err
-	}
-	before, hasBefore, err := parseOptionalSequence(values.Get("before"))
-	if err != nil {
-		return durable.EventListFilter{}, err
-	}
-	if hasAfter && hasBefore {
-		return durable.EventListFilter{}, errors.New("after and before are mutually exclusive")
-	}
-	filter.AfterSequence = after
-	filter.BeforeSequence = before
-	return filter, nil
-}
-
-func parseOptionalSequence(raw string) (int64, bool, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return 0, false, nil
-	}
-	seq, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || seq < 0 {
-		return 0, false, errors.New("invalid sequence")
-	}
-	return seq, true, nil
+	return durableapi.TasksHandler(a.durableAPIDeps())
 }
 
 func (a *app) durableTaskDetailHandler() http.HandlerFunc {
-	return durableapi.TaskDetailHandler(durableapi.TaskDetailDeps{
-		Deps: durableapi.Deps{Client: a.durableClient, Store: a.durableStore, Registry: a.durableRegistry, RequireUserID: a.requireUserID, AuthEnabled: func() bool { return a.cfg != nil && a.cfg.Auth.Enabled }, WriteJSON: writeJSON, WriteError: writeDurableError},
-		GetTask: func(ctx context.Context, userID int64, taskID string) (durable.Task, bool, error) {
-			if a.durableStore == nil {
-				return durable.Task{}, false, durable.ErrNotFound
-			}
-			return a.durableStore.GetTask(ctx, userID, taskID)
-		},
-		ServeEvents: a.serveDurableTaskEvents,
-		Cancel:      a.cancelDurableTask,
-		Retry: func(ctx context.Context, userID int64, taskID string, resetCheckpoints bool) (durable.Task, error) {
-			if a.durableClient == nil {
-				return durable.Task{}, durable.ErrNotFound
-			}
-			return a.durableClient.Retry(ctx, userID, taskID, resetCheckpoints)
-		},
-	})
+	return durableapi.TaskDetailHandler(a.durableAPIDeps())
+}
+
+func (a *app) durableEventsHandler() http.HandlerFunc {
+	return durableapi.EventsHandler(a.durableAPIDeps())
+}
+
+func (a *app) durableQueuesHandler() http.HandlerFunc {
+	return durableapi.QueuesHandler(a.durableAPIDeps())
 }
 
 func (a *app) cancelDurableTask(ctx context.Context, userID int64, taskID string) error {
@@ -100,82 +73,6 @@ func (a *app) cancelDurableTask(ctx context.Context, userID int64, taskID string
 	// have no such prompts and this is a no-op for them.
 	a.cancelOpenDurableChatInputRequests(ctx, userID, taskID, "Run cancelled")
 	return nil
-}
-
-func (a *app) durableEventsHandler() http.HandlerFunc {
-	return durableapi.EventsHandler(a.durableAPIHandlerDeps())
-}
-
-func (a *app) durableQueuesHandler() http.HandlerFunc {
-	return durableapi.QueuesHandler(a.durableAPIHandlerDeps())
-}
-
-func (a *app) durableAPIHandlerDeps() durableapi.Deps {
-	return durableapi.Deps{Client: a.durableClient, Store: a.durableStore, Registry: a.durableRegistry, RequireUserID: a.requireUserID, AuthEnabled: func() bool { return a.cfg != nil && a.cfg.Auth.Enabled }, WriteJSON: writeJSON, WriteError: writeDurableError}
-}
-
-func (a *app) serveDurableTaskEvents(w http.ResponseWriter, r *http.Request, userID int64, taskID string) {
-	if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream") {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		fl, ok := w.(http.Flusher)
-		if !ok {
-			http.Error(w, "streaming not supported", http.StatusInternalServerError)
-			return
-		}
-		var seq int64
-		ticker := time.NewTicker(500 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			events, status, found, err := a.durableClient.ListEvents(r.Context(), userID, taskID, seq)
-			if err != nil {
-				writeDurableSSE(w, fl, map[string]any{"error": err.Error()})
-				return
-			}
-			if !found {
-				http.Error(w, "task not found", http.StatusNotFound)
-				return
-			}
-			for _, ev := range events {
-				if ev.Sequence > seq {
-					seq = ev.Sequence
-				}
-				writeDurableSSE(w, fl, ev)
-			}
-			if durableTaskStatusTerminal(status) {
-				return
-			}
-			select {
-			case <-r.Context().Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}
-	filter, err := durableTaskEventListFilterFromQuery(r.URL.Query())
-	if err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	page, err := a.durableClient.ListEventsPage(r.Context(), userID, taskID, filter)
-	if err != nil {
-		writeDurableError(w, err)
-		return
-	}
-	if !page.Found {
-		http.Error(w, "task not found", http.StatusNotFound)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"task_id":         taskID,
-		"status":          page.Status,
-		"events":          page.Events,
-		"limit":           page.Limit,
-		"first_sequence":  page.FirstSequence,
-		"last_sequence":   page.LastSequence,
-		"has_more_before": page.HasMoreBefore,
-		"has_more_after":  page.HasMoreAfter,
-	})
 }
 
 func durableTaskStatusTerminal(status durable.TaskStatus) bool {

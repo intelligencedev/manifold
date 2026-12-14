@@ -44,10 +44,15 @@ type Attempt struct {
 // usage include only entries whose time lies in the window; the gauges and
 // the memory of what was already seen follow every entry.
 type Summary struct {
-	window       Interval
-	SleepStarts  uint64
-	Wakes        uint64
-	SleepSeconds *Histogram
+	window           Interval
+	Hides            uint64
+	Shows            uint64
+	Handoffs         uint64
+	TrayFailures     uint64
+	ShutdownsStarted uint64
+	SleepStarts      uint64
+	Wakes            uint64
+	SleepSeconds     *Histogram
 
 	// RunsStarted counts runs by acceptance time.
 	RunsStarted uint64
@@ -147,6 +152,26 @@ func (s *Summary) Apply(e signals.Entry) {
 	run := e.Correlation.RunID
 
 	switch event := e.Event.(type) {
+	case signals.WindowHidden:
+		if counted {
+			s.Hides++
+		}
+	case signals.WindowShown:
+		if counted {
+			s.Shows++
+		}
+	case signals.LaunchForwarded:
+		if counted {
+			s.Handoffs++
+		}
+	case signals.TrayUnavailable:
+		if counted {
+			s.TrayFailures++
+		}
+	case signals.ShutdownStarted:
+		if counted {
+			s.ShutdownsStarted++
+		}
 	case signals.SleepStarted:
 		if counted {
 			s.SleepStarts++

@@ -25,6 +25,7 @@ import (
 	"manifold/internal/desktopauth"
 	"manifold/internal/desktopdiscovery"
 	"manifold/internal/profile"
+	"manifold/internal/signals"
 )
 
 const (
@@ -127,6 +128,9 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 	}
 
 	if backend := h.backend; backend != nil {
+		if recorder := backend.LocalDiagnostics(); recorder != nil {
+			h.shell.setRecorder(recorder)
+		}
 		h.app.Event.RegisterApplicationEventHook(events.Common.SystemWillSleep, func(*application.ApplicationEvent) { backend.SetSystemSleeping(true) })
 		h.app.Event.RegisterApplicationEventHook(events.Common.SystemDidWake, func(*application.ApplicationEvent) { backend.SetSystemSleeping(false) })
 	}
@@ -229,6 +233,7 @@ func (h *host) options() application.Options {
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: instanceID,
 			OnSecondInstanceLaunch: func(launch application.SecondInstanceData) {
+				h.shell.record(signals.LaunchForwarded{})
 				for _, argument := range launch.Args {
 					if h.navigation.OpenURL(argument) {
 						break

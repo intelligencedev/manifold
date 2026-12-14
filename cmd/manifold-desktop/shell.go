@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"sync"
 	"sync/atomic"
@@ -10,6 +11,7 @@ import (
 
 	"manifold/internal/desktop"
 	"manifold/internal/desktop/ui"
+	"manifold/internal/signals"
 )
 
 const (
@@ -30,13 +32,31 @@ type nativeShell struct {
 	store      *desktop.WindowStateStore // nil when the geometry cannot be saved
 	state      desktop.WindowState       // geometry at launch
 
-	mu     sync.Mutex
-	app    *application.App // set together with window
-	window *application.WebviewWindow
+	mu       sync.Mutex
+	recorder signals.Recorder
+	app      *application.App // set together with window
+	window   *application.WebviewWindow
 }
 
 func newNativeShell(store *desktop.WindowStateStore, state desktop.WindowState) *nativeShell {
 	return &nativeShell{store: store, state: state}
+}
+
+func (s *nativeShell) setRecorder(recorder signals.Recorder) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.quitting.Load() {
+		s.recorder = recorder
+	}
+}
+
+func (s *nativeShell) record(event signals.Event) {
+	s.mu.Lock()
+	recorder := s.recorder
+	s.mu.Unlock()
+	if recorder != nil {
+		recorder.Record(context.Background(), event)
+	}
 }
 
 // open creates the window and restores its geometry. The app must be running,
@@ -72,6 +92,7 @@ func (s *nativeShell) open(app *application.App, goos string) *application.Webvi
 	s.app, s.window = app, window
 	s.mu.Unlock()
 	window.Show()
+	s.record(signals.WindowShown{})
 	return window
 }
 
@@ -109,7 +130,12 @@ func (s *nativeShell) close() {
 	s.mu.Lock()
 	window := s.window
 	s.window = nil
+	recorder := s.recorder
+	s.recorder = nil
 	s.mu.Unlock()
+	if recorder != nil {
+		recorder.Record(context.Background(), signals.ShutdownStarted{})
+	}
 	s.save(window)
 }
 
@@ -149,6 +175,7 @@ func (s *nativeShell) activate() {
 		app.Show()
 		window.UnMinimise()
 		window.Show()
+		s.record(signals.WindowShown{})
 		window.Focus()
 		app.Event.Emit(visibilityEvent, true)
 	})

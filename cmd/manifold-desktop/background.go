@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"manifold/internal/desktop"
+	"manifold/internal/signals"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -45,7 +46,9 @@ func (s *nativeShell) installTray(app *application.App, goos string) {
 func (s *nativeShell) hostWarning(message string) {
 	lower := strings.ToLower(message)
 	if strings.Contains(lower, "systray") || strings.Contains(lower, "shellnotifyicon") || strings.Contains(lower, "system tray") {
-		s.trayFailed.Store(true)
+		if !s.trayFailed.Swap(true) {
+			s.record(signals.TrayUnavailable{})
+		}
 		s.activate()
 		log.Print("desktop host: system tray unavailable")
 		return
@@ -130,6 +133,7 @@ func (s *nativeShell) requestHide(app *application.App, window *application.Webv
 			return
 		}
 		window.Hide()
+		s.record(signals.WindowHidden{})
 	})
 }
 

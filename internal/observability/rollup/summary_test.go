@@ -479,3 +479,19 @@ func TestHostSleepObservations(t *testing.T) {
 	require.EqualValues(t, 1, summary.SleepSeconds.Count)
 	require.Equal(t, 180.0, summary.SleepSeconds.Sum)
 }
+
+func TestWindowEventsCountOnlyInsideWindow(t *testing.T) {
+	t.Parallel()
+	summary := NewSummary(Interval{Start: fixtureStart, End: fixtureStart.Add(time.Hour)})
+	for _, e := range []signals.Event{signals.WindowHidden{}, signals.WindowShown{}, signals.LaunchForwarded{}, signals.TrayUnavailable{}, signals.ShutdownStarted{}} {
+		for _, offset := range []time.Duration{-time.Second, 0, time.Hour} {
+			summary.Apply(signals.Entry{Time: fixtureStart.Add(offset), Event: e})
+		}
+	}
+	require.Zero(t, summary.Invalid)
+	require.EqualValues(t, 1, summary.Shows)
+	require.EqualValues(t, 1, summary.Hides)
+	require.EqualValues(t, 1, summary.Handoffs)
+	require.EqualValues(t, 1, summary.TrayFailures)
+	require.EqualValues(t, 1, summary.ShutdownsStarted)
+}

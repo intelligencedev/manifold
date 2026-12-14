@@ -13,6 +13,11 @@ type Name string
 const (
 	NameBrowserEnded        Name = "browser.ended"
 	NameToolEnded           Name = "tool.ended"
+	NameWindowHidden        Name = "app.window.hidden"
+	NameWindowShown         Name = "app.window.shown"
+	NameLaunchForwarded     Name = "app.launch.forwarded"
+	NameTrayUnavailable     Name = "app.tray.unavailable"
+	NameShutdownStarted     Name = "app.shutdown.started"
 	NameSleepStarted        Name = "app.sleep.started"
 	NameWakeObserved        Name = "app.wake.observed"
 	NameLaunchStarted       Name = "app.launch.started"
@@ -51,6 +56,31 @@ type Entry struct {
 func NewEntry(ctx context.Context, now time.Time, e Event) Entry {
 	return Entry{Time: now.UTC(), Correlation: CorrelationFrom(ctx), Event: e}
 }
+
+// WindowHidden is emitted after hiding the window with microphone capture stopped.
+type WindowHidden struct{}
+
+func (WindowHidden) Name() Name { return NameWindowHidden }
+
+// WindowShown records the initial show or explicit foreground activation.
+type WindowShown struct{}
+
+func (WindowShown) Name() Name { return NameWindowShown }
+
+// LaunchForwarded records the second launch received by the running host.
+type LaunchForwarded struct{}
+
+func (LaunchForwarded) Name() Name { return NameLaunchForwarded }
+
+// TrayUnavailable records the first notification of tray failure.
+type TrayUnavailable struct{}
+
+func (TrayUnavailable) Name() Name { return NameTrayUnavailable }
+
+// ShutdownStarted marks the start of host teardown, before the backend drains.
+type ShutdownStarted struct{}
+
+func (ShutdownStarted) Name() Name { return NameShutdownStarted }
 
 // SleepStarted marks a native system suspend notification.
 type SleepStarted struct{}

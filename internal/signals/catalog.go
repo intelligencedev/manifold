@@ -170,7 +170,9 @@ var durationBuckets = []float64{
 func DurationBuckets() []float64 { return slices.Clone(durationBuckets) }
 
 var names = []Name{
-	NameLaunchStarted, NameLaunchPhaseEnded, NameLaunchEnded, NameSleepStarted, NameWakeObserved, NameSetupStepEnded,
+	NameLaunchStarted, NameLaunchPhaseEnded, NameLaunchEnded, NameSleepStarted, NameWakeObserved,
+	NameWindowHidden, NameWindowShown, NameLaunchForwarded, NameTrayUnavailable, NameShutdownStarted,
+	NameSetupStepEnded,
 	NameRunStarted, NameRunStateChanged, NameRunFirstVisible, NameRunEnded,
 	NameAttemptStarted, NameAttemptFirstContent, NameAttemptEnded, NameToolEnded, NameBrowserEnded,
 }
@@ -215,6 +217,31 @@ var catalog = []Signal{
 		Rule:     "One per process at most.",
 	},
 	{
+		Name: "app_window_hides_total", Event: NameWindowHidden,
+		Producer: producerHost, Point: "window hide issued after microphone shutdown",
+		Unit: UnitCount, Aggregation: AggCounter, Retention: RetainRollup, Privacy: PrivacyAggregate,
+		Consumer: "Diagnostics", Rule: "Count hides after the final activation check.",
+	}, {
+		Name: "app_window_shows_total", Event: NameWindowShown,
+		Producer: producerHost, Point: "initial show or explicit foreground activation",
+		Unit: UnitCount, Aggregation: AggCounter, Retention: RetainRollup, Privacy: PrivacyAggregate,
+		Consumer: "Diagnostics", Rule: "Count the first show and subsequent activations, including focus while already visible.",
+	}, {
+		Name: "app_launches_forwarded_total", Event: NameLaunchForwarded,
+		Producer: producerHost, Point: "second launch received by the running host",
+		Unit: UnitCount, Aggregation: AggCounter, Retention: RetainRollup, Privacy: PrivacyAggregate,
+		Consumer: "Diagnostics", Rule: "Count successful handoffs in the primary process. Never record launch arguments.",
+	}, {
+		Name: "app_tray_failures_total", Event: NameTrayUnavailable,
+		Producer: producerHost, Point: "first notification of tray failure",
+		Unit: UnitCount, Aggregation: AggCounter, Retention: RetainRollup, Privacy: PrivacyAggregate,
+		Consumer: "Diagnostics", Rule: "Count at most once per process, even for repeated warnings.",
+	}, {
+		Name: "app_shutdowns_started_total", Event: NameShutdownStarted,
+		Producer: producerHost, Point: "host begins releasing the main window",
+		Unit: UnitCount, Aggregation: AggCounter, Retention: RetainRollup, Privacy: PrivacyAggregate,
+		Consumer: "Diagnostics", Rule: "Count at most once per process. This does not assert that shutdown completed.",
+	}, {
 		Name: "app_sleep_started_total", Event: NameSleepStarted,
 		Producer: producerHost, Point: "system suspend notification",
 		Unit: UnitCount, Aggregation: AggCounter, Retention: RetainRollup, Privacy: PrivacyAggregate,

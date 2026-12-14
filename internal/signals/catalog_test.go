@@ -12,7 +12,8 @@ import (
 
 // allEvents holds one value of every event type, in the order of Names.
 var allEvents = []Event{
-	LaunchStarted{}, LaunchPhaseEnded{}, LaunchEnded{}, SleepStarted{}, WakeObserved{}, SetupStepEnded{},
+	LaunchStarted{}, LaunchPhaseEnded{}, LaunchEnded{}, SleepStarted{}, WakeObserved{},
+	WindowHidden{}, WindowShown{}, LaunchForwarded{}, TrayUnavailable{}, ShutdownStarted{}, SetupStepEnded{},
 	RunStarted{}, RunStateChanged{}, RunFirstVisible{}, RunEnded{},
 	AttemptStarted{}, AttemptFirstContent{}, AttemptEnded{}, ToolEnded{}, BrowserEnded{},
 }

@@ -14,6 +14,7 @@ import (
 
 	"manifold/internal/desktop"
 	"manifold/internal/profile"
+	"manifold/internal/signals"
 )
 
 // createApp creates the process-wide Wails app that menus need for their
@@ -168,4 +169,22 @@ func TestTrayFailureAndQuitKeepWindowOutOfHidePath(t *testing.T) {
 	h := &host{shell: s}
 	require.True(t, h.options().ShouldQuit())
 	assert.False(t, s.canHide(nil, "darwin"))
+}
+
+func TestShellReportsOnlyAcceptedTransitions(t *testing.T) {
+	t.Parallel()
+	s := &nativeShell{}
+	h := host{shell: s}
+	var got []signals.Name
+	s.setRecorder(signals.RecorderFunc(func(_ context.Context, event signals.Event) {
+		got = append(got, event.Name())
+	}))
+	h.options().SingleInstance.OnSecondInstanceLaunch(application.SecondInstanceData{})
+	// No window is present, so neither activation actually shows a window.
+	s.hostWarning("systray registration failed")
+	s.hostWarning("systray registration failed again")
+	s.close()
+	s.close()
+	h.options().SingleInstance.OnSecondInstanceLaunch(application.SecondInstanceData{})
+	require.Equal(t, []signals.Name{signals.NameLaunchForwarded, signals.NameTrayUnavailable, signals.NameShutdownStarted}, got)
 }

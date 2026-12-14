@@ -259,3 +259,13 @@ func TestSleepTimingRecords(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, new(1000.0), event.Interrupted)
 }
+
+func TestWindowSignalsHaveStableDiagnostics(t *testing.T) {
+	t.Parallel()
+	for _, e := range []signals.Event{signals.WindowHidden{}, signals.WindowShown{}, signals.LaunchForwarded{}, signals.TrayUnavailable{}, signals.ShutdownStarted{}} {
+		record, ok := signalRecord(t.Context(), e)
+		require.True(t, ok)
+		require.Equal(t, e.Name(), record.Event)
+		require.Contains(t, string(SanitizeLogLine(record.line())), string(e.Name()))
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"manifold/internal/persistence/databases"
 	"manifold/internal/persistence/sqlite"
 
 	"github.com/stretchr/testify/require"
@@ -17,6 +18,8 @@ func TestSelectEmptyLocalProfile(t *testing.T) {
 		cause, errorOnCreate error
 		creates              int
 	}{
+		{"external cancel", []string{"Create Local Profile", "Back", "Quit"}, &databases.LegacyStorageError{Families: []string{"embeddings"}}, nil, 0},
+		{"external confirm", []string{"Create Local Profile", "Create and Quit", "Quit"}, &databases.LegacyStorageError{Families: []string{"conversations"}}, nil, 1},
 		{"accept", []string{"Create Local Profile", "Create and Quit", "Quit"}, sqlite.ErrSharedProfile, nil, 1},
 		{"cancel", []string{"Create Local Profile", "Back", "Quit"}, sqlite.ErrSharedProfile, nil, 0},
 		{"unavailable", []string{"Create Local Profile", "Create and Quit", "Back", "Quit"}, sqlite.ErrSharedProfile, errors.New("private path"), 1},

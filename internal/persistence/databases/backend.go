@@ -51,6 +51,18 @@ func CheckStorage(cfg config.DBConfig) error {
 // family without its own backend follows the default one, an address alone
 // selects the external database, and auto preferred an address over SQLite.
 func resolveBackends(cfg config.DBConfig) (backends, error) {
+	return resolveStorage(cfg, false)
+}
+
+// CheckDesktopStorage is the desktop launch preflight. An explicit local
+// backend with an old address is ambiguous. Never provision a replacement
+// database or key until the user has resolved the source of their data.
+func CheckDesktopStorage(cfg config.DBConfig) error {
+	_, err := resolveStorage(cfg, true)
+	return err
+}
+
+func resolveStorage(cfg config.DBConfig, desktop bool) (backends, error) {
 	root := strings.ToLower(strings.TrimSpace(cfg.Backend))
 	if root == "" && strings.TrimSpace(cfg.DefaultDSN) != "" {
 		root = "postgres"
@@ -61,7 +73,7 @@ func resolveBackends(cfg config.DBConfig) (backends, error) {
 		name, label, backend, dsn string
 		result                    *string
 	}{
-		{"default", "agents, projects, schedules and settings", "", "", &result.defaults},
+		{"default", "agents, projects, schedules and settings", "", cfg.DefaultDSN, &result.defaults},
 		{"chat", "conversations", cfg.Chat.Backend, cfg.Chat.DSN, &result.chat},
 		{"search", "search index", cfg.Search.Backend, cfg.Search.DSN, &result.search},
 		{"vector", "embeddings", cfg.Vector.Backend, cfg.Vector.DSN, &result.vector},
@@ -75,9 +87,12 @@ func resolveBackends(cfg config.DBConfig) (backends, error) {
 		hasDSN := strings.TrimSpace(family.dsn) != "" || strings.TrimSpace(cfg.DefaultDSN) != ""
 		backend, err := resolveBackend(family.name, name, hasDSN)
 		if err != nil {
+			if desktop {
+				return backends{}, fmt.Errorf("unsupported %s backend", family.name)
+			}
 			return backends{}, err
 		}
-		if backend == backendLegacy {
+		if backend == backendLegacy || (desktop && strings.TrimSpace(family.dsn) != "") {
 			legacy = append(legacy, family.label)
 		}
 		*family.result = backend
@@ -97,7 +112,7 @@ func resolveBackend(family, name string, hasDSN bool) (string, error) {
 			return backendLegacy, nil
 		}
 		return backendSQLite, nil
-	case "postgres", "pg":
+	case "postgres", "postgresql", "pg":
 		return backendLegacy, nil
 	case "pgvector", "qdrant":
 		if family == "vector" {

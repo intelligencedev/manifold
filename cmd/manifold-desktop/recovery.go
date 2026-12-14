@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"manifold/internal/persistence/databases"
 	"manifold/internal/persistence/sqlite"
@@ -52,7 +53,12 @@ func (r recovery) run(ctx context.Context, cause error) {
 	if r.restore != nil {
 		buttons = []string{checkStorageButton, recoverButton, showLogButton, quitButton}
 	}
-	if errors.Is(cause, sqlite.ErrSharedProfile) && r.createLocal != nil {
+	var legacy *databases.LegacyStorageError
+	if errors.As(cause, &legacy) {
+		// Switching SQLite copies cannot convert an external profile.
+		buttons = []string{checkStorageButton, showLogButton, quitButton}
+	}
+	if (legacy != nil || errors.Is(cause, sqlite.ErrSharedProfile)) && r.createLocal != nil {
 		buttons = []string{createLocalButton, checkStorageButton, quitButton}
 	}
 	for ctx.Err() == nil {
@@ -107,7 +113,7 @@ func startupMessage(cause error) string {
 	text := cause.Error()
 	var legacy *databases.LegacyStorageError
 	if errors.As(cause, &legacy) {
-		text = legacy.Error()
+		return "Migration required. This profile has external database settings for " + strings.Join(legacy.Families, ", ") + ". Manifold cannot convert these records. Keep the previous version to access them. The source is unchanged. Check Storage only inspects local files."
 	}
 	return capitalize(text) + ".\n\nYou can check the database or read the log before you quit."
 }

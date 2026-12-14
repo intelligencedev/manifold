@@ -156,3 +156,13 @@ func TestManagerOwnsDatabaseUntilClosed(t *testing.T) {
 	assert.NotPanics(t, m.Close)
 	assert.NotPanics(t, Manager{}.Close)
 }
+
+func TestDesktopStoragePreflight(t *testing.T) {
+	t.Parallel()
+	require.NoError(t, CheckDesktopStorage(config.DBConfig{}))
+	require.NoError(t, CheckDesktopStorage(config.DBConfig{Backend: "sqlite", Chat: config.ChatConfig{DSN: " "}}))
+	var legacy *LegacyStorageError
+	require.ErrorAs(t, CheckDesktopStorage(config.DBConfig{Backend: "sqlite", Graph: config.GraphConfig{DSN: "private"}, Chat: config.ChatConfig{Backend: "postgresql"}}), &legacy)
+	require.Equal(t, []string{"conversations", "knowledge graph"}, legacy.Families)
+	require.NotContains(t, legacy.Error(), "private")
+}

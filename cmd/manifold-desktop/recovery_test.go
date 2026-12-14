@@ -147,9 +147,10 @@ func TestStartupMessage(t *testing.T) {
 	t.Parallel()
 	refused := fmt.Errorf("agentd: init databases: %w", &databases.LegacyStorageError{Families: []string{"conversations"}})
 	message := startupMessage(refused)
-	assert.True(t, strings.HasPrefix(message, "This profile keeps its conversations in an external database"), message)
+	assert.True(t, strings.HasPrefix(message, "Migration required."), message)
+	assert.Contains(t, message, "external database settings for conversations")
 	assert.NotContains(t, message, "agentd")
-	assert.Contains(t, message, "local storage.\n\nYou can check the database")
+	assert.Contains(t, message, "only inspects local files")
 
 	assert.True(t, strings.HasPrefix(startupMessage(errors.New("listen: address in use")), "Listen: address in use.\n\n"))
 }

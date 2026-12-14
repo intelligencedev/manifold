@@ -16,6 +16,7 @@ import (
 	"manifold/internal/desktopauth"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
+	"manifold/internal/persistence/databases"
 	"manifold/internal/persistence/sqlite"
 	"manifold/internal/profile"
 	"manifold/internal/providerauth"
@@ -336,6 +337,10 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 		return failed(fmt.Errorf("agentd: load config: %w", err))
 	}
 	if opts.SingleUser {
+		if err := databases.CheckDesktopStorage(cfg.Databases); err != nil {
+			settings(signals.ErrStorageUnavailable)
+			return failed(err)
+		}
 		if err := sqlite.CheckLocalOwners(ctx, cfg.Databases.SQLite.Path); err != nil {
 			settings(signals.ErrStorageUnavailable)
 			return failed(fmt.Errorf("check database ownership: %w", err))

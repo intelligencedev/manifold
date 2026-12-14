@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"manifold/internal/config"
+	"manifold/internal/persistence/databases"
 	"manifold/internal/persistence/sqlite"
 
 	"github.com/stretchr/testify/require"
@@ -39,4 +40,56 @@ func TestDesktopRejectsSharedDatabaseBeforeStartup(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, bytes.Equal(before, after), "the profile must not be migrated")
 	require.NoFileExists(t, config.DefaultSecretsKeyPath())
+}
+
+func TestDesktopRequiresMigrationBeforeProfileActivation(t *testing.T) {
+	for _, tc := range []struct {
+		name, settings string
+		families       []string
+	}{
+		{"external conversations", "chat: {backend: postgres, dsn: private-secret}", []string{"conversations"}},
+		{"forgotten vector address", "vector: {dsn: private-secret}", []string{"embeddings"}},
+		{"ambiguous default address", "backend: sqlite, defaultDSN: private-secret", []string{"agents, projects, schedules and settings"}},
+		{"mixed", "graph: {backend: pg}, search: {dsn: private-secret}", []string{"search index", "knowledge graph"}},
+		{"unrecognized backend", "chat: {backend: private-secret}", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Chdir(home)
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			path := filepath.Join(home, "config.yaml")
+			t.Setenv(config.EnvConfigPath, path)
+			source := []byte("databases: {" + tc.settings + "}\n")
+			require.NoError(t, os.WriteFile(path, source, 0600))
+			// A damaged local file must not take precedence over the migration explanation.
+			db := filepath.Join(home, ".manifold", "manifold.db")
+			require.NoError(t, os.MkdirAll(filepath.Dir(db), 0700))
+			require.NoError(t, os.WriteFile(db, []byte("unrelated"), 0600))
+			a, _, stop, err := initializeServerApp(t.Context(), ServerOptions{SingleUser: true, LoopbackOnly: true, RandomPort: true})
+			if a != nil {
+				a.close()
+			}
+			if stop != nil {
+				require.NoError(t, stop(t.Context()))
+			}
+			require.Error(t, err)
+			require.NotContains(t, err.Error(), "private-secret")
+			if tc.families != nil {
+				var legacy *databases.LegacyStorageError
+				require.ErrorAs(t, err, &legacy)
+				require.Equal(t, tc.families, legacy.Families)
+			} else {
+				require.ErrorContains(t, err, "unsupported chat backend")
+			}
+			for file, want := range map[string][]byte{path: source, db: []byte("unrelated")} {
+				got, err := os.ReadFile(file)
+				require.NoError(t, err)
+				require.Equal(t, want, got)
+			}
+			require.NoFileExists(t, config.DefaultSecretsKeyPath())
+			require.NoFileExists(t, db+"-wal")
+			require.NoFileExists(t, db+"-shm")
+		})
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -182,12 +183,15 @@ func (a *app) massStudiesHandler() http.HandlerFunc {
 				http.Error(w, "id and task.prompt are required", http.StatusBadRequest)
 				return
 			}
-			if strings.ContainsAny(req.ID, `/\`) {
+			if !filepath.IsLocal(req.ID) || strings.ContainsAny(req.ID, `/\:`) || strings.HasSuffix(req.ID, ".") {
 				http.Error(w, "invalid study id", http.StatusBadRequest)
 				return
 			}
 			if _, err := store.LoadStudy(r.Context(), req.ID); err == nil {
 				http.Error(w, "study already exists", http.StatusConflict)
+				return
+			} else if !errors.Is(err, os.ErrNotExist) {
+				http.Error(w, "could not read existing study", http.StatusInternalServerError)
 				return
 			}
 			cfg := a.massPipelineDefaults()
@@ -222,15 +226,28 @@ func (a *app) massStudiesHandler() http.HandlerFunc {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			if err := store.SaveStudy(r.Context(), *study); err != nil {
-				log.Error().Err(err).Int64("user_id", userID).Str("study_id", req.ID).Msg("mass_save_study_failed")
-				http.Error(w, "internal server error", http.StatusInternalServerError)
+			payload, err := json.Marshal(study)
+			if err != nil {
+				http.Error(w, "could not encode study", http.StatusInternalServerError)
 				return
 			}
-			a.massRuntime.mu.Lock()
-			a.massRuntime.pipelines[massKey(userID, req.ID)] = p
-			a.massRuntime.mu.Unlock()
-			writeWarppJSON(w, http.StatusCreated, study)
+			m := a.massRuntime
+			m.mu.Lock()
+			err = store.CreateStudy(r.Context(), *study)
+			if err == nil {
+				m.pipelines[massKey(userID, req.ID)] = p
+			}
+			m.mu.Unlock()
+			if errors.Is(err, os.ErrExist) {
+				http.Error(w, "study already exists", http.StatusConflict)
+				return
+			}
+			if err != nil {
+				log.Error().Msg("mass_save_study_failed")
+				http.Error(w, "could not save study", http.StatusInternalServerError)
+				return
+			}
+			writeWarppJSON(w, http.StatusCreated, json.RawMessage(payload))
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}

@@ -82,5 +82,5 @@ func Collect(ctx context.Context, study *Study, executor Executor) ([]RunRecord,
 	if firstErr != nil {
 		return records, firstErr
 	}
-	return records, nil
+	return records, ctx.Err()
 }

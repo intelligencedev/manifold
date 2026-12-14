@@ -3,11 +3,11 @@ package mass
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 )
 
-// PipelineConfig is the full study configuration, the operator-facing shape
-// used by the CLI and HTTP API (mirrors the `mass:` YAML block in the plan).
+// PipelineConfig holds the settings for one study.
 type PipelineConfig struct {
 	Decision DecisionConfig `json:"decision"`
 	Search   SearchConfig   `json:"search"`
@@ -40,9 +40,7 @@ func DefaultPipelineConfig() PipelineConfig {
 	}
 }
 
-// Pipeline bundles the stage-separated outer loop, mirroring the reference
-// implementation's `search -> collect -> rank -> select -> render -> export`
-// CLI stages so intermediate artifacts stay inspectable and resumable.
+// Pipeline tracks the intermediate artifacts for one study.
 type Pipeline struct {
 	Study     *Study
 	Deps      SearchDeps
@@ -113,13 +111,22 @@ func (p *Pipeline) CollectStage(ctx context.Context) ([]RunRecord, error) {
 	if err != nil {
 		return runs, err
 	}
-	p.Runs = runs
-	for _, run := range runs {
-		if p.Deps.Store != nil {
-			_ = p.Deps.Store.SaveRun(ctx, run)
+	return runs, p.checkpoint(ctx, runs, nil)
+}
+
+// A new collection or ranking invalidates earlier splits and rendered files.
+func (p *Pipeline) checkpoint(ctx context.Context, runs []RunRecord, pairs []PairResult) error {
+	if store := p.Deps.Store; store != nil {
+		if err := store.SaveCheckpoint(ctx, *p.Study, runs); err != nil {
+			return err
 		}
 	}
-	return runs, nil
+	p.Runs, p.Pairs = runs, pairs
+	p.Selection = Selection{}
+	p.Train, p.Val = nil, nil
+	p.Manifest = ExportManifest{}
+	return nil
+
 }
 
 // RankStage judges and orders the collected runs.
@@ -130,12 +137,12 @@ func (p *Pipeline) RankStage(ctx context.Context) ([]PairResult, error) {
 	if err := p.Config.Decision.Validate(); err != nil {
 		return nil, err
 	}
-	pairs, err := RankCollect(ctx, p.stageEvaluator("rank"), p.Study.Task, p.Runs)
+	runs := slices.Clone(p.Runs)
+	pairs, err := RankCollect(ctx, p.stageEvaluator("rank"), p.Study.Task, runs)
 	if err != nil {
 		return pairs, err
 	}
-	p.Pairs = pairs
-	return pairs, nil
+	return pairs, p.checkpoint(ctx, runs, pairs)
 }
 
 // SelectStage picks the SFT splits.
@@ -159,9 +166,8 @@ func (p *Pipeline) ExportStage(dir string) (ExportManifest, error) {
 	if err != nil {
 		return manifest, err
 	}
-	p.Manifest = manifest
 	if p.Deps.Store != nil {
-		_ = p.Deps.Store.SaveJudgment(context.Background(), JudgmentRecord{
+		if err := p.Deps.Store.SaveJudgment(context.Background(), JudgmentRecord{
 			ID:      "export-" + manifest.StudyID,
 			StudyID: manifest.StudyID,
 			Kind:    "export",
@@ -169,8 +175,11 @@ func (p *Pipeline) ExportStage(dir string) (ExportManifest, error) {
 			Preference: Preference{Rationale: fmt.Sprintf("exported %d train / %d val examples",
 				manifest.TrainExamples, manifest.ValExamples)},
 			CreatedAt: time.Now().UTC(),
-		})
+		}); err != nil {
+			return manifest, fmt.Errorf("mass: files exported but history could not be saved: %w", err)
+		}
 	}
+	p.Manifest = manifest
 	return manifest, nil
 }
 

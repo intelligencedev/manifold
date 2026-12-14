@@ -6,17 +6,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
 
-// Store persists study state and lineage. The interface is deliberately small;
-// SQL and file backends both implement it.
+// Store persists a study and its lineage. A checkpoint replaces all collected runs together.
 type Store interface {
 	SaveStudy(ctx context.Context, study Study) error
 	LoadStudy(ctx context.Context, id string) (Study, error)
 	ListStudies(ctx context.Context) ([]Study, error)
-	SaveRun(ctx context.Context, run RunRecord) error
+	SaveCheckpoint(ctx context.Context, study Study, runs []RunRecord) error
 	ListRuns(ctx context.Context, studyID string) ([]RunRecord, error)
 	SaveJudgment(ctx context.Context, rec JudgmentRecord) error
 	ListJudgments(ctx context.Context, studyID string) ([]JudgmentRecord, error)
@@ -66,16 +66,14 @@ func (s *MemoryStore) ListStudies(_ context.Context) ([]Study, error) {
 	return out, nil
 }
 
-func (s *MemoryStore) SaveRun(_ context.Context, run RunRecord) error {
+func (s *MemoryStore) SaveCheckpoint(ctx context.Context, study Study, runs []RunRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i, existing := range s.runs[run.StudyID] {
-		if existing.ID == run.ID {
-			s.runs[run.StudyID][i] = run
-			return nil
-		}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	s.runs[run.StudyID] = append(s.runs[run.StudyID], run)
+	s.studies[study.ID] = study
+	s.runs[study.ID] = append([]RunRecord(nil), runs...)
 	return nil
 }
 
@@ -105,8 +103,7 @@ type StudyBundle struct {
 	Judgments []JudgmentRecord `json:"judgments"`
 }
 
-// FileStore persists each study as one JSON bundle: simple, inspectable, and
-// trivially resumable across CLI invocations.
+// FileStore keeps each study and its lineage together across restarts.
 type FileStore struct {
 	Dir string
 	mu  sync.Mutex
@@ -119,15 +116,39 @@ func (s *FileStore) path(id string) string {
 	return filepath.Join(s.Dir, "studies", id+".json")
 }
 
-func (s *FileStore) SaveStudy(_ context.Context, study Study) error {
+// CreateStudy refuses to replace an existing study, including a damaged one.
+func (s *FileStore) CreateStudy(ctx context.Context, study Study) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	bundle, err := s.loadLocked(study.ID)
-	if err != nil {
-		bundle = StudyBundle{}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	bundle.Study = study
-	return s.writeLocked(study.ID, bundle)
+	if _, err := s.loadLocked(study.ID); err == nil {
+		return os.ErrExist
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return s.writeLocked(study.ID, StudyBundle{Study: study})
+}
+
+func (s *FileStore) SaveStudy(ctx context.Context, study Study) error {
+	return s.update(ctx, study.ID, func(b *StudyBundle) { b.Study = study })
+}
+
+func (s *FileStore) update(ctx context.Context, id string, edit func(*StudyBundle)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	b, err := s.loadLocked(id)
+	if os.IsNotExist(err) {
+		b.Study.ID = id
+	} else if err != nil {
+		return err
+	}
+	edit(&b)
+	return s.writeLocked(id, b)
 }
 
 func (s *FileStore) LoadStudy(_ context.Context, id string) (Study, error) {
@@ -158,32 +179,15 @@ func (s *FileStore) ListStudies(_ context.Context) ([]Study, error) {
 		id := entry.Name()[:len(entry.Name())-len(".json")]
 		bundle, err := s.loadLocked(id)
 		if err != nil {
-			continue
+			return nil, err
 		}
 		out = append(out, bundle.Study)
 	}
 	return out, nil
 }
 
-func (s *FileStore) SaveRun(_ context.Context, run RunRecord) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	bundle, err := s.loadLocked(run.StudyID)
-	if err != nil {
-		bundle = StudyBundle{Study: Study{ID: run.StudyID}}
-	}
-	replaced := false
-	for i, existing := range bundle.Runs {
-		if existing.ID == run.ID {
-			bundle.Runs[i] = run
-			replaced = true
-			break
-		}
-	}
-	if !replaced {
-		bundle.Runs = append(bundle.Runs, run)
-	}
-	return s.writeLocked(run.StudyID, bundle)
+func (s *FileStore) SaveCheckpoint(ctx context.Context, study Study, runs []RunRecord) error {
+	return s.update(ctx, study.ID, func(b *StudyBundle) { b.Study = study; b.Runs = runs })
 }
 
 func (s *FileStore) ListRuns(_ context.Context, studyID string) ([]RunRecord, error) {
@@ -196,15 +200,8 @@ func (s *FileStore) ListRuns(_ context.Context, studyID string) ([]RunRecord, er
 	return bundle.Runs, nil
 }
 
-func (s *FileStore) SaveJudgment(_ context.Context, rec JudgmentRecord) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	bundle, err := s.loadLocked(rec.StudyID)
-	if err != nil {
-		bundle = StudyBundle{Study: Study{ID: rec.StudyID}}
-	}
-	bundle.Judgments = append(bundle.Judgments, rec)
-	return s.writeLocked(rec.StudyID, bundle)
+func (s *FileStore) SaveJudgment(ctx context.Context, rec JudgmentRecord) error {
+	return s.update(ctx, rec.StudyID, func(b *StudyBundle) { b.Judgments = append(b.Judgments, rec) })
 }
 
 func (s *FileStore) ListJudgments(_ context.Context, studyID string) ([]JudgmentRecord, error) {
@@ -218,6 +215,16 @@ func (s *FileStore) ListJudgments(_ context.Context, studyID string) ([]Judgment
 }
 
 func (s *FileStore) loadLocked(id string) (StudyBundle, error) {
+	if !filepath.IsLocal(id) || id == "." || strings.ContainsAny(id, `/\:`) || strings.HasSuffix(id, ".") || strings.TrimSpace(id) != id {
+		return StudyBundle{}, fmt.Errorf("mass: invalid study identifier")
+	}
+	info, err := os.Lstat(s.path(id))
+	if err != nil {
+		return StudyBundle{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return StudyBundle{}, fmt.Errorf("mass: expected a regular study file")
+	}
 	raw, err := os.ReadFile(s.path(id))
 	if err != nil {
 		return StudyBundle{}, err
@@ -226,18 +233,48 @@ func (s *FileStore) loadLocked(id string) (StudyBundle, error) {
 	if err := json.Unmarshal(raw, &bundle); err != nil {
 		return StudyBundle{}, fmt.Errorf("mass: corrupt study bundle %q: %w", id, err)
 	}
+	if bundle.Study.ID != id {
+		return StudyBundle{}, fmt.Errorf("mass: mismatched study identifier")
+	}
 	return bundle, nil
 }
 
 func (s *FileStore) writeLocked(id string, bundle StudyBundle) error {
-	if err := os.MkdirAll(filepath.Join(s.Dir, "studies"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(s.Dir, "studies"), 0o700); err != nil {
 		return err
 	}
 	raw, err := json.MarshalIndent(bundle, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.path(id), append(raw, '\n'), 0o644)
+	return writePrivateJSON(s.path(id), raw)
+}
+
+func writePrivateJSON(path string, raw []byte) error {
+	return replaceFile(path, func(file *os.File) error {
+		_, err := file.Write(append(raw, '\n'))
+		return err
+	})
+}
+
+// Keep the last readable file until its complete replacement is on disk.
+func replaceFile(path string, encode func(*os.File) error) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".mass-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = encode(f)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // StoreAudit adapts a Store to the AuditSink seam.

@@ -61,7 +61,12 @@ func TestMassDecisionConfiguration(t *testing.T) {
 	if r := save(); r.Code != 200 {
 		t.Fatal(r.Code, r.Body.String())
 	}
-	if err := a.massStoreFor(systemUserID).SaveRun(context.Background(), mass.RunRecord{ID: "saved", StudyID: "s"}); err != nil {
+	store := a.massStoreFor(systemUserID)
+	study, err := store.LoadStudy(t.Context(), "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveCheckpoint(t.Context(), study, []mass.RunRecord{{ID: "saved", StudyID: "s"}}); err != nil {
 		t.Fatal(err)
 	}
 	a.massRuntime = newMassRuntime()

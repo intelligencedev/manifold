@@ -199,16 +199,27 @@ func WriteExport(dir string, study Study, train, val []TrainExample) (ExportMani
 		}
 		manifest.WorkflowHash = hash
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return manifest, err
-	}
-	for split, examples := range map[string][]TrainExample{"train": train, "val": val} {
+	for _, examples := range [][]TrainExample{train, val} {
 		for _, ex := range examples {
 			if err := ValidateTrainExample(ex); err != nil {
 				return manifest, err
 			}
-			manifest.TrainTokens += tokenCount(ex)
 		}
+	}
+	for _, ex := range train {
+		manifest.TrainTokens += tokenCount(ex)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return manifest, err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return manifest, err
+	}
+	if !info.IsDir() {
+		return manifest, fmt.Errorf("mass: invalid export directory")
+	}
+	for split, examples := range map[string][]TrainExample{"train": train, "val": val} {
 		if err := writeJSONL(filepath.Join(dir, split+".jsonl"), examples); err != nil {
 			return manifest, err
 		}
@@ -217,23 +228,20 @@ func WriteExport(dir string, study Study, train, val []TrainExample) (ExportMani
 	if err != nil {
 		return manifest, err
 	}
-	return manifest, os.WriteFile(filepath.Join(dir, "manifest.json"), append(raw, '\n'), 0o644)
+	return manifest, writePrivateJSON(filepath.Join(dir, "manifest.json"), raw)
 }
 
 func writeJSONL(path string, examples []TrainExample) error {
-	file, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	writer := bufio.NewWriter(file)
-	encoder := json.NewEncoder(writer)
-	for _, ex := range examples {
-		if err := encoder.Encode(ex); err != nil {
-			return err
+	return replaceFile(path, func(file *os.File) error {
+		writer := bufio.NewWriter(file)
+		encoder := json.NewEncoder(writer)
+		for _, ex := range examples {
+			if err := encoder.Encode(ex); err != nil {
+				return err
+			}
 		}
-	}
-	return writer.Flush()
+		return writer.Flush()
+	})
 }
 
 // ReadJSONL loads exported examples, for trainer-side validation and tests.

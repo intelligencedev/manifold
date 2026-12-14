@@ -63,7 +63,9 @@ func RunSearch(ctx context.Context, study *Study, initial WorkflowSpec, deps Sea
 		}
 		record := newRunRecord(study, *study.Champion, run, study.Collect.SeedBase)
 		study.ChampionRun = &record
-		persistStudy(deps.Store, study)
+		if err := persistStudy(ctx, deps.Store, study); err != nil {
+			return SearchOutcome{}, err
+		}
 	}
 
 	reference := deps.Reference
@@ -145,7 +147,9 @@ func RunSearch(ctx context.Context, study *Study, initial WorkflowSpec, deps Sea
 
 		study.Iteration++
 		study.UpdatedAt = time.Now().UTC()
-		persistStudy(deps.Store, study)
+		if err := persistStudy(ctx, deps.Store, study); err != nil {
+			return outcome, err
+		}
 
 		outcome.Iterations = study.Iteration
 		outcome.Champion = study.Champion
@@ -298,9 +302,9 @@ func newRunRecord(study *Study, spec WorkflowSpec, run RunResult, seed int64) Ru
 	}
 }
 
-func persistStudy(store Store, study *Study) {
+func persistStudy(ctx context.Context, store Store, study *Study) error {
 	if store == nil {
-		return
+		return nil
 	}
-	_ = store.SaveStudy(context.Background(), *study)
+	return store.SaveStudy(ctx, *study)
 }

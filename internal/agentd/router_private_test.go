@@ -12,6 +12,7 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/desktopauth"
 	"manifold/internal/durable"
+	"manifold/internal/projects"
 )
 
 // routerTestToken stands in for the per-process token the desktop host creates.
@@ -154,4 +155,37 @@ func TestDesktopRouterAccess(t *testing.T) {
 			assert.Equal(t, http.StatusUnauthorized, response.Code, path)
 		}
 	})
+}
+
+func TestDesktopRouterProjectScope(t *testing.T) {
+	t.Parallel()
+	service := projects.NewService(t.TempDir(), "")
+	local, err := service.CreateProject(t.Context(), systemUserID, "local")
+	require.NoError(t, err)
+	foreign, err := service.CreateProject(t.Context(), 7, "foreign")
+	require.NoError(t, err)
+	router := desktopRouter(t, &app{cfg: &config.Config{}, singleUser: true, projectsService: service})
+	list := routeCall(router, http.MethodGet, "/api/projects?userId=7&usage=false", "")
+	assertRoute(t, list, routeWant{status: 200, contentType: jsonType})
+	assert.Contains(t, list.Body.String(), local.ID)
+	assert.NotContains(t, list.Body.String(), foreign.ID)
+	assertRoute(t, routeCall(router, http.MethodGet, "/api/projects/"+local.ID+"/tree", ""), routeWant{status: 200, contentType: jsonType})
+	assertRoute(t, routeCall(router, http.MethodGet, "/api/projects/"+foreign.ID+"/tree?userId=7", ""), routeWant{404, plainText, "not found\n"})
+}
+
+func TestDesktopRouterMemoryAccess(t *testing.T) {
+	t.Parallel()
+	for _, auth := range []bool{false, true} {
+		router := desktopRouter(t, &app{cfg: &config.Config{Auth: config.AuthConfig{Enabled: auth}}, singleUser: true})
+		for _, path := range []string{"/api/observability/memory", "/api/observability/memory/"} {
+			got := routeCall(router, http.MethodGet, path, "")
+			if auth {
+				assertRoute(t, got, routeWant{401, plainText, "unauthorized\n"})
+				assert.Equal(t, `Bearer realm="sio"`, got.Header().Get("WWW-Authenticate"))
+				continue
+			}
+			assertRoute(t, got, routeWant{status: 200, contentType: jsonType})
+			assert.Contains(t, got.Body.String(), "/api/observability/memory/graph")
+		}
+	}
 }

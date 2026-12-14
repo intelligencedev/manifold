@@ -61,7 +61,7 @@ func newDurableChatEventWriter(ctx context.Context, taskID, sessionID string) *d
 	return writer
 }
 
-func (w *durableChatEventWriter) write(payload any) {
+func (w *durableChatEventWriter) Write(payload any) {
 	if w == nil {
 		return
 	}
@@ -105,11 +105,7 @@ func (w *durableChatEventWriter) write(payload any) {
 	}
 }
 
-func (w *durableChatEventWriter) writeText(string) {}
-
-func (w *durableChatEventWriter) Write(payload any) { w.write(payload) }
-
-func (w *durableChatEventWriter) WriteText(text string) { w.writeText(text) }
+func (w *durableChatEventWriter) WriteText(string) {}
 
 type durableInputRequester struct {
 	writer  *durableChatEventWriter
@@ -130,7 +126,7 @@ func (r durableInputRequester) RequestInfo(ctx context.Context, req inputrequest
 		req.CreatedAt = time.Now().UTC()
 	}
 	if r.writer != nil {
-		r.writer.write(inputRequestEventPayload(req, r.session, r.runID))
+		r.writer.Write(inputRequestEventPayload(req, r.session, r.runID))
 	}
 	if r.bus != nil {
 		r.bus.Publish(fleet.Event{Kind: fleet.EventInputRequest, RunID: r.runID, SessionID: r.session, CallID: req.CallID, ParentCallID: req.ParentCallID, ToolID: req.ToolID, Agent: req.Agent, Depth: req.Depth, UserID: derefInputUserID(r.userID), Data: map[string]any{"request_id": req.ID, "question": req.Question, "reason": req.Reason}})

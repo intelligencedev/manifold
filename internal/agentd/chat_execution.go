@@ -46,14 +46,14 @@ const defaultImagePromptSize = "1K"
 type chatTurnCollector struct {
 	baseDir      string
 	projectID    string
-	stream       chatEventWriter
+	stream       chatpkg.StreamWriter
 	savedImages  []savedImage
 	savedVideos  []savedVideo
 	turnMessages []llm.Message
 	rendered     []agentmemory.RenderedPassage
 }
 
-func newChatTurnCollector(baseDir, projectID string, stream chatEventWriter) *chatTurnCollector {
+func newChatTurnCollector(baseDir, projectID string, stream chatpkg.StreamWriter) *chatTurnCollector {
 	return &chatTurnCollector{baseDir: baseDir, projectID: projectID, stream: stream}
 }
 
@@ -99,7 +99,7 @@ func (c *chatTurnCollector) attach(eng *agent.Engine) {
 						if img.FullPath != "" {
 							payload["file_path"] = img.FullPath
 						}
-						c.stream.write(payload)
+						c.stream.Write(payload)
 					}
 				}
 			}
@@ -127,7 +127,7 @@ func (c *chatTurnCollector) attach(eng *agent.Engine) {
 						if video.FullPath != "" {
 							payload["file_path"] = video.FullPath
 						}
-						c.stream.write(payload)
+						c.stream.Write(payload)
 					}
 				}
 			}
@@ -164,32 +164,32 @@ func buildChatStreamFinalPayload(result string, durationMs ...int64) map[string]
 	return payload
 }
 
-func configureCommonStreamCallbacks(eng *agent.Engine, stream chatEventWriter, emitThoughtSummary bool, emitSummaryEvents bool) {
+func configureCommonStreamCallbacks(eng *agent.Engine, stream chatpkg.StreamWriter, emitThoughtSummary bool, emitSummaryEvents bool) {
 	eng.OnDelta = func(d string) {
-		stream.write(map[string]string{"type": "delta", "data": d})
+		stream.Write(map[string]string{"type": "delta", "data": d})
 	}
 	eng.OnStreamRollback = func(rejected string) {
 		// The UI removes count characters with JavaScript string slicing,
 		// which counts UTF-16 code units, not bytes or runes.
-		stream.write(map[string]any{"type": "delta_rollback", "count": len(utf16.Encode([]rune(rejected)))})
+		stream.Write(map[string]any{"type": "delta_rollback", "count": len(utf16.Encode([]rune(rejected)))})
 	}
 	eng.OnMemoryContext = func(block agentmemory.ContextBlock, diag agentmemory.Diagnostics) {
 		text := strings.TrimSpace(block.Text)
 		if text == "" {
 			return
 		}
-		stream.write(buildChatMemoryContextPayload(text, block, diag))
+		stream.Write(buildChatMemoryContextPayload(text, block, diag))
 	}
 	eng.OnContextMetrics = func(metrics agent.ContextMetrics) {
-		stream.write(buildChatContextMetricsPayload(metrics))
+		stream.Write(buildChatContextMetricsPayload(metrics))
 	}
 	eng.OnSkillState = func(transition agent.SkillStateTransition) {
-		stream.write(buildChatSkillStatePayload(transition))
+		stream.Write(buildChatSkillStatePayload(transition))
 	}
 	if emitThoughtSummary {
 		eng.OnThoughtSummary = func(summary string) {
 			log.Debug().Int("summary_len", len(summary)).Msg("http_handler_thought_summary")
-			stream.write(map[string]string{"type": "thought_summary", "data": summary})
+			stream.Write(map[string]string{"type": "thought_summary", "data": summary})
 		}
 	} else {
 		eng.OnThoughtSummary = nil
@@ -200,13 +200,13 @@ func configureCommonStreamCallbacks(eng *agent.Engine, stream chatEventWriter, e
 		if name == "agent_call" || name == "ask_agent" {
 			payload["agent"] = true
 		}
-		stream.write(payload)
+		stream.Write(payload)
 	}
 	eng.OnToolWithTitle = func(name string, title string, args []byte, result []byte, toolID string) {
 		if name == "text_to_speech_chunk" {
 			var meta map[string]any
 			_ = json.Unmarshal(result, &meta)
-			stream.write(map[string]any{"type": "tts_chunk", "bytes": meta["bytes"], "b64": meta["b64"]})
+			stream.Write(map[string]any{"type": "tts_chunk", "bytes": meta["bytes"], "b64": meta["b64"]})
 			return
 		}
 		activityTitle := toolActivityTitle(name, title)
@@ -214,7 +214,7 @@ func configureCommonStreamCallbacks(eng *agent.Engine, stream chatEventWriter, e
 		if name == "agent_call" || name == "ask_agent" {
 			payload["agent"] = true
 		}
-		stream.write(payload)
+		stream.Write(payload)
 		if name == "text_to_speech" {
 			var resp map[string]any
 			if err := json.Unmarshal(result, &resp); err == nil {
@@ -223,7 +223,7 @@ func configureCommonStreamCallbacks(eng *agent.Engine, stream chatEventWriter, e
 					for _, prefix := range []string{"./", "/"} {
 						trimmed = trimPrefixOnce(trimmed, prefix)
 					}
-					stream.write(map[string]any{"type": "tts_audio", "file_path": fp, "url": "/audio/" + trimmed})
+					stream.Write(map[string]any{"type": "tts_audio", "file_path": fp, "url": "/audio/" + trimmed})
 				}
 			}
 		}
@@ -231,7 +231,7 @@ func configureCommonStreamCallbacks(eng *agent.Engine, stream chatEventWriter, e
 	if emitSummaryEvents {
 		eng.OnSummaryTriggered = func(inputTokens, tokenBudget, messageCount, summarizedCount int) {
 			contextWindow, reserveTokens := summaryEventBudgetFromEngine(eng, tokenBudget)
-			stream.write(map[string]any{
+			stream.Write(map[string]any{
 				"type":             "summary",
 				"input_tokens":     inputTokens,
 				"token_budget":     tokenBudget,

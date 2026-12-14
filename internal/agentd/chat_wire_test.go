@@ -3,6 +3,7 @@ package agentd
 import (
 	"encoding/json"
 	"errors"
+	chatpkg "manifold/internal/agentd/chat"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -21,7 +22,7 @@ import (
 	"manifold/internal/tools"
 )
 
-func emitFixtureTurn(out chatEventWriter) {
+func emitFixtureTurn(out chatpkg.StreamWriter) {
 	summary := &memory.SummaryResult{Triggered: true, EstimatedTokens: 3400, EstimatedTokensAfter: 87, TokenBudget: 3072, ContextWindowTokens: 4096, ReserveBufferTokens: 512, MessageCount: 10, SummarizedCount: 8}
 	writeInitialSummaryEvent(out, nil)
 	writeInitialSummaryEvent(out, summary)
@@ -34,7 +35,7 @@ func emitFixtureTurn(out chatEventWriter) {
 	eng.OnDelta("👍?")
 	eng.OnStreamRollback("👍?")
 	eng.OnDelta("✓")
-	out.write(buildChatStreamFinalPayload("東京 ✓", 41))
+	out.Write(buildChatStreamFinalPayload("東京 ✓", 41))
 }
 
 func chatFrames(t *testing.T, body string) []map[string]any {
@@ -82,7 +83,7 @@ func TestChatWireContract(t *testing.T) {
 			attempt := durable.WithTaskContext(ctx, durable.TaskContext{Task: task, Run: run, Store: store, Client: a.durableClient})
 			emitFixtureTurn(newDurableChatEventWriter(attempt, task.ID, "session"))
 			// A resumed delivery must not append the same final again.
-			newDurableChatEventWriter(attempt, task.ID, "session").write(buildChatStreamFinalPayload("東京 ✓", 41))
+			newDurableChatEventWriter(attempt, task.ID, "session").Write(buildChatStreamFinalPayload("東京 ✓", 41))
 			require.NoError(t, store.CompleteTask(ctx, task.ID, run.ID, json.RawMessage(`{"result":"東京 ✓"}`)))
 			events, _, _, err := store.ListTaskEvents(ctx, task.UserID, task.ID, 0)
 			require.NoError(t, err)

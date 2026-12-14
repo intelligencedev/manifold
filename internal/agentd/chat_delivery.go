@@ -5,16 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	chatpkg "manifold/internal/agentd/chat"
 	"net/http"
 	"sync"
 
 	"manifold/internal/agent"
 )
-
-type chatEventWriter interface {
-	write(any)
-	writeText(string)
-}
 
 // Each live response has a single writer, shared by the model, delegated
 // traces and keepalives. Never flush a partial frame or reuse a failed stream.
@@ -33,7 +29,7 @@ func newChatSSEWriter(w http.ResponseWriter) (*chatSSEWriter, error) {
 	return &chatSSEWriter{w: w, flush: http.NewResponseController(w).Flush}, nil
 }
 
-func (s *chatSSEWriter) write(payload any) {
+func (s *chatSSEWriter) Write(payload any) {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return
@@ -57,14 +53,12 @@ func (s *chatSSEWriter) send(frame []byte) {
 		}
 	}
 }
-func (s *chatSSEWriter) writeText(text string) { s.send([]byte(text)) }
-func (s *chatSSEWriter) Write(payload any)     { s.write(payload) }
-func (s *chatSSEWriter) WriteText(text string) { s.writeText(text) }
+func (s *chatSSEWriter) WriteText(text string) { s.send([]byte(text)) }
 
 // Map delegated events once. The destination owns framing, ordering and
 // persistence. Neither the engine nor the tracer needs a response mutex.
 type agentStreamTracer struct {
-	writer  chatEventWriter
+	writer  chatpkg.StreamWriter
 	onTrace func(agent.AgentTrace)
 }
 
@@ -73,7 +67,7 @@ func (t agentStreamTracer) Trace(ev agent.AgentTrace) {
 		t.onTrace(ev)
 	}
 	if t.writer != nil {
-		t.writer.write(agentTracePayload(ev))
+		t.writer.Write(agentTracePayload(ev))
 	}
 }
 func agentTracePayload(ev agent.AgentTrace) map[string]any {

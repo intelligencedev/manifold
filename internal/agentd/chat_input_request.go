@@ -92,7 +92,7 @@ func (r *streamInputRequester) RequestInfo(ctx context.Context, req inputrequest
 	}
 	defer r.broker.cancel(req.ID)
 
-	r.stream.write(inputRequestEventPayload(req, r.session, r.runID))
+	r.stream.Write(inputRequestEventPayload(req, r.session, r.runID))
 	if r.bus != nil {
 		r.bus.Publish(fleet.Event{Kind: fleet.EventInputRequest, RunID: r.runID, SessionID: r.session, CallID: req.CallID, ParentCallID: req.ParentCallID, ToolID: req.ToolID, Agent: req.Agent, Depth: req.Depth, UserID: derefInputUserID(r.userID), Data: map[string]any{"request_id": req.ID, "question": req.Question, "reason": req.Reason}})
 	}
@@ -101,7 +101,7 @@ func (r *streamInputRequester) RequestInfo(ctx context.Context, req inputrequest
 	case resp := <-pending.response:
 		return resp, nil
 	case <-ctx.Done():
-		r.stream.write(map[string]any{
+		r.stream.Write(map[string]any{
 			"type":       "input_request_cancelled",
 			"request_id": req.ID,
 			"error":      ctx.Err().Error(),

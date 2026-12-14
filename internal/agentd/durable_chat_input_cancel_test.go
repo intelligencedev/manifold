@@ -119,14 +119,14 @@ func TestDurableChatEventWriterReplaysCancelledInputRequest(t *testing.T) {
 	taskCtx := durable.WithTaskContext(ctx, durable.TaskContext{Task: task, Run: run, Store: store, Client: app.durableClient})
 
 	writer := newDurableChatEventWriter(taskCtx, task.ID, "session-1")
-	writer.write(inputRequestEventPayload(request, "session-1", task.ID))
+	writer.Write(inputRequestEventPayload(request, "session-1", task.ID))
 	if got := len(chatInputRequestEvents(t, store, task.ID, "req-open")); got != 1 {
 		t.Fatalf("input_request events after first pass = %d, want 1", got)
 	}
 
 	// Replaying without a cancellation must not duplicate the prompt.
 	replay := newDurableChatEventWriter(taskCtx, task.ID, "session-1")
-	replay.write(inputRequestEventPayload(request, "session-1", task.ID))
+	replay.Write(inputRequestEventPayload(request, "session-1", task.ID))
 	if got := len(chatInputRequestEvents(t, store, task.ID, "req-open")); got != 1 {
 		t.Fatalf("input_request events after suppressed replay = %d, want 1", got)
 	}
@@ -134,7 +134,7 @@ func TestDurableChatEventWriterReplaysCancelledInputRequest(t *testing.T) {
 	app.cancelOpenDurableChatInputRequests(ctx, systemUserID, task.ID, "Run failed")
 
 	retry := newDurableChatEventWriter(taskCtx, task.ID, "session-1")
-	retry.write(inputRequestEventPayload(request, "session-1", task.ID))
+	retry.Write(inputRequestEventPayload(request, "session-1", task.ID))
 	if got := len(chatInputRequestEvents(t, store, task.ID, "req-open")); got != 2 {
 		t.Fatalf("input_request events after retry = %d, want 2", got)
 	}

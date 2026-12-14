@@ -21,8 +21,8 @@ type recordingChatEventWriter struct {
 	payloads []any
 }
 
-func (w *recordingChatEventWriter) write(payload any) { w.payloads = append(w.payloads, payload) }
-func (w *recordingChatEventWriter) writeText(string)  {}
+func (w *recordingChatEventWriter) Write(payload any) { w.payloads = append(w.payloads, payload) }
+func (w *recordingChatEventWriter) WriteText(string)  {}
 
 func TestConfigureCommonStreamCallbacksEmitsDeltaRollback(t *testing.T) {
 	t.Parallel()

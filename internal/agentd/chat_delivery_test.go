@@ -53,8 +53,8 @@ func TestChatStreamStopsAtFirstDisconnect(t *testing.T) {
 			stream.cancel = cancel
 			var wg sync.WaitGroup
 			for range 10 {
-				wg.Go(func() { stream.write(map[string]string{"type": "delta"}) })
-				wg.Go(func() { stream.writeText(": keepalive\n\n") })
+				wg.Go(func() { stream.Write(map[string]string{"type": "delta"}) })
+				wg.Go(func() { stream.WriteText(": keepalive\n\n") })
 			}
 			wg.Wait()
 			require.ErrorIs(t, ctx.Err(), context.Canceled)
@@ -73,7 +73,7 @@ func TestChatStreamTraceFrame(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writer, err := newChatSSEWriter(rec)
 	require.NoError(t, err)
-	writer.write(map[string]any{"type": "unencodable", "data": make(chan int)})
+	writer.Write(map[string]any{"type": "unencodable", "data": make(chan int)})
 	var got []agent.AgentTrace
 	tracer := agentStreamTracer{writer: writer}
 	tracer.onTrace = func(event agent.AgentTrace) { got = append(got, event) }
@@ -97,13 +97,13 @@ func TestSameAttemptKeepsOneFinalAndAllDeltas(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	writer := newDurableChatEventWriter(durable.WithTaskContext(ctx, durable.TaskContext{Task: claimed, Run: run, Store: store, Client: a.durableClient}), task.ID, "session")
-	writer.write(map[string]any{"type": "bad", "data": make(chan int)})
+	writer.Write(map[string]any{"type": "bad", "data": make(chan int)})
 	for range 2 {
-		writer.write(map[string]string{"type": "delta", "data": "ha"})
+		writer.Write(map[string]string{"type": "delta", "data": "ha"})
 	}
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Go(func() { writer.write(buildChatStreamFinalPayload("haha", 41)) })
+		wg.Go(func() { writer.Write(buildChatStreamFinalPayload("haha", 41)) })
 	}
 	wg.Wait()
 	events, _, _, err := store.ListTaskEvents(ctx, task.UserID, task.ID, 0)

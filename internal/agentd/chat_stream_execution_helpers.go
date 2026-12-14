@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	chatpkg "manifold/internal/agentd/chat"
 	"net/http"
 	"time"
 
@@ -124,11 +125,11 @@ func (a *app) publishChatRunEvent(kind fleet.EventKind, runID string, req chatRu
 	})
 }
 
-func writeInitialSummaryEvent(stream chatEventWriter, summary *agentmemory.SummaryResult) {
+func writeInitialSummaryEvent(stream chatpkg.StreamWriter, summary *agentmemory.SummaryResult) {
 	if summary == nil || !summary.Committed {
 		return
 	}
-	stream.write(map[string]any{
+	stream.Write(map[string]any{
 		"type":               "summary",
 		"committed":          summary.Committed,
 		"input_tokens_after": summary.EstimatedTokensAfter,
@@ -186,7 +187,7 @@ func startStreamKeepalive(ctx context.Context, stream *chatSSEWriter, enabled bo
 			case <-stopKeepalive:
 				return
 			case <-ticker.C:
-				stream.writeText(": keepalive\n\n")
+				stream.WriteText(": keepalive\n\n")
 			}
 		}
 	}()
@@ -212,14 +213,14 @@ func logChatRunError(err error) {
 
 func writeStreamChatError(stream *chatSSEWriter, err error, structured bool) {
 	if structured {
-		stream.write(map[string]string{"type": "error", "data": "(error) " + err.Error()})
+		stream.Write(map[string]string{"type": "error", "data": "(error) " + err.Error()})
 		return
 	}
 	if b, err2 := json.Marshal("(error) " + err.Error()); err2 == nil {
-		stream.writeText(fmt.Sprintf("data: %s\n\n", b))
+		stream.WriteText(fmt.Sprintf("data: %s\n\n", b))
 		return
 	}
-	stream.writeText(fmt.Sprintf("data: %q\n\n", "(error)"))
+	stream.WriteText(fmt.Sprintf("data: %q\n\n", "(error)"))
 }
 
 func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurnCollector, eng *agent.Engine, req streamChatSuccessRequest) error {
@@ -227,16 +228,16 @@ func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurn
 	verificationPayload, hasVerification := a.zeroMemAnswerVerification(req.Context, usesZeroMem(eng), req.UserID, req.Request.Prompt, result, collector.rendered)
 	if err := a.storeStreamChatTurn(req.StoreCtx, collector, eng, req, result); err != nil {
 		log.Error().Err(err).Str("session", req.Request.SessionID).Msg("store_chat_turn_stream")
-		stream.write(map[string]any{"type": "error", "data": "(error) failed to save completed chat turn"})
+		stream.Write(map[string]any{"type": "error", "data": "(error) failed to save completed chat turn"})
 		a.runs.updateStatus(req.RunID, "failed", 0)
 		a.publishChatRunEvent(fleet.EventRunFailed, req.RunID, req.Request, req.UserID, err.Error())
 		a.commitWorkspace(req.Context, req.Workspace)
 		return err
 	}
 	if hasVerification {
-		stream.write(verificationPayload)
+		stream.Write(verificationPayload)
 	}
-	stream.write(buildChatStreamFinalPayload(result, req.DurationMs))
+	stream.Write(buildChatStreamFinalPayload(result, req.DurationMs))
 	a.runs.updateStatus(req.RunID, "completed", 0)
 	a.publishChatRunEvent(fleet.EventRunFinished, req.RunID, req.Request, req.UserID, result)
 	a.commitWorkspace(req.Context, req.Workspace)

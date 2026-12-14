@@ -182,7 +182,7 @@ func (a *app) durableChatRunContext(runID string, prepared durableChatPreparedRu
 func (a *app) startDurableChatExecution(exec durableChatExecution) {
 	req := exec.prepared.exec.RunRequest
 	a.publishChatRunEvent(fleet.EventRunStarted, exec.task.ID, req, exec.prepared.exec.UserID, req.Prompt)
-	exec.writer.write(map[string]any{"type": "run_started", "run_id": exec.task.ID, "session_id": exec.prepared.exec.RunRequest.SessionID})
+	exec.writer.Write(map[string]any{"type": "run_started", "run_id": exec.task.ID, "session_id": exec.prepared.exec.RunRequest.SessionID})
 	writeInitialSummaryEvent(exec.writer, exec.prepared.summary)
 }
 
@@ -192,7 +192,7 @@ func (a *app) handleDurableChatRunError(exec durableChatExecution, err error) (m
 		return nil, err
 	}
 	logChatRunError(err)
-	exec.writer.write(map[string]any{"type": "error", "data": "(error) " + err.Error(), "recoverable": true})
+	exec.writer.Write(map[string]any{"type": "error", "data": "(error) " + err.Error(), "recoverable": true})
 	a.cancelOpenDurableChatInputRequests(context.WithoutCancel(exec.runCtx), exec.task.UserID, exec.task.ID, "Run failed")
 	a.runs.updateStatus(exec.task.ID, "failed", 0)
 	req := exec.prepared.exec.RunRequest
@@ -217,16 +217,16 @@ func (a *app) completeDurableChatRun(storeCtx context.Context, exec durableChatE
 		Workspace:  exec.prepared.exec.CheckedOutWorkspace,
 	}, result); err != nil {
 		log.Error().Err(err).Str("session", req.SessionID).Msg("store_chat_turn_stream")
-		exec.writer.write(map[string]any{"type": "error", "data": "(error) failed to save completed chat turn", "recoverable": true})
+		exec.writer.Write(map[string]any{"type": "error", "data": "(error) failed to save completed chat turn", "recoverable": true})
 		a.runs.updateStatus(exec.task.ID, "failed", 0)
 		a.publishChatRunEvent(fleet.EventRunFailed, exec.task.ID, req, exec.prepared.exec.UserID, err.Error())
 		a.commitWorkspace(exec.runCtx, exec.prepared.exec.CheckedOutWorkspace)
 		return nil, err
 	}
 	if hasVerification {
-		exec.writer.write(verificationPayload)
+		exec.writer.Write(verificationPayload)
 	}
-	exec.writer.write(buildChatStreamFinalPayload(result, durationMs))
+	exec.writer.Write(buildChatStreamFinalPayload(result, durationMs))
 	a.runs.updateStatus(exec.task.ID, "completed", 0)
 	a.publishChatRunEvent(fleet.EventRunFinished, exec.task.ID, req, exec.prepared.exec.UserID, result)
 	a.commitWorkspace(exec.runCtx, exec.prepared.exec.CheckedOutWorkspace)

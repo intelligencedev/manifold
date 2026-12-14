@@ -13,6 +13,8 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/embedding"
 	"manifold/internal/llm"
+
+	"github.com/stretchr/testify/require"
 )
 
 // mockLLMProvider is a simple mock for testing.
@@ -1830,5 +1832,31 @@ func TestPilotConfirmationRequiresScopedReply(t *testing.T) {
 	}
 	if em.RecordUserObservation(next, "reply-1", "That worked!") {
 		t.Fatal("duplicate confirmation")
+	}
+}
+
+func TestSummaryScopesAndBoundsCheckEvidence(t *testing.T) {
+	t.Parallel()
+	provider := &recordingLLMProvider{responses: []string{"summary"}}
+	em := NewEvolvingMemory(EvolvingMemoryConfig{LLM: provider, Model: "fixture", EmbedFn: testEmbedFn})
+	obs := new(StructuredFeedback)
+	for _, name := range []string{"a", "b", "c", "d", "omittedOne", "omittedTwo", "e", "f", "g", "h"} {
+		obs.Checks = append(obs.Checks, CheckEvidence{Project: "private@example.org", Tool: "inspect", Target: name, Revision: strings.Repeat("界", 41), Passed: name == "h"})
+	}
+	_, err := em.generateSummary(t.Context(), "task", "fixed", "person@example.org "+strings.Repeat("界", 500)+"endMarker", obs)
+	require.NoError(t, err)
+	got := provider.lastUserMessage()
+	require.NotContains(t, got, "@example.org")
+	require.NotContains(t, got, "endMarker")
+	require.NotContains(t, got, "omittedOne")
+	require.NotContains(t, got, "omittedTwo")
+	require.Equal(t, 8, strings.Count(got, `revision="`+strings.Repeat("界", 40)+`"`))
+	require.NotContains(t, got, "\\x")
+	require.Contains(t, got, `project="[REDACTED_EMAIL]" tool="inspect"`)
+	require.Equal(t, 8, strings.Count(got, "target="))
+	for _, part := range []string{`Assistant report: "fixed"`, `target="a"`, `target="b"`, `target="c"`, `target="d"`, "(2 intervening checks omitted)", `target="e"`, `target="f"`, `target="g"`, `target="h"`, "passed=true"} {
+		_, tail, found := strings.Cut(got, part)
+		require.True(t, found, "missing %s", part)
+		got = tail
 	}
 }

@@ -9,6 +9,7 @@ import (
 
 	"manifold/internal/config"
 	"manifold/internal/desktopauth"
+	"manifold/internal/llm"
 
 	"github.com/stretchr/testify/require"
 )
@@ -119,4 +120,55 @@ func TestDesktopPromptRevision(t *testing.T) {
 	applyOtherSettingsYAML(root, settings)
 	require.NotContains(t, root, "promptOverrides")
 	require.NotContains(t, root["summary"], "instructions")
+}
+
+func TestDesktopAdvancedRevision(t *testing.T) {
+	a, send := preferenceFixture(t)
+	t.Cleanup(func() { llm.SetContextWindowOverrides(nil, 0) })
+	const sizes = `{"settingsRevision":0,"configPatch":{"models":{"contextWindows":{"local":48000},"defaultContextWindowTokens":72000}}}`
+	for _, value := range []string{
+		`"models":{"contextWindows":{"bad":-8}}`,
+		`"models":{"contextWindows":{" bad":40}}`,
+		`"models":{"contextWindows":{"bad":2.1}}`,
+		`"models":{"defaultContextWindowTokens":-1}`,
+		`"MODELS":{"defaultContextWindowTokens":20}`,
+		`"skillState":{"maxPatchBytes":800,"maxStateBytes":200}`,
+		`"harness":{"mode":"bogus"}`,
+		`"harness":{"mode":"workflow","compact":{"phaseThresholds":[0.7,0.3]}}`,
+		`"archaeology":{"autoActivate":{"minConfidence":2}}`,
+		`"archaeology":{"retrieval":{"timeoutMs":-2}}`,
+		`"models":{"apiKey":"not a setting"}`,
+		`"models":null`,
+		`"models":{},"harness":{}`,
+		`"__root":{"models":{"contextWindows":{"local":10}}}`,
+	} {
+		send(`{"settingsRevision":0,"configPatch":{`+value+`}}`, 400)
+	}
+	send(strings.Replace(sizes, `"settingsRevision":0,`, "", 1), 400)
+	send(sizes, 200)
+	send(sizes, 200)
+	require.Equal(t, 48000, llm.ResolveContextWindow("local", 0))
+	require.Equal(t, 72000, llm.ResolveContextWindow("unknown-desktop-model", 0))
+	send(strings.Replace(sizes, "48000", "51", 1), 409)
+	send(`{"settingsRevision":1,"configPatch":{"skillState":{"enabled":true,"maxSteps":17,"strict":true}}}`, 200)
+	send(`{"settingsRevision":2,"configPatch":{"harness":{"mode":"workflow","enabled":true,"maxRetriesPerStep":5}}}`, 200)
+	send(`{"settingsRevision":3,"configPatch":{"archaeology":{"enabled":true,"decisionDistiller":true,"retrieval":{"maxDecisionsPerPrompt":7}}}}`, 200)
+	next := a.currentAgentdSettings().ServerConfig
+	require.Equal(t, 17, next.SkillState.MaxSteps)
+	require.Equal(t, 5, next.Harness.MaxRetriesPerStep)
+	require.True(t, next.Archaeology.Enabled)
+	require.Equal(t, 48000, next.Models.ContextWindows["local"])
+	require.NotEqual(t, 17, a.cfg.SkillState.MaxSteps)
+	d := a.desktopSettings
+	fresh := desktopSettings{dir: d.dir, keys: d.keys}
+	var cfg config.Config
+	require.NoError(t, fresh.restore(&cfg))
+	require.Equal(t, next.Models, cfg.Models)
+	require.Equal(t, next.Harness, cfg.Harness)
+	require.Equal(t, next.SkillState, cfg.SkillState)
+	require.Equal(t, next.Archaeology, cfg.Archaeology)
+	send(`{"settingsRevision":4,"configPatch":{"models":{"contextWindows":{},"defaultContextWindowTokens":0}}}`, 200)
+	require.NoError(t, fresh.restore(&cfg))
+	require.Empty(t, cfg.Models.ContextWindows)
+	require.NotEqual(t, 48000, llm.ResolveContextWindow("local", 0))
 }

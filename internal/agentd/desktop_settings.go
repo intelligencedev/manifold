@@ -46,6 +46,7 @@ type desktopSettings struct {
 }
 
 type settingsDocument struct {
+	Runtime        config.RuntimePreferences `json:"runtime,omitzero"`
 	Prompts        *promptPreferences        `json:"prompts,omitempty"`
 	Decisions      *config.DecisionsConfig   `json:"decisions,omitempty"`
 	Memory         *config.MemoryPreferences `json:"memoryPreferences,omitempty"`
@@ -215,6 +216,9 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 	}
 	if active.Revision == 0 {
 		return nil
+	}
+	if err := cfg.ApplyRuntime(active.Runtime); err != nil {
+		return errSetupInvalid
 	}
 	if active.Prompts != nil {
 		active.Prompts.apply(cfg)

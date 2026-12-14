@@ -141,3 +141,20 @@ it("edits just the changed prompt fields and preserves an unrelated unsaved edit
   expect(model.agentdSettings.value.summaryMinKeepLastMessages).toBe(8);
   scope.stop();
 });
+
+it.each(["models", "archaeology", "harness", "skillState"])(
+  "sends only %s and its revision",
+  async (group) => {
+    const { scope, model } = await fixture();
+    api.updateAgentdSettings.mockResolvedValueOnce({ settingsRevision: 5 });
+    await model.saveConfigGroup(group, {});
+    expect(api.updateAgentdSettings).toHaveBeenLastCalledWith({
+      settingsRevision: 4,
+      configPatch: { [group]: {} },
+    });
+    expect(model.agentdSuccess.value).toContain(
+      group === "models" ? "active" : "Restart",
+    );
+    scope.stop();
+  },
+);

@@ -359,3 +359,84 @@ test("specialist pause changes only its state and a team saves by membership", a
   await expect(page.locator("#team-name")).toBeDisabled();
   await expect(page.locator("#team-description")).toHaveValue("Local review");
 });
+
+test("a context window survives a stale save and relaunch", async ({
+  page,
+}) => {
+  const path = "/settings?section=llm";
+  await useDesktop(page, path);
+  const changes: unknown[] = [];
+  let settingsRevision = 5;
+  let models = { contextWindows: {}, defaultContextWindowTokens: 0 };
+  await page.route("**/api/config/agentd", async (route) => {
+    if (route.request().method() !== "GET") {
+      const edit = route.request().postDataJSON();
+      changes.push(edit);
+      if (changes.length === 1) {
+        settingsRevision++;
+        return route.fulfill({
+          status: 409,
+          json: { error: "private-details" },
+        });
+      }
+      models = edit.configPatch.models;
+      settingsRevision++;
+    }
+    await route.fulfill({
+      json: { settingsRevision, serverConfig: { models } },
+    });
+  });
+  await page.goto(path);
+  await page
+    .getByRole("button", { name: "Add model", exact: true })
+    .press("Enter");
+  const name = page.getByLabel("Model 1", { exact: true });
+  await expect(name).toBeFocused();
+  await name.fill("local-model");
+  await page.getByLabel("Window 1 in tokens").fill("65536");
+  const save = page.getByRole("button", { name: "Save context windows" });
+  await save.click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Reload" }),
+  ).toBeVisible();
+  await expect(page.getByText("private-details")).toHaveCount(0);
+  await expect(name).toHaveValue("local-model");
+  await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/config/agentd") &&
+        response.request().method() === "GET",
+    ),
+    page.getByRole("button", { name: "Reload", exact: true }).click(),
+  ]);
+  await expect(page.getByText("Loading configuration…")).toHaveCount(0);
+  await expect(name).toHaveValue("local-model");
+  await save.press("Enter");
+  await expect(
+    page.getByRole("status").filter({ hasText: "saved and active" }),
+  ).toBeVisible();
+  expect(changes).toEqual(
+    [5, 6].map((settingsRevision) => ({
+      settingsRevision,
+      configPatch: {
+        models: {
+          defaultContextWindowTokens: 0,
+          contextWindows: { "local-model": 65536 },
+        },
+      },
+    })),
+  );
+  await page.reload();
+  await expect(name).toHaveValue("local-model");
+  await page.getByRole("button", { name: "Remove model 1" }).click();
+  await save.click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "saved and active" }),
+  ).toBeVisible();
+  expect(changes[2]).toEqual({
+    settingsRevision: 7,
+    configPatch: {
+      models: { defaultContextWindowTokens: 0, contextWindows: {} },
+    },
+  });
+});

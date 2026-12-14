@@ -107,7 +107,15 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
     const patch: Partial<AgentdSettings> = { configPatch: { [group]: value } };
     if (
       appHost === "desktop" &&
-      (group === "tts" || group === "stt" || group === "decisions")
+      [
+        "tts",
+        "stt",
+        "decisions",
+        "models",
+        "archaeology",
+        "harness",
+        "skillState",
+      ].includes(group)
     )
       patch.settingsRevision = saved.settingsRevision;
     if (group === "providerOptions")
@@ -117,7 +125,10 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
       tts: "Text to speech settings",
       decisions: "Decisions defaults",
     };
-    if (appHost === "desktop") live.stt = "Transcription settings";
+    if (appHost === "desktop") {
+      live.stt = "Transcription settings";
+      live.models = "Model context windows";
+    }
     const message = live[group]
       ? live[group] + " saved and active."
       : "Settings saved. Restart required.";

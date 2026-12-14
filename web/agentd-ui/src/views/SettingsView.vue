@@ -54,18 +54,20 @@
           </p>
         </div>
         <div
-          v-if="usesSettingsForm"
+          v-if="usesSettingsForm || agentdSaveError || agentdSuccess"
           class="flex items-center gap-2 flex-wrap"
         >
-          <span v-if="agentdSaveError" class="text-xs text-danger-foreground">{{
+          <span v-if="agentdSaveError" role="alert" class="text-xs text-danger-foreground">{{
             agentdSaveError
           }}</span>
           <span
             v-else-if="agentdSuccess"
+            role="status"
             class="text-xs text-accent-foreground"
             >{{ agentdSuccess }}</span
           >
           <button
+            v-if="usesSettingsForm || agentdSaveError"
             type="button"
             class="rounded border border-border/70 px-3 py-2 text-xs font-semibold hover:border-border disabled:opacity-50"
             @click="loadAgentdSettings"
@@ -77,6 +79,7 @@
             type="button"
             class="rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground hover:bg-accent/90 disabled:opacity-60"
             :disabled="agentdSaving"
+            v-if="usesSettingsForm"
             @click="saveAgentdSettings"
           >
             {{ agentdSaving ? "Saving…" : "Save Changes" }}
@@ -247,7 +250,13 @@
           @section="activeSection = $event"
           @disconnected="primaryDisconnected"
         />
+        <ContextWindows
+          :value="agentdSettings.serverConfig?.models"
+          :saving="agentdSaving"
+          @save="saveConfigGroup"
+        />
         <ConfigGroupsForm
+          v-if="providerConfigGroups.length"
           :config="providerConfig"
           :groups="providerConfigGroups"
           :saving="agentdSaving"
@@ -1794,6 +1803,7 @@ import {
   type SpecialistProviderDefaults,
 } from "@/api/client";
 import { providerNames } from "@/utils/specialists";
+import ContextWindows from "@/components/settings/ContextWindows.vue";
 import ModelSettings from "@/components/settings/ModelSettings.vue";
 import { isDesktop } from "@/lib/native";
 import ProviderAccounts from "@/components/settings/ProviderAccounts.vue";
@@ -2350,6 +2360,8 @@ const usesSettingsForm = computed(
     !(appHost === "desktop" && ["general", "llm"].includes(activeSection.value)),
 );
 watch(activeSection, (section, previous) => {
+  agentdSuccess.value = "";
+  agentdSaveError.value = "";
   if (
     section !== previous &&
     (section === "memory" ||
@@ -2391,7 +2403,7 @@ const sectionTerms: Partial<Record<SectionKey, string>> = {
   workspace: "backup import migration sqlite folder rollback",
   diagnostics: "telemetry retention traces metrics export",
   general: "appearance chatgpt claude",
-  llm: "connection api key endpoint openai anthropic google",
+  llm: "connection api key endpoint openai anthropic google context window limit tokens",
   browser: "sites permissions extension",
   integrations: "voice audio microphone transcription speakers",
   timeouts: "permissions sandbox command terminal parallel tools steps limits",
@@ -2413,18 +2425,11 @@ function openFirstResult() {
 }
 
 const providerConfig = computed(() => ({
-  models: agentdSettings.value.serverConfig?.models,
   providerOptions: agentdSettings.value.providerOptions,
 }));
 
 const providerConfigGroups = computed<ConfigGroup[]>(() => {
-  const groups: ConfigGroup[] = [
-    {
-      key: "models",
-      title: "Model context windows",
-      description: "Set context windows in tokens for individual models and a default for other models.",
-    },
-  ];
+  const groups: ConfigGroup[] = [];
   if (agentdSettings.value.providerRevision) {
     groups.push({
       key: "providerOptions",

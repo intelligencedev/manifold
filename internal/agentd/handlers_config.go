@@ -313,6 +313,12 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			a.saveDesktopPrompts(w, r, rawPayload, payload.SettingsRevision)
 			return
 		}
+		if patchContains(payload.ConfigPatch, "models", "harness", "skillstate", "archaeology") {
+			if desktopEditAllowed(w, r, a.singleUser, rawPayload, "configPatch") {
+				a.saveRuntimePanel(w, payload.ConfigPatch, payload.SettingsRevision)
+			}
+			return
+		}
 		if patchContains(payload.ConfigPatch, "decisions") {
 			if desktopEditAllowed(w, r, a.singleUser, rawPayload, "configPatch") {
 				a.saveDesktopDecisions(w, payload.ConfigPatch, payload.SettingsRevision)
@@ -704,7 +710,9 @@ func (a *app) persistedAgentdSettings() agentdSettings {
 	}
 	// Model context windows are consulted through a package-level registry, so
 	// they can take effect immediately rather than waiting for a restart.
-	llm.SetContextWindowOverrides(cfg.Models.ContextWindows, cfg.Models.DefaultContextWindowTokens)
+	if a.desktopSettings == nil || a.desktopSettings.current.Runtime.Models == nil {
+		llm.SetContextWindowOverrides(cfg.Models.ContextWindows, cfg.Models.DefaultContextWindowTokens)
+	}
 
 	if a.desktopSettings != nil {
 		cfg.LLMClient = a.cfg.LLMClient
@@ -1028,6 +1036,8 @@ func (a *app) projectLaunchSettings(settings *agentdSettings, cfg *config.Config
 		settings.SandboxModePending = configuredSandboxMode(settings.ConfigSource)
 		return
 	}
+	// All published panels have passed the same validation on write and load.
+	_ = cfg.ApplyRuntime(a.desktopSettings.current.Runtime)
 	if p := a.desktopSettings.current.Prompts; p != nil {
 		p.apply(cfg)
 		projectPromptAgentdSettings(settings, cfg, cfg.Exec.Sandbox.EffectiveMode())

@@ -18,10 +18,8 @@ var (
 // perModel maps a model name to its window in tokens; defaultTokens is a
 // catch-all applied to models that are neither configured nor built in.
 //
-// These come from config.yaml (and therefore the settings UI) so a packaged
-// desktop app, which has no shell environment for the MODEL_*_CONTEXT_TOKENS
-// variables, can still describe the models it actually uses. Passing a nil map
-// and 0 clears the overrides.
+// The desktop profile supplies the launch snapshot and the model editor
+// replaces it on save. Passing a nil map and 0 clears the overrides.
 func SetContextWindowOverrides(perModel map[string]int, defaultTokens int) {
 	contextOverrideMu.Lock()
 	defer contextOverrideMu.Unlock()

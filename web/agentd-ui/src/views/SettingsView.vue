@@ -258,6 +258,10 @@
         <VisionSettings
           v-if="appHost === 'desktop'"
           :value="agentdSettings.serverConfig?.imageTool"
+          :secrets="namedSecrets"
+          :loading="namedSecretsLoading"
+          :failed="!!namedSecretsError"
+          @retry="loadNamedSecrets"
           :saving="agentdSaving"
           @save="saveConfigGroup"
         />

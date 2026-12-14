@@ -1,15 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import { listNamedSecrets } from "@/api/secrets";
+import { computed, ref, watch } from "vue";
+import type { NamedSecret } from "@/api/secrets";
 
 type ImageSettings = { baseURL: string; model: string; apiKeySecret: string };
-const props = defineProps<{ value: unknown; saving: boolean }>();
+const props = defineProps<{
+  value: unknown;
+  saving: boolean;
+  secrets: NamedSecret[];
+  loading: boolean;
+  failed: boolean;
+}>();
 const emit = defineEmits<{
+  retry: [];
   save: [group: "imageTool", value: ImageSettings];
 }>();
 const draft = ref<ImageSettings>({ baseURL: "", model: "", apiKeySecret: "" });
-const names = ref<string[]>([]);
-const status = ref<"loading" | "failed" | "ready">("loading");
+const names = computed(() =>
+  props.secrets.filter((s) => s.hasValue !== false).map((s) => s.name),
+);
 const missing = computed(
   () =>
     !!draft.value.apiKeySecret &&
@@ -29,19 +37,6 @@ watch(
   { immediate: true },
 );
 
-async function refresh() {
-  status.value = "loading";
-  try {
-    const secrets = await listNamedSecrets();
-    names.value = secrets
-      .filter((s) => s.hasValue !== false)
-      .map((s) => s.name);
-    status.value = "ready";
-  } catch {
-    status.value = "failed";
-  }
-}
-onMounted(refresh);
 function save() {
   const { baseURL, model, apiKeySecret } = draft.value;
   emit("save", "imageTool", {
@@ -111,11 +106,13 @@ function save() {
           </option>
         </select>
       </label>
-      <p v-if="status === 'failed'" role="alert" class="text-sm">
+      <p v-if="failed" role="alert" class="text-sm">
         Could not load credentials.
-        <button type="button" class="underline" @click="refresh">Retry</button>
+        <button type="button" class="underline" @click="emit('retry')">
+          Retry
+        </button>
       </p>
-      <p v-else-if="status === 'ready' && missing" role="alert" class="text-sm">
+      <p v-else-if="!loading && missing" role="alert" class="text-sm">
         Credential unavailable. Replace it here or restore it in Secrets.
       </p>
       <p class="text-xs text-subtle-foreground">

@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -331,27 +332,54 @@ func (a *app) streamWarppEvents(w http.ResponseWriter, r *http.Request, userID i
 		http.Error(w, "streaming not supported", http.StatusInternalServerError)
 		return
 	}
-	snapshot, ch, done, ok := a.warppState().SubscribeRun(userID, runID)
-	if !ok {
-		http.Error(w, "run not found", http.StatusNotFound)
-		return
-	}
-	for _, ev := range snapshot {
-		writeWarppSSE(w, fl, ev)
-	}
-	if done {
-		return
-	}
-	defer a.warppState().UnsubscribeRun(runID, ch)
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case ev := <-ch:
-			writeWarppSSE(w, fl, ev)
-			if ev.Type == warpp.EventRunCompleted || ev.Type == warpp.EventRunFailed || ev.Type == warpp.EventRunCancelled {
-				return
+	state := a.warppState()
+	sent := 0
+	// Durable events may have noncontiguous sequence numbers. Resume from
+	// the number of records already written in the append-only run history.
+	for r.Context().Err() == nil {
+		snapshot, ch, done, found := state.SubscribeRun(userID, runID)
+		if !found {
+			if sent == 0 {
+				http.Error(w, "run not found", http.StatusNotFound)
 			}
+			return
+		}
+		retry := func() bool {
+			if ch != nil {
+				defer state.UnsubscribeRun(runID, ch)
+			}
+			if sent > len(snapshot) {
+				return false
+			}
+			for _, ev := range snapshot[sent:] {
+				if r.Context().Err() != nil || !writeWarppSSE(w, fl, ev) {
+					return false
+				}
+				sent++
+			}
+			if done {
+				return false
+			}
+			for {
+				select {
+				case <-r.Context().Done():
+					return false
+				case ev, open := <-ch:
+					if !open {
+						return true
+					}
+					if !writeWarppSSE(w, fl, ev) {
+						return false
+					}
+					sent++
+					if ev.Type == warpp.EventRunCompleted || ev.Type == warpp.EventRunFailed || ev.Type == warpp.EventRunCancelled {
+						return false
+					}
+				}
+			}
+		}()
+		if !retry {
+			return
 		}
 	}
 }
@@ -385,8 +413,15 @@ func writeWarppJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
-func writeWarppSSE(w http.ResponseWriter, fl http.Flusher, event warpp.Event) {
-	b, _ := json.Marshal(event)
-	_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
+func writeWarppSSE(w http.ResponseWriter, fl http.Flusher, event warpp.Event) bool {
+	b, err := json.Marshal(event)
+	if err != nil {
+		return false
+	}
+	frame := "data: " + string(b) + "\n\n"
+	if n, err := io.WriteString(w, frame); err != nil || n != len(frame) {
+		return false
+	}
 	fl.Flush()
+	return true
 }

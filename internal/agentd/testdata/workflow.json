@@ -1,0 +1,22 @@
+{
+  "document": {
+    "id": "brief",
+    "name": "Brief",
+    "publish": {"tool": true},
+    "inputs": [{"name": "topic", "type": "text", "required": true}],
+    "nodes": [
+      {
+        "id": "summary",
+        "type": "data.template",
+        "inputs": {"template": {"value": "about {t}"}, "vars": {"t": {"from": "in.topic"}}}
+      }
+    ],
+    "outputs": {"out": {"from": "summary.text"}}
+  },
+  "canvas": {
+    "edge_style": "smoothstep",
+    "nodes": {"summary": {"x": -42.5, "y": 100, "width": 260, "label": "Brief"}},
+    "groups": [{"id": "group", "label": "Text", "collapsed": true}],
+    "notes": [{"id": "note", "note": "Preserve the output port."}]
+  }
+}

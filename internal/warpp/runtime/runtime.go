@@ -197,18 +197,18 @@ func (s *Runtime) AppendRunEvent(userID int64, runID string, event warpp.Event) 
 	case warpp.EventRunCancelled:
 		run.Status = warpp.StatusCancelled
 	}
-	subs := make([]chan warpp.Event, 0, len(run.Subs))
+	// Publish under the append lock so delivery order matches the snapshot.
+	// A closed channel tells a slow subscriber to resume from that snapshot.
+	// Dropping even one notification could strand it after the terminal event.
 	for ch := range run.Subs {
-		subs = append(subs, ch)
-	}
-	s.mu.Unlock()
-
-	for _, ch := range subs {
 		select {
 		case ch <- event:
 		default:
+			delete(run.Subs, ch)
+			close(ch)
 		}
 	}
+	s.mu.Unlock()
 	return true
 }
 

@@ -148,12 +148,12 @@ func (e *Engine) Execute(ctx context.Context, doc Document, input map[string]any
 	anySkipped, runErr := e.runScope(runCtx, doc.Nodes, root, "", doc.Settings.DefaultPolicy, e.maxConc())
 
 	switch {
-	case runErr != nil:
-		e.emit(Event{Type: EventRunFailed, Status: StatusFailed, Error: runErr.Error(), Message: "run failed"})
-		return Result{Status: StatusFailed, Err: runErr}
 	case ctx.Err() != nil:
 		e.emit(Event{Type: EventRunCancelled, Status: StatusCancelled, Error: ctx.Err().Error(), Message: "run cancelled"})
 		return Result{Status: StatusCancelled, Err: ctx.Err()}
+	case runErr != nil:
+		e.emit(Event{Type: EventRunFailed, Status: StatusFailed, Error: runErr.Error(), Message: "run failed"})
+		return Result{Status: StatusFailed, Err: runErr}
 	}
 
 	outputs := e.collectOutputs(doc.Outputs, root)
@@ -259,7 +259,7 @@ func (e *Engine) runScope(ctx context.Context, nodes []Node, scope *execScope, p
 	var fatal error
 
 	launch := func() {
-		for active < maxConc && len(ready) > 0 {
+		for active < maxConc && len(ready) > 0 && scopeCtx.Err() == nil {
 			id := ready[0]
 			ready = ready[1:]
 			n := byID[id]
@@ -273,6 +273,11 @@ func (e *Engine) runScope(ctx context.Context, nodes []Node, scope *execScope, p
 	for active > 0 {
 		oc := <-resultCh
 		active--
+		// Drain all in-flight nodes without starting dependants or recording
+		// a secondary failure when the caller has cancelled the run.
+		if ctx.Err() != nil {
+			continue
+		}
 		n := byID[oc.nodeID]
 		path := pathPrefix + oc.nodeID
 		switch {
@@ -307,6 +312,9 @@ func (e *Engine) runScope(ctx context.Context, nodes []Node, scope *execScope, p
 			sortByIndex(ready, index)
 			launch()
 		}
+	}
+	if ctx.Err() != nil {
+		return anySkipped, ctx.Err()
 	}
 	return anySkipped, fatal
 }

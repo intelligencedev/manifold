@@ -89,6 +89,7 @@ type app struct {
 	durableRegistry         *durable.Registry
 	durableWorker           *durable.Worker
 	warpp                   *warppservice.Service
+	localWorkflows          localWorkflows
 	warppPublishedToolNames []string
 	codeQARuntime           *codeQARuntime
 	codeQAService           *codeqaservice.Service

@@ -250,21 +250,15 @@ func (a *app) warppRunsHandler() http.HandlerFunc {
 		if pid := strings.TrimSpace(req.ProjectID); pid != "" {
 			doc.ProjectID = pid
 		}
-		ctx := context.WithoutCancel(r.Context())
 		if a.durableClient != nil {
-			a.spawnDurableWarppRun(w, ctx, userID, doc, req.Input)
+			a.spawnDurableWarppRun(w, r.Context(), userID, doc, req.Input)
 			return
 		}
-		runID := a.warppState().CreateRun(userID, doc.ID, req.Input)
-		seconds := a.cfg.WorkflowTimeoutSeconds
-		if seconds <= 0 {
-			seconds = a.cfg.AgentRunTimeoutSeconds
+		runID := a.startLocalWorkflow(r.Context(), userID, doc, req.Input)
+		if runID == "" {
+			http.Error(w, "workflows are stopping", http.StatusServiceUnavailable)
+			return
 		}
-		go func() {
-			runCtx, cancel, _ := withMaybeTimeout(ctx, seconds)
-			defer cancel()
-			a.executeWarppRun(runCtx, userID, runID, doc, req.Input)
-		}()
 		writeWarppJSON(w, http.StatusAccepted, warppRunHTTPResponse{RunID: runID, Status: warpp.StatusRunning})
 	}
 }

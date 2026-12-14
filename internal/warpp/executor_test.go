@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 type capture struct {
@@ -311,4 +313,17 @@ func TestDiamondJoinBothBranchesFeedOneNode(t *testing.T) {
 	if res.Status != StatusCompleted || res.Outputs["o"] != "L1|R1" {
 		t.Fatalf("res=%+v", res)
 	}
+}
+
+func TestCancelledExecutionDoesNotStartNodes(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	trace := new(capture)
+	engine := testEngine(trace, nil)
+	result := engine.Execute(ctx, Document{ID: "cancelled", Nodes: []Node{{ID: "a", Type: "data.constant"}}}, nil)
+	require.ErrorIs(t, result.Err, context.Canceled)
+	require.Equal(t, StatusCancelled, result.Status)
+	require.Len(t, trace.byType(EventRunCancelled), 1)
+	require.Empty(t, trace.byType(EventNodeStarted))
+	require.Empty(t, trace.byType(EventRunFailed))
 }

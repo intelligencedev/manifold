@@ -23,6 +23,7 @@ func (a *app) close() {
 		a.stopRuntime()
 	}
 	// Stop producers before the stores and tool clients they use.
+	a.localWorkflows.close()
 	a.massRuntime.close()
 	a.janitors.Wait()
 	if a.pulseRuntime != nil {

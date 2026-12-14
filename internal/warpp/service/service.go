@@ -316,12 +316,23 @@ func (s *Service) RunDurableTask(ctx context.Context, params map[string]any) (ma
 		return nil, fmt.Errorf("workflow_id required")
 	}
 	input, _ := params["input"].(map[string]any)
-	doc, _, found, err := s.deps.State.GetWorkflow(ctx, taskContext.Task.UserID, workflowID)
+	// A recovered node checkpoint only makes sense in the graph that
+	// produced it. Pin the first graph separately from node:<path> results.
+	doc, err := durable.Step(ctx, "workflow:document", func(ctx context.Context) (warpp.Document, error) {
+		doc, _, found, err := s.deps.State.GetWorkflow(ctx, taskContext.Task.UserID, workflowID)
+		if err != nil {
+			return warpp.Document{}, fmt.Errorf("load workflow: %w", err)
+		}
+		if !found {
+			return warpp.Document{}, fmt.Errorf("workflow not found")
+		}
+		return doc, nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("load workflow: %w", err)
+		return nil, err
 	}
-	if !found {
-		return nil, fmt.Errorf("workflow not found")
+	if doc.ID != workflowID {
+		return nil, fmt.Errorf("workflow checkpoint ID mismatch")
 	}
 	if projectID, _ := params["project_id"].(string); strings.TrimSpace(projectID) != "" {
 		doc.ProjectID = strings.TrimSpace(projectID)

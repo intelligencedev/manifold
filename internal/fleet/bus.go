@@ -73,17 +73,15 @@ func (b *Bus) Publish(ev Event) {
 		recent = append([]Event(nil), recent[len(recent)-b.recentLimit:]...)
 	}
 	b.recent[ev.UserID] = recent
-	subs := make([]chan Event, 0, len(b.subs[ev.UserID]))
+	// Cancellation closes channels under this lock. Nonblocking sends keep
+	// publication and removal ordered without waiting for slow subscribers.
 	for ch := range b.subs[ev.UserID] {
-		subs = append(subs, ch)
-	}
-	b.mu.Unlock()
-	for _, ch := range subs {
 		select {
 		case ch <- ev:
 		default:
 		}
 	}
+	b.mu.Unlock()
 }
 
 func (b *Bus) Subscribe(ctx context.Context, userID int64) ([]Event, <-chan Event) {
@@ -109,8 +107,8 @@ func (b *Bus) Subscribe(ctx context.Context, userID int64) ([]Event, <-chan Even
 				delete(b.subs, userID)
 			}
 		}
-		b.mu.Unlock()
 		close(ch)
+		b.mu.Unlock()
 	}()
 	return snapshot, ch
 }

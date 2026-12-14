@@ -8,6 +8,14 @@ with the race detector, the Forge scenarios and the Chrome extension's tests.
 Each is also a target of its own; `make help` lists them. `make tools` installs
 the linter version that CI uses.
 
+### Package coverage
+
+`make test` checks the race profile against `scripts/package-coverage.awk`.
+Each listed package has its own floor. Missing packages, malformed records
+and values below the floor fail the check. Raise a legacy floor as its tests
+improve. Run `LC_ALL=C awk -f scripts/package-coverage.awk coverage.out` to
+recheck an existing profile.
+
 ### Private adapter coverage
 
 Run `make test-adapters` to measure the durable, fleet, MCP, specialist and

@@ -2,8 +2,33 @@
 # Keep the adapter profile separate. It also counts calls from the router.
 BEGIN {
     target = 80
-    n = split("extensions/browser internal/agentd/durableapi internal/agentd/fleetapi internal/agentd/mcpapi internal/agentd/observability internal/agentd/onboarding internal/agentd/specialistsapi internal/agentd/teamsapi internal/browser internal/skills internal/credentials internal/desktopauth internal/fleet internal/httpapi internal/observability internal/observability/rollup internal/providerauth internal/secrets internal/signals internal/textsplitters internal/tools/imagetool internal/tools/textsplitter internal/warpp internal/warpp/runtime internal/warpp/service", packages, " ")
-    for (i = 1; i <= n; ++i) floorFor[packages[i]] = target
+    floorFor["extensions/browser"] = target
+    floorFor["internal/agentd/durableapi"] = target
+    floorFor["internal/agentd/fleetapi"] = target
+    floorFor["internal/agentd/mcpapi"] = target
+    floorFor["internal/agentd/observability"] = target
+    floorFor["internal/agentd/onboarding"] = target
+    floorFor["internal/agentd/specialistsapi"] = target
+    floorFor["internal/agentd/teamsapi"] = target
+    floorFor["internal/browser"] = target
+    floorFor["internal/credentials"] = target
+    floorFor["internal/desktop"] = target
+    floorFor["internal/desktopauth"] = target
+    floorFor["internal/fleet"] = target
+    floorFor["internal/httpapi"] = target
+    floorFor["internal/observability"] = target
+    floorFor["internal/observability/rollup"] = target
+    floorFor["internal/profile"] = target
+    floorFor["internal/providerauth"] = target
+    floorFor["internal/secrets"] = target
+    floorFor["internal/signals"] = target
+    floorFor["internal/skills"] = target
+    floorFor["internal/textsplitters"] = target
+    floorFor["internal/tools/imagetool"] = target
+    floorFor["internal/tools/textsplitter"] = target
+    floorFor["internal/warpp"] = target
+    floorFor["internal/warpp/runtime"] = target
+    floorFor["internal/warpp/service"] = target
     # Legacy floors rounded down to the last whole percent. Raise as owners
     # add meaningful failure and cancellation cases.
     floorFor["internal/browser/chromium"] = 15
@@ -15,7 +40,12 @@ NR == 1 {
     next
 }
 {
-    if (NF != 3 || $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/) failed = 1
+    if (NF != 3 || $1 !~ /^manifold\/.+\.go:[0-9]+\.[0-9]+,[0-9]+\.[0-9]+$/ ||
+        $2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+$/) {
+        print "malformed coverage record at line", NR
+        failed = 1
+        next
+    }
     pkg = $1
     sub(/^manifold\//, "", pkg)
     sub(/\/[^\/]+$/, "", pkg)

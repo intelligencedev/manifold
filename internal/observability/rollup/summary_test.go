@@ -133,6 +133,8 @@ func TestStreamedTurnThatSucceeds(t *testing.T) {
 	assert.InDelta(t, 2.6, s.Execution.Sum, 1e-9)
 	assert.InDelta(t, 0.2, s.QueueWait.Sum, 1e-9)
 	assert.Zero(t, s.HumanWait.Sum)
+	assert.Zero(t, s.HumanWait.Count)
+	assert.EqualValues(t, 1, s.QueueWait.Count)
 
 	// The estimate stays with its attempt.
 	require.Len(t, s.Attempts, 1)

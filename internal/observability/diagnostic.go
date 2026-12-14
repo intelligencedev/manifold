@@ -19,6 +19,11 @@ const maxLogInput = 64 << 10
 // Only values in this struct can cross the diagnostics boundary. In particular,
 // model names, exception text, raw data, browser state and HTTP fields never do.
 type logRecord struct {
+	Active    *float64 `json:"active_ms,omitempty"`
+	QueueWait *float64 `json:"queue_wait_ms,omitempty"`
+	HumanWait *float64 `json:"human_wait_ms,omitempty"`
+	Resumed   bool     `json:"resumed,omitempty"`
+
 	Driver    signals.BrowserDriver  `json:"browser_driver,omitempty"`
 	Action    signals.BrowserAction  `json:"browser_action,omitempty"`
 	Partial   bool                   `json:"partial,omitempty"`
@@ -170,6 +175,22 @@ func (r *logRecord) finish(outcome signals.Outcome, code signals.ErrorCode, retr
 	}
 }
 
+// Older or interrupted runs may have no breakdown. An omitted part is
+// unavailable and must not be presented as a measured zero.
+func partMilliseconds(d time.Duration) *float64 {
+	if d <= 0 {
+		return nil
+	}
+	return new(float64(d) / float64(time.Millisecond))
+}
+
+func (r *logRecord) validPart(ms *float64) *float64 {
+	if r.Event != signals.NameRunEnded || r.Duration == nil || ms == nil || *ms <= 0 || *ms > *r.Duration {
+		return nil
+	}
+	return ms
+}
+
 func (r *logRecord) elapsed(d time.Duration) {
 	ms := float64(d) / float64(time.Millisecond)
 	r.Duration = &ms
@@ -204,6 +225,10 @@ func signalRecord(ctx context.Context, e signals.Event) (logRecord, bool) {
 		r.elapsed(event.Duration)
 	case signals.RunEnded:
 		r.finish(event.Outcome, event.Error, false, event.Wall)
+		r.Resumed = event.Resumed
+		r.Active = partMilliseconds(event.Active)
+		r.QueueWait = partMilliseconds(event.QueueWait)
+		r.HumanWait = partMilliseconds(event.HumanWait)
 	case signals.BrowserEnded:
 		r.Driver, r.Action, r.Partial, r.Stale = event.Driver, event.Action, event.Partial, event.Stale
 		r.finish(event.Outcome, "", false, event.Duration)
@@ -303,6 +328,12 @@ func SanitizeLogLine(line []byte) []byte {
 	if r.Duration != nil && (*r.Duration < 0 || *r.Duration > 1e13) {
 		r.Duration = nil
 	}
+	if r.Event != signals.NameRunEnded {
+		r.Resumed = false
+	}
+	r.Active = r.validPart(r.Active)
+	r.QueueWait = r.validPart(r.QueueWait)
+	r.HumanWait = r.validPart(r.HumanWait)
 	if !signals.ValidID(r.Call) || r.Try < 1 || r.Try > 1<<20 {
 		r.Call, r.Try = "", 0
 	} else {

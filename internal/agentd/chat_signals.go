@@ -25,7 +25,8 @@ func (a *app) startChatObservation(ctx context.Context, id string) func(signals.
 			return
 		}
 		a.liveChats.Add(-1)
-		event := signals.RunEnded{Mode: mode, Wall: time.Since(start), Outcome: signals.OutcomeSuccess}
+		elapsed := time.Since(start)
+		event := signals.RunEnded{Mode: mode, Wall: elapsed, Active: elapsed, Outcome: signals.OutcomeSuccess}
 		switch {
 		case errors.Is(err, context.Canceled):
 			event.Outcome = signals.OutcomeCancelled

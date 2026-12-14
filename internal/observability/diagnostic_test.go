@@ -218,3 +218,25 @@ func TestLaunchDiagnosticsUseFixedMessages(t *testing.T) {
 		assert.NotContains(t, r.Message, "fixture-secret")
 	}
 }
+
+func TestRunBreakdownProjection(t *testing.T) {
+	t.Parallel()
+	ctx := signals.WithCorrelation(t.Context(), signals.Correlation{RunID: "run_fixture", Operation: signals.OperationChat})
+	event := signals.RunEnded{Outcome: signals.OutcomeSuccess, Mode: signals.ModeStreamed, Wall: 10 * time.Second, Active: 6 * time.Second, HumanWait: 3 * time.Second, QueueWait: time.Second}
+	record, ok := signalRecord(ctx, event)
+	require.True(t, ok)
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(SanitizeLogLine(record.line()), &got))
+	require.Equal(t, 6000., got["active_ms"])
+	require.Equal(t, 1000., got["queue_wait_ms"])
+	require.Equal(t, 3000., got["human_wait_ms"])
+	for _, raw := range []string{
+		`{"event":"run.ended","active_ms":2}`,
+		`{"event":"run.ended","duration_ms":1,"queue_wait_ms":2}`,
+		`{"event":"run.ended","duration_ms":9,"human_wait_ms":-1}`,
+		`{"event":"run.started","duration_ms":3,"active_ms":2}`,
+	} {
+		require.NotContains(t, string(SanitizeLogLine([]byte(raw))), "active_ms")
+		require.NotContains(t, string(SanitizeLogLine([]byte(raw))), "wait_ms")
+	}
+}

@@ -30,6 +30,14 @@ func (a *app) observeDurableChat(ctx context.Context, task durable.Task, status 
 		a.recorder.Record(ctx, signals.RunStateChanged{State: signals.RunWaitingHuman})
 	default:
 		if event, ok := durableChatEnd(status, task.Attempt, time.Since(task.CreatedAt)); ok {
+			// Only the first uninterrupted claim has a complete timing split.
+			// Later attempts may include sleep, retry backoff or input waits.
+			if tc, ok := durable.FromContext(ctx); ok && task.Attempt == 1 && tc.Run.TaskID == task.ID && tc.Run.Attempt == task.Attempt && !task.CreatedAt.IsZero() {
+				if delay := tc.Run.StartedAt.Sub(task.CreatedAt); delay >= 0 && delay <= event.Wall {
+					event.QueueWait = delay
+					event.Active = event.Wall - delay
+				}
+			}
 			a.recorder.Record(ctx, event)
 		}
 	}

@@ -141,3 +141,34 @@ func TestReconcileDurableChatAfterInterruptedRecording(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, s.Runs.Ended)
 }
+
+func TestCommittedDurableTiming(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		attempt int
+		delay   time.Duration
+		want    bool
+	}{
+		{"first", 1, time.Second, true}, {"resumed", 2, time.Second, false}, {"clock regression", 1, -time.Second, false}, {"future claim", 1, time.Hour, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := signalstest.New(t, nil)
+			a := app{recorder: rec}
+			accepted := time.Now().UTC().Add(-2 * time.Second)
+			task := durable.Task{ID: "task_fixture", Queue: durableChatQueue, Name: durableChatRunTaskName, Attempt: tc.attempt, CreatedAt: accepted}
+			run := durable.Run{TaskID: task.ID, Attempt: task.Attempt, StartedAt: accepted.Add(tc.delay)}
+			ctx := durable.WithTaskContext(t.Context(), durable.TaskContext{Task: task, Run: run})
+			a.observeDurableChat(ctx, task, durable.TaskStatusCompleted)
+			ended := signalstest.Of[signals.RunEnded](rec)
+			require.Len(t, ended, 1)
+			if tc.want {
+				require.Equal(t, time.Second, ended[0].QueueWait)
+				require.Equal(t, ended[0].Wall, ended[0].Active+ended[0].QueueWait)
+			} else {
+				require.Zero(t, ended[0].QueueWait)
+				require.Zero(t, ended[0].Active)
+			}
+		})
+	}
+}

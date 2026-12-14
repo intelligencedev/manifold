@@ -216,9 +216,17 @@ func (s *Summary) endRun(event signals.RunEnded) {
 		return
 	}
 	s.Wall.ObserveDuration(event.Wall)
-	s.Execution.ObserveDuration(event.Active)
-	s.QueueWait.ObserveDuration(event.QueueWait)
-	s.HumanWait.ObserveDuration(event.HumanWait)
+	// Record a distribution of measured intervals only. Absent components
+	// include recoveries for which we know the wall time alone.
+	if event.Active > 0 {
+		s.Execution.ObserveDuration(event.Active)
+	}
+	if event.QueueWait > 0 {
+		s.QueueWait.ObserveDuration(event.QueueWait)
+	}
+	if event.HumanWait > 0 {
+		s.HumanWait.ObserveDuration(event.HumanWait)
+	}
 }
 
 func (s *Summary) endAttempt(e signals.Entry, event signals.AttemptEnded) {

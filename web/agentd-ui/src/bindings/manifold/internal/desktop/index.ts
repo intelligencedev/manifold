@@ -8,6 +8,7 @@ import * as DesktopNavigation from "./desktopnavigation.js";
 import * as DesktopNotifications from "./desktopnotifications.js";
 import * as Diagnostics from "./diagnostics.js";
 import * as FlowTemplates from "./flowtemplates.js";
+import * as MCPPrograms from "./mcpprograms.js";
 import * as MicrophonePermissions from "./microphonepermissions.js";
 import * as PlaygroundExports from "./playgroundexports.js";
 import * as ProjectMounts from "./projectmounts.js";
@@ -21,6 +22,7 @@ export {
     DesktopNotifications,
     Diagnostics,
     FlowTemplates,
+    MCPPrograms,
     MicrophonePermissions,
     PlaygroundExports,
     ProjectMounts,

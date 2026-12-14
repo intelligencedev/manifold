@@ -150,6 +150,21 @@ func testChromePairing(t *testing.T, scope string, sites []string) {
 				require.Contains(t, string(text), test.want)
 				require.Empty(t, image)
 			}
+			prefs, err := c.Preferences(t.Context(), 0)
+			require.NoError(t, err)
+			prefs.TextOnly = true
+			require.NoError(t, c.Update(t.Context(), 0, prefs))
+			require.Empty(t, chat.Status(0, "paired", "project").Origin)
+			require.ErrorIs(t, c.Update(t.Context(), 0, prefs), Stale)
+			release := read(conn, "4")
+			require.Equal(t, "release", release.Type)
+			require.Equal(t, command.Lease, release.Lease)
+			require.True(t, release.KeepTab)
+			// End the binding first, then release the chat's ownership of the tab.
+			stopGrant := read(conn, "5")
+			require.Equal(t, "release", stopGrant.Type)
+			require.Equal(t, release.Lease, stopGrant.Lease)
+			require.False(t, stopGrant.KeepTab)
 			require.NoError(t, conn.WriteMessage(websocket.BinaryMessage, frame))
 		}
 		_, _, err = conn.ReadMessage()

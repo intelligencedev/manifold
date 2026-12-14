@@ -4,7 +4,7 @@
     aria-labelledby="browser-settings-heading"
   >
     <h2 id="browser-settings-heading" class="font-semibold">
-      Isolated Chromium
+      Browser restrictions
     </h2>
     <p v-if="error" role="alert">
       Could not confirm the saved preferences. Reload before trying again.
@@ -15,21 +15,32 @@
       approved runtime and restart Manifold to retry. Site permissions stay
       unchanged.
     </p>
-    <p v-else-if="!settings">
-      Disabled on this host. Managed browsing requires an approved headless
-      shell and a list of allowed websites in the host configuration.
-    </p>
+    <p v-else-if="!settings">Chrome and isolated Chromium are disabled.</p>
     <fieldset v-if="settings" :disabled="busy" class="space-y-3">
       <legend class="text-sm">
-        Each run requires site approval in chat. Changing these settings stops
-        your active browser sessions.
+        Applies to
+        {{
+          settings.chrome && settings.managed
+            ? "connected Chrome and isolated Chromium"
+            : settings.chrome
+              ? "connected Chrome"
+              : "isolated Chromium"
+        }}. Saving stops active sessions and cancels pending approvals. Allow
+        access again in chat.
       </legend>
-      <ul class="my-2 text-sm text-subtle-foreground">
+      <p v-if="settings.managedUnavailable">
+        Isolated Chromium is unavailable. Chrome restrictions still apply.
+      </p>
+      <p v-if="settings.sites?.length">Approved sites for isolated Chromium</p>
+      <ul
+        v-if="settings.sites?.length"
+        class="my-2 text-sm text-subtle-foreground"
+      >
         <li v-for="site in settings.sites" :key="site">{{ site }}</li>
       </ul>
       <label class="flex gap-2"
         ><input v-model="settings.preferences.paused" type="checkbox" /> Pause
-        managed browsing</label
+        browser access</label
       >
       <label class="flex gap-2"
         ><input v-model="settings.preferences.textOnly" type="checkbox" /> Block
@@ -39,7 +50,7 @@
         ><input v-model="settings.preferences.noEdits" type="checkbox" /> Block
         draft edits</label
       >
-      <p v-else>Draft edits are disabled on this host.</p>
+      <p v-else>Draft edits are disabled.</p>
       <AppButton
         size="sm"
         variant="accent"
@@ -114,6 +125,7 @@ const busy = ref(true),
   saved = ref(false),
   error = ref(false);
 async function refresh(save: boolean) {
+  if (save && (busy.value || error.value || !settings.value)) return;
   busy.value = true;
   error.value = false;
   saved.value = false;

@@ -4,12 +4,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/browser"
+	"manifold/internal/browser/chromium"
 	"manifold/internal/config"
+	"manifold/internal/desktopauth"
 	"manifold/internal/persistence/sqlite"
 )
 
@@ -62,9 +65,65 @@ func TestDesktopChromeStartup(t *testing.T) {
 			a := &app{cfg: &cfg, chromeBrowser: broker}
 			require.JSONEq(t, `{"disconnected":true}`, chromeTestRequest(t, a, "A", http.MethodGet, "", http.StatusOK))
 			chromeTestRequest(t, a, "A", http.MethodPost, "{}", http.StatusConflict)
-			w := httptest.NewRecorder()
-			a.browserSettings(w, httptest.NewRequest(http.MethodGet, "/api/browser/settings", nil))
-			require.Equal(t, http.StatusNoContent, w.Code, "restrictions currently require the managed driver")
+			body := policyRequest(t, a, "GET", "", 200)
+			require.Contains(t, body, `"chrome":true`)
+			require.Contains(t, body, `"managed":false`)
+			require.Nil(t, broker.Chat())
 		})
 	}
+}
+
+func policyRequest(t *testing.T, a *app, method, body string, want int) string {
+	t.Helper()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(method, "/api/browser/settings", strings.NewReader(body))
+	r.Header.Set(desktopauth.HeaderName, "fixture")
+	r.Header.Set("X-Manifold-Browser", "1")
+	desktopAccessHandler("fixture", false, http.HandlerFunc(a.browserSettings)).ServeHTTP(w, r)
+	require.Equal(t, want, w.Code)
+	return w.Body.String()
+}
+
+func TestBrowserPolicyModes(t *testing.T) {
+	db, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "policy.db"), MaxOpenConns: 1})
+	require.NoError(t, err)
+	defer db.Close()
+	a := &app{cfg: &config.Config{}}
+	policyRequest(t, a, "GET", "", 204)
+	a.cfg.Browser.Enabled = true
+	a.cfg.Browser.Chrome.Enabled = true
+	a.chromeBrowser = newDesktopChrome(a.cfg, db)
+	defer a.chromeBrowser.Close()
+	const patch = `{"revision":0,"paused":true,"textOnly":true,"noEdits":true}`
+	for _, method := range []string{"GET", "PATCH"} {
+		w := httptest.NewRecorder()
+		a.browserSettings(w, httptest.NewRequest(method, "/api/browser/settings", strings.NewReader(patch)))
+		require.Equal(t, 403, w.Code)
+	}
+	body := policyRequest(t, a, "PATCH", patch, 200)
+	require.Contains(t, body, `"revision":1`)
+	policyRequest(t, a, "PATCH", patch, 409)
+	require.Equal(t, browser.ChromeStatus{}, a.chromeBrowser.Status())
+	a.chromeBrowser.Close()
+	a.chromeBrowser = newDesktopChrome(a.cfg, db)
+	defer a.chromeBrowser.Close()
+	require.JSONEq(t, body, policyRequest(t, a, "GET", "", 200))
+	svc, err := browser.New(t.Context(), db, &chromium.Driver{}, make([]byte, 32))
+	require.NoError(t, err)
+	const site = "https://fixture.invalid"
+	a.browserChat, err = browser.NewChat(svc, []string{site})
+	require.NoError(t, err)
+	defer a.browserChat.Close()
+	a.cfg.Browser.Headless.Enabled = true
+	require.ErrorIs(t, a.browserChat.Arm(0, "a", "project", site), browser.Denied)
+	both := policyRequest(t, a, "PATCH", `{"revision":1,"paused":false,"textOnly":true,"noEdits":true}`, 200)
+	require.Contains(t, both, `"chrome":true`)
+	require.Contains(t, both, `"managed":true`)
+	require.NoError(t, a.browserChat.Arm(0, "a", "project", site))
+	require.True(t, a.browserChat.Status(0, "a", "project").TextOnly)
+	policyRequest(t, a, "PATCH", strings.Replace(patch, "0", "2", 1), 200)
+	a.cfg.Browser.Chrome.Enabled = false
+	saved := policyRequest(t, a, "PATCH", `{"revision":3,"paused":false,"textOnly":true,"noEdits":true}`, 200)
+	require.Contains(t, saved, `"chrome":false`)
+	require.Empty(t, a.browserChat.Status(0, "a", "project").Origin)
 }

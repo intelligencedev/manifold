@@ -13,9 +13,12 @@ import (
 	"time"
 )
 
-const schema = `
+const preferencesSchema = `
 CREATE TABLE IF NOT EXISTS browser_preferences(
  user_id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, paused INTEGER NOT NULL, text_only INTEGER NOT NULL, no_edits INTEGER NOT NULL);
+`
+
+const schema = preferencesSchema + `
 CREATE TABLE IF NOT EXISTS browser_bindings(
  id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, chat TEXT NOT NULL, scope_hash TEXT NOT NULL, expires INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS browser_chat ON browser_bindings(user_id,chat);

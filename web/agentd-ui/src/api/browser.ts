@@ -64,6 +64,9 @@ export interface BrowserPreferences {
   noEdits: boolean;
 }
 export interface BrowserSettings {
+  chrome: boolean;
+  managed: boolean;
+  managedUnavailable?: boolean;
   sites: string[];
   drafts: boolean;
   preferences: BrowserPreferences;

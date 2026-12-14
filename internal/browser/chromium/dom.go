@@ -29,6 +29,8 @@ func isolated(expr string, out any) chromedp.Action {
 }
 
 const draftHelpers = `
+// Never authorize an edit using a truncated location from a snapshot.
+const samePage=(site,generation)=>location.origin===site&&String(performance.timeOrigin)+'|'+location.href===generation
 const fields=globalThis.__manifoldFields??=new WeakMap()
 function describe(el){
  if(el.ownerDocument!==document||!el.isConnected||el.disabled||el.readOnly||
@@ -78,7 +80,7 @@ func (d *Driver) edit(ctx context.Context, t *tab, b browser.Binding, c browser.
 	const script = `(() => {
  %s
  const [site,generation,ref,value,kind]=%s
- if(location.origin!==site||String(performance.timeOrigin)+'|'+location.href.slice(0,4096)!==generation)return ''
+ if(!samePage(site,generation))return ''
  for(const el of document.querySelectorAll('input,textarea,select')){
    const f=describe(el)
    if(!f||f.ref!==ref||f.kind!==kind)continue
@@ -86,7 +88,7 @@ func (d *Driver) edit(ctx context.Context, t *tab, b browser.Binding, c browser.
    el.value=value
    el.dispatchEvent(new Event('input',{bubbles:true}))
    el.dispatchEvent(new Event('change',{bubbles:true}))
-   return describe(el)?.ref||''
+   return samePage(site,generation)?(describe(el)?.ref||''):''
  }
  return ''
 })()`
@@ -114,10 +116,10 @@ func (d *Driver) Verify(ctx context.Context, b browser.Binding, id string) (bool
 	if t.document != receipt.Document {
 		return false, browser.Stale
 	}
-	args, _ := json.Marshal([]string{receipt.Ref, receipt.Value, b.Origin})
+	args, _ := json.Marshal([]string{receipt.Ref, receipt.Value, b.Origin, t.generation})
 	expr := fmt.Sprintf(`(()=>{%s
- const [ref,value,site]=%s
- return location.origin===site&&[...document.querySelectorAll('input,textarea,select')].some(el=>describe(el)?.ref===ref&&el.value===value)
+ const [ref,value,site,generation]=%s
+ return samePage(site,generation)&&[...document.querySelectorAll('input,textarea,select')].some(el=>describe(el)?.ref===ref&&el.value===value)
  })()`, draftHelpers, args)
 	call, cancel := context.WithCancel(t.ctx)
 	defer cancel()

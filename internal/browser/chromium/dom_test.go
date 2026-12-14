@@ -28,7 +28,10 @@ func TestDraft(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, `<input type=text aria-label="City"><input type=password value="hidden-secret"><p>untouched</p><script>
  const input=document.querySelector('input')
- input.onchange=()=>document.querySelector('p').textContent='city '+input.value
+ input.onchange=()=>{
+   document.querySelector('p').textContent='city '+input.value
+   if(input.value==='Rome')history.pushState({},'', '/next')
+ }
  document.querySelectorAll=()=>{throw Error("page context should never be used")}
  </script>`)
 	}))
@@ -49,7 +52,8 @@ func TestDraft(t *testing.T) {
 	require.NotContains(t, o.Text, "hidden-secret")
 	_, e = svc.Run(ctx, b, "capture", browser.Command{Action: "capture"})
 	require.ErrorIs(t, e, browser.Denied)
-	match := regexp.MustCompile(`\[([0-9a-f-]+)\] fill City`).FindStringSubmatch(o.Text)
+	city := regexp.MustCompile(`\[([0-9a-f-]+)\] fill City`)
+	match := city.FindStringSubmatch(o.Text)
 	require.Len(t, match, 2, o.Text)
 	cmd := browser.Command{Action: "fill", Ref: match[1], Document: o.Document, Values: []string{"Paris"}}
 	label, e := d.Describe(b, cmd)
@@ -66,4 +70,17 @@ func TestDraft(t *testing.T) {
 	require.Contains(t, o.Text, "city Paris")
 	_, e = d.Describe(b, cmd)
 	require.ErrorIs(t, e, browser.Stale)
+	// A single-page application can retain the same field node and value
+	// across navigation. The new page cannot confirm the previous edit.
+	match = city.FindStringSubmatch(o.Text)
+	require.Len(t, match, 2)
+	cmd = browser.Command{Action: "fill", Ref: match[1], Document: o.Document, Values: []string{"Rome"}}
+	require.NoError(t, svc.Approve(ctx, b, cmd, b.Digest(cmd)))
+	next, err := svc.Run(ctx, b, "navigate", cmd)
+	require.ErrorIs(t, err, browser.Unknown)
+	require.False(t, next.Verified)
+	_, err = d.Execute(ctx, b, browser.Command{Action: "observe", Document: o.Document}, "old")
+	require.ErrorIs(t, err, browser.Stale)
+	_, err = d.Describe(b, cmd)
+	require.Error(t, err)
 }

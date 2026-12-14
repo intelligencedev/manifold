@@ -265,6 +265,18 @@ func (v snapshotView) render(doc string) (string, map[string]string) {
 	return strings.Join(lines, "\n"), links
 }
 
+// The service serializes actions on a binding. Review lookups can still
+// arrive while a new document loads or an observation returns stale.
+func (d *Driver) newDocument(t *tab) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	t.document = rand.Text()
+	t.links = nil
+	t.fields = nil
+	t.fieldDoc = ""
+	t.receipt = editReceipt{}
+}
+
 func (d *Driver) Execute(ctx context.Context, b browser.Binding, c browser.Command, op string) (browser.Output, error) {
 	var out browser.Output
 	if b.ID == "" {
@@ -307,7 +319,7 @@ func (d *Driver) Execute(ctx context.Context, b browser.Binding, c browser.Comma
 		if e := chromedp.Run(call, chromedp.Navigate(c.URL), chromedp.WaitReady("body")); e != nil {
 			return out, e
 		}
-		t.document = rand.Text()
+		d.newDocument(t)
 	case "scroll", "follow":
 		var check snapshotView
 		if c.Document == "" || chromedp.Run(call, isolated(snapshot, &check)) != nil || check.Origin != b.Origin || check.Generation != t.generation {
@@ -336,7 +348,7 @@ func (d *Driver) Execute(ctx context.Context, b browser.Binding, c browser.Comma
 			if err = chromedp.Run(call, chromedp.Navigate(href), chromedp.WaitReady("body")); err != nil {
 				return out, err
 			}
-			t.document = rand.Text()
+			d.newDocument(t)
 			t.generation = ""
 		}
 	case "observe", "capture", "diagnostics", "extract":
@@ -356,7 +368,7 @@ func (d *Driver) Execute(ctx context.Context, b browser.Binding, c browser.Comma
 			return out, browser.Denied
 		}
 		if t.generation != "" && t.generation != view.Generation && c.Action != "open" {
-			t.document = rand.Text()
+			d.newDocument(t)
 			t.generation = view.Generation
 			if c.Document != "" {
 				return out, browser.Stale

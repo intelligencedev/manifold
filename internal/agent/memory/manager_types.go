@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -97,11 +98,19 @@ type Config struct {
 	SummaryModel string `yaml:"summaryModel" json:"summaryModel"`
 }
 
+// summaryStore supplies history and the legacy write path. Stores that
+// implement persistence.ChatSummaryCommitter also fence concurrent updates.
+type summaryStore interface {
+	GetSession(ctx context.Context, userID *int64, id string) (persistence.ChatSession, error)
+	ListMessages(ctx context.Context, userID *int64, sessionID string, limit int) ([]persistence.ChatMessage, error)
+	UpdateSummary(ctx context.Context, userID *int64, sessionID, summary string, summarizedCount int) error
+}
+
 // Manager coordinates persistence-backed chat memory with rolling summaries so that
 // orchestrator runs reuse prior turns without resending the full transcript.
 type Manager struct {
 	summaryInstructions prompts.SummaryInstructions
-	store               persistence.ChatStore
+	store               summaryStore
 	summary             llm.Provider
 	summaryModel        string
 	summaryTokenizer    llm.Tokenizer

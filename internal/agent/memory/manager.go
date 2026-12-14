@@ -2,11 +2,10 @@ package memory
 
 import (
 	"manifold/internal/llm"
-	"manifold/internal/persistence"
 	"time"
 )
 
-func NewManager(store persistence.ChatStore, provider llm.Provider, cfg Config) *Manager {
+func NewManager(store summaryStore, provider llm.Provider, cfg Config) *Manager {
 	m := &Manager{
 		summaryInstructions:          cfg.SummaryInstructions,
 		store:                        store,

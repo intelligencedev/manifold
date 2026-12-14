@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -97,11 +98,7 @@ func (c *Client) chatWithVideoGeneration(ctx context.Context, msgs []llm.Message
 		span.RecordError(err)
 		return llm.Message{}, err
 	}
-	logEvent := log.Debug().Str("model", videoModel).Dur("duration", dur).Str("mime", video.MIMEType)
-	if video.URL != "" {
-		logEvent = logEvent.Str("url", video.URL)
-	}
-	logEvent.Msg("video_generation_ok")
+	log.Debug().Dur("duration", dur).Int("bytes", len(video.Data)).Msg("video_generation_ok")
 	return llm.Message{Role: "assistant", Content: "Generated video", Videos: []llm.GeneratedVideo{video}}, nil
 }
 
@@ -147,9 +144,6 @@ func (c *Client) submitAndPollVideo(ctx context.Context, model, prompt string) (
 		}
 		state := strings.ToLower(strings.TrimSpace(firstString(status, "status", "state")))
 		if state == "failed" || state == "error" || state == "cancelled" || state == "canceled" {
-			if msg := strings.TrimSpace(firstString(status, "error", "message", "reason")); msg != "" {
-				return llm.GeneratedVideo{}, fmt.Errorf("video generation %s: %s", state, msg)
-			}
 			return llm.GeneratedVideo{}, fmt.Errorf("video generation %s", state)
 		}
 	}
@@ -167,7 +161,7 @@ func (c *Client) doVideoJSON(ctx context.Context, method, reqURL string, payload
 	}
 	req, err := http.NewRequestWithContext(ctx, method, reqURL, body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("invalid video request URL")
 	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -178,16 +172,13 @@ func (c *Client) doVideoJSON(ctx context.Context, method, reqURL string, payload
 		return nil, err
 	}
 	defer resp.Body.Close()
-	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	bodyBytes, err := readVideoResponse(ctx, resp, 4<<20)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("video generation HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(bodyBytes)))
-	}
 	var out map[string]any
 	if err := json.Unmarshal(bodyBytes, &out); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("invalid video status response")
 	}
 	return out, nil
 }
@@ -199,7 +190,43 @@ func (c *Client) doVideoRequest(req *http.Request) (*http.Response, error) {
 	if err != nil || base.Host == "" || req.URL.User != nil || req.URL.Scheme != base.Scheme || !strings.EqualFold(req.URL.Host, base.Host) {
 		return nil, fmt.Errorf("video URL must use the configured provider origin")
 	}
-	return c.httpClient.Do(req)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		if req.Context().Err() != nil {
+			return nil, req.Context().Err()
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, context.DeadlineExceeded
+		}
+		// A transport error may include a signed download or polling URL.
+		return nil, fmt.Errorf("video provider request failed")
+	}
+	return resp, nil
+}
+
+// Reject oversized and incomplete responses instead of handing truncated
+// media to project storage. Provider response bodies may contain signed URLs.
+func readVideoResponse(ctx context.Context, resp *http.Response, limit int64) ([]byte, error) {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("video provider returned HTTP %d", resp.StatusCode)
+	}
+	if resp.ContentLength > limit {
+		return nil, fmt.Errorf("video response exceeds %d bytes", limit)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("could not read video response")
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("video response exceeds %d bytes", limit)
+	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("empty video response")
+	}
+	return data, nil
 }
 
 func (c *Client) videoEndpointURL(path string) string {
@@ -306,7 +333,7 @@ func (c *Client) downloadGeneratedVideo(ctx context.Context, videoURL, mimeType 
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, videoURL, nil)
 	if err != nil {
-		return llm.GeneratedVideo{}, err
+		return llm.GeneratedVideo{}, fmt.Errorf("invalid video download URL")
 	}
 	c.applyAuthHeader(req)
 	resp, err := c.doVideoRequest(req)
@@ -314,11 +341,7 @@ func (c *Client) downloadGeneratedVideo(ctx context.Context, videoURL, mimeType 
 		return llm.GeneratedVideo{}, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return llm.GeneratedVideo{}, fmt.Errorf("video download HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(bodyBytes)))
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	data, err := readVideoResponse(ctx, resp, 64<<20)
 	if err != nil {
 		return llm.GeneratedVideo{}, err
 	}

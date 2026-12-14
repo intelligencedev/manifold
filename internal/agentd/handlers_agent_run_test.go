@@ -314,6 +314,25 @@ func TestAgentRunHandlerHarnessWorkflowSSEEventsRemainCompatible(t *testing.T) {
 	if messages := chatStore.messages[sessionID]; len(messages) != 5 {
 		t.Fatalf("expected persisted streaming turn messages, got %d: %+v", len(messages), messages)
 	}
+	var kinds, roles []string
+	for _, frame := range chatFrames(t, bodyText) {
+		kinds = append(kinds, frame["type"].(string))
+	}
+	for _, m := range chatStore.messages[sessionID] {
+		roles = append(roles, m.Role)
+	}
+	const contextFrame = "context_metrics,"
+	want := strings.Repeat(contextFrame, 4) + "tool_start,tool_result," +
+		strings.Repeat(contextFrame, 3) + "tool_start,tool_result," + contextFrame + "final"
+	if strings.Join(kinds, ",") != want {
+		t.Fatalf("direct frame order %q", kinds)
+	}
+	if strings.Join(roles, ",") != "user,assistant,tool,assistant,tool" {
+		t.Fatalf("stored transcript order %q", roles)
+	}
+	if chatStore.messages[sessionID][0].Content != "run workflow" {
+		t.Fatal("prompt not stored once at the head of the turn")
+	}
 }
 
 func TestAgentRunHandlerSSEPromptsForUnmatchedCommandApproval(t *testing.T) {
@@ -525,5 +544,53 @@ func newHarnessAgentRunTestApp(provider llm.Provider, baseTools tools.Registry, 
 			HarnessEnabled: cfg.Harness.Enabled,
 			HarnessConfig:  harnessRunConfig(cfg.Harness),
 		},
+	}
+}
+
+func TestDirectFailureHasNoSuccessfulFinal(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		first agentRunStreamResponse
+	}{
+		{"provider", agentRunStreamResponse{Err: errors.New("provider unavailable")}},
+		{"tool", agentRunStreamResponse{ToolCalls: []llm.ToolCall{{ID: "lookup", Name: "lookup", Args: json.RawMessage(`{}`)}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := &agentRunScriptedProvider{streamResponses: []agentRunStreamResponse{tc.first}}
+			reg := tools.NewRegistry()
+			calls := 0
+			reg.Register(agentRunFunctionalTool{name: "lookup", call: func(context.Context, json.RawMessage) (any, error) {
+				calls++
+				return nil, errors.New("lookup unavailable")
+			}})
+			chat := newPromptHandlerChatStore()
+			a := newHarnessAgentRunTestApp(p, reg, chat)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agent/run", strings.NewReader(`{"prompt":"go","session_id":"failed","memory_enabled":false}`))
+			req.Header.Set("Accept", "text/event-stream")
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			a.agentRunHandler().ServeHTTP(w, req)
+			var kinds []string
+			for _, frame := range chatFrames(t, w.Body.String()) {
+				if kind := frame["type"].(string); kind != "context_metrics" {
+					kinds = append(kinds, kind)
+				}
+			}
+			want := "error"
+			wantCalls := 0
+			if tc.name == "tool" {
+				wantCalls = 1
+				want = "tool_start,tool_result,error"
+			}
+			if strings.Join(kinds, ",") != want || calls != wantCalls {
+				t.Fatalf("failed stream kinds %v calls %d", kinds, calls)
+			}
+			for id := range chat.messages {
+				if id != normalizeClientChatSessionID("failed") {
+					t.Fatal("cross-session write during failed turn")
+				}
+			}
+		})
 	}
 }

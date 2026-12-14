@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -305,6 +306,37 @@ func TestDurableChatRunCommandApprovalAnswerResumesRun(t *testing.T) {
 			if final != "done" {
 				t.Fatalf("final = %q, want done; events=%+v", final, events)
 			}
+			if err := worker.RunOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+			prompts, answers := 0, 0
+			sid := normalizeClientChatSessionID("durable-approval")
+			for _, m := range chatStore.messages[sid] {
+				if m.Role == "user" {
+					prompts++
+				}
+				if m.Role == "assistant" && m.Content == "done" {
+					answers++
+				}
+			}
+			if prompts != 1 || answers != 1 {
+				t.Fatalf("resumed transcript prompts=%d answers=%d messages=%d", prompts, answers, len(chatStore.messages[sid]))
+			}
 		})
+	}
+}
+
+func TestPrepareDurableChatRunCheckoutFailureStopsBeforeDispatch(t *testing.T) {
+	t.Parallel()
+	failed := errors.New("checkout failed")
+	a := &app{cfg: &config.Config{}, workspaceManager: stubWorkspaceManager{checkout: func(ctx context.Context, owner int64, project, session string) (workspaces.Workspace, error) {
+		if owner != systemUserID || project != "project" || session != "session" {
+			t.Fatalf("checkout scope %d/%s/%s", owner, project, session)
+		}
+		return workspaces.Workspace{}, failed
+	}}}
+	_, err := a.prepareDurableChatRun(t.Context(), durable.Task{ID: "run", UserID: systemUserID}, durableChatTaskParams{Request: chatRunRequest{ProjectID: "project", SessionID: "session", Prompt: "synthetic"}, Owner: systemUserID})
+	if !errors.Is(err, failed) {
+		t.Fatalf("error=%v, want checkout failure", err)
 	}
 }

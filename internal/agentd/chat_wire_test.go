@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -12,8 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/agent"
+	"manifold/internal/config"
 	"manifold/internal/durable"
 	"manifold/internal/persistence/sqlite"
+	"manifold/internal/specialists"
+	"manifold/internal/tools"
 )
 
 func emitFixtureTurn(out chatEventWriter) {
@@ -100,4 +104,70 @@ func TestChatWireContract(t *testing.T) {
 			require.Equal(t, want[3:], chatFrames(t, serveChatRunEventsForTest(t, a, task.ID, after, time.Second)))
 		})
 	}
+}
+
+func TestDurableRetryKeepsOneTranscript(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "retry.db"), WAL: true})
+	require.NoError(t, err)
+	defer db.Close()
+	store := durable.NewSQLiteStore(db)
+	require.NoError(t, store.Init(ctx))
+	provider := &agentRunScriptedProvider{streamResponses: []agentRunStreamResponse{
+		{Err: errors.New("provider unavailable")},
+		{Deltas: []string{"recovered"}},
+	}}
+	reg := tools.NewRegistry()
+	chat := newPromptHandlerChatStore()
+	a := newHarnessAgentRunTestApp(provider, reg, chat)
+	a.cfg.Workdir = t.TempDir()
+	a.cfg.Harness = config.HarnessConfig{}
+	a.engine.HarnessEnabled = false
+	a.toolRegistry = reg
+	a.specRegistry = specialists.NewRegistry(config.LLMClientConfig{}, nil, nil, reg)
+	a.durableStore = store
+	a.durableClient = durable.NewClient(store)
+	a.durableRegistry = durable.NewRegistry()
+	a.registerDurableHandlers()
+	worker := durable.NewWorker(store, a.durableClient, a.durableRegistry, durable.WorkerOptions{WorkerID: "retry"})
+	req := httptest.NewRequestWithContext(ctx, "POST", "/api/chat/runs", strings.NewReader(`{"prompt":"retry me","session_id":"retry","memory_enabled":false}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	a.chatRunsHandler().ServeHTTP(w, req)
+	require.Equal(t, 201, w.Code)
+	var start struct {
+		Run       string `json:"run_id"`
+		Session   string `json:"session_id"`
+		User      string `json:"user_message_id"`
+		Assistant string `json:"assistant_message_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &start))
+	require.NotEmpty(t, start.Run)
+	require.NotEmpty(t, start.Session)
+	require.NotEmpty(t, start.User)
+	require.NotEmpty(t, start.Assistant)
+	require.NoError(t, worker.RunOnce(ctx))
+	first, found, err := store.GetTask(ctx, systemUserID, start.Run)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, durable.TaskStatusFailed, first.Status)
+	_, retry, err := a.resumeOrAttachDurableChatRun(ctx, systemUserID, start.Run)
+	require.NoError(t, err)
+	require.True(t, retry)
+	require.NoError(t, worker.RunOnce(ctx))
+	end, retry, err := a.resumeOrAttachDurableChatRun(ctx, systemUserID, start.Run)
+	require.NoError(t, err)
+	require.False(t, retry)
+	require.Equal(t, durable.TaskStatusCompleted, end.Status)
+	require.Empty(t, provider.streamResponses)
+	require.Len(t, chat.messages, 1)
+	records := chat.messages[start.Session]
+	require.Len(t, records, 2)
+	require.Equal(t, "retry me", records[0].Content)
+	require.Equal(t, "user", records[0].Role)
+	require.Equal(t, start.User, records[0].ID)
+	require.Equal(t, "recovered", records[1].Content)
+	require.Equal(t, "assistant", records[1].Role)
+	require.Equal(t, start.Assistant, records[1].ID)
 }

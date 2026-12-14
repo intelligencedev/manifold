@@ -134,17 +134,6 @@ func TestStoreDifferenceFireDueTimersWithoutLimit(t *testing.T) {
 	})
 }
 
-func TestStoreDifferenceClaimNextAndItsQueueArgument(t *testing.T) {
-	t.Parallel()
-	eachLocalStore(t, func(t *testing.T, store Store) {
-		queues := []string{" mail ", ""}
-		_, _, _, err := store.ClaimNext(t.Context(), queues, "worker", time.Minute)
-		require.NoError(t, err)
-		assert.Equal(t, perStore(t, store, []string{" mail ", ""}, []string{"mail", DefaultQueue}), queues,
-			"SQLite normalizes the caller's slice in place")
-	})
-}
-
 func TestStoreDifferenceTrimmedArguments(t *testing.T) {
 	t.Parallel()
 	eachLocalStore(t, func(t *testing.T, store Store) {

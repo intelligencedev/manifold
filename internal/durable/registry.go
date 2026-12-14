@@ -74,6 +74,15 @@ func normalizeQueue(queue string) string {
 	return queue
 }
 
+// Workers in a queue group claim concurrently using the same filter.
+func normalizedQueues(queues []string) []string {
+	out := make([]string, len(queues))
+	for i, q := range queues {
+		out[i] = normalizeQueue(q)
+	}
+	return out
+}
+
 func handlerKey(queue, name string) string {
 	return queue + "\x00" + name
 }

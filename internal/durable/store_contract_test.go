@@ -264,6 +264,19 @@ func TestStoreContractClaimHandsOutEachTaskOnce(t *testing.T) {
 	})
 }
 
+func TestStoreContractClaimLeavesQueuesUnchanged(t *testing.T) {
+	t.Parallel()
+	eachLocalStore(t, func(t *testing.T, store Store) {
+		want := mustSpawn(t, store, SpawnRequest{Name: "delivery", Queue: "mail", UserID: contractUser})
+		queues := []string{" mail ", ""}
+		task, _, ok, err := store.ClaimNext(t.Context(), queues, "worker", time.Minute)
+		require.NoError(t, err)
+		require.True(t, ok)
+		require.Equal(t, want.ID, task.ID)
+		require.Equal(t, []string{" mail ", ""}, queues)
+	})
+}
+
 func TestStoreContractConcurrentClaimsAreUnique(t *testing.T) {
 	t.Parallel()
 	const tasks, workers = 25, 8
@@ -272,13 +285,14 @@ func TestStoreContractConcurrentClaimsAreUnique(t *testing.T) {
 		for range tasks {
 			mustSpawn(t, store, SpawnRequest{Name: "parallel", UserID: contractUser})
 		}
+		queues := []string{""}
 		claims := make([][]string, workers)
 		errs := make([]error, workers)
 		var wg sync.WaitGroup
 		for worker := range workers {
 			wg.Go(func() {
 				for {
-					task, run, ok, err := store.ClaimNext(ctx, []string{DefaultQueue}, fmt.Sprintf("worker-%d", worker), time.Minute)
+					task, run, ok, err := store.ClaimNext(ctx, queues, fmt.Sprintf("worker-%d", worker), time.Minute)
 					if err != nil || !ok {
 						errs[worker] = err
 						return

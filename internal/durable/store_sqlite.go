@@ -563,9 +563,7 @@ func (s *SQLiteStore) ClaimNext(ctx context.Context, queues []string, workerID s
 	if len(queues) == 0 {
 		return Task{}, Run{}, false, nil
 	}
-	for i := range queues {
-		queues[i] = normalizeQueue(queues[i])
-	}
+	queues = normalizedQueues(queues)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Task{}, Run{}, false, err

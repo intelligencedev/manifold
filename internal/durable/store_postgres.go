@@ -530,9 +530,7 @@ func (s *PostgresStore) ClaimNext(ctx context.Context, queues []string, workerID
 	if len(queues) == 0 {
 		return Task{}, Run{}, false, nil
 	}
-	for i := range queues {
-		queues[i] = normalizeQueue(queues[i])
-	}
+	queues = normalizedQueues(queues)
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return Task{}, Run{}, false, err

@@ -43,7 +43,7 @@ author's.
 | Empty params, headers, payload, checkpoint value | `nil` map, empty value, answer `null` | Empty map, `{}`, answer `{}` | `TestStoreDifferenceEmptyValues` | Open (D02). Only visible to Go callers that compare with `nil`. |
 | `FailTask` with a retry left | Does not store failure and error | Stores them on the queued task; a later completion does not clear them | `TestStoreDifferenceFailTask` | Open (D02) |
 | `FireDueTimers` with limit 0 | No limit | 100 | `TestStoreDifferenceFireDueTimersWithoutLimit` | Open (D02) |
-| `ClaimNext` queue argument | Left alone | Normalized in the caller's slice | `TestStoreDifferenceClaimNextAndItsQueueArgument` | Open (D02). Recommend copying. |
+| `ClaimNext` queue argument | Left alone | Copied before normalization | `TestStoreContractClaimLeavesQueuesUnchanged` | Concurrent workers share an immutable filter. |
 | Trimming of event names and task ids | Not trimmed | Trimmed | `TestStoreDifferenceTrimmedArguments` | Open (D02) |
 | `ListTasksPage` offset past the end | Reports the clamped offset | Reports the requested offset | `TestStoreDifferenceOffsetBeyondTheLastTask` | Open (D02) |
 | Time comparison | `time.Time` | RFC 3339 text of varying length, compared as text: exact to the second only | `TestSQLiteStoreComparesTimesAsText` | Open (D02). Affects claim order, timers and pruning by less than a second. |

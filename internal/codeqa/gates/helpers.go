@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"manifold/internal/codeqa"
@@ -24,7 +26,7 @@ func listFilesByExt(dir string, exts ...string) ([]string, error) {
 		want[strings.ToLower(ext)] = struct{}{}
 	}
 	files := make([]string, 0, 64)
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -35,10 +37,10 @@ func listFilesByExt(dir string, exts ...string) ([]string, error) {
 			}
 			return nil
 		}
-		if _, ok := want[strings.ToLower(filepath.Ext(path))]; !ok {
+		if _, ok := want[strings.ToLower(filepath.Ext(file))]; !ok {
 			return nil
 		}
-		rel, relErr := filepath.Rel(dir, path)
+		rel, relErr := filepath.Rel(dir, file)
 		if relErr != nil {
 			return relErr
 		}
@@ -53,29 +55,18 @@ func fileExists(dir string, rel string) bool {
 	return err == nil && !info.IsDir()
 }
 
+// hasPythonTests looks for what pytest can collect: a test file by name, or any
+// Python file under a tests directory, where projects may use their own names.
 func hasPythonTests(dir string) bool {
-	found := false
-	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || found {
-			return nil
-		}
-		if d.IsDir() {
-			switch d.Name() {
-			case ".git", ".venv", "venv", "node_modules", "dist", "build", "vendor", "__pycache__":
-				return filepath.SkipDir
-			case "tests":
-				found = true
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		name := d.Name()
-		if strings.HasPrefix(name, "test_") && strings.HasSuffix(name, ".py") || strings.HasSuffix(name, "_test.py") {
-			found = true
-		}
-		return nil
+	files, err := listFilesByExt(dir, ".py")
+	if err != nil {
+		return true // let pytest report a tree that cannot be read
+	}
+	return slices.ContainsFunc(files, func(file string) bool {
+		name := path.Base(file)
+		return strings.HasPrefix(name, "test_") || strings.HasSuffix(name, "_test.py") ||
+			slices.Contains(strings.Split(path.Dir(file), "/"), "tests")
 	})
-	return found
 }
 
 func packageJSONHasScript(dir string, script string) bool {

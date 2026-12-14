@@ -141,6 +141,8 @@ type fakeDriver struct {
 	root   string
 	stuck  bool // ignores quit
 	writes atomic.Int32
+	typed  string // what the textbox shows in the end
+	shown  int    // how much of it has arrived
 }
 
 func (*fakeDriver) ready() error { return nil }
@@ -149,7 +151,12 @@ func (d *fakeDriver) elements(int) ([]Element, error) {
 	if !exists(filepath.Join(d.root, "up")) {
 		return nil, errNotFound
 	}
-	return []Element{{Role: Heading, Name: "Ready", Enabled: true}, {Role: Text, Value: "from " + d.root}}, nil
+	d.shown = min(d.shown+1, len(d.typed))
+	return []Element{
+		{Role: Heading, Name: "Ready", Enabled: true},
+		{Role: Text, Value: "from " + d.root},
+		{Role: TextBox, Name: "MESSAGE", Value: d.typed[:d.shown], Enabled: true},
+	}, nil
 }
 
 func (d *fakeDriver) press(_ int, role, name string) error {
@@ -159,10 +166,11 @@ func (d *fakeDriver) press(_ int, role, name string) error {
 	return errors.New("the app refused")
 }
 
-func (d *fakeDriver) write(int, string, string, string) error {
+func (d *fakeDriver) write(_ int, _, _, text string) error {
 	if d.writes.Add(1) < 3 {
 		return errNotFound
 	}
+	d.typed, d.shown = strings.TrimSuffix(text, "lost"), 0
 	return nil
 }
 
@@ -215,6 +223,7 @@ func TestAppPassesOnlyAfterACleanQuit(t *testing.T) {
 	require.NoError(t, a.waitFor(Heading, "Ready", 20*time.Second))
 	require.NoError(t, a.write("Message", "hello", 5*time.Second))
 	assert.EqualValues(t, 3, d.writes.Load(), "a missing control must be retried")
+	assert.Equal(t, len("hello"), d.shown, "write must wait for every key")
 	require.NoError(t, a.quit())
 
 	saved := savedReport(t, a)
@@ -227,6 +236,13 @@ func TestAppPassesOnlyAfterACleanQuit(t *testing.T) {
 		names = append(names, p.Name)
 	}
 	assert.Equal(t, []string{"see heading Ready", "write Message", "choose quit", "exit", "leave nothing behind"}, names)
+}
+
+func TestWriteReportsLostKeys(t *testing.T) {
+	a, d := startFake(t)
+	require.NoError(t, a.waitFor(Heading, "Ready", 20*time.Second))
+	require.ErrorContains(t, a.write("Message", "hello lost", time.Second), `textbox "Message" does not show the text`)
+	assert.EqualValues(t, 3, d.writes.Load(), "typing again could hide the loss")
 }
 
 func TestAppTimeoutLeavesUsefulEvidence(t *testing.T) {

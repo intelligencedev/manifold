@@ -153,8 +153,31 @@ func (a *app) press(role, name string, timeout time.Duration) error {
 	return a.act("press "+name, timeout, func() error { return a.driver.press(a.report.PID, role, name) })
 }
 
+// write replaces a text control's contents. Keys reach the app asynchronously,
+// so it returns only once the control shows all of the text. It cannot be used
+// on a password field, which never reports its value.
 func (a *app) write(name, text string, timeout time.Duration) error {
-	return a.act("write "+name, timeout, func() error { return a.driver.write(a.report.PID, TextBox, name, text) })
+	typed := false
+	return a.do("write "+name, func() error {
+		return a.poll(timeout, func() (bool, error) {
+			if !typed {
+				if err := a.driver.write(a.report.PID, TextBox, name, text); err != nil {
+					return !errors.Is(err, errNotFound), err
+				}
+				typed = true
+			}
+			elements, err := a.driver.elements(a.report.PID)
+			if err != nil {
+				return false, err
+			}
+			if slices.ContainsFunc(elements, func(e Element) bool {
+				return e.Role == TextBox && strings.EqualFold(e.Name, name) && e.Value == text
+			}) {
+				return true, nil
+			}
+			return false, fmt.Errorf("textbox %q does not show the text", name)
+		})
+	})
 }
 
 // act retries an action until its control appears. Any other failure is final.

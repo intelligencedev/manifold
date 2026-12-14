@@ -89,7 +89,10 @@ func SessionsHandler(deps SessionHandlerDeps) http.HandlerFunc {
 			var body struct {
 				Name string `json:"name"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			// A bodyless create is valid, but a second value is never part of it.
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+			err := dec.Decode(&body)
+			if (err != nil && !errors.Is(err, io.EOF)) || (err == nil && dec.Decode(new(any)) != io.EOF) {
 				http.Error(w, "bad request", http.StatusBadRequest)
 				return
 			}

@@ -72,17 +72,30 @@ func DetailHandler(deps DetailHandlerDeps) http.HandlerFunc {
 // ParseDetailPath extracts the session id and optional subresource from the
 // stable chat detail route.
 func ParseDetailPath(r *http.Request) (string, string, string, bool) {
-	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/chat/sessions/"), "/")
-	if rest == "" {
+	rest, ok := strings.CutPrefix(r.URL.Path, "/api/chat/sessions/")
+	// The router sees decoded paths. An escaped slash in a session ID must
+	// never turn a session operation into an operation on its messages.
+	if !ok || strings.Contains(strings.ToLower(r.URL.EscapedPath()), "%2f") {
 		return "", "", "", false
 	}
-	parts := strings.Split(rest, "/")
-	var subresource, subresourceID string
-	if len(parts) >= 2 {
-		subresource = parts[1]
+	parts := strings.Split(strings.TrimSuffix(rest, "/"), "/")
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return "", "", "", false
+		}
 	}
-	if len(parts) >= 3 {
-		subresourceID = parts[2]
+	switch len(parts) {
+	case 1:
+		return parts[0], "", "", true
+	case 2:
+		switch parts[1] {
+		case "activities", "messages", "runs", "title", "compact":
+			return parts[0], parts[1], "", true
+		}
+	case 3:
+		if parts[1] == "messages" || parts[1] == "llm-requests" {
+			return parts[0], parts[1], parts[2], true
+		}
 	}
-	return parts[0], subresource, subresourceID, true
+	return "", "", "", false
 }

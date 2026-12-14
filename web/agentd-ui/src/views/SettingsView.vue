@@ -2669,17 +2669,13 @@ async function saveConfigGroup(group: string, value: unknown) {
 }
 
 async function saveMemorySettings(payload: {
-  memoryEnabled: boolean;
   configPatch: Record<string, unknown>;
 }) {
   if (agentdSaving.value) return;
   agentdSaving.value = true;
   agentdSaveError.value = "";
   try {
-    const saved = await updateAgentdSettings({
-      memoryEnabled: payload.memoryEnabled,
-      configPatch: payload.configPatch,
-    } as Partial<AgentdSettings> as AgentdSettings);
+    const saved = await updateAgentdSettings({ configPatch: payload.configPatch });
     acceptAgentdSettings(saved);
     agentdSuccess.value = "Memory settings saved. Restart required.";
   } catch (error: any) {

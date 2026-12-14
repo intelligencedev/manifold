@@ -7,11 +7,9 @@
       <div class="min-w-0 max-w-2xl space-y-2">
         <h3 class="text-sm font-semibold text-foreground">Agent memory</h3>
         <p class="text-xs leading-relaxed text-subtle-foreground">
-          Leave memory off until the core chat path works. Enabling memory
-          activates evolving memory, beliefs, and MAGMA together. Each job runs
-          on the orchestrator by default; assign a dedicated specialist to move
-          it onto that specialist’s provider and model. System instructions
-          configured here override the specialist’s own system text.
+          Enabling memory activates evolving memory, beliefs and MAGMA together.
+          Each job uses the main model unless you assign a specialist.
+          Disabling memory keeps previously saved records on disk.
         </p>
         <label class="inline-flex items-center gap-2 pt-1">
           <input
@@ -23,14 +21,13 @@
           <span class="text-sm text-foreground">Enable memory</span>
         </label>
         <p v-if="memoryEnabled" class="text-xs text-subtle-foreground">
-          Configure the embedding endpoint under Embeddings. It only applies
-          while memory is on.
+          Configure optional vector search separately under Embeddings.
         </p>
       </div>
       <button
         type="button"
         class="shrink-0 rounded bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground hover:bg-accent/90 disabled:opacity-60"
-        :disabled="saving"
+        :disabled="saving || !validBudget"
         @click="saveAll"
       >
         {{ saving ? "Saving…" : "Save memory settings" }}
@@ -44,26 +41,36 @@
       <header class="mb-3">
         <h3 class="text-sm font-semibold text-foreground">Retrieval budget</h3>
         <p class="mt-1 text-xs text-subtle-foreground">
-          Shared limits for how much memory context is injected into a turn.
-          Zero-Mem uses the dedicated timeout in its semantic section.
+          The shared limit applies to the combined memory added to a turn.
+          Zero-Mem has a separate timeout.
+        </p>
+        <p v-if="!validBudget" role="alert" class="mt-2 text-sm text-danger-foreground">
+          Enter positive whole numbers for the token limit and timeout.
+        </p>
+        <p v-else role="status" class="mt-2 text-sm">
+          Up to {{ draft.retrieval.maxTokensPerPrompt }} estimated tokens per prompt
+          · {{ draft.retrieval.timeoutMs }} ms per retrieval
+          · {{ draft.retrieval.includeRecent ? "Includes recent activity" : "Excludes recent activity" }}
         </p>
       </header>
       <div class="grid gap-3 sm:grid-cols-3">
         <label class="space-y-1">
           <span class="field-label">Max tokens / prompt</span>
           <input
+            id="memory-token-limit"
             v-model.number="draft.retrieval.maxTokensPerPrompt"
             type="number"
-            min="0"
+            min="1"
             class="field-input"
           />
         </label>
         <label class="space-y-1">
           <span class="field-label">Timeout (ms)</span>
           <input
+            id="memory-retrieval-timeout"
             v-model.number="draft.retrieval.timeoutMs"
             type="number"
-            min="0"
+            min="1"
             class="field-input"
           />
         </label>
@@ -258,9 +265,16 @@
                   <span class="text-sm">Enable RAG retrieval</span>
                 </label>
                 <label class="flex items-center gap-2 sm:col-span-2">
-                  <input v-model="draft.evolving.shadowWriteClassification" type="checkbox" class="h-4 w-4" />
+                  <input id="memory-shadow" v-model="draft.evolving.shadowWriteClassification" type="checkbox" class="h-4 w-4" />
                   <span class="text-sm">Classify saved episodes and project feedback in shadow mode</span>
                 </label>
+                <div v-if="draft.evolving.shadowWriteClassification" class="space-y-2 text-sm sm:col-span-2">
+                  <p>Classification uses saved episodes and project feedback. Only this computer is allowed by default.</p>
+                  <label v-if="evaluationURL" class="flex items-start gap-2">
+                    <input id="memory-shadow-remote" v-model="allowEvaluation" type="checkbox" />
+                    <span class="break-all">Allow sending these excerpts to {{ evaluationURL }} for evaluation</span>
+                  </label>
+                </div>
                 <label class="flex items-center gap-2">
                   <input v-model="draft.evolving.projectReuse" type="checkbox" class="h-4 w-4" />
                   <span class="text-sm">Reuse verified build checks in this project</span>
@@ -610,7 +624,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   save: [
     payload: {
-      memoryEnabled: boolean;
       configPatch: Record<string, unknown>;
     },
   ];
@@ -680,6 +693,24 @@ const memoryEnabled = ref(false);
 const specialists = ref<Specialist[]>([]);
 const zeroMemBaseline = ref("");
 const draft = reactive<MemoryDraft>(emptyDraft());
+const validBudget = computed(() =>
+  [draft.retrieval.maxTokensPerPrompt, draft.retrieval.timeoutMs].every(
+    (n) => Number.isInteger(n) && n > 0 && n <= 2147483647,
+  ),
+);
+const evaluationURL = ref("");
+const allowEvaluation = ref(false);
+function remoteEvaluator(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return "";
+    if (url.hostname === "localhost" || url.hostname.startsWith("[") || /^\d+\./.test(url.hostname)) return "";
+    return raw;
+  } catch {
+    return "";
+  }
+}
 
 const zeroMemRetrievalOptions = [
   { id: "existing", label: "Use existing configuration", value: "" },
@@ -1011,6 +1042,10 @@ function hydrate(settings: AgentdSettings) {
   Object.assign(draft.specialists, next.specialists);
   Object.assign(draft.instructions, next.instructions);
   replaceObject(draft.evolving, next.evolving);
+  evaluationURL.value = remoteEvaluator(asObject(pickKey(server, "decisions")).endpoint);
+  allowEvaluation.value = !!evaluationURL.value &&
+    Array.isArray(evolving.shadowWriteAllowedEndpoints) &&
+    evolving.shadowWriteAllowedEndpoints.includes(evaluationURL.value);
   replaceObject(draft.belief, next.belief);
   replaceObject(draft.magma, next.magma);
   replaceObject(draft.transit, next.transit);
@@ -1019,6 +1054,7 @@ function hydrate(settings: AgentdSettings) {
 }
 
 function saveAll() {
+  if (!validBudget.value || props.saving) return;
   const memoryPayload = {
     enabled: memoryEnabled.value,
     retrieval: { ...draft.retrieval },
@@ -1037,7 +1073,13 @@ function saveAll() {
       magmaConsolidation: draft.instructions.magmaConsolidation,
       magmaIntentClassification: draft.instructions.magmaIntentClassification,
     },
-    evolving: cloneWithout(draft.evolving, ["llmClient", "provider"]),
+    evolving: {
+      ...cloneWithout(draft.evolving, ["llmClient", "provider"]),
+      shadowWriteAllowedEndpoints:
+        memoryEnabled.value && draft.evolving.shadowWriteClassification && allowEvaluation.value && evaluationURL.value
+          ? [evaluationURL.value]
+          : [],
+    },
     belief: cloneWithout(draft.belief, ["llmClient"]),
     magma: {
       consolidation: cloneWithout(draft.magma.consolidation || {}, [
@@ -1054,7 +1096,6 @@ function saveAll() {
   };
 
   emit("save", {
-    memoryEnabled: memoryEnabled.value,
     configPatch: {
       memory: memoryPayload,
       evolvingMemory: memoryPayload.evolving,

@@ -31,7 +31,10 @@ import {
   type AppliedRealtimeCaptureSettings,
   type NoiseSuppressionMode,
 } from "@/lib/realtime/settings";
-import { openAuthorizedMicrophoneStream } from "@/lib/nativeMicrophone";
+import {
+  openAuthorizedMicrophoneStream,
+  watchMicrophoneVisibility,
+} from "@/lib/nativeMicrophone";
 import { useChatStore } from "@/stores/chat";
 import { useTtsStore } from "@/stores/tts";
 import type { ChatInputRequest, ChatMessage } from "@/types/chat";
@@ -278,7 +281,12 @@ export function useRealtimeConversation() {
     }
   });
 
+  const visibility = watchMicrophoneVisibility(() => {
+    if (connecting.value || callActive.value)
+      void endCall({ cancelResponse: false });
+  });
   onBeforeUnmount(() => {
+    visibility.dispose();
     navigator.mediaDevices?.removeEventListener?.(
       "devicechange",
       refreshAudioInputs,
@@ -287,7 +295,13 @@ export function useRealtimeConversation() {
   });
 
   async function startCall() {
-    if (!supported || callActive.value || connecting.value) return;
+    if (
+      !supported ||
+      !visibility.visible() ||
+      callActive.value ||
+      connecting.value
+    )
+      return;
     const generation = ++callGeneration;
     error.value = "";
     liveTranscript.value = "";
@@ -311,15 +325,14 @@ export function useRealtimeConversation() {
       // Model warmup runs beside microphone setup. Listening should not wait
       // for TTS initialization, and the streamer will await readiness itself.
       void tts.setSessionEnabled(sessionId, true);
-      await openMicrophone();
-      if (generation !== callGeneration) {
-        await cleanupAudio();
-        return;
-      }
+      await openMicrophone(generation);
+      if (generation !== callGeneration) return;
       callActive.value = true;
       beginCalibration(INITIAL_CALIBRATION_FRAMES);
     } catch (startError) {
+      if (generation !== callGeneration) return;
       await cleanupAudio();
+      if (generation !== callGeneration) return;
       const sessionId = realtimeSessionId;
       realtimeSessionId = null;
       if (sessionId) {
@@ -354,7 +367,7 @@ export function useRealtimeConversation() {
     preRoll = [];
     utteranceFrames = [];
     collectingUtterance = false;
-    await cleanupAudio();
+    const closing = cleanupAudio();
 
     if (sessionId) {
       if (
@@ -370,6 +383,7 @@ export function useRealtimeConversation() {
       tts.setRealtimeSession(sessionId, false);
       if (!ttsWasEnabled) await tts.setSessionEnabled(sessionId, false);
     }
+    await closing;
   }
 
   function toggleMuted() {
@@ -560,23 +574,34 @@ export function useRealtimeConversation() {
     await tts.finishCurrentSentence(sessionId);
   }
 
-  async function openMicrophone() {
-    mediaStream = await openAuthorizedMicrophoneStream({
-      audio: buildRealtimeAudioConstraints(
-        audioSettings.value,
-        captureCapabilities.value,
-      ),
-    });
+  async function openMicrophone(generation: number) {
+    const stream = await openAuthorizedMicrophoneStream(
+      {
+        audio: buildRealtimeAudioConstraints(
+          audioSettings.value,
+          captureCapabilities.value,
+        ),
+      },
+      navigator.mediaDevices,
+      () => generation === callGeneration && visibility.visible(),
+    );
+    if (generation !== callGeneration) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    mediaStream = stream;
     const inputTrack = mediaStream.getAudioTracks()[0];
     if (!inputTrack)
       throw new Error("The selected microphone has no audio track.");
     appliedCaptureSettings.value = readAppliedCaptureSettings(inputTrack);
     await refreshAudioInputs();
+    if (generation !== callGeneration) return;
     const AudioContextClass = audioContextConstructor();
     if (!AudioContextClass) throw new Error("Web Audio is unavailable.");
     audioContext = createRealtimeAudioContext(AudioContextClass);
     inputSampleRate = audioContext.sampleRate || 48_000;
     await audioContext.audioWorklet.addModule("/realtime-capture-worklet.js");
+    if (generation !== callGeneration) return;
     sourceNode = audioContext.createMediaStreamSource(mediaStream);
     captureNode = new AudioWorkletNode(
       audioContext,
@@ -595,13 +620,14 @@ export function useRealtimeConversation() {
     silentGain = audioContext.createGain();
     silentGain.gain.value = 0;
     captureNode.port.onmessage = handleWorkletMessage;
-    await connectCapturePipeline();
+    await connectCapturePipeline(generation);
+    if (generation !== callGeneration) return;
     captureNode.connect(silentGain);
     silentGain.connect(audioContext.destination);
     await audioContext.resume();
   }
 
-  async function connectCapturePipeline() {
+  async function connectCapturePipeline(generation: number) {
     if (!audioContext || !sourceNode || !captureNode) return;
     const useRnnoise = shouldUseRnnoise(
       audioSettings.value,
@@ -625,11 +651,14 @@ export function useRealtimeConversation() {
     try {
       const { loadRnnoise, RnnoiseWorkletNode } =
         await import("@sapphi-red/web-noise-suppressor");
+      if (generation !== callGeneration) return;
       const wasmBinary = await loadRnnoise({
         url: rnnoiseWasmPath,
         simdUrl: rnnoiseWasmSimdPath,
       });
+      if (generation !== callGeneration) return;
       await audioContext.audioWorklet.addModule(rnnoiseWorkletPath);
+      if (generation !== callGeneration) return;
       rnnoiseNode = new RnnoiseWorkletNode(audioContext, {
         wasmBinary,
         maxChannels: Math.min(
@@ -638,6 +667,7 @@ export function useRealtimeConversation() {
         ),
       });
       rnnoiseNode.onprocessorerror = () => {
+        if (generation !== callGeneration) return;
         fallbackFromRnnoise(
           "RNNoise stopped unexpectedly; direct capture fallback is active.",
         );
@@ -647,6 +677,7 @@ export function useRealtimeConversation() {
       denoiserStatus.value = "active";
       denoiserMessage.value = "";
     } catch (denoiserError) {
+      if (generation !== callGeneration) return;
       console.warn("RNNoise initialization failed", denoiserError);
       const message =
         "RNNoise could not initialize; direct capture fallback is active.";
@@ -788,9 +819,11 @@ export function useRealtimeConversation() {
       frames.length > TRAILING_SILENCE_FRAMES_TO_DROP
         ? frames.slice(0, -TRAILING_SILENCE_FRAMES_TO_DROP)
         : frames;
+    const generation = callGeneration;
     transcriptionQueue = transcriptionQueue
-      .then(() => transcribeAndDispatch(trimmed))
+      .then(() => transcribeAndDispatch(trimmed, generation))
       .catch((transcriptionError) => {
+        if (generation !== callGeneration) return;
         error.value = messageForError(
           transcriptionError,
           "Moonshine could not transcribe that turn.",
@@ -798,7 +831,11 @@ export function useRealtimeConversation() {
       });
   }
 
-  async function transcribeAndDispatch(frames: Float32Array[]) {
+  async function transcribeAndDispatch(
+    frames: Float32Array[],
+    generation: number,
+  ) {
+    if (generation !== callGeneration) return;
     if (!frames.length) return;
     transcriptionsInFlight.value += 1;
     try {
@@ -809,10 +846,11 @@ export function useRealtimeConversation() {
         encodePCM16WAV(audio, TARGET_SAMPLE_RATE),
       );
       // Empty / rejected STT must not interrupt an in-progress reply.
-      if (!text || !callActive.value) return;
+      if (generation !== callGeneration || !text || !callActive.value) return;
       liveTranscript.value = text;
-      await pivotToUserTurn(text);
+      await pivotToUserTurn(text, generation);
     } catch (dispatchError) {
+      if (generation !== callGeneration) return;
       error.value = messageForError(
         dispatchError,
         "Could not send the transcribed turn.",
@@ -825,7 +863,7 @@ export function useRealtimeConversation() {
     }
   }
 
-  async function pivotToUserTurn(text: string) {
+  async function pivotToUserTurn(text: string, generation: number) {
     const sessionId = activeSessionId.value;
     if (!sessionId || !callActive.value) return;
 
@@ -839,7 +877,12 @@ export function useRealtimeConversation() {
       await interruptAssistantGracefully();
     }
 
-    if (!callActive.value) return;
+    if (
+      !callActive.value ||
+      generation !== callGeneration ||
+      activeSessionId.value !== sessionId
+    )
+      return;
     await dispatchTranscript(text);
   }
 
@@ -882,9 +925,8 @@ export function useRealtimeConversation() {
       // The worklet port may already be closed during browser teardown.
     }
     for (const track of mediaStream?.getTracks() || []) track.stop();
-    if (audioContext && audioContext.state !== "closed") {
-      await audioContext.close().catch(() => undefined);
-    }
+    const closing = audioContext;
+
     mediaStream = null;
     audioContext = null;
     sourceNode = null;
@@ -896,6 +938,9 @@ export function useRealtimeConversation() {
     denoiserMessage.value = "";
     consecutiveDeadlineMisses = 0;
     previousRejectedNoise = false;
+    if (closing && closing.state !== "closed") {
+      await closing.close().catch(() => undefined);
+    }
   }
 
   return {

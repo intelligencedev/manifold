@@ -1,5 +1,8 @@
-import { nextTick, ref, type Ref } from "vue";
-import { openAuthorizedMicrophoneStream } from "@/lib/nativeMicrophone";
+import { onScopeDispose, nextTick, ref, type Ref } from "vue";
+import {
+  openAuthorizedMicrophoneStream,
+  watchMicrophoneVisibility,
+} from "@/lib/nativeMicrophone";
 import { audioUploadPayload } from "@/lib/audioUpload";
 
 export function useChatVoiceRecording({
@@ -26,10 +29,31 @@ export function useChatVoiceRecording({
   let inputChannels = 1;
   let inputSampleRate = 48000;
 
+  let generation = 0;
+  let opening = false;
+  const visibility = watchMicrophoneVisibility(cleanupRecording);
+  onScopeDispose(() => {
+    visibility.dispose();
+    cleanupRecording();
+  });
+
   async function startRecording() {
-    if (!canUseMic || isRecording.value) return;
+    if (!canUseMic || isRecording.value || opening || !visibility.visible())
+      return;
+    opening = true;
+    const id = ++generation;
+    lastError.value = "";
     try {
-      mediaStream = await openAuthorizedMicrophoneStream({ audio: true });
+      const stream = await openAuthorizedMicrophoneStream(
+        { audio: true },
+        navigator.mediaDevices,
+        () => generation === id && visibility.visible(),
+      );
+      if (id !== generation) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      mediaStream = stream;
       audioCtx = new (
         window.AudioContext ||
         (
@@ -64,12 +88,23 @@ export function useChatVoiceRecording({
       processor.connect(audioCtx.destination);
       isRecording.value = true;
     } catch (error) {
-      console.warn("Mic access failed", error);
+      if (id !== generation) return;
+      lastError.value =
+        error instanceof DOMException && error.name === "NotAllowedError"
+          ? "Microphone permission denied. Check your system privacy settings."
+          : "Microphone unavailable. Check your input device.";
       cleanupRecording();
+    } finally {
+      if (generation === id) opening = false;
     }
   }
 
   function cleanupRecording() {
+    generation++;
+    opening = false;
+    isRecording.value = false;
+    recordedChunks = [];
+    if (processor) processor.onaudioprocess = null;
     try {
       processor?.disconnect();
       sourceNode?.disconnect();
@@ -88,31 +123,29 @@ export function useChatVoiceRecording({
 
   async function stopRecording() {
     if (!isRecording.value) return;
-    isRecording.value = false;
+    const chunks = recordedChunks;
     cleanupRecording();
-    const totalLen = recordedChunks.reduce(
-      (sum, chunk) => sum + chunk.length,
-      0,
-    );
+    const id = generation;
+    const totalLen = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
     const merged = new Float32Array(totalLen);
     let offset = 0;
-    for (const chunk of recordedChunks) {
+    for (const chunk of chunks) {
       merged.set(chunk, offset);
       offset += chunk.length;
     }
-    recordedChunks = [];
+    if (!totalLen) return;
     const targetRate = 16000;
     const resampled = resampleLinear(merged, inputSampleRate, targetRate);
     const wavBlob = encodeWAV(resampled, targetRate);
     try {
       const text = await transcribeBlob(wavBlob);
-      if (text) {
+      if (text && id === generation) {
         const needsSpace = draft.value && !/\s$/.test(draft.value);
         draft.value = (draft.value || "") + (needsSpace ? " " : "") + text;
         nextTick(() => autoSizeComposer());
       }
     } catch (error) {
-      console.warn("STT failed", error);
+      if (id !== generation) return;
       lastError.value =
         error instanceof Error
           ? `Transcription failed: ${error.message}`

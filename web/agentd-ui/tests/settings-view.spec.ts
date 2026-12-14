@@ -157,10 +157,8 @@ describe("SettingsView", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("Unsaved mode: off");
     expect(wrapper.text()).toContain("Running now: enforced");
-    expect(logged).toHaveBeenCalledExactlyOnceWith(
-      "Failed to save agentd settings",
-      failure,
-    );
+    expect(logged).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain("Unable to save settings");
     wrapper.unmount();
   });
 

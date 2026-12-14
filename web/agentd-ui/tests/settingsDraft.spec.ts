@@ -1,0 +1,78 @@
+import { effectScope } from "vue";
+import { afterEach, expect, it, vi } from "vitest";
+import { useSettingsDraft } from "@/composables/useSettingsDraft";
+import { normalizeAgentdSettings } from "@/config/settingsDraft";
+const api = vi.hoisted(() => ({
+  fetchAgentdSettings: vi.fn(),
+  updateAgentdSettings: vi.fn(),
+}));
+vi.mock("@/api/client", () => api);
+vi.mock("@/stores/tts", () => ({
+  useTtsStore: () => ({ loadServerSettings: vi.fn() }),
+}));
+afterEach(() => vi.resetAllMocks());
+
+async function fixture() {
+  const scope = effectScope();
+  const model = scope.run(() => useSettingsDraft("desktop"))!;
+  api.fetchAgentdSettings.mockResolvedValueOnce({
+    settingsRevision: 4,
+    summaryInstructions: "initial",
+    maxSteps: 6,
+  });
+  await model.loadAgentdSettings();
+  return { scope, model };
+}
+
+it("preserves an unrelated edit on group save and updates revision without submitting the full form", async () => {
+  const { scope, model } = await fixture();
+  model.agentdSettings.value.summaryInstructions = "draft";
+  api.updateAgentdSettings.mockResolvedValueOnce({
+    settingsRevision: 5,
+    summaryInstructions: "initial",
+    maxSteps: 6,
+  });
+  await model.saveConfigGroup("stt", { engine: "openai" });
+  expect(api.updateAgentdSettings).toHaveBeenCalledWith({
+    settingsRevision: 4,
+    configPatch: { stt: { engine: "openai" } },
+  });
+  expect(model.agentdSettings.value.settingsRevision).toBe(5);
+  expect(model.agentdSettings.value.summaryInstructions).toBe("draft");
+  model.executionSaved(5, 6);
+  await model.saveAgentdSettings();
+  expect(api.updateAgentdSettings).toHaveBeenLastCalledWith({
+    summaryInstructions: "draft",
+  });
+  scope.stop();
+});
+it("keeps changes made during save, suppresses duplicate clicks and reports stale state without response data", async () => {
+  const { scope, model } = await fixture();
+  let deliver!: (response: unknown) => void;
+  api.updateAgentdSettings.mockReturnValueOnce(
+    new Promise((resolve) => {
+      deliver = resolve;
+    }),
+  );
+  model.agentdSettings.value.summaryInstructions = "first";
+  const done = model.saveAgentdSettings();
+  model.agentdSettings.value.summaryInstructions = "second";
+  await model.saveAgentdSettings();
+  expect(api.updateAgentdSettings).toHaveBeenCalledOnce();
+  deliver({ summaryInstructions: "first", settingsRevision: 4, maxSteps: 6 });
+  await done;
+  expect(model.agentdSettings.value.summaryInstructions).toBe("second");
+  api.updateAgentdSettings.mockRejectedValueOnce({
+    response: { status: 409, data: { error: "private" } },
+  });
+  await model.saveConfigGroup("tts", { engine: "born" });
+  expect(model.agentdSaveError.value).toContain("Reload");
+  expect(model.agentdSaveError.value).not.toContain("private");
+  expect(model.agentdSuccess.value).toBe("");
+  scope.stop();
+});
+it("does not silently share default objects between drafts", () => {
+  const one = normalizeAgentdSettings();
+  one.serverConfig.extra = 1;
+  expect(normalizeAgentdSettings().serverConfig).not.toHaveProperty("extra");
+});

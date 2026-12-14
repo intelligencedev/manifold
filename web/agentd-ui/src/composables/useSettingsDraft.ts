@@ -1,0 +1,174 @@
+import { computed, onScopeDispose, ref } from "vue";
+import {
+  fetchAgentdSettings,
+  updateAgentdSettings,
+  type AgentdSettings,
+} from "@/api/client";
+import { normalizeAgentdSettings, draftChanges } from "@/config/settingsDraft";
+import { useTtsStore } from "@/stores/tts";
+
+function saveFailure(error: unknown) {
+  const response =
+    error && typeof error === "object" && "response" in error
+      ? error.response
+      : null;
+  const status =
+    response && typeof response === "object" && "status" in response
+      ? response.status
+      : undefined;
+  if (status === 409) return "Settings changed. Reload before saving again.";
+  if (status === 400 || status === 422)
+    return "Check the fields in this section and try again.";
+  return "Unable to save settings. Your changes are still here.";
+}
+
+export function useSettingsDraft(appHost: "desktop" | "web") {
+  const agentdSettings = ref<AgentdSettings>(normalizeAgentdSettings());
+  const agentdLoading = ref(false);
+  const agentdSaving = ref(false);
+  const agentdLoadError = ref("");
+  const agentdSaveError = ref("");
+  const agentdSuccess = ref("");
+  const ttsStore = useTtsStore();
+  let saved = normalizeAgentdSettings();
+  let disposed = false;
+  onScopeDispose(() => {
+    disposed = true;
+  });
+  const savedSandboxModeSelection = ref("enforced");
+  const sandboxModeSelection = computed({
+    get: () => agentdSettings.value.sandboxModePending || "enforced",
+    set: (value: string) => {
+      agentdSettings.value.sandboxModePending = value;
+    },
+  });
+
+  // A panel response replaces only its own saved values. Preserve both an
+  // unrelated draft and any edits made while the request was outstanding.
+  function accept(data: Partial<AgentdSettings>, base?: AgentdSettings) {
+    const remaining = base ? draftChanges(base, agentdSettings.value) : {};
+    saved = normalizeAgentdSettings(data);
+    savedSandboxModeSelection.value = saved.sandboxModePending || "enforced";
+    agentdSettings.value = { ...structuredClone(saved), ...remaining };
+  }
+  async function loadAgentdSettings() {
+    if (agentdLoading.value || agentdSaving.value) return;
+    agentdLoading.value = true;
+    agentdLoadError.value = agentdSaveError.value = agentdSuccess.value = "";
+    try {
+      const data = await fetchAgentdSettings();
+      if (!disposed) accept(data);
+    } catch {
+      agentdLoadError.value = "Unable to load settings. Try loading again.";
+    } finally {
+      agentdLoading.value = false;
+    }
+  }
+
+  async function persist(
+    changes: Partial<AgentdSettings>,
+    message: string,
+    base: AgentdSettings,
+    group?: string,
+  ) {
+    if (disposed || agentdLoading.value || agentdSaving.value) return;
+    agentdSaving.value = true;
+    agentdSaveError.value = agentdSuccess.value = "";
+    try {
+      const result = await updateAgentdSettings(changes);
+      if (disposed) return;
+      if (result && typeof result === "object" && Object.keys(result).length) {
+        accept(result, base);
+      } else {
+        try {
+          const refreshed = await fetchAgentdSettings();
+          if (disposed) return;
+          accept(refreshed, base);
+        } catch {
+          agentdSaveError.value =
+            "Saved, but the latest values could not be loaded. Reload to verify them.";
+          return;
+        }
+      }
+      agentdSuccess.value = message;
+      if (group === "tts") await ttsStore.loadServerSettings();
+    } catch (error) {
+      agentdSaveError.value = saveFailure(error);
+    } finally {
+      agentdSaving.value = false;
+    }
+  }
+
+  function saveConfigGroup(group: string, value: unknown) {
+    const patch: Partial<AgentdSettings> = { configPatch: { [group]: value } };
+    if (appHost === "desktop" && (group === "tts" || group === "stt"))
+      patch.settingsRevision = saved.settingsRevision;
+    if (group === "providerOptions")
+      patch.providerRevision = saved.providerRevision;
+    const live: Record<string, string> = {
+      providerOptions: "Provider options",
+      tts: "Text to speech settings",
+      decisions: "Decisions defaults",
+    };
+    if (appHost === "desktop") live.stt = "Transcription settings";
+    const message = live[group]
+      ? live[group] + " saved and active."
+      : "Settings saved. Restart required.";
+    return persist(patch, message, saved, group);
+  }
+  function saveMemorySettings({
+    configPatch,
+  }: {
+    configPatch: Record<string, unknown>;
+  }) {
+    return persist(
+      { configPatch },
+      "Memory settings saved. Restart required.",
+      saved,
+    );
+  }
+  function executionSaved(previous: number, revision: number) {
+    for (const data of [saved, agentdSettings.value]) {
+      if (previous === data.settingsRevision) data.settingsRevision = revision;
+      if (previous && previous === data.providerRevision)
+        data.providerRevision = revision;
+    }
+  }
+  function saveAgentdSettings() {
+    const payload = normalizeAgentdSettings(agentdSettings.value);
+    const edited = draftChanges(saved, payload);
+    const changes: Partial<AgentdSettings> =
+      Object.keys(edited).length === 1 && "summaryInstructions" in edited
+        ? edited
+        : { ...payload };
+    if (!("summaryInstructions" in edited)) delete changes.summaryInstructions;
+    if (
+      appHost === "desktop" ||
+      sandboxModeSelection.value === savedSandboxModeSelection.value
+    )
+      delete changes.sandboxModePending;
+    delete changes.serverConfig;
+    delete changes.configSource;
+    delete changes.configPatch;
+    delete changes.providerOptions;
+    delete changes.providerRevision;
+    delete changes.settingsRevision;
+    return persist(changes, "Saved", payload);
+  }
+
+  return {
+    agentdSettings,
+    agentdLoading,
+    agentdSaving,
+    agentdLoadError,
+    agentdSaveError,
+    agentdSuccess,
+    savedSandboxModeSelection,
+    sandboxModeSelection,
+    loadAgentdSettings,
+    saveConfigGroup,
+    saveMemorySettings,
+    executionSaved,
+    saveAgentdSettings,
+  };
+}

@@ -1790,12 +1790,8 @@
 import { computed, nextTick, onMounted, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
-  fetchAgentdSettings,
   fetchPromptPreview,
   listSpecialistDefaults,
-  updateAgentdSettings,
-  type AgentdSettings,
-  type PromptDefaults,
   type PromptPreview,
   type SpecialistProviderDefaults,
 } from "@/api/client";
@@ -1833,7 +1829,12 @@ import StorageCheckPanel from "@/components/settings/StorageCheckPanel.vue";
 import TranscriptionSettings from "@/components/settings/TranscriptionSettings.vue";
 import AudioDevices from "@/components/settings/AudioDevices.vue";
 import TtsSettingsPanel from "@/components/settings/TtsSettingsPanel.vue";
-import { useTtsStore } from "@/stores/tts";
+import { useSettingsDraft } from "@/composables/useSettingsDraft";
+import {
+  promptOverrideFields,
+  type PromptOverrideKey,
+  effectiveSummaryTokenBudget,
+} from "@/config/settingsDraft";
 import { useThemeStore } from "@/stores/theme";
 import type { ThemeChoice } from "@/theme/themes";
 
@@ -1929,159 +1930,17 @@ async function toggleDesktopNotifications() {
   }
 }
 
-const defaultAgentdSettings: AgentdSettings = {
-  serverConfig: {},
-  configSource: "",
-  configPatch: {},
-  llmProvider: "openai",
-  llmApiKey: "",
-  llmModel: "",
-  llmBaseUrl: "",
-  memoryEnabled: false,
-  lexMinifyEnabled: false,
-  lexMinifyLevel: 0,
-  lexMinifyZones: 0,
-  lexMinifyCurrentRequestMaxLevel: 0,
-  openaiSummaryModel: "",
-  openaiSummaryUrl: "",
-  summaryProvider: "",
-  summaryModel: "",
-  summaryUrl: "",
-  summaryApiKeySecret: "",
-  summaryEnabled: false,
-  summaryContextWindowTokens: 32000,
-  summaryPlainTextContextWindowTokens: 0,
-  summaryReserveBufferTokens: 25000,
-  summaryMinKeepLastMessages: 4,
-  summaryMaxKeepLastMessages: 0,
-  summaryMaxSummaryChunkTokens: 4096,
-  summaryCallTimeoutSeconds: 120,
-  summaryTokenBudget: 24000,
-  summaryInputTokenCeiling: 0,
-  summaryPostCompactionPercent: 0,
-  requestInfoEnabled: true,
-  promptBaseSystem: "",
-  summaryInstructions: "",
-  promptMemoryInstructions: "",
-  promptToolDiscoveryInstructions: "",
-  promptToolDiscoveryDirective: "",
-  promptSkillDiscoveryInstructions: "",
-  promptDefaults: {
-    summaryInstructions: "",
-    baseSystem: "",
-    memoryInstructions: "",
-    toolDiscoveryInstructions: "",
-    toolDiscoveryDirective: "",
-    skillDiscoveryInstructions: "",
-  },
-  memoryPromptDefaults: {
-    evolving: "",
-    beliefDistillation: "",
-    magmaConsolidation: "",
-    magmaIntentClassification: "",
-  },
-  embedBaseUrl: "https://api.openai.com",
-  embedModel: "text-embedding-3-small",
-  embedApiKey: "",
-  embedApiKeySecret: "",
-  embedApiHeader: "Authorization",
-  embedApiHeaders: {},
-  embedPath: "/v1/embeddings",
-  embedInstructionMode: "auto",
-  embedInstructionFormat: "qwen",
-  embedDefaultQueryInstruction: "",
-  embedRagQueryInstruction: "",
-  embedEvolvingMemoryQueryInstruction: "",
-  embedTransitQueryInstruction: "",
-  rerankEnabled: false,
-  rerankBaseUrl: "http://localhost:8203",
-  rerankModel: "qwen3-reranker-0.6b",
-  rerankInstruction: "Classify whether the document matches the query topic",
-  rerankApiKey: "",
-  rerankApiHeader: "Authorization",
-  rerankApiHeaders: {},
-  rerankPath: "/v1/rerank",
-  agentRunTimeoutSeconds: 0,
-  streamRunTimeoutSeconds: 0,
-  workflowTimeoutSeconds: 0,
-  blockBinaries: "rm,sudo,chown,chmod,dd,mkfs,mount,umount",
-  sandboxMode: "",
-  sandboxModePending: "",
-  sandboxModeEffective: "",
-  sandboxModeSource: "",
-  sandboxEnabled: null,
-  sandboxFailIfUnavailable: null,
-  sandboxReadPaths: [],
-  sandboxNetworkEnabled: null,
-  sandboxNetworkAllowedDomains: [],
-  maxCommandSeconds: 30,
-  outputTruncateBytes: 131072,
-  toolOutputTokenLimit: 10000,
-  maxTerminalSessions: 0,
-  maxTerminalRuntimeSeconds: 0,
-  terminalIdleTTLSeconds: 0,
-  terminalOutputBufferBytes: 0,
-  otelServiceName: "manifold",
-  serviceVersion: "0.1.0",
-  environment: "dev",
-  otelExporterOtlpEndpoint: "http://localhost:4318",
-  logPath: "",
-  logLevel: "info",
-  webSearxngUrl: "http://localhost:8080",
-  databaseUrl: "",
-  searchBackend: "postgres",
-  searchDsn: "",
-  searchIndex: "",
-  vectorBackend: "postgres",
-  vectorDsn: "",
-  vectorIndex: "",
-  vectorDimensions: 1536,
-  vectorMetric: "cosine",
-  graphBackend: "postgres",
-  graphDsn: "",
-};
-
-const agentdSettings = ref<AgentdSettings>({ ...defaultAgentdSettings });
+const {
+  agentdSettings, agentdLoading, agentdSaving, agentdLoadError, agentdSaveError,
+  agentdSuccess, savedSandboxModeSelection, sandboxModeSelection,
+  loadAgentdSettings, saveConfigGroup, saveMemorySettings, executionSaved,
+  saveAgentdSettings,
+} = useSettingsDraft(appHost);
 const primaryProviderLabel = computed(
   () =>
     llmProviderOptions.find((option) => option.value === agentdSettings.value.llmProvider)
       ?.label ?? "Choose a provider",
 );
-const agentdLoading = ref(false);
-const ttsStore = useTtsStore();
-const agentdSaving = ref(false);
-const agentdLoadError = ref("");
-const agentdSaveError = ref("");
-const agentdSuccess = ref("");
-const savedSandboxModeSelection = ref("enforced");
-
-// The sandbox select edits the next-start mode. It shows the persisted
-// next-start value when one is set, falling back to the config default; writing
-// it records the choice in sandboxModePending, which the save persists as
-// exec.sandbox.mode for the next launch (the running process keeps its
-// launch-resolved mode).
-const sandboxModeSelection = computed({
-  get: () =>
-    agentdSettings.value.sandboxModePending || "enforced",
-  set: (value: string) => {
-    agentdSettings.value.sandboxModePending = value;
-  },
-});
-
-let savedSummaryInstructions = "";
-let savedOtherSettings = "";
-
-function otherSettingsSnapshot({ summaryInstructions, ...rest }: AgentdSettings) {
-  return JSON.stringify(rest);
-}
-
-function acceptAgentdSettings(data: Partial<AgentdSettings>) {
-  agentdSettings.value = normalizeAgentdSettings(data);
-  savedSandboxModeSelection.value = sandboxModeSelection.value;
-  savedSummaryInstructions = agentdSettings.value.summaryInstructions;
-  savedOtherSettings = otherSettingsSnapshot(agentdSettings.value);
-}
-
 function removeEmbedHeader(key: string) {
   const h = { ...agentdSettings.value.embedApiHeaders };
   delete h[key];
@@ -2117,122 +1976,6 @@ const embedInstructionFormatDropdownOptions = embedInstructionFormatOptions.map(
     value: format,
   }),
 );
-
-type NumericSettingKey =
-  | "summaryContextWindowTokens"
-  | "summaryPlainTextContextWindowTokens"
-  | "summaryReserveBufferTokens"
-  | "summaryMinKeepLastMessages"
-  | "summaryMaxKeepLastMessages"
-  | "summaryMaxSummaryChunkTokens"
-  | "summaryCallTimeoutSeconds"
-  | "summaryTokenBudget"
-  | "summaryInputTokenCeiling"
-  | "summaryPostCompactionPercent"
-  | "agentRunTimeoutSeconds"
-  | "streamRunTimeoutSeconds"
-  | "workflowTimeoutSeconds"
-  | "maxCommandSeconds"
-  | "outputTruncateBytes"
-  | "toolOutputTokenLimit"
-  | "maxTerminalSessions"
-  | "maxTerminalRuntimeSeconds"
-  | "terminalIdleTTLSeconds"
-  | "terminalOutputBufferBytes"
-  | "vectorDimensions"
-  | "lexMinifyLevel"
-  | "lexMinifyZones"
-  | "lexMinifyCurrentRequestMaxLevel";
-
-type BooleanSettingKey =
-  | "summaryEnabled"
-  | "requestInfoEnabled"
-  | "memoryEnabled"
-  | "rerankEnabled"
-  | "lexMinifyEnabled";
-
-const numericSettingKeys: NumericSettingKey[] = [
-  "summaryContextWindowTokens",
-  "summaryPlainTextContextWindowTokens",
-  "summaryReserveBufferTokens",
-  "summaryMinKeepLastMessages",
-  "summaryMaxKeepLastMessages",
-  "summaryMaxSummaryChunkTokens",
-  "summaryCallTimeoutSeconds",
-  "summaryTokenBudget",
-  "summaryInputTokenCeiling",
-  "summaryPostCompactionPercent",
-  "agentRunTimeoutSeconds",
-  "streamRunTimeoutSeconds",
-  "workflowTimeoutSeconds",
-  "maxCommandSeconds",
-  "outputTruncateBytes",
-  "toolOutputTokenLimit",
-  "maxTerminalSessions",
-  "maxTerminalRuntimeSeconds",
-  "terminalIdleTTLSeconds",
-  "terminalOutputBufferBytes",
-  "vectorDimensions",
-  "lexMinifyLevel",
-  "lexMinifyZones",
-  "lexMinifyCurrentRequestMaxLevel",
-];
-const booleanSettingKeys: BooleanSettingKey[] = [
-  "summaryEnabled",
-  "requestInfoEnabled",
-  "memoryEnabled",
-  "rerankEnabled",
-  "lexMinifyEnabled",
-];
-
-function toNumber(value: unknown, fallback: number): number {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function toBoolean(value: unknown, fallback: boolean): boolean {
-  if (typeof value === "boolean") {
-    return value;
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim().toLowerCase();
-    if (trimmed === "true" || trimmed === "1" || trimmed === "yes") {
-      return true;
-    }
-    if (trimmed === "false" || trimmed === "0" || trimmed === "no") {
-      return false;
-    }
-  }
-  return fallback;
-}
-
-// Each overridable prompt block and the server-supplied default behind it. The
-// textareas are seeded with the default text so an operator can read what the
-// agent actually runs before deciding to change it; the server treats a value
-// equal to its default as "no override", so an untouched form stays on the
-// built-in prompt and keeps tracking future releases.
-const promptOverrideFields = [
-  { key: "summaryInstructions", builtin: "summaryInstructions" },
-  { key: "promptBaseSystem", builtin: "baseSystem" },
-  { key: "promptMemoryInstructions", builtin: "memoryInstructions" },
-  {
-    key: "promptToolDiscoveryInstructions",
-    builtin: "toolDiscoveryInstructions",
-  },
-  { key: "promptToolDiscoveryDirective", builtin: "toolDiscoveryDirective" },
-  {
-    key: "promptSkillDiscoveryInstructions",
-    builtin: "skillDiscoveryInstructions",
-  },
-] as const satisfies ReadonlyArray<{
-  key: keyof AgentdSettings;
-  builtin: keyof PromptDefaults;
-}>;
-
-type PromptOverrideKey = (typeof promptOverrideFields)[number]["key"];
 
 type PromptOverrideEditor = {
   key: PromptOverrideKey;
@@ -2339,16 +2082,6 @@ const toolDiscoveryOverrideMismatch = computed(() => {
   return system !== directive;
 });
 
-function seedPromptOverrideDefaults(settings: AgentdSettings): void {
-  for (const field of promptOverrideFields) {
-    const builtin = settings.promptDefaults?.[field.builtin] ?? "";
-    if (!builtin) continue;
-    if (String(settings[field.key] ?? "").trim() === "") {
-      (settings[field.key] as string) = builtin;
-    }
-  }
-}
-
 function promptDefaultFor(key: PromptOverrideKey): string {
   const field = promptOverrideFields.find((entry) => entry.key === key);
   if (!field) return "";
@@ -2425,234 +2158,11 @@ function formatChars(count: number): string {
   return new Intl.NumberFormat().format(count ?? 0);
 }
 
-function normalizeAgentdSettings(
-  input?: Partial<AgentdSettings>,
-): AgentdSettings {
-  const merged = {
-    ...defaultAgentdSettings,
-    ...(input ?? {}),
-  } as AgentdSettings & {
-    summaryThreshold?: unknown;
-    summaryKeepLast?: unknown;
-    commandRules?: unknown;
-  };
-  delete merged.summaryThreshold;
-  delete merged.summaryKeepLast;
-  delete merged.commandRules;
-  for (const key of numericSettingKeys) {
-    merged[key] = toNumber(input?.[key], defaultAgentdSettings[key]);
-  }
-  for (const key of booleanSettingKeys) {
-    merged[key] = toBoolean(input?.[key], defaultAgentdSettings[key]);
-  }
-  merged.sandboxReadPaths = normalizeStringList(
-    input?.sandboxReadPaths,
-    defaultAgentdSettings.sandboxReadPaths,
-  );
-  merged.sandboxNetworkAllowedDomains = normalizeStringList(
-    input?.sandboxNetworkAllowedDomains,
-    defaultAgentdSettings.sandboxNetworkAllowedDomains,
-  );
-  merged.promptDefaults = {
-    ...defaultAgentdSettings.promptDefaults,
-    ...(input?.promptDefaults ?? {}),
-  };
-  merged.memoryPromptDefaults = {
-    ...defaultAgentdSettings.memoryPromptDefaults,
-    ...(input?.memoryPromptDefaults ?? {}),
-  };
-  seedPromptOverrideDefaults(merged);
-  merged.summaryTokenBudget = effectiveSummaryTokenBudget(merged);
-  return merged;
-}
-
-function normalizeStringList(
-  value: unknown,
-  fallback: string[] = [],
-): string[] {
-  if (!Array.isArray(value)) return [...fallback];
-  return value.map((entry) => String(entry ?? "").trim()).filter(Boolean);
-}
-
-function effectiveSummaryTokenBudget(
-  settings: Pick<
-    AgentdSettings,
-    | "summaryContextWindowTokens"
-    | "summaryReserveBufferTokens"
-    | "summaryInputTokenCeiling"
-  >,
-): number {
-  const contextWindow = Math.max(
-    0,
-    toNumber(settings.summaryContextWindowTokens, 0),
-  );
-  const reserveTokens = Math.max(
-    0,
-    toNumber(settings.summaryReserveBufferTokens, 0),
-  );
-  if (contextWindow <= 0) return 0;
-  const reserve = Math.min(
-    reserveTokens || 25_000,
-    Math.floor(contextWindow / 4),
-  );
-  const ceiling = toNumber(settings.summaryInputTokenCeiling, 0);
-  const usable = contextWindow - reserve;
-  return ceiling > 0 ? Math.min(usable, ceiling) : usable;
-}
-
 const summaryTokenBudgetLabel = computed(() => {
   const budget = effectiveSummaryTokenBudget(agentdSettings.value);
   return budget > 0 ? budget.toLocaleString() : "Derived";
 });
 
-async function loadAgentdSettings() {
-  agentdLoading.value = true;
-  agentdLoadError.value = "";
-  try {
-    const data = await fetchAgentdSettings();
-    acceptAgentdSettings(data);
-  } catch (error: any) {
-    console.warn("Failed to load agentd settings", error);
-    agentdLoadError.value =
-      error?.response?.data ?? "Unable to load agent configuration";
-    agentdSettings.value = normalizeAgentdSettings(agentdSettings.value);
-  } finally {
-    agentdLoading.value = false;
-  }
-}
-
-async function saveConfigGroup(group: string, value: unknown) {
-  if (agentdSaving.value) return;
-  agentdSaving.value = true;
-  agentdSaveError.value = "";
-  try {
-    // Send only the patch: spreading the focused settings made the server read
-    // the request as a focused save and drop the group edit.
-    const saved = await updateAgentdSettings({
-      configPatch: { [group]: value },
-      ...(appHost === "desktop" && (group === "tts" || group === "stt")
-        ? { settingsRevision: agentdSettings.value.settingsRevision }
-        : {}),
-      ...(group === "providerOptions"
-        ? { providerRevision: agentdSettings.value.providerRevision }
-        : {}),
-    } as Partial<AgentdSettings> as AgentdSettings);
-    acceptAgentdSettings(saved);
-    if (group === "providerOptions") {
-      agentdSuccess.value = "Provider options saved and active.";
-      return;
-    }
-    if (group === "stt" && appHost === "desktop") {
-      agentdSuccess.value = "Transcription settings saved and active.";
-      return;
-    }
-    if (group === "tts") {
-      await ttsStore.loadServerSettings();
-      agentdSuccess.value = "Text to speech settings saved and active.";
-      return;
-    }
-    agentdSuccess.value = group === "decisions" ? "Decisions defaults saved and active." : `${group} saved. Restart required.`;
-  } catch (error: any) {
-    agentdSaveError.value =
-      error?.response?.data?.error ?? `Unable to save ${group}`;
-  } finally {
-    agentdSaving.value = false;
-  }
-}
-
-async function saveMemorySettings(payload: {
-  configPatch: Record<string, unknown>;
-}) {
-  if (agentdSaving.value) return;
-  agentdSaving.value = true;
-  agentdSaveError.value = "";
-  try {
-    const saved = await updateAgentdSettings({ configPatch: payload.configPatch });
-    acceptAgentdSettings(saved);
-    agentdSuccess.value = "Memory settings saved. Restart required.";
-  } catch (error: any) {
-    agentdSaveError.value =
-      error?.response?.data?.error ?? "Unable to save memory settings";
-  } finally {
-    agentdSaving.value = false;
-  }
-}
-
-function executionSaved(previous: number, revision: number) {
-  if (previous === agentdSettings.value.settingsRevision) {
-    agentdSettings.value.settingsRevision = revision;
-  }
-  if (previous && previous === agentdSettings.value.providerRevision) {
-    agentdSettings.value.providerRevision = revision;
-  }
-}
-
-async function saveAgentdSettings() {
-  if (agentdSaving.value) {
-    return;
-  }
-  agentdSaving.value = true;
-  agentdSaveError.value = "";
-  agentdSuccess.value = "";
-  try {
-    const payload = normalizeAgentdSettings(agentdSettings.value);
-    const summaryChanged = payload.summaryInstructions !== savedSummaryInstructions;
-    const summaryOnly = summaryChanged && otherSettingsSnapshot(payload) === savedOtherSettings;
-    const changes: Partial<AgentdSettings> = summaryOnly
-      ? { summaryInstructions: payload.summaryInstructions }
-      : { ...payload };
-    if (!summaryChanged) delete changes.summaryInstructions;
-    // Only send an edited next-launch mode. An unrelated settings save must
-    // preserve disk configuration even if another client has changed it.
-    if (appHost === "desktop" || sandboxModeSelection.value === savedSandboxModeSelection.value) {
-      delete changes.sandboxModePending;
-    }
-    const saved = await updateAgentdSettings(changes);
-    // Some servers respond to PUT with 204 No Content. In that case, `saved` will
-    // be undefined/empty and we were previously resetting the form back to defaults.
-    // Prefer the server echo when present; otherwise reload from GET, and finally
-    // fall back to the payload the user submitted so the UI reflects their choices.
-    const looksLikeSettings =
-      saved &&
-      typeof saved === "object" &&
-      "openaiSummaryModel" in (saved as any);
-    if (looksLikeSettings) {
-      acceptAgentdSettings(
-        saved as Partial<AgentdSettings>,
-      );
-    } else {
-      try {
-        await loadAgentdSettings();
-      } catch {
-        agentdSettings.value = normalizeAgentdSettings(payload);
-      }
-    }
-    agentdSuccess.value = "Saved";
-    window.setTimeout(() => {
-      agentdSuccess.value = "";
-    }, 3000);
-  } catch (error: any) {
-    console.error("Failed to save agentd settings", error);
-    const status = error?.response?.status;
-    if (
-      error?.code === "READ_ONLY" ||
-      status === 405 ||
-      status === 404 ||
-      status === 501
-    ) {
-      // Backend does not expose a write endpoint for agentd config.
-      // Keep the current UI values and show a clear message.
-      agentdSaveError.value =
-        "Configuration is read-only on this server. Update config.yaml / environment and restart agentd.";
-    } else {
-      agentdSaveError.value = error?.response?.data ?? "Save failed";
-    }
-  } finally {
-    agentdSaving.value = false;
-  }
-}
-
-// MCP Management
 // Sections (sidebar navigation)
 type SectionKey =
   | "workspace"

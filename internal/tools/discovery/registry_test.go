@@ -121,3 +121,26 @@ func TestDiscoveryRunIsolationAndRecovery(t *testing.T) {
 		})
 	}
 }
+
+func TestDiscoverableRegistryForgetsAnUnregisteredTool(t *testing.T) {
+	t.Parallel()
+	base := tools.NewRegistry()
+	base.Register(&fakeTool{name: "file_read", description: "Read files"})
+	base.Register(&fakeTool{name: "web_fetch", description: "Fetch web pages"})
+	index := NewToolIndex(base.Schemas())
+	require.Equal(t, []string{"file_read", "web_fetch"}, []string{index.ListAll()[0].Name, index.ListAll()[1].Name})
+	require.Empty(t, (*ToolIndex)(nil).ListAll())
+
+	reg := NewDiscoverableRegistry(base, index, []string{"file_read"}, 5)
+	require.NotEmpty(t, reg.ToolTitle("file_read"))
+	require.NotEmpty(t, reg.ToolTitle("tool_search"))
+	require.Empty(t, reg.ToolTitle("web_fetch"), "a tool the model has not loaded stays hidden")
+	reg.Promote([]string{"web_fetch"})
+	require.NotEmpty(t, reg.ToolTitle("web_fetch"))
+
+	reg.Unregister("web_fetch")
+	require.ElementsMatch(t, []string{"file_read", "tool_search"}, tools.SchemaNames(reg))
+	reg.Register(&fakeTool{name: "web_fetch", description: "A different tool"})
+	require.ElementsMatch(t, []string{"file_read", "tool_search"}, tools.SchemaNames(reg), "a replacement must be discovered again")
+	require.Empty(t, reg.ToolOrigin("tool_search"))
+}

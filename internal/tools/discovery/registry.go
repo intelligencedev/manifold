@@ -109,7 +109,7 @@ func (r *DiscoverableRegistry) Schemas() []llm.ToolSchema {
 
 func (r *DiscoverableRegistry) ToolTitle(name string) string {
 	if name == r.searchTool.Name() {
-		return schemaString(r.searchTool.JSONSchema()["title"])
+		return schemaString(tools.EnsureToolSchemaTitle(r.searchTool.JSONSchema(), name)["title"])
 	}
 	r.mu.RLock()
 	active := r.active[name]

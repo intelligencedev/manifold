@@ -19,7 +19,7 @@ vi.mock("@/api/client", () => ({
 }));
 
 import SetupView from "@/views/SetupView.vue";
-import { completeSetup } from "@/api/client";
+import { completeSetup, fetchSetupStatus } from "@/api/client";
 
 describe("SetupView", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -38,4 +38,17 @@ describe("SetupView", () => {
     expect(markSetupComplete).toHaveBeenCalled();
     expect(replace).toHaveBeenCalledWith({ name: "chat" });
   });
+});
+
+it("protects a configured offline install from resubmission and permits retry", async () => {
+  vi.mocked(fetchSetupStatus).mockRejectedValueOnce(new Error("private-path"));
+  const w = mount(SetupView);
+  await flushPromises();
+  expect(w.find("form").exists()).toBe(false);
+  expect(w.text()).not.toContain("private-path");
+  expect(w.text()).toContain("Diagnostics");
+  await w.get('[data-testid="retry-setup"]').trigger("click");
+  await flushPromises();
+  expect(w.find("form").exists()).toBe(true);
+  w.unmount();
 });

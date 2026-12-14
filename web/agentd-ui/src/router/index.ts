@@ -252,7 +252,9 @@ const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
-  if (to.name === "setup" || (await setupReady(fetchSetupStatus))) return true;
+  if (to.name === "settings" || to.name === "overview" || to.name === "setup")
+    return true;
+  if (await setupReady(fetchSetupStatus)) return true;
   return { name: "setup" };
 });
 

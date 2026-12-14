@@ -2,7 +2,7 @@
   <div
     class="native-view mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-8 px-6 py-12"
   >
-    <div class="space-y-2">
+    <div v-if="!loading && !loadError" class="space-y-2">
       <p
         class="font-mono text-[11px] uppercase tracking-[0.16em] text-faint-foreground"
       >
@@ -27,14 +27,44 @@
       </div>
     </div>
 
-    <div
-      v-if="loadError"
-      class="rounded-md border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
-    >
-      {{ loadError }}
-    </div>
+    <p v-if="loading" role="status">Checking setup…</p>
+    <section v-else-if="loadError" class="space-y-4">
+      <h1 class="text-2xl font-semibold text-foreground">
+        Unable to check setup
+      </h1>
+      <p role="alert">{{ loadError }}</p>
+      <div class="flex flex-wrap gap-3">
+        <button
+          type="button"
+          data-testid="retry-setup"
+          class="rounded bg-accent px-4 py-2 text-accent-foreground"
+          @click="loadStatus"
+        >
+          Retry
+        </button>
+        <button
+          type="button"
+          class="rounded border border-border px-4 py-2"
+          @click="router.replace({ name: 'settings' })"
+        >
+          Settings
+        </button>
+        <button
+          type="button"
+          class="rounded border border-border px-4 py-2"
+          @click="
+            router.replace({
+              name: 'settings',
+              query: { section: 'diagnostics' },
+            })
+          "
+        >
+          Diagnostics
+        </button>
+      </div>
+    </section>
 
-    <form class="space-y-5" @submit.prevent="submit">
+    <form v-else class="space-y-5" @submit.prevent="submit">
       <div class="space-y-1">
         <label
           for="provider"
@@ -199,6 +229,8 @@ import { openProviderSignIn } from "@/lib/providerSignIn";
 const router = useRouter();
 const saving = ref(false);
 const loadError = ref("");
+const loading = ref(true);
+let disposed = false;
 const saveError = ref("");
 const oauthPending = ref(false);
 const oauthError = ref("");
@@ -265,9 +297,15 @@ watch(
   },
 );
 
-onMounted(async () => {
+onMounted(loadStatus);
+async function loadStatus() {
+  loading.value = true;
+  loadError.value = "";
   try {
     const status = await fetchSetupStatus();
+    if (disposed) return;
+    if (typeof status?.ready !== "boolean")
+      throw new Error("Invalid readiness response");
     if (status.ready) {
       markSetupComplete();
       await router.replace({ name: "chat" });
@@ -275,16 +313,16 @@ onMounted(async () => {
     }
     if (status.provider) form.provider = status.provider;
     if (status.model) form.model = status.model;
-  } catch (error: any) {
+  } catch {
     loadError.value =
-      error?.response?.data?.error ||
-      error?.message ||
-      "Unable to load setup status";
+      "Your settings are unchanged. Retry the local connection or open Diagnostics.";
+  } finally {
+    loading.value = false;
   }
-});
+}
 
 async function submit() {
-  if (saving.value) return;
+  if (saving.value || loading.value || loadError.value) return;
   saving.value = true;
   saveError.value = "";
   try {
@@ -296,7 +334,8 @@ async function submit() {
       oauth: isAccountProvider.value,
     };
     const result = await completeSetup(payload);
-    if (!result.ready) {
+    if (disposed) return;
+    if (result.ready !== true) {
       saveError.value =
         "Setup did not complete. Check the API key and try again.";
       return;
@@ -384,5 +423,8 @@ async function cancelSignIn() {
   }
 }
 
-onBeforeUnmount(() => void cancelSignIn());
+onBeforeUnmount(() => {
+  disposed = true;
+  void cancelSignIn();
+});
 </script>

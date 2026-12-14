@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 const view = vi.hoisted(() => ({ default: { render: () => null } }));
 vi.mock("@/views/ChatView.vue", () => view);
 vi.mock("@/views/RealtimeView.vue", () => view);
+vi.mock("@/views/SettingsView.vue", () => view);
+vi.mock("@/views/OverviewView.vue", () => view);
 vi.mock("@/views/SetupView.vue", () => view);
 vi.mock("@/views/playground/PlaygroundLayoutView.vue", () => view);
 vi.mock("@/views/playground/PlaygroundPromptsView.vue", () => view);
@@ -112,13 +114,20 @@ describe("setup guard", () => {
       "the app answers with an error",
       async () => new Response("", { status: 503 }),
     ],
-  ])("does not trap the user in setup when %s", async (_case, setup) => {
-    const { router } = await loadRouter(setup);
-
-    await router.push("/chat");
-
-    expect(router.currentRoute.value.name).toBe("chat");
-  });
+    ["the response is malformed", async () => new Response('{"ready":"yes"}')],
+  ])(
+    "keeps repair controls available while protecting chat when %s",
+    async (_case, setup) => {
+      const { router, probe } = await loadRouter(setup);
+      await router.push("/chat");
+      expect(router.currentRoute.value.name).toBe("setup");
+      await router.push("/settings?section=diagnostics");
+      expect(router.currentRoute.value.name).toBe("settings");
+      await router.push("/overview");
+      expect(router.currentRoute.value.name).toBe("overview");
+      expect(probe).toHaveBeenCalledOnce();
+    },
+  );
 
   // Completing onboarding must not require an app restart: the guard cached
   // ready=false from first load and bounced the post-setup navigation back.

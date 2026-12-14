@@ -1,4 +1,4 @@
-// Cache only a successful probe. A late probe may not reverse a newer save.
+// Cache only a well-formed probe. A late probe may not reverse a newer save.
 let ready: boolean | undefined;
 let revision = 0;
 
@@ -22,5 +22,5 @@ export async function setupReady(probe: () => Promise<{ ready: boolean }>) {
   } catch {
     // Leave settings reachable while the runtime recovers. Retry on navigation.
   }
-  return ready ?? true;
+  return ready === true;
 }

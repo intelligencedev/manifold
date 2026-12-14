@@ -456,9 +456,7 @@ func TestHandleChatTargetUsesImageAPIForImageGenerationSpecialist(t *testing.T) 
 
 	handled := a.handleChatTarget(rr, req, chatTargetHandleRequest{
 		Target:         chatDispatchTarget{SpecialistName: "image-maker"},
-		Prompt:         "draw a river",
-		SessionID:      "sess-image",
-		MemorySettings: defaultChatMemoryRunSettings(),
+		chatRunRequest: chatRunRequest{Prompt: "draw a river", SessionID: "sess-image"},
 	})
 	if !handled {
 		t.Fatalf("expected specialist handler to process request")

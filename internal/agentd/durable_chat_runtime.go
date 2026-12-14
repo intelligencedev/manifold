@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -257,7 +255,7 @@ func (a *app) prepareDurableChatRun(ctx context.Context, task durable.Task, para
 	preparedReq.runCtx = withCheckedOutWorkspaceContext(preparedReq.runCtx, preparedReq.req, checkedOutWorkspace)
 	memorySettings := chatMemorySettingsFromRunRequest(preparedReq.req)
 	descriptor := a.durableChatDescriptor(params, preparedReq, memorySettings, checkedOutWorkspace)
-	build, runCtx, err := durableChatBuild(preparedReq, descriptor, memorySettings)
+	build, runCtx, err := durableChatBuild(preparedReq, descriptor)
 	if err != nil {
 		return durableChatPreparedRun{}, err
 	}
@@ -345,7 +343,7 @@ func (a *app) durableChatDescriptor(params durableChatTaskParams, prepared durab
 	return descriptor
 }
 
-func durableChatBuild(prepared durableChatPreparedRequest, descriptor chatTargetDescriptor, memorySettings chatMemoryRunSettings) (chatEngineBuildResult, context.Context, error) {
+func durableChatBuild(prepared durableChatPreparedRequest, descriptor chatTargetDescriptor) (chatEngineBuildResult, context.Context, error) {
 	if descriptor.RunContext == nil {
 		descriptor.RunContext = prepared.runCtx
 	}
@@ -354,17 +352,7 @@ func durableChatBuild(prepared durableChatPreparedRequest, descriptor chatTarget
 		return chatEngineBuildResult{}, nil, build.Err
 	}
 	build = sanitizeImageGenerationBuild(build)
-	runCtx := chatTargetRunContext(&http.Request{URL: &url.URL{}, Method: http.MethodPost}, dispatchOptionsFromDescriptor(descriptor, chatTargetDispatchRequest{
-		Prompt:             prepared.req.Prompt,
-		SessionID:          prepared.req.SessionID,
-		UserMessageID:      prepared.req.UserMessageID,
-		AssistantMessageID: prepared.req.AssistantMessageID,
-		ProjectID:          prepared.req.ProjectID,
-		ObjectiveID:        prepared.req.ObjectiveID,
-		EphemeralSession:   prepared.req.EphemeralSession,
-		UserID:             prepared.userID,
-		MemorySettings:     memorySettings,
-	}), build)
+	runCtx := chatTargetRunContext(descriptor.RunContext, prepared.runCtx, prepared.req.ObjectiveID, build)
 	return build, runCtx, nil
 }
 

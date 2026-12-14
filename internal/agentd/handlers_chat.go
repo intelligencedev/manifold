@@ -175,19 +175,11 @@ func (a *app) agentRunHandler() http.HandlerFunc {
 			return
 		}
 		a.handleChatTarget(w, r, chatTargetHandleRequest{
-			Target:               target,
-			Prompt:               req.Prompt,
-			SessionID:            req.SessionID,
-			UserMessageID:        req.UserMessageID,
-			AssistantMessageID:   req.AssistantMessageID,
-			ProjectID:            req.ProjectID,
-			ObjectiveID:          req.ObjectiveID,
-			EphemeralSession:     req.EphemeralSession,
-			SystemPromptOverride: req.SystemPrompt,
-			UserID:               state.UserID,
-			Owner:                specOwner,
-			Fallback:             a.agentRunOrchestratorDescriptor(r.Context(), specOwner, req, state.CheckedOutWorkspace),
-			MemorySettings:       memorySettings,
+			Target:         target,
+			chatRunRequest: req,
+			UserID:         state.UserID,
+			Owner:          specOwner,
+			Fallback:       a.agentRunOrchestratorDescriptor(r.Context(), specOwner, req, state.CheckedOutWorkspace),
 		})
 	}
 }
@@ -247,19 +239,11 @@ func (a *app) promptHandler() http.HandlerFunc {
 			return
 		}
 		a.handleChatTarget(w, r, chatTargetHandleRequest{
-			Target:               target,
-			Prompt:               req.Prompt,
-			SessionID:            req.SessionID,
-			UserMessageID:        req.UserMessageID,
-			AssistantMessageID:   req.AssistantMessageID,
-			ProjectID:            req.ProjectID,
-			ObjectiveID:          req.ObjectiveID,
-			EphemeralSession:     req.EphemeralSession,
-			SystemPromptOverride: req.SystemPrompt,
-			UserID:               state.UserID,
-			Owner:                specOwner,
-			Fallback:             a.promptOrchestratorDescriptor(r.Context(), specOwner, req, state.CheckedOutWorkspace),
-			MemorySettings:       memorySettings,
+			Target:         target,
+			chatRunRequest: req,
+			UserID:         state.UserID,
+			Owner:          specOwner,
+			Fallback:       a.promptOrchestratorDescriptor(r.Context(), specOwner, req, state.CheckedOutWorkspace),
 		})
 	}
 }

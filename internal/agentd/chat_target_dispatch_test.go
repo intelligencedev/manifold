@@ -23,15 +23,12 @@ func TestDispatchBuiltChatTargetMapsNotFoundBuildError(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
 	rec := httptest.NewRecorder()
 
-	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDispatchOptions{
-		Prompt:    "hello",
-		SessionID: "default",
-		Build: func(context.Context) chatEngineBuildResult {
-			return chatEngineBuildResult{StatusCode: http.StatusNotFound, Err: context.Canceled}
-		},
+	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDescriptor{Build: func(context.Context) chatEngineBuildResult {
+		return chatEngineBuildResult{StatusCode: http.StatusNotFound, Err: context.Canceled}
+	},
 		NotFoundMessage:      "specialist not found",
 		InternalErrorMessage: "specialist registry unavailable",
-	})
+	}.dispatch(chatRunRequest{Prompt: "hello", SessionID: "default"}, nil))
 
 	if !handled {
 		t.Fatal("expected request to be handled")
@@ -44,18 +41,12 @@ func TestDispatchBuiltChatTargetMapsNotFoundBuildError(t *testing.T) {
 	}
 }
 
-func TestChatRunRequestFromDispatchOptionsKeepsZeroMemToggle(t *testing.T) {
+func TestDispatchKeepsRunOptions(t *testing.T) {
 	t.Parallel()
-
-	req := chatRunRequestFromDispatchOptions(chatTargetDispatchOptions{
-		Prompt: "query",
-		MemorySettings: chatMemoryRunSettings{
-			MemoryEnabled:  false,
-			ZeroMemEnabled: true,
-		},
-	})
-	if req.ZeroMemEnabled == nil || !*req.ZeroMemEnabled {
-		t.Fatalf("zero-mem toggle was not preserved: %#v", req)
+	req := chatRunRequest{Prompt: "query", ZeroMemEnabled: boolPtr(true), MemoryEnabled: boolPtr(false), SkillID: "sample", UserMessageID: "msg"}
+	opts := chatTargetDescriptor{}.dispatch(req, nil)
+	if opts.chatRunRequest != req {
+		t.Fatalf("lost request fields: %#v", opts.chatRunRequest)
 	}
 }
 
@@ -66,15 +57,12 @@ func TestDispatchBuiltChatTargetMapsInternalBuildError(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
 	rec := httptest.NewRecorder()
 
-	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDispatchOptions{
-		Prompt:    "hello",
-		SessionID: "default",
-		Build: func(context.Context) chatEngineBuildResult {
-			return chatEngineBuildResult{StatusCode: http.StatusInternalServerError, Err: context.Canceled}
-		},
+	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDescriptor{Build: func(context.Context) chatEngineBuildResult {
+		return chatEngineBuildResult{StatusCode: http.StatusInternalServerError, Err: context.Canceled}
+	},
 		NotFoundMessage:      "team not found",
 		InternalErrorMessage: "failed to load team",
-	})
+	}.dispatch(chatRunRequest{Prompt: "hello", SessionID: "default"}, nil))
 
 	if !handled {
 		t.Fatal("expected request to be handled")
@@ -156,12 +144,7 @@ func TestDispatchOptionsFromDescriptorCarriesIncludeSummary(t *testing.T) {
 	t.Parallel()
 
 	userID := int64(7)
-	opts := dispatchOptionsFromDescriptor(chatTargetDescriptor{IncludeSummary: true}, chatTargetDispatchRequest{
-		Prompt:         "hello",
-		SessionID:      "sess-1",
-		UserID:         &userID,
-		MemorySettings: defaultChatMemoryRunSettings(),
-	})
+	opts := chatTargetDescriptor{IncludeSummary: true}.dispatch(chatRunRequest{Prompt: "hello", SessionID: "sess-1"}, &userID)
 	if !opts.IncludeSummary {
 		t.Fatal("expected include summary flag to be preserved")
 	}
@@ -195,16 +178,13 @@ func TestDispatchBuiltChatTargetUsesBuiltProviderForHistory(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
 	rec := httptest.NewRecorder()
 
-	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDispatchOptions{
-		Prompt:    "hello",
-		SessionID: "sess-provider",
-		Build: func(context.Context) chatEngineBuildResult {
-			return chatEngineBuildResult{
-				Engine:     &agent.Engine{LLM: provider, Tools: tools.NewRegistry(), MaxSteps: 1},
-				ModelLabel: "test-model",
-			}
-		},
-	})
+	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDescriptor{Build: func(context.Context) chatEngineBuildResult {
+		return chatEngineBuildResult{
+			Engine:     &agent.Engine{LLM: provider, Tools: tools.NewRegistry(), MaxSteps: 1},
+			ModelLabel: "test-model",
+		}
+	},
+	}.dispatch(chatRunRequest{Prompt: "hello", SessionID: "sess-provider"}, nil))
 
 	if !handled {
 		t.Fatal("expected request to be handled")

@@ -22,24 +22,12 @@ func workflowLikeTimeout(workflowSeconds, fallbackSeconds int) int {
 	return fallbackSeconds
 }
 
+// Dispatch carries the normalized request intact. Reconstructing it field by
+// field loses per-turn options when adding another transport.
 type chatTargetDispatchOptions struct {
-	Prompt               string
-	SessionID            string
-	UserMessageID        string
-	AssistantMessageID   string
-	ProjectID            string
-	ObjectiveID          string
-	EphemeralSession     bool
-	MemorySettings       chatMemoryRunSettings
-	UserID               *int64
-	IncludeSummary       bool
-	RunContext           context.Context
-	CheckedOutWorkspace  *workspaces.Workspace
-	Build                func(context.Context) chatEngineBuildResult
-	NotFoundMessage      string
-	InternalErrorMessage string
-	Stream               chatStreamOptions
-	JSON                 chatJSONOptions
+	chatTargetDescriptor
+	chatRunRequest
+	UserID *int64
 }
 
 type chatTargetDescriptor struct {
@@ -157,38 +145,8 @@ func writeChatTargetBuildError(w http.ResponseWriter, build chatEngineBuildResul
 	}
 }
 
-type chatTargetDispatchRequest struct {
-	Prompt             string
-	SessionID          string
-	UserMessageID      string
-	AssistantMessageID string
-	ProjectID          string
-	ObjectiveID        string
-	EphemeralSession   bool
-	UserID             *int64
-	MemorySettings     chatMemoryRunSettings
-}
-
-func dispatchOptionsFromDescriptor(descriptor chatTargetDescriptor, req chatTargetDispatchRequest) chatTargetDispatchOptions {
-	return chatTargetDispatchOptions{
-		Prompt:               req.Prompt,
-		SessionID:            req.SessionID,
-		UserMessageID:        req.UserMessageID,
-		AssistantMessageID:   req.AssistantMessageID,
-		ProjectID:            req.ProjectID,
-		ObjectiveID:          req.ObjectiveID,
-		EphemeralSession:     req.EphemeralSession,
-		MemorySettings:       req.MemorySettings,
-		UserID:               req.UserID,
-		IncludeSummary:       descriptor.IncludeSummary,
-		RunContext:           descriptor.RunContext,
-		CheckedOutWorkspace:  descriptor.CheckedOutWorkspace,
-		Build:                descriptor.Build,
-		NotFoundMessage:      descriptor.NotFoundMessage,
-		InternalErrorMessage: descriptor.InternalErrorMessage,
-		Stream:               descriptor.Stream,
-		JSON:                 descriptor.JSON,
-	}
+func (d chatTargetDescriptor) dispatch(req chatRunRequest, userID *int64) chatTargetDispatchOptions {
+	return chatTargetDispatchOptions{chatTargetDescriptor: d, chatRunRequest: req, UserID: userID}
 }
 
 func (a *app) agentRunOrchestratorDescriptor(baseCtx context.Context, owner int64, req chatRunRequest, checkedOutWorkspace *workspaces.Workspace) chatTargetDescriptor {
@@ -254,8 +212,7 @@ func (a *app) dispatchBuiltChatTarget(w http.ResponseWriter, r *http.Request, op
 		build:   build,
 		history: history,
 		summary: summary,
-		runCtx:  chatTargetRunContext(r, opts, build),
-		req:     chatRunRequestFromDispatchOptions(opts),
+		runCtx:  chatTargetRunContext(opts.RunContext, r.Context(), opts.ObjectiveID, build),
 	}
 	if r.Header.Get("Accept") == "text/event-stream" {
 		return a.dispatchStreamBuiltChatTarget(w, r, run)
@@ -269,7 +226,6 @@ type builtChatTargetRun struct {
 	history []llm.Message
 	summary *memory.SummaryResult
 	runCtx  context.Context
-	req     chatRunRequest
 }
 
 func (a *app) loadBuiltChatTarget(w http.ResponseWriter, r *http.Request, opts chatTargetDispatchOptions) (chatEngineBuildResult, []llm.Message, *memory.SummaryResult, bool) {
@@ -293,31 +249,14 @@ func (a *app) loadBuiltChatTarget(w http.ResponseWriter, r *http.Request, opts c
 	return build, history, summary, true
 }
 
-func chatTargetRunContext(r *http.Request, opts chatTargetDispatchOptions, build chatEngineBuildResult) context.Context {
-	runCtx := opts.RunContext
+func chatTargetRunContext(runCtx, fallback context.Context, objectiveID string, build chatEngineBuildResult) context.Context {
 	if runCtx == nil {
-		runCtx = r.Context()
+		runCtx = fallback
 	}
-	if strings.TrimSpace(opts.ObjectiveID) != "" {
-		runCtx = sandbox.WithObjectiveID(runCtx, opts.ObjectiveID)
+	if strings.TrimSpace(objectiveID) != "" {
+		runCtx = sandbox.WithObjectiveID(runCtx, objectiveID)
 	}
 	return applyBuildImagePrompt(runCtx, build)
-}
-
-func chatRunRequestFromDispatchOptions(opts chatTargetDispatchOptions) chatRunRequest {
-	return chatRunRequest{
-		Prompt:                opts.Prompt,
-		SessionID:             opts.SessionID,
-		UserMessageID:         opts.UserMessageID,
-		AssistantMessageID:    opts.AssistantMessageID,
-		ProjectID:             opts.ProjectID,
-		ObjectiveID:           opts.ObjectiveID,
-		EphemeralSession:      opts.EphemeralSession,
-		MemoryEnabled:         boolPtr(opts.MemorySettings.MemoryEnabled),
-		EvolvingMemoryEnabled: boolPtr(opts.MemorySettings.EvolvingMemoryEnabled),
-		BeliefMemoryEnabled:   boolPtr(opts.MemorySettings.BeliefMemoryEnabled),
-		ZeroMemEnabled:        boolPtr(opts.MemorySettings.ZeroMemEnabled),
-	}
 }
 
 func (a *app) dispatchStreamBuiltChatTarget(w http.ResponseWriter, r *http.Request, run builtChatTargetRun) bool {
@@ -337,7 +276,7 @@ func (a *app) dispatchStreamBuiltChatTarget(w http.ResponseWriter, r *http.Reque
 	a.executeStreamChat(w, r, chatExecutionRequest{
 		RunContext:          run.runCtx,
 		Engine:              run.build.Engine,
-		RunRequest:          run.req,
+		RunRequest:          run.opts.chatRunRequest,
 		History:             run.history,
 		RunID:               prun.ID,
 		UserID:              run.opts.UserID,
@@ -355,7 +294,7 @@ func (a *app) dispatchJSONBuiltChatTarget(w http.ResponseWriter, r *http.Request
 	a.executeJSONChat(w, r, chatExecutionRequest{
 		RunContext:          run.runCtx,
 		Engine:              run.build.Engine,
-		RunRequest:          run.req,
+		RunRequest:          run.opts.chatRunRequest,
 		History:             run.history,
 		RunID:               prun.ID,
 		UserID:              run.opts.UserID,
@@ -365,19 +304,11 @@ func (a *app) dispatchJSONBuiltChatTarget(w http.ResponseWriter, r *http.Request
 }
 
 type chatTargetHandleRequest struct {
-	Target               chatDispatchTarget
-	Prompt               string
-	SessionID            string
-	UserMessageID        string
-	AssistantMessageID   string
-	ProjectID            string
-	ObjectiveID          string
-	EphemeralSession     bool
-	SystemPromptOverride string
-	UserID               *int64
-	Owner                int64
-	Fallback             chatTargetDescriptor
-	MemorySettings       chatMemoryRunSettings
+	chatRunRequest
+	Target   chatDispatchTarget
+	UserID   *int64
+	Owner    int64
+	Fallback chatTargetDescriptor
 }
 
 func (a *app) handleChatTarget(w http.ResponseWriter, r *http.Request, req chatTargetHandleRequest) bool {
@@ -386,9 +317,9 @@ func (a *app) handleChatTarget(w http.ResponseWriter, r *http.Request, req chatT
 		SessionID:            req.SessionID,
 		ProjectID:            req.ProjectID,
 		ObjectiveID:          req.ObjectiveID,
-		SystemPromptOverride: req.SystemPromptOverride,
+		SystemPromptOverride: req.SystemPrompt,
 		Owner:                req.Owner,
-		MemorySettings:       req.MemorySettings,
+		MemorySettings:       chatMemorySettingsFromRunRequest(req.chatRunRequest),
 	})
 	if !ok {
 		if req.Fallback.Build == nil {
@@ -400,15 +331,5 @@ func (a *app) handleChatTarget(w http.ResponseWriter, r *http.Request, req chatT
 	if descriptor.RunContext == nil {
 		descriptor.RunContext = r.Context()
 	}
-	return a.dispatchBuiltChatTarget(w, r, dispatchOptionsFromDescriptor(descriptor, chatTargetDispatchRequest{
-		Prompt:             req.Prompt,
-		SessionID:          req.SessionID,
-		UserMessageID:      req.UserMessageID,
-		AssistantMessageID: req.AssistantMessageID,
-		ProjectID:          req.ProjectID,
-		ObjectiveID:        req.ObjectiveID,
-		EphemeralSession:   req.EphemeralSession,
-		UserID:             req.UserID,
-		MemorySettings:     req.MemorySettings,
-	}))
+	return a.dispatchBuiltChatTarget(w, r, descriptor.dispatch(req.chatRunRequest, req.UserID))
 }

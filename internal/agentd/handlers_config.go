@@ -289,6 +289,10 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.desktopSettings != nil {
+		if payload.LogLevel != a.cfg.LogLevel || payload.LogPath != "" && payload.LogPath != a.cfg.LogPath || patchContains(payload.ConfigPatch, "loglevel", "logpath") {
+			writeError(w, 400, errors.New("Use Diagnostics to change logging."))
+			return
+		}
 		if payload.OTLPEndpoint != "" {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("desktop diagnostics stay local"))
 			return
@@ -454,6 +458,7 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 	publish := func() error {
 		return editSettingsYAML(&draft, func(root map[string]any) {
 			if a.desktopSettings != nil {
+				persisted.LogPath, persisted.LogLevel = "", ""
 				applyOtherSettingsYAML(root, persisted)
 				return
 			}
@@ -644,9 +649,6 @@ func (a *app) currentAgentdSettings() agentdSettings {
 	cfg.Decisions = a.decisionDefaults()
 	cfg.TTS = a.speechConfig()
 	cfg.STT = a.transcriptionConfig()
-	if a.desktopSettings != nil {
-		settings.SettingsRevision = a.desktopSettings.current.Revision
-	}
 	if shadow := a.shadowConfig; shadow != nil {
 		cfg.EvolvingMemory.ShadowWriteClassification = shadow.ShadowWriteClassification
 		cfg.Memory.Evolving.ShadowWriteClassification = shadow.ShadowWriteClassification
@@ -661,11 +663,7 @@ func (a *app) currentAgentdSettings() agentdSettings {
 	}
 	a.projectDesktopProvider(&settings, &cfg)
 	settings.ServerConfig = &cfg
-	settings.ConfigSource = currentConfigSource()
-	settings.SandboxModePending = configuredSandboxMode(settings.ConfigSource)
-	if a.desktopSettings != nil {
-		settings.ConfigSource = ""
-	}
+	a.projectLaunchSettings(&settings, &cfg)
 	return settings
 }
 
@@ -693,15 +691,7 @@ func (a *app) persistedAgentdSettings() agentdSettings {
 	projectPromptAgentdSettings(&settings, &cfg, a.cfg.Exec.Sandbox.EffectiveMode())
 	a.projectDesktopProvider(&settings, &cfg)
 	settings.ServerConfig = &cfg
-	settings.ConfigSource = currentConfigSource()
-	// The sandbox mode here comes from the re-read config: it is the pending
-	// next-start value. The running process's mode and source stay attached to
-	// a.cfg (resolved at launch), so the settings view can tell them apart and
-	// show a restart notice when disk and runtime differ.
-	settings.SandboxModePending = configuredSandboxMode(settings.ConfigSource)
-	if a.desktopSettings != nil {
-		settings.ConfigSource = ""
-	}
+	a.projectLaunchSettings(&settings, &cfg)
 	settings.SandboxMode = a.cfg.Exec.Sandbox.EffectiveMode().String()
 	settings.SandboxEnabled = a.cfg.Exec.Sandbox.EffectiveMode().LegacyEnabled()
 	settings.SandboxModeEffective = a.cfg.Exec.Sandbox.EffectiveMode().String()
@@ -1004,4 +994,18 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]any{"error": err.Error()})
+}
+
+// Desktop settings never inspect the working directory to decide what
+// will apply at next launch, nor expose the absolute profile log path.
+func (a *app) projectLaunchSettings(settings *agentdSettings, cfg *config.Config) {
+	if a.desktopSettings == nil {
+		settings.ConfigSource = currentConfigSource()
+		settings.SandboxModePending = configuredSandboxMode(settings.ConfigSource)
+		return
+	}
+	settings.SettingsRevision = a.desktopSettings.current.Revision
+	settings.ConfigSource = ""
+	settings.LogPath, cfg.LogPath = "", ""
+	settings.SandboxModePending = firstNonEmptyTrimmed(a.desktopSettings.current.Execution.Sandbox, a.cfg.Exec.Sandbox.EffectiveMode().String())
 }

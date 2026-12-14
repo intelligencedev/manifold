@@ -104,7 +104,10 @@
         Loading configuration…
       </div>
 
-      <DiagnosticsPanel v-if="activeSection === 'diagnostics'" />
+      <template v-if="activeSection === 'diagnostics'">
+        <LogLevelSettings v-if="appHost === 'desktop'" @saved="executionSaved" />
+        <DiagnosticsPanel />
+      </template>
       <template v-if="activeSection === 'workspace'">
         <LegacySettings v-if="appHost === 'desktop'" @saved="executionSaved" />
         <BackupPanel />
@@ -1816,6 +1819,7 @@ import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
 import EmbeddingSettings from "@/components/settings/EmbeddingSettings.vue";
 import ExecutionSettings from "@/components/settings/ExecutionSettings.vue";
+import LogLevelSettings from "@/components/settings/LogLevelSettings.vue";
 import DiagnosticsPanel from "@/components/settings/DiagnosticsPanel.vue";
 import BackupPanel from "@/components/settings/BackupPanel.vue";
 import LegacySettings from "@/components/settings/LegacySettings.vue";

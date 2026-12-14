@@ -18,6 +18,7 @@ const preview = {
   drafts: false,
   sandbox: "enforced",
   maxSteps: 12,
+  logLevel: "warn",
   maxToolParallelism: 3,
 };
 beforeEach(() => {
@@ -29,6 +30,7 @@ it("shows effective limits and copies only the reviewed revision", async () => {
   await flushPromises();
   expect(panel.text()).toContain("2 sites");
   expect(panel.text()).toContain("3 per step");
+  expect(panel.text()).toContain("warn");
   expect(panel.text()).toContain("12 steps");
   expect(panel.text()).not.toContain("fixture");
   confirmDialog.mockResolvedValueOnce(false).mockResolvedValueOnce(true);

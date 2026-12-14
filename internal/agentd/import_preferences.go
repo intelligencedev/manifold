@@ -22,6 +22,7 @@ const legacyAAD = "manifold:desktop-settings:legacy:v1"
 // Only the launch reader chooses the source. A request cannot name a file,
 // supply new policy values or grant the browser additional permissions.
 type legacyPreferences struct {
+	level     string
 	path      string
 	digest    [sha256.Size]byte
 	ticket    string
@@ -30,6 +31,7 @@ type legacyPreferences struct {
 }
 
 type importStatus struct {
+	LogLevel           string `json:"logLevel,omitempty"`
 	MaxToolParallelism *int   `json:"maxToolParallelism,omitempty"`
 	Available          bool   `json:"available"`
 	Imported           bool   `json:"imported"`
@@ -84,6 +86,9 @@ func (d *desktopSettings) prepareImport(cfg *config.Config) {
 	if d.current.Execution.valid() {
 		p.execution = d.current.Execution
 	}
+	if validLogLevel(cfg.LogLevel) {
+		p.level = cfg.LogLevel
+	}
 	if p.chrome.valid() && p.execution.valid() {
 		d.legacy = p
 	}
@@ -106,6 +111,7 @@ func (d *desktopSettings) importSummary() importStatus {
 	state.Available, state.Ticket = true, p.ticket
 	state.Chrome, state.Sites, state.Drafts = c.Enabled, len(c.Origins), c.Drafts
 	state.Sandbox, state.MaxSteps = e.Sandbox, e.MaxSteps
+	state.LogLevel = firstNonEmptyTrimmed(d.current.LogLevel, p.level)
 	state.MaxToolParallelism = e.MaxToolParallelism
 	return state
 }
@@ -154,6 +160,9 @@ func (d *desktopSettings) importLegacy(revision uint64, ticket string) error {
 		}
 		if !doc.Execution.valid() {
 			doc.Execution = p.execution
+		}
+		if doc.LogLevel == "" {
+			doc.LogLevel = p.level
 		}
 		doc.LegacySnapshot = snapshot
 		doc.Imported = true

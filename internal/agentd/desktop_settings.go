@@ -42,6 +42,7 @@ type desktopSettings struct {
 }
 
 type settingsDocument struct {
+	LogLevel       string               `json:"logLevel,omitempty"`
 	LegacySnapshot string               `json:"legacySnapshot,omitempty"`
 	Chrome         *chromePreferences   `json:"chrome,omitempty"`
 	Speech         *config.TTSConfig    `json:"speech,omitempty"`
@@ -206,6 +207,9 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 	}
 	if active.Revision == 0 {
 		return nil
+	}
+	if active.LogLevel != "" {
+		cfg.LogLevel = active.LogLevel
 	}
 	if active.Speech != nil {
 		cfg.TTS = *active.Speech

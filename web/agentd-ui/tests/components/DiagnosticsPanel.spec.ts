@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/vue";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/vue";
 import { flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SettingsView from "@/views/SettingsView.vue";
@@ -6,6 +12,11 @@ import { resetNative, Diagnostics } from "../support/native";
 
 vi.mock("@/stores/theme", () => ({
   useThemeStore: () => ({ options: [], selection: "system" }),
+}));
+vi.mock("@/api/clientCore", () => ({
+  apiClient: {
+    get: vi.fn().mockResolvedValue({ data: { revision: 0, level: "info" } }),
+  },
 }));
 vi.mock("@/api/client", () => ({
   fetchAgentdSettings: vi.fn(() => new Promise(() => {})),
@@ -77,7 +88,11 @@ it("requires the visible preview and discards it when the range changes", async 
   expect(Diagnostics.Save).toHaveBeenCalledWith('{"events":[]}');
   await click("Save report…");
   expect(screen.queryByText('{"events":[]}')).toBeNull();
-  expect(screen.getByRole("status")).toHaveTextContent("Report saved");
+  expect(
+    within(screen.getByRole("region", { name: "Local diagnostics" })).getByRole(
+      "status",
+    ),
+  ).toHaveTextContent("Report saved");
 });
 
 it("retries local access and hides private errors", async () => {

@@ -10,6 +10,7 @@ type Summary = {
   ticket?: string;
   sandbox?: string;
   maxToolParallelism?: number;
+  logLevel?: string;
   maxSteps: number;
   sites: number;
   chrome: boolean;
@@ -87,8 +88,8 @@ onBeforeUnmount(() => lifetime.abort());
       </button>
     </template>
     <p v-else-if="state?.imported" role="status">
-      Chrome and execution limits saved. An encrypted copy of the earlier
-      settings is stored in this profile.
+      Local preferences saved. An encrypted copy of the earlier settings is
+      stored in this profile.
     </p>
     <template v-else-if="state?.available">
       <p>
@@ -117,6 +118,10 @@ onBeforeUnmount(() => lifetime.abort());
             }}
           </dd>
         </template>
+        <template v-if="state.logLevel"
+          ><dt>Log level</dt>
+          <dd>{{ state.logLevel }}</dd></template
+        >
         <dt>Chrome</dt>
         <dd>
           {{ state.chrome ? "Pairing available" : "Pairing disabled" }} ·

@@ -224,6 +224,9 @@ func TestDesktopDiagnosticsStayLocal(t *testing.T) {
 		`{"configPatch":{"__root":{"data_bases":{}}}}`,
 		`{"configPatch":{"__root":{"maxToolParallelism":2}}}`,
 		`{"configPatch":{"maxSteps":12}}`,
+		`{"logPath":"private-path"}`,
+		`{"logLevel":"debug"}`,
+		`{"configPatch":{"__root":{"logLevel":"trace"}}}`,
 	} {
 		w := httptest.NewRecorder()
 		a.handleUpdateAgentdConfig(w, httptest.NewRequestWithContext(t.Context(), "PUT", "/", strings.NewReader(body)))

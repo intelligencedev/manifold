@@ -48,6 +48,9 @@ func (p executionPreferences) valid() bool {
 }
 
 func (doc settingsDocument) validExecution() bool {
+	if doc.LogLevel != "" && !validLogLevel(doc.LogLevel) {
+		return false
+	}
 	if !doc.validSpeech() || doc.Chrome != nil && !doc.Chrome.valid() {
 		return false
 	}
@@ -62,7 +65,7 @@ func (doc settingsDocument) validExecution() bool {
 	}
 	// A pre-onboarding revision must have a reason to exist.
 	return doc.Primary == (verifiedProvider{}) && (doc.Disconnected ||
-		doc.Execution.valid() || doc.Embedding.Endpoint != "" ||
+		doc.LogLevel != "" || doc.Execution.valid() || doc.Embedding.Endpoint != "" ||
 		doc.Speech != nil || doc.Transcription != nil || doc.Chrome != nil)
 }
 

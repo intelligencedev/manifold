@@ -67,6 +67,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/browser/safari/health", a.safariHealthCheck)
 	mux.HandleFunc("/api/browser/settings", a.browserSettings)
 	mux.HandleFunc("/api/settings/execution", a.executionSettings)
+	mux.HandleFunc("/api/settings/logging", a.loggingSettings)
 	mux.HandleFunc("/api/settings/active-project", a.localProject)
 	mux.HandleFunc("/api/settings/chrome", a.chromePreferences)
 	mux.HandleFunc("/api/settings/import", a.importPreferences)

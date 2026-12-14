@@ -27,7 +27,7 @@ func TestLegacyPreferenceImport(t *testing.T) {
 	file := filepath.Join(root, "config.yaml")
 	const fixture = "browser: {enabled: false, chrome: {origins: [https://docs.example.org]}}\nmaxSteps: 9\nunknown: synthetic-private\n"
 	require.NoError(t, os.WriteFile(file, []byte(fixture), 0600))
-	cfg := config.Config{ConfigPath: file, ConfigDigest: sha256.Sum256([]byte(fixture)), MaxSteps: 9, MaxToolParallelism: 3}
+	cfg := config.Config{ConfigPath: file, ConfigDigest: sha256.Sum256([]byte(fixture)), MaxSteps: 9, MaxToolParallelism: 3, LogLevel: "warn"}
 	cfg.Browser.ChromeExplicitlyDisabled = true
 	cfg.Browser.Chrome.Origins = []string{"https://docs.example.org"}
 	cfg.Exec.Sandbox.Resolution = config.SandboxResolution{Mode: config.SandboxMode("enforced"), Source: config.SandboxSourceConfig}
@@ -60,6 +60,7 @@ func TestLegacyPreferenceImport(t *testing.T) {
 	require.Equal(t, 1, status.Sites)
 	require.False(t, status.Chrome)
 	require.Equal(t, 9, status.MaxSteps)
+	require.Equal(t, "warn", status.LogLevel)
 	require.Equal(t, new(3), status.MaxToolParallelism)
 	require.NoFileExists(t, filepath.Join(root, settingsName))
 	body := `{"revision":0,"ticket":"` + status.Ticket + `"}`
@@ -86,6 +87,7 @@ func TestLegacyPreferenceImport(t *testing.T) {
 	restart.applyChrome(next, opts)
 	require.Equal(t, 9, next.MaxSteps)
 	require.Equal(t, 3, next.MaxToolParallelism)
+	require.Equal(t, "warn", next.LogLevel)
 	require.False(t, next.Browser.AllowsRoute("chrome"))
 	require.Equal(t, cfg.Browser.Chrome.Origins, next.Browser.Chrome.Origins)
 	codec, err := secrets.ProfileCodec()

@@ -101,7 +101,10 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
 
   function saveConfigGroup(group: string, value: unknown) {
     const patch: Partial<AgentdSettings> = { configPatch: { [group]: value } };
-    if (appHost === "desktop" && (group === "tts" || group === "stt"))
+    if (
+      appHost === "desktop" &&
+      (group === "tts" || group === "stt" || group === "decisions")
+    )
       patch.settingsRevision = saved.settingsRevision;
     if (group === "providerOptions")
       patch.providerRevision = saved.providerRevision;

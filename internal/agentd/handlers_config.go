@@ -309,6 +309,12 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, errSetupInvalid)
 			return
 		}
+		if patchContains(payload.ConfigPatch, "decisions") {
+			if desktopEditAllowed(w, r, a.singleUser, rawPayload, "configPatch") {
+				a.saveDesktopDecisions(w, payload.ConfigPatch, payload.SettingsRevision)
+			}
+			return
+		}
 		if patchContains(payload.ConfigPatch, "memory", "evolvingmemory", "beliefmemory", "magma", "transit") {
 			if len(rawPayload) != 2 || rawPayload["settingsRevision"] == nil || string(rawPayload["settingsRevision"]) == "null" {
 				writeError(w, 400, errSetupInvalid)

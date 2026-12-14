@@ -103,3 +103,18 @@ it("saves the unified desktop memory groups once with the current revision", asy
   expect(model.agentdSuccess.value).toContain("Restart");
   scope.stop();
 });
+
+it("submits the exact Decisions pair with its desktop revision", async () => {
+  const { scope, model } = await fixture();
+  const decisions = {
+    endpoint: "https://example.invalid/v1/decisions",
+    model: "sample",
+  };
+  api.updateAgentdSettings.mockResolvedValueOnce({ settingsRevision: 5 });
+  await model.saveConfigGroup("decisions", decisions);
+  expect(api.updateAgentdSettings).toHaveBeenLastCalledWith({
+    settingsRevision: 4,
+    configPatch: { decisions },
+  });
+  scope.stop();
+});

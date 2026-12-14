@@ -53,3 +53,28 @@ func TestRotationFailurePreservesOriginalAndFallsBack(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "old\n", string(data))
 }
+
+func TestLogUsageCountsOnlyRetainedRegularFiles(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "manifold.log")
+	w := &logOutputs{fallback: io.Discard, limit: 5}
+	_, _, ok := w.logUsage()
+	require.False(t, ok)
+	require.NoError(t, w.open(path))
+	defer w.close()
+	for range 7 {
+		w.send([]byte("1234\n"))
+	}
+	count, size, ok := w.logUsage()
+	require.True(t, ok)
+	require.Equal(t, 4, count)
+	require.EqualValues(t, 20, size)
+	require.NoError(t, os.Rename(path+".2", path+".missing"))
+	count, size, ok = w.logUsage()
+	require.True(t, ok)
+	require.Equal(t, 3, count)
+	require.EqualValues(t, 15, size)
+	require.NoError(t, os.Mkdir(path+".2", 0700))
+	_, _, ok = w.logUsage()
+	require.False(t, ok)
+}

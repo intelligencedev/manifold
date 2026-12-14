@@ -27,6 +27,9 @@ type historyReply struct {
 // HistoryStatus contains local measurements only. Bytes counts allocated
 // SQLite pages, including free pages that are reused after a purge.
 type HistoryStatus struct {
+	LogFiles     int    `json:"logFiles"`
+	LogBytes     int64  `json:"logBytes"`
+	LogAvailable bool   `json:"logAvailable"`
 	Available    bool   `json:"available"`
 	Degraded     bool   `json:"degraded"`
 	Days         int    `json:"days"`
@@ -96,6 +99,7 @@ func (r *LogRecorder) control(home string, h *history, c *historyCommand) *histo
 		r.history.Store(h)
 	}
 	reply.status = HistoryStatus{Available: h != nil, Dropped: r.Dropped(), Degraded: r.degraded.Load()}
+	reply.status.LogFiles, reply.status.LogBytes, reply.status.LogAvailable = outputs.logUsage()
 	if h == nil {
 		if c.action != "status" {
 			reply.err = errHistory

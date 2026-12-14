@@ -12,7 +12,14 @@ const busy = ref(false);
 const confirm = ref<"clear" | "update">();
 const error = ref("");
 const notice = ref("");
-type Action = "status" | "retry" | "update" | "clear" | "preview" | "save";
+type Action =
+  | "reveal"
+  | "status"
+  | "retry"
+  | "update"
+  | "clear"
+  | "preview"
+  | "save";
 
 async function run(action: Action) {
   if (busy.value) return;
@@ -29,6 +36,10 @@ async function run(action: Action) {
   confirm.value = undefined;
   error.value = notice.value = "";
   try {
+    if (action === "reveal") {
+      await Diagnostics.RevealLog();
+      return;
+    }
     if (action === "save") {
       if (await Diagnostics.Save(preview.value)) {
         preview.value = "";
@@ -53,9 +64,11 @@ async function run(action: Action) {
     if (action === "update") notice.value = "Retention saved.";
   } catch {
     error.value =
-      action === "save"
-        ? "Could not save. Choose a new JSON file in a writable folder."
-        : "Unable to access local diagnostics. Retry after checking available disk space and access to the app folder.";
+      action === "reveal"
+        ? "Could not show the log. Check access to the app folder and retry."
+        : action === "save"
+          ? "Could not save. Choose a new JSON file in a writable folder."
+          : "Unable to access local diagnostics. Retry after checking available disk space and access to the app folder.";
   } finally {
     busy.value = false;
   }
@@ -92,6 +105,26 @@ onMounted(() => void run("status"));
       </template>
       <p v-else-if="history">
         Storage unavailable. Only recent events in memory can be previewed.
+      </p>
+      <div
+        v-if="history?.logAvailable"
+        class="flex flex-wrap items-center gap-3"
+      >
+        <span
+          >{{ history.logFiles }}
+          {{ history.logFiles === 1 ? "local log" : "local logs" }} ·
+          {{ (history.logBytes / 1048576).toFixed(2) }} MiB · Up to four files
+          of 5 MiB each</span
+        >
+        <AppButton
+          size="sm"
+          :disabled="busy || !!confirm"
+          @click="run('reveal')"
+          >Show log in folder</AppButton
+        >
+      </div>
+      <p v-else-if="history" class="text-xs text-muted-foreground">
+        Local log files unavailable. Check folder access and free space.
       </p>
       <p v-if="error" role="alert" class="text-danger-foreground">
         {{ error }}

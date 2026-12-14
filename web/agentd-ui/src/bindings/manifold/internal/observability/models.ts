@@ -6,6 +6,9 @@
  * SQLite pages, including free pages that are reused after a purge.
  */
 export interface HistoryStatus {
+    "logFiles": number;
+    "logBytes": number;
+    "logAvailable": boolean;
     "available": boolean;
     "degraded": boolean;
     "days": number;

@@ -161,7 +161,7 @@ func (h *host) recoverFrom(cause error) error {
 			return desktop.Ask(h.app.Context(), h.app, title, message, buttons...)
 		},
 		storage: desktop.NewStorageCheck(h.app, agentd.DatabasePath),
-		showLog: func() error { return showLog(h.app, config.DefaultLogPath()) },
+		showLog: desktop.NewDiagnostics(h.app, nil).RevealLog,
 	}
 	if !profile.Isolated() {
 		r.createLocal = h.lock.CreateLocal
@@ -180,13 +180,6 @@ func (h *host) recoverFrom(cause error) error {
 }
 
 // showLog reveals the log file in the system's file manager.
-func showLog(app *application.App, path string) error {
-	if _, err := os.Stat(path); err != nil {
-		return errors.New("Manifold has not written a log yet")
-	}
-	return app.Env.OpenFileManager(path, true)
-}
-
 func loadWindowState() (*desktop.WindowStateStore, desktop.WindowState) {
 	store, err := desktop.NewWindowStateStore()
 	if err != nil {

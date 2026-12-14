@@ -52,6 +52,7 @@ export const ProjectMounts = {
   UnmountProject: vi.fn(),
 };
 export const Diagnostics = {
+  RevealLog: vi.fn(),
   History: vi.fn(),
   Preview: vi.fn(),
   Save: vi.fn(),

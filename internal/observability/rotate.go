@@ -84,3 +84,25 @@ func (w *logOutputs) appendLine(line []byte) error {
 	}
 	return err
 }
+
+// logUsage reports only retained sizes. Ignore absent generations but never
+// follow a link or mistake an inaccessible destination for an empty log.
+func (w *logOutputs) logUsage() (count int, bytes int64, available bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.file == nil || w.unavailable {
+		return 0, 0, false
+	}
+	for i := range logFiles {
+		st, err := os.Lstat(logName(w.file.Name(), i))
+		if i > 0 && os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !st.Mode().IsRegular() {
+			return 0, 0, false
+		}
+		count++
+		bytes += st.Size()
+	}
+	return count, bytes, true
+}

@@ -21,6 +21,9 @@ const status = {
   days: 30,
   paused: false,
   events: 12,
+  logFiles: 3,
+  logBytes: 2621440,
+  logAvailable: true,
   observations: 32,
   bytes: 1048576,
   dropped: 0,
@@ -84,4 +87,27 @@ it("retries local access and hides private errors", async () => {
   await click("Retry access");
   expect(Diagnostics.History).toHaveBeenLastCalledWith("retry", 0, false);
   expect(screen.getByText(/1.00 MiB/)).toBeVisible();
+});
+
+it("can reveal the local log without forwarding a path or saving anything", async () => {
+  Diagnostics.RevealLog.mockRejectedValueOnce(
+    new Error("fixture-private-path"),
+  );
+  await open();
+  expect(screen.getByText(/3 local logs/)).toHaveTextContent("2.50 MiB");
+  await click("Show log in folder");
+  expect(Diagnostics.RevealLog).toHaveBeenCalledWith();
+  expect(screen.getByRole("alert")).not.toHaveTextContent("private");
+  await click("Show log in folder");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(Diagnostics.Save).not.toHaveBeenCalled();
+});
+it("keeps diagnostics history available when log access fails", async () => {
+  Diagnostics.History.mockResolvedValueOnce({ ...status, logAvailable: false });
+  await open();
+  expect(
+    screen.queryByRole("button", { name: "Show log in folder" }),
+  ).toBeNull();
+  expect(screen.getByText(/Local log files unavailable/)).toBeVisible();
+  expect(screen.getByLabelText("Keep summaries")).toBeEnabled();
 });

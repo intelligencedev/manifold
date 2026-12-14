@@ -3,18 +3,22 @@ package desktop
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"manifold/internal/config"
 	"manifold/internal/observability"
 )
 
 // Diagnostics is available only on the embedded host. No path or arbitrary
 // file content is accepted from the WebView.
 type Diagnostics struct {
+	logPath  string
+	reveal   func(string) error
 	recorder *observability.LogRecorder
 	saveAs   func() (string, error)
 	mu       sync.Mutex
@@ -29,7 +33,12 @@ var (
 
 // NewDiagnostics binds local history to a native picker.
 func NewDiagnostics(app *application.App, r *observability.LogRecorder) *Diagnostics {
-	return &Diagnostics{recorder: r, saveAs: func() (string, error) {
+	return &Diagnostics{recorder: r, logPath: config.DefaultLogPath(), reveal: func(path string) error {
+		if app == nil {
+			return errUnavailable
+		}
+		return app.Env.OpenFileManager(path, true)
+	}, saveAs: func() (string, error) {
 		dialog := app.Dialog.SaveFile().SetMessage("Save diagnostic report").SetFilename("manifold-diagnostics.json")
 		if w, ok := app.Window.GetByName(MainWindow); ok {
 			dialog.AttachToWindow(w)
@@ -99,4 +108,14 @@ func (d *Diagnostics) Save(ctx context.Context, reviewed string) (bool, error) {
 	}
 	d.preview = ""
 	return true, nil
+}
+
+// RevealLog selects the profile log in the native file manager. The caller
+// cannot choose a path and receives neither the location nor the contents.
+func (d *Diagnostics) RevealLog() error {
+	st, err := os.Lstat(d.logPath)
+	if err != nil || !st.Mode().IsRegular() || d.reveal == nil || d.reveal(d.logPath) != nil {
+		return errors.New("cannot show the local log. Check access to the app folder")
+	}
+	return nil
 }

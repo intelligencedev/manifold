@@ -30,6 +30,14 @@ export function Preview(window: string): $CancellablePromise<string> {
 }
 
 /**
+ * RevealLog selects the profile log in the native file manager. The caller
+ * cannot choose a path and receives neither the location nor the contents.
+ */
+export function RevealLog(): $CancellablePromise<void> {
+    return $Call.ByName("manifold/internal/desktop.Diagnostics.RevealLog");
+}
+
+/**
  * Save requires a matching preview both before and after the dialog.
  * Do not hold a lock during a modal call into the platform event loop.
  */

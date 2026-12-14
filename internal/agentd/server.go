@@ -435,12 +435,10 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 
 }
 
-// resolveServerLogPath defaults desktop (single-user) servers to the persistent
-// ~/.manifold/logs/manifold.log sink. A Finder-launched app has no readable
-// stderr, so file logging is required to observe backend behavior. Explicit
-// configuration and the standard web server are left unchanged.
+// Desktop startup, rotation and native log reveal must agree on one
+// profile-owned file. A legacy path can point outside the profile.
 func resolveServerLogPath(configured string, singleUser bool) string {
-	if configured != "" || !singleUser {
+	if !singleUser {
 		return configured
 	}
 	return config.DefaultLogPath()

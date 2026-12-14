@@ -1,4 +1,6 @@
-// Package durableapi owns the durable administration HTTP surface.
+// Package durableapi serves the app's background-task routes: listing,
+// starting, inspecting, cancelling and retrying tasks, their events, and queue
+// depth.
 package durableapi
 
 import (
@@ -14,14 +16,19 @@ import (
 	"manifold/internal/durable"
 )
 
+// Deps is what the app lends the background-task routes.
 type Deps struct {
-	Client        *durable.Client
-	Store         durable.Store
-	Registry      *durable.Registry
-	RequireUserID func(*http.Request) (int64, error)
-	AuthEnabled   func() bool
-	WriteJSON     func(http.ResponseWriter, int, any)
-	WriteError    func(http.ResponseWriter, error)
+	Client   *durable.Client
+	Store    durable.Store
+	Registry *durable.Registry
+	// Authorize names the account a request acts for. When it cannot, it
+	// answers the request itself and reports false.
+	Authorize func(http.ResponseWriter, *http.Request) (int64, bool)
+	// Cancel stops one task. The app supplies it because the app owns the
+	// worker and the prompts a cancelled chat run leaves open.
+	Cancel     func(ctx context.Context, userID int64, taskID string) error
+	WriteJSON  func(http.ResponseWriter, int, any)
+	WriteError func(http.ResponseWriter, error)
 }
 
 type EmitRequest struct {
@@ -30,32 +37,26 @@ type EmitRequest struct {
 	Payload map[string]any `json:"payload,omitempty"`
 }
 
-type TaskDetailDeps struct {
-	Deps
-	GetTask     func(context.Context, int64, string) (durable.Task, bool, error)
-	ServeEvents func(http.ResponseWriter, *http.Request, int64, string)
-	Cancel      func(context.Context, int64, string) error
-	Retry       func(context.Context, int64, string, bool) (durable.Task, error)
+// owner refuses the request when the routes cannot work, and otherwise asks
+// the app whose request it is. It reports false once it has answered.
+func (deps Deps) owner(w http.ResponseWriter, r *http.Request, backend bool) (int64, bool) {
+	if !backend || deps.Authorize == nil || deps.WriteJSON == nil || deps.WriteError == nil {
+		http.Error(w, "durable backend unavailable", http.StatusServiceUnavailable)
+		return 0, false
+	}
+	return deps.Authorize(w, r)
 }
 
 // TasksHandler serves list and enqueue operations for durable tasks.
 func TasksHandler(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if deps.Client == nil || deps.Store == nil || deps.RequireUserID == nil || deps.WriteJSON == nil || deps.WriteError == nil {
-			http.Error(w, "durable backend unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		userID, err := deps.RequireUserID(r)
-		if err != nil {
-			if deps.AuthEnabled != nil && deps.AuthEnabled() {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-			}
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		userID, ok := deps.owner(w, r, deps.Client != nil && deps.Store != nil)
+		if !ok {
 			return
 		}
 		switch r.Method {
 		case http.MethodGet:
-			filter, err := TaskListFilterFromQuery(r.URL.Query())
+			filter, err := taskListFilterFromQuery(r.URL.Query())
 			if err != nil {
 				http.Error(w, "bad request", http.StatusBadRequest)
 				return
@@ -100,9 +101,9 @@ func TasksHandler(deps Deps) http.HandlerFunc {
 	}
 }
 
-// TaskListFilterFromQuery validates collection filters without depending on
-// the application server.
-func TaskListFilterFromQuery(values url.Values) (durable.TaskListFilter, error) {
+// taskListFilterFromQuery reads the collection filters. A limit of zero asks
+// for the store's default page size.
+func taskListFilterFromQuery(values url.Values) (durable.TaskListFilter, error) {
 	filter := durable.TaskListFilter{Queue: strings.TrimSpace(values.Get("queue")), Name: strings.TrimSpace(values.Get("name"))}
 	if status := strings.TrimSpace(values.Get("status")); status != "" {
 		switch durable.TaskStatus(status) {
@@ -129,19 +130,52 @@ func TaskListFilterFromQuery(values url.Values) (durable.TaskListFilter, error) 
 	return filter, nil
 }
 
+// eventListFilterFromQuery reads one task's event page. Unlike the task list
+// it refuses a limit of zero, and it clamps a limit above the maximum instead
+// of refusing it. A page is anchored after one sequence or before one, never
+// both; zero counts as an anchor.
+func eventListFilterFromQuery(values url.Values) (durable.EventListFilter, error) {
+	filter := durable.EventListFilter{Limit: durable.DefaultEventListLimit}
+	if raw := strings.TrimSpace(values.Get("limit")); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit <= 0 {
+			return durable.EventListFilter{}, errors.New("invalid limit")
+		}
+		filter.Limit = min(limit, durable.MaxEventListLimit)
+	}
+	after, hasAfter, err := parseOptionalSequence(values.Get("after"))
+	if err != nil {
+		return durable.EventListFilter{}, err
+	}
+	before, hasBefore, err := parseOptionalSequence(values.Get("before"))
+	if err != nil {
+		return durable.EventListFilter{}, err
+	}
+	if hasAfter && hasBefore {
+		return durable.EventListFilter{}, errors.New("after and before are mutually exclusive")
+	}
+	filter.AfterSequence = after
+	filter.BeforeSequence = before
+	return filter, nil
+}
+
+func parseOptionalSequence(raw string) (int64, bool, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, false, nil
+	}
+	seq, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || seq < 0 {
+		return 0, false, errors.New("invalid sequence")
+	}
+	return seq, true, nil
+}
+
 // EventsHandler emits an application event to a durable task family.
 func EventsHandler(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if deps.Client == nil || deps.RequireUserID == nil || deps.WriteJSON == nil || deps.WriteError == nil {
-			http.Error(w, "durable backend unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		userID, err := deps.RequireUserID(r)
-		if err != nil {
-			if deps.AuthEnabled != nil && deps.AuthEnabled() {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-			}
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		userID, ok := deps.owner(w, r, deps.Client != nil)
+		if !ok {
 			return
 		}
 		if r.Method != http.MethodPost {
@@ -167,15 +201,7 @@ func EventsHandler(deps Deps) http.HandlerFunc {
 // QueuesHandler returns durable queue statistics.
 func QueuesHandler(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if deps.Store == nil || deps.RequireUserID == nil || deps.WriteJSON == nil || deps.WriteError == nil {
-			http.Error(w, "durable backend unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if _, err := deps.RequireUserID(r); err != nil {
-			if deps.AuthEnabled != nil && deps.AuthEnabled() {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-			}
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		if _, ok := deps.owner(w, r, deps.Store != nil); !ok {
 			return
 		}
 		if r.Method != http.MethodGet {
@@ -192,20 +218,11 @@ func QueuesHandler(deps Deps) http.HandlerFunc {
 }
 
 // TaskDetailHandler routes lookup, events, cancellation, and retry for one
-// durable task. Worker lifecycle operations are supplied by composition-root
-// callbacks, keeping this transport package independent of agentd.
-func TaskDetailHandler(deps TaskDetailDeps) http.HandlerFunc {
+// durable task.
+func TaskDetailHandler(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if deps.Client == nil || deps.Store == nil || deps.RequireUserID == nil || deps.WriteJSON == nil || deps.WriteError == nil {
-			http.Error(w, "durable backend unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		userID, err := deps.RequireUserID(r)
-		if err != nil {
-			if deps.AuthEnabled != nil && deps.AuthEnabled() {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-			}
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		userID, ok := deps.owner(w, r, deps.Client != nil && deps.Store != nil && deps.Cancel != nil)
+		if !ok {
 			return
 		}
 		taskID, suffix, ok := parseTaskPath(r.URL.Path)
@@ -219,7 +236,7 @@ func TaskDetailHandler(deps TaskDetailDeps) http.HandlerFunc {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 				return
 			}
-			task, found, err := deps.GetTask(r.Context(), userID, taskID)
+			task, found, err := deps.Store.GetTask(r.Context(), userID, taskID)
 			if err != nil {
 				deps.WriteError(w, err)
 				return
@@ -234,7 +251,7 @@ func TaskDetailHandler(deps TaskDetailDeps) http.HandlerFunc {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 				return
 			}
-			deps.ServeEvents(w, r, userID, taskID)
+			serveTaskEvents(w, r, deps, userID, taskID)
 		case "cancel":
 			if r.Method != http.MethodPost {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -254,7 +271,7 @@ func TaskDetailHandler(deps TaskDetailDeps) http.HandlerFunc {
 			if !ok {
 				return
 			}
-			task, err := deps.Retry(r.Context(), userID, taskID, reset)
+			task, err := deps.Client.Retry(r.Context(), userID, taskID, reset)
 			if err != nil {
 				deps.WriteError(w, err)
 				return

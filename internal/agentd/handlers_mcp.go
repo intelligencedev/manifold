@@ -292,8 +292,7 @@ func (a *app) mcpServerHandlerDeps() mcpapi.ServerHandlerDeps {
 	return mcpapi.ServerHandlerDeps{
 		Store:             a.mcpStore,
 		ConfigServers:     func() []config.MCPServerConfig { return a.cfg.MCP.Servers },
-		RequireUserID:     a.requireUserID,
-		AuthEnabled:       a.cfg.Auth.Enabled,
+		Authorize:         a.authorizeOwner,
 		RefreshAndConvert: a.refreshAndConvertToConfig,
 		Register: func(ctx context.Context, server config.MCPServerConfig) error {
 			if a.mcpManager == nil {

@@ -18,8 +18,7 @@ import (
 type ServerHandlerDeps struct {
 	Store             persistence.MCPStore
 	ConfigServers     func() []config.MCPServerConfig
-	RequireUserID     func(*http.Request) (int64, error)
-	AuthEnabled       bool
+	Authorize         func(http.ResponseWriter, *http.Request) (int64, bool)
 	RefreshAndConvert func(context.Context, persistence.MCPServer) (config.MCPServerConfig, bool, error)
 	Register          func(context.Context, config.MCPServerConfig) error
 	Remove            func(string)
@@ -60,7 +59,7 @@ func ServersHandler(deps ServerHandlerDeps) http.HandlerFunc {
 		case http.MethodGet:
 			listServers(w, r, deps, userID)
 		case http.MethodPost:
-			createServer(w, r, deps, userID)
+			saveServer(w, r, deps, userID, "")
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
@@ -90,7 +89,7 @@ func ServerDetailHandler(deps ServerHandlerDeps) http.HandlerFunc {
 		}
 		switch r.Method {
 		case http.MethodPut:
-			updateServer(w, r, deps, userID, name)
+			saveServer(w, r, deps, userID, name)
 		case http.MethodDelete:
 			deleteServer(w, r, deps, userID, name)
 		default:
@@ -100,19 +99,11 @@ func ServerDetailHandler(deps ServerHandlerDeps) http.HandlerFunc {
 }
 
 func requireUser(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps) (int64, bool) {
-	if deps.RequireUserID == nil {
+	if deps.Authorize == nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return 0, false
 	}
-	userID, err := deps.RequireUserID(r)
-	if err == nil {
-		return userID, true
-	}
-	if deps.AuthEnabled {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="sio"`)
-	}
-	http.Error(w, "unauthorized", http.StatusUnauthorized)
-	return 0, false
+	return deps.Authorize(w, r)
 }
 
 func listServers(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, userID int64) {
@@ -164,7 +155,9 @@ func listServers(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps,
 	writeJSON(w, http.StatusOK, out)
 }
 
-func createServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, userID int64) {
+// A PUT takes its name from the route. A POST takes it from the document.
+// Both must restore stored secrets before replacing a redacted record.
+func saveServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, userID int64, name string) {
 	if deps.Store == nil {
 		http.Error(w, "MCP store unavailable", http.StatusServiceUnavailable)
 		return
@@ -174,13 +167,18 @@ func createServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	server.Name = strings.TrimSpace(server.Name)
-	if server.Name == "" {
-		http.Error(w, "name required", http.StatusBadRequest)
-		return
+	update := r.Method == http.MethodPut
+	status := http.StatusCreated
+	if update {
+		server.Name = name
+		status = http.StatusOK
+	} else {
+		server.Name = strings.TrimSpace(server.Name)
+		if server.Name == "" {
+			http.Error(w, "name required", http.StatusBadRequest)
+			return
+		}
 	}
-	// A redacted client never receives secret values, so fold any stored ones
-	// back in rather than letting an omitted key erase them.
 	if existing, found, err := deps.Store.GetByName(r.Context(), userID, server.Name); err == nil && found {
 		server = mergeStoredSecrets(existing, server)
 	}
@@ -189,33 +187,8 @@ func createServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	registerServer(r, deps, saved, false)
-	writeJSON(w, http.StatusCreated, redactServer(saved, "db", savedServerStatus(saved)))
-}
-
-func updateServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, userID int64, name string) {
-	if deps.Store == nil {
-		http.Error(w, "MCP store unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	var server persistence.MCPServer
-	if err := json.NewDecoder(r.Body).Decode(&server); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	server.Name = name
-	// A redacted client never receives secret values, so fold any stored ones
-	// back in rather than letting an omitted key erase them.
-	if existing, found, err := deps.Store.GetByName(r.Context(), userID, name); err == nil && found {
-		server = mergeStoredSecrets(existing, server)
-	}
-	saved, err := deps.Store.Upsert(r.Context(), userID, server)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	registerServer(r, deps, saved, true)
-	writeJSON(w, http.StatusOK, redactServer(saved, "db", savedServerStatus(saved)))
+	registerServer(r, deps, saved, update)
+	writeJSON(w, status, redactServer(saved, "db", savedServerStatus(saved)))
 }
 
 func deleteServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, userID int64, name string) {

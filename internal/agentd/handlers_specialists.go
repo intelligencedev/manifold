@@ -22,12 +22,8 @@ import (
 
 func (a *app) statusHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, err := a.requireUserID(r)
-		if err != nil {
-			if a.cfg.Auth.Enabled {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-			}
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		userID, ok := a.authorizeOwner(w, r)
+		if !ok {
 			return
 		}
 		if r.Method != http.MethodGet {
@@ -69,11 +65,7 @@ func (a *app) statusHandler() http.HandlerFunc {
 
 func (a *app) specialistDefaultsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, err := a.requireUserID(r); err != nil {
-			if a.cfg.Auth.Enabled {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-			}
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		if _, ok := a.authorizeOwner(w, r); !ok {
 			return
 		}
 		if r.Method != http.MethodGet {
@@ -96,26 +88,26 @@ func (a *app) specialistDefaultsHandler() http.HandlerFunc {
 	}
 }
 
-func (a *app) specialistsHandler() http.HandlerFunc {
-	return specialistsapi.CollectionHandler(specialistsapi.Deps{
-		RequireUserID: a.requireUserID,
-		AuthEnabled:   func() bool { return a.cfg != nil && a.cfg.Auth.Enabled },
-		List:          a.listSpecialistsForUser,
-		Create:        a.createSpecialistForUser,
-	})
-}
-
-func (a *app) specialistDetailHandler() http.HandlerFunc {
-	return specialistsapi.DetailHandler(specialistsapi.Deps{
-		RequireUserID: a.requireUserID,
-		AuthEnabled:   func() bool { return a.cfg != nil && a.cfg.Auth.Enabled },
-		Get:           a.getSpecialistForUser,
-		Update:        a.updateSpecialistForUser,
-		Delete:        a.deleteSpecialistForUser,
+func (a *app) specialistsAPIDeps() specialistsapi.Deps {
+	return specialistsapi.Deps{
+		Authorize: a.authorizeOwner,
+		List:      a.listSpecialistsForUser,
+		Create:    a.createSpecialistForUser,
+		Get:       a.getSpecialistForUser,
+		Update:    a.updateSpecialistForUser,
+		Delete:    a.deleteSpecialistForUser,
 		DeleteBadRequest: func(err error) bool {
 			return err == errOrchestratorDelete || err == errTeamOrchestratorInUse
 		},
-	})
+	}
+}
+
+func (a *app) specialistsHandler() http.HandlerFunc {
+	return specialistsapi.CollectionHandler(a.specialistsAPIDeps())
+}
+
+func (a *app) specialistDetailHandler() http.HandlerFunc {
+	return specialistsapi.DetailHandler(a.specialistsAPIDeps())
 }
 
 func (a *app) orchestratorSpecialist(ctx context.Context, userID int64) persist.Specialist {

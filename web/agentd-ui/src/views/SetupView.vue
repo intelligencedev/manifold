@@ -161,6 +161,19 @@
         </div>
 
         <div v-if="!isAccountProvider" class="space-y-1">
+          <label v-if="canReuse" class="flex items-start gap-2 text-sm">
+            <input
+              id="reuse-previous-key"
+              v-model="useLegacyKey"
+              type="checkbox"
+              class="mt-1"
+            />
+            <span class="break-words"
+              >Verify and save my previous desktop key for {{ form.model }} at
+              {{ form.baseUrl }}. Changing the destination or model cancels this
+              choice.</span
+            >
+          </label>
           <label
             for="api-key"
             class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
@@ -169,7 +182,8 @@
           <input
             id="api-key"
             v-model="form.apiKey"
-            :required="selected.auth === 'key'"
+            :required="selected.auth === 'key' && !useLegacyKey"
+            :disabled="useLegacyKey"
             type="password"
             autocomplete="off"
             :placeholder="
@@ -204,7 +218,7 @@
               type="button"
               data-testid="list-models"
               class="text-xs font-medium text-accent disabled:opacity-60"
-              :disabled="!canCheck"
+              :disabled="!canCheck || useLegacyKey"
               @click="listModels"
             >
               Find models
@@ -214,6 +228,19 @@
             </p>
           </div>
           <div v-if="!isAccountProvider" class="space-y-1">
+            <label v-if="canReuse" class="flex items-start gap-2 text-sm">
+              <input
+                id="reuse-previous-key"
+                v-model="useLegacyKey"
+                type="checkbox"
+                class="mt-1"
+              />
+              <span class="break-words"
+                >Verify and save my previous desktop key for {{ form.model }} at
+                {{ form.baseUrl }}. Changing the destination or model cancels
+                this choice.</span
+              >
+            </label>
             <label
               for="base-url"
               class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
@@ -343,11 +370,29 @@ const selected = computed(
     llmProviderOptions[0],
 );
 const isAccountProvider = computed(() => selected.value.auth === "oauth");
+const previous = ref<{ provider: string; model: string; endpoint: string }>();
+const useLegacyKey = ref(false);
+const canReuse = computed(
+  () =>
+    !form.apiKey &&
+    !isAccountProvider.value &&
+    previous.value?.provider === form.provider &&
+    previous.value.model === form.model &&
+    previous.value.endpoint === form.baseUrl,
+);
+watch(
+  canReuse,
+  (eligible) => {
+    if (!eligible) useLegacyKey.value = false;
+  },
+  { flush: "sync" },
+);
 const canCheck = computed(
   () =>
     !busy.value &&
     (selected.value.baseURL || form.baseUrl.trim()) &&
-    (selected.value.auth === "optional" ||
+    (useLegacyKey.value ||
+      selected.value.auth === "optional" ||
       (isAccountProvider.value ? oauthIdentity.value : form.apiKey.trim())),
 );
 
@@ -371,7 +416,13 @@ watch(
   { flush: "sync" },
 );
 watch(
-  () => [form.provider, form.baseUrl, form.apiKey, oauthIdentity.value],
+  () => [
+    form.provider,
+    form.baseUrl,
+    form.apiKey,
+    oauthIdentity.value,
+    useLegacyKey.value,
+  ],
   () => {
     models.value = [];
     inferenceRequired.value = false;
@@ -405,6 +456,14 @@ async function loadStatus() {
     if (status.provider) form.provider = status.provider;
     form.model = status.model || selected.value.model;
     form.baseUrl = status.endpoint ?? "";
+    previous.value =
+      status.legacyKey && status.endpoint && status.model
+        ? {
+            provider: status.provider,
+            endpoint: status.endpoint,
+            model: status.model,
+          }
+        : undefined;
   } catch {
     loadError.value =
       "Your settings are unchanged. Retry the local connection or open Diagnostics.";
@@ -424,6 +483,7 @@ function draft(): SetupCompleteRequest {
   return {
     provider: form.provider,
     apiKey: form.apiKey.trim(),
+    ...(canReuse.value && useLegacyKey.value ? { useLegacyKey: true } : {}),
     model: form.model.trim(),
     baseUrl: form.baseUrl.trim() || undefined,
     oauth: isAccountProvider.value,
@@ -444,7 +504,7 @@ function reportCheckFailure(error: unknown) {
 }
 
 async function listModels() {
-  if (!canCheck.value) return;
+  if (!canCheck.value || useLegacyKey.value) return;
   const check = (request = new AbortController());
   finding.value = true;
   saveError.value = "";

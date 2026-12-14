@@ -190,3 +190,47 @@ it("keeps the verified destination for repair and rejects inconsistent success",
   expect(w.text()).toContain("Setup did not complete");
   w.unmount();
 });
+
+it("keeps the previous key out of the page and revokes consent on edits", async () => {
+  vi.clearAllMocks();
+  currentRoute.value.query.change = "provider";
+  vi.mocked(fetchSetupStatus).mockResolvedValueOnce({
+    ready: true,
+    provider: "openai",
+    legacyKey: true,
+    endpoint: "https://api.openai.com/v1",
+    model: "fixture",
+    revision: 4,
+  } as Awaited<ReturnType<typeof fetchSetupStatus>>);
+  const w = mount(SetupView);
+  delete currentRoute.value.query.change;
+  await flushPromises();
+  const check = () => w.get("#reuse-previous-key");
+  expect((check().element as HTMLInputElement).checked).toBe(false);
+  await check().setValue(true);
+  expect(w.get("#api-key").attributes("disabled")).toBeDefined();
+  expect(
+    w.get('[data-testid="list-models"]').attributes("disabled"),
+  ).toBeDefined();
+  await w.get("#model").setValue("changed");
+  expect(w.find("#reuse-previous-key").exists()).toBe(false);
+  expect(w.get("#api-key").attributes("disabled")).toBeUndefined();
+  await w.get("form").trigger("submit");
+  expect(completeSetup).not.toHaveBeenCalled();
+  await w.get("#model").setValue("fixture");
+  expect((check().element as HTMLInputElement).checked).toBe(false);
+  await check().setValue(true);
+  await w.get("form").trigger("submit");
+  await flushPromises();
+  expect(completeSetup).toHaveBeenCalledWith(
+    expect.objectContaining({
+      expectedRevision: 4,
+      useLegacyKey: true,
+      apiKey: "",
+      baseUrl: "https://api.openai.com/v1",
+      model: "fixture",
+    }),
+    expect.anything(),
+  );
+  w.unmount();
+});

@@ -64,7 +64,7 @@ func (a *app) setupHandlerDeps() onboarding.Deps {
 				snapshot.LLMClient.SetActiveBaseURL(doc.Primary.Endpoint)
 				snapshot.LLMClient.SetActiveModel(doc.Primary.Model)
 			}
-			return onboarding.Snapshot{Config: &snapshot, Ready: ready, Revision: doc.Revision, Verified: verified, Degraded: a.primaryConnection != nil && a.primaryConnection.degraded.Load()}
+			return onboarding.Snapshot{Config: &snapshot, Ready: ready, LegacyKey: a.singleUser && a.desktopSettings.offersLegacyKey(snapshot.LLMClient), Revision: doc.Revision, Verified: verified, Degraded: a.primaryConnection != nil && a.primaryConnection.degraded.Load()}
 		},
 		ResolveModel:  resolveLLMClientModel,
 		RequireUserID: a.requireUserID,
@@ -86,6 +86,14 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 	if _, ok := config.ProviderDefaults(provider); !ok {
 		return fmt.Errorf("provider must be one of %s", strings.Join(config.KnownProviders(), ", "))
 	}
+	apiKey := strings.TrimSpace(req.APIKey)
+	if req.UseLegacyKey {
+		key, err := a.legacySetupKey(req)
+		if err != nil {
+			return err
+		}
+		apiKey = key
+	}
 	isOAuthProvider := providerauth.IsOAuthProvider(provider)
 	if req.OAuth && !isOAuthProvider {
 		return fmt.Errorf("OAuth is not supported for %s", provider)
@@ -103,7 +111,6 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 		}
 	}
 
-	apiKey := strings.TrimSpace(req.APIKey)
 	model := strings.TrimSpace(req.Model)
 	baseURL := strings.TrimSpace(req.BaseURL)
 

@@ -480,6 +480,7 @@ export async function updateAgentdSettings(
 }
 
 export interface SetupStatus {
+  legacyKey?: boolean;
   revision?: number;
   verified?: boolean;
   endpoint?: string;
@@ -503,6 +504,7 @@ export interface SetupStatus {
 }
 
 export interface SetupCompleteRequest {
+  useLegacyKey?: boolean;
   expectedRevision?: number;
   allowInference?: boolean;
   provider: string;

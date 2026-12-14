@@ -13,6 +13,7 @@ import (
 // StatusResponse is the public setup status payload returned by the onboarding
 // endpoints.
 type StatusResponse struct {
+	LegacyKey         bool   `json:"legacyKey,omitempty"`
 	Revision          uint64 `json:"revision"`
 	State             string `json:"state"`
 	Verified          bool   `json:"verified"`
@@ -32,6 +33,7 @@ type StatusResponse struct {
 // CompleteRequest contains the provider and optional memory settings submitted
 // by the setup form.
 type CompleteRequest struct {
+	UseLegacyKey     bool   `json:"useLegacyKey,omitempty"`
 	ExpectedRevision uint64 `json:"expectedRevision"`
 	AllowInference   bool   `json:"allowInference,omitempty"`
 	Provider         string `json:"provider"`
@@ -47,9 +49,9 @@ type CompleteRequest struct {
 
 // Snapshot is the committed configuration and its last observed availability.
 type Snapshot struct {
-	Config                    *config.Config
-	Ready, Verified, Degraded bool
-	Revision                  uint64
+	Config                               *config.Config
+	Ready, Verified, Degraded, LegacyKey bool
+	Revision                             uint64
 }
 
 // Deps contains the narrow composition-root callbacks needed by the setup
@@ -140,10 +142,11 @@ func setupStatus(deps Deps) StatusResponse {
 	if deps.Verifying != nil && deps.Verifying() {
 		return StatusResponse{State: "verifying"}
 	}
-	var ready, verified, degraded bool
+	var ready, verified, degraded, legacyKey bool
 	var revision uint64
 	if deps.Snapshot != nil {
 		s := deps.Snapshot()
+		legacyKey = deps.Desktop && s.LegacyKey
 		deps.Config, ready, revision, verified, degraded = s.Config, s.Ready, s.Revision, s.Verified, s.Degraded
 	} else {
 		ready = config.HasPrimaryLLMCredentials(deps.Config)
@@ -168,11 +171,11 @@ func setupStatus(deps Deps) StatusResponse {
 		state = "repair_required"
 	}
 	endpoint := ""
-	if verified {
+	if verified || legacyKey {
 		endpoint = deps.Config.LLMClient.ActiveBaseURL()
 	}
 	return StatusResponse{
-		State: state, Revision: revision, Verified: verified, Endpoint: endpoint,
+		LegacyKey: legacyKey, State: state, Revision: revision, Verified: verified, Endpoint: endpoint,
 		Ready:             ready,
 		NeedsSetup:        !ready,
 		Provider:          strings.ToLower(strings.TrimSpace(deps.Config.LLMClient.Provider)),

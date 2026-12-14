@@ -1,0 +1,33 @@
+package agentd
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"manifold/internal/signals"
+)
+
+// Only the accepted root owns its terminal event. Nested invocations and
+// durable workers share its correlation but have separate lifetimes.
+func (a *app) startChatObservation(ctx context.Context, id string) func(signals.ResponseMode, error) {
+	c := signals.CorrelationFrom(ctx)
+	if a.recorder == nil || id == "" || c.RunID != id || c.TaskID != "" {
+		return func(signals.ResponseMode, error) {}
+	}
+	start := time.Now()
+	a.recorder.Record(ctx, signals.RunStarted{})
+	return func(mode signals.ResponseMode, err error) {
+		event := signals.RunEnded{Mode: mode, Wall: time.Since(start), Outcome: signals.OutcomeSuccess}
+		switch {
+		case errors.Is(err, context.Canceled):
+			event.Outcome = signals.OutcomeCancelled
+		case errors.Is(err, context.DeadlineExceeded):
+			event.Outcome = signals.OutcomeTimeout
+		case err != nil:
+			event.Outcome = signals.OutcomeFailed
+			event.Error = signals.ErrUnknown
+		}
+		a.recorder.Record(ctx, event)
+	}
+}

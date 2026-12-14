@@ -308,7 +308,12 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 		a.chatTerminals = newChatTerminals(a)
 	}
 	a.mcpOAuthCompleted = opts.MCPOAuthCompleted
-	return a, stopDiagnostics, nil
+	recorder := observability.NewLogRecorder()
+	a.recorder = recorder
+	return a, func(ctx context.Context) error {
+		drainErr := recorder.Shutdown(ctx)
+		return errors.Join(drainErr, stopDiagnostics(ctx))
+	}, nil
 }
 
 // resolveServerLogPath defaults desktop (single-user) servers to the persistent

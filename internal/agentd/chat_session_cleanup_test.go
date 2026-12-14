@@ -21,6 +21,8 @@ import (
 	"manifold/internal/persistence/databases"
 	sqlitep "manifold/internal/persistence/sqlite"
 	"manifold/internal/projects"
+	"manifold/internal/signals"
+	"manifold/internal/signals/signalstest"
 	"manifold/internal/tools"
 )
 
@@ -179,7 +181,9 @@ func TestEphemeralChatExecutionRemovesTemporaryFolder(t *testing.T) {
 				}
 				engine := &agent.Engine{LLM: provider, Tools: tools.NewRegistry(), Model: "test", MaxSteps: 1}
 				a := &app{cfg: &config.Config{Workdir: root}, chatStore: store, projectsService: service, runs: newRunStore()}
-				exec := chatExecutionRequest{RunContext: ctx, Engine: engine, RunRequest: chatRunRequest{SessionID: "session", Prompt: "hello", ProjectID: project.ID, EphemeralSession: true}}
+				records := signalstest.New(t, nil)
+				a.recorder = records
+				exec := chatExecutionRequest{RunID: "test-run", RunContext: ctx, Engine: engine, RunRequest: chatRunRequest{SessionID: "session", Prompt: "hello", ProjectID: project.ID, EphemeralSession: true}}
 				if stream {
 					a.executeStreamChat(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil), exec, chatStreamOptions{Tracer: &agentStreamTracer{}})
 				} else {
@@ -188,6 +192,21 @@ func TestEphemeralChatExecutionRemovesTemporaryFolder(t *testing.T) {
 						require.Error(t, err)
 					} else {
 						require.NoError(t, err)
+					}
+				}
+				require.Equal(t, []signals.Name{signals.NameRunStarted, signals.NameRunEnded}, records.Names())
+				entries := records.Entries()
+				require.Equal(t, "test-run", entries[0].Correlation.RunID)
+				require.Equal(t, entries[0].Correlation, entries[1].Correlation)
+				end := entries[1].Event.(signals.RunEnded)
+				if failed {
+					require.Equal(t, signals.OutcomeFailed, end.Outcome)
+				} else {
+					require.Equal(t, signals.OutcomeSuccess, end.Outcome)
+					if stream {
+						require.Equal(t, signals.ModeStreamed, end.Mode)
+					} else {
+						require.Equal(t, signals.ModeNonStream, end.Mode)
 					}
 				}
 				require.NoDirExists(t, root)

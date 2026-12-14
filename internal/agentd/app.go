@@ -27,6 +27,7 @@ import (
 	"manifold/internal/projects"
 	"manifold/internal/providerauth"
 	ragservice "manifold/internal/rag/service"
+	"manifold/internal/signals"
 	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
@@ -48,6 +49,7 @@ const (
 )
 
 type app struct {
+	recorder                signals.Recorder
 	zeroMemPolicy           atomic.Pointer[string]
 	projectReuseOverride    atomic.Pointer[bool]
 	shadowConfig            *config.EvolvingMemoryConfig

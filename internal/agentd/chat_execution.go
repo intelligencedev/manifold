@@ -601,8 +601,10 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 	if req.EphemeralSession {
 		defer a.cleanupEphemeralChatSession(runCtx, userID, req.SessionID)
 	}
+	finish := a.startChatObservation(runCtx, runID)
 	stream, err := newChatSSEWriter(w)
 	if err != nil {
+		finish("", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -664,6 +666,7 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 	result, err := eng.RunStream(ctx, req.Prompt, history)
 	durationMs := time.Since(assistantStartedAt).Milliseconds()
 	if err != nil {
+		finish("", err)
 		a.handleStreamChatError(ctx, r, stream, checkedOutWorkspace, streamChatErrorRequest{
 			RunID:   runID,
 			Request: req,
@@ -673,7 +676,7 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 		})
 		return
 	}
-	a.finishStreamChatSuccess(stream, collector, eng, streamChatSuccessRequest{
+	err = a.finishStreamChatSuccess(stream, collector, eng, streamChatSuccessRequest{
 		Context:    ctx,
 		StoreCtx:   r.Context(),
 		RunID:      runID,
@@ -684,6 +687,7 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 		DurationMs: durationMs,
 		Workspace:  checkedOutWorkspace,
 	})
+	finish(signals.ModeStreamed, err)
 }
 
 func (a *app) executeJSONChat(w http.ResponseWriter, r *http.Request, exec chatExecutionRequest, opts chatJSONOptions) {
@@ -703,6 +707,7 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 	req := exec.RunRequest
 	history := exec.History
 	runID := exec.RunID
+	finish := a.startChatObservation(runCtx, runID)
 	userID := exec.UserID
 	checkedOutWorkspace := exec.CheckedOutWorkspace
 	if req.EphemeralSession {
@@ -756,6 +761,7 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 			a.fleetBus.Publish(fleet.Event{Kind: fleet.EventRunFailed, RunID: runID, SessionID: req.SessionID, ProjectID: req.ProjectID, ObjectiveID: req.ObjectiveID, UserID: derefInputUserID(userID), Message: err.Error()})
 		}
 		a.commitWorkspace(ctx, checkedOutWorkspace)
+		finish("", err)
 		return nil, err
 	}
 	result = collector.resultText(result)
@@ -784,6 +790,7 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 			a.fleetBus.Publish(fleet.Event{Kind: fleet.EventRunFailed, RunID: runID, SessionID: req.SessionID, ProjectID: req.ProjectID, ObjectiveID: req.ObjectiveID, UserID: derefInputUserID(userID), Message: err.Error()})
 		}
 		a.commitWorkspace(ctx, checkedOutWorkspace)
+		finish("", err)
 		return nil, err
 	}
 	a.runs.updateStatus(runID, "completed", 0)
@@ -791,6 +798,7 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 		a.fleetBus.Publish(fleet.Event{Kind: fleet.EventRunFinished, RunID: runID, SessionID: req.SessionID, ProjectID: req.ProjectID, ObjectiveID: req.ObjectiveID, UserID: derefInputUserID(userID), Message: result})
 	}
 	a.commitWorkspace(ctx, checkedOutWorkspace)
+	finish(signals.ModeNonStream, nil)
 	return payload, nil
 }
 

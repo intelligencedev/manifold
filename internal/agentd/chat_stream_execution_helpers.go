@@ -222,7 +222,7 @@ func writeStreamChatError(stream *chatSSEWriter, err error, structured bool) {
 	stream.writeText(fmt.Sprintf("data: %q\n\n", "(error)"))
 }
 
-func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurnCollector, eng *agent.Engine, req streamChatSuccessRequest) {
+func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurnCollector, eng *agent.Engine, req streamChatSuccessRequest) error {
 	result := collector.resultText(req.Result)
 	verificationPayload, hasVerification := a.zeroMemAnswerVerification(req.Context, usesZeroMem(eng), req.UserID, req.Request.Prompt, result, eng.RenderedEvidence())
 	if err := a.storeStreamChatTurn(req.StoreCtx, collector, eng, req, result); err != nil {
@@ -231,7 +231,7 @@ func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurn
 		a.runs.updateStatus(req.RunID, "failed", 0)
 		a.publishChatRunEvent(fleet.EventRunFailed, req.RunID, req.Request, req.UserID, err.Error())
 		a.commitWorkspace(req.Context, req.Workspace)
-		return
+		return err
 	}
 	if hasVerification {
 		stream.write(verificationPayload)
@@ -240,6 +240,7 @@ func (a *app) finishStreamChatSuccess(stream *chatSSEWriter, collector *chatTurn
 	a.runs.updateStatus(req.RunID, "completed", 0)
 	a.publishChatRunEvent(fleet.EventRunFinished, req.RunID, req.Request, req.UserID, result)
 	a.commitWorkspace(req.Context, req.Workspace)
+	return nil
 }
 
 func (a *app) storeStreamChatTurn(ctx context.Context, collector *chatTurnCollector, eng *agent.Engine, req streamChatSuccessRequest, result string) error {

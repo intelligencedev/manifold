@@ -662,10 +662,12 @@ type SummaryConfig struct {
 
 // LLMClientConfig selects the LLM provider and holds provider-specific configs.
 type LLMClientConfig struct {
-	Provider  string          `yaml:"provider" json:"provider"`
-	OpenAI    OpenAIConfig    `yaml:"openai" json:"openai"`
-	Anthropic AnthropicConfig `yaml:"anthropic" json:"anthropic"`
-	Google    GoogleConfig    `yaml:"google" json:"google"`
+	// Disconnected is set only by the verified desktop profile.
+	Disconnected bool            `yaml:"-" json:"-"`
+	Provider     string          `yaml:"provider" json:"provider"`
+	OpenAI       OpenAIConfig    `yaml:"openai" json:"openai"`
+	Anthropic    AnthropicConfig `yaml:"anthropic" json:"anthropic"`
+	Google       GoogleConfig    `yaml:"google" json:"google"`
 }
 
 type OpenAIConfig struct {

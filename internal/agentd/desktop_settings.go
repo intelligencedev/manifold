@@ -43,6 +43,7 @@ type settingsDocument struct {
 	Transcription *config.STTConfig    `json:"transcription,omitempty"`
 	Embedding     embeddingPreferences `json:"embedding,omitzero"`
 	Execution     executionPreferences `json:"execution,omitzero"`
+	Disconnected  bool                 `json:"disconnected,omitempty"`
 	BeforeSetup   bool                 `json:"beforeSetup,omitempty"`
 	Version       int                  `json:"schemaVersion"`
 	Revision      uint64               `json:"revision"`
@@ -203,6 +204,13 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 		cfg.MaxSteps = next.MaxSteps
 	}
 	if active.BeforeSetup {
+		if active.Disconnected {
+			cfg.LLMClient = config.LLMClientConfig{Disconnected: true}
+			if cfg.Summary.APIKeySecret == "" {
+				cfg.Summary.LLMClient = cfg.LLMClient
+			}
+			d.managed.Store(true)
+		}
 		d.current = active
 		return nil
 	}
@@ -310,7 +318,7 @@ func (d *desktopSettings) publish(active, next settingsDocument) error {
 		}
 	}
 	d.current = next
-	d.managed.Store(next.Primary.Provider != "")
+	d.managed.Store(next.Primary.Provider != "" || next.Disconnected)
 	// A failed cleanup keeps its journal. The next load retries it before any
 	// further publication, without invalidating the just-committed revision.
 	_ = d.reconcile(next, active)

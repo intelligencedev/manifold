@@ -83,6 +83,7 @@ func (a *app) projectDesktopProvider(settings *agentdSettings, cfg *config.Confi
 	if a.desktopSettings == nil {
 		return
 	}
+	settings.DisconnectPending = a.desktopSettings.current.Disconnected && !a.cfg.LLMClient.Disconnected
 	if !a.desktopSettings.current.BeforeSetup {
 		settings.ProviderRevision = a.desktopSettings.current.Revision
 	}

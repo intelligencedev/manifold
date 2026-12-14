@@ -370,7 +370,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 			return failed(fmt.Errorf("cannot restore desktop settings: %w", err))
 		}
 	}
-	if opts.PrimaryCredentialStore != nil && (profile == nil || profile.current.Primary.Provider == "") {
+	if opts.PrimaryCredentialStore != nil && (profile == nil || !profile.managed.Load()) {
 		if err := hydratePrimaryCredential(&cfg, opts.PrimaryCredentialStore); err != nil {
 			credentials(signals.ErrCredentialStore)
 			return failed(fmt.Errorf("agentd: load primary credential: %w", err))

@@ -50,6 +50,9 @@ func (doc settingsDocument) validExecution() bool {
 	if doc.Embedding != (embeddingPreferences{}) && !doc.Embedding.valid() {
 		return false
 	}
+	if doc.Disconnected {
+		return doc.BeforeSetup && doc.Primary == (verifiedProvider{}) && (doc.Execution == (executionPreferences{}) || doc.Execution.valid())
+	}
 	if doc.BeforeSetup {
 		return doc.Primary == (verifiedProvider{}) && (doc.Execution.valid() || doc.Execution == (executionPreferences{}) && (doc.Embedding.Endpoint != "" || doc.Speech != nil || doc.Transcription != nil))
 	}
@@ -86,10 +89,16 @@ func (d *desktopSettings) commitPreferences(expected uint64, edit func(*settings
 	next.Version = 1
 	next.Revision++
 
-	next.BeforeSetup = active.Primary.Provider == ""
+	next.BeforeSetup = next.Primary.Provider == ""
 	// Only a displaced rollback revision can own credentials we may retire.
 	if previous.Primary.Provider != "" {
-		if err := d.save(pendingSettingsName, settingsIntent{Staged: active.Primary, Retired: &previous.Primary}); err != nil {
+		// After disconnect there is no staged key. The displaced rollback
+		// credential is the only reference the journal needs to reconcile.
+		staged := active.Primary
+		if active.Disconnected {
+			staged = previous.Primary
+		}
+		if err := d.save(pendingSettingsName, settingsIntent{Staged: staged, Retired: &previous.Primary}); err != nil {
 			return err
 		}
 	}

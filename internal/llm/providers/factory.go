@@ -1,6 +1,8 @@
 package providers
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -32,6 +34,9 @@ func BuildFromLLMClientConfig(cfg config.LLMClientConfig, httpClient *http.Clien
 
 // BuildWithAuth constructs an LLM provider, resolving account credentials when required.
 func BuildWithAuth(cfg config.LLMClientConfig, httpClient *http.Client, resolver AuthResolver) (llm.Provider, error) {
+	if cfg.Disconnected {
+		return disconnected{}, nil
+	}
 	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
 	if pd, ok := config.ProviderDefaults(provider); ok && pd.Auth == "oauth" {
 		if endpoint := strings.TrimRight(cfg.ActiveBaseURL(), "/"); endpoint != "" && endpoint != pd.BaseURL {
@@ -95,4 +100,15 @@ func resolveAuth(resolver AuthResolver, provider string, base *http.Client) (*ht
 		return nil, fmt.Errorf("llm provider %q requires a signed-in account; this process has no credential store", provider)
 	}
 	return resolver.HTTPClient(provider, base)
+}
+
+type disconnected struct{}
+
+var errDisconnected = errors.New("choose a provider in Settings under Models")
+
+func (disconnected) Chat(context.Context, []llm.Message, []llm.ToolSchema, string) (llm.Message, error) {
+	return llm.Message{}, errDisconnected
+}
+func (disconnected) ChatStream(context.Context, []llm.Message, []llm.ToolSchema, string, llm.StreamHandler) error {
+	return errDisconnected
 }

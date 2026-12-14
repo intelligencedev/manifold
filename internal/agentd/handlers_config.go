@@ -46,6 +46,7 @@ type memoryPromptDefaults struct {
 type agentdSettings struct {
 	SettingsRevision    uint64           `json:"settingsRevision"`
 	ProviderOptions     *providerOptions `json:"providerOptions,omitempty"`
+	DisconnectPending   bool             `json:"disconnectPending,omitempty"`
 	ProviderRevision    uint64           `json:"providerRevision,omitempty"`
 	SummaryInstructions string           `json:"summaryInstructions"`
 	// ServerConfig exposes the complete effective configuration for inspection.

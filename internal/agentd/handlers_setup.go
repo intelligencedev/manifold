@@ -94,6 +94,16 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 	draft.LLMClient = cloneSetupLLMClient(a.cfg.LLMClient)
 	draft.LLMClient.Provider = provider
 	pd, _ := config.ProviderDefaults(provider)
+	if a.singleUser {
+		model = firstNonEmptyTrimmed(model, pd.Model)
+		baseURL = firstNonEmptyTrimmed(baseURL, pd.BaseURL)
+		if model == "" || len(model) > 256 || strings.ContainsAny(model, "\r\n\x00") {
+			return errors.New("Enter a valid model name.")
+		}
+		if err := validateSetupEndpoint(pd, baseURL, apiKey); err != nil {
+			return err
+		}
+	}
 	if isOAuthProvider || provider != config.NormalizeProvider(a.cfg.LLMClient.Provider) ||
 		(baseURL != "" && baseURL != a.cfg.LLMClient.ActiveBaseURL()) {
 		draft.LLMClient.SetActiveAPIKey("")
@@ -202,6 +212,14 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 		next = built
 	}
 	trace := signals.Correlation{Operation: signals.OperationSetup}.ChildSpan()
+	if a.singleUser {
+		if err := a.verifySetup(ctx, trace, draft.LLMClient, req.AllowInference); err != nil {
+			return err
+		}
+	}
+	if ctx.Err() != nil {
+		return errors.New("Setup cancelled.")
+	}
 	start := time.Now()
 	err := a.persistSetup(&draft)
 	a.recordSetupStep(ctx, trace, signals.StepCommit, start, err)
@@ -243,7 +261,16 @@ func (a *app) recordSetupStep(ctx context.Context, trace signals.Correlation, st
 	event := signals.SetupStepEnded{Step: step, Duration: time.Since(start), Outcome: signals.OutcomeSuccess}
 	if err != nil {
 		event.Outcome = signals.OutcomeFailed
+		var failure *probeFailure
 		switch {
+		case errors.As(err, &failure):
+			event.Error = failure.code
+			if failure.code == signals.ErrProviderTimeout {
+				event.Outcome = signals.OutcomeTimeout
+			}
+			if failure.code == signals.ErrInterrupted {
+				event.Outcome = signals.OutcomeCancelled
+			}
 		case errors.Is(err, errSetupInvalid):
 			event.Error = signals.ErrSettingsInvalid
 		case errors.Is(err, errSetupRead), errors.Is(err, errSetupSave), errors.Is(err, errSetupRestore):

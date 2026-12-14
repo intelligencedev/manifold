@@ -28,15 +28,16 @@ type StatusResponse struct {
 // CompleteRequest contains the provider and optional memory settings submitted
 // by the setup form.
 type CompleteRequest struct {
-	Provider      string `json:"provider"`
-	APIKey        string `json:"apiKey"`
-	Model         string `json:"model"`
-	BaseURL       string `json:"baseUrl"`
-	MemoryEnabled *bool  `json:"memoryEnabled,omitempty"`
-	EmbedAPIKey   string `json:"embedApiKey,omitempty"`
-	EmbedBaseURL  string `json:"embedBaseUrl,omitempty"`
-	EmbedModel    string `json:"embedModel,omitempty"`
-	OAuth         bool   `json:"oauth,omitempty"`
+	AllowInference bool   `json:"allowInference,omitempty"`
+	Provider       string `json:"provider"`
+	APIKey         string `json:"apiKey"`
+	Model          string `json:"model"`
+	BaseURL        string `json:"baseUrl"`
+	MemoryEnabled  *bool  `json:"memoryEnabled,omitempty"`
+	EmbedAPIKey    string `json:"embedApiKey,omitempty"`
+	EmbedBaseURL   string `json:"embedBaseUrl,omitempty"`
+	EmbedModel     string `json:"embedModel,omitempty"`
+	OAuth          bool   `json:"oauth,omitempty"`
 }
 
 // Deps contains the narrow composition-root callbacks needed by the setup
@@ -99,11 +100,15 @@ func CompleteHandler(deps Deps) http.HandlerFunc {
 		}
 
 		var req CompleteRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid setup payload: %w", err))
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid setup payload"))
 			return
 		}
 		if err := deps.ApplyComplete(r.Context(), req); err != nil {
+			if e, ok := err.(interface{ InferenceRequired() bool }); ok && e.InferenceRequired() {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "inferenceRequired": true})
+				return
+			}
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}

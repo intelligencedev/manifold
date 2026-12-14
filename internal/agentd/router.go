@@ -124,6 +124,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	// Agentd configuration (GET + POST/PUT/PATCH)
 	mux.HandleFunc("/api/config/agentd", a.agentdConfigHandler())
 	mux.HandleFunc("/api/config/prompt-preview", a.promptPreviewHandler())
+	mux.HandleFunc("/api/setup/models", a.setupModelsHandler())
 	mux.HandleFunc("/api/setup/status", a.setupStatusHandler())
 	mux.HandleFunc("/api/setup/complete", a.setupCompleteHandler())
 	mux.HandleFunc("/api/provider-oauth/start", a.providerOAuthStartHandler())

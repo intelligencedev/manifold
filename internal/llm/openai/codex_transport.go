@@ -17,7 +17,7 @@ const (
 	codexResponsesLiteHeader = "X-OpenAI-Internal-Codex-Responses-Lite"
 	// This is the Codex protocol version whose request format Manifold implements.
 	// The backend uses it to select compatible entries from the model catalog.
-	codexProtocolClientVersion = "0.146.0"
+	CodexProtocolClientVersion = "0.146.0"
 	codexCatalogTTL            = 15 * time.Minute
 	codexCatalogTimeout        = 3 * time.Second
 	codexCatalogMaxBytes       = 4 << 20
@@ -234,7 +234,7 @@ func (t *codexTransport) fetchCatalog(ctx context.Context) (map[string]codexMode
 		return nil, err
 	}
 	query := modelsURL.Query()
-	query.Set("client_version", codexProtocolClientVersion)
+	query.Set("client_version", CodexProtocolClientVersion)
 	modelsURL.RawQuery = query.Encode()
 
 	fetchCtx, cancel := context.WithTimeout(ctx, codexCatalogTimeout)

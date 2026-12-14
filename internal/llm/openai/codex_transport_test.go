@@ -31,8 +31,8 @@ func TestCodexTransportRewritesResponsesLiteRequest(t *testing.T) {
 		switch req.URL.Path {
 		case "/backend-api/codex/models":
 			modelCalls++
-			if got := req.URL.Query().Get("client_version"); got != codexProtocolClientVersion {
-				t.Fatalf("client_version = %q, want %q", got, codexProtocolClientVersion)
+			if got := req.URL.Query().Get("client_version"); got != CodexProtocolClientVersion {
+				t.Fatalf("client_version = %q, want %q", got, CodexProtocolClientVersion)
 			}
 			return codexJSONResponse(http.StatusOK, `{"models":[{"slug":"gpt-lite","use_responses_lite":true,"support_verbosity":true,"default_verbosity":"low","supports_parallel_tool_calls":true}]}`, req), nil
 		case "/backend-api/codex/responses":

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"strings"
 	"time"
@@ -111,6 +112,10 @@ func (s *Service) StartMagmaBackgroundWorkers(ctx context.Context) {
 
 // Ingest performs chunk-centric ingestion. Stubbed for Milestone 3.
 func (s *Service) Ingest(ctx context.Context, in ingest.IngestRequest) (ingest.IngestResponse, error) {
+	// Documents without an id would all replace one another.
+	if strings.TrimSpace(in.ID) == "" {
+		return ingest.IngestResponse{}, errors.New("document id is required")
+	}
 	start := s.clock.Now()
 	s.metrics.IncCounter("ingestion_docs_total", map[string]string{"tenant": in.Tenant})
 

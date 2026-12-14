@@ -159,7 +159,7 @@ func (a *app) memoryObservabilityUserID(r *http.Request) (int64, error) {
 		}
 		return u.ID, nil
 	}
-	if value := parseIntQuery(r, "user_id"); value > 0 {
+	if value := parseIntQuery(r, "user_id"); !a.singleUser && value > 0 {
 		return int64(value), nil
 	}
 	return systemUserID, nil

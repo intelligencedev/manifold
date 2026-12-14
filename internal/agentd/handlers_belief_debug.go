@@ -429,7 +429,7 @@ func (a *app) debugBeliefTenantID(r *http.Request) (int64, error) {
 	if a.cfg.Auth.Enabled {
 		return a.requireUserID(r)
 	}
-	if value := parseIntQuery(r, "user_id"); value > 0 {
+	if value := parseIntQuery(r, "user_id"); !a.singleUser && value > 0 {
 		return int64(value), nil
 	}
 	return systemUserID, nil

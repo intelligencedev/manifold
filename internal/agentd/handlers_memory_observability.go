@@ -520,7 +520,7 @@ func (a *app) handleMemoryObservabilityRebuildEmbeddings(w http.ResponseWriter, 
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if !a.cfg.Auth.Enabled && req.UserID > 0 {
+	if !a.singleUser && !a.cfg.Auth.Enabled && req.UserID > 0 {
 		uid = req.UserID
 	}
 	em := a.getOrCreateEvolvingMemoryForSession(uid, req.SessionID)

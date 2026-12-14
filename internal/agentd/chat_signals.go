@@ -36,6 +36,7 @@ func (a *app) startChatObservation(ctx context.Context, id string) func(signals.
 			event.Outcome = signals.OutcomeFailed
 			event.Error = signals.ErrUnknown
 		}
+		a.power.annotate(start, &event)
 		a.recorder.Record(ctx, event)
 	}
 }

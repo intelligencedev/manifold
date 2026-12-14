@@ -79,6 +79,7 @@ func (a *app) observeDurableChat(ctx context.Context, task durable.Task, status 
 			// An input reply or retry advances the attempt number in the same
 			// process. Only a task accepted before this runtime crossed a restart.
 			event.Resumed = !task.CreatedAt.IsZero() && task.CreatedAt.Before(a.runtimeStarted)
+			a.power.annotate(task.CreatedAt, &event)
 			if !event.Resumed {
 				addClaimTiming(ctx, task, &event)
 			}

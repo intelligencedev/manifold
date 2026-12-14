@@ -126,6 +126,10 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 		return err
 	}
 
+	if backend := h.backend; backend != nil {
+		h.app.Event.RegisterApplicationEventHook(events.Common.SystemWillSleep, func(*application.ApplicationEvent) { backend.SetSystemSleeping(true) })
+		h.app.Event.RegisterApplicationEventHook(events.Common.SystemDidWake, func(*application.ApplicationEvent) { backend.SetSystemSleeping(false) })
+	}
 	h.shell.installTray(h.app, runtime.GOOS)
 	h.app.Menu.SetApplicationMenu(applicationMenu(h.emit, h.shell.activate, h.app.Quit))
 	if runtime.GOOS == "darwin" {

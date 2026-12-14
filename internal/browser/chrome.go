@@ -597,7 +597,11 @@ func (c *Chrome) bindTurn(ctx context.Context, direct bool) {
 		p.run = t.scope.Run
 		t.directChrome = direct
 		if !direct && p.origin == ChromeWide {
-			t.wide = true
+			t.wide = func() bool {
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				return !a.closed && a.active[k] == p && p.run == t.scope.Run
+			}
 		}
 		t.finish = append(t.finish, func() {
 			a.mu.Lock()

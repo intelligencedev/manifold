@@ -22,10 +22,15 @@ import (
 )
 
 func TestChromePairing(t *testing.T) {
+	t.Run("single site", func(t *testing.T) { testChromePairing(t, "https://shop.test", []string{"https://shop.test"}) })
+	t.Run("delegated read", func(t *testing.T) { testChromePairing(t, ChromeWide, nil) })
+}
+
+func testChromePairing(t *testing.T, scope string, sites []string) {
 	db, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "pair.sqlite"), MaxOpenConns: 1})
 	require.NoError(t, err)
 	defer db.Close()
-	c := NewChrome(db, []string{"https://shop.test"}, false)
+	c := NewChrome(db, sites, false)
 	defer c.Close()
 	token, err := c.Pair()
 	require.NoError(t, err)
@@ -55,12 +60,15 @@ func TestChromePairing(t *testing.T) {
 	}
 	var replay []byte
 	for _, scenario := range []string{"tamper", "replay", "other-site", "valid"} {
+		if scenario == "other-site" && len(sites) == 0 {
+			continue
+		}
 		conn, _, err := dial(extensionOrigin)
 		require.NoError(t, err)
 		defer conn.Close()
 		challenge := read(conn, "1")
 		require.Equal(t, "challenge", challenge.Type)
-		hello := chromePacket{ID: challenge.ID, Origin: "https://shop.test", Type: "hello"}
+		hello := chromePacket{ID: challenge.ID, Origin: scope, Type: "hello"}
 		if scenario == "other-site" {
 			hello.Origin = "https://other.test"
 		}
@@ -94,6 +102,15 @@ func TestChromePairing(t *testing.T) {
 			ctx, finish := StartTurn(t.Context(), 0, "paired", "project", "orchestrator")
 			defer finish()
 			c.BindTurn(ctx)
+			child, stop := StartTurn(ForSpecialist(ctx), 0, "paired", "project", "delegated")
+			defer stop()
+			if scope == ChromeWide {
+				require.True(t, InheritedChrome(child))
+				ctx = child
+			} else {
+				_, err = chat.Call(WithCall(child, "denied"), []byte(`{"action":"chrome_observe"}`))
+				require.ErrorIs(t, err, Denied)
+			}
 			type reply struct {
 				receipt any
 				err     error
@@ -108,7 +125,7 @@ func TestChromePairing(t *testing.T) {
 			require.NotNil(t, command.Command)
 			require.Equal(t, "observe", command.Command.Action)
 			require.NotEmpty(t, command.Lease)
-			answer, err := json.Marshal(chromePacket{ID: command.ID, Type: "result", Origin: hello.Origin, Status: "ok", Text: "private fixture text", Document: "doc"})
+			answer, err := json.Marshal(chromePacket{ID: command.ID, Type: "result", Origin: "https://shop.test", Status: "ok", Text: "private fixture text", Document: "doc"})
 			require.NoError(t, err)
 			nonce := make([]byte, 12)
 			rand.Read(nonce)
@@ -279,4 +296,48 @@ func TestChromeCloseDuringPairing(t *testing.T) {
 	}
 	_, err = broker.Pair()
 	require.ErrorIs(t, err, Denied)
+}
+
+func TestChromeScopeRequiresExplicitSpecialistHandoff(t *testing.T) {
+	t.Parallel()
+	for _, origin := range []string{ChromeWide, "https://shop.test"} {
+		t.Run(origin, func(t *testing.T) {
+			k := session{7, "A"}
+			grant := &permission{origin: origin, project: "project"}
+			link := &chromeLink{site: origin, done: make(chan struct{})}
+			link.chat = &Chat{svc: &Service{driver: link}, active: map[session]*permission{k: grant}}
+			c := &Chrome{link: link}
+			parent, end := StartTurn(t.Context(), 7, "A", "project", "orchestrator")
+			defer end()
+			c.BindTurn(parent)
+			check := func(ctx context.Context, user int64, chat, project string, want bool) context.Context {
+				t.Helper()
+				child, stop := StartTurn(ctx, user, chat, project, "delegated")
+				t.Cleanup(stop)
+				require.Equal(t, want, InheritedChrome(child))
+				return child
+			}
+			check(parent, 7, "A", "project", false)
+			check(ForSpecialist(parent), 7, "B", "project", false)
+			check(ForSpecialist(parent), 8, "A", "project", false)
+			check(ForSpecialist(parent), 7, "A", "other", false)
+			offered := ForSpecialist(parent)
+			child := check(offered, 7, "A", "project", origin == ChromeWide)
+			check(offered, 7, "A", "project", false)
+			check(ForSpecialist(child), 7, "A", "project", false)
+			// A child may never edit, even if the parent has draft privileges.
+			_, err := link.chat.claim(child, child.Value(runKey{}).(*turn), Command{Action: "fill"})
+			require.ErrorIs(t, err, Denied)
+			other, closeOther := StartTurn(t.Context(), 7, "A", "project", "orchestrator")
+			defer closeOther()
+			c.BindTurn(other)
+			check(ForSpecialist(other), 7, "A", "project", false)
+			late := ForSpecialist(parent)
+			link.chat.Stop(7, "A")
+			require.False(t, InheritedChrome(child))
+			check(late, 7, "A", "project", false)
+			end()
+			check(ForSpecialist(parent), 7, "A", "project", false)
+		})
+	}
 }

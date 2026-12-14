@@ -8,14 +8,26 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 type runKey struct{}
 type callKey struct{}
+type specialistKey struct{}
+
+// ForSpecialist offers one read-only child invocation the current turn.
+// Merely carrying the parent context (for example to a team) is insufficient.
+func ForSpecialist(ctx context.Context) context.Context {
+	parent, _ := ctx.Value(runKey{}).(*turn)
+	offer := new(atomic.Pointer[turn])
+	offer.Store(parent)
+	return context.WithValue(ctx, specialistKey{}, offer)
+}
+
 type turn struct {
 	scope        Scope
-	wide         bool
+	wide         func() bool
 	directChrome bool
 	// Bound successive unproductive reads for a direct specialist. This is
 	// turn-local so a new user request can retry after the page changes.
@@ -35,10 +47,12 @@ func StartTurn(ctx context.Context, user int64, chat, project, agent string) (co
 	// Only a direct specialist call descended from the live, approved
 	// orchestrator may use its Chrome binding. Do not inherit Safari,
 	// isolated browser access, receipts, or an unrelated chat's grant.
-	if parent, _ := ctx.Value(runKey{}).(*turn); agent == "delegated" && parent != nil {
+	parent, _ := ctx.Value(runKey{}).(*turn)
+	offer, _ := ctx.Value(specialistKey{}).(*atomic.Pointer[turn])
+	if agent == "delegated" && parent != nil && offer != nil && offer.Swap(nil) == parent && ctx.Err() == nil {
 		parent.mu.Lock()
 		s := parent.scope
-		if parent.wide && !parent.closed && s.Agent == "orchestrator" && s.User == user && s.Chat == chat && s.Project == project {
+		if parent.wide != nil && !parent.closed && parent.wide() && s.Agent == "orchestrator" && s.User == user && s.Chat == chat && s.Project == project {
 			t.chromeParent = parent
 		}
 		parent.mu.Unlock()
@@ -58,9 +72,19 @@ func StartTurn(ctx context.Context, user int64, chat, project, agent string) (co
 	}
 }
 
+// InheritedChrome reports a currently live read grant for this child.
 func InheritedChrome(ctx context.Context) bool {
 	t, _ := ctx.Value(runKey{}).(*turn)
-	return t != nil && t.chromeParent != nil
+	if t == nil || t.chromeParent == nil || ctx.Err() != nil {
+		return false
+	}
+	t.mu.Lock()
+	closed := t.closed
+	t.mu.Unlock()
+	parent := t.chromeParent
+	parent.mu.Lock()
+	defer parent.mu.Unlock()
+	return !closed && !parent.closed && parent.wide != nil && parent.wide()
 }
 
 // Used marks turns that must not enter prompt snapshots or automatic episode storage.

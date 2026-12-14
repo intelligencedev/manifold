@@ -11,6 +11,7 @@ import (
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/belief"
 	"manifold/internal/agent/prompts"
+	"manifold/internal/browser"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
 	"manifold/internal/policy"
@@ -170,6 +171,9 @@ func (d *Delegator) Run(ctx context.Context, req agent.DelegateRequest, tracer a
 	eng.AttachTokenizer(cfg.provider, nil)
 
 	observability.LoggerWithTrace(ctx).Info().Str("agent_delegate", req.AgentName).Msg("delegated_agent_start")
+	if req.Depth == 1 && strings.TrimSpace(req.AgentName) != "" && (req.EnableTools == nil || *req.EnableTools) && !cfg.imageGeneration && !cfg.videoGeneration {
+		runCtx = browser.ForSpecialist(runCtx)
+	}
 	out, err := eng.RunStream(runCtx, req.Prompt, cfg.history)
 	if err != nil {
 		d.traceError(tracer, req, cfg.model, err)

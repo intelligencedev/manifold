@@ -8,12 +8,30 @@ type FinalListener = (
   assistantId: string,
   fullText: string,
 ) => void;
-type StopListener = (sessionId?: string) => void;
+type StopListener = (sessionId?: string, drain?: boolean) => void;
 type RollbackListener = (
   sessionId: string,
   assistantId: string,
   chars: number,
 ) => void;
+
+type StartListener = (sessionId: string, assistantId: string) => void;
+const startListeners = new Set<StartListener>();
+
+export function onAssistantStart(listener: StartListener): () => void {
+  startListeners.add(listener);
+  return () => startListeners.delete(listener);
+}
+
+export function emitAssistantStart(sessionId: string, assistantId: string) {
+  for (const listener of startListeners) {
+    try {
+      listener(sessionId, assistantId);
+    } catch {
+      console.warn("assistant speech start failed");
+    }
+  }
+}
 
 const deltaListeners = new Set<DeltaListener>();
 const finalListeners = new Set<FinalListener>();
@@ -68,10 +86,10 @@ export function emitAssistantFinal(
   }
 }
 
-export function emitAssistantStop(sessionId?: string) {
+export function emitAssistantStop(sessionId?: string, drain = false) {
   for (const listener of stopListeners) {
     try {
-      listener(sessionId);
+      listener(sessionId, drain);
     } catch (error) {
       console.warn("assistant stop TTS listener failed", error);
     }

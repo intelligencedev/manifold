@@ -20,7 +20,10 @@ import { handleStreamEvent } from "@/stores/chatStreamEvents";
 import type { ChatStoreState } from "@/stores/chatStoreState";
 import { stripLeadingChatMention } from "@/utils/chatMentions";
 import { createId } from "@/utils/uuid";
-import { emitAssistantStop } from "@/lib/tts/supertonic/speechBus";
+import {
+  emitAssistantStart,
+  emitAssistantStop,
+} from "@/lib/tts/supertonic/speechBus";
 import { notifyDesktopRunCompleted } from "@/lib/desktopNotifications";
 
 type QueryInvalidator = {
@@ -123,6 +126,7 @@ export function createChatStreamActions(
       streamId,
     });
     state.toolIndexFor(sessionId, streamId);
+    emitAssistantStart(sessionId, assistantId);
     let completedNormally = false;
 
     try {
@@ -301,6 +305,7 @@ export function createChatStreamActions(
       archiveThoughtSummaries?: boolean;
       clearThoughtSummaries?: boolean;
       markAsError?: boolean;
+      drainSpeech?: boolean;
     } = {},
   ) {
     const streamState = state.streamingStateFor(sessionId);
@@ -357,13 +362,17 @@ export function createChatStreamActions(
     streamState.abortController.abort("interrupt");
     state.clearStreamingState(sessionId);
     state.clearToolIndex(sessionId, streamState.streamId);
-    emitAssistantStop(sessionId);
+    emitAssistantStop(sessionId, options.drainSpeech);
     return true;
   }
 
   function stopStreaming(
     sessionId?: string,
-    options: { reason?: string; markAsError?: boolean } = {},
+    options: {
+      reason?: string;
+      markAsError?: boolean;
+      drainSpeech?: boolean;
+    } = {},
   ) {
     const targetSessionId = sessionId || state.activeSessionId.value;
     if (!targetSessionId) return;
@@ -376,6 +385,7 @@ export function createChatStreamActions(
     interruptStreaming(targetSessionId, {
       reason: options.reason || "Generation stopped",
       markAsError: options.markAsError,
+      drainSpeech: options.drainSpeech,
     });
   }
 
@@ -408,6 +418,7 @@ export function createChatStreamActions(
       runId: trimmedRunId,
     });
     state.toolIndexFor(sessionId, streamId);
+    emitAssistantStart(sessionId, assistantId);
 
     try {
       const resumed = await resumeChatRun(trimmedRunId, controller.signal);

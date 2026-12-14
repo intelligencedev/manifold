@@ -37,6 +37,7 @@ import {
   openAuthorizedMicrophoneStream,
   watchMicrophoneVisibility,
 } from "@/lib/nativeMicrophone";
+import { useProjectsStore } from "@/stores/projects";
 import { useChatStore } from "@/stores/chat";
 import { useTtsStore } from "@/stores/tts";
 import type { ChatInputRequest, ChatMessage } from "@/types/chat";
@@ -82,6 +83,7 @@ const WORKLET_DEADLINE_MS = 3;
 
 export function useRealtimeConversation() {
   const chat = useChatStore();
+  const projects = useProjectsStore();
   const tts = useTtsStore();
   const detector = new AdaptiveVoiceActivityDetector();
 
@@ -135,9 +137,9 @@ export function useRealtimeConversation() {
 
   const activeSessionId = computed(() => chat.activeSessionId);
   watch(
-    activeSessionId,
-    (id) => {
-      if (realtimeSessionId && id !== realtimeSessionId) void endCall();
+    [activeSessionId, () => projects.currentProjectId],
+    () => {
+      if (realtimeSessionId) void endCall();
     },
     { flush: "sync" },
   );
@@ -585,6 +587,7 @@ export function useRealtimeConversation() {
       chat.stopStreaming(sessionId, {
         reason: "Interrupted in realtime",
         markAsError: false,
+        drainSpeech: true,
       });
     }
     await tts.finishCurrentSentence(sessionId);

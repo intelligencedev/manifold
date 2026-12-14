@@ -20,12 +20,9 @@ import "@vue-flow/node-resizer/dist/style.css";
 import "./assets/halo.css";
 import { useThemeStore } from "@/stores/theme";
 import { useTtsStore } from "@/stores/tts";
-import {
-  onAssistantDelta,
-  onAssistantFinal,
-  onAssistantRollback,
-  onAssistantStop,
-} from "@/lib/tts/supertonic/speechBus";
+import { connectSpeech } from "@/composables/speechFocus";
+import { useChatStore } from "@/stores/chat";
+import { useProjectsStore } from "@/stores/projects";
 
 const app = createApp(App);
 
@@ -52,18 +49,15 @@ const tts = useTtsStore();
 // tts.defaultEnabled is server config; pull it before the first conversation
 // opens so a new chat speaks (or stays quiet) the way the operator set it.
 void tts.loadServerSettings();
-onAssistantDelta((sessionId, assistantId, delta) => {
-  tts.pushAssistantDelta(sessionId, assistantId, delta);
-});
-onAssistantFinal((sessionId, assistantId, fullText) => {
-  tts.finalizeAssistantSpeech(sessionId, assistantId, fullText);
-});
-onAssistantRollback((sessionId, assistantId, chars) => {
-  tts.rollbackAssistantSpeech(sessionId, assistantId, chars);
-});
-onAssistantStop((sessionId) => {
-  tts.stopSession(sessionId);
-});
+const chat = useChatStore();
+const projects = useProjectsStore();
+app.onUnmount(
+  connectSpeech(
+    tts,
+    () => chat.activeSessionId,
+    () => projects.currentProjectId,
+  ),
+);
 
 app.mount("#app");
 if (isDesktop()) void reportLaunch(router.isReady());

@@ -34,6 +34,24 @@ const storageKey = "overview-dashboard-layout";
 afterEach(() => localStorage.removeItem(storageKey));
 
 describe("Overview", () => {
+  it("shows separate browser failure, cancellation, partial and stale counts", async () => {
+    const wrapper = mount(OverviewView);
+    await flushPromises();
+    const panel = wrapper.get('[data-panel="tools"]');
+    const dialog = panel.get("dialog");
+    expect(dialog.text()).toContain("2 active grants");
+    expect(dialog.text()).toContain("Chrome · read");
+    expect(dialog.findAll("tbody td").map((cell) => cell.text())).toEqual([
+      "36",
+      "3",
+      "3",
+      "4",
+      "1",
+      "4.3 s",
+    ]);
+    wrapper.unmount();
+  });
+
   it.each([
     "{broken",
     JSON.stringify([{ i: "logs", x: 0, y: 0, h: 100, w: 12 }]),

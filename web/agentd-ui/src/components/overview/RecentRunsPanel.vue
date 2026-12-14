@@ -121,7 +121,14 @@
             </div>
             <p class="text-xs text-muted-foreground">
               {{ new Date(event.time).toLocaleTimeString() }} ·
-              {{ event.provider || event.tool_class || event.event }}
+              <template v-if="event.browser_driver">
+                {{ event.browser_driver }} · {{ event.browser_action }}
+                <span v-if="event.partial"> · Partial result</span>
+                <span v-if="event.stale"> · Stale reference</span>
+              </template>
+              <template v-else>{{
+                event.provider || event.tool_class || event.event
+              }}</template>
               <span v-if="event.provider_try">
                 · Try {{ event.provider_try }}</span
               >

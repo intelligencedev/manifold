@@ -176,7 +176,15 @@
           </p>
         </section>
         <section data-panel="tools" class="halo-surface">
-          <h2>Tool reliability</h2>
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2>Tool reliability</h2>
+            <BrowserActivity
+              v-if="snapshot"
+              :rows="snapshot.browser ?? []"
+              :grants="snapshot.browserGrants"
+              :range="range"
+            />
+          </div>
           <p v-if="!tools.length">{{ message || "No tool calls recorded." }}</p>
           <table v-else class="w-full text-left text-xs tabular-nums">
             <thead>
@@ -248,6 +256,7 @@ import { fetchOverview, windows, type HistoryWindow } from "@/api/diagnostics";
 import MemoryCommandCenter from "@/components/observability/MemoryCommandCenter.vue";
 import IntervalChart from "@/components/overview/IntervalChart.vue";
 import RecentRunsPanel from "@/components/overview/RecentRunsPanel.vue";
+import BrowserActivity from "@/components/overview/BrowserActivity.vue";
 import DiagnosticPanels from "@/components/overview/DiagnosticPanels.vue";
 import DurableView from "@/views/DurableView.vue";
 

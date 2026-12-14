@@ -34,6 +34,17 @@ export function snapshotFixture(): Snapshot {
     },
     missingUsage: 3,
     providers: [{ provider: "local", ...counts }],
+    browserGrants: 2,
+    browser: [
+      {
+        driver: "chrome",
+        action: "read",
+        ...runs,
+        ...firstVisible,
+        partial: 4,
+        stale: 1,
+      },
+    ],
     tools: [{ class: "files", ...runs, ...firstVisible }],
     queue: { queued: 1, running: 0, waiting: 0 },
     memory: null,

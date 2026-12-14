@@ -169,3 +169,31 @@ test("keyboard opens exact values and run detail, then returns to the same row",
   await page.keyboard.press("Escape");
   await expect(row).toBeFocused();
 });
+
+test("browser activity opens by keyboard, preserves layout and returns focus", async ({
+  page,
+  context,
+}) => {
+  await context.route("**/api/diagnostics/overview**", (route) =>
+    route.fulfill({ json: snapshotFixture() }),
+  );
+  await context.route("**/api/diagnostics/events**", (route) =>
+    route.fulfill({ json: pageFixture() }),
+  );
+  await page.goto("/overview");
+  const trigger = page.getByRole("button", { name: "Browser activity" });
+  await trigger.scrollIntoViewIfNeeded();
+  await trigger.focus();
+  const original = await dashboard(page);
+  const popup = page.getByRole("dialog", { name: "Browser activity" });
+  await trigger.press("Enter");
+  await expect(popup).toBeVisible();
+  await expect(popup).toContainText("Chrome · read");
+  await page.keyboard.press("Escape");
+  await expect(popup).not.toBeVisible();
+  await expect(trigger).toBeFocused();
+  expect(await dashboard(page)).toEqual(original);
+  await trigger.press("Enter");
+  await popup.getByRole("button", { name: "Close" }).click();
+  await expect(popup).not.toBeVisible();
+});

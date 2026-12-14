@@ -32,7 +32,16 @@ export interface Interval {
   firstVisible: Latency;
 }
 
+export interface BrowserSummary extends Outcomes, Latency {
+  driver: "chrome" | "managed" | "safari";
+  action: string;
+  partial: number;
+  stale: number;
+}
+
 export interface Snapshot {
+  browser: BrowserSummary[] | null;
+  browserGrants: number | null;
   asOf: string;
   start: string;
   requestedStart: string;
@@ -69,6 +78,10 @@ export interface DiagnosticEvent {
   provider?: string;
   provider_try?: number;
   tool_class?: string;
+  browser_driver?: string;
+  browser_action?: string;
+  partial?: boolean;
+  stale?: boolean;
   usage_state?: string;
   input_tokens?: number;
   output_tokens?: number;

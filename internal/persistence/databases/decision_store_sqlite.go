@@ -547,13 +547,3 @@ func nullableString(value string) any {
 	}
 	return value
 }
-
-func stringSet(values []string) map[string]bool {
-	out := map[string]bool{}
-	for _, value := range values {
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			out[trimmed] = true
-		}
-	}
-	return out
-}

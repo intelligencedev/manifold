@@ -8,11 +8,6 @@ import (
 	"manifold/internal/llm"
 )
 
-// Extract the screenshot before text budgeting. Direct tool consumers and the
-// activity stream still receive the original web_screenshot response.
-func splitToolImages(name string, payload []byte) ([]byte, []llm.GeneratedImage) {
-	return splitRunImages(context.Background(), name, payload)
-}
 func splitRunImages(ctx context.Context, name string, payload []byte) ([]byte, []llm.GeneratedImage) {
 	switch name {
 	case "browser":

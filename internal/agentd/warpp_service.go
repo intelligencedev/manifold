@@ -42,10 +42,6 @@ func (a *app) warppResolver(ctx context.Context, userID int64) warpp.Resolver {
 	return a.warppService().Resolver(ctx, userID)
 }
 
-func (a *app) warppRunners(ctx context.Context, userID int64) map[string]warpp.NodeRunner {
-	return a.warppService().Runners(ctx, userID)
-}
-
 func (a *app) warppCatalogRegistry() tools.Registry {
 	if a.baseToolRegistry != nil {
 		return a.baseToolRegistry
@@ -67,10 +63,6 @@ func (a *app) warppChat(ctx context.Context, instruction, input, model string) (
 		return "", err
 	}
 	return reply.Content, nil
-}
-
-func (a *app) newWarppEngine(ctx context.Context, userID int64, runID string, doc warpp.Document) *warpp.Engine {
-	return a.warppService().NewEngine(ctx, userID, runID, doc)
 }
 
 func (a *app) warppProjectContext(ctx context.Context, userID int64, projectID, sessionID string) (context.Context, error) {

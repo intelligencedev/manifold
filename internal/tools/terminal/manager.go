@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"manifold/internal/commandexec"
 	"manifold/internal/config"
 	"manifold/internal/sandbox"
 )
@@ -223,14 +222,6 @@ func cloneCommandRule(rule config.ExecCommandRule) config.ExecCommandRule {
 	out.Pattern = append([]string(nil), rule.Pattern...)
 	out.Contexts = append([]string(nil), rule.Contexts...)
 	return out
-}
-
-func normalizeCommandArgs(command string, args []string) (string, []string) {
-	cmd, normalizedArgs, err := commandexec.NormalizeCommandArgs(command, args)
-	if err != nil {
-		return "", args
-	}
-	return cmd, normalizedArgs
 }
 
 func (m *Manager) Start(ctx context.Context, req StartRequest) (StartResult, error) {

@@ -6,9 +6,6 @@ import (
 	observabilityapi "manifold/internal/agentd/observability"
 )
 
-type llmRequestListItem = observabilityapi.LLMRequestListItem
-type llmRequestContextResponse = observabilityapi.LLMRequestContextResponse
-
 func (a *app) llmRequestHandlerDeps() observabilityapi.LLMRequestDeps {
 	return observabilityapi.LLMRequestDeps{
 		Store: a.llmRequestStore,

@@ -9,30 +9,6 @@ import (
 
 const memoryEmbeddingTextBasis = "input_summary_strategy_outcome"
 
-func partitionRetrievedByOutcome(retrieved []*MemoryEntry) ([]*MemoryEntry, []*MemoryEntry) {
-	successes := make([]*MemoryEntry, 0, len(retrieved))
-	cautions := make([]*MemoryEntry, 0, len(retrieved))
-	for _, entry := range retrieved {
-		if entry == nil {
-			continue
-		}
-		if entry.StructuredFeedback != nil && entry.StructuredFeedback.Type == FeedbackFailure {
-			cautions = append(cautions, entry)
-			continue
-		}
-		if entry.StructuredFeedback != nil && (entry.StructuredFeedback.Type == FeedbackPartial || entry.StructuredFeedback.Type == FeedbackInProgress) {
-			cautions = append(cautions, entry)
-			continue
-		}
-		if strings.EqualFold(entry.Feedback, string(FeedbackFailure)) || strings.EqualFold(entry.Feedback, string(FeedbackPartial)) {
-			cautions = append(cautions, entry)
-			continue
-		}
-		successes = append(successes, entry)
-	}
-	return successes, cautions
-}
-
 func truncate(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s

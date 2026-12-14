@@ -233,17 +233,6 @@ func readExpandedYAML(path string) ([]byte, error) {
 	return []byte(os.ExpandEnv(string(data))), nil
 }
 
-func findRequiredFile(paths ...string) (string, error) {
-	path, found, err := findFirstFile(paths...)
-	if err != nil {
-		return "", err
-	}
-	if !found {
-		return "", fmt.Errorf("no configuration file found; expected one of: %s", strings.Join(paths, ", "))
-	}
-	return path, nil
-}
-
 func findOptionalConfigFile(override string, defaults ...string) (string, bool, error) {
 	candidates := defaults
 	if trimmed := strings.TrimSpace(override); trimmed != "" {
@@ -653,23 +642,6 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-func parseCommaSeparatedList(s string) []string {
-	parts := strings.Split(s, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			continue
-		}
-		out = append(out, p)
-	}
-	return out
-}
-
 func parseInt(s string) (int, error) {
 	return strconv.Atoi(strings.TrimSpace(s))
-}
-
-func parseFloat(s string) (float64, error) {
-	return strconv.ParseFloat(strings.TrimSpace(s), 64)
 }

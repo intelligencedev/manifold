@@ -19,19 +19,18 @@ import (
 )
 
 type Client struct {
-	sdk                      sdk.Client
-	model                    string
-	extra                    map[string]any
-	policy                   responsesContextPolicy
-	logPayloads              bool
-	baseURL                  string
-	httpClient               *http.Client
-	api                      string // "responses" (default) or "completions"
-	apiKey                   string // Stored for raw HTTP requests (e.g., Gemini)
-	codexAccount             bool
-	inputTokensUnsupported   atomic.Bool
-	applyTemplateUnsupported atomic.Bool
-	tokenizeUnsupported      atomic.Bool
+	sdk                    sdk.Client
+	model                  string
+	extra                  map[string]any
+	policy                 responsesContextPolicy
+	logPayloads            bool
+	baseURL                string
+	httpClient             *http.Client
+	api                    string // "responses" (default) or "completions"
+	apiKey                 string // Stored for raw HTTP requests (e.g., Gemini)
+	codexAccount           bool
+	inputTokensUnsupported atomic.Bool
+	tokenizeUnsupported    atomic.Bool
 }
 
 // SupportsCompaction reports whether this OpenAI client is configured for the

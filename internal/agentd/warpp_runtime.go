@@ -1,11 +1,8 @@
 package agentd
 
 import (
-	"context"
-
 	"manifold/internal/durable"
 	persist "manifold/internal/persistence"
-	"manifold/internal/warpp"
 	warppruntime "manifold/internal/warpp/runtime"
 	warppservice "manifold/internal/warpp/service"
 )
@@ -24,10 +21,6 @@ func newWarppRuntime(store persist.WarppWorkflowStore, durableClients ...*durabl
 	return newWarppService(store, durableClients...)
 }
 
-func warppEventPayload(ev warpp.Event) map[string]any {
-	return warppruntime.EventPayload(ev)
-}
-
 func (a *app) warppState() *warppservice.Service {
 	if a.warpp == nil {
 		var store persist.WarppWorkflowStore
@@ -37,8 +30,4 @@ func (a *app) warppState() *warppservice.Service {
 		a.warpp = newWarppService(store, a.durableClient)
 	}
 	return a.warpp
-}
-
-func (a *app) warppListWorkflowSummaries(ctx context.Context, userID int64) ([]warppWorkflowSummary, error) {
-	return a.warppState().ListWorkflowSummaries(ctx, userID)
 }

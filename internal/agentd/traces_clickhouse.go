@@ -84,14 +84,6 @@ func (c *clickhouseTraceMetrics) Source() string {
 	return "clickhouse"
 }
 
-// serviceSelector scopes trace queries to this Manifold service. ServiceName is
-// stamped from obs.serviceName by InitOTel; the legacy service.instance.id
-// clause preserves rows written by collectors that set that attribute to the
-// service name (the previous selector depended on it).
-func serviceSelector() string {
-	return "(ServiceName = ? OR ResourceAttributes['service.instance.id'] = 'manifold')"
-}
-
 func (c *clickhouseTraceMetrics) Traces(ctx context.Context, window time.Duration, limit int) ([]llmpkg.TraceSnapshot, time.Duration, error) {
 	if c == nil || c.conn == nil {
 		return nil, 0, errors.New("clickhouse connection is nil")

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"manifold/internal/config"
 	"manifold/internal/egress"
@@ -90,13 +91,11 @@ func prepareLinuxSupervisor(workdir, resolvedCommand string, args, env []string,
 		_ = os.Remove(helperPath)
 		return "", nil, policyDeny("write egress supervisor spec: "+err.Error(), "", false)
 	}
-	network.cleanupFiles = append(network.cleanupFiles, helperPath, specPath)
 	previousCleanup := network.cleanup
 	network.cleanup = func() {
 		runCleanup(previousCleanup)
-		for _, path := range network.cleanupFiles {
-			_ = os.Remove(path)
-		}
+		_ = os.Remove(helperPath)
+		_ = os.Remove(specPath)
 	}
 	return helperPath, []string{egress.SupervisorFlag, specPath}, nil
 }
@@ -163,4 +162,14 @@ func boolDefault(value *bool, fallback bool) bool {
 		return fallback
 	}
 	return *value
+}
+
+func envValue(env []string, key string) string {
+	prefix := key + "="
+	for _, item := range env {
+		if strings.HasPrefix(item, prefix) {
+			return strings.TrimPrefix(item, prefix)
+		}
+	}
+	return ""
 }

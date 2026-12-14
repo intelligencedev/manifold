@@ -23,7 +23,6 @@ type sandboxNetwork struct {
 	brokerSocket  string
 	listenAddress string
 	cleanup       func()
-	cleanupFiles  []string
 }
 
 func prepareSandboxNetwork(mode config.SandboxMode, cfg config.ExecConfig, workdir string, env []string) (sandboxNetwork, []string, error) {
@@ -151,16 +150,6 @@ func withoutEnvKeys(env []string, keys ...string) []string {
 		out = append(out, item)
 	}
 	return out
-}
-
-func envValue(env []string, key string) string {
-	prefix := key + "="
-	for _, item := range env {
-		if strings.HasPrefix(item, prefix) {
-			return strings.TrimPrefix(item, prefix)
-		}
-	}
-	return ""
 }
 
 func runCleanup(cleanup func()) {

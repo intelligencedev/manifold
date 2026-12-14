@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sort"
 	"strings"
 	"time"
 
@@ -576,13 +575,4 @@ func normalizedLimit(limit, fallback int) int {
 		return fallback
 	}
 	return limit
-}
-
-func sortDecisionResults(out []decision.SearchResult) {
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Score == out[j].Score {
-			return out[i].Decision.UpdatedAt.After(out[j].Decision.UpdatedAt)
-		}
-		return out[i].Score > out[j].Score
-	})
 }

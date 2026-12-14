@@ -23,7 +23,6 @@ type Worker struct {
 	active           map[string]context.CancelFunc
 	cancel           context.CancelFunc
 	done             chan struct{}
-	once             sync.Once
 }
 
 type WorkerOptions struct {

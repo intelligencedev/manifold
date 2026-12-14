@@ -79,14 +79,6 @@ func (a *app) ensureChatRunMessageIDs(req *chatRunRequest) {
 	}
 }
 
-func durableChatRequestParams(req chatRunRequest) (map[string]any, error) {
-	return chatpkg.DurableRequestParams(req)
-}
-
-func durableChatIdempotencyKey(req chatRunRequest) string {
-	return chatpkg.DurableIdempotencyKey(req.SessionID, req.Prompt, req.AssistantMessageID, req.UserMessageID)
-}
-
 func (a *app) runDurableChatTask(ctx context.Context, params map[string]any) (map[string]any, error) {
 	return chatpkg.RunDurableTask(ctx, params, func(ctx context.Context, params map[string]any) (chatpkg.DurableExecution, error) {
 		exec, err := a.newDurableChatExecution(ctx, params)
@@ -189,12 +181,6 @@ func (a *app) startDurableChatExecution(exec durableChatExecution) {
 	a.publishChatRunEvent(fleet.EventRunStarted, exec.task.ID, req, exec.prepared.exec.UserID, req.Prompt)
 	exec.writer.write(map[string]any{"type": "run_started", "run_id": exec.task.ID, "session_id": exec.prepared.exec.RunRequest.SessionID})
 	writeInitialSummaryEvent(exec.writer, exec.prepared.summary)
-}
-
-func (exec durableChatExecution) run() (string, error) {
-	req := exec.prepared.exec.RunRequest
-	restrictChromeResearch(exec.prepared.exec.Engine, req.Prompt)
-	return exec.prepared.exec.Engine.RunStream(exec.runCtx, req.Prompt, exec.prepared.exec.History)
 }
 
 func (a *app) handleDurableChatRunError(exec durableChatExecution, err error) (map[string]any, error) {

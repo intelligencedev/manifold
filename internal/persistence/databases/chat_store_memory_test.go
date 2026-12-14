@@ -9,9 +9,6 @@ import (
 	"manifold/internal/persistence"
 )
 
-//go:fix inline
-func int64ptr(v int64) *int64 { return new(v) }
-
 func TestMemChatStoreLifecycle(t *testing.T) {
 	store := newMemoryChatStore()
 	ctx := context.Background()

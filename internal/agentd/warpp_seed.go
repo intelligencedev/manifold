@@ -33,10 +33,6 @@ func lit(v any) warpp.Input {
 	return warpp.Input{One: &warpp.Binding{Value: v, HasValue: true}}
 }
 
-func from(ref string) warpp.Input {
-	return warpp.Input{One: &warpp.Binding{From: ref}}
-}
-
 func exampleWarppDocument() warpp.Document {
 	return warpp.Document{
 		ID:          exampleWarppWorkflowID,

@@ -6,22 +6,6 @@ import (
 	"strings"
 )
 
-func cosineSimilarity(a, b []float32) float64 {
-	if len(a) != len(b) {
-		return 0
-	}
-	var dot, magA, magB float64
-	for i := range a {
-		dot += float64(a[i]) * float64(b[i])
-		magA += float64(a[i]) * float64(a[i])
-		magB += float64(b[i]) * float64(b[i])
-	}
-	if magA == 0 || magB == 0 {
-		return 0
-	}
-	return dot / (math.Sqrt(magA) * math.Sqrt(magB))
-}
-
 func normalizeVector(v []float32) []float32 {
 	if len(v) == 0 {
 		return nil

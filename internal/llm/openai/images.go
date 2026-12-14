@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -322,13 +321,6 @@ func (c *Client) downloadGeneratedVideo(ctx context.Context, videoURL, mimeType 
 		resolvedMIME = "video/mp4"
 	}
 	return llm.GeneratedVideo{Data: data, MIMEType: resolvedMIME, URL: videoURL}, nil
-}
-
-func videoExtension(mimeType string) string {
-	if exts, err := mime.ExtensionsByType(mimeType); err == nil && len(exts) > 0 {
-		return exts[0]
-	}
-	return ".mp4"
 }
 
 func applyImageExtraParams(params *sdk.ImageGenerateParams, extra map[string]any) {

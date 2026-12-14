@@ -17,8 +17,6 @@ import (
 	"manifold/internal/persistence"
 )
 
-type mcpServerResponse = mcpapi.ServerResponse
-
 type mcpOAuthStartRequest = mcpapi.OAuthStartRequest
 
 const (
@@ -49,10 +47,6 @@ func setMCPOAuthTempCookie(w http.ResponseWriter, name, value string, expires ti
 
 func clearMCPOAuthTempCookie(w http.ResponseWriter, name string, secure bool) {
 	setMCPOAuthTempCookie(w, name, "", time.Unix(0, 0), secure)
-}
-
-func requiresMCPOAuthPrompt(err error) bool {
-	return mcpapi.RequiresOAuthPrompt(err)
 }
 
 func (a *app) prepareMCPOAuthRedirect(w http.ResponseWriter, r *http.Request, userID int64, req mcpOAuthStartRequest) (string, int, error) {

@@ -1,9 +1,6 @@
 package agentd
 
 import (
-	"fmt"
-	"strings"
-
 	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/config"
 	"manifold/internal/llm"
@@ -31,16 +28,6 @@ func (a *app) resolveRequestInfoEnabled(requestInfoEnabled *bool) bool {
 	return config.RequestInfoEnabled(a.cfg.RequestInfoEnabled)
 }
 
-func combineUserPromptContext(parts ...string) string {
-	sections := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			sections = append(sections, trimmed)
-		}
-	}
-	return strings.Join(sections, "\n\n")
-}
-
 func (a *app) chatSummaryContextSize(configured int, model string) int {
 	return llm.ResolveContextWindow(model, firstPositiveInt(configured, a.cfg.Summary.ContextWindowTokens, a.cfg.SummaryContextWindowTokens))
 }
@@ -65,11 +52,4 @@ func withChatInputRequestTool(reg tools.Registry, enabled bool) tools.Registry {
 		reg = tools.NewRegistry()
 	}
 	return tools.NewOverlayRegistry(reg, inputrequesttool.New())
-}
-
-func chatModelLabel(name, model string) string {
-	if strings.TrimSpace(model) == "" {
-		return name
-	}
-	return fmt.Sprintf("%s:%s", name, model)
 }

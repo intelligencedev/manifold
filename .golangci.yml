@@ -6,6 +6,7 @@ linters:
     - govet
     - ineffassign
     - staticcheck
+    - unused
   settings:
     staticcheck:
       # Correctness checks only. The style checks (S, ST, QF) are not in use.

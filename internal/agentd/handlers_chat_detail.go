@@ -53,10 +53,6 @@ func (a *app) chatDetailAccess(w http.ResponseWriter, r *http.Request) (*int64, 
 	return userID, u, true
 }
 
-func parseChatSessionDetailPath(r *http.Request) (string, string, string, bool) {
-	return chatpkg.ParseDetailPath(r)
-}
-
 func setChatDetailCORSHeaders(w http.ResponseWriter, r *http.Request, subresource string) {
 	switch subresource {
 	case "messages":

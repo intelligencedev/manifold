@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -15,19 +14,11 @@ import (
 	"manifold/internal/durable"
 )
 
-type durableRetryRequest struct {
-	ResetCheckpoints bool `json:"reset_checkpoints,omitempty"`
-}
-
 func (a *app) durableTasksHandler() http.HandlerFunc {
 	return durableapi.TasksHandler(durableapi.Deps{
 		Client: a.durableClient, Store: a.durableStore, Registry: a.durableRegistry, RequireUserID: a.requireUserID,
 		AuthEnabled: func() bool { return a.cfg != nil && a.cfg.Auth.Enabled }, WriteJSON: writeJSON, WriteError: writeDurableError,
 	})
-}
-
-func durableTaskListFilterFromQuery(values url.Values) (durable.TaskListFilter, error) {
-	return durableapi.TaskListFilterFromQuery(values)
 }
 
 func durableTaskEventListFilterFromQuery(values url.Values) (durable.EventListFilter, error) {
@@ -88,20 +79,6 @@ func (a *app) durableTaskDetailHandler() http.HandlerFunc {
 			return a.durableClient.Retry(ctx, userID, taskID, resetCheckpoints)
 		},
 	})
-}
-
-func decodeDurableRetryRequest(w http.ResponseWriter, r *http.Request) (durableRetryRequest, bool) {
-	var req durableRetryRequest
-	if r.Body == nil || r.ContentLength == 0 {
-		return req, true
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	defer r.Body.Close()
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return durableRetryRequest{}, false
-	}
-	return req, true
 }
 
 func (a *app) cancelDurableTask(ctx context.Context, userID int64, taskID string) error {
@@ -199,25 +176,6 @@ func (a *app) serveDurableTaskEvents(w http.ResponseWriter, r *http.Request, use
 		"has_more_before": page.HasMoreBefore,
 		"has_more_after":  page.HasMoreAfter,
 	})
-}
-
-func parseDurableTaskPath(path string) (string, string, bool) {
-	trimmed := strings.Trim(strings.TrimPrefix(path, "/api/durable/tasks/"), "/")
-	if trimmed == "" || trimmed == path {
-		return "", "", false
-	}
-	parts := strings.Split(trimmed, "/")
-	if len(parts) > 2 || parts[0] == "" {
-		return "", "", false
-	}
-	taskID, err := url.PathUnescape(parts[0])
-	if err != nil || strings.TrimSpace(taskID) == "" {
-		return "", "", false
-	}
-	if len(parts) == 1 {
-		return taskID, "", true
-	}
-	return taskID, parts[1], true
 }
 
 func durableTaskStatusTerminal(status durable.TaskStatus) bool {

@@ -487,7 +487,7 @@ func TestStoreContractCreateWaitKeepsLiveWaitsAndRearmsCancelledOnes(t *testing.
 		assert.True(t, wakeAt.Equal(*created.WakeAt))
 		assert.Equal(t, created, mustGetWait(t, store, "wait-1"))
 
-		again, err := store.CreateWait(ctx, Wait{ID: "wait-1", TaskID: task.ID, RunID: "another-run", Kind: WaitKindEvent, EventName: "go"})
+		again, err := store.CreateWait(ctx, Wait{ID: "wait-1", TaskID: task.ID, RunID: run.ID, Kind: WaitKindEvent, EventName: "go"})
 		require.NoError(t, err)
 		assert.Equal(t, created, again, "a waiting wait is returned as it is")
 
@@ -497,11 +497,11 @@ func TestStoreContractCreateWaitKeepsLiveWaitsAndRearmsCancelledOnes(t *testing.
 		fired := mustGetWait(t, store, "wait-1")
 		assert.Equal(t, "fired", fired.Status)
 		assert.NotNil(t, fired.FiredAt)
-		again, err = store.CreateWait(ctx, Wait{ID: "wait-1", TaskID: task.ID, RunID: "another-run", Kind: WaitKindEvent, EventName: "go"})
+		_, second := claimQueue(t, store, task.Queue, "worker")
+		again, err = store.CreateWait(ctx, Wait{ID: "wait-1", TaskID: task.ID, RunID: second.ID, Kind: WaitKindEvent, EventName: "go"})
 		require.NoError(t, err)
 		assert.Equal(t, fired, again, "a fired wait stays fired, so a timeout remains visible")
 
-		_, second := claimQueue(t, store, task.Queue, "worker")
 		_, err = store.CreateWait(ctx, Wait{ID: "wait-2", TaskID: task.ID, RunID: second.ID, Kind: WaitKindEvent, EventName: "more"})
 		require.NoError(t, err)
 		require.NoError(t, store.CancelTask(ctx, contractUser, task.ID))

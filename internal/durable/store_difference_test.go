@@ -1,7 +1,6 @@
 package durable
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -117,21 +116,6 @@ func TestStoreDifferenceFailTask(t *testing.T) {
 	})
 }
 
-func TestStoreDifferenceMarkTaskWaitingOfAnUnknownTask(t *testing.T) {
-	t.Parallel()
-	eachLocalStore(t, func(t *testing.T, store Store) {
-		ctx := t.Context()
-		require.NoError(t, store.MarkTaskWaiting(ctx, "missing", "missing-run"))
-
-		invented, found, err := store.GetTask(ctx, 0, "missing")
-		require.NoError(t, err)
-		assert.Equal(t, perStore(t, store, true, false), found, "memory invents a record for the unknown task")
-		assert.Equal(t, perStore(t, store, TaskStatusWaiting, TaskStatus("")), invented.Status)
-		_, found = runRecord(t, store, "missing-run")
-		assert.Equal(t, perStore(t, store, true, false), found, "and one for the unknown attempt")
-	})
-}
-
 func TestStoreDifferenceFireDueTimersWithoutLimit(t *testing.T) {
 	t.Parallel()
 	const waits = 101
@@ -161,19 +145,6 @@ func TestStoreDifferenceClaimNextAndItsQueueArgument(t *testing.T) {
 	})
 }
 
-func TestStoreDifferenceHeartbeatOfAnUnknownAttempt(t *testing.T) {
-	t.Parallel()
-	eachLocalStore(t, func(t *testing.T, store Store) {
-		task, _ := spawnClaimed(t, store, SpawnRequest{Name: "probe", UserID: contractUser})
-		err := store.Heartbeat(t.Context(), task.ID, "missing-run", "worker", time.Now().Add(time.Minute))
-		if _, memory := store.(*MemoryStore); memory {
-			assert.ErrorIs(t, err, ErrTaskNotFound)
-			return
-		}
-		assert.NoError(t, err, "SQLite does not look at how many attempts a renewal touched")
-	})
-}
-
 func TestStoreDifferenceTrimmedArguments(t *testing.T) {
 	t.Parallel()
 	eachLocalStore(t, func(t *testing.T, store Store) {
@@ -199,38 +170,6 @@ func TestStoreDifferenceOffsetBeyondTheLastTask(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, page.Tasks)
 		assert.Equal(t, perStore(t, store, 2, 9), page.Offset, "memory reports the offset it clamped to, SQLite the one it was given")
-	})
-}
-
-func TestStoreDifferenceCheckpointOfAnUnknownTask(t *testing.T) {
-	t.Parallel()
-	eachLocalStore(t, func(t *testing.T, store Store) {
-		_, err := store.SaveCheckpoint(t.Context(), "missing", "step", []byte(`{}`))
-		if _, memory := store.(*MemoryStore); memory {
-			assert.NoError(t, err, "memory keeps a checkpoint for a task it does not have")
-			return
-		}
-		assert.Error(t, err, "SQLite refuses it through its foreign key")
-	})
-}
-
-// The memory store never looks at the context. SQLite does, so a write that a
-// worker issues while it shuts down is lost there and applied in memory.
-func TestStoreDifferenceWriteWithACancelledContext(t *testing.T) {
-	t.Parallel()
-	eachLocalStore(t, func(t *testing.T, store Store) {
-		task, run := spawnClaimed(t, store, SpawnRequest{Name: "probe", UserID: contractUser})
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-
-		err := store.CompleteTask(ctx, task.ID, run.ID, []byte(`{}`))
-
-		if _, memory := store.(*MemoryStore); memory {
-			assert.NoError(t, err)
-		} else {
-			assert.ErrorIs(t, err, context.Canceled)
-		}
-		assert.Equal(t, perStore(t, store, TaskStatusCompleted, TaskStatusRunning), mustGetTask(t, store, contractUser, task.ID).Status)
 	})
 }
 

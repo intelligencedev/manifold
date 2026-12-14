@@ -652,8 +652,9 @@ func TestCancelTaskTreeCancelsChildrenAndWaits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("spawn child: %v", err)
 	}
+	_, run := claimDefault(t, store, "worker")
 	waitID := "wait-parent-input"
-	if _, err := store.CreateWait(ctx, Wait{ID: waitID, TaskID: parent.TaskID, Kind: WaitKindEvent, EventName: "input", Status: "waiting"}); err != nil {
+	if _, err := store.CreateWait(ctx, Wait{ID: waitID, TaskID: parent.TaskID, RunID: run.ID, Kind: WaitKindEvent, EventName: "input", Status: "waiting"}); err != nil {
 		t.Fatalf("create wait: %v", err)
 	}
 	cancelledIDs, err := client.CancelTree(ctx, 14, parent.TaskID)

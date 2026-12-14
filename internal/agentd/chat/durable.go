@@ -19,36 +19,40 @@ import (
 // chat task. The composition root supplies lifecycle callbacks for its own
 // persistence and event concerns; this package owns the run sequencing.
 type DurableExecution struct {
-	Context        context.Context
-	Engine         *agent.Engine
-	Prompt         string
-	History        []llm.Message
-	Flush          func()
-	Start          func()
-	StartHeartbeat func() func()
-	HandleError    func(error) (map[string]any, error)
-	Complete       func(string, int64) (map[string]any, error)
+	Context     context.Context
+	Engine      *agent.Engine
+	Prompt      string
+	History     []llm.Message
+	Flush       func()
+	Start       func()
+	HandleError func(error) (map[string]any, error)
+	Complete    func(string, int64) (map[string]any, error)
 }
 
 // RunDurableTask runs the shared durable chat lifecycle. In particular, the
 // stream entry point is owned here so durable execution cannot drift from the
 // chat service boundary.
 func RunDurableTask(ctx context.Context, params map[string]any, build func(context.Context, map[string]any) (DurableExecution, error)) (map[string]any, error) {
+	if err := durable.CheckAttempt(ctx); err != nil {
+		return nil, err
+	}
 	exec, err := build(ctx, params)
 	if err != nil {
 		return nil, err
 	}
+	if err := durable.CheckAttempt(ctx); err != nil {
+		return nil, err
+	}
 	if exec.Flush != nil {
-		defer exec.Flush()
+		defer func() {
+			if durable.CheckAttempt(ctx) == nil {
+				exec.Flush()
+			}
+		}()
 	}
 	if exec.Start != nil {
 		exec.Start()
 	}
-	stopHeartbeat := func() {}
-	if exec.StartHeartbeat != nil {
-		stopHeartbeat = exec.StartHeartbeat()
-	}
-	defer stopHeartbeat()
 	if exec.Engine == nil {
 		err := errServiceUnavailable
 		if exec.HandleError != nil {
@@ -59,6 +63,9 @@ func RunDurableTask(ctx context.Context, params map[string]any, build func(conte
 	startedAt := time.Now()
 	result, err := exec.Engine.RunStream(exec.Context, exec.Prompt, exec.History)
 	durationMs := time.Since(startedAt).Milliseconds()
+	if ownerErr := durable.CheckAttempt(ctx); ownerErr != nil {
+		return nil, ownerErr
+	}
 	if err != nil {
 		if exec.HandleError != nil {
 			return exec.HandleError(err)

@@ -20,7 +20,7 @@ type Worker struct {
 	poll             time.Duration
 	queueConcurrency map[string]int
 	activeMu         sync.Mutex
-	active           map[string]context.CancelFunc
+	active           map[string]map[string]context.CancelFunc
 	cancel           context.CancelFunc
 	done             chan struct{}
 }
@@ -50,7 +50,7 @@ func NewWorker(store Store, client *Client, registry *Registry, opts WorkerOptio
 	if poll <= 0 {
 		poll = 500 * time.Millisecond
 	}
-	return &Worker{store: store, client: client, registry: registry, workerID: workerID, lease: lease, poll: poll, queueConcurrency: normalizeQueueConcurrency(opts.QueueConcurrency), active: map[string]context.CancelFunc{}}
+	return &Worker{store: store, client: client, registry: registry, workerID: workerID, lease: lease, poll: poll, queueConcurrency: normalizeQueueConcurrency(opts.QueueConcurrency), active: map[string]map[string]context.CancelFunc{}}
 }
 
 func (w *Worker) Start(ctx context.Context) {
@@ -141,23 +141,33 @@ func (w *Worker) runOnce(ctx context.Context, queues []string) error {
 	}
 	tc := TaskContext{Task: task, Run: run, Store: w.store, Client: w.client}
 	taskCtx, cancelTask := context.WithCancel(ctx)
-	unregister := w.registerActive(task.ID, cancelTask)
+	unregister := w.registerActive(task.ID, run.ID, cancelTask)
 	defer unregister()
 	defer cancelTask()
-	stopWatcher := w.watchTaskCancellation(taskCtx, task.UserID, task.ID, cancelTask)
-	defer stopWatcher()
-
 	runCtx := WithTaskContext(taskCtx, tc)
-	result, runErr := spec.Fn(runCtx, cloneMap(task.Params))
+	result, runErr := func() (map[string]any, error) {
+		stopWatcher := w.watchAttempt(runCtx, tc, cancelTask)
+		defer stopWatcher()
+		return spec.Fn(runCtx, cloneMap(task.Params))
+	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if runErr != nil {
 		if errors.Is(runErr, ErrSuspended) {
 			if w.taskWasCancelled(ctx, task) {
-				return w.store.CancelTask(ctx, task.UserID, task.ID)
+				return nil
 			}
 			return w.store.MarkTaskWaiting(ctx, task.ID, run.ID)
 		}
-		if errors.Is(runErr, ErrCancelled) || w.taskWasCancelled(ctx, task) && errors.Is(runErr, context.Canceled) {
-			return w.store.CancelTask(ctx, task.UserID, task.ID)
+		if errors.Is(runErr, context.Canceled) && w.taskWasCancelled(ctx, task) {
+			return nil
+		}
+		if errors.Is(runErr, ErrCancelled) {
+			if w.taskWasCancelled(ctx, task) {
+				return nil
+			}
+			return w.store.CancelTask(runCtx, task.UserID, task.ID)
 		}
 		next := nextAttemptAt(task.RetryPolicy, run.Attempt)
 		failure, _ := json.Marshal(map[string]any{"error": runErr.Error()})
@@ -248,28 +258,28 @@ func (w *Worker) CancelTask(ctx context.Context, userID int64, taskID string) er
 	return nil
 }
 
-func (w *Worker) registerActive(taskID string, cancel context.CancelFunc) func() {
-	if w == nil || cancel == nil {
-		return func() {}
-	}
+func (w *Worker) registerActive(taskID, runID string, cancel context.CancelFunc) func() {
 	w.activeMu.Lock()
-	w.active[taskID] = cancel
+	if w.active[taskID] == nil {
+		w.active[taskID] = map[string]context.CancelFunc{}
+	}
+	w.active[taskID][runID] = cancel
 	w.activeMu.Unlock()
 	return func() {
 		w.activeMu.Lock()
-		delete(w.active, taskID)
+		delete(w.active[taskID], runID)
+		if len(w.active[taskID]) == 0 {
+			delete(w.active, taskID)
+		}
 		w.activeMu.Unlock()
 	}
 }
 
 func (w *Worker) cancelActive(taskIDs []string) {
-	if w == nil || len(taskIDs) == 0 {
-		return
-	}
 	w.activeMu.Lock()
-	cancels := make([]context.CancelFunc, 0, len(taskIDs))
+	var cancels []context.CancelFunc
 	for _, taskID := range taskIDs {
-		if cancel := w.active[taskID]; cancel != nil {
+		for _, cancel := range w.active[taskID] {
 			cancels = append(cancels, cancel)
 		}
 	}
@@ -279,26 +289,38 @@ func (w *Worker) cancelActive(taskIDs []string) {
 	}
 }
 
-func (w *Worker) watchTaskCancellation(ctx context.Context, userID int64, taskID string, cancel context.CancelFunc) func() {
-	stop := make(chan struct{})
+// One watcher per claimed attempt renews all handler types. Stopping it
+// interrupts any pending database call and waits for the goroutine to exit.
+func (w *Worker) watchAttempt(ctx context.Context, tc TaskContext, cancelTask context.CancelFunc) func() {
+	watch, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
 	go func() {
-		ticker := time.NewTicker(w.poll)
-		defer ticker.Stop()
-		defer cancel()
+		defer close(done)
+		poll := time.NewTicker(w.poll)
+		defer poll.Stop()
+		renew := time.NewTicker(max(w.lease/3, time.Nanosecond))
+		defer renew.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-watch.Done():
 				return
-			case <-stop:
-				return
-			case <-ticker.C:
-				if w.taskIDWasCancelled(userID, taskID) {
+			case <-poll.C:
+				task, found, err := w.store.GetTask(watch, tc.Task.UserID, tc.Task.ID)
+				if err == nil && (!found || task.Status != TaskStatusRunning || task.Attempt != tc.Run.Attempt) {
+					cancelTask()
+					return
+				}
+			case <-renew.C:
+				if err := Heartbeat(watch, w.lease); err != nil {
+					if watch.Err() == nil {
+						cancelTask()
+					}
 					return
 				}
 			}
 		}
 	}()
-	return func() { close(stop) }
+	return func() { stop(); <-done }
 }
 
 func (w *Worker) taskWasCancelled(ctx context.Context, task Task) bool {
@@ -310,16 +332,6 @@ func (w *Worker) taskWasCancelled(ctx context.Context, task Task) bool {
 	}
 	latest, found, err := w.store.GetTask(ctx, task.UserID, task.ID)
 	return err == nil && found && latest.Status == TaskStatusCancelled
-}
-
-func (w *Worker) taskIDWasCancelled(userID int64, taskID string) bool {
-	if w == nil || w.store == nil {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	task, found, err := w.store.GetTask(ctx, userID, taskID)
-	return err == nil && found && task.Status == TaskStatusCancelled
 }
 
 func nextAttemptAt(policy RetryPolicy, attempt int) time.Time {

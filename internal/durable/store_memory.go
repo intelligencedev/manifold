@@ -35,9 +35,14 @@ func (s *MemoryStore) Init(context.Context) error { return nil }
 
 func (s *MemoryStore) Close() {}
 
-func (s *MemoryStore) SpawnTask(_ context.Context, req SpawnRequest) (Task, bool, error) {
+func (s *MemoryStore) SpawnTask(ctx context.Context, req SpawnRequest) (Task, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if tc, ok := FromContext(ctx); ok {
+		if err := s.checkWriterLocked(ctx, tc.Task.ID); err != nil {
+			return Task{}, false, err
+		}
+	}
 	req.Queue = normalizeQueue(req.Queue)
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" {
@@ -185,17 +190,20 @@ func (s *MemoryStore) collectTaskEvents(taskID string) []Event {
 	return out
 }
 
-func (s *MemoryStore) AppendTaskEvent(_ context.Context, taskID string, name string, payload map[string]any) (Event, error) {
-	return s.appendTaskEvent(taskID, "", name, payload)
+func (s *MemoryStore) AppendTaskEvent(ctx context.Context, taskID string, name string, payload map[string]any) (Event, error) {
+	return s.appendTaskEvent(ctx, taskID, "", name, payload)
 }
 
-func (s *MemoryStore) AppendTaskEventOnce(_ context.Context, taskID string, eventKey string, name string, payload map[string]any) (Event, error) {
-	return s.appendTaskEvent(taskID, strings.TrimSpace(eventKey), name, payload)
+func (s *MemoryStore) AppendTaskEventOnce(ctx context.Context, taskID string, eventKey string, name string, payload map[string]any) (Event, error) {
+	return s.appendTaskEvent(ctx, taskID, strings.TrimSpace(eventKey), name, payload)
 }
 
-func (s *MemoryStore) appendTaskEvent(taskID string, eventKey string, name string, payload map[string]any) (Event, error) {
+func (s *MemoryStore) appendTaskEvent(ctx context.Context, taskID string, eventKey string, name string, payload map[string]any) (Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.checkWriterLocked(ctx, taskID); err != nil {
+		return Event{}, err
+	}
 	task, ok := s.tasks[taskID]
 	if !ok {
 		return Event{}, ErrTaskNotFound
@@ -296,19 +304,22 @@ func (s *MemoryStore) ClaimNext(_ context.Context, queues []string, workerID str
 	return cloneTask(task), run, true, nil
 }
 
-func (s *MemoryStore) Heartbeat(_ context.Context, taskID, runID, workerID string, leaseUntil time.Time) error {
+func (s *MemoryStore) Heartbeat(ctx context.Context, taskID, runID, workerID string, leaseUntil time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	run, ok := s.runs[runID]
-	if !ok || run.TaskID != taskID || run.WorkerID != workerID {
-		return ErrTaskNotFound
+	_, run, err := s.activeRunLocked(ctx, taskID, runID)
+	if err != nil {
+		return err
+	}
+	if run.WorkerID != workerID {
+		return ErrStaleRun
 	}
 	run.LeaseUntil = leaseUntil.UTC()
 	s.runs[runID] = run
 	return nil
 }
 
-func (s *MemoryStore) activeRunLocked(taskID, runID string) (Task, Run, error) {
+func (s *MemoryStore) activeRunLocked(ctx context.Context, taskID, runID string) (Task, Run, error) {
 	task, ok := s.tasks[taskID]
 	if !ok {
 		return Task{}, Run{}, ErrTaskNotFound
@@ -320,14 +331,14 @@ func (s *MemoryStore) activeRunLocked(taskID, runID string) (Task, Run, error) {
 	if !ok || run.TaskID != taskID || run.Status != RunStatusRunning || task.Status != TaskStatusRunning {
 		return Task{}, Run{}, ErrStaleRun
 	}
-	return task, run, nil
+	return task, run, validateLease(ctx, taskID, runID, run.WorkerID, run.LeaseUntil)
 }
 
-func (s *MemoryStore) CompleteTask(_ context.Context, taskID, runID string, result json.RawMessage) error {
+func (s *MemoryStore) CompleteTask(ctx context.Context, taskID, runID string, result json.RawMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
-	task, run, err := s.activeRunLocked(taskID, runID)
+	task, run, err := s.activeRunLocked(ctx, taskID, runID)
 	if err != nil {
 		return err
 	}
@@ -344,11 +355,11 @@ func (s *MemoryStore) CompleteTask(_ context.Context, taskID, runID string, resu
 	return nil
 }
 
-func (s *MemoryStore) FailTask(_ context.Context, taskID, runID string, failure json.RawMessage, errText string, nextAttemptAt time.Time) error {
+func (s *MemoryStore) FailTask(ctx context.Context, taskID, runID string, failure json.RawMessage, errText string, nextAttemptAt time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
-	task, run, err := s.activeRunLocked(taskID, runID)
+	task, run, err := s.activeRunLocked(ctx, taskID, runID)
 	if err != nil {
 		return err
 	}
@@ -376,12 +387,14 @@ func (s *MemoryStore) FailTask(_ context.Context, taskID, runID string, failure 
 	return nil
 }
 
-func (s *MemoryStore) MarkTaskWaiting(_ context.Context, taskID, runID string) error {
+func (s *MemoryStore) MarkTaskWaiting(ctx context.Context, taskID, runID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
-	run := s.runs[runID]
-	task := s.tasks[taskID]
+	task, run, err := s.activeRunLocked(ctx, taskID, runID)
+	if err != nil {
+		return err
+	}
 	if s.wakeFiredDuringRunLocked(taskID, run) {
 		// A wake-up landed while this run was still executing. The waker could
 		// not requeue the task (it was still "running"), so parking it now
@@ -424,14 +437,17 @@ func (s *MemoryStore) wakeFiredDuringRunLocked(taskID string, run Run) bool {
 	return false
 }
 
-func (s *MemoryStore) CancelTask(_ context.Context, userID int64, taskID string) error {
-	_, err := s.CancelTaskTree(context.Background(), userID, taskID)
+func (s *MemoryStore) CancelTask(ctx context.Context, userID int64, taskID string) error {
+	_, err := s.CancelTaskTree(ctx, userID, taskID)
 	return err
 }
 
-func (s *MemoryStore) CancelTaskTree(_ context.Context, userID int64, taskID string) ([]string, error) {
+func (s *MemoryStore) CancelTaskTree(ctx context.Context, userID int64, taskID string) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.checkWriterLocked(ctx, taskID); err != nil {
+		return nil, err
+	}
 	taskIDs, err := s.cancelTaskTreeLocked(userID, taskID)
 	if err != nil {
 		return nil, err
@@ -561,9 +577,15 @@ func (s *MemoryStore) GetCheckpoint(_ context.Context, taskID, stepKey string) (
 	return append(json.RawMessage(nil), raw...), true, nil
 }
 
-func (s *MemoryStore) SaveCheckpoint(_ context.Context, taskID, stepKey string, value json.RawMessage) (json.RawMessage, error) {
+func (s *MemoryStore) SaveCheckpoint(ctx context.Context, taskID, stepKey string, value json.RawMessage) (json.RawMessage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, ok := s.tasks[taskID]; !ok {
+		return nil, ErrTaskNotFound
+	}
+	if err := s.checkWriterLocked(ctx, taskID); err != nil {
+		return nil, err
+	}
 	key := checkpointKey(taskID, stepKey)
 	if existing, ok := s.checkpoints[key]; ok {
 		return append(json.RawMessage(nil), existing...), nil
@@ -572,9 +594,12 @@ func (s *MemoryStore) SaveCheckpoint(_ context.Context, taskID, stepKey string, 
 	return append(json.RawMessage(nil), value...), nil
 }
 
-func (s *MemoryStore) CreateWait(_ context.Context, wait Wait) (Wait, error) {
+func (s *MemoryStore) CreateWait(ctx context.Context, wait Wait) (Wait, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, _, err := s.activeRunLocked(ctx, wait.TaskID, wait.RunID); err != nil {
+		return Wait{}, err
+	}
 	now := time.Now().UTC()
 	wait.CreatedAt = now
 	if existing, ok := s.waits[wait.ID]; ok {

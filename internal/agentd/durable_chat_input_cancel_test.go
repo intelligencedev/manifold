@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"manifold/internal/agent/inputrequest"
 	"manifold/internal/durable"
@@ -111,7 +112,11 @@ func TestDurableChatEventWriterReplaysCancelledInputRequest(t *testing.T) {
 	app, task := spawnDurableChatTestRun(t, store)
 
 	request := inputrequest.Request{ID: "req-open", Question: "Approve command execution: ls"}
-	taskCtx := durable.WithTaskContext(ctx, durable.TaskContext{Task: task, Store: store, Client: app.durableClient})
+	_, run, ok, err := store.ClaimNext(ctx, []string{task.Queue}, "worker", time.Minute)
+	if err != nil || !ok {
+		t.Fatalf("claim: %v, %v", ok, err)
+	}
+	taskCtx := durable.WithTaskContext(ctx, durable.TaskContext{Task: task, Run: run, Store: store, Client: app.durableClient})
 
 	writer := newDurableChatEventWriter(taskCtx, task.ID, "session-1")
 	writer.write(inputRequestEventPayload(request, "session-1", task.ID))
@@ -152,4 +157,25 @@ func chatInputRequestEvents(t *testing.T, store durable.Store, taskID, requestID
 		}
 	}
 	return matched
+}
+
+func TestCancelledAttemptCannotStartPulseOrChat(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store := durable.NewMemoryStore()
+	app, task := spawnDurableChatTestRun(t, store)
+	_, run, ok, err := store.ClaimNext(ctx, []string{task.Queue}, "worker", time.Minute)
+	if err != nil || !ok {
+		t.Fatalf("claim: %v, %v", ok, err)
+	}
+	attempt := durable.WithTaskContext(ctx, durable.TaskContext{Task: task, Run: run, Store: store})
+	if err := store.CancelTask(ctx, task.UserID, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.runDurablePulseTask(attempt, nil); err != durable.ErrCancelled {
+		t.Fatalf("pulse got %v", err)
+	}
+	if _, err := app.runDurableChatTask(attempt, nil); err != durable.ErrCancelled {
+		t.Fatalf("chat got %v", err)
+	}
 }

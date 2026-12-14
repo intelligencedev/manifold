@@ -94,9 +94,8 @@ func (a *app) runDurableChatTask(ctx context.Context, params map[string]any) (ma
 			Flush: func() {
 				a.flushStreamActivities(context.WithoutCancel(ctx), exec.prepared.exec.RunRequest, exec.prepared.exec.UserID, exec.activityCollector)
 			},
-			Start:          func() { a.startDurableChatExecution(exec) },
-			StartHeartbeat: func() func() { return startDurableChatHeartbeat(exec.runCtx) },
-			HandleError:    func(err error) (map[string]any, error) { return a.handleDurableChatRunError(exec, err) },
+			Start:       func() { a.startDurableChatExecution(exec) },
+			HandleError: func(err error) (map[string]any, error) { return a.handleDurableChatRunError(exec, err) },
 			Complete: func(result string, durationMs int64) (map[string]any, error) {
 				return a.completeDurableChatRun(context.WithoutCancel(ctx), exec, result, durationMs)
 			},
@@ -394,25 +393,4 @@ func (a *app) chatUserIDPtr(userID int64) *int64 {
 		return &out
 	}
 	return nil
-}
-
-func startDurableChatHeartbeat(ctx context.Context) func() {
-	stop := make(chan struct{})
-	go func() {
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-stop:
-				return
-			case <-ticker.C:
-				if err := durable.Heartbeat(ctx, 5*time.Minute); err != nil {
-					log.Warn().Err(err).Msg("durable_chat_heartbeat_failed")
-				}
-			}
-		}
-	}()
-	return func() { close(stop) }
 }

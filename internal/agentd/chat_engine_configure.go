@@ -1,8 +1,6 @@
 package agentd
 
 import (
-	"sync"
-
 	"manifold/internal/agent"
 	chatpkg "manifold/internal/agentd/chat"
 )
@@ -19,15 +17,6 @@ func (a *app) attachChatEngineRuntime(cfg chatEngineAttachConfig) {
 				return
 			}
 			configureCommonStreamCallbacks(eng, stream, thoughtSummary, summaryEvents)
-		},
-		ConfigureTracer: func(tracer agent.AgentTracer, mutex *sync.Mutex, onTrace func(agent.AgentTrace)) agent.AgentTracer {
-			streamTracer, ok := tracer.(*agentStreamTracer)
-			if !ok {
-				return tracer
-			}
-			streamTracer.mu = mutex
-			streamTracer.onTrace = onTrace
-			return streamTracer
 		},
 		AttachCapture: attachLLMRequestCapture,
 	}, cfg)

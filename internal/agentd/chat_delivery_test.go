@@ -1,0 +1,118 @@
+package agentd
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"manifold/internal/agent"
+	"manifold/internal/durable"
+
+	"github.com/stretchr/testify/require"
+)
+
+type closedStream struct {
+	*httptest.ResponseRecorder
+	writes, flushes  int
+	short, failFlush bool
+}
+
+func (s *closedStream) Write(buf []byte) (int, error) {
+	s.writes++
+	if s.short {
+		return len(buf) - 1, nil
+	}
+	if s.failFlush {
+		return s.ResponseRecorder.Write(buf)
+	}
+	return 0, io.ErrClosedPipe
+}
+func (s *closedStream) FlushError() error {
+	s.flushes++
+	return errors.New("private transport failure")
+}
+
+func TestChatStreamStopsAtFirstDisconnect(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		short, flush bool
+	}{
+		{"write", false, false}, {"short", true, false}, {"flush", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			httpWriter := &closedStream{ResponseRecorder: httptest.NewRecorder(), short: tc.short, failFlush: tc.flush}
+			stream, err := newChatSSEWriter(httpWriter)
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			stream.cancel = cancel
+			var wg sync.WaitGroup
+			for range 10 {
+				wg.Go(func() { stream.write(map[string]string{"type": "delta"}) })
+				wg.Go(func() { stream.writeText(": keepalive\n\n") })
+			}
+			wg.Wait()
+			require.ErrorIs(t, ctx.Err(), context.Canceled)
+			require.Equal(t, 1, httpWriter.writes)
+			if tc.flush {
+				require.Equal(t, 1, httpWriter.flushes)
+			} else {
+				require.Zero(t, httpWriter.flushes)
+			}
+		})
+	}
+}
+
+func TestChatStreamTraceFrame(t *testing.T) {
+	t.Parallel()
+	rec := httptest.NewRecorder()
+	writer, err := newChatSSEWriter(rec)
+	require.NoError(t, err)
+	writer.write(map[string]any{"type": "unencodable", "data": make(chan int)})
+	var got []agent.AgentTrace
+	tracer := agentStreamTracer{writer: writer}
+	tracer.onTrace = func(event agent.AgentTrace) { got = append(got, event) }
+	event := agent.AgentTrace{Team: "ops", Agent: "lead", Type: "agent_delta", Depth: 1, CallID: "call", Content: "hello\nworld", ParentCallID: "parent"}
+	tracer.Trace(event)
+	require.Equal(t, []agent.AgentTrace{event}, got)
+	frames := chatFrames(t, rec.Body.String())
+	require.Len(t, frames, 1)
+	require.Equal(t, event.Content, frames[0]["content"])
+	require.Equal(t, "ops", frames[0]["team"])
+	require.Equal(t, "parent", frames[0]["parent_call_id"])
+	require.EqualValues(t, 1, frames[0]["depth"])
+}
+
+func TestSameAttemptKeepsOneFinalAndAllDeltas(t *testing.T) {
+	t.Parallel()
+	store := durable.NewMemoryStore()
+	a, task := spawnDurableChatTestRun(t, store)
+	ctx := t.Context()
+	claimed, run, ok, err := store.ClaimNext(ctx, []string{task.Queue}, "worker", time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	writer := newDurableChatEventWriter(durable.WithTaskContext(ctx, durable.TaskContext{Task: claimed, Run: run, Store: store, Client: a.durableClient}), task.ID, "session")
+	writer.write(map[string]any{"type": "bad", "data": make(chan int)})
+	for range 2 {
+		writer.write(map[string]string{"type": "delta", "data": "ha"})
+	}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() { writer.write(buildChatStreamFinalPayload("haha", 41)) })
+	}
+	wg.Wait()
+	events, _, _, err := store.ListTaskEvents(ctx, task.UserID, task.ID, 0)
+	require.NoError(t, err)
+	var kinds []string
+	for _, event := range events {
+		if payload, ok := durableChatEventPayload(event); ok {
+			kinds = append(kinds, durableChatPayloadString(payload, "type"))
+		}
+	}
+	require.Equal(t, []string{"delta", "delta", "final"}, kinds)
+}

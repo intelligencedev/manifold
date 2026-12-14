@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +13,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
-	"manifold/internal/agent"
 	"manifold/internal/agent/inputrequest"
 	"manifold/internal/durable"
 	"manifold/internal/fleet"
@@ -25,15 +25,15 @@ type durableChatEventWriter struct {
 	sessionID string
 	mu        sync.Mutex
 	nextKey   int64
-	prior     map[string]struct{}
+	prior     map[[sha256.Size]byte]struct{}
 }
 
 func newDurableChatEventWriter(ctx context.Context, taskID, sessionID string) *durableChatEventWriter {
-	writer := &durableChatEventWriter{ctx: ctx, taskID: strings.TrimSpace(taskID), sessionID: strings.TrimSpace(sessionID), prior: map[string]struct{}{}}
+	writer := &durableChatEventWriter{ctx: ctx, taskID: strings.TrimSpace(taskID), sessionID: strings.TrimSpace(sessionID), prior: map[[sha256.Size]byte]struct{}{}}
 	if tc, ok := durable.FromContext(ctx); ok && tc.Store != nil {
 		events, _, _, err := tc.Store.ListTaskEvents(ctx, tc.Task.UserID, tc.Task.ID, 0)
 		if err == nil {
-			requestFingerprints := map[string]string{}
+			requestFingerprints := map[string][sha256.Size]byte{}
 			for _, event := range events {
 				if event.Sequence > writer.nextKey {
 					writer.nextKey = event.Sequence
@@ -65,32 +65,43 @@ func (w *durableChatEventWriter) write(payload any) {
 	if w == nil {
 		return
 	}
-	eventPayload := durableChatPayloadMap(durableChatJSONSafe(payload))
+	eventPayload, err := encodeChatEvent(durableChatJSONSafe(payload))
+	if err != nil {
+		log.Warn().Msg("durable_chat_event_encoding_failed")
+		return
+	}
 	if strings.TrimSpace(w.sessionID) != "" {
 		eventPayload["session_id"] = w.sessionID
 	}
 	if strings.TrimSpace(w.taskID) != "" {
 		eventPayload["run_id"] = w.taskID
 	}
-	fingerprint := durableChatEventFingerprint(eventPayload)
-	if typ, _ := eventPayload["type"].(string); typ != "delta" {
-		w.mu.Lock()
+	typ := durableChatPayloadString(eventPayload, "type")
+	name := "chat.event"
+	if typ != "" {
+		name = "chat." + typ
+	}
+	// Keep sequence allocation and insertion in the same order. Distinct
+	// deltas can have identical content and must never be coalesced.
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var fingerprint [sha256.Size]byte
+	if typ != "delta" {
+		fingerprint = durableChatEventFingerprint(eventPayload)
 		if _, ok := w.prior[fingerprint]; ok {
-			w.mu.Unlock()
 			return
 		}
-		w.mu.Unlock()
 	}
-	w.mu.Lock()
 	w.nextKey++
 	eventKey := fmt.Sprintf("event:%012d", w.nextKey)
-	w.mu.Unlock()
-	name := "chat.event"
-	if typ, _ := eventPayload["type"].(string); strings.TrimSpace(typ) != "" {
-		name = "chat." + strings.TrimSpace(typ)
+	if _, err := durable.RecordEventOnce(w.ctx, eventKey, name, map[string]any{"event": eventPayload}); err != nil {
+		log.Warn().Msg("durable_chat_record_event_failed")
+		return
 	}
-	if _, err := durable.RecordEventOnce(w.ctx, eventKey, name, map[string]any{"event": durableChatJSONSafe(eventPayload)}); err != nil {
-		log.Warn().Err(err).Str("task_id", w.taskID).Str("event", name).Msg("durable_chat_record_event_failed")
+	// Retried final callbacks within this attempt share the replay identity.
+	// Publish only after the store acknowledged the insert.
+	if typ == "final" {
+		w.prior[fingerprint] = struct{}{}
 	}
 }
 
@@ -99,28 +110,6 @@ func (w *durableChatEventWriter) writeText(string) {}
 func (w *durableChatEventWriter) Write(payload any) { w.write(payload) }
 
 func (w *durableChatEventWriter) WriteText(text string) { w.writeText(text) }
-
-type durableAgentTracer struct {
-	writer  *durableChatEventWriter
-	onTrace func(agent.AgentTrace)
-}
-
-func (t durableAgentTracer) Trace(ev agent.AgentTrace) {
-	if t.onTrace != nil {
-		t.onTrace(ev)
-	}
-	if t.writer == nil {
-		return
-	}
-	t.writer.write(map[string]any{
-		"type": ev.Type, "agent": ev.Agent, "team": ev.Team, "model": ev.Model,
-		"call_id": ev.CallID, "parent_call_id": ev.ParentCallID, "depth": ev.Depth,
-		"role": ev.Role, "content": ev.Content, "title": ev.Title,
-		"tool_name": ev.ToolName, "tool_title": ev.ToolTitle, "args": ev.Args,
-		"data": ev.Data, "tool_id": ev.ToolID, "error": ev.Error,
-		"thought_summary": ev.ThoughtSummary,
-	})
-}
 
 type durableInputRequester struct {
 	writer  *durableChatEventWriter
@@ -182,18 +171,26 @@ func durableChatEventPayload(event durable.Event) (map[string]any, bool) {
 }
 
 func durableChatPayloadMap(payload any) map[string]any {
-	raw, err := json.Marshal(payload)
+	out, err := encodeChatEvent(payload)
 	if err != nil {
 		return map[string]any{"type": "event"}
 	}
+	return out
+}
+
+func encodeChatEvent(payload any) (map[string]any, error) {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
 	var out map[string]any
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return map[string]any{"type": "event", "data": string(raw)}
+		return map[string]any{"type": "event", "data": string(raw)}, nil
 	}
 	if out == nil {
 		out = map[string]any{"type": "event"}
 	}
-	return out
+	return out, nil
 }
 
 func durableChatJSONSafe(value any) any {
@@ -300,7 +297,7 @@ func durableChatSafeRawMessage(raw json.RawMessage) any {
 	return trimmed
 }
 
-func durableChatEventFingerprint(payload map[string]any) string {
+func durableChatEventFingerprint(payload map[string]any) [sha256.Size]byte {
 	clone := make(map[string]any, len(payload))
 	for key, value := range payload {
 		if key != "sequence" {
@@ -310,6 +307,7 @@ func durableChatEventFingerprint(payload map[string]any) string {
 	if typ, _ := clone["type"].(string); typ == "input_request" {
 		delete(clone, "created_at")
 	}
+	// The replay index retains fixed-size keys, never copies of chat messages.
 	raw, _ := json.Marshal(clone)
-	return string(raw)
+	return sha256.Sum256(raw)
 }

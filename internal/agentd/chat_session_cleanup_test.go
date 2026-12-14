@@ -185,7 +185,7 @@ func TestEphemeralChatExecutionRemovesTemporaryFolder(t *testing.T) {
 				a.recorder = records
 				exec := chatExecutionRequest{RunID: "test-run", RunContext: ctx, Engine: engine, RunRequest: chatRunRequest{SessionID: "session", Prompt: "hello", ProjectID: project.ID, EphemeralSession: true}}
 				if stream {
-					a.executeStreamChat(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil), exec, chatStreamOptions{Tracer: &agentStreamTracer{}})
+					a.executeStreamChat(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", nil), exec, chatStreamOptions{})
 				} else {
 					_, err = a.executeInternalJSONChat(ctx, exec, chatJSONOptions{})
 					if failed {

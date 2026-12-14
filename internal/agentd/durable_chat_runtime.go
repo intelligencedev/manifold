@@ -139,7 +139,7 @@ func (a *app) configureDurableChatEngine(task durable.Task, prepared durableChat
 		StreamWriter:       writer,
 		EmitThoughtSummary: prepared.streamOpts.EmitThoughtSummary,
 		EmitSummaryEvents:  prepared.streamOpts.EmitSummaryEvents,
-		Tracer:             durableAgentTracer{writer: writer, onTrace: onTrace},
+		Tracer:             agentStreamTracer{writer: writer, onTrace: onTrace},
 		Checkpointer:       durableRunCheckpointer{},
 		UserID:             task.UserID,
 		SetUserID:          true,

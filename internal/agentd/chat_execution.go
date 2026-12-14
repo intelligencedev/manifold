@@ -4,11 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -35,7 +32,6 @@ type chatStreamOptions struct {
 	TimeoutSeconds     int
 	StoreModel         string
 	InitialSummary     *agentmemory.SummaryResult
-	Tracer             *agentStreamTracer
 }
 
 type chatJSONOptions struct {
@@ -46,47 +42,6 @@ type chatJSONOptions struct {
 }
 
 const defaultImagePromptSize = "1K"
-
-type chatSSEWriter struct {
-	w  io.Writer
-	fl http.Flusher
-	mu sync.Mutex
-}
-
-type chatEventWriter interface {
-	write(payload any)
-	writeText(text string)
-}
-
-func newChatSSEWriter(w http.ResponseWriter) (*chatSSEWriter, error) {
-	fl, ok := w.(http.Flusher)
-	if !ok {
-		return nil, fmt.Errorf("streaming not supported")
-	}
-	return &chatSSEWriter{w: w, fl: fl}, nil
-}
-
-func (s *chatSSEWriter) write(payload any) {
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	fmt.Fprintf(s.w, "data: %s\n\n", b)
-	s.fl.Flush()
-}
-
-func (s *chatSSEWriter) writeText(text string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	fmt.Fprint(s.w, text)
-	s.fl.Flush()
-}
-
-func (s *chatSSEWriter) Write(payload any) { s.write(payload) }
-
-func (s *chatSSEWriter) WriteText(text string) { s.writeText(text) }
 
 type chatTurnCollector struct {
 	baseDir      string
@@ -614,18 +569,27 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 	activityCollector := a.newStreamActivityCollector(req, runID, userID)
 	r = r.WithContext(signals.WithCorrelation(r.Context(), signals.CorrelationFrom(runCtx)))
 	defer a.flushStreamActivities(r.Context(), req, userID, activityCollector)
+	ctx, cancel, dur := a.streamExecutionContext(streamExecutionContextRequest{
+		RunContext: runCtx,
+		Request:    req,
+		Engine:     eng,
+		Stream:     stream,
+		Options:    opts,
+		RunID:      runID,
+		UserID:     userID,
+	})
+	defer cancel()
+	stream.cancel = cancel
+	var onTrace func(agent.AgentTrace)
+	if activityCollector != nil {
+		onTrace = activityCollector.Handle
+	}
 	a.attachChatEngineRuntime(chatEngineAttachConfig{
 		Engine:             eng,
 		StreamWriter:       stream,
 		EmitThoughtSummary: opts.EmitThoughtSummary,
 		EmitSummaryEvents:  opts.EmitSummaryEvents,
-		Tracer:             opts.Tracer,
-		TracerMutex:        &stream.mu,
-		Activity: func(ev agent.AgentTrace) {
-			if activityCollector != nil {
-				activityCollector.Handle(ev)
-			}
-		},
+		Tracer:             agentStreamTracer{writer: stream, onTrace: onTrace},
 		Capture: llmRequestCaptureConfig{
 			SessionID:           req.SessionID,
 			UserID:              userID,
@@ -645,16 +609,6 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 	a.publishChatRunEvent(fleet.EventRunStarted, runID, req, userID, req.Prompt)
 	writeInitialSummaryEvent(stream, opts.InitialSummary)
 
-	ctx, cancel, dur := a.streamExecutionContext(streamExecutionContextRequest{
-		RunContext: runCtx,
-		Request:    req,
-		Engine:     eng,
-		Stream:     stream,
-		Options:    opts,
-		RunID:      runID,
-		UserID:     userID,
-	})
-	defer cancel()
 	logChatRunTimeout(opts.Endpoint, true, dur)
 
 	stopKeepalive := startStreamKeepalive(ctx, stream, opts.KeepAlive)

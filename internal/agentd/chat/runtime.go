@@ -1,8 +1,6 @@
 package chat
 
 import (
-	"sync"
-
 	"manifold/internal/agent"
 	"manifold/internal/fleet"
 	persist "manifold/internal/persistence"
@@ -36,12 +34,10 @@ type EngineAttachConfig struct {
 	EmitSummaryEvents  bool
 	Fleet              FleetCallbackRequest
 	Tracer             agent.AgentTracer
-	TracerMutex        *sync.Mutex
 	Checkpointer       agent.RunCheckpointer
 	UserID             int64
 	SetUserID          bool
 	Capture            CaptureConfig
-	Activity           func(agent.AgentTrace)
 }
 
 // RuntimeDeps contains the application callbacks needed for the few runtime
@@ -50,7 +46,6 @@ type RuntimeDeps struct {
 	FleetBus                 *fleet.Bus
 	LLMRequestStore          persist.LLMRequestStore
 	ConfigureStreamCallbacks func(*agent.Engine, StreamWriter, bool, bool)
-	ConfigureTracer          func(agent.AgentTracer, *sync.Mutex, func(agent.AgentTrace)) agent.AgentTracer
 	AttachCapture            func(*agent.Engine, CaptureConfig)
 }
 
@@ -65,9 +60,6 @@ func AttachEngineRuntime(deps RuntimeDeps, cfg EngineAttachConfig) {
 	cfg.Engine.OutcomeSource.UserMessageID = cfg.Capture.ParentUserMessageID
 	cfg.Engine.OutcomeSource.ProjectID = cfg.Fleet.ProjectID
 	if cfg.Tracer != nil {
-		if deps.ConfigureTracer != nil {
-			cfg.Tracer = deps.ConfigureTracer(cfg.Tracer, cfg.TracerMutex, cfg.Activity)
-		}
 		cfg.Engine.AgentTracer = cfg.Tracer
 	}
 	if cfg.StreamWriter != nil && deps.ConfigureStreamCallbacks != nil {

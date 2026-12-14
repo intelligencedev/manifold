@@ -4,65 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
-	"manifold/internal/agent"
 	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/auth"
 	"manifold/internal/sandbox"
 	"manifold/internal/workspaces"
 )
-
-type agentStreamTracer struct {
-	w       io.Writer
-	fl      http.Flusher
-	mu      *sync.Mutex
-	onTrace func(agent.AgentTrace)
-}
-
-func (t *agentStreamTracer) Trace(ev agent.AgentTrace) {
-	if t == nil || t.w == nil || t.fl == nil {
-		return
-	}
-	if t.onTrace != nil {
-		t.onTrace(ev)
-	}
-	payload := map[string]any{
-		"type":            ev.Type,
-		"agent":           ev.Agent,
-		"team":            ev.Team,
-		"model":           ev.Model,
-		"call_id":         ev.CallID,
-		"parent_call_id":  ev.ParentCallID,
-		"depth":           ev.Depth,
-		"role":            ev.Role,
-		"content":         ev.Content,
-		"title":           ev.Title,
-		"tool_name":       ev.ToolName,
-		"tool_title":      ev.ToolTitle,
-		"args":            ev.Args,
-		"data":            ev.Data,
-		"tool_id":         ev.ToolID,
-		"error":           ev.Error,
-		"thought_summary": ev.ThoughtSummary,
-	}
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return
-	}
-	if t.mu != nil {
-		t.mu.Lock()
-		defer t.mu.Unlock()
-	}
-	fmt.Fprintf(t.w, "data: %s\n\n", b)
-	t.fl.Flush()
-}
 
 func (a *app) runsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

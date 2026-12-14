@@ -118,14 +118,6 @@ func (a *app) describeChatTarget(req chatTargetDescribeRequest) (chatTargetDescr
 	return chatTargetDescriptor{}, false
 }
 
-func newAgentStreamTracer(w http.ResponseWriter) *agentStreamTracer {
-	tracer := &agentStreamTracer{}
-	if fl, ok := w.(http.Flusher); ok {
-		tracer = &agentStreamTracer{w: w, fl: fl}
-	}
-	return tracer
-}
-
 func writeChatTargetBuildError(w http.ResponseWriter, build chatEngineBuildResult, notFoundMessage, internalMessage string) {
 	switch build.StatusCode {
 	case http.StatusNotFound:
@@ -269,9 +261,6 @@ func (a *app) dispatchStreamBuiltChatTarget(w http.ResponseWriter, r *http.Reque
 	}
 	if run.opts.IncludeSummary {
 		streamOpts.InitialSummary = run.summary
-	}
-	if streamOpts.Tracer == nil {
-		streamOpts.Tracer = newAgentStreamTracer(w)
 	}
 	a.executeStreamChat(w, r, chatExecutionRequest{
 		RunContext:          run.runCtx,

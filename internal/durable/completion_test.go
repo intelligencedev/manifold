@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -17,15 +18,65 @@ import (
 // contract cannot hold for one of them only.
 func eachLocalStore(t *testing.T, fn func(t *testing.T, store Store)) {
 	t.Helper()
+	eachReopenableStore(t, func(t *testing.T, store Store, _ func() Store) { fn(t, store) })
+}
+
+// eachReopenableStore is eachLocalStore for tests that also check what a
+// restart keeps. reopen closes the SQLite database and opens the same file
+// again; the memory store has no second process to hand its state to, so its
+// reopen returns the same store.
+func eachReopenableStore(t *testing.T, fn func(t *testing.T, store Store, reopen func() Store)) {
+	t.Helper()
 	t.Run("memory", func(t *testing.T) {
 		t.Parallel()
-		fn(t, NewMemoryStore())
+		store := NewMemoryStore()
+		fn(t, store, func() Store { return store })
 	})
 	t.Run("sqlite", func(t *testing.T) {
 		t.Parallel()
-		store, db := newSQLiteDurableStore(t, filepath.Join(t.TempDir(), "durable.db"))
+		path := filepath.Join(t.TempDir(), "durable.db")
+		store, db := newSQLiteDurableStore(t, path)
+		t.Cleanup(func() { require.NoError(t, db.Close()) })
+		fn(t, store, func() Store {
+			require.NoError(t, db.Close())
+			store, db = newSQLiteDurableStore(t, path)
+			return store
+		})
+	})
+}
+
+// eachConcurrentStore adds a SQLite store with several connections, so that
+// concurrent clients meet SQLite's own locking and not only the single
+// connection the app opens by default.
+func eachConcurrentStore(t *testing.T, fn func(t *testing.T, store Store)) {
+	t.Helper()
+	eachLocalStore(t, fn)
+	t.Run("sqlite-pool", func(t *testing.T) {
+		t.Parallel()
+		store, db := newSQLiteDurableStoreWithConns(t, filepath.Join(t.TempDir(), "durable.db"), 8)
 		t.Cleanup(func() { require.NoError(t, db.Close()) })
 		fn(t, store)
+	})
+}
+
+// eachLocalStoreInBubble runs fn for every store inside a synctest bubble.
+// There time only moves when the test sleeps, which is how these tests let a
+// lease run out without waiting for it.
+func eachLocalStoreInBubble(t *testing.T, fn func(t *testing.T, store Store)) {
+	t.Helper()
+	t.Run("memory", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) { fn(t, NewMemoryStore()) })
+	})
+	t.Run("sqlite", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "durable.db")
+		synctest.Test(t, func(t *testing.T) {
+			store, db := newSQLiteDurableStore(t, path)
+			// The bubble must not end with the database's goroutines alive.
+			defer func() { require.NoError(t, db.Close()) }()
+			fn(t, store)
+		})
 	})
 }
 

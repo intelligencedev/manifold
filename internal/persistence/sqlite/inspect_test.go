@@ -118,8 +118,9 @@ func TestInspectReadsTheDatabaseInUse(t *testing.T) {
 	_, err = tx.ExecContext(t.Context(), `CREATE TABLE draft(body TEXT)`)
 	require.NoError(t, err)
 
+	before := snapshot(t, filepath.Dir(path))
 	result := Inspect(t.Context(), path)
-
+	require.Equal(t, before, snapshot(t, filepath.Dir(path)))
 	require.Equal(t, StateOK, result.State, result.Detail)
 	assert.Equal(t, 1, result.Tables, "an open write must neither block the check nor show in it")
 }
@@ -180,16 +181,21 @@ func TestInspectReadsThroughALeftoverLog(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(copied+suffix, content, 0o600))
 	}
-	database, err := os.ReadFile(copied)
-	require.NoError(t, err)
+	before := snapshot(t, filepath.Dir(copied))
 
 	result := Inspect(t.Context(), copied)
 
 	require.Equal(t, StateOK, result.State, result.Detail)
 	assert.Equal(t, 2, result.Tables)
-	after, err := os.ReadFile(copied)
+	assert.Equal(t, before, snapshot(t, filepath.Dir(copied)))
+	data, err := os.ReadFile(live + "-shm")
 	require.NoError(t, err)
-	assert.Equal(t, database, after)
+	require.NoError(t, os.WriteFile(copied+"-shm", data, 0600))
+	before = snapshot(t, filepath.Dir(copied))
+	result = Inspect(t.Context(), copied)
+	require.Equal(t, StateOK, result.State, result.Detail)
+	require.Equal(t, 2, result.Tables)
+	assert.Equal(t, before, snapshot(t, filepath.Dir(copied)))
 }
 
 func TestInspectStopsWhenTimeRunsOut(t *testing.T) {

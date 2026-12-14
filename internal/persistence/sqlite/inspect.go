@@ -88,15 +88,27 @@ func Inspect(ctx context.Context, path string) (result Inspection) {
 		return fail(StateIncompatible, "%v", err)
 	}
 
-	// SQLite reads a write-ahead-log database through two more files and
-	// creates them when they are absent. Without a log there is nothing in
-	// them to read, so the file can be read alone.
-	alone := logged && !exists(path+"-wal")
-	err = result.read(ctx, path, alone)
-	if alone && exists(path+"-wal") {
-		// Another program began to write meanwhile. Read through its log.
-		result.JournalMode, result.Tables, result.Migrations, result.TextSearch, result.Vectors = "", 0, 0, false, false
-		err = result.read(ctx, path, false)
+	// Resolve the same physical path SQLite will use for its log.
+	path, err = filepath.EvalSymlinks(path)
+	if err != nil {
+		return fail(StateFailed, "cannot resolve the database location")
+	}
+	wal, statErr := os.Lstat(path + "-wal")
+	if (statErr != nil && !errors.Is(statErr, os.ErrNotExist)) || (wal != nil && !wal.Mode().IsRegular()) {
+		return fail(StateFailed, "cannot inspect the database log")
+	}
+	alone := logged && wal == nil
+	dsn := readOnlyDSN(path, alone)
+	if wal != nil {
+		// This diagnostic gets its own in-memory WAL index. A regular
+		// mode=ro connection can create or rewrite the user's -shm file.
+		name, release := inspectionVFS()
+		defer release()
+		dsn += "&vfs=" + name + "&_pragma=locking_mode(EXCLUSIVE)&_pragma=temp_store(MEMORY)"
+	}
+	err = result.read(ctx, dsn, alone)
+	if !unchanged(path, info) || !unchanged(path+"-wal", wal) {
+		return fail(StateLocked, "database changed during inspection")
 	}
 	if err != nil {
 		return fail(classify(ctx, err), "%v", err)
@@ -137,8 +149,8 @@ func readOnlyDSN(path string, alone bool) string {
 	return dsn
 }
 
-func (i *Inspection) read(ctx context.Context, path string, alone bool) error {
-	db, err := driver.Open(readOnlyDSN(path, alone), vec1.Register)
+func (i *Inspection) read(ctx context.Context, dsn string, alone bool) error {
+	db, err := driver.Open(dsn, vec1.Register)
 	if err != nil {
 		return fmt.Errorf("open the database: %w", err)
 	}

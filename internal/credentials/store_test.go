@@ -190,3 +190,75 @@ func TestFileStoreRejectsNewerVersion(t *testing.T) {
 	_, _, err = store.LoadCredential("openai")
 	require.ErrorContains(t, err, "newer Manifold build")
 }
+
+func TestFileStoreDeleteCredential(t *testing.T) {
+	t.Setenv(secrets.EnvKeyName, "")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "credentials.json")
+	store, err := NewFileStore(path, filepath.Join(dir, "secret.key"))
+	require.NoError(t, err)
+	require.Error(t, store.DeleteCredential(" "))
+	require.NoError(t, store.DeleteCredential("local"))
+	require.NoFileExists(t, path)
+	require.NoError(t, store.Save("local", "first"))
+	require.NoError(t, store.Save("other", "second"))
+	require.NoError(t, store.DeleteCredential(" LOCAL "))
+	require.NoError(t, store.DeleteCredential("local"))
+	_, found, err := store.LoadCredential("local")
+	require.NoError(t, err)
+	require.False(t, found)
+	key, found, err := store.Load("other")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, "second", key)
+	require.NoError(t, os.WriteFile(path, []byte("broken"), 0600))
+	require.Error(t, store.DeleteCredential("other"))
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "broken", string(raw))
+}
+
+func TestFileStoreDetachLegacyKey(t *testing.T) {
+	t.Setenv(secrets.EnvKeyName, "")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "credentials.json")
+	store, err := NewFileStore(path, filepath.Join(dir, "secret.key"))
+	require.NoError(t, err)
+	codec, err := store.codec()
+	require.NoError(t, err)
+	sealed, err := codec.SealString("legacy", credentialAAD("local"))
+	require.NoError(t, err)
+	doc := credentialDocument{Version: 1, Credentials: map[string]string{"local": sealed, "other": sealed}}
+	require.NoError(t, store.write(doc))
+	detached := Credential{Kind: KindDetachedAPIKey, APIKey: "legacy"}
+	require.Error(t, store.SaveCredential("local", detached))
+	before, found, err := store.read()
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, doc, before)
+	delete(doc.Credentials, "other")
+	require.NoError(t, store.write(doc))
+	require.NoError(t, store.SaveCredential("local", detached))
+	key, found, err := store.Load("local")
+	require.NoError(t, err)
+	require.False(t, found)
+	require.Empty(t, key)
+	got, found, err := store.LoadCredential("local")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, detached, got)
+}
+
+func TestFileStoreRejectsInvalidCredentials(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "credentials.json")
+	store, err := NewFileStore(path, filepath.Join(dir, "secret.key"))
+	require.NoError(t, err)
+	require.Error(t, store.Save(" ", "key"))
+	_, _, err = store.LoadCredential(" ")
+	require.Error(t, err)
+	for _, cred := range []Credential{{Kind: "unknown"}, {Kind: KindAPIKey}, {Kind: KindDetachedAPIKey, APIKey: " "}, {Kind: KindOAuth}} {
+		require.Error(t, store.SaveCredential("local", cred))
+	}
+	require.NoFileExists(t, path)
+}

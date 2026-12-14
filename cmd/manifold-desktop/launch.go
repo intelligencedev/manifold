@@ -9,10 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"manifold/internal/desktop"
 	"manifold/internal/profile"
@@ -64,21 +61,15 @@ func deepLinkArgs(args []string) []string {
 }
 
 // handOff activates the running app. Wails forwards os.Args to the process
-// holding instanceID and exits this one, so Run returns only on failure. The
-// owner held that lock when it marked the profile ready. If it has crashed
-// since, the startup hook closes the empty window this process would open.
+// holding instanceID and exits this one, so it returns only if the owner has
+// gone. The owner held that lock when it marked the profile ready.
 func handOff(args []string) error {
 	os.Args = append(os.Args[:1:1], args...)
-	err := wails.Run(&options.App{
-		Title:              "Manifold",
-		StartHidden:        true,
-		AssetServer:        &assetserver.Options{Handler: http.NotFoundHandler()},
-		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: instanceID},
-		OnStartup:          runtime.Quit,
+	application.New(application.Options{
+		Name:           appName,
+		Assets:         application.AssetOptions{Handler: http.NotFoundHandler()},
+		SingleInstance: &application.SingleInstanceOptions{UniqueID: instanceID},
 	})
-	if err != nil {
-		return fmt.Errorf("activate the running Manifold: %w", err)
-	}
 	log.Print("the running Manifold closed before it could be activated")
 	return nil
 }

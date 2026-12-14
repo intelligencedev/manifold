@@ -1,42 +1,29 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  nativeChatAttachmentsBinding,
-  selectNativeChatAttachmentFiles,
-} from "@/lib/nativeChatAttachments";
+import { selectNativeChatAttachmentFiles } from "@/lib/nativeChatAttachments";
+import { ChatAttachments, resetNative } from "./support/native";
+
+beforeEach(() => resetNative("desktop"));
 
 describe("native chat attachments", () => {
-  afterEach(() => {
-    delete document.documentElement.dataset.host;
-  });
-
   it("leaves the browser file picker untouched", async () => {
-    document.documentElement.dataset.host = "web";
-    const binding = { SelectChatAttachments: vi.fn() };
-    const candidate = { go: { desktop: { ChatAttachments: binding } } };
+    resetNative("web");
 
-    expect(nativeChatAttachmentsBinding(candidate)).toBeUndefined();
-    await expect(
-      selectNativeChatAttachmentFiles(candidate),
-    ).resolves.toBeNull();
-    expect(binding.SelectChatAttachments).not.toHaveBeenCalled();
+    await expect(selectNativeChatAttachmentFiles()).resolves.toBeNull();
+    expect(ChatAttachments.SelectChatAttachments).not.toHaveBeenCalled();
   });
 
   it("converts native payloads into browser File objects", async () => {
-    document.documentElement.dataset.host = "desktop";
-    const binding = {
-      SelectChatAttachments: vi.fn().mockResolvedValue([
-        {
-          name: "notes.md",
-          size: 12,
-          mime: "text/markdown",
-          base64: btoa("hello native"),
-        },
-      ]),
-    };
-    const candidate = { go: { desktop: { ChatAttachments: binding } } };
+    ChatAttachments.SelectChatAttachments.mockResolvedValue([
+      {
+        name: "notes.md",
+        size: 12,
+        mime: "text/markdown",
+        base64: btoa("hello native"),
+      },
+    ]);
 
-    const files = await selectNativeChatAttachmentFiles(candidate);
+    const files = await selectNativeChatAttachmentFiles();
     expect(files).toHaveLength(1);
     expect(files?.[0].name).toBe("notes.md");
     expect(files?.[0].type).toBe("text/markdown");
@@ -48,15 +35,12 @@ describe("native chat attachments", () => {
     expect(contents).toBe("hello native");
   });
 
-  it("preserves native picker cancellation as an empty selection", async () => {
-    document.documentElement.dataset.host = "desktop";
-    const binding = {
-      SelectChatAttachments: vi.fn().mockResolvedValue([]),
-    };
-    const candidate = { go: { desktop: { ChatAttachments: binding } } };
+  it.each([[[]], [null]])(
+    "treats a cancelled native picker (%j) as an empty selection",
+    async (selection) => {
+      ChatAttachments.SelectChatAttachments.mockResolvedValue(selection);
 
-    await expect(selectNativeChatAttachmentFiles(candidate)).resolves.toEqual(
-      [],
-    );
-  });
+      await expect(selectNativeChatAttachmentFiles()).resolves.toEqual([]);
+    },
+  );
 });

@@ -8,7 +8,7 @@ Usage:
   package-manifold-macos.sh --local [APP_PATH] [DIST_DIR]
   package-manifold-macos.sh --release [APP_PATH] [DIST_DIR] [ENTITLEMENTS_PATH]
 
-Local mode packages Wails' ad-hoc signed app for testing. Release mode requires:
+Local mode packages the ad-hoc signed app for testing. Release mode requires:
   MACOS_SIGN_IDENTITY   Developer ID Application certificate name or SHA-1 hash
   MACOS_NOTARY_PROFILE  notarytool keychain profile created with store-credentials
 EOF

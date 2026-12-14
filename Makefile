@@ -22,12 +22,12 @@ GOLANGCI_LINT_VERSION := v2.12.2
 # decode export data emitted by a newer host compiler (for example Go 1.27).
 LINT_GOTOOLCHAIN ?= go$(shell go list -m -f '{{.GoVersion}}')
 FORGE_BUILD_TAGS ?= forge
-# Use the module's Wails tool and x/tools version so its package loader supports
-# the Go compiler's export data. A version-suffixed go run bypasses go.mod.
-WAILS := go tool wails
+# The Wails CLI has its own module file: it needs over a hundred modules that
+# the app does not. Keep its version equal to the one in go.mod.
+WAILS := go tool -modfile=tools/wails3.mod wails3
+BINDINGS_DIR := web/agentd-ui/src/bindings
 DESKTOP_PROJECT_DIR := cmd/manifold-desktop
-DESKTOP_APP_ICON := web/agentd-ui/src/assets/images/manifold_logo.png
-DESKTOP_PLATFORM ?= darwin/arm64
+DESKTOP_MACOS_ARCH ?= arm64
 DESKTOP_WINDOWS_ARCH ?= amd64
 DESKTOP_PACKAGE_SCRIPT := scripts/release/package-manifold-macos.sh
 DESKTOP_ENTITLEMENTS := $(DESKTOP_PROJECT_DIR)/packaging/darwin/Manifold.entitlements
@@ -66,7 +66,9 @@ help:
 	@echo "  make sonar-down          # stop local SonarQube stack"
 	@echo "  make build              # build developer host platform binaries into $(DIST)/"
 	@echo "  make build-manifold     # build standard Manifold binary with Forge backend and embedded frontend"
-	@echo "  make build-desktop      # build the Wails native host as dist/manifold-desktop"
+	@echo "  make build-desktop      # build the desktop app as dist/manifold-desktop, unpackaged"
+	@echo "  make bindings           # regenerate the UI's typed calls to native services"
+	@echo "  make bindings-check     # check that those calls match the Go services"
 	@echo "  make build-desktop-app  # package the native host for the current OS"
 	@echo "  make build-desktop-app-windows # package the Windows host as dist/Manifold.exe"
 	@echo "  make build-desktop-app-universal # package an arm64 + amd64 macOS app"
@@ -87,7 +89,7 @@ help:
 	@echo "  make dev                # start backend + Vite dev server together (HMR, proxied API)"
 	@echo "  make dev-backend        # start backend only (dev build, proxies frontend to Vite)"
 	@echo "  make dev-frontend       # start Vite dev server only (proxies API to backend)"
-	@echo "  make dev-desktop        # run Wails with its in-process Manifold backend"
+	@echo "  make dev-desktop        # run the desktop app with its in-process backend"
 	@echo ""
 	@echo "Note: Go caches use system defaults (GOCACHE=$(GOCACHE), GOMODCACHE=$(GOMODCACHE))"
 
@@ -294,10 +296,19 @@ build-manifold: frontend | $(DIST)
 build-manifold-beta: FEATURE_GATE := beta
 build-manifold-beta: build-manifold
 
+# The UI's typed calls to the services that cmd/manifold-desktop registers.
+.PHONY: bindings bindings-check
+bindings:
+	$(WAILS) generate bindings -ts -i -names -noevents -d "$(abspath $(BINDINGS_DIR))" ./cmd/manifold-desktop
+
+bindings-check:
+	@out="$$(mktemp -d)" && trap 'rm -rf "$$out"' EXIT && \
+	$(MAKE) --no-print-directory bindings BINDINGS_DIR="$$out/bindings" && \
+	diff -r "$(BINDINGS_DIR)" "$$out/bindings" || { echo "Run 'make bindings' and commit the result."; exit 1; }
+
 build-desktop: frontend | $(DIST)
-	@echo "Building Wails desktop host -> $(DIST)/manifold-desktop"
-	CGO_LDFLAGS="$(DESKTOP_CGO_LDFLAGS)" go build -tags "$(FORGE_BUILD_TAGS),desktop,production" -ldflags "-w -s" -o $(DIST)/manifold-desktop ./cmd/manifold-desktop
-	@echo "Wails desktop host build complete"
+	@echo "Building the desktop app without packaging it -> $(DIST)/manifold-desktop"
+	CGO_LDFLAGS="$(DESKTOP_CGO_LDFLAGS)" go build -tags "$(FORGE_BUILD_TAGS),production" -ldflags "-w -s" -o $(DIST)/manifold-desktop ./cmd/manifold-desktop
 
 ifeq ($(OS),Windows_NT)
 build-desktop-app: build-desktop-app-windows
@@ -314,30 +325,20 @@ package-chrome-extension: | $(DIST)
 	mv "$$out/Manifold-for-Chrome.zip" "$(DIST)/Manifold-for-Chrome.zip" && rmdir "$$out"
 
 build-desktop-app-macos: frontend package-chrome-extension | $(DIST)
-	@echo "Packaging Wails macOS application ($(DESKTOP_PLATFORM)) -> $(DIST)/Manifold.app"
-	rm -rf $(DESKTOP_PROJECT_DIR)/build/bin $(DIST)/Manifold.app
-	mkdir -p $(DESKTOP_PROJECT_DIR)/build/darwin
-	cp $(DESKTOP_APP_ICON) $(DESKTOP_PROJECT_DIR)/build/appicon.png
-	cp $(DESKTOP_PROJECT_DIR)/packaging/darwin/Info.plist $(DESKTOP_PROJECT_DIR)/build/darwin/Info.plist
-	cd $(DESKTOP_PROJECT_DIR) && CGO_LDFLAGS="$(DESKTOP_CGO_LDFLAGS)" $(WAILS) build -s -m -nosyncgomod -skipbindings -platform "$(DESKTOP_PLATFORM)" -tags "$(FORGE_BUILD_TAGS)" -trimpath
-	cp -R $(DESKTOP_PROJECT_DIR)/build/bin/Manifold.app $(DIST)/Manifold.app
-	mkdir -p $(DIST)/Manifold.app/Contents/Resources
-	cp $(DIST)/Manifold-for-Chrome.zip $(DIST)/Manifold.app/Contents/Resources/
-	codesign --force --deep --sign - $(DIST)/Manifold.app
-	@echo "Wails macOS application package complete"
+	scripts/build-desktop-macos.sh "$(DESKTOP_MACOS_ARCH)" "$(FORGE_BUILD_TAGS)"
 
 build-desktop-app-windows: frontend | $(DIST)
-	@echo "Packaging Wails Windows application (windows/$(DESKTOP_WINDOWS_ARCH)) -> $(DIST)/Manifold.exe"
+	@echo "Packaging Windows application (windows/$(DESKTOP_WINDOWS_ARCH)) -> $(DIST)/Manifold.exe"
 	powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop-windows.ps1 -Architecture "$(DESKTOP_WINDOWS_ARCH)" -FeatureGate "$(FEATURE_GATE)" -BuildTags "$(FORGE_BUILD_TAGS)" -SkipFrontend
 
-build-desktop-app-universal: DESKTOP_PLATFORM := darwin/universal
+build-desktop-app-universal: DESKTOP_MACOS_ARCH := universal
 build-desktop-app-universal: build-desktop-app-macos
 
 package-desktop-dmg: build-desktop-app-macos
 	$(DESKTOP_PACKAGE_SCRIPT) --local "$(DIST)/Manifold.app" "$(DIST)"
 
 package-desktop-windows: frontend | $(DIST)
-	@echo "Packaging Wails Windows NSIS installer (windows/$(DESKTOP_WINDOWS_ARCH))"
+	@echo "Packaging Windows installer (windows/$(DESKTOP_WINDOWS_ARCH))"
 	powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop-windows.ps1 -Architecture "$(DESKTOP_WINDOWS_ARCH)" -FeatureGate "$(FEATURE_GATE)" -BuildTags "$(FORGE_BUILD_TAGS)" -Installer -SkipFrontend
 
 release-desktop-macos: build-desktop-app-macos
@@ -451,5 +452,5 @@ dev-frontend:
 	cd $(FRONTEND_DIR) && VITE_DEV_SERVER_PROXY=$(VITE_DEV_SERVER_PROXY) $(PNPM) run dev --host $(VITE_HOST) --port $(VITE_PORT) --strictPort
 
 dev-desktop: frontend
-	@echo "Starting Wails desktop host with its in-process Manifold backend"
-	CGO_LDFLAGS="$(DESKTOP_CGO_LDFLAGS)" go run -tags "$(FORGE_BUILD_TAGS),desktop" ./cmd/manifold-desktop
+	@echo "Starting the desktop app with its in-process Manifold backend"
+	CGO_LDFLAGS="$(DESKTOP_CGO_LDFLAGS)" go run -tags "$(FORGE_BUILD_TAGS)" ./cmd/manifold-desktop

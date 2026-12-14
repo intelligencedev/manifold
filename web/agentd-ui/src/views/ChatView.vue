@@ -35,7 +35,7 @@
               :disabled="headerPanel.projectSaving"
             />
             <button
-              v-if="terminalBridge"
+              v-if="hasTerminal"
               class="rounded border border-border px-2 py-1 text-xs"
               :disabled="
                 !headerPanel.activeSession?.id || headerPanel.projectSaving
@@ -86,10 +86,9 @@
           @keydown.right.prevent="setWidth(terminalWidth - 2)"
         />
         <ChatTerminalDock
-          v-if="terminalBridge && headerPanel.activeSession"
+          v-if="hasTerminal && headerPanel.activeSession"
           :key="headerPanel.activeSession.id"
           :chat="headerPanel.activeSession.id"
-          :bridge="terminalBridge"
           :scroll-positions="terminalScrollPositions"
           @hide="terminalOpen = false"
           @attach="attachSelection"
@@ -104,7 +103,7 @@
 
 <script setup lang="ts">
 import { defineAsyncComponent, ref, watch } from "vue";
-import { desktopTerminalBridge } from "@/lib/desktopTerminal";
+import { isDesktop } from "@/lib/native";
 import "highlight.js/styles/github-dark-dimmed.css";
 import "@/components/chat/chat.css";
 import ChatApprovalDock from "@/components/chat/ChatApprovalDock.vue";
@@ -123,7 +122,7 @@ import { useChatViewController } from "@/composables/chat/useChatViewController"
 const ChatTerminalDock = defineAsyncComponent(
   () => import("@/components/chat/ChatTerminalDock.vue"),
 );
-const terminalBridge = desktopTerminalBridge();
+const hasTerminal = isDesktop();
 const terminalOpen = ref(false);
 const grid = ref<HTMLElement>();
 const widthKey = "manifold.chat.terminalWidth";

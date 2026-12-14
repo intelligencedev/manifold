@@ -5,16 +5,16 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/mac"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"manifold/internal/agentd"
 	"manifold/internal/config"
@@ -26,7 +26,10 @@ import (
 	"manifold/internal/profile"
 )
 
-const shutdownTimeout = 10 * time.Second
+const (
+	appName         = "Manifold"
+	shutdownTimeout = 10 * time.Second
+)
 
 func main() {
 	if err := run(); err != nil {
@@ -71,183 +74,205 @@ type serveOptions struct {
 }
 
 // serve runs the app until the user quits. The caller owns lock and releases
-// it after serve returns, once every writer has stopped.
+// it after serve returns, once every writer has stopped. On macOS Quit ends the
+// process inside serve, which releases the lock too.
 func serve(lock *profile.Lock, opts serveOptions) error {
 	if err := configureDesktopRuntime(); err != nil {
 		return err
 	}
-
-	windowStore, err := desktop.NewWindowStateStore()
-	if err != nil {
-		log.Printf("configure desktop window state: %v", err)
-	}
-	windowState := desktop.DefaultWindowState()
-	if windowStore != nil {
-		loadedState, loadErr := windowStore.Load()
-		if loadErr != nil {
-			log.Printf("load desktop window state: %v", loadErr)
-		} else {
-			windowState = loadedState
-		}
-	}
-	nativeShell := newNativeShell(windowStore, windowState)
-	desktopNavigation := desktop.NewDesktopNavigation()
-	desktopNotifications := desktop.NewDesktopNotifications(nativeShell.activate)
-	desktopBrowser := desktop.NewBrowser()
-
 	backendURL := strings.TrimSpace(os.Getenv("MANIFOLD_DESKTOP_BACKEND_URL"))
 	if backendURL != "" && opts.sandboxMode != "" {
 		return errors.New("--sandbox cannot change the sandbox mode of a remote backend at MANIFOLD_DESKTOP_BACKEND_URL; launch that backend with --sandbox instead")
 	}
+
+	h := &host{lock: lock, shell: newNativeShell(loadWindowState())}
+	h.navigation = desktop.NewDesktopNavigation(h.emit)
+	defer h.stop()
+	// The app comes before the backend: creating it ends this process if an
+	// older Manifold without the profile lock is still running.
+	h.app = application.New(h.options())
+
 	accessToken := ""
-	var backend *agentd.Server
 	if backendURL == "" {
-		credentialStore, err := credentials.NewFileStore(config.DefaultCredentialsPath(), config.DefaultSecretsKeyPath())
-		if err != nil {
+		var err error
+		if accessToken, err = h.startBackend(opts); err != nil {
 			return err
 		}
-		accessToken, err = desktopauth.GenerateToken()
-		if err != nil {
-			return err
-		}
-		backend, err = agentd.Start(context.Background(), agentd.ServerOptions{
-			LoopbackOnly:           true,
-			RandomPort:             true,
-			AccessToken:            accessToken,
-			PrimaryCredentialStore: credentialStore,
-			SingleUser:             true,
-			DesktopChrome:          opts.chrome,
-			DefaultDesktopChrome:   opts.chromeDefault,
-			SandboxMode:            opts.sandboxMode,
-			MCPOAuthCompleted: func(serverID int64) {
-				nativeShell.emit(mcpOAuthCompletedEvent, serverID)
-			},
-		})
-		if err != nil {
-			return err
-		}
-		defer shutdownBackend(backend)
-		backendURL = backend.URL()
-		// Publish the live endpoint + token atomically so external agents and
-		// internal self-call tools can authenticate. Overwrites any stale file
-		// from a crashed earlier run.
-		if err := desktopdiscovery.Write(backendURL, accessToken); err != nil {
-			log.Printf("desktop discovery write failed: %v", err)
-		}
-		defer func() {
-			if err := desktopdiscovery.Remove(); err != nil {
-				log.Printf("remove desktop discovery: %v", err)
-			}
-		}()
+		backendURL = h.backend.URL()
+	}
+	if err := h.connect(backendURL, accessToken); err != nil {
+		return err
 	}
 
-	handler, err := ui.NewHandler(ui.Options{
+	h.app.Menu.SetApplicationMenu(applicationMenu(h.emit))
+	h.app.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(event *application.ApplicationEvent) {
+		if h.navigation.OpenURL(event.Context().URL()) {
+			h.shell.activate()
+		}
+	})
+	h.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		window := h.shell.open(h.app, runtime.GOOS)
+		desktop.MountDroppedFolders(h.app.Context(), window, h.mounts)
+		// The window exists and Wails holds its single-instance lock, so later
+		// launches can hand over from here on.
+		if err := lock.MarkReady(); err != nil {
+			log.Printf("accept later launches: %v", err)
+		}
+	})
+	return h.app.Run()
+}
+
+func loadWindowState() (*desktop.WindowStateStore, desktop.WindowState) {
+	store, err := desktop.NewWindowStateStore()
+	if err != nil {
+		log.Printf("configure desktop window state: %v", err)
+		return nil, desktop.DefaultWindowState()
+	}
+	state, err := store.Load()
+	if err != nil {
+		log.Printf("load desktop window state: %v", err)
+	}
+	return store, state
+}
+
+// host holds what the running app owns and has to stop.
+type host struct {
+	lock       *profile.Lock
+	app        *application.App
+	shell      *nativeShell
+	navigation *desktop.DesktopNavigation
+	mounts     *desktop.ProjectMounts
+	backend    *agentd.Server
+	handler    http.Handler // set by connect, before Run serves any request
+	stopOnce   sync.Once
+}
+
+// emit sends an event to the UI. The UI connects only once the app is running.
+func (h *host) emit(name string, data ...any) bool {
+	return h.app.Event.Emit(name, data...)
+}
+
+func (h *host) options() application.Options {
+	return application.Options{
+		Name:        appName,
+		Description: "Agent workspace",
+		Assets: application.AssetOptions{
+			Handler: http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+				h.handler.ServeHTTP(response, request)
+			}),
+			Middleware: ui.RequireOrigin(ui.AppOrigin(runtime.GOOS)),
+		},
+		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: instanceID,
+			OnSecondInstanceLaunch: func(launch application.SecondInstanceData) {
+				for _, argument := range launch.Args {
+					if h.navigation.OpenURL(argument) {
+						break
+					}
+				}
+				h.shell.activate()
+			},
+		},
+		OnShutdown: h.stop,
+		// Release builds of Wails drop these unless the app handles them.
+		ErrorHandler:   func(err error) { log.Printf("desktop host: %v", err) },
+		WarningHandler: func(message string) { log.Printf("desktop host: %s", message) },
+		PanicHandler: func(details *application.PanicDetails) {
+			log.Fatalf("desktop host panicked: %v\n%s", details.Error, details.StackTrace)
+		},
+	}
+}
+
+// startBackend starts the private backend and returns its access token.
+func (h *host) startBackend(opts serveOptions) (string, error) {
+	credentialStore, err := credentials.NewFileStore(config.DefaultCredentialsPath(), config.DefaultSecretsKeyPath())
+	if err != nil {
+		return "", err
+	}
+	accessToken, err := desktopauth.GenerateToken()
+	if err != nil {
+		return "", err
+	}
+	h.backend, err = agentd.Start(context.Background(), agentd.ServerOptions{
+		LoopbackOnly:           true,
+		RandomPort:             true,
+		AccessToken:            accessToken,
+		PrimaryCredentialStore: credentialStore,
+		SingleUser:             true,
+		DesktopChrome:          opts.chrome,
+		DefaultDesktopChrome:   opts.chromeDefault,
+		SandboxMode:            opts.sandboxMode,
+		MCPOAuthCompleted: func(serverID int64) {
+			h.emit(mcpOAuthCompletedEvent, serverID)
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	// Publish the live endpoint + token atomically so external agents and
+	// internal self-call tools can authenticate. Overwrites any stale file
+	// from a crashed earlier run.
+	if err := desktopdiscovery.Write(h.backend.URL(), accessToken); err != nil {
+		log.Printf("desktop discovery write failed: %v", err)
+	}
+	return accessToken, nil
+}
+
+// connect serves the UI and registers the native services it calls. Every
+// exported method of a registered service is callable from the UI.
+func (h *host) connect(backendURL, accessToken string) error {
+	var err error
+	h.handler, err = ui.NewHandler(ui.Options{
 		BackendURL:  backendURL,
 		AccessToken: accessToken,
 	})
 	if err != nil {
 		return err
 	}
-	projectMounts, err := desktop.NewProjectMounts(backendURL, accessToken)
+	h.mounts, err = desktop.NewProjectMounts(h.app, backendURL, accessToken)
 	if err != nil {
 		return err
 	}
-	chatAttachments := desktop.NewChatAttachments()
 	streams, err := desktop.NewStreams(backendURL, accessToken)
 	if err != nil {
 		return err
 	}
-	microphonePermissions := desktop.NewMicrophonePermissions()
-
-	bindings := []interface{}{projectMounts, chatAttachments, microphonePermissions, desktopNavigation, desktopNotifications, desktopBrowser, streams}
-	if backend != nil {
-		bindings = append(bindings, backend.ChatTerminals())
+	for _, service := range []application.Service{
+		application.NewService(h.mounts),
+		application.NewService(h.navigation),
+		application.NewService(streams),
+		application.NewService(desktop.NewChatAttachments(h.app)),
+		application.NewService(desktop.NewMicrophonePermissions()),
+		application.NewService(desktop.NewDesktopNotifications(h.navigation, h.shell.activate)),
+		application.NewService(desktop.NewBrowser(h.app)),
+	} {
+		h.app.RegisterService(service)
 	}
-	return wails.Run(&options.App{
-		Title:       "Manifold",
-		Width:       windowState.Width,
-		Height:      windowState.Height,
-		MinWidth:    900,
-		MinHeight:   640,
-		AssetServer: &assetserver.Options{Handler: handler},
-		Menu:        nativeShell.applicationMenu(),
-		DragAndDrop: &options.DragAndDrop{
-			EnableFileDrop:     true,
-			DisableWebViewDrop: true,
-		},
-		BackgroundColour: &options.RGBA{
-			R: 9,
-			G: 13,
-			B: 18,
-			A: 255,
-		},
-		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId: instanceID,
-			OnSecondInstanceLaunch: func(instance options.SecondInstanceData) {
-				for _, argument := range instance.Args {
-					if desktopNavigation.OpenURL(argument) {
-						break
-					}
-				}
-				nativeShell.activate()
-			},
-		},
-		OnStartup: func(ctx context.Context) {
-			// Must run before the frontend calls getUserMedia: without it the
-			// webview denies capture on its own and both chat dictation and
-			// Realtime fail even with microphone access granted.
-			if !desktop.EnableWebViewMediaCapture() {
-				log.Printf("microphone capture unavailable: webview media permission handler not installed")
-			}
-			nativeShell.startup(ctx)
-			desktopNavigation.Startup(ctx)
-			desktopBrowser.Startup(ctx)
-			if err := desktopNotifications.Startup(ctx); err != nil {
-				log.Printf("initialize desktop notifications: %v", err)
-			}
-			projectMounts.Startup(ctx)
-			chatAttachments.Startup(ctx)
-			// The window exists and Wails holds its single-instance lock, so
-			// later launches can hand over from here on.
-			if err := lock.MarkReady(); err != nil {
-				log.Printf("accept later launches: %v", err)
-			}
-		},
-		OnBeforeClose: nativeShell.beforeClose,
-		OnShutdown: func(context.Context) {
-			if err := lock.MarkClosing(); err != nil {
-				log.Printf("stop accepting later launches: %v", err)
-			}
-			desktopNotifications.Shutdown()
-			shutdownBackend(backend)
-		},
-		Mac: &mac.Options{
-			TitleBar:             mac.TitleBarDefault(),
-			Appearance:           mac.NSAppearanceNameDarkAqua,
-			WebviewIsTransparent: false,
-			WindowIsTranslucent:  false,
-			OnUrlOpen: func(rawURL string) {
-				if desktopNavigation.OpenURL(rawURL) {
-					nativeShell.activate()
-				}
-			},
-		},
-		Windows: &windows.Options{
-			Theme:                windows.SystemDefault,
-			DisablePinchZoom:     true,
-			IsZoomControlEnabled: false,
-		},
-		Bind: bindings,
-	})
+	if h.backend != nil {
+		h.app.RegisterService(application.NewService(h.backend.ChatTerminals()))
+	}
+	return nil
 }
 
-func shutdownBackend(backend *agentd.Server) {
-	if backend == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
-	if err := backend.Shutdown(ctx); err != nil {
-		log.Printf("shutdown Manifold backend: %v", err)
-	}
+// stop ends everything that writes to the profile. Wails calls it when the app
+// quits, and serve calls it for a startup that failed before that.
+func (h *host) stop() {
+	h.stopOnce.Do(func() {
+		if err := h.lock.MarkClosing(); err != nil {
+			log.Printf("stop accepting later launches: %v", err)
+		}
+		h.shell.close()
+		if h.backend == nil {
+			return
+		}
+		if err := desktopdiscovery.Remove(); err != nil {
+			log.Printf("remove desktop discovery: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := h.backend.Shutdown(ctx); err != nil {
+			log.Printf("shutdown Manifold backend: %v", err)
+		}
+	})
 }

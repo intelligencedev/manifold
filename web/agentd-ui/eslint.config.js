@@ -7,6 +7,7 @@ const nativeDialogMessage =
 const nativeDialogGlobals = ["alert", "confirm", "prompt"];
 
 export default [
+  { ignores: ["src/bindings/**"] },
   ...vue.configs["flat/essential"],
   {
     files: ["**/*.{ts,tsx}"],
@@ -43,6 +44,23 @@ export default [
         })),
       ],
       "vue/multi-word-component-names": "off",
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx,vue}"],
+    ignores: ["src/lib/native.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@wailsio/runtime", "**/bindings/**"],
+              message: "Use @/lib/native, the desktop window's one bridge.",
+            },
+          ],
+        },
+      ],
     },
   },
 ];

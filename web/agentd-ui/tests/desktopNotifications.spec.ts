@@ -1,45 +1,35 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   desktopNotificationState,
   desktopNotificationsEnabled,
   disableDesktopNotifications,
   enableDesktopNotifications,
-  nativeDesktopNotificationsBinding,
   notifyDesktopRunCompleted,
   setDesktopNotificationsEnabled,
-  type DesktopNotificationsBinding,
+  notifyDesktopApprovalRequested,
 } from "@/lib/desktopNotifications";
+import { DesktopNotifications, resetNative } from "./support/native";
 
-function binding(
-  overrides: Partial<DesktopNotificationsBinding> = {},
-): DesktopNotificationsBinding {
-  return {
-    AuthorizationStatus: vi.fn().mockResolvedValue("not-authorized"),
-    RequestAuthorization: vi.fn().mockResolvedValue(true),
-    SendRunCompleted: vi.fn().mockResolvedValue(true),
-    ...overrides,
-  };
-}
+const background = {
+  visibilityState: "hidden" as DocumentVisibilityState,
+  hasFocus: () => false,
+};
+const foreground = {
+  visibilityState: "visible" as DocumentVisibilityState,
+  hasFocus: () => true,
+};
 
-function candidate(notifications: DesktopNotificationsBinding) {
-  return { go: { desktop: { DesktopNotifications: notifications } } };
-}
-
-afterEach(() => {
-  window.localStorage.clear();
-  document.documentElement.removeAttribute("data-host");
-  vi.restoreAllMocks();
+beforeEach(() => {
+  resetNative("desktop");
+  DesktopNotifications.AuthorizationStatus.mockResolvedValue("not-authorized");
+  DesktopNotifications.RequestAuthorization.mockResolvedValue(true);
+  DesktopNotifications.SendRunCompleted.mockResolvedValue(true);
+  DesktopNotifications.SendApprovalRequested.mockResolvedValue(true);
 });
 
-describe("desktop notifications", () => {
-  it("discovers only the narrow desktop binding", () => {
-    const notifications = binding();
-    expect(nativeDesktopNotificationsBinding(candidate(notifications))).toBe(
-      notifications,
-    );
-    expect(nativeDesktopNotificationsBinding({})).toBeUndefined();
-  });
+afterEach(() => window.localStorage.clear());
 
+describe("desktop notifications", () => {
   it("persists the explicit local preference", () => {
     expect(desktopNotificationsEnabled()).toBe(false);
     setDesktopNotificationsEnabled(true);
@@ -49,56 +39,27 @@ describe("desktop notifications", () => {
   });
 
   it("checks status without requesting authorization", async () => {
-    const notifications = binding({
-      AuthorizationStatus: vi.fn().mockResolvedValue("authorized"),
-    });
+    DesktopNotifications.AuthorizationStatus.mockResolvedValue("authorized");
     setDesktopNotificationsEnabled(true);
-
-    await expect(
-      desktopNotificationState({
-        host: "desktop",
-        candidate: candidate(notifications),
-      }),
-    ).resolves.toBe("enabled");
-    expect(notifications.RequestAuthorization).not.toHaveBeenCalled();
+    await expect(desktopNotificationState()).resolves.toBe("enabled");
 
     setDesktopNotificationsEnabled(false);
-    await expect(
-      desktopNotificationState({
-        host: "desktop",
-        candidate: candidate(notifications),
-      }),
-    ).resolves.toBe("off");
+    await expect(desktopNotificationState()).resolves.toBe("off");
+    expect(DesktopNotifications.RequestAuthorization).not.toHaveBeenCalled();
   });
 
   it("requests permission only when explicitly enabled", async () => {
-    const notifications = binding();
-    await expect(
-      enableDesktopNotifications({
-        host: "desktop",
-        candidate: candidate(notifications),
-      }),
-    ).resolves.toBe("enabled");
-    expect(notifications.RequestAuthorization).toHaveBeenCalledOnce();
+    await expect(enableDesktopNotifications()).resolves.toBe("enabled");
+    expect(DesktopNotifications.RequestAuthorization).toHaveBeenCalledOnce();
     expect(desktopNotificationsEnabled()).toBe(true);
 
-    notifications.RequestAuthorization = vi.fn().mockResolvedValue(false);
-    await expect(
-      enableDesktopNotifications({
-        host: "desktop",
-        candidate: candidate(notifications),
-      }),
-    ).resolves.toBe("denied");
+    DesktopNotifications.RequestAuthorization.mockResolvedValue(false);
+    await expect(enableDesktopNotifications()).resolves.toBe("denied");
     expect(desktopNotificationsEnabled()).toBe(false);
   });
 
   it("notifies only after a completed run is in the background", async () => {
-    const notifications = binding();
     setDesktopNotificationsEnabled(true);
-    const backgroundDocument = {
-      visibilityState: "hidden" as DocumentVisibilityState,
-      hasFocus: () => false,
-    };
 
     await expect(
       notifyDesktopRunCompleted(
@@ -107,14 +68,10 @@ describe("desktop notifications", () => {
           sessionName: "Architecture review",
           body: "The review is complete.",
         },
-        {
-          host: "desktop",
-          candidate: candidate(notifications),
-          document: backgroundDocument,
-        },
+        { document: background },
       ),
     ).resolves.toBe(true);
-    expect(notifications.SendRunCompleted).toHaveBeenCalledWith(
+    expect(DesktopNotifications.SendRunCompleted).toHaveBeenCalledWith(
       "session-one",
       "Architecture review",
       "The review is complete.",
@@ -123,46 +80,42 @@ describe("desktop notifications", () => {
     await expect(
       notifyDesktopRunCompleted(
         { sessionID: "session-two" },
-        {
-          host: "desktop",
-          candidate: candidate(notifications),
-          document: {
-            visibilityState: "visible",
-            hasFocus: () => true,
-          },
-        },
+        { document: foreground },
       ),
     ).resolves.toBe(false);
-    expect(notifications.SendRunCompleted).toHaveBeenCalledTimes(1);
+    expect(DesktopNotifications.SendRunCompleted).toHaveBeenCalledOnce();
+  });
+
+  it("announces an approval for a session the user is not looking at", async () => {
+    setDesktopNotificationsEnabled(true);
+    const request = { sessionID: "session-one", command: "make test" };
+
+    await expect(
+      notifyDesktopApprovalRequested(request, { document: foreground }),
+    ).resolves.toBe(false);
+    await expect(
+      notifyDesktopApprovalRequested(
+        { ...request, sessionInactive: true },
+        { document: foreground },
+      ),
+    ).resolves.toBe(true);
+    expect(
+      DesktopNotifications.SendApprovalRequested,
+    ).toHaveBeenCalledExactlyOnceWith("session-one", "Chat", "make test");
   });
 
   it("does nothing in the web host or when the preference is off", async () => {
-    const notifications = binding();
-    const backgroundDocument = {
-      visibilityState: "hidden" as DocumentVisibilityState,
-      hasFocus: () => false,
-    };
+    const send = () =>
+      notifyDesktopRunCompleted(
+        { sessionID: "session-one" },
+        { document: background },
+      );
+    await expect(send()).resolves.toBe(false);
 
-    await expect(
-      notifyDesktopRunCompleted(
-        { sessionID: "session-one" },
-        {
-          host: "web",
-          candidate: candidate(notifications),
-          document: backgroundDocument,
-        },
-      ),
-    ).resolves.toBe(false);
-    await expect(
-      notifyDesktopRunCompleted(
-        { sessionID: "session-one" },
-        {
-          host: "desktop",
-          candidate: candidate(notifications),
-          document: backgroundDocument,
-        },
-      ),
-    ).resolves.toBe(false);
-    expect(notifications.SendRunCompleted).not.toHaveBeenCalled();
+    setDesktopNotificationsEnabled(true);
+    document.documentElement.dataset.host = "web";
+    await expect(send()).resolves.toBe(false);
+    await expect(desktopNotificationState()).resolves.toBe("unavailable");
+    expect(DesktopNotifications.SendRunCompleted).not.toHaveBeenCalled();
   });
 });

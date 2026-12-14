@@ -1,8 +1,8 @@
 package desktop
 
 import (
-	"context"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,15 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNewChatAttachments(t *testing.T) {
-	t.Parallel()
-
-	bridge := NewChatAttachments()
-	require.NotNil(t, bridge)
-	require.NotNil(t, bridge.selectFiles)
-}
-
-func TestChatAttachmentsStartupAndSelection(t *testing.T) {
+func TestChatAttachmentsSelection(t *testing.T) {
 	t.Parallel()
 
 	directory := t.TempDir()
@@ -27,11 +19,10 @@ func TestChatAttachmentsStartupAndSelection(t *testing.T) {
 	require.NoError(t, os.WriteFile(textPath, []byte("# Native attachment"), 0o600))
 	require.NoError(t, os.WriteFile(imagePath, onePixelPNG(t), 0o600))
 
-	bridge := NewChatAttachments()
-	bridge.selectFiles = func(context.Context) ([]string, error) {
+	bridge := NewChatAttachments(nil)
+	bridge.selectFiles = func() ([]string, error) {
 		return []string{textPath, imagePath}, nil
 	}
-	bridge.Startup(context.Background())
 
 	attachments, err := bridge.SelectChatAttachments()
 	require.NoError(t, err)
@@ -48,23 +39,22 @@ func TestChatAttachmentsStartupAndSelection(t *testing.T) {
 func TestChatAttachmentsCancellation(t *testing.T) {
 	t.Parallel()
 
-	bridge := NewChatAttachments()
-	bridge.selectFiles = func(context.Context) ([]string, error) {
+	bridge := NewChatAttachments(nil)
+	bridge.selectFiles = func() ([]string, error) {
 		return nil, nil
 	}
-	bridge.Startup(context.Background())
 
 	attachments, err := bridge.SelectChatAttachments()
 	require.NoError(t, err)
 	require.Empty(t, attachments)
 }
 
-func TestChatAttachmentsRequiresStartup(t *testing.T) {
+func TestChatAttachmentsDialogError(t *testing.T) {
 	t.Parallel()
 
-	attachments, err := NewChatAttachments().SelectChatAttachments()
-	require.ErrorContains(t, err, "not ready")
-	require.Nil(t, attachments)
+	bridge := &ChatAttachments{selectFiles: func() ([]string, error) { return nil, errors.New("no dialog") }}
+	_, err := bridge.SelectChatAttachments()
+	require.ErrorContains(t, err, "no dialog")
 }
 
 func TestChatAttachmentsRejectsUnsupportedAndInvalidFiles(t *testing.T) {

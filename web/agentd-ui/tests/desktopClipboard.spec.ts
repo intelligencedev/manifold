@@ -1,44 +1,31 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  writeClipboardText,
-  type DesktopClipboardRuntime,
-} from "@/lib/desktopClipboard";
+import { writeClipboardText } from "@/lib/desktopClipboard";
+import { resetNative, setClipboardText } from "./support/native";
 
-afterEach(() => {
-  document.body.replaceChildren();
-});
+beforeEach(() => resetNative("web"));
+afterEach(() => document.body.replaceChildren());
 
 describe("desktop clipboard", () => {
-  it("uses the Wails clipboard in the desktop host", async () => {
-    const runtime: DesktopClipboardRuntime = {
-      ClipboardSetText: vi.fn().mockResolvedValue(true),
-    };
-    const browserClipboard = { writeText: vi.fn() };
+  it("uses the native clipboard in the desktop host", async () => {
+    resetNative("desktop");
+    const clipboard = { writeText: vi.fn() };
 
     await expect(
-      writeClipboardText("native text", {
-        host: "desktop",
-        runtime,
-        clipboard: browserClipboard,
-      }),
+      writeClipboardText("native text", { clipboard }),
     ).resolves.toBe(true);
-    expect(runtime.ClipboardSetText).toHaveBeenCalledWith("native text");
-    expect(browserClipboard.writeText).not.toHaveBeenCalled();
+    expect(setClipboardText).toHaveBeenCalledWith("native text");
+    expect(clipboard.writeText).not.toHaveBeenCalled();
   });
 
   it("preserves the browser clipboard path for the web host", async () => {
-    const browserClipboard = {
-      writeText: vi.fn().mockResolvedValue(undefined),
-    };
+    const clipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
 
-    await expect(
-      writeClipboardText("web text", {
-        host: "web",
-        clipboard: browserClipboard,
-      }),
-    ).resolves.toBe(true);
-    expect(browserClipboard.writeText).toHaveBeenCalledWith("web text");
+    await expect(writeClipboardText("web text", { clipboard })).resolves.toBe(
+      true,
+    );
+    expect(clipboard.writeText).toHaveBeenCalledWith("web text");
+    expect(setClipboardText).not.toHaveBeenCalled();
   });
 
   it("falls back to a temporary selection in older browsers", async () => {
@@ -50,18 +37,11 @@ describe("desktop clipboard", () => {
 
     await expect(
       writeClipboardText("fallback text", {
-        host: "web",
         clipboard: { writeText: vi.fn().mockRejectedValue(new Error("no")) },
         document,
       }),
     ).resolves.toBe(true);
     expect(execCommand).toHaveBeenCalledWith("copy");
     expect(document.querySelector("textarea")).toBeNull();
-  });
-
-  it("fails closed when the desktop runtime is unavailable", async () => {
-    await expect(writeClipboardText("text", { host: "desktop" })).resolves.toBe(
-      false,
-    );
   });
 });

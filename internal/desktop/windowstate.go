@@ -12,9 +12,13 @@ const (
 	windowStateVersion = 1
 	defaultWidth       = 1440
 	defaultHeight      = 920
-	minimumWidth       = 900
-	minimumHeight      = 640
 	maximumDimension   = 10000
+)
+
+// The window cannot be made smaller than this.
+const (
+	MinimumWindowWidth  = 900
+	MinimumWindowHeight = 640
 )
 
 // WindowState is the native window geometry persisted between launches.
@@ -117,10 +121,10 @@ func normalizeWindowState(state WindowState) WindowState {
 	if state.Version != windowStateVersion {
 		return defaults
 	}
-	if state.Width < minimumWidth || state.Width > maximumDimension {
+	if state.Width < MinimumWindowWidth || state.Width > maximumDimension {
 		state.Width = defaults.Width
 	}
-	if state.Height < minimumHeight || state.Height > maximumDimension {
+	if state.Height < MinimumWindowHeight || state.Height > maximumDimension {
 		state.Height = defaults.Height
 	}
 	return state

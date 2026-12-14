@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -9,10 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
@@ -20,7 +18,7 @@ const (
 	maximumNativeChatAttachmentsSize = 32 << 20
 )
 
-type chatAttachmentSelector func(context.Context) ([]string, error)
+type chatAttachmentSelector func() ([]string, error)
 
 // NativeChatAttachment is a validated attachment payload returned to the
 // desktop frontend without exposing its local filesystem path.
@@ -33,48 +31,26 @@ type NativeChatAttachment struct {
 
 // ChatAttachments owns the native file-dialog bridge for chat attachments.
 type ChatAttachments struct {
-	mu          sync.RWMutex
-	ctx         context.Context
 	selectFiles chatAttachmentSelector
 }
 
 // NewChatAttachments constructs a native chat-attachment bridge.
-func NewChatAttachments() *ChatAttachments {
+func NewChatAttachments(app *application.App) *ChatAttachments {
 	return &ChatAttachments{
-		selectFiles: func(ctx context.Context) ([]string, error) {
-			return runtime.OpenMultipleFilesDialog(ctx, runtime.OpenDialogOptions{
-				Title:                "Attach files to Manifold chat",
-				CanCreateDirectories: false,
-				ResolvesAliases:      true,
-				Filters: []runtime.FileFilter{
-					{DisplayName: "Supported Attachments", Pattern: "*.png;*.jpg;*.jpeg;*.txt;*.md;*.markdown;*.log"},
-					{DisplayName: "Images", Pattern: "*.png;*.jpg;*.jpeg"},
-					{DisplayName: "Text Documents", Pattern: "*.txt;*.md;*.markdown;*.log"},
-				},
+		selectFiles: func() ([]string, error) {
+			return selectFiles(app, "Attach files to Manifold chat", []application.FileFilter{
+				{DisplayName: "Supported Attachments", Pattern: "*.png;*.jpg;*.jpeg;*.txt;*.md;*.markdown;*.log"},
+				{DisplayName: "Images", Pattern: "*.png;*.jpg;*.jpeg"},
+				{DisplayName: "Text Documents", Pattern: "*.txt;*.md;*.markdown;*.log"},
 			})
 		},
 	}
 }
 
-// Startup attaches the Wails application context used to display dialogs.
-func (c *ChatAttachments) Startup(ctx context.Context) {
-	c.mu.Lock()
-	c.ctx = ctx
-	c.mu.Unlock()
-}
-
 // SelectChatAttachments selects and reads supported chat attachments. Source
 // paths come only from the native dialog and are never returned to JavaScript.
 func (c *ChatAttachments) SelectChatAttachments() ([]NativeChatAttachment, error) {
-	c.mu.RLock()
-	ctx := c.ctx
-	selector := c.selectFiles
-	c.mu.RUnlock()
-	if ctx == nil {
-		return nil, fmt.Errorf("desktop: native chat attachment dialog is not ready")
-	}
-
-	paths, err := selector(ctx)
+	paths, err := c.selectFiles()
 	if err != nil {
 		return nil, fmt.Errorf("desktop: select chat attachments: %w", err)
 	}

@@ -25,6 +25,9 @@ vendor/
 # Logs
 *.log
 
+# Windows resources generated while packaging
+*.syso
+
 # Build directories
 bin/
 build/

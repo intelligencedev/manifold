@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { useDesktop } from "./support/native";
 
 test("unmount removes a project immediately without touching the host folder", async ({
   page,
@@ -19,58 +20,12 @@ test("unmount removes a project immediately without touching the host folder", a
     rootPath: "/Users/operator/Code",
   };
 
-  await page.route("**/projects", async (route) => {
-    const response = await route.fetch();
-    const body = (await response.text()).replace(
-      "<html",
-      '<html data-host="desktop"',
-    );
-    await route.fulfill({ response, body });
-  });
-  await page.exposeFunction(
-    "__unmountProject",
-    (projectID: string, projectName: string) => {
-      nativeUnmountRequests.push({ id: projectID, name: projectName });
+  await useDesktop(page, "/projects", {
+    "ProjectMounts.UnmountProject": (id: string, name: string) => {
+      nativeUnmountRequests.push({ id, name });
       mounted = false;
       return true;
     },
-  );
-  await page.addInitScript(() => {
-    const callbacks: Record<string, (...data: unknown[]) => void> = {};
-    const testWindow = window as Window & {
-      runtime?: unknown;
-      __unmountProject: (
-        projectID: string,
-        projectName: string,
-      ) => Promise<boolean>;
-      go?: {
-        desktop?: {
-          ProjectMounts?: {
-            SelectAndMountProject(): Promise<null>;
-            UnmountProject(
-              projectID: string,
-              projectName: string,
-            ): Promise<boolean>;
-          };
-        };
-      };
-    };
-    testWindow.runtime = {
-      BrowserOpenURL() {},
-      EventsOn(eventName: string, callback: (...data: unknown[]) => void) {
-        callbacks[eventName] = callback;
-        return () => delete callbacks[eventName];
-      },
-    };
-    testWindow.go = {
-      desktop: {
-        ProjectMounts: {
-          SelectAndMountProject: async () => null,
-          UnmountProject: (projectID, projectName) =>
-            testWindow.__unmountProject(projectID, projectName),
-        },
-      },
-    };
   });
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -138,7 +93,6 @@ test("unmount removes a project immediately without touching the host folder", a
 test("dropping a host folder mounts and selects it immediately", async ({
   page,
 }) => {
-  const mountedPaths: string[] = [];
   const activeProjectUpdates: string[] = [];
   const droppedProject = {
     id: "dropped-project",
@@ -152,55 +106,7 @@ test("dropping a host folder mounts and selects it immediately", async ({
     rootPath: "/Users/operator/DroppedCode",
   };
 
-  await page.route("**/projects", async (route) => {
-    const response = await route.fetch();
-    const body = (await response.text()).replace(
-      "<html",
-      '<html data-host="desktop"',
-    );
-    await route.fulfill({ response, body });
-  });
-  await page.exposeFunction("__mountDroppedProject", (rootPath: string) => {
-    mountedPaths.push(rootPath);
-    return droppedProject;
-  });
-  await page.addInitScript(() => {
-    const callbacks: Record<string, (...data: unknown[]) => void> = {};
-    const testWindow = window as Window & {
-      __mountDroppedProject: (rootPath: string) => Promise<unknown>;
-      __triggerProjectDrop?: (paths: string[]) => void;
-      runtime?: unknown;
-      go?: unknown;
-    };
-    let fileDrop: ((x: number, y: number, paths: string[]) => void) | undefined;
-    testWindow.runtime = {
-      BrowserOpenURL() {},
-      EventsOn(eventName: string, callback: (...data: unknown[]) => void) {
-        callbacks[eventName] = callback;
-        return () => delete callbacks[eventName];
-      },
-      OnFileDrop(
-        callback: (x: number, y: number, paths: string[]) => void,
-        useDropTarget: boolean,
-      ) {
-        if (useDropTarget) fileDrop = callback;
-      },
-      OnFileDropOff() {
-        fileDrop = undefined;
-      },
-    };
-    testWindow.go = {
-      desktop: {
-        ProjectMounts: {
-          SelectAndMountProject: async () => null,
-          MountDroppedProject: (rootPath: string) =>
-            testWindow.__mountDroppedProject(rootPath),
-          UnmountProject: async () => false,
-        },
-      },
-    };
-    testWindow.__triggerProjectDrop = (paths) => fileDrop?.(100, 100, paths);
-  });
+  const desktop = await useDesktop(page, "/projects");
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
@@ -241,15 +147,15 @@ test("dropping a host folder mounts and selects it immediately", async ({
 
   await page.goto("/projects");
   await expect(page.getByText("No project selected")).toBeVisible();
-  await page.evaluate(() => {
-    (
-      window as Window & { __triggerProjectDrop?: (paths: string[]) => void }
-    ).__triggerProjectDrop?.(["/Users/operator/DroppedCode"]);
+  await expect(page.locator("[data-file-drop-target]")).toBeVisible();
+  await desktop.emit("manifold:project-drop", { pending: true });
+  await desktop.emit("manifold:project-drop", {
+    pending: false,
+    project: droppedProject,
   });
 
   await expect(page.getByLabel("Project", { exact: true })).toHaveValue(
     droppedProject.id,
   );
-  await expect.poll(() => mountedPaths).toEqual([droppedProject.rootPath]);
   await expect.poll(() => activeProjectUpdates).toContain(droppedProject.id);
 });

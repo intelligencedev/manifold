@@ -1,26 +1,20 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { fetchDesktopStream } from "@/api/desktopStream";
 import {
   streamAgentRun,
   streamAgentVisionRun,
   streamChatRunEvents,
 } from "@/api/chatStream";
+import { Streams, resetNative } from "./support/native";
 
 function bind(
   config: unknown = { baseURL: "http://127.0.0.1:43210", token: "secret" },
 ) {
-  document.documentElement.dataset.host = "desktop";
-  Object.assign(window, {
-    go: {
-      desktop: { Streams: { GetConfig: vi.fn().mockResolvedValue(config) } },
-    },
-  });
+  resetNative("desktop");
+  Streams.GetConfig.mockResolvedValue(config);
 }
 
-afterEach(() => {
-  delete document.documentElement.dataset.host;
-  Reflect.deleteProperty(window, "go");
-});
+beforeEach(() => resetNative("web"));
 
 it("preserves browser requests and native platforms without a direct config", async () => {
   const fetchImpl = vi.fn().mockResolvedValue(new Response());

@@ -1,9 +1,6 @@
 package desktop
 
-import (
-	"context"
-	"testing"
-)
+import "testing"
 
 func TestDeepLinkRoute(t *testing.T) {
 	t.Parallel()
@@ -39,15 +36,14 @@ func TestDeepLinkRoute(t *testing.T) {
 
 func TestDesktopNavigationQueuesColdStartLink(t *testing.T) {
 	t.Parallel()
-	navigation := NewDesktopNavigation()
-	navigation.emitEvent = func(context.Context, string, ...interface{}) {
-		t.Fatal("cold-start links must wait until the frontend is ready")
-	}
+	navigation := NewDesktopNavigation(func(string, ...any) bool {
+		t.Error("cold-start links must wait until the frontend is ready")
+		return false
+	})
 
 	if !navigation.OpenURL("manifold://projects") {
 		t.Fatal("OpenURL() rejected an allowlisted link")
 	}
-	navigation.Startup(context.Background())
 	if route := navigation.FrontendReady(); route != "/projects" {
 		t.Fatalf("FrontendReady() = %q, want /projects", route)
 	}
@@ -58,15 +54,14 @@ func TestDesktopNavigationQueuesColdStartLink(t *testing.T) {
 
 func TestDesktopNavigationEmitsRunningLink(t *testing.T) {
 	t.Parallel()
-	navigation := NewDesktopNavigation()
 	var emittedRoute string
-	navigation.emitEvent = func(_ context.Context, eventName string, data ...interface{}) {
+	navigation := NewDesktopNavigation(func(eventName string, data ...any) bool {
 		if eventName != desktopDeepLinkEvent || len(data) != 1 {
 			t.Fatalf("event = %q, %#v", eventName, data)
 		}
 		emittedRoute = data[0].(string)
-	}
-	navigation.Startup(context.Background())
+		return false
+	})
 	if route := navigation.FrontendReady(); route != "" {
 		t.Fatalf("FrontendReady() = %q, want empty", route)
 	}

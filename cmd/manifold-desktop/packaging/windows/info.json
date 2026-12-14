@@ -1,0 +1,15 @@
+{
+  "fixed": {
+    "file_version": "@VERSION@"
+  },
+  "info": {
+    "0000": {
+      "ProductVersion": "@VERSION@",
+      "CompanyName": "Intelligence",
+      "FileDescription": "Manifold",
+      "LegalCopyright": "Copyright © 2026 Intelligence",
+      "ProductName": "Manifold",
+      "Comments": "Manifold native desktop application"
+    }
+  }
+}

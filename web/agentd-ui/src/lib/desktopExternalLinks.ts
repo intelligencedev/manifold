@@ -1,16 +1,4 @@
-export interface DesktopExternalLinkRuntime {
-  BrowserOpenURL(url: string): void;
-}
-
-interface DesktopExternalURLOptions {
-  host: "web" | "desktop";
-  runtime?: DesktopExternalLinkRuntime;
-  currentURL?: string;
-}
-
-interface DesktopExternalLinkOptions extends DesktopExternalURLOptions {
-  document?: Document;
-}
+import { isDesktop, openURL } from "@/lib/native";
 
 const externalProtocols = new Set(["http:", "https:", "mailto:"]);
 
@@ -23,29 +11,25 @@ function parseExternalURL(url: string, currentURL: string): URL | undefined {
   }
 }
 
-export function openDesktopExternalURL(
+/**
+ * Opens a web or mail URL outside the desktop window. Resolves to false when
+ * the page is in a browser or the URL is of another kind.
+ */
+export async function openDesktopExternalURL(
   url: string,
-  options: DesktopExternalURLOptions,
-): boolean {
-  if (options.host !== "desktop" || !options.runtime) return false;
-  const currentURL = options.currentURL ?? window.location.href;
+  currentURL = window.location.href,
+): Promise<boolean> {
+  if (!isDesktop()) return false;
   const parsed = parseExternalURL(url, currentURL);
   if (!parsed) return false;
-
-  try {
-    options.runtime.BrowserOpenURL(parsed.href);
-    return true;
-  } catch {
-    return false;
-  }
+  await openURL(parsed.href);
+  return true;
 }
 
 export function connectDesktopExternalLinks(
-  options: DesktopExternalLinkOptions,
+  currentURL = window.location.href,
 ): () => void {
-  if (options.host !== "desktop" || !options.runtime) return () => {};
-  const targetDocument = options.document ?? document;
-  const currentURL = options.currentURL ?? targetDocument.location.href;
+  if (!isDesktop()) return () => {};
   const currentOrigin = new URL(currentURL).origin;
 
   const handleClick = (event: MouseEvent) => {
@@ -69,17 +53,12 @@ export function connectDesktopExternalLinks(
     );
     if (!parsed || parsed.origin === currentOrigin) return;
 
-    if (
-      openDesktopExternalURL(parsed.href, {
-        host: options.host,
-        runtime: options.runtime,
-        currentURL,
-      })
-    ) {
-      event.preventDefault();
-    }
+    event.preventDefault();
+    openURL(parsed.href).catch((error: unknown) => {
+      console.warn("opening an external link failed", error);
+    });
   };
 
-  targetDocument.addEventListener("click", handleClick);
-  return () => targetDocument.removeEventListener("click", handleClick);
+  document.addEventListener("click", handleClick);
+  return () => document.removeEventListener("click", handleClick);
 }

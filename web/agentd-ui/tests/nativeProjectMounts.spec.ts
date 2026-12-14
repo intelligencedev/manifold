@@ -1,155 +1,84 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   connectNativeProjectFolderDrop,
-  nativeProjectMountsBinding,
+  projectDropEvent,
   selectAndMountNativeProject,
   unmountNativeProject,
 } from "@/lib/nativeProjectMounts";
+import {
+  ProjectMounts,
+  emitNative,
+  nativeListeners,
+  onNativeEvent,
+  resetNative,
+} from "./support/native";
+
+const project = {
+  id: "project-1",
+  name: "Code",
+  createdAt: "2026-07-21T00:00:00Z",
+  updatedAt: "2026-07-21T00:00:00Z",
+  sizeBytes: 0,
+  files: 0,
+  mounted: true,
+};
+
+beforeEach(() => resetNative("desktop"));
 
 describe("native project mounts", () => {
-  afterEach(() => {
-    delete document.documentElement.dataset.host;
-  });
-
   it("is unavailable in the web host", async () => {
-    document.documentElement.dataset.host = "web";
-    const binding = {
-      SelectAndMountProject: vi.fn(),
-      MountDroppedProject: vi.fn(),
-      UnmountProject: vi.fn(),
-    };
-    const candidate = { go: { desktop: { ProjectMounts: binding } } };
-    expect(nativeProjectMountsBinding(candidate)).toBeUndefined();
-    await expect(selectAndMountNativeProject(candidate)).resolves.toBeNull();
-    await expect(
-      unmountNativeProject("project-1", "Code", candidate),
-    ).rejects.toThrow("Native project controls are unavailable");
+    resetNative("web");
+    await expect(selectAndMountNativeProject()).resolves.toBeNull();
+    await expect(unmountNativeProject("project-1", "Code")).rejects.toThrow(
+      "Native project controls are unavailable",
+    );
+    connectNativeProjectFolderDrop({
+      mounted: vi.fn(),
+      failed: vi.fn(),
+      pending: vi.fn(),
+    })();
+    expect(onNativeEvent).not.toHaveBeenCalled();
   });
 
   it("uses the native directory picker in desktop", async () => {
-    document.documentElement.dataset.host = "desktop";
-    const mountedProject = {
-      id: "project-1",
-      name: "Code",
-      createdAt: "2026-07-21T00:00:00Z",
-      updatedAt: "2026-07-21T00:00:00Z",
-      sizeBytes: 0,
-      files: 0,
-      mounted: true,
-    };
-    const binding = {
-      SelectAndMountProject: vi.fn().mockResolvedValue(mountedProject),
-      MountDroppedProject: vi.fn(),
-      UnmountProject: vi.fn(),
-    };
-    const candidate = { go: { desktop: { ProjectMounts: binding } } };
-    await expect(selectAndMountNativeProject(candidate)).resolves.toEqual(
-      mountedProject,
-    );
+    ProjectMounts.SelectAndMountProject.mockResolvedValue(project);
+    await expect(selectAndMountNativeProject()).resolves.toEqual(project);
   });
 
   it("uses the native confirmation and unmount bridge in desktop", async () => {
-    document.documentElement.dataset.host = "desktop";
-    const binding = {
-      SelectAndMountProject: vi.fn(),
-      MountDroppedProject: vi.fn(),
-      UnmountProject: vi.fn().mockResolvedValue(true),
-    };
-    const candidate = { go: { desktop: { ProjectMounts: binding } } };
+    ProjectMounts.UnmountProject.mockResolvedValue(true);
 
-    await expect(
-      unmountNativeProject("project-1", "Code", candidate),
-    ).resolves.toBe(true);
-    expect(binding.UnmountProject).toHaveBeenCalledWith("project-1", "Code");
+    await expect(unmountNativeProject("project-1", "Code")).resolves.toBe(true);
+    expect(ProjectMounts.UnmountProject).toHaveBeenCalledWith(
+      "project-1",
+      "Code",
+    );
   });
 
-  it("mounts one native folder drop and reports progress", async () => {
-    document.documentElement.dataset.host = "desktop";
-    const mountedProject = {
-      id: "project-drop",
-      name: "Dropped code",
-      createdAt: "2026-07-22T00:00:00Z",
-      updatedAt: "2026-07-22T00:00:00Z",
-      sizeBytes: 0,
-      files: 0,
-      mounted: true,
-    };
-    const binding = {
-      SelectAndMountProject: vi.fn(),
-      MountDroppedProject: vi.fn().mockResolvedValue(mountedProject),
-      UnmountProject: vi.fn(),
-    };
-    const candidate = { go: { desktop: { ProjectMounts: binding } } };
-    let drop: ((x: number, y: number, paths: string[]) => void) | undefined;
-    const runtime = {
-      OnFileDrop: vi.fn(
-        (
-          callback: (x: number, y: number, paths: string[]) => void,
-          useDropTarget: boolean,
-        ) => {
-          expect(useDropTarget).toBe(true);
-          drop = callback;
-        },
-      ),
-      OnFileDropOff: vi.fn(),
-    };
-    const mounted = vi.fn();
-    const failed = vi.fn();
-    const pending = vi.fn();
-
+  it("reports a dropped folder's progress, result and refusal", () => {
+    const reports: unknown[] = [];
     const disconnect = connectNativeProjectFolderDrop({
-      host: "desktop",
-      runtime,
-      candidate,
-      mounted,
-      failed,
-      pending,
+      mounted: (value) => void reports.push(["mounted", value]),
+      failed: (message) => void reports.push(["failed", message]),
+      pending: (value) => void reports.push(["pending", value]),
     });
-    drop?.(20, 30, ["/Users/me/code"]);
-    await vi.waitFor(() =>
-      expect(mounted).toHaveBeenCalledWith(mountedProject),
-    );
 
-    expect(binding.MountDroppedProject).toHaveBeenCalledWith("/Users/me/code");
-    expect(pending).toHaveBeenNthCalledWith(1, true);
-    expect(pending).toHaveBeenLastCalledWith(false);
-    expect(failed).not.toHaveBeenCalled();
+    emitNative(projectDropEvent, { pending: true });
+    emitNative(projectDropEvent, { pending: true, error: "Wait." });
+    emitNative(projectDropEvent, { pending: false, project });
+    emitNative(projectDropEvent, { pending: false, error: "Drop one folder." });
+
+    expect(reports).toEqual([
+      ["pending", true],
+      ["pending", true],
+      ["failed", "Wait."],
+      ["pending", false],
+      ["mounted", project],
+      ["pending", false],
+      ["failed", "Drop one folder."],
+    ]);
     disconnect();
-    expect(runtime.OnFileDropOff).toHaveBeenCalledOnce();
-  });
-
-  it("rejects multi-item drops before they reach the native mount binding", () => {
-    document.documentElement.dataset.host = "desktop";
-    const binding = {
-      SelectAndMountProject: vi.fn(),
-      MountDroppedProject: vi.fn(),
-      UnmountProject: vi.fn(),
-    };
-    const candidate = { go: { desktop: { ProjectMounts: binding } } };
-    let drop: ((x: number, y: number, paths: string[]) => void) | undefined;
-    const runtime = {
-      OnFileDrop: vi.fn(
-        (callback: (x: number, y: number, paths: string[]) => void) => {
-          drop = callback;
-        },
-      ),
-      OnFileDropOff: vi.fn(),
-    };
-    const failed = vi.fn();
-
-    connectNativeProjectFolderDrop({
-      host: "desktop",
-      runtime,
-      candidate,
-      mounted: vi.fn(),
-      failed,
-    });
-    drop?.(0, 0, ["/one", "/two"]);
-
-    expect(binding.MountDroppedProject).not.toHaveBeenCalled();
-    expect(failed).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Drop one folder at a time." }),
-    );
+    expect(nativeListeners(projectDropEvent)).toBe(0);
   });
 });

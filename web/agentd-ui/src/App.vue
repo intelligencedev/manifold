@@ -50,33 +50,18 @@ import AppSidebar from "@/components/ui/AppSidebar.vue";
 import AppToolbar from "@/components/ui/AppToolbar.vue";
 import MCommandBar from "@/components/ui/MCommandBar.vue";
 import MDialogHost from "@/components/ui/MDialogHost.vue";
-import {
-  connectDesktopCommands,
-  type DesktopCommandRuntime,
-} from "@/lib/desktopCommands";
-import {
-  connectDesktopExternalLinks,
-  type DesktopExternalLinkRuntime,
-} from "@/lib/desktopExternalLinks";
-import {
-  connectDesktopProjectCatalog,
-  type DesktopProjectCatalogRuntime,
-} from "@/lib/desktopProjectCatalog";
-import {
-  connectDesktopDeepLinks,
-  type DesktopDeepLinkRuntime,
-} from "@/lib/desktopDeepLinks";
+import { connectDesktopCommands } from "@/lib/desktopCommands";
+import { connectDesktopExternalLinks } from "@/lib/desktopExternalLinks";
+import { connectDesktopProjectCatalog } from "@/lib/desktopProjectCatalog";
+import { connectDesktopDeepLinks } from "@/lib/desktopDeepLinks";
+import { isDesktop } from "@/lib/native";
 import { useProjectsStore } from "@/stores/projects";
 
 const route = useRoute();
 const router = useRouter();
 const projectsStore = useProjectsStore();
 const isSetupRoute = computed(() => route.name === "setup");
-const appHost =
-  typeof document !== "undefined" &&
-  document.documentElement.dataset.host === "desktop"
-    ? "desktop"
-    : "web";
+const appHost = isDesktop() ? "desktop" : "web";
 
 const user = ref<{ name?: string; email?: string; picture?: string } | null>(
   null,
@@ -149,31 +134,19 @@ function handleGlobalKeydown(event: KeyboardEvent) {
 onMounted(async () => {
   window.addEventListener("keydown", handleGlobalKeydown);
 
-  const desktopRuntime = (
-    window as Window & { runtime?: DesktopCommandRuntime }
-  ).runtime;
   disconnectDesktopCommands = connectDesktopCommands({
-    host: appHost,
-    runtime: desktopRuntime,
     navigate: (path) => void router.push(path),
     toggleSidebar,
     openCommandPalette: openCommand,
   });
-  disconnectDesktopExternalLinks = connectDesktopExternalLinks({
-    host: appHost,
-    runtime: desktopRuntime as DesktopExternalLinkRuntime | undefined,
-  });
+  disconnectDesktopExternalLinks = connectDesktopExternalLinks();
   disconnectDesktopProjectCatalog = connectDesktopProjectCatalog({
-    host: appHost,
-    runtime: desktopRuntime as DesktopProjectCatalogRuntime | undefined,
     register: projectsStore.registerProject,
     setCurrent: projectsStore.setCurrent,
   });
-  disconnectDesktopDeepLinks = await connectDesktopDeepLinks({
-    host: appHost,
-    runtime: desktopRuntime as DesktopDeepLinkRuntime | undefined,
-    navigate: (path) => void router.push(path),
-  });
+  disconnectDesktopDeepLinks = await connectDesktopDeepLinks(
+    (path) => void router.push(path),
+  );
 
   compactMediaQuery = window.matchMedia("(max-width: 1100px)");
   handleViewportChange(compactMediaQuery);

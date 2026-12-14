@@ -38,8 +38,8 @@ func NewStreams(backendURL, token string) (*Streams, error) {
 	return s, nil
 }
 
-// GetConfig bypasses the buffering WebView2 asset bridge on Windows. Wails
-// validates native binding callers against the application's origin.
+// GetConfig bypasses the buffering WebView2 asset bridge on Windows. It returns
+// the backend token, so the UI may call it only through RequireOrigin.
 func (s *Streams) GetConfig() *StreamConfig {
 	if runtime.GOOS != "windows" {
 		return nil

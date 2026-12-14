@@ -25,14 +25,14 @@ import {
   connectNativeProjectFolderDrop,
   selectAndMountNativeProject,
   unmountNativeProject,
-  type MountedProjectResult,
-  type NativeProjectFolderDropRuntime,
 } from "@/lib/nativeProjectMounts";
+import {
+  isDesktop as inDesktopWindow,
+  type MountedProject,
+} from "@/lib/native";
 import { alertDialog, confirmDialog, promptDialog } from "@/lib/dialogs";
 
-const isDesktop =
-  typeof document !== "undefined" &&
-  document.documentElement.dataset.host === "desktop";
+const isDesktop = inDesktopWindow();
 
 const fieldClass =
   "halo-focus rounded-md border border-[rgb(var(--line-strong))] bg-surface px-3 py-2 text-sm text-foreground outline-none placeholder:text-faint-foreground";
@@ -234,15 +234,10 @@ async function renderMermaidDiagrams() {
 }
 
 onMounted(() => {
-  const runtime = (
-    window as Window & { runtime?: NativeProjectFolderDropRuntime }
-  ).runtime;
   disconnectNativeProjectFolderDrop = connectNativeProjectFolderDrop({
-    host: isDesktop ? "desktop" : "web",
-    runtime,
     mounted: activateMountedProject,
-    failed: (error) => {
-      projectError.value = error.message;
+    failed: (message) => {
+      projectError.value = message;
     },
     pending: (pending) => {
       mountingDroppedProject.value = pending;
@@ -365,7 +360,7 @@ async function mountProjectFolder() {
   }
 }
 
-async function activateMountedProject(project: MountedProjectResult) {
+async function activateMountedProject(project: MountedProject) {
   store.registerProject(project);
   await store.setCurrent(project.id);
   cwd.value = ".";
@@ -540,6 +535,7 @@ function startPaneResize(event: PointerEvent) {
   <section
     class="native-view relative flex h-full min-h-0 flex-col gap-3 overflow-hidden"
     :class="{ 'project-folder-drop-target': isDesktop }"
+    :data-file-drop-target="isDesktop ? '' : undefined"
   >
     <div
       v-if="isDesktop"
@@ -1000,10 +996,6 @@ function startPaneResize(event: PointerEvent) {
 </template>
 
 <style scoped>
-.project-folder-drop-target {
-  --wails-drop-target: drop;
-}
-
 .project-folder-drop-overlay {
   visibility: hidden;
   transition:
@@ -1011,7 +1003,7 @@ function startPaneResize(event: PointerEvent) {
     visibility 120ms ease;
 }
 
-.project-folder-drop-target.wails-drop-target-active
+.project-folder-drop-target.file-drop-target-active
   > .project-folder-drop-overlay,
 .project-folder-drop-overlay-busy {
   visibility: visible;

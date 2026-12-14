@@ -17,8 +17,7 @@ $frontendDir = Join-Path $projectRoot "web\agentd-ui"
 $frontendDist = Join-Path $frontendDir "dist"
 $embeddedDist = Join-Path $projectRoot "internal\webui\dist"
 $desktopDir = Join-Path $projectRoot "cmd\manifold-desktop"
-$desktopBuildDir = Join-Path $desktopDir "build"
-$desktopBinDir = Join-Path $desktopBuildDir "bin"
+$packagingDir = Join-Path $desktopDir "packaging"
 $distDir = Join-Path $projectRoot "dist"
 $appIcon = Join-Path $projectRoot "web\agentd-ui\src\assets\images\manifold_logo.png"
 
@@ -28,6 +27,10 @@ if ($BuildTags -match "desktoptest") {
 
 if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
     throw "Go is required and must be available on PATH."
+}
+
+if ($Installer -and -not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+    throw "NSIS is required to build the installer. Install it and put makensis.exe on PATH."
 }
 
 if (-not $SkipFrontend) {
@@ -64,46 +67,63 @@ if (-not (Test-Path -LiteralPath $embeddedDist -PathType Container)) {
     throw "Embedded frontend assets are missing. Build the frontend or omit -SkipFrontend."
 }
 
-New-Item -ItemType Directory -Path $desktopBuildDir -Force | Out-Null
 New-Item -ItemType Directory -Path $distDir -Force | Out-Null
-Copy-Item -LiteralPath $appIcon -Destination (Join-Path $desktopBuildDir "appicon.png") -Force
-if (Test-Path -LiteralPath $desktopBinDir) {
-    Remove-Item -LiteralPath $desktopBinDir -Recurse -Force
+$version = (Get-Content -LiteralPath (Join-Path $packagingDir "version.txt") -Raw).Trim()
+$workDir = Join-Path ([IO.Path]::GetTempPath()) ("manifold-desktop-" + [Guid]::NewGuid())
+# Go links this file into the program because it sits beside main.go.
+$resources = Join-Path $desktopDir "rsrc_windows_$Architecture.syso"
+$application = Join-Path $distDir "Manifold.exe"
+
+function Invoke-Checked([string]$Description, [scriptblock]$Command) {
+    & $Command
+    if ($LASTEXITCODE -ne 0) { throw "$Description failed with exit code $LASTEXITCODE" }
 }
 
-$wailsArgs = @(
-    "tool", "wails",
-    "build", "-s", "-m", "-nosyncgomod", "-skipbindings",
-    "-platform", "windows/$Architecture", "-tags", $BuildTags, "-trimpath",
-    "-webview2", "embed"
-)
-if ($Installer) {
-    $wailsArgs += "-nsis"
+function Expand-Version([string]$Name) {
+    $target = Join-Path $workDir $Name
+    $text = [IO.File]::ReadAllText((Join-Path $packagingDir "windows\$Name"))
+    [IO.File]::WriteAllText($target, $text.Replace("@VERSION@", $version))
+    return $target
 }
 
-Push-Location $desktopDir
+Push-Location $projectRoot
 try {
-    & go @wailsArgs
-    if ($LASTEXITCODE -ne 0) { throw "Wails build failed with exit code $LASTEXITCODE" }
+    New-Item -ItemType Directory -Path $workDir -Force | Out-Null
+    $icon = Join-Path $workDir "icon.ico"
+    $info = Expand-Version "info.json"
+    $manifest = Expand-Version "Manifold.exe.manifest"
+    $wails = @("tool", "-modfile=tools/wails3.mod", "wails3", "generate")
+    Invoke-Checked "Icon generation" {
+        & go @wails icons -input $appIcon -windowsfilename $icon -macfilename (Join-Path $workDir "icon.icns")
+    }
+    Invoke-Checked "Resource generation" {
+        & go @wails syso -arch $Architecture -icon $icon -info $info -manifest $manifest -out $resources
+    }
+
+    $env:GOOS = "windows"
+    $env:GOARCH = $Architecture
+    Invoke-Checked "Build" {
+        & go build -trimpath -tags "$BuildTags,production" -ldflags "-w -s -H windowsgui" -o $application ./cmd/manifold-desktop
+    }
+    Remove-Item Env:GOOS, Env:GOARCH
+
+    if ($Installer) {
+        Invoke-Checked "WebView2 bootstrapper generation" {
+            & go @wails webview2bootstrapper -dir $workDir
+        }
+        $output = Join-Path $distDir "Manifold-$Architecture-installer.exe"
+        Invoke-Checked "Installer build" {
+            & makensis "-DVERSION=$version" "-DARCH=$Architecture" "-DBINARY=$application" "-DICON=$icon" `
+                "-DBOOTSTRAPPER=$(Join-Path $workDir "MicrosoftEdgeWebview2Setup.exe")" "-DOUTPUT=$output" `
+                (Join-Path $packagingDir "windows\installer.nsi")
+        }
+    }
 }
 finally {
+    Remove-Item Env:GOOS, Env:GOARCH -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $resources -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
     Pop-Location
-}
-
-$application = Join-Path $desktopBinDir "Manifold.exe"
-if (-not (Test-Path -LiteralPath $application -PathType Leaf)) {
-    throw "Wails did not produce $application."
-}
-Copy-Item -LiteralPath $application -Destination (Join-Path $distDir "Manifold.exe") -Force
-
-if ($Installer) {
-    $installers = @(Get-ChildItem -LiteralPath $desktopBinDir -Filter "*installer.exe" -File)
-    if ($installers.Count -eq 0) {
-        throw "Wails did not produce an NSIS installer in $desktopBinDir."
-    }
-    foreach ($item in $installers) {
-        Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $distDir $item.Name) -Force
-    }
 }
 
 Write-Host "Windows desktop artifacts are available in $distDir."

@@ -1,15 +1,14 @@
 package main
 
 import (
-	"context"
 	"log"
 	"sync"
 
-	"github.com/wailsapp/wails/v2/pkg/menu"
-	"github.com/wailsapp/wails/v2/pkg/menu/keys"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"manifold/internal/desktop"
+	"manifold/internal/desktop/ui"
 )
 
 const (
@@ -19,108 +18,136 @@ const (
 	mcpOAuthCompletedEvent = "manifold:mcp-oauth-completed"
 )
 
+// nativeShell owns the main window, its saved geometry and the menu.
 type nativeShell struct {
-	mu    sync.RWMutex
-	ctx   context.Context
-	store *desktop.WindowStateStore
-	state desktop.WindowState
+	store *desktop.WindowStateStore // nil when the geometry cannot be saved
+	state desktop.WindowState       // geometry at launch
+
+	mu     sync.Mutex
+	app    *application.App // set together with window
+	window *application.WebviewWindow
 }
 
 func newNativeShell(store *desktop.WindowStateStore, state desktop.WindowState) *nativeShell {
 	return &nativeShell{store: store, state: state}
 }
 
-func (s *nativeShell) startup(ctx context.Context) {
-	s.mu.Lock()
-	s.ctx = ctx
+// open creates the window and restores its geometry. The app must be running,
+// and the window exists once open returns.
+func (s *nativeShell) open(app *application.App, goos string) *application.WebviewWindow {
 	state := s.state
-	s.mu.Unlock()
-
-	// macOS creates the initial window from a content rectangle, while the
-	// runtime getter returns the full frame. Reapplying the saved frame here
-	// prevents the title-bar height from accumulating across launches.
-	runtime.WindowSetSize(ctx, state.Width, state.Height)
+	window := app.Window.NewWithOptions(windowOptions(goos, state))
+	// macOS creates the window from a content size, while the saved size is that
+	// of the whole frame. Applying it here stops the title-bar height from
+	// accumulating across launches.
+	window.SetSize(state.Width, state.Height)
 	if state.Positioned {
-		runtime.WindowSetPosition(ctx, state.X, state.Y)
+		window.SetRelativePosition(state.X, state.Y)
 	}
 	if state.Maximised {
-		runtime.WindowMaximise(ctx)
+		window.Maximise()
 	}
-}
+	window.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { s.close() })
 
-func (s *nativeShell) beforeClose(ctx context.Context) bool {
 	s.mu.Lock()
-	state := s.state
-	state.Maximised = runtime.WindowIsMaximised(ctx)
-	if !state.Maximised {
-		state.X, state.Y = runtime.WindowGetPosition(ctx)
-		state.Width, state.Height = runtime.WindowGetSize(ctx)
-		state.Positioned = true
-	}
-	s.state = state
-	store := s.store
+	s.app, s.window = app, window
 	s.mu.Unlock()
-
-	if store != nil {
-		if err := store.Save(state); err != nil {
-			log.Printf("save desktop window state: %v", err)
-		}
-	}
-	return false
+	window.Show()
+	return window
 }
 
-func (s *nativeShell) activate() {
-	ctx := s.context()
-	if ctx == nil {
+func windowOptions(goos string, state desktop.WindowState) application.WebviewWindowOptions {
+	options := application.WebviewWindowOptions{
+		Name:             desktop.MainWindow,
+		Title:            "Manifold",
+		URL:              ui.AppOrigin(goos) + "/",
+		Width:            state.Width,
+		Height:           state.Height,
+		MinWidth:         desktop.MinimumWindowWidth,
+		MinHeight:        desktop.MinimumWindowHeight,
+		Hidden:           true,
+		BackgroundColour: application.NewRGB(9, 13, 18),
+		EnableFileDrop:   true,
+		// Windows draws the application menu inside the window.
+		UseApplicationMenu: true,
+		Permissions: map[application.PermissionType]application.Permission{
+			application.PermissionCamera: application.PermissionDeny,
+		},
+		Mac: application.MacWindow{Appearance: application.NSAppearanceNameDarkAqua},
+	}
+	if goos == "darwin" {
+		// The UI asks macOS for microphone access through MicrophonePermissions
+		// before it records. Without this, WebKit would ask a second time.
+		options.Permissions[application.PermissionMicrophone] = application.PermissionAllow
+	}
+	return options
+}
+
+// close saves the geometry while the window still exists. Closing the window
+// and quitting the app both reach it, in either order.
+func (s *nativeShell) close() {
+	s.mu.Lock()
+	window := s.window
+	s.window = nil
+	s.mu.Unlock()
+	if window == nil || s.store == nil {
 		return
 	}
-	runtime.Show(ctx)
-	runtime.WindowShow(ctx)
-	runtime.WindowUnminimise(ctx)
-}
-
-func (s *nativeShell) applicationMenu() *menu.Menu {
-	applicationMenu := menu.NewMenuFromItems(menu.AppMenu(), menu.EditMenu())
-
-	viewMenu := applicationMenu.AddSubmenu("View")
-	viewMenu.AddText("Command Palette…", keys.CmdOrCtrl("k"), func(*menu.CallbackData) {
-		s.emit(commandPaletteEvent)
-	})
-	viewMenu.AddText("Toggle Sidebar", keys.Combo("s", keys.CmdOrCtrlKey, keys.OptionOrAltKey), func(*menu.CallbackData) {
-		s.emit(toggleSidebarEvent)
-	})
-
-	goMenu := applicationMenu.AddSubmenu("Go")
-	goMenu.AddText("Chat", keys.CmdOrCtrl("1"), func(*menu.CallbackData) {
-		s.emit(navigateEvent, "/chat")
-	})
-	goMenu.AddText("Projects", keys.CmdOrCtrl("2"), func(*menu.CallbackData) {
-		s.emit(navigateEvent, "/projects")
-	})
-	goMenu.AddText("Specialists", keys.CmdOrCtrl("3"), func(*menu.CallbackData) {
-		s.emit(navigateEvent, "/specialists")
-	})
-	goMenu.AddText("Pulse", keys.CmdOrCtrl("4"), func(*menu.CallbackData) {
-		s.emit(navigateEvent, "/pulse")
-	})
-	goMenu.AddSeparator()
-	goMenu.AddText("Settings…", keys.CmdOrCtrl(","), func(*menu.CallbackData) {
-		s.emit(navigateEvent, "/settings")
-	})
-
-	applicationMenu.Append(menu.WindowMenu())
-	return applicationMenu
-}
-
-func (s *nativeShell) emit(eventName string, data ...interface{}) {
-	ctx := s.context()
-	if ctx != nil {
-		runtime.EventsEmit(ctx, eventName, data...)
+	state := s.state
+	state.Maximised = window.IsMaximised()
+	if !state.Maximised {
+		state.X, state.Y = window.RelativePosition()
+		state.Width, state.Height = window.Size()
+		state.Positioned = true
+		if state.Width == 0 {
+			return // The window is already gone, so there is nothing to measure.
+		}
+	}
+	if err := s.store.Save(state); err != nil {
+		log.Printf("save desktop window state: %v", err)
 	}
 }
 
-func (s *nativeShell) context() context.Context {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.ctx
+// activate brings the window to the front. It may be called from any goroutine
+// and does nothing until the window exists.
+func (s *nativeShell) activate() {
+	s.mu.Lock()
+	app, window := s.app, s.window
+	s.mu.Unlock()
+	if window == nil {
+		return
+	}
+	application.InvokeAsync(func() {
+		app.Show()
+		window.UnMinimise()
+		window.Show()
+		window.Focus()
+	})
+}
+
+// applicationMenu builds the menu. Its commands reach the UI through emit.
+func applicationMenu(emit desktop.EventEmitter) *application.Menu {
+	menu := application.NewMenu()
+	menu.AddRole(application.AppMenu)
+	menu.AddRole(application.EditMenu)
+	add := func(menu *application.Menu, label, accelerator, event string, data ...any) {
+		menu.Add(label).SetAccelerator(accelerator).OnClick(func(*application.Context) {
+			emit(event, data...)
+		})
+	}
+
+	viewMenu := menu.AddSubmenu("View")
+	add(viewMenu, "Command Palette…", "CmdOrCtrl+K", commandPaletteEvent)
+	add(viewMenu, "Toggle Sidebar", "CmdOrCtrl+OptionOrAlt+S", toggleSidebarEvent)
+
+	goMenu := menu.AddSubmenu("Go")
+	add(goMenu, "Chat", "CmdOrCtrl+1", navigateEvent, "/chat")
+	add(goMenu, "Projects", "CmdOrCtrl+2", navigateEvent, "/projects")
+	add(goMenu, "Specialists", "CmdOrCtrl+3", navigateEvent, "/specialists")
+	add(goMenu, "Pulse", "CmdOrCtrl+4", navigateEvent, "/pulse")
+	goMenu.AddSeparator()
+	add(goMenu, "Settings…", "CmdOrCtrl+,", navigateEvent, "/settings")
+
+	menu.AddRole(application.WindowMenu)
+	return menu
 }

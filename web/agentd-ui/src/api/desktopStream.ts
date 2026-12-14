@@ -1,13 +1,4 @@
-interface StreamConfig {
-  baseURL: string;
-  token: string;
-}
-
-interface StreamsWindow {
-  go?: {
-    desktop?: { Streams?: { GetConfig(): Promise<StreamConfig | null> } };
-  };
-}
+import { Streams, isDesktop } from "@/lib/native";
 
 // SSE must bypass Wails' buffering Windows asset response writer. Credentials
 // come from an origin-checked native binding and live only in this request.
@@ -16,12 +7,7 @@ export async function fetchDesktopStream(
   init: RequestInit,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
-  const binding =
-    typeof window !== "undefined" &&
-    document.documentElement.dataset.host === "desktop"
-      ? (window as StreamsWindow).go?.desktop?.Streams
-      : undefined;
-  const config = await binding?.GetConfig();
+  const config = isDesktop() ? await Streams.GetConfig() : null;
   if (!config) return fetchImpl(path, init);
 
   const base = new URL(config.baseURL);

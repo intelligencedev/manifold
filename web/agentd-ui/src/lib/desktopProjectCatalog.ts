@@ -1,17 +1,9 @@
 import type { ProjectSummary } from "@/api/client";
+import { isDesktop, onNativeEvent } from "@/lib/native";
 
 export const desktopProjectMountedEvent = "manifold:project-mounted";
 
-export interface DesktopProjectCatalogRuntime {
-  EventsOn(
-    eventName: string,
-    callback: (...data: unknown[]) => void,
-  ): () => void;
-}
-
 interface DesktopProjectCatalogOptions {
-  host: "web" | "desktop";
-  runtime?: DesktopProjectCatalogRuntime;
   register(project: ProjectSummary): void;
   setCurrent(projectID: string): Promise<void>;
 }
@@ -30,9 +22,9 @@ function isProjectSummary(value: unknown): value is ProjectSummary {
 export function connectDesktopProjectCatalog(
   options: DesktopProjectCatalogOptions,
 ): () => void {
-  if (options.host !== "desktop" || !options.runtime) return () => {};
+  if (!isDesktop()) return () => {};
 
-  return options.runtime.EventsOn(desktopProjectMountedEvent, (project) => {
+  return onNativeEvent(desktopProjectMountedEvent, (project) => {
     if (!isProjectSummary(project)) return;
     options.register(project);
     void options.setCurrent(project.id);

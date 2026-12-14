@@ -41,7 +41,7 @@ That target installs frontend dependencies with `pnpm install --frozen-lockfile`
 
 ## Orbital Cobalt UI Contract
 
-The browser UI uses the same host-neutral Vue build that a future Wails shell can embed. Build route content from the primitives in `src/components/ui` and use semantic theme utilities rather than literal colors.
+The browser UI uses the same host-neutral Vue build that the Wails desktop host embeds. Build route content from the primitives in `src/components/ui` and use semantic theme utilities rather than literal colors.
 
 - Cobalt (`accent`) is reserved for interaction. Mint (`live`) identifies active computation, completed success uses green, and neither state fills a surface.
 - Use Inter for interface text, IBM Plex Mono plus tabular numerals for mutable data, and Instrument Serif only for editorial display text at 28px or larger.

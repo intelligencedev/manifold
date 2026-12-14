@@ -58,25 +58,11 @@ test("desktop SSE uses real CORS and delivers data before completion", async ({
       throw new Error("missing address");
     origin = `http://wails.localhost:${address.port}`;
     await page.goto(origin);
-    await page.evaluate((port) => {
-      Object.assign(window, {
-        go: {
-          desktop: {
-            Streams: {
-              GetConfig: async () => ({
-                baseURL: `http://127.0.0.1:${port}`,
-                token: "test-secret",
-              }),
-            },
-          },
-        },
-      });
-    }, address.port);
     const source = await readFile(
       new URL("../src/api/desktopStream.ts", import.meta.url),
       "utf8",
     );
-    const compiled = ts.transpileModule(source, {
+    const compiled = ts.transpileModule(source.replace(/^import .*\n/, ""), {
       compilerOptions: {
         target: ts.ScriptTarget.ES2022,
         module: ts.ModuleKind.ESNext,
@@ -84,7 +70,11 @@ test("desktop SSE uses real CORS and delivers data before completion", async ({
     }).outputText;
     await page.addScriptTag({
       type: "module",
-      content: `${compiled}
+      content: `const isDesktop = () => true;
+      const Streams = { GetConfig: async () => ({
+        baseURL: "http://127.0.0.1:${address.port}", token: "test-secret",
+      }) };
+      ${compiled}
       const controller = new AbortController();
       window.cancelStream = () => controller.abort();
       fetchDesktopStream('/agent/vision', {method: 'POST', headers: {'Content-Type': 'application/json', Accept: 'text/event-stream'}, body: '{}', signal: controller.signal})

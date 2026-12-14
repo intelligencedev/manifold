@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"manifold/internal/desktopauth"
 )
 
@@ -31,20 +33,20 @@ func TestProjectMountsSelectAndMountProject(t *testing.T) {
 	}))
 	defer server.Close()
 
-	mounts, err := NewProjectMounts(server.URL, "secret")
+	mounts, err := NewProjectMounts(nil, server.URL, "secret")
 	if err != nil {
 		t.Fatal(err)
 	}
-	mounts.selectDirectory = func(context.Context) (string, error) { return "/tmp/code", nil }
+	mounts.selectDirectory = func() (string, error) { return "/tmp/code", nil }
 	var emittedProject MountedProject
-	mounts.emitEvent = func(_ context.Context, eventName string, data ...interface{}) {
+	mounts.emit = func(eventName string, data ...any) bool {
 		if eventName != "manifold:project-mounted" || len(data) != 1 {
 			t.Fatalf("event = %q, %#v", eventName, data)
 		}
 		emittedProject = data[0].(MountedProject)
+		return false
 	}
-	mounts.Startup(context.Background())
-	project, err := mounts.SelectAndMountProject()
+	project, err := mounts.SelectAndMountProject(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,22 +60,22 @@ func TestProjectMountsSelectAndMountProject(t *testing.T) {
 
 func TestProjectMountsCancel(t *testing.T) {
 	t.Parallel()
-	mounts, err := NewProjectMounts("http://127.0.0.1:32180", "")
+	mounts, err := NewProjectMounts(nil, "http://127.0.0.1:32180", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	mounts.selectDirectory = func(context.Context) (string, error) { return "", nil }
-	mounts.emitEvent = func(context.Context, string, ...interface{}) {
-		t.Fatal("cancelled mounts must not emit an event")
+	mounts.selectDirectory = func() (string, error) { return "", nil }
+	mounts.emit = func(string, ...any) bool {
+		t.Error("cancelled mounts must not emit an event")
+		return false
 	}
-	mounts.Startup(context.Background())
-	project, err := mounts.SelectAndMountProject()
+	project, err := mounts.SelectAndMountProject(t.Context())
 	if err != nil || project != nil {
 		t.Fatalf("SelectAndMountProject() = %#v, %v", project, err)
 	}
 }
 
-func TestProjectMountsMountDroppedProject(t *testing.T) {
+func TestProjectMountsMountDropped(t *testing.T) {
 	t.Parallel()
 	hostRoot := t.TempDir()
 	resolvedRoot, err := filepath.EvalSymlinks(hostRoot)
@@ -96,28 +98,66 @@ func TestProjectMountsMountDroppedProject(t *testing.T) {
 	}))
 	defer server.Close()
 
-	mounts, err := NewProjectMounts(server.URL, "")
+	mounts, err := NewProjectMounts(nil, server.URL, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	mounts.emitEvent = func(context.Context, string, ...interface{}) {}
-	mounts.Startup(context.Background())
-	project, err := mounts.MountDroppedProject(hostRoot)
-	if err != nil {
-		t.Fatal(err)
+	drops := recordDrops(mounts)
+	mounts.mountDropped(t.Context(), []string{hostRoot})
+	require.Len(t, *drops, 2)
+	require.Equal(t, ProjectDrop{Pending: true}, (*drops)[0])
+	require.Empty(t, (*drops)[1].Error)
+	require.False(t, (*drops)[1].Pending)
+	require.Equal(t, "project-drop", (*drops)[1].Project.ID)
+}
+
+func recordDrops(mounts *ProjectMounts) *[]ProjectDrop {
+	var drops []ProjectDrop
+	mounts.emit = func(eventName string, data ...any) bool {
+		if eventName == projectDropEvent {
+			drops = append(drops, data[0].(ProjectDrop))
+		}
+		return false
 	}
-	if project.ID != "project-drop" || !project.Mounted {
-		t.Fatalf("MountDroppedProject() = %#v", project)
+	return &drops
+}
+
+func TestProjectMountsMountDroppedRefusals(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		paths []string
+		busy  bool
+		want  ProjectDrop
+	}{
+		{name: "nothing", want: ProjectDrop{Error: "Drop one folder at a time."}},
+		{name: "several", paths: []string{"/a", "/b"}, want: ProjectDrop{Error: "Drop one folder at a time."}},
+		{name: "busy", paths: []string{"/a"}, busy: true, want: ProjectDrop{
+			Pending: true, Error: "Wait for the current folder to finish mounting.",
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			mounts, err := NewProjectMounts(nil, "http://127.0.0.1:32180", "")
+			require.NoError(t, err)
+			if tt.busy {
+				mounts.dropping.Lock()
+				defer mounts.dropping.Unlock()
+			}
+			drops := recordDrops(mounts)
+			mounts.mountDropped(t.Context(), tt.paths)
+			require.Equal(t, []ProjectDrop{tt.want}, *drops)
+		})
 	}
 }
 
-func TestProjectMountsMountDroppedProjectRejectsUnsafePaths(t *testing.T) {
+func TestProjectMountsMountDroppedRejectsUnsafePaths(t *testing.T) {
 	t.Parallel()
-	mounts, err := NewProjectMounts("http://127.0.0.1:32180", "")
+	mounts, err := NewProjectMounts(nil, "http://127.0.0.1:32180", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	mounts.Startup(context.Background())
 	filePath := filepath.Join(t.TempDir(), "notes.txt")
 	if err := os.WriteFile(filePath, []byte("notes"), 0o600); err != nil {
 		t.Fatal(err)
@@ -134,9 +174,11 @@ func TestProjectMountsMountDroppedProjectRejectsUnsafePaths(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := mounts.MountDroppedProject(test.path); err == nil {
-				t.Fatalf("MountDroppedProject(%q) succeeded", test.path)
-			}
+			drops := recordDrops(mounts)
+			mounts.mountDropped(t.Context(), []string{test.path})
+			require.Len(t, *drops, 2)
+			require.NotEmpty(t, (*drops)[1].Error)
+			require.Nil(t, (*drops)[1].Project)
 		})
 	}
 }
@@ -156,19 +198,18 @@ func TestProjectMountsUnmountProject(t *testing.T) {
 	}))
 	defer server.Close()
 
-	mounts, err := NewProjectMounts(server.URL, "secret")
+	mounts, err := NewProjectMounts(nil, server.URL, "secret")
 	if err != nil {
 		t.Fatal(err)
 	}
-	mounts.confirmUnmount = func(_ context.Context, projectName string) (bool, error) {
+	mounts.confirmUnmount = func(_ context.Context, projectName string) bool {
 		if projectName != "Code" {
 			t.Fatalf("project name = %q", projectName)
 		}
-		return true, nil
+		return true
 	}
-	mounts.Startup(context.Background())
 
-	unmounted, err := mounts.UnmountProject("project-1", "Code")
+	unmounted, err := mounts.UnmountProject(t.Context(), "project-1", "Code")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,14 +226,13 @@ func TestProjectMountsUnmountProjectCancel(t *testing.T) {
 	}))
 	defer server.Close()
 
-	mounts, err := NewProjectMounts(server.URL, "")
+	mounts, err := NewProjectMounts(nil, server.URL, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	mounts.confirmUnmount = func(context.Context, string) (bool, error) { return false, nil }
-	mounts.Startup(context.Background())
+	mounts.confirmUnmount = func(context.Context, string) bool { return false }
 
-	unmounted, err := mounts.UnmountProject("project-1", "Code")
+	unmounted, err := mounts.UnmountProject(t.Context(), "project-1", "Code")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,17 +246,16 @@ func TestProjectMountsUnmountProjectCancel(t *testing.T) {
 
 func TestProjectMountsUnmountProjectRejectsInvalidID(t *testing.T) {
 	t.Parallel()
-	mounts, err := NewProjectMounts("http://127.0.0.1:32180", "")
+	mounts, err := NewProjectMounts(nil, "http://127.0.0.1:32180", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	mounts.confirmUnmount = func(context.Context, string) (bool, error) {
+	mounts.confirmUnmount = func(context.Context, string) bool {
 		t.Fatal("invalid project IDs must be rejected before confirmation")
-		return false, nil
+		return false
 	}
-	mounts.Startup(context.Background())
 
-	if _, err := mounts.UnmountProject("../host-folder", "Code"); err == nil {
+	if _, err := mounts.UnmountProject(t.Context(), "../host-folder", "Code"); err == nil {
 		t.Fatal("UnmountProject() should reject an invalid project ID")
 	}
 }

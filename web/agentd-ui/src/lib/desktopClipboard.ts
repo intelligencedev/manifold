@@ -1,23 +1,12 @@
-export interface DesktopClipboardRuntime {
-  ClipboardSetText(text: string): Promise<boolean>;
-}
+import { isDesktop, setClipboardText } from "@/lib/native";
 
 interface ClipboardWriter {
   writeText(text: string): Promise<void>;
 }
 
 interface DesktopClipboardOptions {
-  host?: "web" | "desktop";
-  runtime?: DesktopClipboardRuntime;
   clipboard?: ClipboardWriter;
   document?: Document;
-}
-
-function currentHost(): "web" | "desktop" {
-  return typeof document !== "undefined" &&
-    document.documentElement.dataset.host === "desktop"
-    ? "desktop"
-    : "web";
 }
 
 function legacyCopy(text: string, targetDocument: Document): boolean {
@@ -42,13 +31,9 @@ export async function writeClipboardText(
   options: DesktopClipboardOptions = {},
 ): Promise<boolean> {
   if (!text) return false;
-  const host = options.host ?? currentHost();
-  if (host === "desktop") {
-    const runtime =
-      options.runtime ??
-      (window as Window & { runtime?: DesktopClipboardRuntime }).runtime;
-    if (!runtime?.ClipboardSetText) return false;
-    return runtime.ClipboardSetText(text);
+  if (isDesktop()) {
+    await setClipboardText(text);
+    return true;
   }
 
   const clipboard = options.clipboard ?? navigator.clipboard;

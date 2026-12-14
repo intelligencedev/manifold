@@ -1,12 +1,11 @@
 package desktop
 
 import (
-	"context"
 	"fmt"
 	"net/url"
 	"strings"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 var externalHostAllowlist = map[string]struct{}{
@@ -15,11 +14,12 @@ var externalHostAllowlist = map[string]struct{}{
 }
 
 // Browser opens vetted OAuth URLs in the user's default browser.
-type Browser struct{ ctx context.Context }
+type Browser struct{ open func(url string) error }
 
-func NewBrowser() *Browser { return &Browser{} }
-
-func (b *Browser) Startup(ctx context.Context) { b.ctx = ctx }
+// NewBrowser opens URLs through app.
+func NewBrowser(app *application.App) *Browser {
+	return &Browser{open: func(url string) error { return app.Browser.OpenURL(url) }}
+}
 
 // OpenExternalURL opens an allowlisted HTTPS OAuth URL.
 func (b *Browser) OpenExternalURL(raw string) error {
@@ -33,9 +33,8 @@ func (b *Browser) OpenExternalURL(raw string) error {
 	if _, ok := externalHostAllowlist[strings.ToLower(parsed.Hostname())]; !ok {
 		return fmt.Errorf("desktop: host %q is not allowed", parsed.Hostname())
 	}
-	if b.ctx == nil {
-		return fmt.Errorf("desktop: browser not initialised")
+	if err := b.open(parsed.String()); err != nil {
+		return fmt.Errorf("desktop: open browser: %w", err)
 	}
-	runtime.BrowserOpenURL(b.ctx, parsed.String())
 	return nil
 }

@@ -1,10 +1,7 @@
+import { DesktopNotifications, isDesktop } from "@/lib/native";
+
 export const desktopNotificationsStorageKey =
   "manifold.desktop.notifications.enabled";
-
-export type NativeNotificationAuthorization =
-  | "unavailable"
-  | "authorized"
-  | "not-authorized";
 
 export type DesktopNotificationState =
   | "unavailable"
@@ -12,32 +9,7 @@ export type DesktopNotificationState =
   | "enabled"
   | "denied";
 
-export interface DesktopNotificationsBinding {
-  AuthorizationStatus(): Promise<NativeNotificationAuthorization>;
-  RequestAuthorization(): Promise<boolean>;
-  SendRunCompleted(
-    sessionID: string,
-    sessionName: string,
-    body: string,
-  ): Promise<boolean>;
-  SendApprovalRequested?(
-    sessionID: string,
-    sessionName: string,
-    command: string,
-  ): Promise<boolean>;
-}
-
-interface DesktopNotificationsWindow {
-  go?: {
-    desktop?: {
-      DesktopNotifications?: DesktopNotificationsBinding;
-    };
-  };
-}
-
 interface DesktopNotificationOptions {
-  host?: "web" | "desktop";
-  candidate?: DesktopNotificationsWindow;
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   document?: Pick<Document, "visibilityState" | "hasFocus">;
 }
@@ -56,23 +28,10 @@ interface ApprovalRequestNotification {
   sessionInactive?: boolean;
 }
 
-function currentHost(): "web" | "desktop" {
-  return typeof document !== "undefined" &&
-    document.documentElement.dataset.host === "desktop"
-    ? "desktop"
-    : "web";
-}
-
 function storageFor(
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">,
 ) {
   return storage ?? window.localStorage;
-}
-
-export function nativeDesktopNotificationsBinding(
-  candidate: DesktopNotificationsWindow = window as DesktopNotificationsWindow,
-): DesktopNotificationsBinding | undefined {
-  return candidate.go?.desktop?.DesktopNotifications;
 }
 
 export function desktopNotificationsEnabled(
@@ -99,11 +58,9 @@ export function setDesktopNotificationsEnabled(
 export async function desktopNotificationState(
   options: DesktopNotificationOptions = {},
 ): Promise<DesktopNotificationState> {
-  const host = options.host ?? currentHost();
-  const binding = nativeDesktopNotificationsBinding(options.candidate);
-  if (host !== "desktop" || !binding) return "unavailable";
+  if (!isDesktop()) return "unavailable";
 
-  const authorization = await binding.AuthorizationStatus();
+  const authorization = await DesktopNotifications.AuthorizationStatus();
   if (authorization === "unavailable") return "unavailable";
   if (!desktopNotificationsEnabled(storageFor(options.storage))) return "off";
   return authorization === "authorized" ? "enabled" : "denied";
@@ -112,11 +69,9 @@ export async function desktopNotificationState(
 export async function enableDesktopNotifications(
   options: DesktopNotificationOptions = {},
 ): Promise<DesktopNotificationState> {
-  const host = options.host ?? currentHost();
-  const binding = nativeDesktopNotificationsBinding(options.candidate);
-  if (host !== "desktop" || !binding) return "unavailable";
+  if (!isDesktop()) return "unavailable";
 
-  const granted = await binding.RequestAuthorization();
+  const granted = await DesktopNotifications.RequestAuthorization();
   setDesktopNotificationsEnabled(granted, storageFor(options.storage));
   return granted ? "enabled" : "denied";
 }
@@ -145,11 +100,8 @@ export async function notifyDesktopApprovalRequested(
   request: ApprovalRequestNotification,
   options: DesktopNotificationOptions = {},
 ): Promise<boolean> {
-  const host = options.host ?? currentHost();
-  const binding = nativeDesktopNotificationsBinding(options.candidate);
   if (
-    host !== "desktop" ||
-    !binding?.SendApprovalRequested ||
+    !isDesktop() ||
     !desktopNotificationsEnabled(storageFor(options.storage))
   ) {
     return false;
@@ -163,7 +115,7 @@ export async function notifyDesktopApprovalRequested(
   }
 
   try {
-    return await binding.SendApprovalRequested(
+    return await DesktopNotifications.SendApprovalRequested(
       request.sessionID,
       (request.sessionName?.trim() || "Chat").slice(0, 200),
       (
@@ -180,11 +132,8 @@ export async function notifyDesktopRunCompleted(
   run: CompletedRunNotification,
   options: DesktopNotificationOptions = {},
 ): Promise<boolean> {
-  const host = options.host ?? currentHost();
-  const binding = nativeDesktopNotificationsBinding(options.candidate);
   if (
-    host !== "desktop" ||
-    !binding ||
+    !isDesktop() ||
     !desktopNotificationsEnabled(storageFor(options.storage))
   ) {
     return false;
@@ -193,7 +142,7 @@ export async function notifyDesktopRunCompleted(
   if (!desktopWindowIsBackgrounded(targetDocument)) return false;
 
   try {
-    return await binding.SendRunCompleted(
+    return await DesktopNotifications.SendRunCompleted(
       run.sessionID,
       (run.sessionName?.trim() || "Chat").slice(0, 200),
       (run.body?.trim() || "Your Manifold response is ready.").slice(0, 2000),

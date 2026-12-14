@@ -1,23 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   connectDesktopProjectCatalog,
   desktopProjectMountedEvent,
 } from "@/lib/desktopProjectCatalog";
+import { emitNative, nativeListeners, resetNative } from "./support/native";
+
+beforeEach(() => resetNative("desktop"));
 
 describe("desktop project catalog", () => {
   it("registers native mount events in the application-wide catalog", () => {
-    let listener: ((...data: unknown[]) => void) | undefined;
-    const disconnect = vi.fn();
-    const runtime = {
-      EventsOn: vi.fn(
-        (event: string, callback: (...data: unknown[]) => void) => {
-          expect(event).toBe(desktopProjectMountedEvent);
-          listener = callback;
-          return disconnect;
-        },
-      ),
-    };
     const register = vi.fn();
     const setCurrent = vi.fn(async () => {});
     const mounted = {
@@ -30,17 +22,14 @@ describe("desktop project catalog", () => {
       mounted: true,
     };
 
-    const stop = connectDesktopProjectCatalog({
-      host: "desktop",
-      runtime,
-      register,
-      setCurrent,
-    });
-    listener?.(mounted);
+    const stop = connectDesktopProjectCatalog({ register, setCurrent });
+    emitNative(desktopProjectMountedEvent, mounted);
+    emitNative(desktopProjectMountedEvent, { id: "" });
 
+    expect(register).toHaveBeenCalledOnce();
     expect(register).toHaveBeenCalledWith(mounted);
     expect(setCurrent).toHaveBeenCalledWith("project-1");
     stop();
-    expect(disconnect).toHaveBeenCalledOnce();
+    expect(nativeListeners(desktopProjectMountedEvent)).toBe(0);
   });
 });

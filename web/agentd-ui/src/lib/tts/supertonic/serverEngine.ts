@@ -9,6 +9,7 @@
 // born runs the same graphs on the GPU in pure Go (gogpu/wgpu). It is not a
 // precedent against browser WebGPU — Manifold uses GPU compute on both sides and
 // chooses per workload. See wiki/architecture/compute-placement.md.
+import { isDesktop } from "@/lib/native";
 import type {
   EngineStatus,
   SynthesizeOptions,
@@ -16,14 +17,6 @@ import type {
 } from "./constants";
 
 const TTS_ENDPOINT = "/tts";
-
-// The desktop shell marks its root document; the browser build never does.
-function isDesktopHost(): boolean {
-  return (
-    typeof document !== "undefined" &&
-    document.documentElement.dataset.host === "desktop"
-  );
-}
 
 function decodePcm16Base64(b64: string): Int16Array {
   const bin = atob(b64);
@@ -231,7 +224,7 @@ class ServerTtsEngine {
     // played silence while the identical code streamed fine in a browser.
     // Buffering the whole SSE payload costs incremental playback but is the
     // only shape that works in both hosts.
-    if (!response.body || isDesktopHost()) {
+    if (!response.body || isDesktop()) {
       const whole = await response.text().catch(() => "");
       const parsed = await this.consumeFrames(
         whole,

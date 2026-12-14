@@ -30,6 +30,7 @@
     "@vue-flow/core": "^1.46.4",
     "@vue-flow/minimap": "^1.5.4",
     "@vue-flow/node-resizer": "^1.5.0",
+    "@wailsio/runtime": "3.1.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "axios": "^1.20.0",

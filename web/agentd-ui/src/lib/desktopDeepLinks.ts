@@ -1,30 +1,6 @@
+import { DesktopNavigation, isDesktop, onNativeEvent } from "@/lib/native";
+
 export const desktopDeepLinkEvent = "manifold:deep-link" as const;
-
-export interface DesktopDeepLinkRuntime {
-  EventsOn(
-    eventName: string,
-    callback: (...data: unknown[]) => void,
-  ): () => void;
-}
-
-interface DesktopNavigationBinding {
-  FrontendReady(): Promise<string>;
-}
-
-interface DesktopNavigationWindow {
-  go?: {
-    desktop?: {
-      DesktopNavigation?: DesktopNavigationBinding;
-    };
-  };
-}
-
-interface DesktopDeepLinkOptions {
-  host: "web" | "desktop";
-  runtime?: DesktopDeepLinkRuntime;
-  candidate?: DesktopNavigationWindow;
-  navigate(route: string): void;
-}
 
 function isInternalRoute(value: unknown): value is string {
   return (
@@ -34,24 +10,16 @@ function isInternalRoute(value: unknown): value is string {
   );
 }
 
-export function nativeDesktopNavigationBinding(
-  candidate: DesktopNavigationWindow = window as DesktopNavigationWindow,
-): DesktopNavigationBinding | undefined {
-  return candidate.go?.desktop?.DesktopNavigation;
-}
-
+/** Follows native links, starting with one that arrived before the UI did. */
 export async function connectDesktopDeepLinks(
-  options: DesktopDeepLinkOptions,
+  navigate: (route: string) => void,
 ): Promise<() => void> {
-  const binding = nativeDesktopNavigationBinding(options.candidate);
-  if (options.host !== "desktop" || !options.runtime || !binding) {
-    return () => {};
-  }
+  if (!isDesktop()) return () => {};
 
-  const disconnect = options.runtime.EventsOn(desktopDeepLinkEvent, (route) => {
-    if (isInternalRoute(route)) options.navigate(route);
+  const disconnect = onNativeEvent(desktopDeepLinkEvent, (route) => {
+    if (isInternalRoute(route)) navigate(route);
   });
-  const pendingRoute = await binding.FrontendReady();
-  if (isInternalRoute(pendingRoute)) options.navigate(pendingRoute);
+  const pendingRoute = await DesktopNavigation.FrontendReady();
+  if (isInternalRoute(pendingRoute)) navigate(pendingRoute);
   return disconnect;
 }

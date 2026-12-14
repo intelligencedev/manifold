@@ -1,6 +1,13 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { DesktopMCPOAuthRuntime } from "@/lib/desktopMCPOAuth";
+import { desktopMCPOAuthCompletedEvent } from "@/lib/desktopMCPOAuth";
+import {
+  DesktopNotifications,
+  emitNative,
+  nativeListeners,
+  openURL,
+  resetNative,
+} from "./support/native";
 
 const mcpMocks = vi.hoisted(() => ({
   createMCPServer: vi.fn(),
@@ -53,8 +60,6 @@ import {
 
 afterEach(() => {
   document.documentElement.removeAttribute("data-host");
-  delete (window as Window & { runtime?: unknown }).runtime;
-  delete (window as Window & { go?: unknown }).go;
   window.localStorage.clear();
   vi.clearAllMocks();
   mcpMocks.listMCPServers.mockResolvedValue([]);
@@ -87,7 +92,9 @@ describe("SettingsView", () => {
     expect(mode.element.value).toBe("enforced");
     expect(wrapper.text()).toContain("source: flag");
     expect(wrapper.text()).toContain("Running now: off");
-    expect(wrapper.text()).toContain("Saved next-start configuration: enforced");
+    expect(wrapper.text()).toContain(
+      "Saved next-start configuration: enforced",
+    );
     expect(wrapper.text()).toContain("Restart required");
 
     await mode.setValue("permissive");
@@ -114,7 +121,9 @@ describe("SettingsView", () => {
       }),
     );
     expect(mode.element.value).toBe("permissive");
-    expect(wrapper.text()).toContain("Saved next-start configuration: permissive");
+    expect(wrapper.text()).toContain(
+      "Saved next-start configuration: permissive",
+    );
     expect(wrapper.text()).toContain("Restart required");
     expect(wrapper.text()).toContain("Running now: off");
     expect(wrapper.text()).not.toContain("Unsaved mode");
@@ -127,7 +136,9 @@ describe("SettingsView", () => {
       sandboxModeEffective: "enforced",
       sandboxModePending: "enforced",
     } as Awaited<ReturnType<typeof fetchAgentdSettings>>);
-    vi.mocked(updateAgentdSettings).mockRejectedValueOnce(new Error("Save failed"));
+    vi.mocked(updateAgentdSettings).mockRejectedValueOnce(
+      new Error("Save failed"),
+    );
     const wrapper = mount(SettingsView);
     await flushPromises();
     await settingsNavButton(wrapper, "Timeouts & Safety").trigger("click");
@@ -136,8 +147,13 @@ describe("SettingsView", () => {
     expect(wrapper.find('[role="alert"]').text()).toContain(
       "agents can modify any file this OS user can access",
     );
-    expect(wrapper.find('[role="alert"]').text()).toContain("including credentials");
-    await wrapper.findAll("button").find((button) => button.text() === "Save Changes")?.trigger("click");
+    expect(wrapper.find('[role="alert"]').text()).toContain(
+      "including credentials",
+    );
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Save Changes")
+      ?.trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("Unsaved mode: off");
     expect(wrapper.text()).toContain("Running now: enforced");
@@ -153,11 +169,18 @@ describe("SettingsView", () => {
     const wrapper = mount(SettingsView);
     await flushPromises();
     await settingsNavButton(wrapper, "Timeouts & Safety").trigger("click");
-    expect(wrapper.find<HTMLSelectElement>("#sandbox-mode").element.value).toBe("enforced");
-    await wrapper.findAll("button").find((button) => button.text() === "Save Changes")?.trigger("click");
+    expect(wrapper.find<HTMLSelectElement>("#sandbox-mode").element.value).toBe(
+      "enforced",
+    );
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Save Changes")
+      ?.trigger("click");
     await flushPromises();
     expect(updateAgentdSettings).toHaveBeenCalled();
-    expect(vi.mocked(updateAgentdSettings).mock.calls[0]?.[0]).not.toHaveProperty("sandboxModePending");
+    expect(
+      vi.mocked(updateAgentdSettings).mock.calls[0]?.[0],
+    ).not.toHaveProperty("sandboxModePending");
     wrapper.unmount();
   });
 
@@ -273,7 +296,7 @@ describe("SettingsView", () => {
   });
 
   it("uses the system browser and refreshes after desktop MCP OAuth", async () => {
-    document.documentElement.dataset.host = "desktop";
+    resetNative("desktop");
     mcpMocks.listMCPServers.mockResolvedValue([
       {
         id: 42,
@@ -287,17 +310,6 @@ describe("SettingsView", () => {
     mcpMocks.startMCPOAuth.mockResolvedValue({
       redirectUrl: "https://auth.example/authorize?state=one",
     });
-    let completed: ((...data: unknown[]) => void) | undefined;
-    const browserOpenURL = vi.fn();
-    const nativeDisconnect = vi.fn();
-    const runtime: DesktopMCPOAuthRuntime = {
-      BrowserOpenURL: browserOpenURL,
-      EventsOn: vi.fn((_eventName, callback) => {
-        completed = callback;
-        return nativeDisconnect;
-      }),
-    };
-    (window as Window & { runtime?: unknown }).runtime = runtime;
     const wrapper = mount(SettingsView);
     await flushPromises();
     await settingsNavButton(wrapper, "MCP Servers").trigger("click");
@@ -309,40 +321,32 @@ describe("SettingsView", () => {
     await connectButton.trigger("click");
     await flushPromises();
 
-    expect(browserOpenURL).toHaveBeenCalledWith(
+    expect(openURL).toHaveBeenCalledWith(
       "https://auth.example/authorize?state=one",
     );
     expect(wrapper.text()).toContain("Complete authorization in your browser");
 
-    completed?.(42);
+    emitNative(desktopMCPOAuthCompletedEvent, 42);
     await flushPromises();
     expect(mcpMocks.listMCPServers).toHaveBeenCalledTimes(2);
     expect(wrapper.text()).toContain("MCP authorization complete");
 
     wrapper.unmount();
-    expect(nativeDisconnect).toHaveBeenCalledOnce();
+    expect(nativeListeners(desktopMCPOAuthCompletedEvent)).toBe(0);
   });
 
   it("requests desktop notification permission only after an explicit click", async () => {
-    document.documentElement.dataset.host = "desktop";
-    const authorizationStatus = vi.fn().mockResolvedValue("not-authorized");
-    const requestAuthorization = vi.fn().mockResolvedValue(true);
-    const sendRunCompleted = vi.fn();
-    (window as Window & { go?: unknown }).go = {
-      desktop: {
-        DesktopNotifications: {
-          AuthorizationStatus: authorizationStatus,
-          RequestAuthorization: requestAuthorization,
-          SendRunCompleted: sendRunCompleted,
-        },
-      },
-    };
+    resetNative("desktop");
+    DesktopNotifications.AuthorizationStatus.mockResolvedValue(
+      "not-authorized",
+    );
+    DesktopNotifications.RequestAuthorization.mockResolvedValue(true);
 
     const wrapper = mount(SettingsView);
     await flushPromises();
 
-    expect(authorizationStatus).toHaveBeenCalledOnce();
-    expect(requestAuthorization).not.toHaveBeenCalled();
+    expect(DesktopNotifications.AuthorizationStatus).toHaveBeenCalledOnce();
+    expect(DesktopNotifications.RequestAuthorization).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain("Desktop Notifications");
     expect(wrapper.text()).toContain("Notifications are off");
 
@@ -353,7 +357,7 @@ describe("SettingsView", () => {
     await enableButton.trigger("click");
     await flushPromises();
 
-    expect(requestAuthorization).toHaveBeenCalledOnce();
+    expect(DesktopNotifications.RequestAuthorization).toHaveBeenCalledOnce();
     expect(wrapper.text()).toContain("Manifold will let you know");
     expect(
       window.localStorage.getItem("manifold.desktop.notifications.enabled"),
@@ -405,13 +409,20 @@ describe("SettingsView", () => {
       await settingsNavButton(wrapper, "Summarization").trigger("click");
       await wrapper.get("button[type=button].text-accent").trigger("click");
       await flushPromises();
-      const editor = wrapper.get<HTMLTextAreaElement>("#prompt-summary-instructions");
+      const editor = wrapper.get<HTMLTextAreaElement>(
+        "#prompt-summary-instructions",
+      );
       expect(document.activeElement).toBe(editor.element);
       expect(editor.element.value).toBe("Built-in summary");
       await editor.setValue("Keep release IDs");
-      await wrapper.findAll("button").find(b => b.text() === "Save Changes")!.trigger("click");
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Save Changes")!
+        .trigger("click");
       await flushPromises();
-      expect(updateAgentdSettings).toHaveBeenCalledWith({ summaryInstructions: "Keep release IDs" });
+      expect(updateAgentdSettings).toHaveBeenCalledWith({
+        summaryInstructions: "Keep release IDs",
+      });
     } finally {
       wrapper.unmount();
     }

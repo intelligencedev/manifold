@@ -3,7 +3,10 @@ import { config } from "@vue/test-utils";
 import { VueQueryPlugin, QueryClient } from "@tanstack/vue-query";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { afterEach, beforeEach } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
+
+// No test runs inside the desktop window, so every test gets the fake bridge.
+vi.mock("@/lib/native", () => import("./support/native"));
 
 const pinia = createPinia();
 setActivePinia(pinia);

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { useDesktop } from "./support/native";
 
 for (const width of [900, 1600]) {
   test(`terminal resizes alongside chat in a ${width}px window`, async ({
@@ -14,42 +15,28 @@ for (const width of [900, 1600]) {
     };
     const opens: string[] = [];
     const writes: string[] = [];
-    await page.exposeFunction("openTerminal", (chat: string) => {
-      expect(chat).toBe(session.id);
-      opens.push(session.projectId);
-      return {
-        id: "pty",
-        shell: "zsh",
-        directory: "/projects/" + session.projectId,
-      };
-    });
-    await page.exposeFunction("writeTerminal", (input: string) =>
-      writes.push(input),
-    );
-    await page.addInitScript(() => {
-      const actions = window as unknown as {
-        openTerminal: (chat: string) => Promise<unknown>;
-        writeTerminal: (data: string) => Promise<void>;
-      };
-      Object.assign(window, {
-        go: {
-          agentd: {
-            ChatTerminals: {
-              Open: actions.openTerminal,
-              Write: (_chat: string, _id: string, data: string) =>
-                actions.writeTerminal(data),
-              Resize: async () => {},
-              End: async () => {},
-              Read: async (_chat: string, _id: string, offset: number) => {
-                if (!offset)
-                  return { data: btoa("ready\r\n"), next: 7, done: false };
-                await new Promise((r) => setTimeout(r, 100));
-                return { data: null, next: offset, done: false };
-              },
-            },
-          },
-        },
-      });
+    await useDesktop(page, "/chat", {
+      "ChatTerminals.Open": (chat: string) => {
+        expect(chat).toBe(session.id);
+        opens.push(session.projectId);
+        return {
+          id: "pty",
+          shell: "zsh",
+          directory: "/projects/" + session.projectId,
+        };
+      },
+      "ChatTerminals.Write": (_chat: string, _id: string, input: string) => {
+        writes.push(input);
+      },
+      "ChatTerminals.Read": async (
+        _chat: string,
+        _id: string,
+        offset: number,
+      ) => {
+        if (!offset) return { data: btoa("ready\r\n"), next: 7, done: false };
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return { data: null, next: offset, done: false };
+      },
     });
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;

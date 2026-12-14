@@ -24,10 +24,9 @@ import { onMounted, onBeforeUnmount, ref } from "vue";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import type { TerminalBridge, TerminalInfo } from "@/lib/desktopTerminal";
+import { ChatTerminals, type TerminalInfo } from "@/lib/native";
 const props = defineProps<{
   chat: string;
-  bridge: TerminalBridge;
   scrollPositions: Map<string, number>;
 }>();
 const emit = defineEmits<{ hide: []; attach: [text: string] }>();
@@ -40,7 +39,8 @@ let disposed = false,
   observer: ResizeObserver | undefined;
 let term: Terminal | undefined;
 function report(reason: unknown) {
-  if (!disposed) error.value = String(reason);
+  if (disposed) return;
+  error.value = reason instanceof Error ? reason.message : String(reason);
 }
 function attachSelection() {
   const text = term?.getSelection();
@@ -49,7 +49,7 @@ function attachSelection() {
 async function end() {
   if (!info.value) return;
   try {
-    await props.bridge.End(props.chat, info.value.id);
+    await ChatTerminals.End(props.chat, info.value.id);
     props.scrollPositions.delete(info.value.id);
     info.value = undefined;
     emit("hide");
@@ -71,29 +71,29 @@ onMounted(async () => {
   terminal.open(screen.value);
   fit.fit();
   try {
-    const shell = await props.bridge.Open(
+    const shell = await ChatTerminals.Open(
       props.chat,
       terminal.cols,
       terminal.rows,
     );
     if (disposed) return;
     info.value = shell;
-    let writes = Promise.resolve();
+    let writes: Promise<void> = Promise.resolve();
     terminal.onData((data) => {
       if (done.value) return;
       writes = writes
-        .then(() => props.bridge.Write(props.chat, shell.id, data))
+        .then(() => ChatTerminals.Write(props.chat, shell.id, data))
         .catch(report);
     });
     terminal.onSelectionChange(() => {
       selected.value = terminal.hasSelection();
     });
     terminal.onResize(({ cols, rows }) => {
-      void props.bridge.Resize(props.chat, shell.id, cols, rows).catch(report);
+      void ChatTerminals.Resize(props.chat, shell.id, cols, rows).catch(report);
     });
     observer = new ResizeObserver(() => fit.fit());
     observer.observe(screen.value);
-    await props.bridge.Resize(
+    await ChatTerminals.Resize(
       props.chat,
       shell.id,
       terminal.cols,
@@ -104,7 +104,7 @@ onMounted(async () => {
     let cursor = 0;
     let restoreLine = props.scrollPositions.get(shell.id);
     while (!disposed) {
-      const output = await props.bridge.Read(props.chat, shell.id, cursor);
+      const output = await ChatTerminals.Read(props.chat, shell.id, cursor);
       if (disposed) return;
       if (output.truncated) terminal.writeln("[Older terminal output expired]");
       if (output.data) {

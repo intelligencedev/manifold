@@ -98,19 +98,14 @@ it("keeps Chrome discoverable before pairing and refreshes the same chat after c
   expect(panel.text()).not.toContain("Create pairing key");
   panel.unmount();
 });
+import { Browser, resetNative } from "./support/native";
 
 it("prepares the bundled folder only on request and flags legacy or mismatched connections", async () => {
-  const install = vi
-    .fn()
-    .mockResolvedValue("/fixture/Manifold-for-Chrome-0.7.0");
-  vi.stubGlobal("go", {
-    desktop: {
-      Browser: {
-        ChromeExtensionVersion: async () => "0.7.0",
-        InstallChromeExtension: install,
-      },
-    },
-  });
+  resetNative("desktop");
+  Browser.ChromeExtensionVersion.mockResolvedValue("0.7.0");
+  const install = Browser.InstallChromeExtension.mockResolvedValue(
+    "/fixture/Manifold-for-Chrome-0.7.0",
+  );
   const { default: Installer } =
     await import("@/components/settings/ChromeInstaller.vue");
   const panel = mount(Installer, { props: { connected: true } });
@@ -132,6 +127,6 @@ it("prepares the bundled folder only on request and flags legacy or mismatched c
     expect(panel.get("[role=alert]").text()).toContain("write access");
   } finally {
     panel.unmount();
-    vi.unstubAllGlobals();
+    resetNative("web");
   }
 });

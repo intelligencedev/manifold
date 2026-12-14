@@ -1961,11 +1961,10 @@ import { providerNames } from "@/utils/specialists";
 import { startMCPOAuth } from "@/api/mcp";
 import { llmProviderOptions } from "@/constants/llmProviders";
 import type { MCPServer } from "@/types/mcp";
-import {
-  connectDesktopMCPOAuth,
-  openDesktopMCPOAuthURL,
-  type DesktopMCPOAuthRuntime,
-} from "@/lib/desktopMCPOAuth";
+import { connectDesktopMCPOAuth } from "@/lib/desktopMCPOAuth";
+import { openDesktopExternalURL } from "@/lib/desktopExternalLinks";
+import { isDesktop } from "@/lib/native";
+import { openProviderSignIn } from "@/lib/providerSignIn";
 import {
   desktopNotificationState,
   disableDesktopNotifications,
@@ -1995,11 +1994,7 @@ import type { ThemeChoice } from "@/theme/themes";
 import { alertDialog } from "@/lib/dialogs";
 
 const themeStore = useThemeStore();
-const appHost =
-  typeof document !== "undefined" &&
-  document.documentElement.dataset.host === "desktop"
-    ? "desktop"
-    : "web";
+const appHost = isDesktop() ? "desktop" : "web";
 let disconnectDesktopMCPOAuth: (() => void) | undefined;
 
 const selectedThemeId = computed<ThemeChoice>({
@@ -2062,9 +2057,7 @@ async function loadDesktopNotificationState() {
   if (appHost !== "desktop") return;
   desktopNotificationError.value = "";
   try {
-    desktopNotificationsState.value = await desktopNotificationState({
-      host: appHost,
-    });
+    desktopNotificationsState.value = await desktopNotificationState();
   } catch (error) {
     desktopNotificationsState.value = "unavailable";
     desktopNotificationError.value =
@@ -2085,9 +2078,7 @@ async function toggleDesktopNotifications() {
 
   desktopNotificationBusy.value = true;
   try {
-    desktopNotificationsState.value = await enableDesktopNotifications({
-      host: appHost,
-    });
+    desktopNotificationsState.value = await enableDesktopNotifications();
   } catch (error) {
     desktopNotificationError.value =
       error instanceof Error
@@ -2819,14 +2810,7 @@ async function connectServer(server: MCPServer) {
     mcpOAuthStatus.value = "";
     const res = await startMCPOAuth(server.id, server.url);
     if (res.redirectUrl) {
-      const runtime = (window as Window & { runtime?: DesktopMCPOAuthRuntime })
-        .runtime;
-      if (
-        openDesktopMCPOAuthURL(res.redirectUrl, {
-          host: appHost,
-          runtime,
-        })
-      ) {
+      if (await openDesktopExternalURL(res.redirectUrl)) {
         mcpOAuthStatus.value =
           "Complete authorization in your browser. This page will update automatically.";
       } else {
@@ -3206,13 +3190,9 @@ onMounted(() => {
   void loadProviderDefaults();
   void loadDesktopNotificationState();
   window.addEventListener("message", handleMessage);
-  const runtime = (window as Window & { runtime?: DesktopMCPOAuthRuntime })
-    .runtime;
-  disconnectDesktopMCPOAuth = connectDesktopMCPOAuth({
-    host: appHost,
-    runtime,
-    complete: handleDesktopMCPOAuthCompleted,
-  });
+  disconnectDesktopMCPOAuth = connectDesktopMCPOAuth(
+    handleDesktopMCPOAuthCompleted,
+  );
 });
 
 function accountLabel(provider: string) {
@@ -3233,25 +3213,10 @@ async function loadProviderAccounts() {
   }
 }
 
-function openProviderAccountURL(url: string) {
-  const binding = (
-    window as Window & {
-      go?: {
-        desktop?: { Browser?: { OpenExternalURL(url: string): unknown } };
-      };
-    }
-  ).go?.desktop?.Browser;
-  if (binding) {
-    binding.OpenExternalURL(url);
-    return;
-  }
-  window.open(url, "_blank", "noopener");
-}
-
 async function connectProviderAccount(provider: string) {
   try {
     const flow = await startProviderOAuth(provider);
-    openProviderAccountURL(flow.auth_url);
+    await openProviderSignIn(flow.auth_url);
     providerAccountStatus.value =
       "Complete sign-in in your browser, then refresh this list.";
   } catch (error: any) {

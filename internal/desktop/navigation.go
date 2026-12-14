@@ -1,19 +1,19 @@
 package desktop
 
 import (
-	"context"
 	"net/url"
 	"strings"
 	"sync"
-
-	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-const desktopDeepLinkEvent = "manifold:deep-link"
+const (
+	desktopDeepLinkEvent = "manifold:deep-link"
+	chatRoute            = "/chat"
+)
 
 var desktopDeepLinkRoutes = map[string]struct{}{
 	"/beliefs":                {},
-	"/chat":                   {},
+	chatRoute:                 {},
 	"/codeqa":                 {},
 	"/durable":                {},
 	"/flow":                   {},
@@ -28,36 +28,20 @@ var desktopDeepLinkRoutes = map[string]struct{}{
 	"/specialists":            {},
 }
 
-type desktopNavigationEventEmitter func(context.Context, string, ...interface{})
+// EventEmitter sends a named event to the UI.
+type EventEmitter func(name string, data ...any) bool
 
 // DesktopNavigation validates and delivers manifold:// links to the shared UI.
 type DesktopNavigation struct {
 	mu            sync.Mutex
-	ctx           context.Context
 	frontendReady bool
 	pendingRoute  string
-	emitEvent     desktopNavigationEventEmitter
+	emit          EventEmitter
 }
 
 // NewDesktopNavigation constructs the desktop deep-link bridge.
-func NewDesktopNavigation() *DesktopNavigation {
-	return &DesktopNavigation{emitEvent: runtime.EventsEmit}
-}
-
-// Startup attaches the Wails context and delivers a link that arrived after
-// the frontend declared itself ready but before the native window started.
-func (n *DesktopNavigation) Startup(ctx context.Context) {
-	n.mu.Lock()
-	n.ctx = ctx
-	ready := n.frontendReady
-	route := n.pendingRoute
-	if ready && route != "" {
-		n.pendingRoute = ""
-	}
-	n.mu.Unlock()
-	if ready && route != "" {
-		n.emitEvent(ctx, desktopDeepLinkEvent, route)
-	}
+func NewDesktopNavigation(emit EventEmitter) *DesktopNavigation {
+	return &DesktopNavigation{emit: emit}
 }
 
 // FrontendReady marks Vue ready for native events and returns any route that
@@ -78,16 +62,21 @@ func (n *DesktopNavigation) OpenURL(rawURL string) bool {
 	if !ok {
 		return false
 	}
-	n.mu.Lock()
-	if !n.frontendReady || n.ctx == nil {
-		n.pendingRoute = route
-		n.mu.Unlock()
-		return true
-	}
-	ctx := n.ctx
-	n.mu.Unlock()
-	n.emitEvent(ctx, desktopDeepLinkEvent, route)
+	n.open(route)
 	return true
+}
+
+// open shows an allowlisted route now, or as soon as Vue is ready.
+func (n *DesktopNavigation) open(route string) {
+	n.mu.Lock()
+	ready := n.frontendReady
+	if !ready {
+		n.pendingRoute = route
+	}
+	n.mu.Unlock()
+	if ready {
+		n.emit(desktopDeepLinkEvent, route)
+	}
 }
 
 // DeepLinkRoute converts an allowlisted manifold:// URL into an internal Vue

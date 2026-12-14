@@ -194,6 +194,7 @@ import {
   type SetupCompleteRequest,
 } from "@/api/client";
 import { llmProviderOptions } from "@/constants/llmProviders";
+import { openProviderSignIn } from "@/lib/providerSignIn";
 
 const router = useRouter();
 const saving = ref(false);
@@ -317,21 +318,6 @@ function clearOAuthPolling() {
   oauthDeadlineTimer = undefined;
 }
 
-function openOAuthURL(url: string) {
-  const binding = (
-    window as Window & {
-      go?: {
-        desktop?: { Browser?: { OpenExternalURL(url: string): unknown } };
-      };
-    }
-  ).go?.desktop?.Browser;
-  if (binding) {
-    binding.OpenExternalURL(url);
-    return;
-  }
-  window.open(url, "_blank", "noopener");
-}
-
 async function signIn() {
   if (!isAccountProvider.value || oauthPending.value) return;
   oauthError.value = "";
@@ -340,7 +326,7 @@ async function signIn() {
     const flow = await startProviderOAuth(form.provider);
     oauthFlowID = flow.id;
     oauthPending.value = true;
-    openOAuthURL(flow.auth_url);
+    await openProviderSignIn(flow.auth_url);
     const poll = async () => {
       if (!oauthFlowID) return;
       try {

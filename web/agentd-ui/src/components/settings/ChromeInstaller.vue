@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="native?.InstallChromeExtension"
+    v-if="isDesktop()"
     class="space-y-2 rounded border border-border p-3 text-sm"
   >
     <div class="flex flex-wrap items-center gap-3">
@@ -65,33 +65,27 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import AppButton from "@/components/ui/AppButton.vue";
+import { Browser, isDesktop } from "@/lib/native";
 defineProps<{ connected: boolean; version?: string }>();
-type Installer = {
-  ChromeExtensionVersion(): Promise<string>;
-  InstallChromeExtension(): Promise<string>;
-};
-const native = (
-  window as unknown as { go?: { desktop?: { Browser?: Installer } } }
-).go?.desktop?.Browser;
 const folder = ref(""),
   bundled = ref(""),
   busy = ref(false),
   failure = ref(false);
 onMounted(async () => {
-  if (!native?.ChromeExtensionVersion) return;
+  if (!isDesktop()) return;
   try {
-    bundled.value = await native.ChromeExtensionVersion();
+    bundled.value = await Browser.ChromeExtensionVersion();
   } catch {
     failure.value = true;
   }
 });
 async function install() {
-  if (!native || busy.value) return;
+  if (!isDesktop() || busy.value) return;
   busy.value = true;
   failure.value = false;
   folder.value = "";
   try {
-    folder.value = await native.InstallChromeExtension();
+    folder.value = await Browser.InstallChromeExtension();
   } catch {
     failure.value = true;
   } finally {

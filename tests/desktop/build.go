@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	// releaseTags are the Go tags Wails uses to package the app.
-	releaseTags = "forge,desktop,production"
+	// releaseTags are the Go tags the packaging scripts use.
+	releaseTags = "forge,production"
 	testTag     = "desktoptest"
 	mainPackage = "./cmd/manifold-desktop"
 	testAppName = "Manifold Test"

@@ -1,6 +1,8 @@
 import { fireEvent, render, waitFor } from "@testing-library/vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { projectDropEvent } from "@/lib/nativeProjectMounts";
 import ProjectsView from "@/views/ProjectsView.vue";
+import { emitNative, nativeListeners, resetNative } from "../support/native";
 
 const apiMocks = vi.hoisted(() => ({
   fetchProjectFileText: vi.fn(async (_id: string, path: string) =>
@@ -77,7 +79,7 @@ vi.mock("mermaid", () => ({
 
 describe("ProjectsView", () => {
   beforeEach(() => {
-    document.documentElement.dataset.host = "web";
+    resetNative("web");
     apiMocks.fetchProjectFileText.mockClear();
     apiMocks.projectFileUrl.mockClear();
     mermaidMocks.initialize.mockClear();
@@ -86,8 +88,6 @@ describe("ProjectsView", () => {
 
   afterEach(() => {
     document.documentElement.removeAttribute("data-host");
-    delete (window as Window & { runtime?: unknown }).runtime;
-    delete (window as Window & { go?: unknown }).go;
   });
 
   it("renders mermaid fences in markdown preview", async () => {
@@ -127,7 +127,7 @@ describe("ProjectsView", () => {
   });
 
   it("mounts a dropped desktop folder and selects it immediately", async () => {
-    document.documentElement.dataset.host = "desktop";
+    resetNative("desktop");
     const droppedProject = {
       id: "project-drop",
       name: "Dropped code",
@@ -137,43 +137,18 @@ describe("ProjectsView", () => {
       files: 0,
       mounted: true,
     };
-    let drop: ((x: number, y: number, paths: string[]) => void) | undefined;
-    const onFileDropOff = vi.fn();
-    (window as Window & { runtime?: unknown }).runtime = {
-      OnFileDrop: (
-        callback: (x: number, y: number, paths: string[]) => void,
-        useDropTarget: boolean,
-      ) => {
-        expect(useDropTarget).toBe(true);
-        drop = callback;
-      },
-      OnFileDropOff: onFileDropOff,
-    };
-    const mountDroppedProject = vi.fn().mockResolvedValue(droppedProject);
-    (window as Window & { go?: unknown }).go = {
-      desktop: {
-        ProjectMounts: {
-          SelectAndMountProject: vi.fn(),
-          MountDroppedProject: mountDroppedProject,
-          UnmountProject: vi.fn(),
-        },
-      },
-    };
-
     const view = render(ProjectsView);
     await view.findByText("codeqa");
     expect(
-      view.container.querySelector(".project-folder-drop-target"),
+      view.container.querySelector("[data-file-drop-target]"),
     ).toBeTruthy();
-    drop?.(100, 100, ["/Users/me/dropped-code"]);
+    emitNative(projectDropEvent, { pending: true });
+    emitNative(projectDropEvent, { pending: false, project: droppedProject });
 
     await waitFor(() => {
-      expect(mountDroppedProject).toHaveBeenCalledWith(
-        "/Users/me/dropped-code",
-      );
       expect(view.getByText("Dropped code")).toBeTruthy();
     });
     view.unmount();
-    expect(onFileDropOff).toHaveBeenCalledOnce();
+    expect(nativeListeners(projectDropEvent)).toBe(0);
   });
 });

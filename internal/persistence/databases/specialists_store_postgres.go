@@ -193,15 +193,23 @@ func (s *pgSpecStore) Upsert(ctx context.Context, userID int64, sp persistence.S
 	}
 	s.codec = codec
 	preserveUnavailableCredentials := false
-	if existing, ok, err := s.GetByName(ctx, userID, sp.Name); err != nil {
+	if existing, _, err := s.GetByName(ctx, userID, sp.Name); err != nil {
+		// Never carry an unreadable envelope across targets. Preserve it only
+		// for a verified metadata-only edit, or allow an explicit replacement.
+		display, ok, readErr := s.GetForDisplay(ctx, userID, sp.Name)
+		if readErr != nil || !ok || !display.CredentialsUnavailable {
+			return persistence.Specialist{}, err
+		}
 		if shouldPreserveExistingAPIKey(sp.APIKey) {
-			// Keep unreadable encrypted credentials intact while applying safe
-			// configuration updates. A supplied API key opts into replacement.
+			if !sameCredentialTarget(display, sp) {
+				return persistence.Specialist{}, errors.New("replace unavailable credentials before changing the specialist endpoint")
+			}
 			preserveUnavailableCredentials = true
+			sp.APIKey = ""
 		} else {
 			sp = discardUnavailableSpecialistSecrets(sp)
 		}
-	} else if ok {
+	} else {
 		sp = preserveExistingSpecialistSecrets(existing, sp)
 	}
 	toStore, err := encryptSpecialistForStore(s.codec, userID, sp)
@@ -217,7 +225,7 @@ INSERT INTO specialists(user_id,name,description,base_url,api_key,api_key_secret
 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
 		ON CONFLICT (user_id, name) DO UPDATE SET description=EXCLUDED.description, base_url=EXCLUDED.base_url,
 		api_key=CASE
-			WHEN NULLIF(BTRIM(EXCLUDED.api_key), '') IS NULL THEN specialists.api_key
+			WHEN $22 THEN specialists.api_key
 			ELSE EXCLUDED.api_key
 		END,
 		api_key_secret=EXCLUDED.api_key_secret,

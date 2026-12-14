@@ -28,8 +28,21 @@ func copyStringMapValues(in map[string]string) map[string]string {
 	return out
 }
 
+// Only edits to the same target may carry over a masked credential.
+// Treat a path change as a different endpoint even on a shared host.
+func sameCredentialTarget(a, b persistence.Specialist) bool {
+	return strings.EqualFold(strings.TrimSpace(a.Provider), strings.TrimSpace(b.Provider)) &&
+		strings.TrimRight(strings.TrimSpace(a.BaseURL), "/") == strings.TrimRight(strings.TrimSpace(b.BaseURL), "/") &&
+		strings.TrimSpace(a.APIKeySecret) == strings.TrimSpace(b.APIKeySecret)
+}
+
 func preserveExistingSpecialistSecrets(existing, incoming persistence.Specialist) persistence.Specialist {
-	if shouldPreserveExistingAPIKey(incoming.APIKey) {
+	if !sameCredentialTarget(existing, incoming) {
+		existing = persistence.Specialist{}
+	}
+	if strings.TrimSpace(incoming.APIKeySecret) != "" {
+		incoming.APIKey = ""
+	} else if shouldPreserveExistingAPIKey(incoming.APIKey) {
 		incoming.APIKey = existing.APIKey
 	}
 

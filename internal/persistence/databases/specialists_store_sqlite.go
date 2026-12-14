@@ -168,17 +168,23 @@ func (s *sqliteSpecStore) Upsert(ctx context.Context, userID int64, sp persisten
 		return persistence.Specialist{}, err
 	}
 	preserveUnavailableCredentials := false
-	if existing, ok, err := s.GetByName(ctx, userID, sp.Name); err != nil {
+	if existing, _, err := s.GetByName(ctx, userID, sp.Name); err != nil {
+		// Never carry an unreadable envelope across targets. Preserve it only
+		// for a verified metadata-only edit, or allow an explicit replacement.
+		display, ok, readErr := s.GetForDisplay(ctx, userID, sp.Name)
+		if readErr != nil || !ok || !display.CredentialsUnavailable {
+			return persistence.Specialist{}, err
+		}
 		if shouldPreserveExistingAPIKey(sp.APIKey) {
-			// The credential envelope cannot be opened, but configuration fields
-			// such as paused and extraParams remain safe to update. Preserve the
-			// raw encrypted credential fields until the user explicitly supplies
-			// a replacement API key.
+			if !sameCredentialTarget(display, sp) {
+				return persistence.Specialist{}, errors.New("replace unavailable credentials before changing the specialist endpoint")
+			}
 			preserveUnavailableCredentials = true
+			sp.APIKey = ""
 		} else {
 			sp = discardUnavailableSpecialistSecrets(sp)
 		}
-	} else if ok {
+	} else {
 		sp = preserveExistingSpecialistSecrets(existing, sp)
 	}
 	toStore, err := encryptSpecialistForStore(s.codec, userID, sp)
@@ -196,7 +202,7 @@ ON CONFLICT(user_id, name) DO UPDATE SET
 	description=excluded.description,
 	base_url=excluded.base_url,
 	api_key=CASE
-		WHEN NULLIF(TRIM(excluded.api_key), '') IS NULL THEN specialists.api_key
+		WHEN ?22 THEN specialists.api_key
 		ELSE excluded.api_key
 	END,
 	api_key_secret=excluded.api_key_secret,
@@ -212,7 +218,7 @@ ON CONFLICT(user_id, name) DO UPDATE SET
 	reasoning_effort=excluded.reasoning_effort,
 	system=excluded.system,
 	extra_headers=CASE
-		WHEN ? THEN specialists.extra_headers
+		WHEN ?22 THEN specialists.extra_headers
 		ELSE excluded.extra_headers
 	END,
 		extra_params=excluded.extra_params,

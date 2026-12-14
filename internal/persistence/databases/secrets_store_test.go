@@ -159,6 +159,11 @@ func TestSQLiteSpecialistsStoreListsLegacyKeyRecordsForRecovery(t *testing.T) {
 		t.Fatal("expected runtime list to reject unreadable credentials")
 	}
 	rawAPIKey, rawHeaders := rawSQLiteSpecialistSecrets(t, db, 0, "legacy")
+	moved := display[0]
+	moved.BaseURL = "https://other.invalid"
+	if _, err := store.Upsert(ctx, 0, moved); err == nil {
+		t.Fatal("reassigned unreadable credential to new endpoint")
+	}
 	updated, err := store.Upsert(ctx, 0, persistence.Specialist{
 		Name:         "legacy",
 		Provider:     "openai",

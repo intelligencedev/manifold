@@ -65,9 +65,7 @@ func (s *memSpecStore) Upsert(ctx context.Context, userID int64, sp persistence.
 	if s.m[userID] == nil {
 		s.m[userID] = map[string]persistence.Specialist{}
 	}
-	if existing, ok := s.m[userID][sp.Name]; ok {
-		sp = preserveExistingSpecialistSecrets(existing, sp)
-	}
+	sp = preserveExistingSpecialistSecrets(s.m[userID][sp.Name], sp)
 	sp.UserID = userID
 	s.m[userID][sp.Name] = sp
 	return sp, nil

@@ -4,6 +4,7 @@ package specialistsapi
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 )
 
 type Deps struct {
+	SetPaused func(context.Context, int64, string, int64, bool) (bool, error)
 	// Authorize names the account a request acts for. When it cannot, it
 	// answers the request itself and reports false.
 	Authorize        func(http.ResponseWriter, *http.Request) (int64, bool)
@@ -47,6 +49,33 @@ func DetailHandler(deps Deps) http.HandlerFunc {
 				return
 			}
 			writeJSON(w, http.StatusOK, specialist)
+		case http.MethodPatch:
+			if deps.SetPaused == nil {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, 1024)
+			defer r.Body.Close()
+			var patch struct {
+				ID     int64 `json:"id"`
+				Paused *bool `json:"paused"`
+			}
+			dec := json.NewDecoder(r.Body)
+			dec.DisallowUnknownFields()
+			if dec.Decode(&patch) != nil || dec.Decode(new(any)) != io.EOF || patch.ID <= 0 || patch.Paused == nil {
+				http.Error(w, "invalid pause request", http.StatusBadRequest)
+				return
+			}
+			updated, err := deps.SetPaused(r.Context(), userID, name, patch.ID, *patch.Paused)
+			if err != nil {
+				http.Error(w, "could not update specialist", http.StatusInternalServerError)
+				return
+			}
+			if !updated {
+				http.Error(w, "specialist changed. Refresh and try again", http.StatusConflict)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 		case http.MethodPut:
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			defer r.Body.Close()

@@ -132,3 +132,37 @@ func TestHandlersRefuseWithoutAWayToAsk(t *testing.T) {
 		assert.Equal(t, "unauthorized\n", response.Body.String())
 	}
 }
+
+func TestDetailPausePatch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		body   string
+		status int
+	}{
+		{`{"id":1,"paused":true}`, 204}, {`{"id":1,"paused":false}`, 204},
+		{`{"id":2,"paused":true}`, 409}, {`{"id":3,"paused":true}`, 500},
+		{`{"paused":true}`, 400}, {`{"id":1}`, 400}, {`{"id":1,"paused":null}`, 400},
+		{`{"id":1,"paused":true,"model":"other"}`, 400}, {`{"id":1,"paused":true}{}`, 400},
+		{`{"id":1,"paused":true}` + strings.Repeat(" ", 1025), 400},
+	} {
+		t.Run(tc.body[:min(39, len(tc.body))], func(t *testing.T) {
+			calls := 0
+			h := DetailHandler(Deps{Authorize: func(http.ResponseWriter, *http.Request) (int64, bool) { return 7, true },
+				SetPaused: func(_ context.Context, owner int64, name string, id int64, paused bool) (bool, error) {
+					calls++
+					assert.Equal(t, int64(7), owner)
+					assert.Equal(t, "writer", name)
+					assert.Equal(t, strings.Contains(tc.body, "true"), paused)
+					if id == 3 {
+						return false, errors.New("private data")
+					}
+					return id == 1, nil
+				}})
+			w := httptest.NewRecorder()
+			h(w, httptest.NewRequest(http.MethodPatch, "/api/specialists/writer", strings.NewReader(tc.body)))
+			assert.Equal(t, tc.status, w.Code)
+			assert.NotContains(t, w.Body.String(), "private")
+			assert.Equal(t, tc.status != 400, calls == 1)
+		})
+	}
+}

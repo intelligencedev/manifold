@@ -6,6 +6,8 @@ import (
 
 	"manifold/internal/observability"
 	"manifold/internal/persistence"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestMemSpecStoreUpsertPreservesExistingAPIKeyWhenBlank(t *testing.T) {
@@ -175,5 +177,72 @@ func TestMemSpecStoreRoundTripsHarnessOverride(t *testing.T) {
 	}
 	if got.Harness.ToolPrerequisites["fetch"][0].MatchArg != "query" {
 		t.Fatalf("unexpected prerequisites: %+v", got.Harness.ToolPrerequisites)
+	}
+}
+
+func TestPauseSpecialistPreservesConfiguration(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			var store persistence.SpecialistsStore
+			db := openTestSQLite(t)
+			switch driver {
+			case "memory":
+				store = &memSpecStore{m: map[int64]map[string]persistence.Specialist{}}
+			case "sqlite":
+				store = NewSQLiteSpecialistsStoreWithCodec(db, testDatabaseSecretsCodec(t))
+			case "postgres":
+				dsn := testPostgresDSN()
+				if dsn == "" {
+					t.Skip("no test Postgres DSN")
+				}
+				store = NewSpecialistsStoreWithCodec(openTestPostgresSchema(t, dsn), testDatabaseSecretsCodec(t))
+			}
+			ctx := t.Context()
+			require.NoError(t, store.Init(ctx))
+			original := persistence.Specialist{ID: 5, Name: "tester", Provider: "openai", APIKey: "protected", Model: "current", ExtraHeaders: map[string]string{"Authorization": "protected-header"}, AllowTools: []string{"file_read"}}
+			_, err := store.Upsert(ctx, 7, original)
+			require.NoError(t, err)
+			before, ok, err := store.GetByName(ctx, 7, original.Name)
+			require.NoError(t, err)
+			require.True(t, ok)
+			var key string
+			var headers map[string]string
+			if driver == "sqlite" {
+				key, headers = rawSQLiteSpecialistSecrets(t, db, 7, original.Name)
+			}
+			for _, tc := range []struct {
+				owner, id  int64
+				name       string
+				paused, ok bool
+			}{
+				{7, before.ID + 1, original.Name, true, false},
+				{8, before.ID, original.Name, true, false},
+				{7, before.ID, "missing", true, false},
+				{7, before.ID, original.Name, true, true},
+				{7, before.ID, original.Name, false, true},
+			} {
+				updated, err := store.SetPaused(ctx, tc.owner, tc.name, tc.id, tc.paused)
+				require.NoError(t, err)
+				require.Equal(t, tc.ok, updated)
+				if updated {
+					before.Paused = tc.paused
+				}
+				after, ok, err := store.GetByName(ctx, 7, original.Name)
+				require.NoError(t, err)
+				require.True(t, ok)
+				require.Equal(t, before, after)
+				if driver == "sqlite" {
+					current, h := rawSQLiteSpecialistSecrets(t, db, 7, original.Name)
+					require.Equal(t, key, current)
+					require.Equal(t, headers, h)
+				}
+			}
+			cancelled, cancel := context.WithCancel(ctx)
+			cancel()
+			ok, err = store.SetPaused(cancelled, 7, original.Name, before.ID, true)
+			require.Error(t, err)
+			require.False(t, ok)
+		})
 	}
 }

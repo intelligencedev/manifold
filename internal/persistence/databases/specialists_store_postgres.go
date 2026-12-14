@@ -250,3 +250,8 @@ func (s *pgSpecStore) Delete(ctx context.Context, userID int64, name string) err
 	_, err := s.pool.Exec(ctx, `DELETE FROM specialists WHERE user_id=$1 AND name=$2`, userID, name)
 	return err
 }
+
+func (s *pgSpecStore) SetPaused(ctx context.Context, userID int64, name string, id int64, paused bool) (bool, error) {
+	result, err := s.pool.Exec(ctx, `UPDATE specialists SET paused=$1 WHERE user_id=$2 AND name=$3 AND id=$4`, paused, userID, name, id)
+	return result.RowsAffected() == 1, err
+}

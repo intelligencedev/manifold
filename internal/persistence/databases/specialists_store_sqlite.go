@@ -266,3 +266,16 @@ func scanSQLiteSpecialist(row interface{ Scan(dest ...any) error }) (persistence
 	}
 	return sp, nil
 }
+
+// SetPaused never round-trips a redacted editor projection through Upsert.
+func (s *sqliteSpecStore) SetPaused(ctx context.Context, userID int64, name string, id int64, paused bool) (bool, error) {
+	if err := s.Init(ctx); err != nil {
+		return false, err
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE specialists SET paused=? WHERE user_id=? AND name=? AND id=?`, paused, userID, name, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
+}

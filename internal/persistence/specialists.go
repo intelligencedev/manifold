@@ -81,6 +81,8 @@ type SpecialistTeam struct {
 
 // SpecialistsStore defines CRUD over specialists.
 type SpecialistsStore interface {
+	// SetPaused updates one existing row. A stale id or missing name returns false.
+	SetPaused(ctx context.Context, userID int64, name string, id int64, paused bool) (bool, error)
 	Init(ctx context.Context) error
 	List(ctx context.Context, userID int64) ([]Specialist, error)
 	ListForDisplay(ctx context.Context, userID int64) ([]Specialist, error)

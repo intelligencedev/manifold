@@ -307,3 +307,14 @@ func parseTeamMemberPath(path string) (teamName, specialistName string, ok bool)
 const httpStatusCreated = 201
 const httpStatusBadRequest = 400
 const httpStatusInternalServerError = 500
+
+func (a *app) setSpecialistPaused(ctx context.Context, userID int64, name string, id int64, paused bool) (bool, error) {
+	if strings.EqualFold(name, specialists.OrchestratorName) {
+		return false, nil
+	}
+	updated, err := a.specStore.SetPaused(ctx, userID, name, id, paused)
+	if err == nil && updated {
+		a.invalidateSpecialistsCache(ctx, userID)
+	}
+	return updated, err
+}

@@ -2,6 +2,8 @@ package agentd
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -53,7 +55,7 @@ func TestInvalidateSpecialistsCacheRefreshesTheCatalog(t *testing.T) {
 
 	app := &app{
 		cfg:              &cfg,
-		specStore:        &stubSpecialistsStore{list: []persistence.Specialist{{Name: "alpha", Description: "desc", Model: "m"}}},
+		specStore:        &stubSpecialistsStore{list: []persistence.Specialist{{ID: 41, Name: "alpha", Description: "desc", Model: "m"}}},
 		specRegistry:     specReg,
 		userSpecRegs:     map[int64]*specialists.Registry{systemUserID: specReg},
 		baseToolRegistry: baseTools,
@@ -74,6 +76,25 @@ func TestInvalidateSpecialistsCacheRefreshesTheCatalog(t *testing.T) {
 	}
 	if got := app.engine.UserPromptContext; strings.Contains(got, "alpha") {
 		t.Fatalf("did not expect specialist catalog in the user turn, got %q", got)
+	}
+
+	app.singleUser = true
+	app.cfg.Auth.Enabled = false
+	handler := app.specialistDetailHandler()
+	for _, tc := range []struct {
+		name, body    string
+		status, count int
+	}{
+		{"orchestrator", `{"id":41,"paused":true}`, 409, 1},
+		{"alpha", `{"id":40,"paused":true}`, 409, 1},
+		{"alpha", `{"id":41,"paused":true}`, 204, 0},
+		{"alpha", `{"id":41,"paused":false}`, 204, 1},
+	} {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodPatch, "/api/specialists/"+tc.name, strings.NewReader(tc.body)))
+		if rr.Code != tc.status || len(specReg.ActiveSpecialists()) != tc.count {
+			t.Fatalf("pause %s %s: got %d %s, active=%v", tc.name, tc.body, rr.Code, rr.Body.String(), specReg.ActiveSpecialists())
+		}
 	}
 }
 
@@ -111,4 +132,14 @@ func TestComposeSystemPromptForUserScopesCatalog(t *testing.T) {
 	if got := userReg.ActiveSpecialists(); !slices.Equal(got, want) {
 		t.Fatalf("expected the user-scoped catalog only, got %#v", got)
 	}
+}
+
+func (s *stubSpecialistsStore) SetPaused(_ context.Context, _ int64, name string, id int64, paused bool) (bool, error) {
+	for i, sp := range s.list {
+		if sp.Name == name && sp.ID == id {
+			s.list[i].Paused = paused
+			return true, nil
+		}
+	}
+	return false, nil
 }

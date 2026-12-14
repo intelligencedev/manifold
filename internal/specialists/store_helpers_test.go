@@ -142,3 +142,13 @@ func boolPtrStore(value bool) *bool {
 	v := value
 	return &v
 }
+
+func (s *stubSpecialistsStore) SetPaused(_ context.Context, _ int64, name string, id int64, paused bool) (bool, error) {
+	for i, sp := range s.list {
+		if sp.Name == name && sp.ID == id {
+			s.list[i].Paused = paused
+			return true, nil
+		}
+	}
+	return false, nil
+}

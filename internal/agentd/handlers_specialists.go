@@ -106,7 +106,11 @@ func (a *app) specialistsHandler() http.HandlerFunc {
 }
 
 func (a *app) specialistDetailHandler() http.HandlerFunc {
-	return specialistsapi.DetailHandler(a.specialistsAPIDeps())
+	deps := a.specialistsAPIDeps()
+	if a.singleUser {
+		deps.SetPaused = a.setSpecialistPaused
+	}
+	return specialistsapi.DetailHandler(deps)
 }
 
 func (a *app) orchestratorSpecialist(ctx context.Context, userID int64) persist.Specialist {

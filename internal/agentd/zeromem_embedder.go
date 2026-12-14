@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"strings"
 	"sync"
@@ -52,7 +53,11 @@ func (c *zeroMemClientEmbedder) Embed(ctx context.Context, texts []string) ([][]
 		if c.dim == 0 {
 			c.dim = len(vecs[0])
 		}
+		dim := c.dim
 		c.mu.Unlock()
+		if len(vecs[0]) != dim {
+			return nil, fmt.Errorf("embedding dimension changed from %d to %d", dim, len(vecs[0]))
+		}
 	}
 	return vecs, nil
 }
@@ -65,8 +70,8 @@ func normalizeVec(v []float32) {
 	if norm <= 0 {
 		return
 	}
-	inv := float32(1 / math.Sqrt(norm))
+	inv := 1 / math.Sqrt(norm)
 	for i := range v {
-		v[i] *= inv
+		v[i] = float32(float64(v[i]) * inv)
 	}
 }

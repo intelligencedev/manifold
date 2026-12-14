@@ -3,6 +3,7 @@ import {
   openAuthorizedMicrophoneStream,
   watchMicrophoneVisibility,
 } from "@/lib/nativeMicrophone";
+import { loadRealtimeAudioSettings } from "@/lib/realtime/settings";
 import { audioUploadPayload } from "@/lib/audioUpload";
 
 export function useChatVoiceRecording({
@@ -44,8 +45,9 @@ export function useChatVoiceRecording({
     const id = ++generation;
     lastError.value = "";
     try {
+      const { inputDeviceId } = loadRealtimeAudioSettings();
       const stream = await openAuthorizedMicrophoneStream(
-        { audio: true },
+        { audio: inputDeviceId ? { deviceId: { exact: inputDeviceId } } : true },
         navigator.mediaDevices,
         () => generation === id && visibility.visible(),
       );

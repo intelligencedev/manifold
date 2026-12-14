@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { routeSpeech } from "@/lib/audioOutput";
 import { serverEngine as supertonicEngine } from "./serverEngine";
 import type { SupertonicTtsSettings } from "./settings";
 
@@ -333,6 +334,7 @@ export class SupertonicStreamer {
     if (this.audioCtx.state === "suspended") {
       await this.audioCtx.resume();
     }
+    await routeSpeech(this.audioCtx);
     return this.audioCtx;
   }
 

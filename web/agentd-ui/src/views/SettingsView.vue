@@ -1856,6 +1856,7 @@
           <!-- tts gets a purpose-built editor instead of a group in the list
                above: which fields matter depends on the engine, and born needs
                a model path and voice list the generic editor cannot discover. -->
+          <AudioDevices v-if="appHost === 'desktop'" />
           <TtsSettingsPanel
             :config="agentdSettings.serverConfig"
             :secrets="namedSecrets"
@@ -1936,6 +1937,7 @@ import ExecutionSettings from "@/components/settings/ExecutionSettings.vue";
 import DiagnosticsPanel from "@/components/settings/DiagnosticsPanel.vue";
 import BackupPanel from "@/components/settings/BackupPanel.vue";
 import StorageCheckPanel from "@/components/settings/StorageCheckPanel.vue";
+import AudioDevices from "@/components/settings/AudioDevices.vue";
 import TtsSettingsPanel from "@/components/settings/TtsSettingsPanel.vue";
 import { useTtsStore } from "@/stores/tts";
 import { useThemeStore } from "@/stores/theme";

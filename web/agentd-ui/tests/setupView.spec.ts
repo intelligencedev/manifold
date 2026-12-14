@@ -16,10 +16,18 @@ vi.mock("@/router/index", () => ({
 vi.mock("@/api/client", () => ({
   fetchSetupStatus: vi.fn(async () => ({ ready: false, provider: "openai" })),
   completeSetup: vi.fn(async () => ({ ready: true })),
+  fetchSetupModels: vi.fn(async () => ["alpha", "beta"]),
+  cancelProviderOAuth: vi.fn(),
+  startProviderOAuth: vi.fn(),
+  fetchProviderOAuthStatus: vi.fn(),
 }));
 
 import SetupView from "@/views/SetupView.vue";
-import { completeSetup, fetchSetupStatus } from "@/api/client";
+import {
+  completeSetup,
+  fetchSetupStatus,
+  fetchSetupModels,
+} from "@/api/client";
 
 describe("SetupView", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -36,7 +44,12 @@ describe("SetupView", () => {
 
     expect(completeSetup).toHaveBeenCalled();
     expect(markSetupComplete).toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain("Change provider");
+    expect(wrapper.text()).toContain("Diagnostics");
+    await wrapper.get('[data-testid="start-chat"]').trigger("click");
     expect(replace).toHaveBeenCalledWith({ name: "chat" });
+    wrapper.unmount();
   });
 });
 
@@ -50,5 +63,73 @@ it("protects a configured offline install from resubmission and permits retry", 
   await w.get('[data-testid="retry-setup"]').trigger("click");
   await flushPromises();
   expect(w.find("form").exists()).toBe(true);
+  w.unmount();
+});
+
+it("clears credentials, consent and stale models when destinations change", async () => {
+  const w = mount(SetupView);
+  await flushPromises();
+  await w.get("#api-key").setValue("synthetic-secret");
+  await w.get("#provider").setValue("local");
+  expect((w.get("#api-key").element as HTMLInputElement).value).toBe("");
+  await w.get("#base-url").setValue("http://localhost:8123/v1");
+  await w.get("#api-key").setValue("new-key");
+  await w.get('[data-testid="list-models"]').trigger("click");
+  await flushPromises();
+  expect(fetchSetupModels).toHaveBeenCalled();
+  expect(w.findAll("datalist option")).toHaveLength(2);
+  await w.get("#base-url").setValue("http://localhost:8124/v1");
+  expect((w.get("#api-key").element as HTMLInputElement).value).toBe("");
+  expect(w.findAll("datalist option")).toHaveLength(0);
+  await w.get("#provider").setValue("openai-account");
+  expect(w.find("#api-key").exists()).toBe(false);
+  expect(w.find("#base-url").exists()).toBe(false);
+  w.unmount();
+});
+
+it("requires express consent before an inference probe and resets it on model edit", async () => {
+  const w = mount(SetupView);
+  await flushPromises();
+  vi.mocked(completeSetup).mockRejectedValueOnce({
+    response: { data: { inferenceRequired: true, error: "No catalog" } },
+  });
+  await w.get("#api-key").setValue("fixture");
+  await w.get("form").trigger("submit");
+  await flushPromises();
+  expect(vi.mocked(completeSetup).mock.calls.at(-1)?.[0].allowInference).toBe(
+    false,
+  );
+  expect(w.text()).toContain("charge");
+  await w.get("#allow-inference").setValue(true);
+  await w.get("#model").setValue("other");
+  expect((w.get("#allow-inference").element as HTMLInputElement).checked).toBe(
+    false,
+  );
+  await w.get("#allow-inference").setValue(true);
+  await w.get("form").trigger("submit");
+  await flushPromises();
+  expect(vi.mocked(completeSetup).mock.calls.at(-1)?.[0].allowInference).toBe(
+    true,
+  );
+  w.unmount();
+});
+
+it("ignores a late result after cancellation", async () => {
+  const w = mount(SetupView);
+  await flushPromises();
+  let finish!: (m: string[]) => void;
+  vi.mocked(fetchSetupModels).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await w.get("#api-key").setValue("fixture");
+  await w.get('[data-testid="list-models"]').trigger("click");
+  const signal = vi.mocked(fetchSetupModels).mock.calls.at(-1)?.[1];
+  await w.get('[data-testid="cancel-check"]').trigger("click");
+  expect(signal?.aborted).toBe(true);
+  finish(["stale"]);
+  await flushPromises();
+  expect(w.findAll("datalist option")).toHaveLength(0);
   w.unmount();
 });

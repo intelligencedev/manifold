@@ -474,6 +474,7 @@ export interface SetupStatus {
 }
 
 export interface SetupCompleteRequest {
+  allowInference?: boolean;
   provider: string;
   apiKey: string;
   model?: string;
@@ -552,12 +553,26 @@ export async function fetchSetupStatus(): Promise<SetupStatus> {
   return data;
 }
 
+export async function fetchSetupModels(
+  payload: SetupCompleteRequest,
+  signal: AbortSignal,
+): Promise<string[]> {
+  const { data } = await apiClient.post<{ models: string[] }>(
+    "/setup/models",
+    payload,
+    { signal },
+  );
+  return data.models;
+}
+
 export async function completeSetup(
   payload: SetupCompleteRequest,
+  signal?: AbortSignal,
 ): Promise<SetupStatus> {
   const { data } = await apiClient.post<SetupStatus>(
     "/setup/complete",
     payload,
+    { signal },
   );
   return data;
 }

@@ -89,10 +89,17 @@ type serveOptions struct {
 // it after serve returns, once every writer has stopped. On macOS Quit ends the
 // process inside serve, which releases the lock too.
 func serve(lock *profile.Lock, opts serveOptions) error {
+	if err := lock.ActivateDesktop(); err != nil {
+		return err
+	}
+	if profile.Isolated() {
+		opts.chrome, opts.chromeDefault = false, false
+		opts.sandboxMode = ""
+	}
 	if err := configureDesktopRuntime(); err != nil {
 		return err
 	}
-	backendURL := strings.TrimSpace(os.Getenv("MANIFOLD_DESKTOP_BACKEND_URL"))
+	backendURL := desktopdiscovery.EnvOverride()
 	if backendURL != "" && opts.sandboxMode != "" {
 		return errors.New("--sandbox cannot change the sandbox mode of a remote backend at MANIFOLD_DESKTOP_BACKEND_URL; launch that backend with --sandbox instead")
 	}
@@ -144,6 +151,9 @@ func (h *host) recoverFrom(cause error) error {
 		},
 		storage: desktop.NewStorageCheck(h.app, agentd.DatabasePath),
 		showLog: func() error { return showLog(h.app, config.DefaultLogPath()) },
+	}
+	if !profile.Isolated() {
+		r.createLocal = h.lock.CreateLocal
 	}
 	h.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		// Later launches hand over to this one instead of waiting for it.

@@ -11,6 +11,8 @@ import (
 
 // Buttons of the recovery dialogs.
 const (
+	createLocalButton  = "Create Local Profile"
+	confirmLocalButton = "Create and Quit"
 	checkStorageButton = "Check Storage"
 	checkCopyButton    = "Check a Copy…"
 	saveReportButton   = "Save Report…"
@@ -30,16 +32,31 @@ type storageChecker interface {
 // of its database and the log. It needs neither the backend nor a window.
 type recovery struct {
 	// ask shows a question and returns the button pressed, or "".
-	ask     func(title, message string, buttons ...string) string
-	storage storageChecker
-	showLog func() error
+	ask         func(title, message string, buttons ...string) string
+	storage     storageChecker
+	showLog     func() error
+	createLocal func() error
 }
 
 // run talks to the user until they choose to quit.
 func (r recovery) run(ctx context.Context, cause error) {
 	message := startupMessage(cause)
+	buttons := []string{checkStorageButton, showLogButton, quitButton}
+	if errors.Is(cause, sqlite.ErrSharedProfile) && r.createLocal != nil {
+		buttons = []string{createLocalButton, checkStorageButton, quitButton}
+	}
 	for ctx.Err() == nil {
-		switch r.ask("Manifold could not start", message, checkStorageButton, showLogButton, quitButton) {
+		switch r.ask("Manifold could not start", message, buttons...) {
+		case createLocalButton:
+			if r.ask("Start with an empty profile?", "On the next launch, Manifold will use a separate database, projects, settings and credentials. Your original files will stay in place. You will need to set up a model again.", confirmLocalButton, backButton) != confirmLocalButton {
+				continue
+			}
+			if err := r.createLocal(); err != nil {
+				r.ask("Could not create the local profile", "Check that Manifold can write to its storage folder. The original database is unchanged.", backButton)
+				continue
+			}
+			r.ask("Local profile ready", "Reopen Manifold to set up a model in your new profile.", quitButton)
+			return
 		case checkStorageButton:
 			r.check(ctx, r.storage.CheckProfile)
 		case showLogButton:
@@ -55,6 +72,9 @@ func (r recovery) run(ctx context.Context, cause error) {
 // startupMessage says why the app could not start. An error written for the
 // user is shown without the internal steps that led to it.
 func startupMessage(cause error) string {
+	if errors.Is(cause, sqlite.ErrSharedProfile) {
+		return "This database contains records for another account. Manifold stopped before opening it for changes. You can check the database or start with a separate local profile."
+	}
 	text := cause.Error()
 	var legacy *databases.LegacyStorageError
 	if errors.As(cause, &legacy) {

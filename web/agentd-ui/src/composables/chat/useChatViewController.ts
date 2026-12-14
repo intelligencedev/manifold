@@ -179,8 +179,7 @@ export function useChatViewController() {
     },
   });
 
-  const projectSelected = computed(() => Boolean(activeSessionId.value));
-  const requiresProjectSelection = computed(() => false);
+  const sessionActive = computed(() => Boolean(activeSessionId.value));
 
   // --- Input requests ---
   const inputRequests = useChatInputRequests({
@@ -355,7 +354,7 @@ export function useChatViewController() {
     composer,
     selectedProjectId,
     selectedSkillId: skillSelection.selectedSkillId,
-    projectSelected,
+    sessionActive,
     hasPendingInputRequest,
     memoryEnabled,
     imagePrompt,
@@ -467,18 +466,6 @@ export function useChatViewController() {
     scrollActivityPaneToBottom: scroll.scrollActivityPaneToBottom,
     activityAutoScrollEnabled: scroll.activityAutoScrollEnabled,
     activityLastScrollTop: scroll.activityLastScrollTop,
-  });
-
-  // --- Derived state for composer placeholder ---
-  const composerPlaceholder = computed(() => {
-    if (hasPendingInputRequest.value) {
-      return "Answer the request above to continue.";
-    }
-    if (!projectSelected.value) {
-      return "Select a project to enable the chat.";
-    }
-    const { agentName } = targeting.resolveAgentContext();
-    return `Message ${agentName || "orchestrator"}...`;
   });
 
   const showScrollToBottom = computed(
@@ -888,8 +875,10 @@ export function useChatViewController() {
     chromeOnly: composerActions.chromeOnly.value,
     chromeError: composerActions.chromeError.value,
     setChromeOnly: composerActions.setChromeOnly,
-    requiresProjectSelection: requiresProjectSelection.value,
-    projectSelected: projectSelected.value,
+    startSession: sessionPanelState.createSession,
+    creatingSession: sessionPanelState.creatingSession.value,
+    creationFailed: sessionPanelState.creationFailed.value,
+    sessionActive: sessionActive.value,
     hasPendingInputRequest: hasPendingInputRequest.value,
     mentionMenuOpen: targeting.mentionMenuOpen.value,
     mentionCandidates: targeting.mentionCandidates.value,
@@ -905,7 +894,7 @@ export function useChatViewController() {
     slashCommandStatus: composerActions.slashCommandStatus.value,
     draft: draft.value,
     setDraftValue: composerActions.setDraftValue,
-    composerPlaceholder: composerPlaceholder.value,
+    composerPlaceholder: composerActions.composerPlaceholder.value,
     setComposerRef: composerActions.setComposerRef,
     handleComposerKeydown: composerActions.handleComposerKeydown,
     handleComposerInput: composerActions.handleComposerInput,

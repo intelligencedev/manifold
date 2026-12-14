@@ -20,6 +20,13 @@ export async function useDesktop(
 }> {
   const openedURLs: string[] = [];
   await page.route(`**${path}`, async (route) => {
+    // A page like /specialists also matches the suffix of /api/specialists.
+    // Only rewrite navigation documents. Leave all API requests to the fixture.
+    if (
+      !route.request().isNavigationRequest() ||
+      route.request().resourceType() !== "document"
+    )
+      return route.fallback();
     const response = await route.fetch();
     const body = (await response.text()).replace(
       "<html",

@@ -1,3 +1,4 @@
+import { useDesktop } from "./support/native";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/app";
 
@@ -24,6 +25,15 @@ const desktopViewports = [
   { width: 1440, height: 900 },
   { width: 1728, height: 1117 },
 ] as const;
+
+async function openDesktop(page: Page, path: string) {
+  await useDesktop(page, path);
+  await page.goto(path);
+  await expect(page.locator("html")).toHaveAttribute("data-host", "desktop");
+  await expect(
+    page.getByRole("button", { name: "Quit Manifold" }),
+  ).toBeVisible();
+}
 
 async function stabilize(page: Page, theme = "orbital-cobalt") {
   await page.addInitScript((selectedTheme) => {
@@ -52,8 +62,8 @@ test.describe("native-quality shell", () => {
       }) => {
         await page.setViewportSize(size);
         await stabilize(page);
-        await page.goto(route);
-        await expect(page.locator("[data-host='web']")).toBeVisible();
+        await openDesktop(page, route);
+        await expect(page.locator("div[data-host='desktop']")).toBeVisible();
 
         const overflow = await page.evaluate(() => ({
           document: document.documentElement.scrollWidth - window.innerWidth,
@@ -76,7 +86,7 @@ test.describe("native-quality shell", () => {
       }) => {
         await page.setViewportSize(size);
         await stabilize(page, theme);
-        await page.goto(`/chat?uiTheme=${theme}`);
+        await openDesktop(page, `/chat?uiTheme=${theme}`);
 
         await expect(page.locator(".chat-pane")).toBeVisible();
         // Conversations live in the sidebar, which starts collapsed in a
@@ -102,7 +112,7 @@ test.describe("native-quality shell", () => {
   }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await stabilize(page, "system");
-    await page.goto("/chat");
+    await openDesktop(page, "/chat");
     await expect(page.locator("html")).toHaveAttribute(
       "data-theme",
       "orbital-ceramic",
@@ -145,11 +155,24 @@ test.describe("native-quality shell", () => {
       await page.setViewportSize(fixture.size);
       await stabilize(page, fixture.theme);
       const separator = fixture.route.includes("?") ? "&" : "?";
-      await page.goto(`${fixture.route}${separator}uiTheme=${fixture.theme}`);
-      if (fixture.name === "settings-models-1024") {
-        await expect(page.getByRole("group", { name: "Primary model" })).toBeVisible();
+      await openDesktop(
+        page,
+        `${fixture.route}${separator}uiTheme=${fixture.theme}`,
+      );
+      if (fixture.route === "/chat") {
+        await expect(
+          page.getByPlaceholder("Start a session to send a message."),
+        ).toBeDisabled();
+        await expect(
+          page.getByRole("button", { name: "Start chat", exact: true }),
+        ).toBeEnabled();
       }
-      await expect(page.locator("[data-host='web']")).toBeVisible();
+      if (fixture.name === "settings-models-1024") {
+        await expect(
+          page.getByRole("group", { name: "Primary model" }),
+        ).toBeVisible();
+      }
+      await expect(page.locator("div[data-host='desktop']")).toBeVisible();
       await page.waitForLoadState("networkidle");
       await expect(page).toHaveScreenshot(`${fixture.name}.png`, {
         animations: "disabled",

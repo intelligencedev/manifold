@@ -52,7 +52,7 @@ export function useChatComposer({
   composer,
   selectedProjectId,
   selectedSkillId,
-  projectSelected,
+  sessionActive,
   hasPendingInputRequest,
   memoryEnabled,
   imagePrompt,
@@ -74,7 +74,7 @@ export function useChatComposer({
   composer: Ref<HTMLTextAreaElement | null>;
   selectedProjectId: Ref<string>;
   selectedSkillId: Ref<string>;
-  projectSelected: Ref<boolean>;
+  sessionActive: Ref<boolean>;
   hasPendingInputRequest: Ref<boolean>;
   memoryEnabled: Ref<boolean>;
   imagePrompt: Ref<boolean>;
@@ -132,8 +132,8 @@ export function useChatComposer({
     if (hasPendingInputRequest.value) {
       return "Answer the request above to continue.";
     }
-    if (!projectSelected.value) {
-      return "Select a project to enable the chat.";
+    if (!sessionActive.value) {
+      return "Start a session to send a message.";
     }
     const { agentName } = resolveAgentContext();
     return `Message ${agentName || "orchestrator"}...`;
@@ -318,10 +318,6 @@ export function useChatComposer({
       slashCommandError.value = "No active conversation.";
       return;
     }
-    if (!projectSelected.value) {
-      slashCommandError.value = "Select a project before compacting.";
-      return;
-    }
     if (isStreaming.value) {
       slashCommandError.value = "Wait for the current response to finish.";
       return;
@@ -497,7 +493,7 @@ export function useChatComposer({
     options: { echoUser?: boolean } = {},
   ) {
     const content = text.trim();
-    if (!projectSelected.value) return;
+    if (!sessionActive.value) return;
     if (!content && !pendingAttachments.value.length) return;
 
     const restrict = chromeOnly.value;
@@ -613,7 +609,7 @@ export function useChatComposer({
   }
 
   async function regenerateAssistant(message: ChatMessage) {
-    if (!projectSelected.value || message.role !== "assistant" || !message.id)
+    if (!sessionActive.value || message.role !== "assistant" || !message.id)
       return;
     const routingSpecialist =
       (selectedSpecialist.value || "orchestrator").trim() || "orchestrator";

@@ -101,7 +101,12 @@ export function useChatSessionPanel({
     );
   }
 
+  const creatingSession = ref(false);
+  const creationFailed = ref(false);
   async function createSession(name = "New Chat") {
+    if (creatingSession.value) return;
+    creatingSession.value = true;
+    creationFailed.value = false;
     try {
       await chat.createSession(name);
       scroll.autoScrollEnabled.value = true;
@@ -109,7 +114,9 @@ export function useChatSessionPanel({
         scroll.scrollMessagesToBottom({ force: true, behavior: "auto" }),
       );
     } catch {
-      // readonly
+      creationFailed.value = true;
+    } finally {
+      creatingSession.value = false;
     }
   }
 
@@ -328,6 +335,8 @@ export function useChatSessionPanel({
   );
 
   return {
+    creatingSession,
+    creationFailed,
     renamingSessionId,
     renamingName,
     renameInput,

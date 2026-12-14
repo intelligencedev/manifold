@@ -22,12 +22,19 @@
           model.chromeError
         }}</span>
       </div>
-      <p
-        v-if="model.requiresProjectSelection"
-        class="rounded-4 border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger"
-      >
-        Select or create a project to run the agent.
-      </p>
+      <div v-if="!model.sessionActive" class="flex items-center justify-center gap-3 pb-3">
+        <span v-if="model.creationFailed" role="alert" class="text-sm text-danger">
+          Could not start a session. Try again.
+        </span>
+        <button
+          class="rounded-md bg-accent px-3 py-1.5 text-sm font-semibold text-accent-foreground"
+          type="button"
+          :disabled="model.creatingSession"
+          @click="model.startSession()"
+        >
+          {{ model.creatingSession ? "Starting…" : "Start chat" }}
+        </button>
+      </div>
       <div class="halo-surface chat-prompt-input relative p-1.5">
         <div
           v-if="model.slashMenuOpen"
@@ -118,7 +125,7 @@
                 <span
                   v-if="
                     model.commandPolicyAllowAllActive &&
-                    model.projectSelected &&
+                    model.sessionActive &&
                     !model.hasPendingInputRequest
                   "
                   class="text-warning/70"
@@ -133,7 +140,7 @@
               aria-label="Message"
               class="w-full min-w-0 resize-none bg-transparent py-1 text-sm leading-5 text-foreground outline-none placeholder:text-transparent"
               :placeholder="model.composerPlaceholder"
-              :disabled="!model.projectSelected || model.hasPendingInputRequest"
+              :disabled="!model.sessionActive || model.hasPendingInputRequest"
               @keydown="model.handleComposerKeydown"
               @input="
                 model.handleComposerInput(
@@ -163,14 +170,14 @@
               class="inline-flex h-7 w-7 items-center justify-center rounded-3 transition focus-visible:shadow-outline"
               title="Attach files"
               aria-label="Attach files"
-              :disabled="!model.projectSelected || model.hasPendingInputRequest"
+              :disabled="!model.sessionActive || model.hasPendingInputRequest"
               :class="
-                !model.projectSelected || model.hasPendingInputRequest
+                !model.sessionActive || model.hasPendingInputRequest
                   ? 'cursor-not-allowed text-foreground/40 opacity-50'
                   : 'text-foreground/70 hover:text-accent'
               "
               @click="
-                model.projectSelected && !model.hasPendingInputRequest
+                model.sessionActive && !model.hasPendingInputRequest
                   ? model.triggerFilePicker()
                   : undefined
               "
@@ -187,7 +194,7 @@
                   : 'text-foreground/70 hover:text-accent',
                 model.isStreaming ||
                 !model.canUseMic ||
-                !model.projectSelected ||
+                !model.sessionActive ||
                 model.hasPendingInputRequest
                   ? 'cursor-not-allowed opacity-50'
                   : '',
@@ -195,7 +202,7 @@
               :disabled="
                 model.isStreaming ||
                 !model.canUseMic ||
-                !model.projectSelected ||
+                !model.sessionActive ||
                 model.hasPendingInputRequest
               "
               :title="
@@ -220,14 +227,14 @@
                 model.commandPolicyAllowAllActive
                   ? 'bg-warning/20 text-warning hover:bg-warning/30'
                   : 'text-foreground/70 hover:text-accent',
-                !model.projectSelected ||
+                !model.sessionActive ||
                 model.hasPendingInputRequest ||
                 model.commandPolicyDisablePending
                   ? 'cursor-not-allowed opacity-50'
                   : '',
               ]"
               :disabled="
-                !model.projectSelected ||
+                !model.sessionActive ||
                 model.hasPendingInputRequest ||
                 model.commandPolicyDisablePending
               "
@@ -302,14 +309,14 @@
                   ? 'bg-accent/20 text-accent hover:bg-accent/30'
                   : 'text-foreground/70 hover:text-accent',
                 model.isStreaming ||
-                !model.projectSelected ||
+                !model.sessionActive ||
                 model.hasPendingInputRequest
                   ? 'cursor-not-allowed opacity-50'
                   : '',
               ]"
               :disabled="
                 model.isStreaming ||
-                !model.projectSelected ||
+                !model.sessionActive ||
                 model.hasPendingInputRequest
               "
               title="Generate image response"
@@ -347,7 +354,7 @@
               "
               :disabled="
                 !model.isStreaming &&
-                (!model.projectSelected ||
+                (!model.sessionActive ||
                   (!model.draft.trim() && !model.pendingAttachments.length))
               "
               @click="

@@ -206,3 +206,29 @@ func TestNewHandlerKeepsTheAccessTokenItAdds(t *testing.T) {
 		t.Fatalf("backend received token %q, want the host's", got)
 	}
 }
+
+func TestTokenRequiresPrivateLoopbackOrigin(t *testing.T) {
+	t.Parallel()
+	for _, origin := range []string{"http://localhost:5000", "http://127.0.0.1:1234/path", "http://example.test", "http://127.0.0.1:42?secret=x", "http://[::1]:0"} {
+		if _, err := NewHandler(Options{BackendURL: origin, AccessToken: "secret"}); err == nil {
+			t.Errorf("accepted %q", origin)
+		}
+	}
+}
+
+func TestClosedBridgeCannotForwardToLiveListener(t *testing.T) {
+	t.Parallel()
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("revoked request reached listener") }))
+	defer target.Close()
+	stopped := make(chan struct{})
+	handler, err := NewHandler(Options{BackendURL: target.URL, AccessToken: "fixture", Stopped: stopped})
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(stopped)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+	if rr.Code != http.StatusBadGateway {
+		t.Fatal(rr.Code)
+	}
+}

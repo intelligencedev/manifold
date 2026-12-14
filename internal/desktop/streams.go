@@ -1,10 +1,9 @@
 package desktop
 
 import (
-	"fmt"
-	"net"
-	"net/url"
 	"runtime"
+
+	"manifold/internal/desktopauth"
 )
 
 // StreamConfig is delivered only through the native binding, never an HTTP
@@ -16,23 +15,20 @@ type StreamConfig struct {
 
 // Streams provides direct access to the private backend where Wails buffers SSE.
 type Streams struct {
-	config *StreamConfig
+	stopped <-chan struct{}
+	config  *StreamConfig
 }
 
 // NewStreams configures streaming for a token-protected, loopback backend.
 // External backends retain their existing proxy and authentication behavior.
-func NewStreams(backendURL, token string) (*Streams, error) {
-	s := &Streams{}
+func NewStreams(stopped <-chan struct{}, backendURL, token string) (*Streams, error) {
+	s := &Streams{stopped: stopped}
 	if token == "" {
 		return s, nil
 	}
-	target, err := url.Parse(backendURL)
+	target, err := desktopauth.BackendURL(backendURL, true)
 	if err != nil {
-		return nil, fmt.Errorf("desktop: invalid stream backend URL")
-	}
-	ip := net.ParseIP(target.Hostname())
-	if target.Scheme != "http" || ip == nil || !ip.IsLoopback() || target.User != nil || target.RawQuery != "" || target.Fragment != "" || (target.Path != "" && target.Path != "/") {
-		return nil, fmt.Errorf("desktop: stream backend must be an HTTP loopback origin")
+		return nil, err
 	}
 	s.config = &StreamConfig{BaseURL: target.Scheme + "://" + target.Host, Token: token}
 	return s, nil
@@ -41,6 +37,11 @@ func NewStreams(backendURL, token string) (*Streams, error) {
 // GetConfig bypasses the buffering WebView2 asset bridge on Windows. It returns
 // the backend token, so the UI may call it only through RequireOrigin.
 func (s *Streams) GetConfig() *StreamConfig {
+	select {
+	case <-s.stopped:
+		return nil
+	default:
+	}
 	if runtime.GOOS != "windows" {
 		return nil
 	}

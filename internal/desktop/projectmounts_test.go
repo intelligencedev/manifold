@@ -33,7 +33,7 @@ func TestProjectMountsSelectAndMountProject(t *testing.T) {
 	}))
 	defer server.Close()
 
-	mounts, err := NewProjectMounts(nil, server.URL, "secret")
+	mounts, err := NewProjectMounts(nil, nil, server.URL, "secret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestProjectMountsSelectAndMountProject(t *testing.T) {
 
 func TestProjectMountsCancel(t *testing.T) {
 	t.Parallel()
-	mounts, err := NewProjectMounts(nil, "http://127.0.0.1:32180", "")
+	mounts, err := NewProjectMounts(nil, nil, "http://127.0.0.1:32180", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestProjectMountsMountDropped(t *testing.T) {
 	}))
 	defer server.Close()
 
-	mounts, err := NewProjectMounts(nil, server.URL, "")
+	mounts, err := NewProjectMounts(nil, nil, server.URL, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestProjectMountsMountDroppedRefusals(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			mounts, err := NewProjectMounts(nil, "http://127.0.0.1:32180", "")
+			mounts, err := NewProjectMounts(nil, nil, "http://127.0.0.1:32180", "")
 			require.NoError(t, err)
 			if tt.busy {
 				mounts.dropping.Lock()
@@ -154,7 +154,7 @@ func TestProjectMountsMountDroppedRefusals(t *testing.T) {
 
 func TestProjectMountsMountDroppedRejectsUnsafePaths(t *testing.T) {
 	t.Parallel()
-	mounts, err := NewProjectMounts(nil, "http://127.0.0.1:32180", "")
+	mounts, err := NewProjectMounts(nil, nil, "http://127.0.0.1:32180", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestProjectMountsUnmountProject(t *testing.T) {
 	}))
 	defer server.Close()
 
-	mounts, err := NewProjectMounts(nil, server.URL, "secret")
+	mounts, err := NewProjectMounts(nil, nil, server.URL, "secret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestProjectMountsUnmountProjectCancel(t *testing.T) {
 	}))
 	defer server.Close()
 
-	mounts, err := NewProjectMounts(nil, server.URL, "")
+	mounts, err := NewProjectMounts(nil, nil, server.URL, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestProjectMountsUnmountProjectCancel(t *testing.T) {
 
 func TestProjectMountsUnmountProjectRejectsInvalidID(t *testing.T) {
 	t.Parallel()
-	mounts, err := NewProjectMounts(nil, "http://127.0.0.1:32180", "")
+	mounts, err := NewProjectMounts(nil, nil, "http://127.0.0.1:32180", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,4 +258,42 @@ func TestProjectMountsUnmountProjectRejectsInvalidID(t *testing.T) {
 	if _, err := mounts.UnmountProject(t.Context(), "../host-folder", "Code"); err == nil {
 		t.Fatal("UnmountProject() should reject an invalid project ID")
 	}
+}
+
+func TestPrivateMountRejectsRedirectAndUntrustedTargets(t *testing.T) {
+	t.Parallel()
+	for _, backend := range []string{"https://example.test", "http://localhost:2345", "http://user@127.0.0.1:8888", "http://127.0.0.1:123/a", "http://127.0.0.1:70000"} {
+		_, err := NewProjectMounts(nil, nil, backend, "secret")
+		require.Error(t, err, backend)
+	}
+	received := make(chan struct{}, 1)
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- struct{}{}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer other.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	p, err := NewProjectMounts(nil, nil, server.URL, "secret")
+	require.NoError(t, err)
+	_, err = p.mountProject(t.Context(), t.TempDir())
+	require.Error(t, err)
+	require.Empty(t, received)
+}
+
+func TestRevokedServicesNoLongerExposeCredentials(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("mount received after stop") }))
+	defer server.Close()
+	stopped := make(chan struct{})
+	streams, err := NewStreams(stopped, server.URL, "secret")
+	require.NoError(t, err)
+	mounts, err := NewProjectMounts(nil, stopped, server.URL, "secret")
+	require.NoError(t, err)
+	close(stopped)
+	require.Nil(t, streams.GetConfig())
+	_, err = mounts.mountProject(t.Context(), t.TempDir())
+	require.ErrorContains(t, err, "stopping")
 }

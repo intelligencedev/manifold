@@ -16,6 +16,7 @@ import (
 
 // Options configures the native asset server and its private backend proxy.
 type Options struct {
+	Stopped     <-chan struct{}
 	BackendURL  string
 	AccessToken string
 }
@@ -50,15 +51,9 @@ var backendPaths = map[string]struct{}{
 // existing Manifold server. The backend remains the authority for API, auth,
 // streaming, and media behavior.
 func NewHandler(opts Options) (http.Handler, error) {
-	target, err := url.Parse(opts.BackendURL)
+	target, err := desktopauth.BackendURL(opts.BackendURL, opts.AccessToken != "")
 	if err != nil {
-		return nil, fmt.Errorf("desktop: parse backend URL: %w", err)
-	}
-	if target.Scheme != "http" && target.Scheme != "https" {
-		return nil, fmt.Errorf("desktop: backend URL must use http or https")
-	}
-	if target.Host == "" {
-		return nil, fmt.Errorf("desktop: backend URL is missing a host")
+		return nil, err
 	}
 
 	frontend := http.NewServeMux()
@@ -79,6 +74,12 @@ func NewHandler(opts Options) (http.Handler, error) {
 	}
 
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		select {
+		case <-opts.Stopped:
+			http.Error(response, "Manifold backend is unavailable", http.StatusBadGateway)
+			return
+		default:
+		}
 		if request.URL.Path == runtimeInfoPath {
 			serveRuntimeInfo(response, request, target)
 			return

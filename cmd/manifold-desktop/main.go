@@ -195,6 +195,7 @@ func loadWindowState() (*desktop.WindowStateStore, desktop.WindowState) {
 
 // host holds what the running app owns and has to stop.
 type host struct {
+	revoke     context.CancelFunc
 	lock       *profile.Lock
 	app        *application.App
 	shell      *nativeShell
@@ -284,18 +285,20 @@ func (h *host) startBackend(opts serveOptions) (string, error) {
 // exported method of a registered service is callable from the UI.
 func (h *host) connect(backendURL, accessToken string) error {
 	var err error
-	h.handler, err = ui.NewHandler(ui.Options{
+	lifetime, revoke := context.WithCancel(h.app.Context())
+	h.revoke = revoke
+	h.handler, err = ui.NewHandler(ui.Options{Stopped: lifetime.Done(),
 		BackendURL:  backendURL,
 		AccessToken: accessToken,
 	})
 	if err != nil {
 		return err
 	}
-	h.mounts, err = desktop.NewProjectMounts(h.app, backendURL, accessToken)
+	h.mounts, err = desktop.NewProjectMounts(h.app, lifetime.Done(), backendURL, accessToken)
 	if err != nil {
 		return err
 	}
-	streams, err := desktop.NewStreams(backendURL, accessToken)
+	streams, err := desktop.NewStreams(lifetime.Done(), backendURL, accessToken)
 	if err != nil {
 		return err
 	}
@@ -322,6 +325,9 @@ func (h *host) connect(backendURL, accessToken string) error {
 // quits, and serve calls it for a startup that failed before that.
 func (h *host) stop() {
 	h.stopOnce.Do(func() {
+		if h.revoke != nil {
+			h.revoke()
+		}
 		if err := h.lock.MarkClosing(); err != nil {
 			log.Printf("stop accepting later launches: %v", err)
 		}

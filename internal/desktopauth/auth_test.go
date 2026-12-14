@@ -180,3 +180,21 @@ func TestVerifiedIsScopedToAuthenticatedRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestBackendURL(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{"http://127.0.0.1:1", "http://[::1]:65535/"} {
+		target, err := BackendURL(raw, true)
+		if err != nil || target.String() != raw {
+			t.Errorf("loopback %q: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{"http://localhost:80", "https://127.0.0.1:12", "http://127.0.0.1:0", "http://127.0.0.1:1?", "http://127.0.0.1:22/x", "http://127.0.0.1:2/%2F", "http://user@127.0.0.1:100", "http://127.0.0.1:65536", "http://[::1%25foo]:5000", "http://127.0.0.1", "http://evil.example:8080", "http://127.0.0.1:3000#token"} {
+		if _, err := BackendURL(raw, true); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+	if _, err := BackendURL("https://example.test", false); err != nil {
+		t.Fatal(err)
+	}
+}

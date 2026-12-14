@@ -51,6 +51,7 @@ type ProjectDrop struct {
 // ProjectMounts owns the native directory picker used to register host folders.
 // Every exported method is callable from JavaScript, so none accepts a path.
 type ProjectMounts struct {
+	stopped         <-chan struct{}
 	backendURL      *url.URL
 	accessToken     string
 	client          *http.Client
@@ -61,18 +62,19 @@ type ProjectMounts struct {
 }
 
 // NewProjectMounts constructs a native project-mount bridge for one backend.
-func NewProjectMounts(app *application.App, backendURL, accessToken string) (*ProjectMounts, error) {
-	target, err := url.Parse(backendURL)
+func NewProjectMounts(app *application.App, stopped <-chan struct{}, backendURL, accessToken string) (*ProjectMounts, error) {
+	target, err := desktopauth.BackendURL(backendURL, accessToken != "")
 	if err != nil {
-		return nil, fmt.Errorf("desktop: parse project mount backend URL: %w", err)
+		return nil, err
 	}
-	if (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" {
-		return nil, fmt.Errorf("desktop: project mount backend URL must be http or https with a host")
+	client := &http.Client{Timeout: 30 * time.Second}
+	if accessToken != "" {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}
-	return &ProjectMounts{
+	return &ProjectMounts{stopped: stopped,
 		backendURL:  target,
 		accessToken: accessToken,
-		client:      &http.Client{Timeout: 30 * time.Second},
+		client:      client,
 		selectDirectory: func() (string, error) {
 			return selectFolder(app, "Choose a folder for Manifold")
 		},
@@ -147,10 +149,7 @@ func (p *ProjectMounts) mountProject(ctx context.Context, rootPath string) (*Mou
 		return nil, fmt.Errorf("desktop: create project mount request: %w", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
-	if p.accessToken != "" {
-		request.Header.Set(desktopauth.HeaderName, p.accessToken)
-	}
-	response, err := p.client.Do(request)
+	response, err := p.send(request)
 	if err != nil {
 		return nil, fmt.Errorf("desktop: mount project folder: %w", err)
 	}
@@ -207,10 +206,7 @@ func (p *ProjectMounts) UnmountProject(ctx context.Context, projectID, projectNa
 	if err != nil {
 		return false, fmt.Errorf("desktop: create project unmount request: %w", err)
 	}
-	if p.accessToken != "" {
-		request.Header.Set(desktopauth.HeaderName, p.accessToken)
-	}
-	response, err := p.client.Do(request)
+	response, err := p.send(request)
 	if err != nil {
 		return false, fmt.Errorf("desktop: unmount project folder: %w", err)
 	}
@@ -220,4 +216,16 @@ func (p *ProjectMounts) UnmountProject(ctx context.Context, projectID, projectNa
 		return false, fmt.Errorf("desktop: unmount project folder: backend returned %s: %s", response.Status, strings.TrimSpace(string(message)))
 	}
 	return true, nil
+}
+
+func (p *ProjectMounts) send(req *http.Request) (*http.Response, error) {
+	select {
+	case <-p.stopped:
+		return nil, fmt.Errorf("Manifold is stopping")
+	default:
+	}
+	if p.accessToken != "" {
+		req.Header.Set(desktopauth.HeaderName, p.accessToken)
+	}
+	return p.client.Do(req)
 }

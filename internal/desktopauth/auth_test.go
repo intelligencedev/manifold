@@ -150,3 +150,33 @@ func TestMiddlewareWithoutTokenPassesThrough(t *testing.T) {
 		t.Fatalf("status = %d", response.Code)
 	}
 }
+
+func TestVerifiedIsScopedToAuthenticatedRequest(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, token string
+		verified    bool
+	}{
+		{"authenticated", "fixture", true},
+		{"pass-through", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/status", nil)
+			r.Header.Set(HeaderName, "fixture")
+			if Verified(r) {
+				t.Fatal("an unchecked token must not mark the caller verified")
+			}
+			called := false
+			h := Middleware(tc.token, http.HandlerFunc(func(_ http.ResponseWriter, next *http.Request) {
+				called = true
+				if Verified(next) != tc.verified {
+					t.Errorf("Verified = %t, want %t", Verified(next), tc.verified)
+				}
+			}))
+			h.ServeHTTP(httptest.NewRecorder(), r)
+			if !called || Verified(r) {
+				t.Fatalf("handler called = %t, original request verified = %t", called, Verified(r))
+			}
+		})
+	}
+}

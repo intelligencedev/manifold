@@ -46,6 +46,7 @@ type desktopSettings struct {
 }
 
 type settingsDocument struct {
+	Memory         *config.MemoryPreferences `json:"memoryPreferences,omitempty"`
 	Prices         []observability.PriceRule `json:"prices,omitzero"`
 	LogLevel       string                    `json:"logLevel,omitempty"`
 	LegacySnapshot string                    `json:"legacySnapshot,omitempty"`
@@ -212,6 +213,11 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 	}
 	if active.Revision == 0 {
 		return nil
+	}
+	if active.Memory != nil {
+		if err := restoreMemory(cfg, *active.Memory); err != nil {
+			return errSetupInvalid
+		}
 	}
 	if active.LogLevel != "" {
 		cfg.LogLevel = active.LogLevel

@@ -122,7 +122,15 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
     configPatch: Record<string, unknown>;
   }) {
     return persist(
-      { configPatch },
+      appHost === "desktop"
+        ? {
+            settingsRevision: saved.settingsRevision,
+            configPatch: {
+              memory: configPatch.memory,
+              transit: configPatch.transit,
+            },
+          }
+        : { configPatch },
       "Memory settings saved. Restart required.",
       saved,
     );
@@ -157,6 +165,7 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
     )
       delete changes.sandboxModePending;
     if (appHost === "desktop") {
+      delete changes.memoryEnabled;
       delete changes.otelExporterOtlpEndpoint;
       delete changes.otelServiceName;
       delete changes.environment;

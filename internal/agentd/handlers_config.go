@@ -305,6 +305,18 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("use Agent limits and sandbox to change execution limits"))
 			return
 		}
+		if _, ok := rawPayload["memoryEnabled"]; ok && payload.MemoryEnabled != a.cfg.Memory.Enabled {
+			writeError(w, 400, errSetupInvalid)
+			return
+		}
+		if patchContains(payload.ConfigPatch, "memory", "evolvingmemory", "beliefmemory", "magma", "transit") {
+			if len(rawPayload) != 2 || rawPayload["settingsRevision"] == nil || string(rawPayload["settingsRevision"]) == "null" {
+				writeError(w, 400, errSetupInvalid)
+				return
+			}
+			a.saveDesktopMemory(w, r, payload.ConfigPatch, payload.SettingsRevision)
+			return
+		}
 		for name, patch := range payload.ConfigPatch {
 			group := normalizedConfigKey(name)
 			if group != "tts" && group != "stt" {
@@ -1003,6 +1015,13 @@ func (a *app) projectLaunchSettings(settings *agentdSettings, cfg *config.Config
 		settings.ConfigSource = currentConfigSource()
 		settings.SandboxModePending = configuredSandboxMode(settings.ConfigSource)
 		return
+	}
+	if p := a.desktopSettings.current.Memory; p != nil {
+		// The document was validated before publication. Project the next launch
+		// without mutating the running workers or consulting the previous YAML.
+		if err := cfg.ApplyMemory(*p); err == nil {
+			settings.MemoryEnabled = cfg.Memory.Enabled
+		}
 	}
 	settings.SettingsRevision = a.desktopSettings.current.Revision
 	settings.ConfigSource = ""

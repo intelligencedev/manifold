@@ -53,7 +53,7 @@
         <p class="mt-1 text-xs leading-relaxed text-subtle-foreground">
           Optionally use Jev to profile queries and select evidence while
           preserving the original conversation text. The selected secret is
-          stored by name; its value is never written to config.yaml.
+          referenced by name. Its value stays out of the settings file.
         </p>
       </header>
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -109,7 +109,7 @@
           />
           <p class="text-[11px] text-faint-foreground">
             Create or manage values under Settings → Secrets. New Zero-Mem
-            runs use the selected secret after saving.
+            runs use the selected secret after restarting Manifold.
           </p>
         </label>
         <label class="space-y-1">
@@ -845,6 +845,9 @@ function emptyDraft(): MemoryDraft {
 }
 
 function zeroMemProviderChanged(provider: unknown) {
+  // Never carry a named key or a legacy URL over to a different provider.
+  draft.zeroMem.apiKeySecret = "";
+  draft.zeroMem.baseURL = "";
   const value = String(provider || "").trim().toLowerCase();
   const currentModel = String(draft.zeroMem.model || "").trim();
   if (value === "openrouter" && (!currentModel || currentModel === "jev-latest")) {

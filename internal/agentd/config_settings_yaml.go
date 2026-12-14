@@ -79,11 +79,11 @@ func applyAgentdSettingsYAML(root map[string]any, settings agentdSettings) {
 
 	applyPrimaryLLMSettingsYAML(root, settings)
 	applyEmbeddingSettingsYAML(root, settings)
+	setNestedMapValue(root, []string{"memory", "enabled"}, settings.MemoryEnabled)
 	applyOtherSettingsYAML(root, settings)
 }
 
 func applyOtherSettingsYAML(root map[string]any, settings agentdSettings) {
-	setNestedMapValue(root, []string{"memory", "enabled"}, settings.MemoryEnabled)
 	applySummarySettingsYAML(root, settings)
 	// Always written true: the global gate is retired and request_info is opted
 	// out per specialist. Writing the constant also heals a stale false left in

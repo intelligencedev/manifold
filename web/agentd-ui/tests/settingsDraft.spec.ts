@@ -76,3 +76,30 @@ it("does not silently share default objects between drafts", () => {
   one.serverConfig.extra = 1;
   expect(normalizeAgentdSettings().serverConfig).not.toHaveProperty("extra");
 });
+
+it("saves the unified desktop memory groups once with the current revision", async () => {
+  const { scope, model } = await fixture();
+  api.updateAgentdSettings.mockResolvedValueOnce({
+    settingsRevision: 5,
+    memoryEnabled: true,
+  });
+  const evolving = { projectReuse: true };
+  const memory = { enabled: true, evolving };
+  const transit = { defaultListLimit: 15 };
+  await model.saveMemorySettings({
+    configPatch: {
+      memory,
+      transit,
+      evolvingMemory: evolving,
+      magma: {},
+      beliefMemory: {},
+    },
+  });
+  expect(api.updateAgentdSettings).toHaveBeenCalledWith({
+    settingsRevision: 4,
+    configPatch: { memory, transit },
+  });
+  expect(model.agentdSettings.value.settingsRevision).toBe(5);
+  expect(model.agentdSuccess.value).toContain("Restart");
+  scope.stop();
+});

@@ -7,7 +7,7 @@
         (state && !state.origins?.length))
     "
   >
-    <AppButton size="xs" :disabled="disabled" @click="openConnection">
+    <AppButton size="xs" @click="openConnection">
       {{
         error
           ? "Chrome unavailable"
@@ -40,12 +40,7 @@
     </dialog>
   </div>
   <div v-else-if="state?.origins?.length">
-    <AppButton
-      size="xs"
-      :disabled="disabled"
-      :pressed="!!state.origin"
-      @click="show"
-    >
+    <AppButton size="xs" :pressed="!!state.origin" @click="show">
       {{
         state.review
           ? chrome
@@ -103,7 +98,6 @@
         <input
           type="checkbox"
           :checked="chromeOnly"
-          :disabled="disabled"
           @change="emit('update:chromeOnly', !chromeOnly)"
         />
         <span
@@ -188,7 +182,7 @@
           v-else
           size="sm"
           variant="accent"
-          :disabled="disabled || !origin"
+          :disabled="!origin"
           :loading="busy"
           @click="update('POST')"
           >{{ chrome ? "Allow" : "Allow once" }}</AppButton
@@ -209,7 +203,6 @@ import AppButton from "@/components/ui/AppButton.vue";
 
 const props = defineProps<{
   chat: string;
-  disabled?: boolean;
   chrome?: boolean;
   chromeOnly?: boolean;
 }>();
@@ -227,7 +220,7 @@ const origin = ref("");
 const busy = ref(false);
 const error = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
-let disposed = false;
+const lifetime = new AbortController();
 const preview = ref("");
 function clearPreview() {
   if (preview.value) URL.revokeObjectURL(preview.value);
@@ -235,9 +228,9 @@ function clearPreview() {
 }
 async function loadPreview(id: string) {
   try {
-    const data = await browserPreview(props.chat, id);
+    const data = await browserPreview(props.chat, id, lifetime.signal);
     if (
-      !disposed &&
+      !lifetime.signal.aborted &&
       panel.value?.open &&
       state.value?.preview === id &&
       data.type === "image/png"
@@ -246,7 +239,7 @@ async function loadPreview(id: string) {
       preview.value = URL.createObjectURL(data);
     }
   } catch {
-    error.value = true;
+    if (!lifetime.signal.aborted) error.value = true;
   }
 }
 watch(() => state.value?.preview, clearPreview);
@@ -254,11 +247,11 @@ async function update(
   method: "GET" | "POST" | "DELETE" = "GET",
   accept?: boolean,
 ) {
-  if (busy.value || disposed) return;
+  if (busy.value || lifetime.signal.aborted) return;
   busy.value = true;
   clearTimeout(timer);
   try {
-    state.value = await browserSession(
+    const next = await browserSession(
       props.chat,
       method,
       accept !== undefined
@@ -271,7 +264,10 @@ async function update(
           ? { origin: origin.value, project: state.value?.project ?? "" }
           : undefined,
       props.chrome,
+      lifetime.signal,
     );
+    if (lifetime.signal.aborted) return;
+    state.value = next;
     if (state.value?.origins?.length && connecting.value) {
       const reopen = connection.value?.open;
       connecting.value = false;
@@ -281,12 +277,13 @@ async function update(
     if (!state.value?.origins?.includes(origin.value))
       origin.value = state.value?.origins?.[0] ?? "";
   } catch {
+    if (lifetime.signal.aborted) return;
     clearPreview();
     error.value = true;
   } finally {
     busy.value = false;
     if (
-      !disposed &&
+      !lifetime.signal.aborted &&
       (state.value?.origin || (props.chrome && (state.value || error.value)))
     )
       timer = setTimeout(() => update(), state.value?.origin ? 3000 : 15000);
@@ -297,14 +294,8 @@ function show() {
   void update();
 }
 onMounted(() => update());
-watch(
-  () => props.disabled,
-  (disabled) => {
-    if (!disabled) void update();
-  },
-);
 onUnmounted(() => {
-  disposed = true;
+  lifetime.abort();
   clearPreview();
   clearTimeout(timer);
 });

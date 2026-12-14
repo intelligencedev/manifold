@@ -2,7 +2,7 @@
   <div v-if="state || error">
     <button
       class="rounded border border-border px-2 py-1 text-xs"
-      :disabled="disabled || busy"
+      :disabled="busy"
       @click="show"
     >
       {{ state?.active ? "Safari counts active" : "Safari counts" }}
@@ -36,7 +36,7 @@
         /></label>
         <button
           class="rounded border border-border px-2 py-1"
-          :disabled="busy || disabled || code.length !== 8"
+          :disabled="busy || code.length !== 8"
         >
           Allow this run
         </button>
@@ -54,9 +54,9 @@
   </div>
 </template>
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
 import { safariSession } from "@/api/browser";
-const props = defineProps<{ chat: string; disabled: boolean }>();
+const props = defineProps<{ chat: string }>();
 const panel = ref<HTMLDialogElement>();
 const state = ref<{ active: boolean; project: string }>();
 const busy = ref(false),
@@ -106,14 +106,6 @@ async function request(method: "GET" | "POST" | "DELETE") {
   }
 }
 onMounted(() => request("GET"));
-watch(
-  () => props.disabled,
-  (saving) => {
-    code.value = "";
-    panel.value?.close();
-    if (!saving) void request("GET");
-  },
-);
 onUnmounted(() => {
   disposed = true;
   lifetime.abort();

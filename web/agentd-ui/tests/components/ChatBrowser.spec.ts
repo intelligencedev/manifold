@@ -28,11 +28,18 @@ it("requires explicit site consent and stops a grant", async () => {
       origin: site,
     },
     false,
+    expect.any(AbortSignal),
   );
   expect(w.text()).toContain("Browser active");
   await w.findAll("dialog button")[1].trigger("click");
   await flushPromises();
-  expect(api).toHaveBeenCalledWith("one", "DELETE", undefined, false);
+  expect(api).toHaveBeenCalledWith(
+    "one",
+    "DELETE",
+    undefined,
+    false,
+    expect.any(AbortSignal),
+  );
   w.unmount();
 });
 it("hides the control if the route is unavailable", async () => {
@@ -81,6 +88,7 @@ it("binds the displayed draft decision to its opaque review ID", async () => {
       accept: true,
     },
     false,
+    expect.any(AbortSignal),
   );
   expect(w.text()).not.toContain("Paris");
   w.unmount();

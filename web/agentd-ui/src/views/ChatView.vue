@@ -15,26 +15,13 @@
       >
         <ChatHeaderPanel :model="headerPanel">
           <template #terminal>
-            <ChatBrowser
+            <ChatBrowserControls
               v-if="headerPanel.activeSession"
-              :key="'chrome-' + headerPanel.activeSession.id"
-              chrome
+              :chat="headerPanel.activeSession.id"
+              :project="headerPanel.selectedProjectId"
+              :saving="headerPanel.projectSaving"
               :chrome-only="composerPanel.chromeOnly"
               @update:chrome-only="composerPanel.setChromeOnly"
-              :chat="headerPanel.activeSession.id"
-              :disabled="headerPanel.projectSaving"
-            />
-            <ChatSafari
-              v-if="headerPanel.activeSession"
-              :key="'safari-' + headerPanel.activeSession.id"
-              :chat="headerPanel.activeSession.id"
-              :disabled="headerPanel.projectSaving"
-            />
-            <ChatBrowser
-              v-if="headerPanel.activeSession"
-              :key="headerPanel.activeSession.id"
-              :chat="headerPanel.activeSession.id"
-              :disabled="headerPanel.projectSaving"
             />
             <button
               v-if="hasTerminal"
@@ -109,8 +96,7 @@ import { isDesktop } from "@/lib/native";
 import "highlight.js/styles/github-dark-dimmed.css";
 import "@/components/chat/chat.css";
 import ChatApprovalDock from "@/components/chat/ChatApprovalDock.vue";
-import ChatSafari from "@/components/chat/ChatSafari.vue";
-import ChatBrowser from "@/components/chat/ChatBrowser.vue";
+import ChatBrowserControls from "@/components/chat/ChatBrowserControls.vue";
 import ChatComposerPanel from "@/components/chat/ChatComposerPanel.vue";
 import ContextInspectorDrawer from "@/components/chat/ContextInspectorDrawer.vue";
 import ChatHeaderPanel from "@/components/chat/ChatHeaderPanel.vue";

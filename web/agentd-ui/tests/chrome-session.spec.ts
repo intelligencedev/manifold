@@ -53,6 +53,7 @@ it("grants the selected origin to this chat and stops it", async () => {
   expect(request).toHaveBeenLastCalledWith({
     method: "POST",
     url: "/browser/chrome/session",
+    signal: expect.any(AbortSignal),
     params: { session_id: "A" },
     headers: { "X-Manifold-Browser": "1" },
     data: { project: "p", origin: site },

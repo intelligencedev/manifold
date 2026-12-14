@@ -10,7 +10,7 @@ it("isolates the one-time code from chat and stops access", async () => {
     data: { project: "p", active: false },
   });
   const wrapper = mount(ChatSafari, {
-    props: { chat: "chat", disabled: false },
+    props: { chat: "chat" },
   });
   await flushPromises();
   const panel = wrapper.get("dialog").element as HTMLDialogElement;

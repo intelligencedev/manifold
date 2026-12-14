@@ -1718,6 +1718,7 @@
       <div v-if="activeSection === 'browser'" class="space-y-8">
         <ChromeConnection installer />
         <BrowserSettingsPanel />
+        <ChromePreferences v-if="appHost === 'desktop'" @saved="executionSaved" />
       </div>
 
       <!-- Integrations -->
@@ -1794,6 +1795,7 @@ import ConfigGroupsForm, {
   type ConfigGroup,
 } from "@/components/settings/ConfigGroupsForm.vue";
 import ExecutionPolicyEditor from "@/components/settings/ExecutionPolicyEditor.vue";
+import ChromePreferences from "@/components/settings/ChromePreferences.vue";
 import ChromeConnection from "@/components/settings/ChromeConnection.vue";
 import BrowserSettingsPanel from "@/components/settings/BrowserSettingsPanel.vue";
 import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";

@@ -125,6 +125,7 @@ func TestNative(t *testing.T) {
 			require.NoError(t, a.waitFor(Heading, section.heading, readyTimeout))
 		}
 		require.NoError(t, a.waitFor(Heading, "Safari profile", readyTimeout))
+		require.NoError(t, a.waitFor(Heading, "Chrome pairing on next launch", readyTimeout))
 		for _, view := range []struct{ link, role, name string }{
 			{"Projects", Button, "Mount folder"},
 			{"Specialists", Heading, "Specialists & Teams"},

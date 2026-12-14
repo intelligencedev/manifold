@@ -967,7 +967,8 @@
       <!-- Embeddings -->
       <template v-if="activeSection === 'embeddings'">
         <div class="space-y-6">
-          <fieldset class="space-y-4">
+          <EmbeddingSettings v-if="appHost === 'desktop'" @saved="executionSaved" />
+          <fieldset v-else class="space-y-4">
             <legend class="text-sm font-semibold text-foreground">
               Embedding Provider
             </legend>
@@ -1015,101 +1016,6 @@
               </template>
 
               <template #extra>
-                <div class="grid gap-4 grid-cols-2">
-                  <div class="space-y-1">
-                    <label
-                      for="embed-instruction-mode"
-                      class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                    >
-                      Instruction Mode
-                    </label>
-                    <DropdownSelect
-                      id="embed-instruction-mode"
-                      v-model="agentdSettings.embedInstructionMode"
-                      :options="embedInstructionModeDropdownOptions"
-                      class="w-full"
-                    />
-                  </div>
-                  <div class="space-y-1">
-                    <label
-                      for="embed-instruction-format"
-                      class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                    >
-                      Instruction Format
-                    </label>
-                    <DropdownSelect
-                      id="embed-instruction-format"
-                      v-model="agentdSettings.embedInstructionFormat"
-                      :options="embedInstructionFormatDropdownOptions"
-                      class="w-full"
-                    />
-                  </div>
-                </div>
-                <div class="space-y-1">
-                  <label
-                    for="embed-default-query-instruction"
-                    class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                  >
-                    Default Query Instruction
-                  </label>
-                  <textarea
-                    id="embed-default-query-instruction"
-                    v-model="agentdSettings.embedDefaultQueryInstruction"
-                    rows="2"
-                    placeholder="Built-in per-surface default"
-                    class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                  ></textarea>
-                </div>
-                <div class="grid gap-4 grid-cols-2">
-                  <div class="space-y-1">
-                    <label
-                      for="embed-rag-query-instruction"
-                      class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                    >
-                      RAG Query Instruction
-                    </label>
-                    <textarea
-                      id="embed-rag-query-instruction"
-                      v-model="agentdSettings.embedRagQueryInstruction"
-                      rows="2"
-                      placeholder="Given a search query, retrieve relevant passages that answer the query."
-                      class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                    ></textarea>
-                  </div>
-                  <div class="space-y-1">
-                    <label
-                      for="embed-memory-query-instruction"
-                      class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                    >
-                      Evolving Memory Query Instruction
-                    </label>
-                    <textarea
-                      id="embed-memory-query-instruction"
-                      v-model="
-                        agentdSettings.embedEvolvingMemoryQueryInstruction
-                      "
-                      rows="2"
-                      placeholder="Given the current task, retrieve past experiences, lessons, and strategies relevant to the current task."
-                      class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                    ></textarea>
-                  </div>
-                  <div class="space-y-1 col-span-2">
-                    <label
-                      for="embed-transit-query-instruction"
-                      class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                    >
-                      Transit Query Instruction
-                    </label>
-                    <textarea
-                      id="embed-transit-query-instruction"
-                      v-model="agentdSettings.embedTransitQueryInstruction"
-                      rows="2"
-                      placeholder="Given a search query, retrieve relevant stored shared-memory records."
-                      class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-                    ></textarea>
-                  </div>
-                </div>
-
                 <div class="space-y-2">
                   <label
                     class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
@@ -1165,6 +1071,103 @@
                 </div>
               </template>
             </ProviderEndpointFields>
+          </fieldset>
+          <fieldset class="space-y-4">
+            <legend class="text-sm font-semibold">Query instructions</legend>
+            <div class="grid gap-4 grid-cols-2">
+              <div class="space-y-1">
+                <label
+                  for="embed-instruction-mode"
+                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                >
+                  Instruction Mode
+                </label>
+                <DropdownSelect
+                  id="embed-instruction-mode"
+                  v-model="agentdSettings.embedInstructionMode"
+                  :options="embedInstructionModeDropdownOptions"
+                  class="w-full"
+                />
+              </div>
+              <div class="space-y-1">
+                <label
+                  for="embed-instruction-format"
+                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                >
+                  Instruction Format
+                </label>
+                <DropdownSelect
+                  id="embed-instruction-format"
+                  v-model="agentdSettings.embedInstructionFormat"
+                  :options="embedInstructionFormatDropdownOptions"
+                  class="w-full"
+                />
+              </div>
+            </div>
+            <div class="space-y-1">
+              <label
+                for="embed-default-query-instruction"
+                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+              >
+                Default Query Instruction
+              </label>
+              <textarea
+                id="embed-default-query-instruction"
+                v-model="agentdSettings.embedDefaultQueryInstruction"
+                rows="2"
+                placeholder="Built-in per-surface default"
+                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+              ></textarea>
+            </div>
+            <div class="grid gap-4 grid-cols-2">
+              <div class="space-y-1">
+                <label
+                  for="embed-rag-query-instruction"
+                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                >
+                  RAG Query Instruction
+                </label>
+                <textarea
+                  id="embed-rag-query-instruction"
+                  v-model="agentdSettings.embedRagQueryInstruction"
+                  rows="2"
+                  placeholder="Given a search query, retrieve relevant passages that answer the query."
+                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                ></textarea>
+              </div>
+              <div class="space-y-1">
+                <label
+                  for="embed-memory-query-instruction"
+                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                >
+                  Evolving Memory Query Instruction
+                </label>
+                <textarea
+                  id="embed-memory-query-instruction"
+                  v-model="
+                    agentdSettings.embedEvolvingMemoryQueryInstruction
+                  "
+                  rows="2"
+                  placeholder="Given the current task, retrieve past experiences, lessons, and strategies relevant to the current task."
+                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                ></textarea>
+              </div>
+              <div class="space-y-1 col-span-2">
+                <label
+                  for="embed-transit-query-instruction"
+                  class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
+                >
+                  Transit Query Instruction
+                </label>
+                <textarea
+                  id="embed-transit-query-instruction"
+                  v-model="agentdSettings.embedTransitQueryInstruction"
+                  rows="2"
+                  placeholder="Given a search query, retrieve relevant stored shared-memory records."
+                  class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
+                ></textarea>
+              </div>
+            </div>
           </fieldset>
           <fieldset class="space-y-4">
             <legend class="text-sm font-semibold text-foreground">
@@ -1928,6 +1931,7 @@ import ChromeConnection from "@/components/settings/ChromeConnection.vue";
 import BrowserSettingsPanel from "@/components/settings/BrowserSettingsPanel.vue";
 import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
+import EmbeddingSettings from "@/components/settings/EmbeddingSettings.vue";
 import ExecutionSettings from "@/components/settings/ExecutionSettings.vue";
 import DiagnosticsPanel from "@/components/settings/DiagnosticsPanel.vue";
 import BackupPanel from "@/components/settings/BackupPanel.vue";

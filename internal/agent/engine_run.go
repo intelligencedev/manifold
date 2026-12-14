@@ -80,7 +80,7 @@ func (e *Engine) Run(ctx context.Context, userInput string, history []llm.Messag
 	if err != nil {
 		return "", err
 	}
-	if err := e.saveCheckpoint(ctx, finalCheckpointKey(), final); err != nil {
+	if err = e.saveCheckpoint(ctx, finalCheckpointKey(), final); err != nil {
 		return "", err
 	}
 
@@ -157,7 +157,7 @@ func (e *Engine) RunStream(ctx context.Context, userInput string, history []llm.
 	if err != nil {
 		return "", err
 	}
-	if err := e.saveCheckpoint(ctx, finalCheckpointKey(), final); err != nil {
+	if err = e.saveCheckpoint(ctx, finalCheckpointKey(), final); err != nil {
 		return "", err
 	}
 

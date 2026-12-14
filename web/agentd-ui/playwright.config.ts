@@ -1,17 +1,32 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import {
+  loopbackOnlyResolver,
+  previewPort,
+  previewURL,
+} from "./e2e/support/network";
+
+// The suite is a fixture harness for the embedded UI: it builds the bundle,
+// serves it from its own preview server and answers every backend call itself
+// (see e2e/support/app.ts). It never attaches to a running Manifold, so there
+// is no base URL to override and no server to reuse.
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
-  retries: process.env.CI ? 2 : 0,
+  forbidOnly: Boolean(process.env.CI),
+  retries: 0,
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:4173",
-    trace: "on-first-retry",
+    baseURL: previewURL,
+    trace: "retain-on-failure",
+    serviceWorkers: "block",
   },
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        launchOptions: { args: [loopbackOnlyResolver] },
+      },
     },
     // The desktop app ships on WKWebView. Chromium cannot see engine gaps that
     // only reach users there, so route coverage runs on WebKit too. Screenshot
@@ -23,14 +38,14 @@ export default defineConfig({
       testMatch: /wkwebview-routes\.spec\.ts/,
     },
   ],
-  webServer: process.env.CI
-    ? {
-        // Bind explicitly: `vite preview` defaults to localhost, which resolves
-        // to ::1 only, so the 127.0.0.1 baseURL never connects and the run hangs
-        // until the webServer timeout.
-        command: "pnpm preview --host 127.0.0.1 --port 4173",
-        url: "http://127.0.0.1:4173",
-        reuseExistingServer: !process.env.CI,
-      }
-    : undefined,
+  webServer: {
+    // Built here so the run tests this checkout, not whatever dist/ held.
+    // Bound explicitly: `vite preview` defaults to localhost, which resolves
+    // to ::1 only, and the 127.0.0.1 base URL would never connect. A port
+    // already in use is an error, never a server to borrow.
+    command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${previewPort} --strictPort`,
+    url: previewURL,
+    reuseExistingServer: false,
+    timeout: 180_000,
+  },
 });

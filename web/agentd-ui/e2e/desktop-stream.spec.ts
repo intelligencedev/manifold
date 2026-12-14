@@ -1,13 +1,19 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "./support/app";
+import { loopbackOnlyResolver } from "./support/network";
 import { createServer, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
 
 // Match WebView2's current default: LNA checks are gated off there, unlike
-// standalone Chromium. CORS stays enabled and is exercised by this test.
+// standalone Chromium. CORS stays enabled and is exercised by this test, which
+// is why interception is off: it would answer the preflight for the server.
+// The page loads this spec's own loopback server and never the app.
 // https://github.com/MicrosoftEdge/WebView2Announcements/issues/126
 test.use({
-  launchOptions: { args: ["--disable-features=LocalNetworkAccessChecks"] },
+  intercept: false,
+  launchOptions: {
+    args: ["--disable-features=LocalNetworkAccessChecks", loopbackOnlyResolver],
+  },
 });
 
 test("desktop SSE uses real CORS and delivers data before completion", async ({

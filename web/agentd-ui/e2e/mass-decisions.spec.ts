@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "./support/app";
 
 test("configures a MASS shadow experiment and inspects paired evidence", async ({
   page,

@@ -198,7 +198,7 @@ func connectedLive(t *testing.T, wide bool) {
 	defer ui.Close()
 	front := exec.CommandContext(ctx, "node_modules/.bin/vitest", "run", "tests/chrome-live.spec.ts")
 	front.Dir = filepath.Join(root, "web/agentd-ui")
-	front.Env = append(os.Environ(), "MANIFOLD_TEST_SETTINGS_URL="+ui.URL, "MANIFOLD_CHROME_FIXTURE=1", "VITE_AGENT_API_BASE_URL=/api")
+	front.Env = append(os.Environ(), "MANIFOLD_TEST_SETTINGS_URL="+ui.URL, "MANIFOLD_CHROME_FIXTURE=1")
 	front.Stdout = os.Stdout
 	front.Stderr = os.Stderr
 	require.NoError(t, front.Start())

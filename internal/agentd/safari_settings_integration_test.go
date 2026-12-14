@@ -64,7 +64,7 @@ func TestSignedSafariSettings(t *testing.T) {
 	defer cancel()
 	cmd = exec.CommandContext(ctx, "node_modules/.bin/vitest", "run", "tests/safari-settings-integration.spec.ts")
 	cmd.Dir = filepath.Join(root, "web/agentd-ui")
-	cmd.Env = append(os.Environ(), "MANIFOLD_TEST_SETTINGS_URL="+page.URL, "VITE_AGENT_API_BASE_URL=/api")
+	cmd.Env = append(os.Environ(), "MANIFOLD_TEST_SETTINGS_URL="+page.URL)
 	log, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", log)
 	require.EqualValues(t, 2, checks.Load())

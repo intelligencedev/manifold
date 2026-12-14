@@ -1,0 +1,255 @@
+package observability
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/ncruces/go-sqlite3/driver"
+
+	"manifold/internal/signals"
+)
+
+const (
+	historyID    = 0x4d464447
+	historyBytes = 60 << 20 // reserve a second copy for the rollback journal
+)
+
+type history struct {
+	db      *sql.DB
+	path    string
+	cleaned time.Time
+	evicted bool
+}
+
+func openHistory(ctx context.Context, home string) (*history, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(home) {
+		return nil, os.ErrInvalid
+	}
+	dir := filepath.Join(home, "diagnostics")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
+		return nil, os.ErrInvalid
+	}
+	path := filepath.Join(dir, "events.sqlite")
+	if st, err := os.Lstat(path); err == nil && !st.Mode().IsRegular() {
+		return nil, os.ErrInvalid
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), OmitHost: true}
+	db, err := driver.Open(u.String() + "?_pragma=busy_timeout(100)&_txlock=immediate")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	h := &history{db: db, path: path}
+	if err = h.initialize(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return h, nil
+}
+
+func (h *history) initialize(ctx context.Context) error {
+	var id, version, tables, pageSize int
+	for _, q := range []struct {
+		sql   string
+		value *int
+	}{
+		{"PRAGMA application_id", &id}, {"PRAGMA user_version", &version},
+		{"SELECT count(*) FROM sqlite_master", &tables}, {"PRAGMA page_size", &pageSize},
+	} {
+		if err := h.db.QueryRowContext(ctx, q.sql).Scan(q.value); err != nil {
+			return err
+		}
+	}
+	if !(id == historyID && version == 1 || id == 0 && version == 0 && tables == 0) {
+		return errors.New("unsupported diagnostics database")
+	}
+	for _, q := range []string{"PRAGMA journal_mode=DELETE", "PRAGMA secure_delete=ON", "PRAGMA max_page_count=" + strconv.Itoa(historyBytes/pageSize)} {
+		if _, err := h.db.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	if version == 1 {
+		return nil
+	}
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		"PRAGMA application_id=" + strconv.Itoa(historyID),
+		"PRAGMA user_version=1",
+		"CREATE TABLE receipt (key TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID",
+		"CREATE INDEX receipt_age ON receipt(at)",
+		"CREATE TABLE detail (id TEXT PRIMARY KEY, at INTEGER NOT NULL, run TEXT NOT NULL, line BLOB NOT NULL) WITHOUT ROWID",
+		"CREATE INDEX detail_time ON detail(at,id)",
+		"CREATE INDEX detail_run ON detail(run,at,id)",
+		"CREATE TABLE span (id TEXT PRIMARY KEY, at INTEGER NOT NULL, trace TEXT, span TEXT, parent TEXT) WITHOUT ROWID",
+		"CREATE INDEX span_age ON span(at)",
+		"CREATE INDEX span_trace ON span(trace,at,id)",
+		"CREATE TABLE bucket (at INTEGER, resolution INTEGER, event TEXT, outcome TEXT, provider TEXT, usage TEXT, band INTEGER, n INTEGER, input INTEGER, output INTEGER, cached INTEGER, reasoning INTEGER, PRIMARY KEY(at,resolution,event,outcome,provider,usage,band)) WITHOUT ROWID",
+	} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Only lifecycle facts with a stable identity deduplicate across delivery.
+// A repeated verification or state change is a separate observation.
+func factKey(r logRecord) string {
+	switch r.Event {
+	case signals.NameRunStarted, signals.NameRunEnded, signals.NameRunFirstVisible:
+		return string(r.Event) + "/" + r.Run
+	case signals.NameAttemptStarted, signals.NameAttemptFirstContent, signals.NameAttemptEnded:
+		return string(r.Event) + "/" + r.Call + "/" + strconv.Itoa(r.Try)
+	default:
+		return r.EventID
+	}
+}
+
+const mergeBucket = " ON CONFLICT DO UPDATE SET n=n+excluded.n,input=input+excluded.input,output=output+excluded.output,cached=cached+excluded.cached,reasoning=reasoning+excluded.reasoning"
+
+func (h *history) write(ctx context.Context, now time.Time, batch []logRecord) error {
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	cleanup := h.cleaned.IsZero() || now.Before(h.cleaned) || now.Sub(h.cleaned) >= time.Minute
+	if cleanup {
+		if err := expire(ctx, tx, now); err != nil {
+			return err
+		}
+	}
+	pressure, err := relievePressure(ctx, tx, historyBytes*9/10)
+	if err != nil {
+		return err
+	}
+	for _, r := range batch {
+		if err := storeRecord(ctx, tx, now, r); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	h.evicted = pressure
+	if cleanup {
+		h.cleaned = now
+	}
+	return nil
+}
+
+func storeRecord(ctx context.Context, tx *sql.Tx, now time.Time, r logRecord) error {
+	if r.Time.Before(now.Add(-30 * 24 * time.Hour)) {
+		return nil
+	}
+	at := r.Time.UnixMicro()
+	res, err := tx.ExecContext(ctx, "INSERT INTO receipt(key,at) VALUES(?,?) ON CONFLICT DO NOTHING", factKey(r), at)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	if r.Trace != "" && !r.Time.Before(now.Add(-72*time.Hour)) {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO span VALUES(?,?,?,?,?)", r.EventID, at, r.Trace, r.Span, r.Parent); err != nil {
+			return err
+		}
+	}
+	r.Trace, r.Span, r.Parent = "", "", ""
+	if !r.Time.Before(now.Add(-7 * 24 * time.Hour)) {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO detail VALUES(?,?,?,?)", r.EventID, at, r.Run, r.line()); err != nil {
+			return err
+		}
+	}
+	resolution := time.Minute
+	if r.Time.Before(now.Add(-48 * time.Hour).Truncate(time.Hour)) {
+		resolution = time.Hour
+	}
+	band := -1
+	if r.Duration != nil {
+		band = 0
+		for _, limit := range signals.DurationBuckets() {
+			if *r.Duration <= limit*1000 {
+				break
+			}
+			band++
+		}
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO bucket VALUES(?,?,?,?,?,?,?,1,?,?,?,?)"+mergeBucket, r.Time.Truncate(resolution).Unix(), int(resolution/time.Second), r.Event, r.Outcome, r.Provider, r.Usage, band, r.Input, r.Output, r.Cached, r.Reasoning)
+	return err
+}
+
+func expire(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	cutoff := now.Add(-48 * time.Hour).Truncate(time.Hour).Unix()
+	oldest := now.Add(-30 * 24 * time.Hour)
+	for _, q := range []struct {
+		sql    string
+		cutoff int64
+	}{
+		{"DELETE FROM receipt WHERE at<?", oldest.UnixMicro()},
+		{"DELETE FROM span WHERE at<?", now.Add(-72 * time.Hour).UnixMicro()},
+		{"DELETE FROM detail WHERE at<?", now.Add(-7 * 24 * time.Hour).UnixMicro()},
+		{"DELETE FROM bucket WHERE at<?", oldest.Truncate(time.Hour).Unix()},
+		{"INSERT INTO bucket SELECT (at/3600)*3600,3600,event,outcome,provider,usage,band,sum(n),sum(input),sum(output),sum(cached),sum(reasoning) FROM bucket WHERE resolution=60 AND at<? GROUP BY (at/3600),event,outcome,provider,usage,band" + mergeBucket, cutoff},
+		{"DELETE FROM bucket WHERE resolution=60 AND at<?", cutoff},
+	} {
+		if _, err := tx.ExecContext(ctx, q.sql, q.cutoff); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Reclaim old detail before compact counters. Retain receipts as long as
+// possible to prevent duplicate accounting after a restart.
+func relievePressure(ctx context.Context, tx *sql.Tx, limit int64) (bool, error) {
+	var used int64
+	if err := tx.QueryRowContext(ctx, "SELECT (page_count-freelist_count)*page_size FROM pragma_page_count,pragma_freelist_count,pragma_page_size").Scan(&used); err != nil {
+		return false, err
+	}
+	if used < limit {
+		return false, nil
+	}
+	for _, q := range []string{
+		"DELETE FROM span WHERE id IN (SELECT id FROM span ORDER BY at LIMIT 512)",
+		"DELETE FROM detail WHERE id IN (SELECT id FROM detail ORDER BY at LIMIT 512)",
+		"DELETE FROM receipt WHERE key IN (SELECT key FROM receipt ORDER BY at LIMIT 512)",
+		"DELETE FROM bucket WHERE at=(SELECT min(at) FROM bucket)",
+	} {
+		result, err := tx.ExecContext(ctx, q)
+		if err != nil {
+			return false, err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return false, err
+		}
+		if count > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}

@@ -291,12 +291,16 @@ func applyDesktopDefaults(cfg *config.Config, opts ServerOptions) {
 }
 
 func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signals.Launch, func(context.Context) error, error) {
-	recorder := observability.NewLogRecorder()
+	var recorder *observability.LogRecorder
+	home, homeErr := config.EnsureManifoldHome()
 	var launch *signals.Launch
 	if opts.SingleUser && opts.AccessToken != "" {
 		observability.InitLogger(config.DefaultLogPath(), "info")
+		recorder = observability.NewDesktopRecorder(home)
 		launch = signals.NewLaunch(recorder, opts.LaunchStartedAt)
 		ctx = launch.Context(ctx)
+	} else {
+		recorder = observability.NewLogRecorder()
 	}
 	var stop func(context.Context) error
 	shutdown := func(ctx context.Context) error {
@@ -321,8 +325,8 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 		log.Debug().Err(err).Msg("no .env loaded")
 	}
 
-	if home, err := config.EnsureManifoldHome(); err != nil {
-		log.Debug().Err(err).Msg("unable to create ~/.manifold")
+	if homeErr != nil {
+		log.Debug().Err(homeErr).Msg("unable to create ~/.manifold")
 	} else {
 		installBundledSkills(home)
 	}

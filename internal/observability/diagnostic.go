@@ -19,6 +19,11 @@ const maxLogInput = 64 << 10
 // Only values in this struct can cross the diagnostics boundary. In particular,
 // model names, exception text, raw data, browser state and HTTP fields never do.
 type logRecord struct {
+	Usage     signals.UsageState     `json:"usage_state,omitempty"`
+	Input     int64                  `json:"input_tokens,omitempty"`
+	Output    int64                  `json:"output_tokens,omitempty"`
+	Cached    int64                  `json:"cached_tokens,omitempty"`
+	Reasoning int64                  `json:"reasoning_tokens,omitempty"`
 	Decision  string                 `json:"decision,omitempty"`
 	Schema    int                    `json:"schema_version"`
 	Time      time.Time              `json:"time"`
@@ -189,6 +194,9 @@ func signalRecord(ctx context.Context, e signals.Event) (logRecord, bool) {
 		r.provider(event.Attempt)
 		r.elapsed(event.Duration)
 	case signals.AttemptEnded:
+		r.Usage = event.Usage.Kind()
+		r.Input, r.Output = event.Usage.Input, event.Usage.Output
+		r.Cached, r.Reasoning = event.Usage.Cached, event.Usage.Reasoning
 		r.provider(event.Attempt)
 		r.finish(event.Outcome, event.Error, event.Retryable, event.Duration)
 	}
@@ -256,6 +264,10 @@ func SanitizeLogLine(line []byte) []byte {
 	}
 	if !r.Provider.Valid() {
 		r.Provider = ""
+	}
+	if r.Event != signals.NameAttemptEnded || !r.Usage.Valid() || r.Input < 0 || r.Output < 0 || r.Cached < 0 || r.Reasoning < 0 || r.Cached > r.Input || r.Reasoning > r.Output || r.Usage == signals.UsageUnavailable && (r.Input != 0 || r.Output != 0) {
+		r.Usage = ""
+		r.Input, r.Output, r.Cached, r.Reasoning = 0, 0, 0, 0
 	}
 	if !r.Slot.Valid() {
 		r.Slot = ""

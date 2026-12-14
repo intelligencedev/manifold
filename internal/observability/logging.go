@@ -153,11 +153,16 @@ func (w *logOutputs) send(line []byte) {
 // LogRecorder queues only projected fields, never a context or an input
 // payload. Its worker owns delivery. Log sinks are shared with legacy logs.
 type LogRecorder struct {
-	queue   chan logRecord
-	done    chan struct{}
-	mu      sync.RWMutex
-	closed  bool
-	dropped atomic.Uint64
+	desktop  bool
+	history  atomic.Pointer[history]
+	degraded atomic.Bool
+	recentMu sync.RWMutex
+	recent   []logRecord
+	queue    chan logRecord
+	done     chan struct{}
+	mu       sync.RWMutex
+	closed   bool
+	dropped  atomic.Uint64
 }
 
 // NewLogRecorder starts one bounded writer. The owner calls Shutdown before
@@ -166,8 +171,12 @@ func NewLogRecorder() *LogRecorder {
 	return newLogRecorder(outputs.send)
 }
 
+func makeRecorder() *LogRecorder {
+	return &LogRecorder{queue: make(chan logRecord, 256), done: make(chan struct{})}
+}
+
 func newLogRecorder(send func([]byte)) *LogRecorder {
-	r := &LogRecorder{queue: make(chan logRecord, 256), done: make(chan struct{})}
+	r := makeRecorder()
 	go func() {
 		defer close(r.done)
 		for record := range r.queue {
@@ -186,7 +195,7 @@ func (r *LogRecorder) Record(ctx context.Context, event signals.Event) {
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if r.closed {
+	if r.closed || (r.desktop && len(r.queue) >= cap(r.queue)-32 && reserveTerminalSpace(record)) {
 		r.dropped.Add(1)
 		return
 	}

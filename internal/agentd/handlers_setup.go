@@ -1,12 +1,14 @@
 package agentd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	yaml "gopkg.in/yaml.v3"
 
@@ -14,7 +16,16 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/credentials"
 	"manifold/internal/providerauth"
+	"manifold/internal/signals"
 )
+
+var errSetupInvalid = errors.New("existing settings are invalid and were left unchanged")
+
+var errSetupRead = errors.New("cannot read the existing provider credential")
+
+var errSetupSave = errors.New("could not store the provider credential")
+
+var errSetupRestore = errors.New("settings save failed and the previous credential could not be restored")
 
 type setupStatusResponse = onboarding.StatusResponse
 type setupCompleteRequest = onboarding.CompleteRequest
@@ -42,7 +53,7 @@ func (a *app) setupHandlerDeps() onboarding.Deps {
 	}
 }
 
-func (a *app) applySetupComplete(req setupCompleteRequest) error {
+func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) error {
 	a.settingsMu.Lock()
 	defer a.settingsMu.Unlock()
 	provider := strings.ToLower(strings.TrimSpace(req.Provider))
@@ -184,9 +195,17 @@ func (a *app) applySetupComplete(req setupCompleteRequest) error {
 		}
 		next = built
 	}
-	if err := a.persistSetup(&draft); err != nil {
+	trace := signals.Correlation{Operation: signals.OperationSetup}.ChildSpan()
+	start := time.Now()
+	err := a.persistSetup(&draft)
+	a.recordSetupStep(ctx, trace, signals.StepCommit, start, err)
+	if err != nil {
+		if errors.Is(err, errSetupRestore) || errors.Is(err, errSetupInvalid) {
+			return err
+		}
 		return errors.New("could not save setup. Check storage and credentials before retrying")
 	}
+	start = time.Now()
 	// Publish only the fields owned by onboarding. Other subsystems keep
 	// references to the same config object.
 	a.cfg.ConfigPath = draft.ConfigPath
@@ -207,7 +226,27 @@ func (a *app) applySetupComplete(req setupCompleteRequest) error {
 			a.engine.Model = resolveLLMClientModel(draft.LLMClient)
 		}
 	}
+	a.recordSetupStep(ctx, trace, signals.StepActivation, start, nil)
 	return nil
+}
+
+func (a *app) recordSetupStep(ctx context.Context, trace signals.Correlation, step signals.SetupStep, start time.Time, err error) {
+	if a.recorder == nil {
+		return
+	}
+	event := signals.SetupStepEnded{Step: step, Duration: time.Since(start), Outcome: signals.OutcomeSuccess}
+	if err != nil {
+		event.Outcome = signals.OutcomeFailed
+		switch {
+		case errors.Is(err, errSetupInvalid):
+			event.Error = signals.ErrSettingsInvalid
+		case errors.Is(err, errSetupRead), errors.Is(err, errSetupSave), errors.Is(err, errSetupRestore):
+			event.Error = signals.ErrCredentialStore
+		default:
+			event.Error = signals.ErrStorageUnavailable
+		}
+	}
+	a.recorder.Record(signals.WithCorrelation(ctx, trace.ChildSpan()), event)
 }
 
 func (a *app) hasPrimaryCredential() bool {
@@ -331,7 +370,7 @@ func (a *app) persistSetup(cfg *config.Config) error {
 	root := map[string]any{}
 	if b, err := os.ReadFile(path); err == nil {
 		if err := yaml.Unmarshal(b, &root); err != nil || root == nil {
-			return errors.New("existing settings are invalid and were left unchanged")
+			return errSetupInvalid
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return errors.New("cannot read existing settings")
@@ -455,10 +494,10 @@ func commitSetup(store PrimaryCredentialStore, client config.LLMClientConfig, pu
 	}
 	prior, found, err := store.LoadCredential(provider)
 	if err != nil {
-		return errors.New("cannot read the existing provider credential")
+		return errSetupRead
 	}
 	if err := store.Save(provider, key); err != nil {
-		return errors.New("could not store the provider credential")
+		return errSetupSave
 	}
 	if err := publish(); err != nil {
 		var restore error
@@ -468,7 +507,7 @@ func commitSetup(store PrimaryCredentialStore, client config.LLMClientConfig, pu
 			restore = store.DeleteCredential(provider)
 		}
 		if restore != nil {
-			return errors.New("settings save failed and the previous credential could not be restored")
+			return errSetupRestore
 		}
 		return err
 	}

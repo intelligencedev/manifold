@@ -10,6 +10,8 @@ import (
 
 	"manifold/internal/config"
 	"manifold/internal/credentials"
+	"manifold/internal/signals"
+	"manifold/internal/signals/signalstest"
 )
 
 func TestSetupFailurePreservesActiveSettings(t *testing.T) {
@@ -111,4 +113,44 @@ func TestSetupDoesNotForwardKeyToAnotherEmbeddingEndpoint(t *testing.T) {
 	response := postSetup(t, mux, `{"provider":"openai","apiKey":"fixture","embedBaseURL":"https://other.invalid"}`)
 	require.Equal(t, 200, response.Code)
 	require.Empty(t, a.cfg.Embedding.APIKey)
+}
+
+func TestSetupCommitSignals(t *testing.T) {
+	for _, fail := range []bool{true, false} {
+		name := "success"
+		if fail {
+			name = "invalid file"
+		}
+		t.Run(name, func(t *testing.T) {
+			a, path, mux := newSetupApp(t)
+			recorder := signalstest.New(t, nil)
+			a.recorder = recorder
+			if fail {
+				require.NoError(t, os.WriteFile(path, []byte("null"), 0600))
+			}
+			response := postSetup(t, mux, `{"provider":"local","model":"offline"}`)
+			entries := recorder.Entries()
+			require.NotEmpty(t, entries)
+			first := entries[0]
+			require.Equal(t, signals.OperationSetup, first.Correlation.Operation)
+			require.NotEmpty(t, first.Correlation.TraceID)
+			commit := first.Event.(signals.SetupStepEnded)
+			require.Equal(t, signals.StepCommit, commit.Step)
+			if fail {
+				require.GreaterOrEqual(t, response.Code, 400)
+				require.Len(t, entries, 1)
+				require.Equal(t, signals.OutcomeFailed, commit.Outcome)
+				require.Equal(t, signals.ErrSettingsInvalid, commit.Error)
+				return
+			}
+			require.Equal(t, 200, response.Code)
+			require.Len(t, entries, 2)
+			require.Equal(t, signals.OutcomeSuccess, commit.Outcome)
+			require.Equal(t, first.Correlation.TraceID, entries[1].Correlation.TraceID)
+			require.NotEqual(t, first.Correlation.SpanID, entries[1].Correlation.SpanID)
+			activation := entries[1].Event.(signals.SetupStepEnded)
+			require.Equal(t, signals.StepActivation, activation.Step)
+			require.Equal(t, signals.OutcomeSuccess, activation.Outcome)
+		})
+	}
 }

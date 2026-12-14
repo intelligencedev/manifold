@@ -49,7 +49,7 @@ type Deps struct {
 	ConfigPath     func() string
 	ResolveModel   func(config.LLMClientConfig) string
 	RequireUserID  func(*http.Request) (int64, error)
-	ApplyComplete  func(CompleteRequest) error
+	ApplyComplete  func(context.Context, CompleteRequest) error
 	SeedPrompt     func(context.Context, int64) error
 	HasCredentials func() bool
 }
@@ -104,7 +104,7 @@ func CompleteHandler(deps Deps) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid setup payload: %w", err))
 			return
 		}
-		if err := deps.ApplyComplete(req); err != nil {
+		if err := deps.ApplyComplete(r.Context(), req); err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}

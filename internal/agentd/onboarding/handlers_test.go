@@ -41,7 +41,7 @@ func TestCompleteHandlerWiresCallbacks(t *testing.T) {
 	var seeded int64
 	h := CompleteHandler(Deps{
 		Config:        cfg,
-		ApplyComplete: func(req CompleteRequest) error { got = req; return nil },
+		ApplyComplete: func(_ context.Context, req CompleteRequest) error { got = req; return nil },
 		SeedPrompt: func(_ context.Context, userID int64) error {
 			seeded = userID
 			return nil

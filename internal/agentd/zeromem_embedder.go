@@ -21,7 +21,7 @@ type zeroMemClientEmbedder struct {
 }
 
 func newZeroMemEmbedder(cfg config.EmbeddingConfig) zeromem.Embedder {
-	if strings.TrimSpace(cfg.BaseURL) == "" || strings.TrimSpace(cfg.Model) == "" {
+	if !cfg.Enabled || strings.TrimSpace(cfg.BaseURL) == "" || strings.TrimSpace(cfg.Model) == "" {
 		return zeromem.NewHashEmbedder()
 	}
 	return &zeroMemClientEmbedder{cfg: cfg}

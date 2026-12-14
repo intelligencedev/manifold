@@ -470,7 +470,7 @@ func (a *app) configureArchaeologyRunState(eng *agent.Engine) {
 func (a *app) newDecisionDistiller() decision.Distiller {
 	var embed decision.EmbedFunc
 	cfg := a.cfg.Embedding
-	if strings.TrimSpace(cfg.BaseURL) != "" && strings.TrimSpace(cfg.Model) != "" {
+	if cfg.Enabled && strings.TrimSpace(cfg.BaseURL) != "" && strings.TrimSpace(cfg.Model) != "" {
 		embed = func(ctx context.Context, texts []string) ([][]float32, error) {
 			return embedding.EmbedText(ctx, cfg, texts)
 		}
@@ -493,7 +493,7 @@ func (a *app) newBeliefDistiller() belief.Distiller {
 	}
 	cfg := a.cfg.Embedding
 	var embed belief.EmbedFunc
-	if strings.TrimSpace(cfg.BaseURL) != "" && strings.TrimSpace(cfg.Model) != "" {
+	if cfg.Enabled && strings.TrimSpace(cfg.BaseURL) != "" && strings.TrimSpace(cfg.Model) != "" {
 		embed = func(ctx context.Context, texts []string) ([][]float32, error) {
 			return embedding.EmbedText(ctx, cfg, texts)
 		}

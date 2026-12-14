@@ -195,24 +195,15 @@ func registerBaseTools(opts baseToolOptions) {
 	opts.toolRegistry.Register(tts.New(*opts.cfg, opts.httpClient))
 }
 
-// shouldCheckEmbeddingReachability reports whether startup should fail-fast on an
-// unreachable embedding endpoint. Embeddings are opt-in, and the check runs
-// only after both embeddings and primary LLM credentials are configured.
-func shouldCheckEmbeddingReachability(cfg *config.Config) bool {
-	return cfg != nil && cfg.Embedding.Enabled && config.HasPrimaryLLMCredentials(cfg)
-}
-
+// Optional retrieval providers are first contacted by an explicit settings
+// check or by the feature that uses them. An outage cannot block local chat.
 func buildRAGOptions(ctx context.Context, cfg *config.Config, httpClient *http.Client, llm llmpkg.Provider) ([]ragservice.Option, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var emb embedder.Embedder
 	if cfg.Embedding.Enabled {
 		emb = embedder.NewClient(cfg.Embedding, cfg.Databases.Vector.Dimensions)
-	}
-	if shouldCheckEmbeddingReachability(cfg) {
-		if err := retryRemoteStartupCheck(ctx, "embedding", emb.Ping); err != nil {
-			return nil, fmt.Errorf("embedding service reachability check failed: %w", err)
-		}
-	} else {
-		log.Info().Bool("enabled", cfg.Embedding.Enabled).Msg("embedding reachability check skipped")
 	}
 	magmaCfg := cfg.Magma
 	magmaLLM := llm
@@ -250,9 +241,6 @@ func buildRAGOptions(ctx context.Context, cfg *config.Config, httpClient *http.C
 	ragOpts = append(ragOpts, ragservice.WithEmbedder(emb))
 	if cfg.Reranking.Enabled {
 		rr := ragreranker.NewClient(cfg.Reranking)
-		if err := retryRemoteStartupCheck(ctx, "reranking", rr.Ping); err != nil {
-			return nil, err
-		}
 		ragOpts = append(ragOpts, ragservice.WithReranker(rr))
 	}
 	return ragOpts, nil

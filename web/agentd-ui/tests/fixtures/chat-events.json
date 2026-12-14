@@ -1,0 +1,25 @@
+[
+  {
+    "type": "context_metrics",
+    "phase": "provider",
+    "input_tokens": 87,
+    "context_window": 4096,
+    "summary_threshold": 3072,
+    "reserve_tokens": 512,
+    "message_count": 2,
+    "will_summarize": false,
+    "request_token_estimates": {
+      "images": 12,
+      "tool_schemas": 17,
+      "tool_arguments": 4,
+      "fresh_tool_results": 8,
+      "replayed_tool_results": 6,
+      "saved_tool_result_tokens": 9
+    }
+  },
+  { "type": "delta", "data": "東京 " },
+  { "type": "delta", "data": "👍?" },
+  { "type": "delta_rollback", "count": 3 },
+  { "type": "delta", "data": "✓" },
+  { "type": "final", "data": "東京 ✓", "durationMs": 41 }
+]

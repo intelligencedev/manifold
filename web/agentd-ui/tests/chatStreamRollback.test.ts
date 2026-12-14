@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import fixture from "./fixtures/chat-events.json";
+import { streamChatRunEvents, type ChatStreamEvent } from "@/api/chatStream";
+import { describe, expect, it, vi } from "vitest";
 import { createChatStoreState } from "@/stores/chatStoreState";
 import { handleStreamEvent } from "@/stores/chatStreamEvents";
 import {
@@ -95,4 +97,51 @@ describe("speechBus rollback", () => {
 
     expect(received).toEqual([[sessionId, assistantId, 5]]);
   });
+});
+
+it("decodes Go chat frames byte by byte and resumes after rollback", async () => {
+  const state = makeStreamingState();
+  const frames = fixture.map((event, index) => ({
+    ...event,
+    run_id: "run-1",
+    session_id: sessionId,
+    sequence: index + 2,
+  }));
+  const seen: ChatStreamEvent[] = [];
+  const fetchImpl = vi.fn(async () => {
+    const chunk = seen.length === 0 ? frames.slice(0, 4) : frames.slice(4);
+    const bytes = new TextEncoder().encode(
+      ": open\r\n\r\n" +
+        chunk.map((frame) => "data: " + JSON.stringify(frame)).join("\r\n\r\n"),
+    );
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+          controller.close();
+        },
+      }),
+      { headers: { "Content-Type": "text/event-stream" } },
+    );
+  });
+  const options = {
+    runId: "run-1",
+    fetchImpl,
+    onEvent(event: ChatStreamEvent) {
+      seen.push(event);
+      feed(state, event);
+    },
+  };
+  await streamChatRunEvents(options);
+  expect(state.messagesBySession.value[sessionId][0].content).toBe("東京 ");
+  await streamChatRunEvents({
+    ...options,
+    after: Number(seen.at(-1)?.sequence),
+  });
+  expect(fetchImpl).toHaveBeenLastCalledWith(
+    expect.stringContaining("/run-1/events?after=5"),
+    expect.anything(),
+  );
+  expect(seen).toEqual(frames);
+  expect(state.messagesBySession.value[sessionId][0].content).toBe("東京 ✓");
 });

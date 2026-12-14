@@ -1,3 +1,4 @@
+import { pageFixture, snapshotFixture } from "../tests/fixtures/diagnostics";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/app";
 
@@ -22,30 +23,19 @@ test("legacy coordinates, drag, refresh and reopening leave the desktop layout f
   context,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const runs = Array.from({ length: 36 }, (_, index) => ({
-    id: "run-" + (index + 1),
-    status: index === 0 ? "running" : "completed",
-    createdAt: new Date(Date.now() - (index * 37 + 1) * 60_000).toISOString(),
-    prompt: "private prompt marker",
-  }));
-  await context.route("**/api/runs**", (route) =>
-    route.fulfill({ json: runs }),
+  await context.route("**/api/diagnostics/overview**", (route) =>
+    route.fulfill({ json: snapshotFixture() }),
   );
-  await context.route("**/api/specialists", (route) =>
-    route.fulfill({
-      json: [
-        { name: "Planner", model: "local", paused: false },
-        { name: "Reviewer", model: "local", paused: true },
-      ],
-    }),
+  await context.route("**/api/diagnostics/events**", (route) =>
+    route.fulfill({ json: pageFixture() }),
   );
   const url = "/overview?tab=customize";
   await page.goto(url);
   await expect(page.locator(".summary dd span:first-child")).toHaveText([
     "36",
-    "1",
-    "1",
-    "2",
+    "90.9%",
+    "1.5 s",
+    "120",
   ]);
   await expect(page.locator("[data-panel=runs] tbody tr")).toHaveCount(6);
   await expect(page.locator("[data-panel=runs]")).not.toContainText(
@@ -116,8 +106,8 @@ test("keyboard navigation and deep links preserve unrelated query parameters", a
   await nav.getByRole("button", { name: "Queue Ops" }).focus();
   await page.keyboard.press(tab);
   await expect(range).toBeFocused();
-  await range.selectOption("12h");
-  await expect(page.locator(".summary")).toContainText("Last 12h");
+  await range.selectOption("7d");
+  await expect(page.locator(".summary")).toContainText("Last 7d");
 });
 
 test("compact columns follow the available width with the sidebar open", async ({
@@ -152,4 +142,30 @@ test("compact columns follow the available width with the sidebar open", async (
       .locator(".overview")
       .evaluate((el) => el.scrollWidth - el.clientWidth),
   ).toBeLessThanOrEqual(1);
+});
+
+test("keyboard opens exact values and run detail, then returns to the same row", async ({
+  page,
+  context,
+}) => {
+  await context.route("**/api/diagnostics/overview**", (route) =>
+    route.fulfill({ json: snapshotFixture() }),
+  );
+  await context.route("**/api/diagnostics/events**", (route) =>
+    route.fulfill({ json: pageFixture() }),
+  );
+  await page.goto("/overview");
+  const outcomes = page.locator("[data-panel=outcomes]");
+  await outcomes.getByRole("button", { name: "Data table" }).press("Enter");
+  await expect(outcomes.getByRole("table")).toBeVisible();
+  await outcomes.getByRole("button", { name: "Chart" }).press("Enter");
+  const row = page.locator("[data-panel=runs] tbody button").first();
+  await row.focus();
+  await row.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Run details" })).toBeVisible();
+  await expect(page.getByRole("dialog")).not.toContainText(
+    "private prompt marker",
+  );
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
 });

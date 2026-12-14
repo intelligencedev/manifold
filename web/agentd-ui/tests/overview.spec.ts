@@ -1,22 +1,19 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { fetchAgentRuns } from "@/api/client";
+import { fetchOverview, fetchEvents } from "@/api/diagnostics";
+import { snapshotFixture, pageFixture } from "./fixtures/diagnostics";
+vi.mock("@/api/diagnostics", () => ({
+  windows: ["1h", "24h", "7d", "30d"],
+  fetchOverview: vi.fn(async () => snapshotFixture()),
+  fetchEvents: vi.fn(async () => pageFixture()),
+}));
 import OverviewView from "@/views/OverviewView.vue";
 
 vi.mock("@/api/client", () => ({
   listSpecialists: async () => [
     { name: "Primary Agent", paused: false, model: "local" },
   ],
-  fetchAgentRuns: vi.fn(async () => [
-    {
-      id: "run-123",
-      prompt: "private prompt marker",
-      createdAt: new Date(Date.now() - 1000).toISOString(),
-      status: "completed",
-      tokens: 120,
-    },
-  ]),
   fetchTokenMetrics: async () => ({ source: "none", models: [] }),
   fetchTraceMetrics: async () => ({
     source: "local",
@@ -49,24 +46,44 @@ describe("Overview", () => {
         .findAll("[data-panel]")
         .map((panel) => panel.attributes("data-panel")),
     ).toEqual([
-      "throughput",
-      "agents",
-      "traces",
-      "tokens",
-      "metrics",
-      "memory",
+      "outcomes",
+      "attention",
+      "latency",
+      "usage",
+      "tools",
+      "queue",
       "runs",
-      "logs",
+      "diagnostics",
     ]);
-    expect(wrapper.text()).toContain("Primary Agent");
-    expect(wrapper.get('[data-panel="metrics"]').text()).toContain(
+    expect(wrapper.get('[data-panel="queue"]').text()).toContain(
       "Memory metrics unavailable",
     );
-    expect(wrapper.get('[data-panel="agents"]').text()).not.toContain("online");
+    expect(wrapper.get('[data-panel="attention"]').text()).not.toContain(
+      "online",
+    );
+    expect(wrapper.get('[data-panel="outcomes"]').text()).toContain(
+      "Succeeded",
+    );
+    expect(wrapper.get('[data-panel="runs"]').findAll("tbody tr")).toHaveLength(
+      6,
+    );
     expect(
-      wrapper.get('[data-panel="throughput"] li:last-child').text(),
-    ).toContain("1 run");
-    expect(wrapper.text()).toContain("run-123");
+      wrapper.findAll("dd span:first-child").map((el) => el.text()),
+    ).toEqual(["36", "90.9%", "1.5 s", "120"]);
+    expect(wrapper.get('[data-panel="usage"]').text()).toContain("2 estimated");
+    await wrapper.get('[data-panel="outcomes"] button').trigger("click");
+    expect(
+      wrapper.get('[data-panel="outcomes"] tbody').findAll("tr"),
+    ).toHaveLength(48);
+    expect(
+      wrapper.get('[data-panel="outcomes"] tbody').findAll("tr")[20].text(),
+    ).toContain("—");
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Specialists")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Primary Agent");
     expect(wrapper.text()).not.toContain("private prompt marker");
     expect(
       wrapper.find("[draggable=true],.vue-resizable-handle").exists(),
@@ -77,8 +94,13 @@ describe("Overview", () => {
   it("does not invent missing trace token counts", async () => {
     const wrapper = mount(OverviewView);
     await flushPromises();
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Traces")!
+      .trigger("click");
+    await flushPromises();
     const labels = wrapper
-      .get('[data-panel="traces"]')
+
       .findAll("p")
       .map((element) => element.text())
       .filter((text) => /tokens|prompt|completion/i.test(text));
@@ -92,15 +114,16 @@ describe("Overview", () => {
   });
 
   it("distinguishes failed requests from a measured zero", async () => {
-    vi.mocked(fetchAgentRuns).mockRejectedValueOnce(new Error("offline"));
+    vi.mocked(fetchOverview).mockRejectedValueOnce(new Error("offline"));
+    vi.mocked(fetchEvents).mockRejectedValue(new Error("offline"));
     const wrapper = mount(OverviewView);
     await flushPromises();
     const values = wrapper
       .findAll("dd span:first-child")
       .map((item) => item.text());
-    expect(values).toEqual(["—", "—", "0", "1"]);
-    expect(wrapper.get('[data-panel="throughput"]').text()).toContain(
-      "Run history unavailable",
+    expect(values).toEqual(["—", "—", "—", "—"]);
+    expect(wrapper.get('[data-panel="outcomes"]').text()).toContain(
+      "Local history unavailable",
     );
     expect(wrapper.get('[data-panel="runs"]').text()).toContain(
       "Run history unavailable",

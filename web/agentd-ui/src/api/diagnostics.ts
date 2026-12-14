@@ -1,0 +1,111 @@
+import { apiClient } from "./clientCore";
+
+export const windows = ["1h", "24h", "7d", "30d"] as const;
+export type HistoryWindow = (typeof windows)[number];
+
+export interface Outcomes {
+  ended: number;
+  success: number;
+  failed: number;
+  timeout: number;
+  cancelled: number;
+}
+
+export interface Latency {
+  samples: number;
+  medianSeconds: number | null;
+  p95Seconds: number | null;
+}
+
+interface Counts {
+  attempts: number;
+  input: number;
+  output: number;
+  cached: number;
+  reasoning: number;
+}
+
+export interface Interval {
+  at: string;
+  observed: boolean;
+  runs: Outcomes;
+  firstVisible: Latency;
+}
+
+export interface Snapshot {
+  asOf: string;
+  start: string;
+  requestedStart: string;
+  resolutionSeconds: number;
+  partial: boolean;
+  persistent: boolean;
+  degraded: boolean;
+  dropped: number;
+  queued: number;
+  bytes: number;
+  oldest?: string;
+  latest?: string;
+  runs: Outcomes;
+  successRate: number | null;
+  firstVisible: Latency;
+  measured: Counts;
+  estimated: Counts;
+  missingUsage: number;
+  providers: (Counts & { provider: string })[];
+  tools: (Latency & Outcomes & { class: string })[];
+  queue: { running: number; queued: number; waiting: number } | null;
+  memory: { hits: number; searches: number; evolveErrors: number } | null;
+  points: Interval[];
+}
+
+export interface DiagnosticEvent {
+  time: string;
+  event_id: string;
+  event: string;
+  run_id?: string;
+  outcome?: string;
+  message: string;
+  duration_ms?: number;
+  provider?: string;
+  provider_try?: number;
+  tool_class?: string;
+  usage_state?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  error_code?: string;
+  recovery_action?: string;
+  span_id?: string;
+  parent_span_id?: string;
+}
+
+export interface EventPage {
+  events: DiagnosticEvent[];
+  partial: boolean;
+  next?: string;
+}
+
+export async function fetchOverview(
+  window: HistoryWindow,
+  signal: AbortSignal,
+) {
+  const { data } = await apiClient.get<Snapshot>("/diagnostics/overview", {
+    params: { window },
+    signal,
+  });
+  if (!Array.isArray(data?.points) || !data.runs)
+    throw new Error("Snapshot unavailable");
+  return data;
+}
+
+export async function fetchEvents(
+  window: HistoryWindow,
+  filters: { kind?: string; run?: string; limit: number; cursor?: string },
+  signal: AbortSignal,
+) {
+  const { data } = await apiClient.get<EventPage>("/diagnostics/events", {
+    params: { window, ...filters },
+    signal,
+  });
+  if (!Array.isArray(data?.events)) throw new Error("History unavailable");
+  return data;
+}

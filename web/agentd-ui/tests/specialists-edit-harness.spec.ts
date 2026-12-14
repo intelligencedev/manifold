@@ -5,8 +5,12 @@ import type { Specialist } from "@/api/client";
 
 const apiMocks = vi.hoisted(() => ({
   upsertSpecialist: vi.fn(),
+  confirmDialog: vi.fn(),
 }));
 
+vi.mock("@/composables/dialogs", () => ({
+  confirmDialog: apiMocks.confirmDialog,
+}));
 vi.mock("@/api/client", () => ({
   upsertSpecialist: apiMocks.upsertSpecialist,
 }));
@@ -164,5 +168,53 @@ describe("EditSpecialistRoot harness settings", () => {
         phaseThresholds: [0.5, 0.8],
       },
     });
+  });
+
+  it("keeps an edited draft through a cancelled discard without saving", async () => {
+    const initial = baseSpecialist();
+    const w = mountEditor(initial);
+    await flushPromises();
+    await w.get("#sp-harness-enabled").setValue(true);
+    const cancel = w.findAll("button").find((b) => b.text() === "Cancel")!;
+    apiMocks.confirmDialog
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    await cancel.trigger("click");
+    await flushPromises();
+    expect(apiMocks.confirmDialog).toHaveBeenCalledOnce();
+    expect(w.emitted("cancel")).toBeUndefined();
+    expect(w.find("#sp-harness-mode").exists()).toBe(true);
+    expect(initial.harness).toBeUndefined();
+    await cancel.trigger("click");
+    await flushPromises();
+    expect(w.emitted("cancel")).toHaveLength(1);
+    expect(apiMocks.upsertSpecialist).not.toHaveBeenCalled();
+  });
+  it("retains team membership and a named secret across create and reopen", async () => {
+    const w = mountEditor(
+      baseSpecialist({
+        id: undefined,
+        name: "",
+        apiKeySecret: "fixture",
+        teams: ["writing"],
+      }),
+    );
+    await flushPromises();
+    await w.get("#sp-name").setValue("editor");
+    await w.get("#sp-harness-enabled").setValue(true);
+    await w.get("#sp-harness-max-retries").setValue("7");
+    await clickSave(w);
+    const saved = apiMocks.upsertSpecialist.mock.calls[0]?.[0] as Specialist;
+    expect(saved).toMatchObject({
+      name: "editor",
+      apiKeySecret: "fixture",
+      teams: ["writing"],
+      harness: { maxRetriesPerStep: 7 },
+    });
+    const reopened = mountEditor(saved);
+    await flushPromises();
+    expect(
+      reopened.get<HTMLInputElement>("#sp-harness-max-retries").element.value,
+    ).toBe("7");
   });
 });

@@ -53,6 +53,9 @@ func (t *DescribeTool) JSONSchema() map[string]any {
 }
 
 func (t *DescribeTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var args describeImageArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return nil, err
@@ -69,9 +72,15 @@ func (t *DescribeTool) Call(ctx context.Context, raw json.RawMessage) (any, erro
 	sys := "You are a helpful image understanding assistant. Answer concisely and describe visual details, objects, colors, text, and any notable attributes."
 	userContent := describeImagePrompt(args.Prompt)
 	msgs := []llm.Message{{Role: "system", Content: sys}, {Role: "user", Content: userContent}}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	p := t.provider(ctx)
 	if p == nil {
 		return map[string]any{"ok": false, "error": "Check the image provider and its credential in Settings."}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	model := strings.TrimSpace(t.DefaultModel)
 	if openaiClient, ok := p.(*openai.Client); ok {

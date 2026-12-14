@@ -105,3 +105,51 @@ func TestSentenceChunkingBasic(t *testing.T) {
 	_ = json.Unmarshal(b, &chunks)
 	require.GreaterOrEqual(t, len(chunks), 2)
 }
+
+func TestSplitTextStrategyDispatch(t *testing.T) {
+	t.Parallel()
+	tool := New()
+	for _, tc := range []struct {
+		kind, input string
+		want        []string
+	}{
+		{"paragraphs", "first\n\nnext", []string{"first", "next"}},
+		{"hybrid", "One. Two.", []string{"One.", "Two."}},
+		{"markdown", "# H\ntext", []string{"# H", "text"}},
+		{"code", "func A() {}\nfunc B() {}", []string{"func A() {}", "func B() {}"}},
+		{"semantic", "A. B.", []string{"A.", "B."}},
+		{"texttiling", "A. B.", []string{"A.", "B."}},
+		{"rolling_sentences", "A. B.", []string{"A.", "B."}},
+		{"layout", "abc\fdef", []string{"abc", "def"}},
+		{"recursive", "abcdef", []string{"abc", "def"}},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			raw, err := json.Marshal(map[string]any{"kind": tc.kind, "text": tc.input, "size": 3, "window": 1})
+			require.NoError(t, err)
+			result, err := tool.Call(t.Context(), raw)
+			require.NoError(t, err)
+			data := result.(map[string]any)
+			require.Equal(t, true, data["ok"])
+			require.Equal(t, tc.want, data["chunks"])
+			require.Equal(t, len(tc.want), data["count"])
+		})
+	}
+}
+
+func TestSplitTextFailure(t *testing.T) {
+	t.Parallel()
+	tool := New()
+	for _, input := range []string{`{"kind":"unknown"}`, `{"unit":"bytes"}`, `{"unit":"tokens","tokenizer":"missing"}`} {
+		result, err := tool.Call(t.Context(), json.RawMessage(input))
+		require.NoError(t, err)
+		data := result.(map[string]any)
+		require.Equal(t, false, data["ok"])
+		require.NotEmpty(t, data["error"])
+	}
+	_, err := tool.Call(t.Context(), json.RawMessage("{"))
+	require.Error(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = tool.Call(ctx, json.RawMessage(`{"text":"hello"}`))
+	require.ErrorIs(t, err, context.Canceled)
+}

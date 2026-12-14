@@ -40,7 +40,10 @@ func (t *Tool) JSONSchema() map[string]any {
 	}
 }
 
-func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) { //nolint:revive // ctx kept for future use
+func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var args struct {
 		Text          string   `json:"text"`
 		Kind          string   `json:"kind"`
@@ -67,45 +70,40 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) { //n
 	if unit == "" {
 		unit = textsplitters.UnitChars
 	}
+	if unit != textsplitters.UnitChars && unit != textsplitters.UnitTokens {
+		return map[string]any{"ok": false, "error": "unit must be chars or tokens"}, nil
+	}
+	if unit == textsplitters.UnitTokens && args.Tokenizer != "" && args.Tokenizer != "whitespace" {
+		return map[string]any{"ok": false, "error": "only the whitespace tokenizer is supported"}, nil
+	}
 	size := args.Size
 	if size <= 0 {
 		size = 100
 	}
 	overlap := max(args.Overlap, 0)
 
-	cfg := textsplitters.Config{Kind: kind}
+	boundary := textsplitters.BoundaryConfig{Unit: unit, Size: size, Overlap: overlap}
+	fixed := textsplitters.FixedConfig{Unit: unit, Size: size, Overlap: overlap}
+	cfg := textsplitters.Config{Kind: kind, Fixed: fixed, Boundary: boundary}
 	switch kind {
-	case textsplitters.KindFixed:
-		f := textsplitters.FixedConfig{Unit: unit, Size: size, Overlap: overlap}
-		// For now, only whitespace tokenizer is supported when tokens.
-		if unit == textsplitters.UnitTokens {
-			f.Tokenizer = textsplitters.WhitespaceTokenizer{}
-		}
-		cfg.Fixed = f
-	case textsplitters.KindSentences:
-		cfg.Boundary = textsplitters.BoundaryConfig{Unit: unit, Size: size, Overlap: overlap}
-	case textsplitters.KindParagraphs:
-		cfg.Boundary = textsplitters.BoundaryConfig{Unit: unit, Size: size, Overlap: overlap}
-	case textsplitters.KindHybrid:
-		cfg.Boundary = textsplitters.BoundaryConfig{Unit: unit, Size: size, Overlap: overlap}
 	case textsplitters.KindMarkdown:
-		cfg.Markdown = textsplitters.MarkdownConfig{Headers: args.Headers, Within: textsplitters.BoundaryConfig{Unit: unit, Size: size, Overlap: overlap}}
+		cfg.Markdown = textsplitters.MarkdownConfig{Headers: args.Headers, Within: boundary}
 	case textsplitters.KindCode:
-		cfg.Code = textsplitters.CodeConfig{Language: args.Language, Within: textsplitters.BoundaryConfig{Unit: unit, Size: size, Overlap: overlap}}
+		cfg.Code = textsplitters.CodeConfig{Language: args.Language, Within: boundary}
 	case textsplitters.KindSemantic:
-		cfg.Semantic = textsplitters.SemanticConfig{Window: args.Window, Threshold: args.Threshold, Within: textsplitters.BoundaryConfig{Unit: unit, Size: size, Overlap: overlap}}
+		cfg.Semantic = textsplitters.SemanticConfig{Window: args.Window, Threshold: args.Threshold, Within: boundary}
 	case textsplitters.KindTextTiling:
-		cfg.TextTiling = textsplitters.TextTilingConfig{BlockSize: args.Window, Threshold: args.Threshold, Within: textsplitters.BoundaryConfig{Unit: unit, Size: size, Overlap: overlap}}
+		cfg.TextTiling = textsplitters.TextTilingConfig{BlockSize: args.Window, Threshold: args.Threshold, Within: boundary}
 	case textsplitters.KindRollingSentences:
 		cfg.Rolling = textsplitters.RollingConfig{Window: args.Window, Step: args.RollingStep}
 	case textsplitters.KindLayout:
-		cfg.Layout = textsplitters.LayoutConfig{PageDelimiter: args.PageDelimiter, Within: textsplitters.BoundaryConfig{Unit: unit, Size: size, Overlap: overlap}}
+		cfg.Layout = textsplitters.LayoutConfig{PageDelimiter: args.PageDelimiter, Within: boundary}
 	case textsplitters.KindRecursive:
 		cfg.Recursive = textsplitters.RecursiveConfig{
-			Markdown:   textsplitters.MarkdownConfig{Headers: args.Headers, Within: textsplitters.BoundaryConfig{Unit: unit, Size: size, Overlap: overlap}},
-			Paragraphs: textsplitters.BoundaryConfig{Unit: unit, Size: size, Overlap: overlap},
-			Sentences:  textsplitters.BoundaryConfig{Unit: unit, Size: size, Overlap: overlap},
-			Fallback:   textsplitters.FixedConfig{Unit: unit, Size: size, Overlap: overlap},
+			Markdown:   textsplitters.MarkdownConfig{Headers: args.Headers, Within: boundary},
+			Paragraphs: boundary,
+			Sentences:  boundary,
+			Fallback:   fixed,
 		}
 	}
 
@@ -114,6 +112,9 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) { //n
 		return map[string]any{"ok": false, "error": err.Error()}, nil
 	}
 	chunks := splitter.Split(args.Text)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return map[string]any{
 		"ok":      true,
 		"chunks":  chunks,

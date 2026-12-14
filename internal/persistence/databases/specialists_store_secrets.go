@@ -107,6 +107,7 @@ func specialistForDisplay(codec secrets.Codec, sp persistence.Specialist) persis
 		sp.APIKey = observability.RedactedValue
 	}
 	sp.ExtraHeaders = redactSpecialistHeadersForDisplay(sp.ExtraHeaders)
+	sp.ExtraParams, _ = observability.RedactValue(sp.ExtraParams).(map[string]any)
 	return sp
 }
 

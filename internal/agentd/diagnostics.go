@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"manifold/internal/browser"
+	"manifold/internal/durable"
 	"manifold/internal/observability"
 	"manifold/internal/signals"
 )
@@ -28,6 +29,7 @@ func (a *app) registerDiagnostics(mux *http.ServeMux) {
 		}
 		reply := struct {
 			observability.Snapshot
+			PendingInputs *int64              `json:"pendingInputs"`
 			ActiveRuns    *int64              `json:"activeRuns"`
 			BrowserGrants *int                `json:"browserGrants"`
 			Queue         *queueHealth        `json:"queue"`
@@ -45,10 +47,11 @@ func (a *app) registerDiagnostics(mux *http.ServeMux) {
 		if a.durableStore != nil {
 			ctx, cancel := context.WithTimeout(r.Context(), 250*time.Millisecond)
 			if roots, ok := a.durableStore.(interface {
-				ActiveRoots(context.Context, string, string) (int64, error)
+				ActiveRoots(context.Context, int64, string, string, string) (durable.RootActivity, error)
 			}); ok {
-				if count, err := roots.ActiveRoots(ctx, durableChatQueue, durableChatRunTaskName); err == nil {
-					n := a.liveChats.Load() + count
+				if count, err := roots.ActiveRoots(ctx, systemUserID, durableChatQueue, durableChatRunTaskName, durableChatInputAnswerEvent("")); err == nil {
+					reply.PendingInputs = &count.PendingEvents
+					n := a.liveChats.Load() + count.Tasks
 					reply.ActiveRuns = &n
 				}
 			}

@@ -1164,7 +1164,7 @@ func TestLocalActiveRoots(t *testing.T) {
 	t.Parallel()
 	eachLocalStore(t, func(t *testing.T, store Store) {
 		counter, ok := store.(interface {
-			ActiveRoots(context.Context, string, string) (int64, error)
+			ActiveRoots(context.Context, int64, string, string, string) (RootActivity, error)
 		})
 		require.True(t, ok)
 		req := SpawnRequest{Queue: "chat", Name: "root", UserID: contractUser}
@@ -1174,16 +1174,33 @@ func TestLocalActiveRoots(t *testing.T) {
 		child.ParentTaskID = parent.ID
 		mustSpawn(t, store, child)
 		mustSpawn(t, store, SpawnRequest{Queue: "chat", Name: "other", UserID: contractUser})
-		check := func(n int64) {
+		foreign := req
+		foreign.UserID++
+		mustSpawn(t, store, foreign)
+		check := func(n, pending int64) {
 			t.Helper()
-			got, err := counter.ActiveRoots(ctx, "chat", "root")
+			got, err := counter.ActiveRoots(ctx, contractUser, "chat", "root", "input_answer.")
 			require.NoError(t, err)
-			require.Equal(t, n, got)
+			require.Equal(t, RootActivity{Tasks: n, PendingEvents: pending}, got)
 		}
-		check(1)
-		require.NoError(t, store.CompleteTask(ctx, parent.ID, run.ID, []byte(`{}`)))
-		check(0)
+		check(1, 0)
+		for _, name := range []string{"input_answer.1", "inputXanswer.2", "input_answer.3", "another"} {
+			_, err := store.CreateWait(ctx, Wait{ID: name, TaskID: parent.ID, RunID: run.ID, Kind: WaitKindEvent, EventName: name, Status: "waiting"})
+			require.NoError(t, err)
+		}
+		check(1, 2)
+		require.NoError(t, store.MarkTaskWaiting(ctx, parent.ID, run.ID))
+		check(1, 2)
+		_, err := store.EmitEvent(ctx, contractUser, "chat", "input_answer.3", map[string]any{})
+		require.NoError(t, err)
+		check(1, 1)
+		require.NoError(t, store.CancelTask(ctx, contractUser, parent.ID))
+		check(0, 0)
 		mustSpawn(t, store, req)
-		check(1)
+		check(1, 0)
+		stop, cancel := context.WithCancel(ctx)
+		cancel()
+		_, err = counter.ActiveRoots(stop, contractUser, "chat", "root", "input_answer.")
+		require.ErrorIs(t, err, context.Canceled)
 	})
 }

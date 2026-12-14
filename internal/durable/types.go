@@ -196,3 +196,9 @@ func (s ResultSnapshot) DecodeFailure(dst any) error {
 	}
 	return json.Unmarshal(s.Failure, dst)
 }
+
+// RootActivity counts unfinished roots and open requests, without payloads.
+type RootActivity struct {
+	Tasks         int64
+	PendingEvents int64
+}

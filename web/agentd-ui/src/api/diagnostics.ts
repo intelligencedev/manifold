@@ -48,6 +48,7 @@ export interface BrowserSummary extends Outcomes, Latency {
 export interface Snapshot {
   coverage: RecordingCoverage;
   activeRuns?: number | null;
+  pendingInputs?: number | null;
   browser: BrowserSummary[] | null;
   browserGrants: number | null;
   asOf: string;

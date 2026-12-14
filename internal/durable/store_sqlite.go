@@ -120,6 +120,8 @@ CREATE TABLE IF NOT EXISTS durable_waits (
 	created_at DATETIME NOT NULL,
 	fired_at DATETIME
 );
+CREATE INDEX IF NOT EXISTS durable_waits_pending_idx
+ ON durable_waits(task_id,event_name) WHERE status='waiting' AND kind='event';
 CREATE INDEX IF NOT EXISTS durable_waits_timer_idx ON durable_waits(kind, status, wake_at);
 CREATE INDEX IF NOT EXISTS durable_waits_event_idx ON durable_waits(kind, status, event_name);
 CREATE INDEX IF NOT EXISTS durable_waits_child_idx ON durable_waits(kind, status, child_task_id);
@@ -1118,16 +1120,19 @@ RETURNING task_id`, now, childTaskID)
 	return nil
 }
 
-// ActiveRoots counts unfinished root tasks, including work resumed after restart.
-func (s *SQLiteStore) ActiveRoots(ctx context.Context, queue, name string) (int64, error) {
+// ActiveRoots reads one owner's active work and open event waits at the
+// same instant. The prefix is literal, including any underscores in it.
+func (s *SQLiteStore) ActiveRoots(ctx context.Context, owner int64, queue, name, prefix string) (RootActivity, error) {
 	if err := s.Init(ctx); err != nil {
-		return 0, err
+		return RootActivity{}, err
 	}
-	var count int64
-	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM durable_tasks
- WHERE queue=? AND name=? AND COALESCE(parent_task_id,'')=''
- AND status IN ('queued','running','waiting')`, queue, name).Scan(&count)
-	return count, err
+	var result RootActivity
+	err := s.db.QueryRowContext(ctx, `SELECT count(*),coalesce(sum((
+ SELECT count(*) FROM durable_waits w WHERE w.task_id=t.id AND w.kind='event' AND w.status='waiting'
+ AND instr(w.event_name,?)=1)),0)
+ FROM durable_tasks t WHERE t.user_id=? AND t.queue=? AND t.name=? AND COALESCE(t.parent_task_id,'')=''
+ AND t.status IN ('queued','running','waiting')`, prefix, owner, queue, name).Scan(&result.Tasks, &result.PendingEvents)
+	return result, err
 }
 
 func (s *SQLiteStore) QueueStats(ctx context.Context) ([]QueueStats, error) {

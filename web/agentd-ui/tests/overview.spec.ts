@@ -37,6 +37,7 @@ describe("Overview", () => {
   it("keeps current activity separate from terminal outcomes and measured usage", async () => {
     const snapshot = snapshotFixture();
     snapshot.activeRuns = 1;
+    snapshot.pendingInputs = 2;
     snapshot.runs = {
       ended: 12,
       success: 8,
@@ -60,6 +61,12 @@ describe("Overview", () => {
       wrapper.findAll(".summary dd span:first-child").map((el) => el.text()),
     ).toEqual(["12", "80%", "1.5 s", "170"]);
     expect(wrapper.get(".summary").text()).toContain("1 active now");
+    expect(wrapper.get('[data-panel="attention"]').text()).toContain(
+      "2 requests need input in Chat",
+    );
+    expect(wrapper.get('[data-panel="queue"]').text()).toContain(
+      "2 pending chat requests",
+    );
     wrapper.unmount();
   });
   it("shows separate browser failure, cancellation, partial and stale counts", async () => {

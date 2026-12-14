@@ -102,6 +102,21 @@
             <li v-if="snapshot.runs.timeout">
               {{ snapshot.runs.timeout }} timed out
             </li>
+            <li v-if="snapshot.pendingInputs">
+              <button
+                type="button"
+                class="halo-focus text-accent"
+                @click="router.push({ name: 'chat' })"
+              >
+                {{ num(snapshot.pendingInputs) }}
+                {{
+                  snapshot.pendingInputs === 1
+                    ? "request needs"
+                    : "requests need"
+                }}
+                input in Chat →
+              </button>
+            </li>
             <li v-if="snapshot.queue?.waiting">
               <button
                 type="button"
@@ -217,6 +232,16 @@
             {{ num(snapshot.queue.waiting) }} waiting
           </p>
           <p v-else>Queue status unavailable</p>
+          <p class="text-sm text-subtle-foreground">
+            {{
+              snapshot?.pendingInputs == null
+                ? "Chat input status unavailable"
+                : num(snapshot.pendingInputs) +
+                  (snapshot.pendingInputs === 1
+                    ? " pending chat request"
+                    : " pending chat requests")
+            }}
+          </p>
           <p v-if="snapshot?.memory" class="mt-3">
             {{ num(snapshot.memory.hits) }} results ·
             {{ num(snapshot.memory.searches) }} searches this session
@@ -298,7 +323,8 @@ const {
   queryKey: computed(() => ["diagnostic-overview", range.value]),
   queryFn: ({ signal }) => fetchOverview(range.value, signal),
   enabled: computed(() => dashboard.value && visible.value && !paused.value),
-  refetchInterval: (query) => (query.state.data?.queue?.running ? 5000 : 15000),
+  refetchInterval: ({ state: { data } }) =>
+    data?.queue?.running || data?.activeRuns ? 5000 : 15000,
   staleTime: 15000,
   retry: false,
 });
@@ -340,6 +366,7 @@ const attention = computed(() => {
       s.dropped ||
       s.runs.failed ||
       s.runs.timeout ||
+      s.pendingInputs ||
       s.queue?.waiting ||
       s.memory?.evolveErrors)
   );
@@ -352,7 +379,8 @@ const stats = computed(() => {
       label: "Ended runs",
       value: num(s?.runs.ended),
       detail:
-        "Last " + range.value +
+        "Last " +
+        range.value +
         (snapshot.value?.activeRuns == null
           ? ""
           : " · " + num(snapshot.value.activeRuns) + " active now"),

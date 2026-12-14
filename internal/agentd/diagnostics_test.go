@@ -74,6 +74,7 @@ func TestOverviewCountsOnlyActiveRoots(t *testing.T) {
 	require.NoError(t, err)
 	for _, req := range []durable.SpawnRequest{
 		{Queue: durableChatQueue, Name: durableChatRunTaskName, ParentTaskID: parent.ID},
+		{Queue: durableChatQueue, Name: durableChatRunTaskName, UserID: 42},
 		{Queue: durableChatQueue, Name: "other"},
 	} {
 		_, _, err = store.SpawnTask(t.Context(), req)
@@ -90,7 +91,15 @@ func TestOverviewCountsOnlyActiveRoots(t *testing.T) {
 		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/diagnostics/overview?window=24h", nil))
 		require.Equal(t, 200, w.Code)
 		require.Contains(t, w.Body.String(), fmt.Sprintf(`"activeRuns":%d`, want))
+		require.Contains(t, w.Body.String(), `"pendingInputs":1`)
+		require.NotContains(t, w.Body.String(), "private-request")
 	}
+	claimed, run, ok, err := store.ClaimNext(t.Context(), []string{durableChatQueue}, "worker", time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, parent.ID, claimed.ID)
+	_, err = store.CreateWait(t.Context(), durable.Wait{ID: "fixture", RunID: run.ID, TaskID: parent.ID, Status: "waiting", Kind: durable.WaitKindEvent, EventName: durableChatInputAnswerEvent("private-request")})
+	require.NoError(t, err)
 	check(1)
 	end := a.startChatObservation(chatRunContext(t.Context(), "root"), "root")
 	check(2)

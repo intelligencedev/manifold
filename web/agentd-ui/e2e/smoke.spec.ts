@@ -3,7 +3,7 @@ import { expect, test } from "./support/app";
 test("renders the overview dashboard", async ({ page }) => {
   await page.goto("/overview");
   await expect(
-    page.getByText("Agents, throughput, recent work, and queue operations."),
+    page.getByRole("heading", { name: "Run throughput" }),
   ).toBeVisible();
 });
 

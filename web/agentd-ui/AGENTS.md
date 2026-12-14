@@ -33,7 +33,7 @@ standalone web app:
 | HTTP            | `axios` (a single shared instance in `src/api/`)                         |
 | Graph UI        | `@vue-flow/*` + `dagre` for layout                                       |
 | Markdown        | `markdown-it` + `dompurify` + `highlight.js`                             |
-| Grid            | `vue3-grid-layout-next`                                                  |
+| Grid            | CSS Grid                                                                 |
 | Styling         | Tailwind CSS 3 with CSS-variable theme tokens                            |
 | Unit tests      | Vitest + jsdom + `@vue/test-utils` + `@testing-library/vue`              |
 | E2E tests       | Playwright with Chromium and WebKit route checks                                            |
@@ -283,8 +283,8 @@ Runtime config is **build-time only**. New configurable values must:
 - Only the Go fixture runners for Chrome and Safari supply
   `MANIFOLD_TEST_SETTINGS_URL` and select the specific integration file.
   Leave probe switches unset for ordinary tests. Never use a personal profile.
-- Components that use `vue3-grid-layout-next` must rely on the existing
-  `tests/styleMock.css` alias — do not import the real CSS in tests.
+- Overview uses a fixed CSS Grid based on available content width. Keep the
+  section order stable across themes, window sizes, data and legacy storage.
 - A change to `src/` requires either a new test or a clearly justified note
   in the PR explaining why no test is feasible.
 

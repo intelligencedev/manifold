@@ -1,61 +1,83 @@
-import { describe, expect, it, vi } from "vitest";
-import { flushPromises } from "@vue/test-utils";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("vue3-grid-layout-next/dist/style.css", () => ({}));
-vi.mock("@/components/DashboardGrid.vue", () => ({
-  default: {
-    template:
-      "<div>" +
-      "<slot name='item-tokens' />" +
-      "<slot name='item-traces' />" +
-      "<slot name='item-memory' />" +
-      "<slot name='item-agents' />" +
-      "<slot name='item-runs' />" +
-      "</div>",
-  },
-}));
+import { fetchAgentRuns } from "@/api/client";
+import OverviewView from "@/views/OverviewView.vue";
 
 vi.mock("@/api/client", () => ({
-  fetchAgentStatus: () =>
-    Promise.resolve([
-      {
-        id: "agent-1",
-        name: "Primary Agent",
-        state: "online",
-        model: "gpt-5",
-        updatedAt: new Date().toISOString(),
-      },
-    ]),
-  fetchAgentRuns: () =>
-    Promise.resolve([
-      {
-        id: "run-123",
-        prompt: "status",
-        createdAt: new Date().toISOString(),
-        status: "completed",
-        tokens: 120,
-      },
-    ]),
-  listSpecialists: () =>
-    Promise.resolve([
-      {
-        name: "orchestrator",
-        model: "gpt-5",
-      },
-    ]),
+  listSpecialists: async () => [
+    { name: "Primary Agent", paused: false, model: "local" },
+  ],
+  fetchAgentRuns: vi.fn(async () => [
+    {
+      id: "run-123",
+      prompt: "private prompt marker",
+      createdAt: new Date(Date.now() - 1000).toISOString(),
+      status: "completed",
+      tokens: 120,
+    },
+  ]),
+  fetchTokenMetrics: async () => ({ source: "none", models: [] }),
+  fetchTraceMetrics: async () => ({ source: "none", traces: [] }),
+  fetchLogMetrics: async () => ({ source: "none", logs: [] }),
+  fetchMemoryMetrics: async () => ({ source: "none" }),
 }));
+vi.mock("@/api/memory", () => ({ fetchMemorySessions: async () => [] }));
 
-describe("OverviewView", () => {
-  it("renders stats once data resolves", async () => {
-    const { default: OverviewView } = await import("@/views/OverviewView.vue");
+const storageKey = "overview-dashboard-layout";
+afterEach(() => localStorage.removeItem(storageKey));
+
+describe("Overview", () => {
+  it.each([
+    "{broken",
+    JSON.stringify([{ i: "logs", x: 0, y: 0, h: 100, w: 12 }]),
+  ])("ignores legacy coordinates %s", async (value) => {
+    localStorage.setItem(storageKey, value);
     const wrapper = mount(OverviewView);
-
     await flushPromises();
-
-    expect(wrapper.text()).toContain("Active Agents");
-    expect(wrapper.text()).toContain("Runs Today");
-    expect(wrapper.text()).toContain("Specialists");
+    expect(
+      wrapper
+        .findAll("[data-panel]")
+        .map((panel) => panel.attributes("data-panel")),
+    ).toEqual([
+      "throughput",
+      "agents",
+      "traces",
+      "tokens",
+      "metrics",
+      "memory",
+      "runs",
+      "logs",
+    ]);
     expect(wrapper.text()).toContain("Primary Agent");
+    expect(wrapper.get('[data-panel="metrics"]').text()).toContain(
+      "Memory metrics unavailable",
+    );
+    expect(wrapper.get('[data-panel="agents"]').text()).not.toContain("online");
+    expect(
+      wrapper.get('[data-panel="throughput"] li:last-child').text(),
+    ).toContain("1 run");
+    expect(wrapper.text()).toContain("run-123");
+    expect(wrapper.text()).not.toContain("private prompt marker");
+    expect(
+      wrapper.find("[draggable=true],.vue-resizable-handle").exists(),
+    ).toBe(false);
+    expect(localStorage.getItem(storageKey)).toBe(value);
+  });
+
+  it("distinguishes failed requests from a measured zero", async () => {
+    vi.mocked(fetchAgentRuns).mockRejectedValueOnce(new Error("offline"));
+    const wrapper = mount(OverviewView);
+    await flushPromises();
+    const values = wrapper
+      .findAll("dd span:first-child")
+      .map((item) => item.text());
+    expect(values).toEqual(["—", "—", "0", "1"]);
+    expect(wrapper.get('[data-panel="throughput"]').text()).toContain(
+      "Run history unavailable",
+    );
+    expect(wrapper.get('[data-panel="runs"]').text()).toContain(
+      "Run history unavailable",
+    );
   });
 });

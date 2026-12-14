@@ -1,0 +1,155 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support/app";
+
+const storageKey = "overview-dashboard-layout";
+
+async function dashboard(page: Page) {
+  await expect(
+    page.getByRole("button", { name: "Dashboard", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-panel]")).toHaveCount(8);
+  await page.evaluate(() => document.fonts.ready);
+  return page.locator("[data-panel]").evaluateAll((panels) =>
+    panels.map((panel) => {
+      const { x, y, width, height } = panel.getBoundingClientRect();
+      return { x, y, width, height };
+    }),
+  );
+}
+
+test("legacy coordinates, drag, refresh and reopening leave the desktop layout fixed", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const runs = Array.from({ length: 36 }, (_, index) => ({
+    id: "run-" + (index + 1),
+    status: index === 0 ? "running" : "completed",
+    createdAt: new Date(Date.now() - (index * 37 + 1) * 60_000).toISOString(),
+    prompt: "private prompt marker",
+  }));
+  await context.route("**/api/runs**", (route) =>
+    route.fulfill({ json: runs }),
+  );
+  await context.route("**/api/specialists", (route) =>
+    route.fulfill({
+      json: [
+        { name: "Planner", model: "local", paused: false },
+        { name: "Reviewer", model: "local", paused: true },
+      ],
+    }),
+  );
+  const url = "/overview?tab=customize";
+  await page.goto(url);
+  await expect(page.locator(".summary dd span:first-child")).toHaveText([
+    "36",
+    "1",
+    "1",
+    "2",
+  ]);
+  await expect(page.locator("[data-panel=runs] tbody tr")).toHaveCount(6);
+  await expect(page.locator("[data-panel=runs]")).not.toContainText(
+    "private prompt marker",
+  );
+  const original = await dashboard(page);
+  const [chart, agents, traces, tokens] = original;
+  expect(chart.y).toBe(agents.y);
+  expect(chart.width).toBeGreaterThan(agents.width);
+  expect(traces.y).toBe(tokens.y);
+  expect(traces.width).toBeCloseTo(tokens.width, 0);
+  for (const [x, y] of [
+    [chart.x + 32, chart.y + 24],
+    [chart.x + chart.width - 4, chart.y + chart.height - 4],
+  ]) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 90, y + 60, { steps: 8 });
+    await page.mouse.up();
+    expect(await dashboard(page)).toEqual(original);
+  }
+  const legacy = '[{"i":"logs","x":0,"y":0,"w":12,"h":100}]';
+  await page.evaluate(
+    ([key, value]) => localStorage.setItem(key, value),
+    [storageKey, legacy],
+  );
+  await page.reload();
+  await expect(page.locator("[data-panel=runs] tbody tr")).toHaveCount(6);
+  expect(await dashboard(page)).toEqual(original);
+  await page.close();
+  const reopened = await context.newPage();
+  await reopened.setViewportSize({ width: 1440, height: 900 });
+  await reopened.goto(url);
+  await expect(reopened.locator("[data-panel=runs] tbody tr")).toHaveCount(6);
+  expect(await dashboard(reopened)).toEqual(original);
+  expect(
+    await reopened.evaluate((key) => localStorage.getItem(key), storageKey),
+  ).toBe(legacy);
+});
+
+test("keyboard navigation and deep links preserve unrelated query parameters", async ({
+  page,
+  browserName,
+}) => {
+  // macOS WebKit uses Option+Tab to include buttons in keyboard traversal.
+  const tab =
+    browserName === "webkit" && process.platform === "darwin"
+      ? "Alt+Tab"
+      : "Tab";
+  await page.goto("/overview?tab=memory&scope=local");
+  await expect(
+    page.getByRole("heading", { name: "Memory Command Center" }),
+  ).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Overview sections" });
+  await nav.getByRole("button", { name: "Memory" }).focus();
+  await page.keyboard.press(tab);
+  await expect(nav.getByRole("button", { name: "Queue Ops" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/tab=queue-ops/);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Queue Operations" }),
+  ).toBeVisible();
+  await nav.getByRole("button", { name: "Dashboard" }).press("Space");
+  await expect(page).toHaveURL(/\/overview\?scope=local$/);
+  await dashboard(page);
+  const range = page.getByRole("combobox", { name: "Time range" });
+  await nav.getByRole("button", { name: "Queue Ops" }).focus();
+  await page.keyboard.press(tab);
+  await expect(range).toBeFocused();
+  await range.selectOption("12h");
+  await expect(page.locator(".summary")).toContainText("Last 12h");
+});
+
+test("compact columns follow the available width with the sidebar open", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 640 });
+  await page.goto("/overview");
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await expect
+    .poll(
+      async () => new Set((await dashboard(page)).map((panel) => panel.x)).size,
+    )
+    .toBe(1);
+  const panels = await dashboard(page);
+  expect(
+    panels.every(
+      (box, i) => i === 0 || box.y >= panels[i - 1].y + panels[i - 1].height,
+    ),
+  ).toBe(true);
+  const columns = () =>
+    page
+      .locator(".summary > div")
+      .evaluateAll(
+        (tiles) =>
+          new Set(tiles.map((el) => el.getBoundingClientRect().left)).size,
+      );
+  await expect.poll(columns).toBe(2);
+  await page.setViewportSize({ width: 520, height: 640 });
+  await expect.poll(columns).toBe(1);
+  expect(
+    await page
+      .locator(".overview")
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+});

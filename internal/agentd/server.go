@@ -34,6 +34,7 @@ type ServerOptions struct {
 	RandomPort             bool
 	AccessToken            string
 	PrimaryCredentialStore PrimaryCredentialStore
+	ChooseLegacySettings   func() (string, error)
 	SingleUser             bool
 	// LegacyDiscovery is set only by a host still publishing a compatibility record.
 	LegacyDiscovery      bool
@@ -382,7 +383,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 			credentials(signals.ErrStorageUnavailable)
 			return failed(errors.New("cannot open the desktop settings directory"))
 		}
-		profile = &desktopSettings{dir: home, keys: opts.PrimaryCredentialStore, write: writeSettingsFile}
+		profile = &desktopSettings{dir: home, chooseLegacy: opts.ChooseLegacySettings, keys: opts.PrimaryCredentialStore, write: writeSettingsFile}
 		if err := profile.restoreForStartup(&cfg); err != nil {
 			credentials(signals.ErrSettingsInvalid)
 			return failed(fmt.Errorf("cannot restore desktop settings: %w", err))

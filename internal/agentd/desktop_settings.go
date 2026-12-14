@@ -33,12 +33,15 @@ var errStaleRevision = errors.New("Settings changed. Reload before saving again.
 // Access is serialized by app.settingsMu. The active file is the sole commit
 // point. The pending record owns staged and retired keys until reconciliation.
 type desktopSettings struct {
-	dir     string
-	keys    PrimaryCredentialStore
-	write   func(string, []byte) error
-	current settingsDocument
-	managed atomic.Bool
-	legacy  *legacyPreferences
+	dir          string
+	keys         PrimaryCredentialStore
+	write        func(string, []byte) error
+	current      settingsDocument
+	managed      atomic.Bool
+	legacy       *legacyPreferences
+	launchLimits legacyPreferences
+	chooseLegacy func() (string, error)
+	picking      bool
 }
 
 type settingsDocument struct {

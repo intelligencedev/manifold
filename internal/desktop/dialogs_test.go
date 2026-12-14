@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -13,4 +14,11 @@ func TestIsDialogCancelled(t *testing.T) {
 	assert.True(t, isDialogCancelled(errors.New("cancelled by user")))
 	assert.False(t, isDialogCancelled(nil))
 	assert.False(t, isDialogCancelled(fmt.Errorf("open dialog: access denied")))
+}
+
+func TestChooseLegacySettingsRequiresWindowHost(t *testing.T) {
+	t.Parallel()
+	path, err := ChooseLegacySettings(nil)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, path)
 }

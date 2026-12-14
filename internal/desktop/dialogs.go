@@ -96,3 +96,20 @@ func Ask(ctx context.Context, app *application.App, title, message string, label
 		return ""
 	}
 }
+
+// ChooseLegacySettings keeps the selected file local to the native host. A
+// cancelled dialog leaves the current preview intact.
+func ChooseLegacySettings(app *application.App) (string, error) {
+	if app == nil {
+		return "", context.Canceled
+	}
+	dialog := app.Dialog.OpenFile().SetTitle("Choose earlier Manifold settings").CanChooseFiles(true).CanChooseDirectories(false).CanCreateDirectories(false).AddFilter("Manifold settings", "*.yaml;*.yml")
+	if window, ok := app.Window.GetByName(MainWindow); ok {
+		dialog.AttachToWindow(window)
+	}
+	path, err := dialog.PromptForSingleSelection()
+	if isDialogCancelled(err) {
+		return "", nil
+	}
+	return path, err
+}

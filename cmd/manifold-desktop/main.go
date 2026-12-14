@@ -261,6 +261,7 @@ func (h *host) startBackend(opts serveOptions) (string, error) {
 		RandomPort:             true,
 		AccessToken:            accessToken,
 		PrimaryCredentialStore: credentialStore,
+		ChooseLegacySettings:   func() (string, error) { return desktop.ChooseLegacySettings(h.app) },
 		SingleUser:             true,
 		LegacyDiscovery:        legacyDiscovery && !profile.Isolated(),
 		DesktopChrome:          opts.chrome,

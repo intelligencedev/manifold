@@ -5,6 +5,7 @@ import { confirmDialog } from "@/composables/dialogs";
 
 type Summary = {
   available: boolean;
+  canChoose?: boolean;
   imported: boolean;
   revision: number;
   ticket?: string;
@@ -32,6 +33,25 @@ async function review() {
     if (!lifetime.signal.aborted) state.value = data;
   } catch {
     error.value = true;
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function choose() {
+  const preview = state.value;
+  if (!preview?.canChoose || busy.value) return;
+  busy.value = true;
+  error.value = false;
+  try {
+    const { data } = await apiClient.post<Summary>(
+      "/settings/import",
+      { revision: preview.revision, choose: true },
+      options,
+    );
+    if (!lifetime.signal.aborted) state.value = data;
+  } catch {
+    if (!lifetime.signal.aborted) error.value = true;
   } finally {
     busy.value = false;
   }
@@ -68,15 +88,16 @@ onBeforeUnmount(() => lifetime.abort());
 
 <template>
   <section
-    v-if="error || state?.available || state?.imported"
+    v-if="error || state?.available || state?.imported || state?.canChoose"
     aria-label="Earlier desktop settings"
     class="space-y-3 rounded-lg border border-border p-4 text-sm"
   >
     <h3 class="font-semibold">Earlier desktop settings</h3>
     <template v-if="error">
       <p role="alert">
-        Could not review this copy. Reload to check for changes. If the original
-        file changed, quit and reopen Manifold.
+        Could not review this copy. Reload to check for changes or choose a
+        local desktop settings file up to 256 KiB. Shared profiles and
+        environment references are unsupported.
       </p>
       <button
         type="button"
@@ -147,5 +168,19 @@ onBeforeUnmount(() => lifetime.abort());
         Keep these limits
       </button>
     </template>
+    <div v-if="state?.canChoose" class="space-y-2">
+      <p class="text-subtle-foreground">
+        Review limits from a previous desktop settings file (.yaml or .yml).
+        Import cannot relax the current sandbox or add sites.
+      </p>
+      <button
+        type="button"
+        class="rounded border px-3 py-1.5"
+        :disabled="busy"
+        @click="choose"
+      >
+        Choose settings file
+      </button>
+    </div>
   </section>
 </template>

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
+
 	"path/filepath"
 	"slices"
 
@@ -19,7 +19,7 @@ import (
 
 const legacyAAD = "manifold:desktop-settings:legacy:v1"
 
-// Only the launch reader chooses the source. A request cannot name a file,
+// Only the launch reader or the native picker chooses the source. A request cannot name a file,
 // supply new policy values or grant the browser additional permissions.
 type legacyPreferences struct {
 	level     string
@@ -31,6 +31,7 @@ type legacyPreferences struct {
 }
 
 type importStatus struct {
+	CanChoose          bool   `json:"canChoose,omitempty"`
 	LogLevel           string `json:"logLevel,omitempty"`
 	MaxToolParallelism *int   `json:"maxToolParallelism,omitempty"`
 	Available          bool   `json:"available"`
@@ -61,14 +62,7 @@ func (d *desktopSettings) prepareImport(cfg *config.Config) {
 		return
 	}
 	d.legacy = nil
-	if d.current.Imported || cfg.ConfigDigest == ([sha256.Size]byte{}) ||
-		(cfg.ConfigPath != filepath.Join(d.dir, "config.yaml") && cfg.ConfigPath != filepath.Join(d.dir, "config.yml")) {
-		return
-	}
 	mode := cfg.Exec.Sandbox.Resolution
-	if mode.Source == config.SandboxSourceFlag || mode.Source == config.SandboxSourceEnv {
-		return
-	}
 	c := cfg.Browser
 	p := &legacyPreferences{
 		path: cfg.ConfigPath, digest: cfg.ConfigDigest, ticket: uuid.NewString(),
@@ -89,6 +83,14 @@ func (d *desktopSettings) prepareImport(cfg *config.Config) {
 	if validLogLevel(cfg.LogLevel) {
 		p.level = cfg.LogLevel
 	}
+	d.launchLimits = *p
+	if d.current.Imported || cfg.ConfigDigest == ([sha256.Size]byte{}) ||
+		(cfg.ConfigPath != filepath.Join(d.dir, "config.yaml") && cfg.ConfigPath != filepath.Join(d.dir, "config.yml")) {
+		return
+	}
+	if mode.Source == config.SandboxSourceFlag || mode.Source == config.SandboxSourceEnv {
+		return
+	}
 	if p.chrome.valid() && p.execution.valid() {
 		d.legacy = p
 	}
@@ -96,7 +98,7 @@ func (d *desktopSettings) prepareImport(cfg *config.Config) {
 
 // Later saves in the same session always take precedence over the import.
 func (d *desktopSettings) importSummary() importStatus {
-	state := importStatus{Revision: d.current.Revision, Imported: d.current.Imported}
+	state := importStatus{CanChoose: d.chooseLegacy != nil && !d.current.Imported, Revision: d.current.Revision, Imported: d.current.Imported}
 	p := d.legacy
 	if p == nil || state.Imported {
 		return state
@@ -127,22 +129,7 @@ func (d *desktopSettings) importLegacy(revision uint64, ticket string) error {
 	if d.current.Revision != revision {
 		return errStaleRevision
 	}
-	f, err := os.OpenRoot(d.dir)
-	if err != nil {
-		return errSetupRead
-	}
-	defer f.Close()
-	name := filepath.Base(p.path)
-	info, err := f.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 256<<10 {
-		return errStaleRevision
-	}
-	file, err := f.Open(name)
-	if err != nil {
-		return errSetupRead
-	}
-	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, (256<<10)+1))
+	raw, err := readLegacy(p.path)
 	if err != nil || sha256.Sum256(raw) != p.digest {
 		return errStaleRevision
 	}
@@ -179,13 +166,14 @@ func (a *app) importPreferences(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Revision *uint64 `json:"revision"`
 		Ticket   string  `json:"ticket"`
+		Choose   bool    `json:"choose"`
 	}
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPost:
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || input.Revision == nil || input.Ticket == "" {
+		if dec.Decode(&input) != nil || dec.Decode(new(any)) != io.EOF || input.Revision == nil || input.Choose == (input.Ticket != "") {
 			writeError(w, 400, errSetupInvalid)
 			return
 		}
@@ -194,9 +182,19 @@ func (a *app) importPreferences(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
+	if input.Choose {
+		if err := a.pickLegacy(r.Context(), *input.Revision); err != nil {
+			if errors.Is(err, errStaleRevision) {
+				writeError(w, 409, errStaleRevision)
+			} else {
+				writeError(w, 400, errSetupInvalid)
+			}
+			return
+		}
+	}
 	a.settingsMu.Lock()
 	defer a.settingsMu.Unlock()
-	if input.Revision != nil {
+	if input.Revision != nil && !input.Choose {
 		err := d.importLegacy(*input.Revision, input.Ticket)
 		if errors.Is(err, errStaleRevision) {
 			writeError(w, 409, errStaleRevision)

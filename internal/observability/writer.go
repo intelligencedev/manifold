@@ -25,8 +25,13 @@ func (r *LogRecorder) writeDesktop(home string) {
 		r.degraded.Store(true)
 	} else {
 		r.history.Store(h)
-		defer h.db.Close()
+		r.detailDays.Store(int32(min(7, h.days)))
 	}
+	defer func() {
+		if h != nil {
+			h.db.Close()
+		}
+	}()
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
 	var records [32]logRecord
@@ -34,22 +39,39 @@ func (r *LogRecorder) writeDesktop(home string) {
 		select {
 		case <-tick.C:
 			r.persist(h, nil)
-		case record, ok := <-r.queue:
+		case item, ok := <-r.queue:
 			if !ok {
 				return
 			}
-			records[0] = record
-			n := 1
-			// Use the current queue length as an upper bound. There is only
-			// one consumer, so draining a burst never waits for another event.
-			for range min(len(r.queue), len(records)-1) {
-				records[n] = <-r.queue
-				n++
+			n := 0
+			flush := func() {
+				if n == 0 {
+					return
+				}
+				for _, record := range records[:n] {
+					outputs.send(record.line())
+				}
+				r.persist(h, records[:n])
+				n = 0
 			}
-			for _, item := range records[:n] {
-				outputs.send(item.line())
+			// Control messages are barriers. Never batch data across a clear or
+			// policy change, even if both arrived during the previous transaction.
+			remaining := min(len(r.queue), len(records)-1)
+			for {
+				if item.control != nil {
+					flush()
+					h = r.control(home, h, item.control)
+				} else {
+					records[n] = item.record
+					n++
+				}
+				if remaining == 0 {
+					break
+				}
+				remaining--
+				item = <-r.queue
 			}
-			r.persist(h, records[:n])
+			flush()
 		}
 	}
 }
@@ -66,6 +88,9 @@ func (r *LogRecorder) persist(h *history, batch []logRecord) {
 			return
 		}
 		r.degraded.Store(true)
+	}
+	if h != nil && h.paused {
+		return
 	}
 	// Keep a bounded diagnostic tail even with a read-only or corrupt profile.
 	r.recentMu.Lock()

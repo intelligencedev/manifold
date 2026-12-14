@@ -25,6 +25,8 @@ type history struct {
 	path    string
 	cleaned time.Time
 	evicted bool
+	days    int
+	paused  bool
 }
 
 func openHistory(ctx context.Context, home string) (*history, error) {
@@ -79,7 +81,7 @@ func (h *history) initialize(ctx context.Context) error {
 			return err
 		}
 	}
-	if !(id == historyID && (version == 1 || version == 2) || id == 0 && version == 0 && tables == 0) {
+	if !(id == historyID && (version >= 1 && version <= 3) || id == 0 && version == 0 && tables == 0) {
 		return errors.New("unsupported diagnostics database")
 	}
 	for _, q := range []string{"PRAGMA journal_mode=DELETE", "PRAGMA secure_delete=ON", "PRAGMA max_page_count=" + strconv.Itoa(historyBytes/pageSize)} {
@@ -87,8 +89,8 @@ func (h *history) initialize(ctx context.Context) error {
 			return err
 		}
 	}
-	if version == 2 {
-		return nil
+	if version == 3 {
+		return h.loadRetention(ctx)
 	}
 	tx, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -110,13 +112,21 @@ func (h *history) initialize(ctx context.Context) error {
 	if version == 1 {
 		ddl = []string{"ALTER TABLE bucket RENAME COLUMN provider TO family"}
 	}
-	ddl = append(ddl, "CREATE INDEX detail_kind ON detail(json_extract(CAST(line AS TEXT),'$.event'),at,id)", "PRAGMA user_version=2")
+	if version == 2 {
+		ddl = nil
+	} else {
+		ddl = append(ddl, "CREATE INDEX detail_kind ON detail(json_extract(CAST(line AS TEXT),'$.event'),at,id)")
+	}
+	ddl = append(ddl, "CREATE TABLE retention (id INTEGER PRIMARY KEY CHECK(id=1),days INTEGER NOT NULL CHECK(days IN (1,7,30)), paused INTEGER NOT NULL CHECK(paused IN (0,1)))", "INSERT INTO retention VALUES(1,30,0)", "PRAGMA user_version=3")
 	for _, q := range ddl {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return h.loadRetention(ctx)
 }
 
 // Only lifecycle facts with a stable identity deduplicate across delivery.
@@ -142,7 +152,7 @@ func (h *history) write(ctx context.Context, now time.Time, batch []logRecord) e
 	defer tx.Rollback()
 	cleanup := h.cleaned.IsZero() || now.Before(h.cleaned) || now.Sub(h.cleaned) >= time.Minute
 	if cleanup {
-		if err := expire(ctx, tx, now); err != nil {
+		if err := expire(ctx, tx, now, h.days); err != nil {
 			return err
 		}
 	}
@@ -151,7 +161,7 @@ func (h *history) write(ctx context.Context, now time.Time, batch []logRecord) e
 		return err
 	}
 	for _, r := range batch {
-		if err := storeRecord(ctx, tx, now, r); err != nil {
+		if err := storeRecord(ctx, tx, now, r, h.days, h.paused); err != nil {
 			return err
 		}
 	}
@@ -165,8 +175,8 @@ func (h *history) write(ctx context.Context, now time.Time, batch []logRecord) e
 	return nil
 }
 
-func storeRecord(ctx context.Context, tx *sql.Tx, now time.Time, r logRecord) error {
-	if r.Time.Before(now.Add(-30 * 24 * time.Hour)) {
+func storeRecord(ctx context.Context, tx *sql.Tx, now time.Time, r logRecord, days int, paused bool) error {
+	if r.Time.Before(now.Add(-time.Duration(days) * 24 * time.Hour)) {
 		return nil
 	}
 	at := r.Time.UnixMicro()
@@ -177,13 +187,13 @@ func storeRecord(ctx context.Context, tx *sql.Tx, now time.Time, r logRecord) er
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
-	if r.Trace != "" && !r.Time.Before(now.Add(-72*time.Hour)) {
+	if !paused && r.Trace != "" && !r.Time.Before(now.Add(-72*time.Hour)) {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO span VALUES(?,?,?,?,?)", r.EventID, at, r.Trace, r.Span, r.Parent); err != nil {
 			return err
 		}
 	}
 	r.Trace, r.Span, r.Parent = "", "", ""
-	if !r.Time.Before(now.Add(-7 * 24 * time.Hour)) {
+	if !paused && !r.Time.Before(now.Add(-7*24*time.Hour)) {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO detail VALUES(?,?,?,?)", r.EventID, at, r.Run, r.line()); err != nil {
 			return err
 		}
@@ -210,16 +220,16 @@ func storeRecord(ctx context.Context, tx *sql.Tx, now time.Time, r logRecord) er
 	return err
 }
 
-func expire(ctx context.Context, tx *sql.Tx, now time.Time) error {
+func expire(ctx context.Context, tx *sql.Tx, now time.Time, days int) error {
 	cutoff := now.Add(-48 * time.Hour).Truncate(time.Hour).Unix()
-	oldest := now.Add(-30 * 24 * time.Hour)
+	oldest := now.Add(-time.Duration(days) * 24 * time.Hour)
 	for _, q := range []struct {
 		sql    string
 		cutoff int64
 	}{
 		{"DELETE FROM receipt WHERE at<?", oldest.UnixMicro()},
-		{"DELETE FROM span WHERE at<?", now.Add(-72 * time.Hour).UnixMicro()},
-		{"DELETE FROM detail WHERE at<?", now.Add(-7 * 24 * time.Hour).UnixMicro()},
+		{"DELETE FROM span WHERE at<?", now.Add(-time.Duration(min(3, days)) * 24 * time.Hour).UnixMicro()},
+		{"DELETE FROM detail WHERE at<?", now.Add(-time.Duration(min(7, days)) * 24 * time.Hour).UnixMicro()},
 		{"DELETE FROM bucket WHERE at<?", oldest.Truncate(time.Hour).Unix()},
 		{"INSERT INTO bucket SELECT (at/3600)*3600,3600,event,outcome,family,usage,band,sum(n),sum(input),sum(output),sum(cached),sum(reasoning) FROM bucket WHERE resolution=60 AND at<? GROUP BY (at/3600),event,outcome,family,usage,band" + mergeBucket, cutoff},
 		{"DELETE FROM bucket WHERE resolution=60 AND at<?", cutoff},

@@ -73,7 +73,7 @@ func TestUpgradeKeepsCountersAndSeparatesToolClasses(t *testing.T) {
 	require.NoError(t, err)
 	now := time.Now().UTC()
 	require.NoError(t, h.write(t.Context(), now, []logRecord{historyFixture(t, now)}))
-	for _, q := range []string{"DROP INDEX detail_kind", "ALTER TABLE bucket RENAME COLUMN family TO provider", "PRAGMA user_version=1"} {
+	for _, q := range []string{"DROP TABLE retention", "DROP INDEX detail_kind", "ALTER TABLE bucket RENAME COLUMN family TO provider", "PRAGMA user_version=1"} {
 		_, err = h.db.ExecContext(t.Context(), q)
 		require.NoError(t, err)
 	}

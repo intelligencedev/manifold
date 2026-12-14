@@ -73,7 +73,11 @@ func (r *LogRecorder) Events(ctx context.Context, q EventQuery) (EventPage, erro
 	}
 	from := time.UnixMicro(b.asOf).Add(-windows[q.Window].period).UnixMicro()
 	h := r.history.Load()
-	page := EventPage{Events: make([]json.RawMessage, 0, q.Limit), Partial: h == nil || r.degraded.Load() || r.Dropped() > 0 || windows[q.Window].period > 7*24*time.Hour}
+	days := int(r.detailDays.Load())
+	if days == 0 {
+		days = 7
+	}
+	page := EventPage{Events: make([]json.RawMessage, 0, q.Limit), Partial: h == nil || r.degraded.Load() || r.Dropped() > 0 || windows[q.Window].period > time.Duration(days)*24*time.Hour}
 	var items []logRecord
 	if h != nil {
 		ctx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)

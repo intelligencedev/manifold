@@ -49,6 +49,7 @@ const (
 )
 
 type app struct {
+	frame                   *frameObserver
 	stopRuntime             context.CancelFunc
 	janitors                sync.WaitGroup
 	recorder                signals.Recorder

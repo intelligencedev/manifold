@@ -8,6 +8,7 @@ import (
 func newRouter(a *app) *http.ServeMux {
 	mux := http.NewServeMux()
 
+	a.registerLaunchRoutes(mux)
 	registerDocsRoutes(mux, a)
 	registerAuthRoutes(mux, a)
 	registerCoreAPIRoutes(mux, a)

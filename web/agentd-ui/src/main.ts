@@ -1,6 +1,8 @@
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import { VueQueryPlugin, QueryClient } from "@tanstack/vue-query";
+import { reportLaunch } from "@/api/launch";
+import { isDesktop } from "@/lib/native";
 import App from "./App.vue";
 import router from "./router";
 import "@fontsource/inter/latin-400.css";
@@ -64,3 +66,4 @@ onAssistantStop((sessionId) => {
 });
 
 app.mount("#app");
+if (isDesktop()) void reportLaunch(router.isReady());

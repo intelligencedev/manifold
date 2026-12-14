@@ -8,6 +8,7 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/durable"
 	sqlitep "manifold/internal/persistence/sqlite"
+	"manifold/internal/signals"
 )
 
 // NewManager opens the local database and builds every store on it. The
@@ -21,21 +22,28 @@ func NewManager(ctx context.Context, cfg config.DBConfig) (Manager, error) {
 type sqliteOpener func(context.Context, config.SQLiteConfig) (*sql.DB, error)
 
 func newManager(ctx context.Context, cfg config.DBConfig, open sqliteOpener) (Manager, error) {
+	finishOpen := signals.StartLaunchPhase(ctx, signals.PhaseLocalDatabase)
 	selected, err := resolveBackends(cfg)
 	if err != nil {
+		finishOpen(signals.ErrStorageUnavailable)
 		return Manager{}, err
 	}
 	var db *sql.DB
 	if selected.needsSQLite() {
 		if db, err = open(ctx, cfg.SQLite); err != nil {
+			finishOpen(signals.ErrStorageUnavailable)
 			return Manager{}, err
 		}
 	}
+	finishOpen("")
+	finishStores := signals.StartLaunchPhase(ctx, signals.PhaseMigrations)
 	m, err := buildStores(ctx, cfg, selected, db)
 	if err != nil {
+		finishStores(signals.ErrStorageUnavailable)
 		Manager{SQLite: db}.Close()
 		return Manager{}, err
 	}
+	finishStores("")
 	return m, nil
 }
 

@@ -5,11 +5,14 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/config"
+	"manifold/internal/signals"
+	"manifold/internal/signals/signalstest"
 )
 
 func TestResolveBackends(t *testing.T) {
@@ -115,7 +118,9 @@ func TestNewManagerClosesDatabaseOnFailure(t *testing.T) {
 			test.cfg.SQLite.Path = filepath.Join(t.TempDir(), "manifold.db")
 			var opened *sql.DB
 
-			m, err := newManager(t.Context(), test.cfg, func(ctx context.Context, cfg config.SQLiteConfig) (*sql.DB, error) {
+			rec := signalstest.New(t, nil)
+			launch := signals.NewLaunch(rec, time.Time{})
+			m, err := newManager(launch.Context(t.Context()), test.cfg, func(ctx context.Context, cfg config.SQLiteConfig) (*sql.DB, error) {
 				db, err := openSQLite(ctx, cfg)
 				require.NoError(t, err)
 				if test.prepare != nil {
@@ -126,6 +131,11 @@ func TestNewManagerClosesDatabaseOnFailure(t *testing.T) {
 			})
 
 			require.ErrorContains(t, err, test.want)
+			phases := signalstest.Of[signals.LaunchPhaseEnded](rec)
+			require.Len(t, phases, 2)
+			require.Equal(t, signals.OutcomeSuccess, phases[0].Outcome)
+			require.Equal(t, signals.PhaseMigrations, phases[1].Phase)
+			require.Equal(t, signals.OutcomeFailed, phases[1].Outcome)
 			assert.Equal(t, Manager{}, m)
 			require.NotNil(t, opened)
 			assert.ErrorContains(t, opened.Ping(), "database is closed")

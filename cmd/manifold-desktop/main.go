@@ -47,6 +47,7 @@ func startupFailureEvent(err error) string {
 }
 
 func run() error {
+	started := time.Now()
 	sandboxMode := flag.String("sandbox", "", "Sandbox mode for this launch: enforced | permissive | off (overrides MANIFOLD_SANDBOX_MODE and exec.sandbox.mode; immutable for the process)")
 	chrome := flag.Bool("connected-chrome", false, "Enable the local Chrome pairing panel for this launch")
 	flag.Parse()
@@ -67,6 +68,7 @@ func run() error {
 		lockDir: filepath.Join(configDir, "run"),
 		serve: func(lock *profile.Lock) error {
 			return serve(lock, serveOptions{
+				started:       started,
 				sandboxMode:   strings.TrimSpace(*sandboxMode),
 				chrome:        *chrome,
 				chromeDefault: chromeDefault,
@@ -77,6 +79,7 @@ func run() error {
 }
 
 type serveOptions struct {
+	started       time.Time
 	sandboxMode   string
 	chrome        bool
 	chromeDefault bool
@@ -237,6 +240,7 @@ func (h *host) startBackend(opts serveOptions) (string, error) {
 		return "", err
 	}
 	h.backend, err = agentd.Start(context.Background(), agentd.ServerOptions{
+		LaunchStartedAt:        opts.started,
 		LoopbackOnly:           true,
 		RandomPort:             true,
 		AccessToken:            accessToken,

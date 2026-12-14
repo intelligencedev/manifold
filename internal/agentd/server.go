@@ -19,10 +19,12 @@ import (
 	"manifold/internal/providerauth"
 	"manifold/internal/sandbox"
 	"manifold/internal/secrets"
+	"manifold/internal/signals"
 )
 
 // ServerOptions controls how a reusable Manifold HTTP server is started.
 type ServerOptions struct {
+	LaunchStartedAt        time.Time
 	PreferredPort          int
 	OpenBrowser            bool
 	LoopbackOnly           bool
@@ -80,12 +82,15 @@ func Start(ctx context.Context, opts ServerOptions) (*Server, error) {
 	}
 
 	serverCtx, cancel := context.WithCancel(ctx)
-	a, stopDiagnostics, err := initializeServerApp(serverCtx, opts)
+	a, launch, stopDiagnostics, err := initializeServerApp(serverCtx, opts)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
 
+	if launch != nil {
+		a.expectFrame(launch)
+	}
 	mux := newRouter(a)
 	if err := a.registerFrontend(mux); err != nil {
 		log.Error().Err(err).Msg("frontend registration failed")
@@ -109,6 +114,9 @@ func Start(ctx context.Context, opts ServerOptions) (*Server, error) {
 		listener, bindAddr, err = listenHTTP(port)
 	}
 	if err != nil {
+		if launch != nil {
+			launch.End(signals.ErrInternal)
+		}
 		cancel()
 		a.close()
 		stopDiagnosticsOnError(stopDiagnostics)
@@ -282,7 +290,33 @@ func applyDesktopDefaults(cfg *config.Config, opts ServerOptions) {
 	}
 }
 
-func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(context.Context) error, error) {
+func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signals.Launch, func(context.Context) error, error) {
+	recorder := observability.NewLogRecorder()
+	var launch *signals.Launch
+	if opts.SingleUser && opts.AccessToken != "" {
+		observability.InitLogger(config.DefaultLogPath(), "info")
+		launch = signals.NewLaunch(recorder, opts.LaunchStartedAt)
+		ctx = launch.Context(ctx)
+	}
+	var stop func(context.Context) error
+	shutdown := func(ctx context.Context) error {
+		err := recorder.Shutdown(ctx)
+		if stop != nil {
+			return errors.Join(err, stop(ctx))
+		}
+		if launch != nil {
+			observability.CloseLogger()
+		}
+		return err
+	}
+	failed := func(err error) (*app, *signals.Launch, func(context.Context) error, error) {
+		if launch != nil {
+			launch.End(signals.ErrUnknown)
+		}
+		stopDiagnosticsOnError(shutdown)
+		return nil, nil, nil, err
+	}
+	settings := signals.StartLaunchPhase(ctx, signals.PhaseSettings)
 	if err := loadEnv(); err != nil {
 		log.Debug().Err(err).Msg("no .env loaded")
 	}
@@ -303,22 +337,28 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 
 	cfg, err := config.LoadWithSandboxMode(opts.SandboxMode)
 	if err != nil {
-		return nil, nil, fmt.Errorf("agentd: load config: %w", err)
+		settings(signals.ErrSettingsInvalid)
+		return failed(fmt.Errorf("agentd: load config: %w", err))
 	}
 	// Resolve and freeze the sandbox mode once, before anything constructs
 	// tools, registries, or background workers. An invalid launch value fails
 	// startup here rather than warning and continuing in a different mode.
 	sandboxRes := cfg.Exec.Sandbox.Resolution
 	if err := sandbox.SetProcessSandboxMode(sandboxRes.Mode); err != nil {
-		return nil, nil, fmt.Errorf("agentd: sandbox mode: %w", err)
+		settings(signals.ErrSettingsInvalid)
+		return failed(fmt.Errorf("agentd: sandbox mode: %w", err))
 	}
 	sandbox.LogLaunch(sandboxRes)
 	ctx = sandbox.WithSandboxMode(ctx, sandboxRes.Mode)
+	settings("")
+	credentials := signals.StartLaunchPhase(ctx, signals.PhaseCredentialStore)
 	if opts.PrimaryCredentialStore != nil {
 		if err := hydratePrimaryCredential(&cfg, opts.PrimaryCredentialStore); err != nil {
-			return nil, nil, fmt.Errorf("agentd: load primary credential: %w", err)
+			credentials(signals.ErrCredentialStore)
+			return failed(fmt.Errorf("agentd: load primary credential: %w", err))
 		}
 	}
+	credentials("")
 	applyDesktopDefaults(&cfg, opts)
 	// Publish configured model metadata before anything budgets context: a model
 	// missing from the built-in table otherwise falls back to a conservative 32k
@@ -326,7 +366,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 	llm.SetContextWindowOverrides(cfg.Models.ContextWindows, cfg.Models.DefaultContextWindowTokens)
 
 	cfg.LogPath = resolveServerLogPath(cfg.LogPath, opts.SingleUser)
-	stopDiagnostics := startDiagnostics(ctx, &cfg)
+	stop = startDiagnostics(ctx, &cfg)
 
 	var providerAuth *providerauth.Manager
 	if opts.PrimaryCredentialStore != nil {
@@ -334,8 +374,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 	}
 	a, err := newApp(ctx, &cfg, providerAuth, opts.AccessToken)
 	if err != nil {
-		stopDiagnosticsOnError(stopDiagnostics)
-		return nil, nil, fmt.Errorf("agentd: initialize application: %w", err)
+		return failed(fmt.Errorf("agentd: initialize application: %w", err))
 	}
 	a.primaryCredentialStore = opts.PrimaryCredentialStore
 	a.providerAuth = providerAuth
@@ -344,12 +383,9 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 		a.chatTerminals = newChatTerminals(a)
 	}
 	a.mcpOAuthCompleted = opts.MCPOAuthCompleted
-	recorder := observability.NewLogRecorder()
 	a.recorder = recorder
-	return a, func(ctx context.Context) error {
-		drainErr := recorder.Shutdown(ctx)
-		return errors.Join(drainErr, stopDiagnostics(ctx))
-	}, nil
+	return a, launch, shutdown, nil
+
 }
 
 // resolveServerLogPath defaults desktop (single-user) servers to the persistent

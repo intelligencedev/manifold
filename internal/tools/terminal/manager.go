@@ -143,19 +143,17 @@ type session struct {
 	sandboxMode      config.SandboxMode
 	cleanup          func()
 
-	cmd         *exec.Cmd
-	pty         *os.File
-	pid         int
-	startedAt   time.Time
-	endedAt     *time.Time
-	lastUsed    time.Time
-	exitCode    *int
-	exitError   string
-	buffer      *outputBuffer
-	done        chan struct{}
-	stopOnce    sync.Once
-	cleanupOnce sync.Once
-	timer       *time.Timer
+	cmd       *exec.Cmd
+	pty       *os.File
+	pid       int
+	startedAt time.Time
+	endedAt   *time.Time
+	lastUsed  time.Time
+	exitCode  *int
+	exitError string
+	buffer    *outputBuffer
+	done      chan struct{}
+	stopOnce  sync.Once
 }
 
 type Manager struct {
@@ -169,9 +167,12 @@ type Manager struct {
 	idleTTL     time.Duration
 	bufferBytes int
 
-	sessions map[string]*session
-	closeCh  chan struct{}
-	closed   bool
+	sessions  map[string]*session
+	closeCh   chan struct{}
+	closed    bool
+	workers   sync.WaitGroup
+	closeOnce sync.Once
+	closeErr  error
 }
 
 func NewManager(cfg config.ExecConfig, workdir string) *Manager {
@@ -186,7 +187,7 @@ func NewManager(cfg config.ExecConfig, workdir string) *Manager {
 		sessions:    make(map[string]*session),
 		closeCh:     make(chan struct{}),
 	}
-	go m.reapLoop()
+	m.workers.Go(m.reapLoop)
 	return m
 }
 
@@ -297,16 +298,16 @@ func (m *Manager) Write(ctx context.Context, req WriteRequest) (WriteResult, err
 	if err != nil {
 		return WriteResult{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.endedAt != nil {
+	// File.Write serializes writes and may block behind a full PTY. Keep
+	// session state available to Stop, the reader and shutdown.
+	if !s.isRunning() {
 		return WriteResult{}, errors.New("terminal has exited")
 	}
 	n, err := s.pty.Write([]byte(req.Input))
 	if err != nil {
 		return WriteResult{}, err
 	}
-	s.lastUsed = time.Now().UTC()
+	s.touch(time.Now().UTC())
 	return WriteResult{OK: true, TerminalID: s.id, BytesWritten: n}, nil
 }
 
@@ -350,34 +351,24 @@ func (m *Manager) List(ctx context.Context) (ListResult, error) {
 	return ListResult{OK: true, Terminals: out}, nil
 }
 
+// Close stops admission before waiting for every session and the reaper.
+// Concurrent callers observe the same cleanup and the same error.
 func (m *Manager) Close() error {
-	m.mu.Lock()
-	if m.closed {
+	m.closeOnce.Do(func() {
+		m.mu.Lock()
+		m.closed = true
+		close(m.closeCh)
+		sessions := m.sessions
+		m.sessions = nil
 		m.mu.Unlock()
-		return nil
-	}
-	m.closed = true
-	close(m.closeCh)
-	sessions := make([]*session, 0, len(m.sessions))
-	for _, s := range m.sessions {
-		sessions = append(sessions, s)
-	}
-	m.sessions = make(map[string]*session)
-	m.mu.Unlock()
-
-	var firstErr error
-	for _, s := range sessions {
-		if s.isRunning() {
-			if err := m.stopSession(s, "kill", 0); err != nil && firstErr == nil {
-				firstErr = err
+		for _, s := range sessions {
+			if s.isRunning() {
+				m.closeErr = errors.Join(m.closeErr, m.stopSession(s, "kill", 0))
 			}
 		}
-		if s.pty != nil {
-			_ = s.pty.Close()
-		}
-		s.cleanupResources()
-	}
-	return firstErr
+		m.workers.Wait()
+	})
+	return m.closeErr
 }
 
 func (m *Manager) scope(ctx context.Context) (string, string, error) {
@@ -435,10 +426,6 @@ func (m *Manager) purgeExpiredLocked(now time.Time) {
 		}
 		if now.Sub(s.lastUsedAt()) > m.idleTTL {
 			delete(m.sessions, id)
-			if s.pty != nil {
-				_ = s.pty.Close()
-			}
-			s.cleanupResources()
 		}
 	}
 }
@@ -467,15 +454,25 @@ func (m *Manager) reapLoop() {
 }
 
 func (m *Manager) watchSession(s *session, slave *os.File, timeout time.Duration) {
-	s.timer = time.AfterFunc(timeout, func() {
-		s.mu.Lock()
-		s.exitError = "terminal runtime exceeded"
-		s.mu.Unlock()
-		_ = m.stopSession(s, "term", defaultStopGrace)
+	// Registration is serialized with Close by m.mu. The process waiter
+	// exclusively owns descriptor closure and the sandbox cleanup callback.
+	waited := make(chan struct{})
+	m.workers.Go(func() {
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		select {
+		case <-waited:
+			return
+		case <-timer.C:
+			s.mu.Lock()
+			s.exitError = "terminal runtime exceeded"
+			s.mu.Unlock()
+			_ = m.stopSession(s, "term", defaultStopGrace)
+		}
 	})
 	outputDone := make(chan struct{})
 	reading := make(chan struct{})
-	go func() {
+	m.workers.Go(func() {
 		defer close(outputDone)
 		buf := make([]byte, 4096)
 		close(reading)
@@ -485,7 +482,7 @@ func (m *Manager) watchSession(s *session, slave *os.File, timeout time.Duration
 				s.appendOutput(buf[:n])
 			}
 			if err != nil {
-				if !errors.Is(err, io.EOF) {
+				if !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrClosed) {
 					s.mu.Lock()
 					if s.exitError == "" {
 						s.exitError = err.Error()
@@ -495,22 +492,23 @@ func (m *Manager) watchSession(s *session, slave *os.File, timeout time.Duration
 				return
 			}
 		}
-	}()
-	go func() {
+	})
+	m.workers.Go(func() {
 		// Closing the parent's copy during Start can block the sole reader
 		// from ever draining a short-lived command on macOS. Conversely, a
 		// session leader may wait for the terminal to drain before Wait returns.
 		<-reading
 		_ = slave.Close()
 		err := s.cmd.Wait()
-		if s.timer != nil {
-			s.timer.Stop()
-		}
+		close(waited)
 		s.finish(err, outputDone)
 		_ = s.pty.Close()
-		s.cleanupResources()
+		<-outputDone
+		if s.cleanup != nil {
+			s.cleanup()
+		}
 		close(s.done)
-	}()
+	})
 }
 
 // Wait can return while the PTY reader is still copying the final bytes.
@@ -537,14 +535,6 @@ func (s *session) finish(err error, outputDone <-chan struct{}) {
 		s.exitError = err.Error()
 	}
 	s.mu.Unlock()
-}
-
-func (s *session) cleanupResources() {
-	s.cleanupOnce.Do(func() {
-		if s.cleanup != nil {
-			s.cleanup()
-		}
-	})
 }
 
 func (m *Manager) stopSession(s *session, signalName string, grace time.Duration) error {

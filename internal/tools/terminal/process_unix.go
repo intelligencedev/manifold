@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
 )
 
 // Return both ends so the manager can start the reader before closing the slave.
@@ -22,6 +23,9 @@ func startProcessPTY(cmd *exec.Cmd, rows, cols int) (*os.File, *os.File, error) 
 		return nil, nil, err
 	}
 	if err = pty.Setsize(master, &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)}); err == nil {
+		master, err = pollableMaster(master)
+	}
+	if err == nil {
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
 		err = cmd.Start()
@@ -32,6 +36,26 @@ func startProcessPTY(cmd *exec.Cmd, rows, cols int) (*os.File, *os.File, error) 
 		return nil, nil, err
 	}
 	return master, slave, nil
+}
+
+// On Darwin pty.Open wraps a blocking descriptor. Closing a blocking file
+// cannot interrupt a Read when a descendant still owns a slave. Register a
+// nonblocking descriptor with the Go poller after all terminal ioctls.
+func pollableMaster(master *os.File) (*os.File, error) {
+	if err := master.SetReadDeadline(time.Time{}); err == nil {
+		return master, nil
+	}
+	fd, err := unix.FcntlInt(master.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return master, err
+	}
+	if err = unix.SetNonblock(fd, true); err != nil {
+		_ = unix.Close(fd)
+		return master, err
+	}
+	polling := os.NewFile(uintptr(fd), master.Name())
+	_ = master.Close()
+	return polling, nil
 }
 
 func terminateProcess(cmd *exec.Cmd, signalName string, grace time.Duration, done <-chan struct{}) error {

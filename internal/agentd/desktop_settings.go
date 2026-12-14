@@ -36,6 +36,7 @@ type desktopSettings struct {
 }
 
 type settingsDocument struct {
+	Embedding   embeddingPreferences `json:"embedding,omitzero"`
 	Execution   executionPreferences `json:"execution,omitzero"`
 	BeforeSetup bool                 `json:"beforeSetup,omitempty"`
 	Version     int                  `json:"schemaVersion"`
@@ -173,6 +174,11 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 	if active.Revision == 0 {
 		return nil
 	}
+	if active.Embedding.Endpoint != "" {
+		instructions := cfg.Embedding.Instructions
+		cfg.Embedding = active.Embedding.config()
+		cfg.Embedding.Instructions = instructions
+	}
 	if next := active.Execution; next.Sandbox != "" {
 		if _, err := config.ApplySandboxModeOverride(&cfg.Exec, next.Sandbox, config.SandboxSourceDesktop); err != nil {
 			return errSetupInvalid
@@ -245,7 +251,7 @@ func (d *desktopSettings) commitOptions(expected uint64, client config.LLMClient
 	if !p.valid() {
 		return errSetupInvalid
 	}
-	next := settingsDocument{Version: 1, Revision: expected + 1, Imported: active.Imported, Primary: p, Execution: active.Execution}
+	next := settingsDocument{Version: 1, Revision: expected + 1, Imported: active.Imported, Primary: p, Execution: active.Execution, Embedding: active.Embedding}
 	intent := settingsIntent{Staged: p}
 	if previous.Revision != 0 && !previous.BeforeSetup {
 		intent.Retired = &previous.Primary

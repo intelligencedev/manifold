@@ -402,7 +402,13 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	resolveEmbeddingAPIKey(r.Context(), a.namedSecretsStore, &draft)
+	if a.desktopSettings == nil {
+		resolveEmbeddingAPIKey(r.Context(), a.namedSecretsStore, &draft)
+	} else {
+		instructions := draft.Embedding.Instructions
+		draft.Embedding = a.cfg.Embedding
+		draft.Embedding.Instructions = instructions
+	}
 	resolveZeroMemAPIKey(r.Context(), a.namedSecretsStore, &draft)
 	resolveSummaryAPIKey(r.Context(), a.namedSecretsStore, &draft)
 	summary, model, err := buildSummaryLLMWithAuth(&draft, a.httpClient, a.providerAuth)

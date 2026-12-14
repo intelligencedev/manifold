@@ -44,8 +44,11 @@ func (p executionPreferences) valid() bool {
 }
 
 func (doc settingsDocument) validExecution() bool {
+	if doc.Embedding != (embeddingPreferences{}) && !doc.Embedding.valid() {
+		return false
+	}
 	if doc.BeforeSetup {
-		return doc.Primary == (verifiedProvider{}) && doc.Execution.valid()
+		return doc.Primary == (verifiedProvider{}) && (doc.Execution.valid() || doc.Execution == (executionPreferences{}) && doc.Embedding.Endpoint != "")
 	}
 	return doc.Primary.valid() && (doc.Execution == (executionPreferences{}) || doc.Execution.valid())
 }
@@ -54,6 +57,11 @@ func (d *desktopSettings) commitExecution(expected uint64, prefs executionPrefer
 	if !prefs.valid() {
 		return errSetupInvalid
 	}
+	return d.commitPreferences(expected, func(doc *settingsDocument) { doc.Execution = prefs })
+}
+
+// Preferences share a revision and rollback generation with the primary provider.
+func (d *desktopSettings) commitPreferences(expected uint64, edit func(*settingsDocument)) error {
 	active, previous, err := d.load()
 	if err != nil {
 		return err
@@ -61,19 +69,20 @@ func (d *desktopSettings) commitExecution(expected uint64, prefs executionPrefer
 	if active != d.current || expected == ^uint64(0) {
 		return errStaleRevision
 	}
-	if active.Revision == expected+1 && active.Execution == prefs {
+	next := active
+	edit(&next)
+	if active.Revision == expected+1 && active == next {
 		return nil
 	}
 	if active.Revision != expected {
 		return errStaleRevision
 	}
-	if active.Execution == prefs {
+	if active == next {
 		return nil
 	}
-	next := active
 	next.Version = 1
 	next.Revision++
-	next.Execution = prefs
+
 	next.BeforeSetup = active.Primary.Provider == ""
 	// Only a displaced rollback revision can own credentials we may retire.
 	if previous.Primary.Provider != "" {

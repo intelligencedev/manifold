@@ -78,6 +78,7 @@ func applyAgentdSettingsYAML(root map[string]any, settings agentdSettings) {
 	settings = normalizeAgentdSettings(settings)
 
 	applyPrimaryLLMSettingsYAML(root, settings)
+	applyEmbeddingSettingsYAML(root, settings)
 	applyOtherSettingsYAML(root, settings)
 }
 
@@ -90,7 +91,7 @@ func applyOtherSettingsYAML(root map[string]any, settings agentdSettings) {
 	setNestedMapValue(root, []string{"requestInfoEnabled"}, true)
 	applyLexMinifySettingsYAML(root, settings)
 	applyPromptOverrideSettingsYAML(root, settings)
-	applyEmbeddingSettingsYAML(root, settings)
+	applyEmbeddingInstructionsYAML(root, settings)
 	applyRerankSettingsYAML(root, settings)
 	applyTimeoutSettingsYAML(root, settings)
 	applyExecSettingsYAML(root, settings)
@@ -197,6 +198,8 @@ func applyEmbeddingSettingsYAML(root map[string]any, settings agentdSettings) {
 	if len(settings.EmbedAPIHeaders) > 0 {
 		setNestedMapValue(root, []string{"embedding", "headers"}, settings.EmbedAPIHeaders)
 	}
+}
+func applyEmbeddingInstructionsYAML(root map[string]any, settings agentdSettings) {
 	if settings.EmbedInstructionMode != "" {
 		setNestedMapValue(root, []string{"embedding", "instructions", "mode"}, settings.EmbedInstructionMode)
 	}

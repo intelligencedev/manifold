@@ -87,6 +87,10 @@ func (a *app) projectDesktopProvider(settings *agentdSettings, cfg *config.Confi
 		settings.ProviderRevision = a.desktopSettings.current.Revision
 	}
 	settings.LLMAPIKey = ""
+	settings.EmbedAPIKey = ""
+	settings.EmbedAPIHeaders = nil
+	cfg.Embedding.APIKey = ""
+	cfg.Embedding.Headers = nil
 	cfg.LLMClient.OpenAI.ExtraHeaders = maskedHeaders(cfg.LLMClient.OpenAI.ExtraHeaders)
 	cfg.Summary.LLMClient.OpenAI.ExtraHeaders = maskedHeaders(cfg.Summary.LLMClient.OpenAI.ExtraHeaders)
 	if settings.ProviderRevision != 0 {

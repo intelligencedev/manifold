@@ -65,6 +65,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/browser/safari/health", a.safariHealthCheck)
 	mux.HandleFunc("/api/browser/settings", a.browserSettings)
 	mux.HandleFunc("/api/settings/execution", a.executionSettings)
+	mux.HandleFunc("/api/settings/embeddings", a.embeddingSettings)
 	mux.HandleFunc("/api/browser/session", a.browserSession)
 	mux.HandleFunc("/api/decisions/defaults", a.decisionDefaultsHandler())
 	mux.HandleFunc("/api/decisions/run", a.decisionRunHandler())

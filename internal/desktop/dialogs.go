@@ -67,6 +67,9 @@ func confirm(ctx context.Context, app *application.App, title, message, action s
 // button pressed. The last label is the default and the one Escape presses. It
 // returns "" when the dialog closes without a button or ctx ends first.
 func Ask(ctx context.Context, app *application.App, title, message string, labels ...string) string {
+	if ctx.Err() != nil || app == nil || len(labels) == 0 {
+		return ""
+	}
 	pressed := make(chan string, 1)
 	dialog := app.Dialog.Question().SetTitle(title).SetMessage(message)
 	for i, label := range labels {
@@ -84,6 +87,9 @@ func Ask(ctx context.Context, app *application.App, title, message string, label
 		// press runs no callback.
 		select {
 		case label := <-pressed:
+			if ctx.Err() != nil {
+				return ""
+			}
 			return label
 		default:
 			return ""
@@ -91,6 +97,9 @@ func Ask(ctx context.Context, app *application.App, title, message string, label
 	}
 	select {
 	case label := <-pressed:
+		if ctx.Err() != nil {
+			return ""
+		}
 		return label
 	case <-ctx.Done():
 		return ""

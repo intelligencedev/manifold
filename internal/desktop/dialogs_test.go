@@ -22,3 +22,11 @@ func TestChooseLegacySettingsRequiresWindowHost(t *testing.T) {
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, path)
 }
+
+func TestAbandonedQuestionNeverOpens(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	assert.Empty(t, Ask(ctx, nil, "Question", "Proceed?", "OK", "Cancel"))
+	assert.False(t, confirm(ctx, nil, "Question", "Proceed?", "OK"))
+}

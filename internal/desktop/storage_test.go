@@ -183,3 +183,22 @@ func TestStorageCheckRedactsExport(t *testing.T) {
 		assert.NotEmpty(t, f.last.Detail)
 	}
 }
+
+func TestStorageCheckResolvesActiveLocationOnEveryInspection(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "fresh.db")
+	var issue error
+	check := NewStorageCheck(nil, func() (string, error) { return path, issue })
+	got, err := check.CheckProfile(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, sqlite.StateMissing, got.State)
+	require.NoFileExists(t, path)
+	path = filepath.Join(t.TempDir(), "active.db")
+	createDatabase(t, path)
+	got, err = check.CheckProfile(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, sqlite.StateOK, got.State)
+	issue = os.ErrPermission
+	_, err = check.CheckProfile(t.Context())
+	require.ErrorIs(t, err, issue)
+}

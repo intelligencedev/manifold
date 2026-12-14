@@ -65,6 +65,7 @@ type app struct {
 	desktopSettings         *desktopSettings
 	summaryInstructions     atomic.Pointer[string]
 	ttsOverride             atomic.Pointer[config.TTSConfig]
+	sttOverride             atomic.Pointer[config.STTConfig]
 	decisionsOverride       atomic.Pointer[config.DecisionsConfig]
 	cfg                     *config.Config
 	primaryCredentialStore  PrimaryCredentialStore

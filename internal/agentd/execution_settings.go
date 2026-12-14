@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 
 	"manifold/internal/config"
 	"manifold/internal/desktopauth"
@@ -44,11 +45,14 @@ func (p executionPreferences) valid() bool {
 }
 
 func (doc settingsDocument) validExecution() bool {
+	if !doc.validSpeech() {
+		return false
+	}
 	if doc.Embedding != (embeddingPreferences{}) && !doc.Embedding.valid() {
 		return false
 	}
 	if doc.BeforeSetup {
-		return doc.Primary == (verifiedProvider{}) && (doc.Execution.valid() || doc.Execution == (executionPreferences{}) && doc.Embedding.Endpoint != "")
+		return doc.Primary == (verifiedProvider{}) && (doc.Execution.valid() || doc.Execution == (executionPreferences{}) && (doc.Embedding.Endpoint != "" || doc.Speech != nil || doc.Transcription != nil))
 	}
 	return doc.Primary.valid() && (doc.Execution == (executionPreferences{}) || doc.Execution.valid())
 }
@@ -66,18 +70,18 @@ func (d *desktopSettings) commitPreferences(expected uint64, edit func(*settings
 	if err != nil {
 		return err
 	}
-	if active != d.current || expected == ^uint64(0) {
+	if !reflect.DeepEqual(active, d.current) || expected == ^uint64(0) {
 		return errStaleRevision
 	}
 	next := active
 	edit(&next)
-	if active.Revision == expected+1 && active == next {
+	if active.Revision == expected+1 && reflect.DeepEqual(active, next) {
 		return nil
 	}
 	if active.Revision != expected {
 		return errStaleRevision
 	}
-	if active == next {
+	if reflect.DeepEqual(active, next) {
 		return nil
 	}
 	next.Version = 1

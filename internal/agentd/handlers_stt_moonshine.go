@@ -12,45 +12,51 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// moonshineHolder lazily loads the in-process pure-Go Moonshine STT engine once
-// per process; load failures are cached.
+// Loading and inference share the lock. A failed load can be retried without
+// restarting, and a settings change cannot close a model in use.
 type moonshineHolder struct {
-	once sync.Once
-	stt  *moonshine.STT
-	err  error
+	mu  sync.Mutex
+	dir string
+	stt *moonshine.STT
 }
 
-func (h *moonshineHolder) get(modelDir string) (*moonshine.STT, error) {
-	h.once.Do(func() {
-		h.stt, h.err = moonshine.New(modelDir)
-		if h.err == nil {
-			log.Info().
-				Str("backend", h.stt.BackendName()).
-				Str("model_dir", modelDir).
-				Msg("moonshine_stt_loaded")
-		}
-	})
-	return h.stt, h.err
-}
-
-func (h *moonshineHolder) close() {
-	if h != nil && h.stt != nil {
+func (h *moonshineHolder) getLocked(dir string) (*moonshine.STT, error) {
+	if h.stt != nil && h.dir == dir {
+		return h.stt, nil
+	}
+	next, err := moonshine.New(dir)
+	if err != nil {
+		return nil, err
+	}
+	if h.stt != nil {
 		h.stt.Close()
+	}
+	h.dir, h.stt = dir, next
+	return next, nil
+}
+func (h *moonshineHolder) close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stt != nil {
+		h.stt.Close()
+		h.stt = nil
 	}
 }
 
-// sttMoonshineResponse serves /stt entirely in-process: multipart WAV in,
-// OpenAI-transcription-shaped JSON {"text": ...} out. Mirrors the proxy path's
-// external contract so clients (Reachy bot, UI) cannot tell the engines apart.
-func (a *app) sttMoonshineResponse(w http.ResponseWriter, r *http.Request, data []byte) {
-	modelDir := strings.TrimSpace(a.cfg.STT.ModelDir)
+func (a *app) sttMoonshineResponse(w http.ResponseWriter, r *http.Request, data []byte, dir string) {
+	modelDir := strings.TrimSpace(dir)
 	if modelDir == "" {
 		http.Error(w, "stt.modelDir not configured for moonshine engine", http.StatusServiceUnavailable)
 		return
 	}
-	stt, err := a.moonshineSTT.get(modelDir)
+	a.moonshineSTT.mu.Lock()
+	defer a.moonshineSTT.mu.Unlock()
+	if r.Context().Err() != nil {
+		return
+	}
+	stt, err := a.moonshineSTT.getLocked(modelDir)
 	if err != nil {
-		log.Warn().Err(err).Str("model_dir", modelDir).Msg("moonshine_stt_load_failed")
+		log.Warn().Msg("moonshine_stt_load_failed")
 		http.Error(w, "moonshine stt engine failed to load", http.StatusServiceUnavailable)
 		return
 	}
@@ -61,7 +67,7 @@ func (a *app) sttMoonshineResponse(w http.ResponseWriter, r *http.Request, data 
 	}
 	text, err := stt.Transcribe(audio)
 	if err != nil {
-		log.Warn().Err(err).Msg("moonshine_stt_transcribe_failed")
+		log.Warn().Msg("moonshine_stt_transcribe_failed")
 		http.Error(w, "transcription failed", http.StatusInternalServerError)
 		return
 	}

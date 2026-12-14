@@ -1,0 +1,52 @@
+package agentd
+
+import (
+	"manifold/internal/config"
+	"manifold/internal/desktopauth"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestDesktopSpeechRevision(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	d, keys := profileFixture(t)
+	a := &app{singleUser: true, cfg: &config.Config{}, desktopSettings: d}
+	handler := desktopauth.Middleware("test", http.HandlerFunc(a.agentdConfigHandler()))
+	send := func(body string, code int) string {
+		t.Helper()
+		req := httptest.NewRequest("PATCH", "/api/config", strings.NewReader(body))
+		req.Header.Set(desktopauth.HeaderName, "test")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		require.Equal(t, code, w.Code)
+		require.NotContains(t, w.Body.String(), "private-token")
+		return w.Body.String()
+	}
+	send(`{"settingsRevision":0,"configPatch":{"stt":{"engine":"openai","baseURL":"https://user:private-token@fixture.invalid"}}}`, 400)
+	send(`{"settingsRevision":0,"configPatch":{"tts":{"engine":"openai","extraParams":{"nested":{"api_key":"private-token"}}}}}`, 400)
+	send(`{"settingsRevision":0,"configPatch":{"tts":{},"stt":{}}}`, 400)
+	send(`{"settingsRevision":0,"configPatch":{"tts":{"engine":"born","modelDir":"../relative"}}}`, 400)
+	require.Zero(t, d.current.Revision)
+	const speech = `{"settingsRevision":0,"configPatch":{"tts":{"engine":"born","voice":"M2","extraParams":{"seed":42}}}}`
+	require.Contains(t, send(speech, 200), `"settingsRevision":1`)
+	send(speech, 200)
+	require.Equal(t, "M2", a.speechConfig().Voice)
+	send(`{"settingsRevision":0,"configPatch":{"stt":{"engine":"openai"}}}`, 409)
+	require.Contains(t, send(`{"settingsRevision":1,"configPatch":{"stt":{"engine":"openai","model":"test-transcribe"}}}`, 200), "test-transcribe")
+	require.NoError(t, d.commit(2, testPrimary("key", "test")))
+	restored := &desktopSettings{dir: d.dir, keys: keys}
+	var cfg config.Config
+	require.NoError(t, restored.restore(&cfg))
+	require.Equal(t, "M2", cfg.TTS.Voice)
+	require.Equal(t, float64(42), cfg.TTS.ExtraParams["seed"])
+	require.Equal(t, "test-transcribe", cfg.STT.Model)
+	_, err := os.Stat(filepath.Join(d.dir, "config.yaml"))
+	require.ErrorIs(t, err, os.ErrNotExist)
+}

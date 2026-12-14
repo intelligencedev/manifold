@@ -44,6 +44,7 @@ type memoryPromptDefaults struct {
 }
 
 type agentdSettings struct {
+	SettingsRevision    uint64           `json:"settingsRevision"`
 	ProviderOptions     *providerOptions `json:"providerOptions,omitempty"`
 	ProviderRevision    uint64           `json:"providerRevision,omitempty"`
 	SummaryInstructions string           `json:"summaryInstructions"`
@@ -286,6 +287,18 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.desktopSettings != nil {
+		for name, patch := range payload.ConfigPatch {
+			group := normalizedConfigKey(name)
+			if group != "tts" && group != "stt" {
+				continue
+			}
+			if name != group || len(payload.ConfigPatch) != 1 || len(rawPayload) != 2 || rawPayload["settingsRevision"] == nil || string(rawPayload["settingsRevision"]) == "null" {
+				writeError(w, 400, fmt.Errorf("Save speech settings separately with their revision."))
+				return
+			}
+			a.saveSpeech(w, r, group, patch, payload.SettingsRevision)
+			return
+		}
 		// Changes to the primary selection go through the same verification command
 		// as onboarding. Other settings saves must not rewrite a legacy provider.
 		primary := a.cfg.LLMClient
@@ -615,6 +628,10 @@ func (a *app) currentAgentdSettings() agentdSettings {
 	cfg := *a.cfg
 	cfg.Decisions = a.decisionDefaults()
 	cfg.TTS = a.speechConfig()
+	cfg.STT = a.transcriptionConfig()
+	if a.desktopSettings != nil {
+		settings.SettingsRevision = a.desktopSettings.current.Revision
+	}
 	if shadow := a.shadowConfig; shadow != nil {
 		cfg.EvolvingMemory.ShadowWriteClassification = shadow.ShadowWriteClassification
 		cfg.Memory.Evolving.ShadowWriteClassification = shadow.ShadowWriteClassification

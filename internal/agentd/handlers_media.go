@@ -591,11 +591,12 @@ func (a *app) sttHandler() http.HandlerFunc {
 			return
 		}
 		// In-process pure-Go engine: no proxy.
-		if strings.EqualFold(strings.TrimSpace(a.cfg.STT.Engine), "moonshine") {
-			a.sttMoonshineResponse(w, r, data)
+		speech := a.transcriptionConfig()
+		if strings.EqualFold(strings.TrimSpace(speech.Engine), "moonshine") {
+			a.sttMoonshineResponse(w, r, data, speech.ModelDir)
 			return
 		}
-		reqURL, model, apiKey := a.sttEndpoint(r, userID)
+		reqURL, model, apiKey := a.sttEndpoint(r, userID, speech)
 		if reqURL == "" {
 			http.Error(w, "Select a transcription provider and check its credential in Settings.", 503)
 			return
@@ -739,8 +740,7 @@ func readSTTRawAudio(w http.ResponseWriter, r *http.Request, mediaType string) (
 	return data, true
 }
 
-func (a *app) sttEndpoint(r *http.Request, userID int64) (string, string, string) {
-	cfg := a.cfg.STT
+func (a *app) sttEndpoint(r *http.Request, userID int64, cfg config.STTConfig) (string, string, string) {
 	model := strings.TrimSpace(cfg.Model)
 	if model == "" {
 		model = "gpt-4o-mini-transcribe"

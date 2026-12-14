@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -36,13 +37,15 @@ type desktopSettings struct {
 }
 
 type settingsDocument struct {
-	Embedding   embeddingPreferences `json:"embedding,omitzero"`
-	Execution   executionPreferences `json:"execution,omitzero"`
-	BeforeSetup bool                 `json:"beforeSetup,omitempty"`
-	Version     int                  `json:"schemaVersion"`
-	Revision    uint64               `json:"revision"`
-	Imported    bool                 `json:"imported"`
-	Primary     verifiedProvider     `json:"primary"`
+	Speech        *config.TTSConfig    `json:"speech,omitempty"`
+	Transcription *config.STTConfig    `json:"transcription,omitempty"`
+	Embedding     embeddingPreferences `json:"embedding,omitzero"`
+	Execution     executionPreferences `json:"execution,omitzero"`
+	BeforeSetup   bool                 `json:"beforeSetup,omitempty"`
+	Version       int                  `json:"schemaVersion"`
+	Revision      uint64               `json:"revision"`
+	Imported      bool                 `json:"imported"`
+	Primary       verifiedProvider     `json:"primary"`
 }
 
 type verifiedProvider struct {
@@ -174,6 +177,12 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 	if active.Revision == 0 {
 		return nil
 	}
+	if active.Speech != nil {
+		cfg.TTS = *active.Speech
+	}
+	if active.Transcription != nil {
+		cfg.STT = *active.Transcription
+	}
 	if active.Embedding.Endpoint != "" {
 		instructions := cfg.Embedding.Instructions
 		cfg.Embedding = active.Embedding.config()
@@ -234,7 +243,7 @@ func (d *desktopSettings) commitOptions(expected uint64, client config.LLMClient
 	if err != nil {
 		return err
 	}
-	if active != d.current || active.Revision != expected || expected == ^uint64(0) {
+	if !reflect.DeepEqual(active, d.current) || active.Revision != expected || expected == ^uint64(0) {
 		return errStaleRevision
 	}
 	p := verifiedProvider{Provider: client.Provider, Model: client.ActiveModel(), Endpoint: client.ActiveBaseURL(), VerifiedAt: time.Now().UTC()}
@@ -251,7 +260,7 @@ func (d *desktopSettings) commitOptions(expected uint64, client config.LLMClient
 	if !p.valid() {
 		return errSetupInvalid
 	}
-	next := settingsDocument{Version: 1, Revision: expected + 1, Imported: active.Imported, Primary: p, Execution: active.Execution, Embedding: active.Embedding}
+	next := settingsDocument{Version: 1, Revision: expected + 1, Imported: active.Imported, Primary: p, Execution: active.Execution, Embedding: active.Embedding, Speech: active.Speech, Transcription: active.Transcription}
 	intent := settingsIntent{Staged: p}
 	if previous.Revision != 0 && !previous.BeforeSetup {
 		intent.Retired = &previous.Primary

@@ -348,6 +348,7 @@ export interface AgentdSettings {
   rerankModel: string;
   rerankInstruction: string;
   rerankApiKey: string;
+  rerankApiKeySecret?: string;
   rerankApiHeader: string;
   rerankApiHeaders: Record<string, string>;
   rerankPath: string;

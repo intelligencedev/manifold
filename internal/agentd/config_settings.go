@@ -33,6 +33,9 @@ func projectPrimaryLLMAgentdSettings(settings *agentdSettings, cfg *config.Confi
 	settings.LLMAPIKey = cfg.LLMClient.ActiveAPIKey()
 	settings.LLMBaseURL = cfg.LLMClient.ActiveBaseURL()
 	settings.MemoryEnabled = cfg.Memory.Enabled
+	projectLexMinify(settings, cfg)
+}
+func projectLexMinify(settings *agentdSettings, cfg *config.Config) {
 	settings.LexMinifyEnabled = cfg.LexMinify.Enabled
 	settings.LexMinifyLevel = cfg.LexMinify.Level
 	settings.LexMinifyZones = cfg.LexMinify.Zones

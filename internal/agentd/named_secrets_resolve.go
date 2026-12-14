@@ -119,6 +119,9 @@ func (a *app) resolveTTSAPIKey(ctx context.Context, userID int64, secretName str
 // namedSecretValue reads one secret, reporting only usable (present, non-empty)
 // values so callers can fall through to another owner or an inline default.
 func (a *app) namedSecretValue(ctx context.Context, userID int64, name string) (string, bool) {
+	if a.namedSecretsStore == nil {
+		return "", false
+	}
 	value, ok, err := a.namedSecretsStore.GetValue(ctx, userID, name)
 	if err != nil || !ok {
 		return "", false

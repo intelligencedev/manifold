@@ -86,6 +86,19 @@ func buildDatabaseDeps(ctx context.Context, cfg *config.Config, httpClient *http
 	// Must precede initAppTooling: the embedder and RAG service capture the
 	// embedding credential when they are constructed.
 	resolveEmbeddingAPIKey(ctx, mgr.NamedSecrets, cfg)
+	if cfg.Reranking.Enabled && cfg.Reranking.APIKeySecret != "" {
+		cfg.Reranking.APIKey = ""
+		if mgr.NamedSecrets != nil {
+			value, ok, err := mgr.NamedSecrets.GetValue(ctx, systemUserID, cfg.Reranking.APIKeySecret)
+			if err == nil && ok {
+				cfg.Reranking.APIKey = strings.TrimSpace(value)
+			}
+		}
+		if cfg.Reranking.APIKey == "" {
+			cfg.Reranking.Enabled = false
+			log.Warn().Msg("reranking_secret_unresolved")
+		}
+	}
 	resolveZeroMemAPIKey(ctx, mgr.NamedSecrets, cfg)
 	// The summary client captures its key when built, so resolve its secret
 	// (which needs the database) first.

@@ -1103,12 +1103,33 @@
               model-placeholder="qwen3-reranker-0.6b"
               path-placeholder="/v1/rerank"
               header-placeholder="Authorization"
-              @update:base-url="agentdSettings.rerankBaseUrl = $event"
+              @update:base-url="updateRankingDestination('rerankBaseUrl', $event)"
               @update:model="agentdSettings.rerankModel = $event"
-              @update:path="agentdSettings.rerankPath = $event"
-              @update:api-header="agentdSettings.rerankApiHeader = $event"
+              @update:path="updateRankingDestination('rerankPath', $event)"
+              @update:api-header="updateRankingDestination('rerankApiHeader', $event)"
               @update:api-key="agentdSettings.rerankApiKey = $event"
             >
+              <template v-if="appHost === 'desktop'" #apiKey>
+                <label for="ranking-secret" class="block text-sm">Reranking credential</label>
+                <select
+                  id="ranking-secret"
+                  v-model="agentdSettings.rerankApiKeySecret"
+                  :disabled="namedSecretsLoading"
+                  class="w-full rounded border border-border bg-surface px-3 py-2 text-sm"
+                >
+                  <option value="">No credential</option>
+                  <option v-if="missingRankingSecret" :value="agentdSettings.rerankApiKeySecret">
+                    {{ agentdSettings.rerankApiKeySecret }} (missing)
+                  </option>
+                  <option v-for="secret in namedSecrets" :key="secret.name" :value="secret.name">
+                    {{ secret.name }}
+                  </option>
+                </select>
+                <p class="text-xs text-subtle-foreground">
+                  Manage credentials in Secrets. Changes to the URL, path or header clear the selection.
+                  Restart to apply changes.
+                </p>
+              </template>
               <template #toggle>
                 <label class="col-span-3 flex items-center gap-2 text-sm">
                   <input
@@ -2222,7 +2243,7 @@ const sections: { key: SectionKey; label: string }[] = [
   { key: "embeddings", label: "Embeddings" },
   { key: "timeouts", label: "Timeouts & Safety" },
   ...(appHost === "desktop" ? [] : [{ key: "observability" as const, label: "Observability & Logging" }]),
-  { key: "web", label: "Search & Web" },
+  ...(appHost === "desktop" ? [] : [{ key: "web" as const, label: "Search & Web" }]),
   ...(appHost === "desktop" ? [] : [{ key: "databases" as const, label: "Databases" }]),
   { key: "runtime", label: "Runtime & Tools" },
   { key: "browser", label: "Browser" },
@@ -2286,6 +2307,19 @@ const summaryProviderOptions = computed(() => {
   if (selected && !names.includes(selected)) names.push(selected);
   return names.map((name) => ({ id: name, label: name, value: name }));
 });
+
+const missingRankingSecret = computed(() => {
+  const key = agentdSettings.value.rerankApiKeySecret;
+  return key && !namedSecrets.value.some((secret) => secret.name === key);
+});
+
+function updateRankingDestination(
+  key: "rerankBaseUrl" | "rerankPath" | "rerankApiHeader",
+  value: string,
+) {
+  agentdSettings.value[key] = value;
+  if (appHost === "desktop") agentdSettings.value.rerankApiKeySecret = "";
+}
 
 const summarySecretOptions = computed(() => {
   const options = [
@@ -2383,7 +2417,7 @@ watch(activeSection, (section, previous) => {
     section !== previous &&
     (section === "memory" ||
       section === "secrets" ||
-      section === "summarization")
+      section === "summarization" || section === "llm" || section === "embeddings")
   ) {
     void loadNamedSecrets();
   }
@@ -2404,7 +2438,7 @@ const sectionDescriptions: Record<SectionKey, string> = {
     "Override built-in prompt blocks while keeping custom orchestrator and specialist instructions additive.",
   embeddings:
     "Single embedding endpoint. Memory is one consumer; it applies whether or not memory is on.",
-  timeouts: "Global execution time limits and shell safety.",
+  timeouts: "Global execution time limits and shell safety. Restart to apply changes.",
   observability: "Telemetry export and logging verbosity.",
   web: "Search service integration exposed to tools/UI.",
   databases: "Primary, search, vector, and graph database connection settings.",
@@ -2435,6 +2469,9 @@ const matchingSections = computed(() => {
 function selectSection(key: SectionKey) {
   activeSection.value = key;
   sectionQuery.value = "";
+  if (appHost === "desktop" && route.query.section !== key) {
+    void router.replace({ name: "settings", query: { ...route.query, section: key } });
+  }
 }
 function openFirstResult() {
   const first = matchingSections.value[0];

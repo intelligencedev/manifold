@@ -291,3 +291,59 @@ func TestRejectUnreadablePreferenceBeforePublication(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(d.dir, pendingSettingsName))
 	require.Zero(t, d.current.Revision)
 }
+
+func TestDesktopRuntimeEdits(t *testing.T) {
+	a, send := preferenceFixture(t)
+	for _, field := range []string{
+		`"agentRunTimeoutSeconds":-1`, `"toolOutputTokenLimit":-2`, `"sandboxReadPaths":["../escape"]`, `"sandboxNetworkAllowedDomains":[""]`,
+		`"lexMinifyLevel":7`, `"blockBinaries":"path/to/bin"`, `"webSearxngUrl":"http://unused"`,
+		`"rerankApiKey":"private"`, `"rerankApiHeaders":{"X-Auth":"private"}`, `"rerankEnabled":true,"rerankBaseUrl":"http://remote.example","rerankModel":"model"`,
+		`"agentRunTimeoutSeconds":null`, `"sandboxNetworkEnabled":true,"unknown":false`,
+	} {
+		send(`{"settingsRevision":0,`+field+`}`, 400)
+	}
+	send(`{"settingsRevision":0,"sandboxNetworkEnabled":false,"blockBinaries":"blocked","sandboxNetworkAllowedDomains":["example.org"],"agentRunTimeoutSeconds":32,"maxCommandSeconds":3,"toolOutputTokenLimit":-1}`, 200)
+	send(`{"settingsRevision":1,"lexMinifyEnabled":true,"lexMinifyLevel":2}`, 200)
+	send(`{"settingsRevision":1,"sandboxNetworkEnabled":true}`, 409)
+	send(`{"settingsRevision":2,"sandboxNetworkAllowedDomains":[],"agentRunTimeoutSeconds":0}`, 200)
+	next := a.currentAgentdSettings()
+	require.False(t, *next.SandboxNetworkEnabled)
+	require.Equal(t, 3, next.MaxCommandSeconds)
+	require.Equal(t, 0, next.AgentRunTimeoutSeconds)
+	require.Equal(t, -1, next.ToolOutputTokenLimit)
+	require.True(t, next.LexMinifyEnabled)
+	require.Empty(t, next.SandboxNetworkAllowedDomains)
+	require.NotEqual(t, 3, a.cfg.Exec.MaxCommandSeconds)
+	d := a.desktopSettings
+	fresh := desktopSettings{dir: d.dir, keys: d.keys}
+	cfg := config.Config{AgentRunTimeoutSeconds: 5}
+	cfg.Exec.Sandbox.Network.AllowedDomains = []string{"old"}
+	require.NoError(t, fresh.restore(&cfg))
+	require.Equal(t, 3, cfg.Exec.MaxCommandSeconds)
+	require.Equal(t, 0, cfg.AgentRunTimeoutSeconds)
+	require.Equal(t, []string{"blocked"}, cfg.Exec.BlockBinaries)
+	require.Empty(t, cfg.Exec.Sandbox.Network.AllowedDomains)
+	require.True(t, cfg.LexMinify.Enabled)
+}
+
+func TestDesktopReranking(t *testing.T) {
+	a, send := preferenceFixture(t)
+	a.namedSecretsStore = newTestSecretsStore(t, "rank", "private")
+	a.cfg.Reranking.APIKey = "old-private"
+	a.cfg.Reranking.Headers = map[string]string{"Private": "secret"}
+	send(`{"settingsRevision":0,"rerankEnabled":true,"rerankApiKeySecret":"rank","rerankBaseUrl":"https://example.org","rerankModel":"rank-model","rerankPath":"/v1/rerank","rerankApiHeader":"Authorization"}`, 200)
+	next := a.currentAgentdSettings()
+	require.Equal(t, "https://example.org", next.RerankBaseURL)
+	require.Empty(t, next.RerankAPIKey)
+	require.Empty(t, next.RerankAPIHeaders)
+	send(`{"settingsRevision":1,"rerankBaseUrl":"https://other.example"}`, 400)
+	d := a.desktopSettings
+	raw, err := os.ReadFile(filepath.Join(d.dir, settingsName))
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "private")
+	fresh := desktopSettings{dir: d.dir, keys: d.keys}
+	var cfg config.Config
+	require.NoError(t, fresh.restore(&cfg))
+	require.Equal(t, "rank-model", cfg.Reranking.Model)
+	require.Empty(t, cfg.Reranking.APIKey)
+}

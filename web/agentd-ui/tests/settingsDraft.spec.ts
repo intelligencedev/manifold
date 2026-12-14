@@ -180,3 +180,31 @@ it("isolates summary changes and binds the credential to the provider", async ()
   expect(model.agentdSuccess.value).toContain("unsaved");
   scope.stop();
 });
+
+it("keeps terminal limits off the ranking request and sends only edits", async () => {
+  const { scope, model } = await fixture();
+  model.agentdSettings.value.rerankBaseUrl = "https://rank.example";
+  model.agentdSettings.value.maxTerminalSessions = 6;
+  api.updateAgentdSettings.mockResolvedValueOnce({
+    settingsRevision: 5,
+    rerankBaseUrl: "https://rank.example",
+  });
+  await model.saveAgentdSettings();
+  expect(api.updateAgentdSettings).toHaveBeenLastCalledWith({
+    settingsRevision: 4,
+    rerankBaseUrl: "https://rank.example",
+    rerankApiKeySecret: "",
+  });
+  expect(model.agentdSettings.value.maxTerminalSessions).toBe(6);
+  api.updateAgentdSettings.mockResolvedValueOnce({
+    settingsRevision: 6,
+    maxTerminalSessions: 6,
+  });
+  await model.saveAgentdSettings();
+  expect(api.updateAgentdSettings).toHaveBeenLastCalledWith({
+    settingsRevision: 5,
+    maxTerminalSessions: 6,
+  });
+  expect(model.agentdSuccess.value).toContain("Restart");
+  scope.stop();
+});

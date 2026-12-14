@@ -213,29 +213,50 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
           { ...saved, ...summary },
         );
       }
+      const rankingKeys = Object.keys(edited).filter(
+        (key) =>
+          key.startsWith("rerank") &&
+          key !== "rerankApiKey" &&
+          key !== "rerankApiHeaders",
+      ) as (keyof AgentdSettings)[];
+      if (rankingKeys.length) {
+        const ranking: Partial<AgentdSettings> = Object.fromEntries(
+          rankingKeys.map((key) => [key, edited[key]]),
+        );
+        if (
+          "rerankBaseUrl" in ranking ||
+          "rerankPath" in ranking ||
+          "rerankApiHeader" in ranking
+        )
+          ranking.rerankApiKeySecret = payload.rerankApiKeySecret || "";
+        const pending = Object.keys(edited).some(
+          (key) => !key.startsWith("rerank"),
+        );
+        return persist(
+          { ...ranking, settingsRevision: saved.settingsRevision },
+          "Reranking saved. Restart to apply changes." +
+            (pending ? " Other edits are still unsaved." : ""),
+          { ...saved, ...ranking },
+        );
+      }
+      delete edited.summaryTokenBudget;
+      if (!Object.keys(edited).length) {
+        agentdSuccess.value = "No unsaved changes.";
+        return;
+      }
+      return persist(
+        { ...edited, settingsRevision: saved.settingsRevision },
+        "Settings saved. Restart to apply changes.",
+        payload,
+      );
     }
     const changes: Partial<AgentdSettings> =
       Object.keys(edited).length === 1 && "summaryInstructions" in edited
         ? edited
         : { ...payload };
     if (!("summaryInstructions" in edited)) delete changes.summaryInstructions;
-    if (
-      appHost === "desktop" ||
-      sandboxModeSelection.value === savedSandboxModeSelection.value
-    )
+    if (sandboxModeSelection.value === savedSandboxModeSelection.value)
       delete changes.sandboxModePending;
-    if (appHost === "desktop") {
-      for (const { key } of promptOverrideFields) delete changes[key];
-      delete changes.memoryEnabled;
-      delete changes.otelExporterOtlpEndpoint;
-      delete changes.otelServiceName;
-      delete changes.environment;
-      for (const key of Object.keys(changes) as (keyof AgentdSettings)[]) {
-        if (key.startsWith("summary") || key.startsWith("openaiSummary"))
-          delete changes[key];
-      }
-      delete changes.serviceVersion;
-    }
     delete changes.serverConfig;
     delete changes.configSource;
     delete changes.configPatch;

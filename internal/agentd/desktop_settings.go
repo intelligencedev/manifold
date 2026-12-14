@@ -46,6 +46,8 @@ type desktopSettings struct {
 }
 
 type settingsDocument struct {
+	Tuning         *launchTuning             `json:"tuning,omitempty"`
+	Ranking        *rankingPreferences       `json:"ranking,omitempty"`
 	Summary        *summaryPreferences       `json:"summary,omitempty"`
 	Runtime        config.RuntimePreferences `json:"runtime,omitzero"`
 	Prompts        *promptPreferences        `json:"prompts,omitempty"`
@@ -220,6 +222,14 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 	}
 	if err := cfg.ApplyRuntime(active.Runtime); err != nil {
 		return errSetupInvalid
+	}
+	if active.Tuning != nil {
+		if err := active.Tuning.apply(cfg); err != nil {
+			return err
+		}
+	}
+	if active.Ranking != nil {
+		cfg.Reranking = active.Ranking.config()
 	}
 	if active.Prompts != nil {
 		active.Prompts.apply(cfg)

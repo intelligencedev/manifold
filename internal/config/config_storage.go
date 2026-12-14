@@ -147,15 +147,16 @@ type EmbeddingConfig struct {
 
 // RerankingConfig configures the optional reranking service endpoint.
 type RerankingConfig struct {
-	Enabled     bool              `yaml:"enabled" json:"enabled"`
-	BaseURL     string            `yaml:"baseURL" json:"baseURL"`
-	Model       string            `yaml:"model" json:"model"`
-	Instruction string            `yaml:"instruction" json:"instruction"` // optional query-side instruction
-	APIKey      string            `yaml:"apiKey" json:"apiKey"`
-	APIHeader   string            `yaml:"apiHeader" json:"apiHeader"` // e.g., "Authorization"
-	Headers     map[string]string `yaml:"headers" json:"headers"`     // optional additional headers
-	Path        string            `yaml:"path" json:"path"`           // default: /v1/rerank
-	Timeout     int               `yaml:"timeoutSeconds" json:"timeoutSeconds"`
+	APIKeySecret string            `yaml:"-" json:"apiKeySecret,omitempty"`
+	Enabled      bool              `yaml:"enabled" json:"enabled"`
+	BaseURL      string            `yaml:"baseURL" json:"baseURL"`
+	Model        string            `yaml:"model" json:"model"`
+	Instruction  string            `yaml:"instruction" json:"instruction"` // optional query-side instruction
+	APIKey       string            `yaml:"apiKey" json:"apiKey"`
+	APIHeader    string            `yaml:"apiHeader" json:"apiHeader"` // e.g., "Authorization"
+	Headers      map[string]string `yaml:"headers" json:"headers"`     // optional additional headers
+	Path         string            `yaml:"path" json:"path"`           // default: /v1/rerank
+	Timeout      int               `yaml:"timeoutSeconds" json:"timeoutSeconds"`
 }
 
 // MagmaConfig configures optional multi-graph agentic memory.

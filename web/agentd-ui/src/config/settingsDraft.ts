@@ -68,6 +68,7 @@ const defaultAgentdSettings: AgentdSettings = {
   rerankModel: "qwen3-reranker-0.6b",
   rerankInstruction: "Classify whether the document matches the query topic",
   rerankApiKey: "",
+  rerankApiKeySecret: "",
   rerankApiHeader: "Authorization",
   rerankApiHeaders: {},
   rerankPath: "/v1/rerank",

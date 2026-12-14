@@ -555,3 +555,56 @@ test("Runtime saves tool defaults separately from code quality and workspace", a
     .poll(() => changes[1])
     .toEqual({ settingsRevision: 9, configPatch: { codeQA } });
 });
+
+test("desktop limits and reranking save only active edits", async ({
+  page,
+}) => {
+  const path = "/settings?section=embeddings";
+  await useDesktop(page, "/settings*");
+  const changes: unknown[] = [];
+  const values = {
+    settingsRevision: 3,
+    rerankApiKeySecret: "key",
+    rerankBaseUrl: "https://previous.example",
+    rerankModel: "ranker",
+    agentRunTimeoutSeconds: 20,
+  };
+  await page.route("**/api/secrets", (route) =>
+    route.fulfill({ json: [{ name: "key", hasValue: true }] }),
+  );
+  await page.route("**/api/config/agentd", async (route) => {
+    if (route.request().method() !== "GET") {
+      const edit = route.request().postDataJSON();
+      changes.push(edit);
+      Object.assign(values, edit);
+      values.settingsRevision++;
+    }
+    await route.fulfill({ json: values });
+  });
+  await page.goto(path);
+  const save = page.getByRole("button", { name: "Save Changes", exact: true });
+  await expect(page.locator("#rerank-key")).toHaveCount(0);
+  const credential = page.getByLabel("Reranking credential");
+  await expect(credential).toHaveValue("key");
+  await page.locator("#rerank-base").fill("https://rank.example");
+  await expect(credential).toHaveValue("");
+  await save.click();
+  await expect
+    .poll(() => changes[0])
+    .toEqual({
+      settingsRevision: 3,
+      rerankBaseUrl: "https://rank.example",
+      rerankApiKeySecret: "",
+    });
+  await page
+    .getByRole("button", { name: "Timeouts & Safety", exact: true })
+    .click();
+  await expect(page).toHaveURL(/section=timeouts/);
+  await page.locator("#timeout-agent").fill("31");
+  await save.click();
+  await expect
+    .poll(() => changes[1])
+    .toEqual({ settingsRevision: 4, agentRunTimeoutSeconds: 31 });
+  await page.reload();
+  await expect(page.locator("#timeout-agent")).toHaveValue("31");
+});

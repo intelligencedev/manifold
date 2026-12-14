@@ -130,14 +130,15 @@ type agentdSettings struct {
 	EmbedEvolvingMemoryQueryInstruction string            `json:"embedEvolvingMemoryQueryInstruction"`
 	EmbedTransitQueryInstruction        string            `json:"embedTransitQueryInstruction"`
 
-	RerankEnabled     bool              `json:"rerankEnabled"`
-	RerankBaseURL     string            `json:"rerankBaseUrl"`
-	RerankModel       string            `json:"rerankModel"`
-	RerankInstruction string            `json:"rerankInstruction"`
-	RerankAPIKey      string            `json:"rerankApiKey"`
-	RerankAPIHeader   string            `json:"rerankApiHeader"`
-	RerankAPIHeaders  map[string]string `json:"rerankApiHeaders"`
-	RerankPath        string            `json:"rerankPath"`
+	RerankAPIKeySecret string            `json:"rerankApiKeySecret"`
+	RerankEnabled      bool              `json:"rerankEnabled"`
+	RerankBaseURL      string            `json:"rerankBaseUrl"`
+	RerankModel        string            `json:"rerankModel"`
+	RerankInstruction  string            `json:"rerankInstruction"`
+	RerankAPIKey       string            `json:"rerankApiKey"`
+	RerankAPIHeader    string            `json:"rerankApiHeader"`
+	RerankAPIHeaders   map[string]string `json:"rerankApiHeaders"`
+	RerankPath         string            `json:"rerankPath"`
 
 	AgentRunTimeoutSeconds  int `json:"agentRunTimeoutSeconds"`
 	StreamRunTimeoutSeconds int `json:"streamRunTimeoutSeconds"`
@@ -360,6 +361,12 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, errSetupInvalid)
 			return
 		}
+		if rankingEdit(rawPayload) {
+			a.saveDesktopRanking(w, r, rawPayload, payload.SettingsRevision)
+		} else {
+			a.saveLaunchTuning(w, r, rawPayload, payload.SettingsRevision)
+		}
+		return
 	}
 	if _, ok := rawPayload["summaryInstructions"]; ok && len(rawPayload) == 1 {
 		value := normalizedSummaryInstructions(payload.SummaryInstructions)
@@ -471,13 +478,7 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if a.desktopSettings == nil {
-		resolveEmbeddingAPIKey(r.Context(), a.namedSecretsStore, &draft)
-	} else {
-		instructions := draft.Embedding.Instructions
-		draft.Embedding = a.cfg.Embedding
-		draft.Embedding.Instructions = instructions
-	}
+	resolveEmbeddingAPIKey(r.Context(), a.namedSecretsStore, &draft)
 	resolveZeroMemAPIKey(r.Context(), a.namedSecretsStore, &draft)
 	resolveSummaryAPIKey(r.Context(), a.namedSecretsStore, &draft)
 	summary, model, err := buildSummaryLLMWithAuth(&draft, a.httpClient, a.providerAuth)
@@ -493,11 +494,6 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 	persisted := payload
 	publish := func() error {
 		return editSettingsYAML(&draft, func(root map[string]any) {
-			if a.desktopSettings != nil {
-				persisted.LogPath, persisted.LogLevel = "", ""
-				applyOtherSettingsYAML(root, persisted)
-				return
-			}
 			if !sameProviderEndpoint(a.cfg.LLMClient, draft.LLMClient) {
 				block := draft.LLMClient.Backend()
 				deleteNestedMapValue(root, []string{"llm_client", block, "extraHeaders"})
@@ -510,11 +506,7 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			applyAgentdSettingsYAML(root, persisted)
 		})
 	}
-	if a.desktopSettings != nil {
-		err = publish()
-	} else {
-		err = commitSetup(a.primaryCredentialStore, draft.LLMClient, publish)
-	}
+	err = commitSetup(a.primaryCredentialStore, draft.LLMClient, publish)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("could not save settings. Check storage and retry"))
 		return
@@ -538,9 +530,7 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			a.engine.Model = resolveLLMClientModel(draft.LLMClient)
 		}
 	}
-	if a.desktopSettings == nil {
-		a.publishSummaryInstructions(normalizedSummaryInstructions(payload.SummaryInstructions))
-	}
+	a.publishSummaryInstructions(normalizedSummaryInstructions(payload.SummaryInstructions))
 	if err := a.refreshSummaryRuntime(summary, model); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("refresh summary runtime: %w", err))
 		return
@@ -1046,6 +1036,18 @@ func (a *app) projectLaunchSettings(settings *agentdSettings, cfg *config.Config
 	}
 	// All published panels have passed the same validation on write and load.
 	_ = cfg.ApplyRuntime(a.desktopSettings.current.Runtime)
+	if t := a.desktopSettings.current.Tuning; t != nil {
+		_ = t.apply(cfg)
+		projectLexMinify(settings, cfg)
+		projectRuntimeAgentdSettings(settings, cfg)
+		projectEmbeddingAgentdSettings(settings, cfg)
+	}
+	if ranking := a.desktopSettings.current.Ranking; ranking != nil {
+		cfg.Reranking = ranking.config()
+	}
+	cfg.Reranking.APIKey, cfg.Reranking.Headers = "", nil
+	projectRerankAgentdSettings(settings, cfg)
+	settings.RerankAPIKeySecret = cfg.Reranking.APIKeySecret
 	if len(cfg.ToolAllowList) == 0 {
 		cfg.ToolAllowList = config.DefaultAgentToolAllowList()
 	}

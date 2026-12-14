@@ -308,6 +308,12 @@ const focusedFields: SettingField[] = [
     section: "embeddings",
   },
   {
+    key: "rerankApiKeySecret",
+    configPath: "agentdSettings.rerankApiKeySecret",
+    channel: "focused",
+    section: "embeddings",
+  },
+  {
     key: "rerankInstruction",
     configPath: "agentdSettings.rerankInstruction",
     channel: "focused",

@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"manifold/internal/desktopauth"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -288,8 +290,16 @@ func TestDesktopVerifiedRevisionAndRelaunch(t *testing.T) {
 	}
 	rr = httptest.NewRecorder()
 	fresh.agentdConfigHandler()(rr, httptest.NewRequest(http.MethodPut, "/api/config/agentd", strings.NewReader(`{"memoryEnabled":false}`)))
+	require.Equal(t, http.StatusForbidden, rr.Code)
+	// Saving unrelated preferences after relaunch must not create a YAML file
+	// or serialize the restored primary credential.
+	rr = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPatch, "/api/config/agentd", strings.NewReader(`{"settingsRevision":2,"lexMinifyLevel":3}`))
+	req.Header.Set(desktopauth.HeaderName, "fixture")
+	desktopauth.Middleware("fixture", fresh.agentdConfigHandler()).ServeHTTP(rr, req)
 	require.Equal(t, http.StatusOK, rr.Code)
-	raw, err := os.ReadFile(fresh.cfg.ConfigPath)
+	require.NoFileExists(t, fresh.cfg.ConfigPath)
+	raw, err := os.ReadFile(filepath.Join(d.dir, settingsName))
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "fixture-secret")
 	require.Equal(t, "second", fresh.cfg.LLMClient.ActiveModel())

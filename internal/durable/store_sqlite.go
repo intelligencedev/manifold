@@ -399,26 +399,36 @@ func (s *SQLiteStore) appendTaskEvent(ctx context.Context, taskID string, eventK
 	if err := s.Init(ctx); err != nil {
 		return Event{}, err
 	}
-	payloadBytes, err := json.Marshal(nonNilMap(payload))
-	if err != nil {
-		return Event{}, err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Event{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// Acquire SQLite's write lock before sequence allocation so concurrent
+	// appenders cannot both compute the same MAX(sequence)+1 for this task.
+	if _, err := tx.ExecContext(ctx, `UPDATE durable_tasks SET updated_at = updated_at WHERE id = ?`, taskID); err != nil {
+		return Event{}, err
+	}
+	ev, err := sqliteAppendTaskEvent(ctx, tx, taskID, eventKey, name, payload)
+	if err != nil {
+		return Event{}, err
+	}
+	return ev, tx.Commit()
+}
+
+// The caller owns the transaction and has already acquired the write lock.
+// A terminal event, its outbox record and any parent wakes commit together.
+func sqliteAppendTaskEvent(ctx context.Context, tx *sql.Tx, taskID, eventKey, name string, payload map[string]any) (Event, error) {
+	payloadBytes, err := json.Marshal(nonNilMap(payload))
+	if err != nil {
+		return Event{}, err
+	}
 	var queue string
 	if err := tx.QueryRowContext(ctx, `SELECT queue FROM durable_tasks WHERE id = ?`, taskID).Scan(&queue); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Event{}, ErrTaskNotFound
 		}
-		return Event{}, err
-	}
-	// Acquire SQLite's write lock before sequence allocation so concurrent
-	// appenders cannot both compute the same MAX(sequence)+1 for this task.
-	if _, err := tx.ExecContext(ctx, `UPDATE durable_tasks SET updated_at = updated_at WHERE id = ?`, taskID); err != nil {
 		return Event{}, err
 	}
 	if eventKey != "" {
@@ -427,7 +437,7 @@ func (s *SQLiteStore) appendTaskEvent(ctx context.Context, taskID string, eventK
 			return Event{}, err
 		}
 		if ok {
-			return existing, tx.Commit()
+			return existing, nil
 		}
 	}
 	var seq int64
@@ -441,19 +451,9 @@ RETURNING id, COALESCE(task_id,''), queue, name, sequence, event_key, payload, o
 `, taskID, queue, strings.TrimSpace(name), seq, eventKey, string(payloadBytes), time.Now().UTC())
 	ev, err := scanEvent(row)
 	if err != nil {
-		if eventKey != "" && strings.Contains(strings.ToLower(err.Error()), "constraint") {
-			existing, ok, scanErr := sqliteTaskEventByKey(ctx, tx, taskID, eventKey)
-			if scanErr != nil || !ok {
-				return Event{}, scanErr
-			}
-			return existing, tx.Commit()
-		}
 		return Event{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO durable_outbox(task_id, event_id, topic, payload, created_at) VALUES(?, ?, ?, ?, ?)`, taskID, ev.ID, name, string(payloadBytes), time.Now().UTC()); err != nil {
-		return Event{}, err
-	}
-	if err := tx.Commit(); err != nil {
 		return Event{}, err
 	}
 	return ev, nil
@@ -647,10 +647,13 @@ WHERE id = ? AND status = 'running'
 	if _, err := tx.ExecContext(ctx, `UPDATE durable_runs SET status = 'completed', completed_at = ? WHERE id = ? AND task_id = ?`, now, runID, taskID); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if _, err := sqliteAppendTaskEvent(ctx, tx, taskID, "", "task_completed", map[string]any{"result": json.RawMessage(nullJSON(result))}); err != nil {
 		return err
 	}
-	return s.AppendCompletionEvent(ctx, taskID, "task_completed", result)
+	if err := sqliteWakeChildWaits(ctx, tx, taskID, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // sqliteRejectedWriteError explains why an attempt-guarded update matched no
@@ -670,12 +673,6 @@ func sqliteRejectedWriteError(ctx context.Context, tx *sql.Tx, taskID string) er
 	}
 }
 
-func (s *SQLiteStore) AppendCompletionEvent(ctx context.Context, taskID, name string, result json.RawMessage) error {
-	payload := map[string]any{"result": json.RawMessage(nullJSON(result))}
-	_, err := s.AppendTaskEvent(ctx, taskID, name, payload)
-	return err
-}
-
 func (s *SQLiteStore) FailTask(ctx context.Context, taskID, runID string, failure json.RawMessage, errText string, nextAttemptAt time.Time) error {
 	if err := s.Init(ctx); err != nil {
 		return err
@@ -687,7 +684,18 @@ func (s *SQLiteStore) FailTask(ctx context.Context, taskID, runID string, failur
 	defer func() { _ = tx.Rollback() }()
 	var attempt int
 	var rawPolicy []byte
-	if err := tx.QueryRowContext(ctx, `SELECT attempt, retry_policy FROM durable_tasks WHERE id = ?`, taskID).Scan(&attempt, &rawPolicy); err != nil {
+	err = tx.QueryRowContext(ctx, `
+UPDATE durable_tasks SET updated_at = updated_at
+WHERE id = ? AND status = 'running'
+  AND EXISTS (
+	SELECT 1 FROM durable_runs r
+	WHERE r.id = ? AND r.task_id = durable_tasks.id AND r.status = 'running'
+  )
+RETURNING attempt, retry_policy`, taskID, runID).Scan(&attempt, &rawPolicy)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sqliteRejectedWriteError(ctx, tx, taskID)
+	}
+	if err != nil {
 		return err
 	}
 	var policy RetryPolicy
@@ -711,6 +719,14 @@ WHERE id = ?`, status, string(nullJSON(failure)), errText, availableAt, now, com
 	if _, err := tx.ExecContext(ctx, `UPDATE durable_runs SET status = 'failed', error = ?, completed_at = ? WHERE id = ? AND task_id = ?`, errText, now, runID, taskID); err != nil {
 		return err
 	}
+	if status == string(TaskStatusFailed) {
+		if _, err := sqliteAppendTaskEvent(ctx, tx, taskID, "", "task_failed", map[string]any{"status": status}); err != nil {
+			return err
+		}
+		if err := sqliteWakeChildWaits(ctx, tx, taskID, now); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -729,7 +745,10 @@ func (s *SQLiteStore) MarkTaskWaiting(ctx context.Context, taskID, runID string)
 SELECT COUNT(*)
 FROM durable_waits w
 JOIN durable_runs r ON r.id = ? AND r.task_id = w.task_id
-WHERE w.task_id = ? AND w.status = 'fired' AND w.fired_at IS NOT NULL AND w.fired_at >= r.started_at`, runID, taskID).Scan(&woken); err != nil {
+WHERE w.task_id = ? AND w.status = 'fired' AND w.fired_at IS NOT NULL
+  AND CASE WHEN w.kind = 'child' AND w.run_id IS NOT NULL
+           THEN w.run_id = r.id
+           ELSE w.fired_at >= r.started_at END`, runID, taskID).Scan(&woken); err != nil {
 		return err
 	}
 	if woken > 0 {
@@ -771,11 +790,13 @@ func (s *SQLiteStore) CancelTaskTree(ctx context.Context, userID int64, taskID s
 	if err != nil {
 		return nil, err
 	}
+	for _, id := range cancelledIDs {
+		if _, err := sqliteAppendTaskEvent(ctx, tx, id, "", "task_cancelled", map[string]any{"status": "cancelled"}); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
-	}
-	for _, id := range cancelledIDs {
-		_, _ = s.AppendTaskEvent(ctx, id, "task_cancelled", map[string]any{"status": string(TaskStatusCancelled)})
 	}
 	return cancelledIDs, nil
 }
@@ -811,7 +832,7 @@ func (s *SQLiteStore) cancelTaskTreeTx(ctx context.Context, tx *sql.Tx, taskIDs 
 	rows, err := tx.QueryContext(ctx, fmt.Sprintf(`
 UPDATE durable_tasks
 SET status = 'cancelled', error = 'cancelled', updated_at = ?, completed_at = ?
-WHERE id IN (%s) AND status <> 'completed'
+WHERE id IN (%s) AND status NOT IN ('completed', 'cancelled')
 RETURNING id`, inSQL), append([]any{now, now}, args...)...)
 	if err != nil {
 		return nil, err
@@ -905,22 +926,7 @@ RETURNING id, queue, name, user_id, params, headers, status, idempotency_key, CO
 	if _, err := tx.ExecContext(ctx, `UPDATE durable_waits SET status = 'cancelled', fired_at = ? WHERE task_id = ? AND status = 'waiting'`, now, task.ID); err != nil {
 		return Task{}, err
 	}
-	payloadBytes, err := json.Marshal(map[string]any{"reset_checkpoints": resetCheckpoints})
-	if err != nil {
-		return Task{}, err
-	}
-	var seq int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sequence),0)+1 FROM durable_events WHERE task_id = ?`, task.ID).Scan(&seq); err != nil {
-		return Task{}, err
-	}
-	var eventID int64
-	if err := tx.QueryRowContext(ctx, `
-INSERT INTO durable_events(task_id, queue, name, sequence, payload, occurred_at)
-VALUES(?, ?, ?, ?, ?, ?)
-RETURNING id`, task.ID, task.Queue, "task_retried", seq, string(payloadBytes), now).Scan(&eventID); err != nil {
-		return Task{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO durable_outbox(task_id, event_id, topic, payload, created_at) VALUES(?, ?, ?, ?, ?)`, task.ID, eventID, "task_retried", string(payloadBytes), now); err != nil {
+	if _, err := sqliteAppendTaskEvent(ctx, tx, task.ID, "", "task_retried", map[string]any{"reset_checkpoints": resetCheckpoints}); err != nil {
 		return Task{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -965,22 +971,30 @@ func (s *SQLiteStore) CreateWait(ctx context.Context, wait Wait) (Wait, error) {
 	if err := s.Init(ctx); err != nil {
 		return Wait{}, err
 	}
-	// Re-arm a wait left behind by a cancelled attempt. The caller only reaches
-	// CreateWait when no answer has been checkpointed, so a cancelled wait is
-	// stale -- leaving it cancelled means the retried attempt registers a wait
-	// that EmitEvent (which only matches 'waiting') can never wake, stranding
-	// the run for good. A 'fired' wait is left alone so timeout detection in
-	// AwaitEvent still works.
+	// Re-arm cancelled waits on retry, but preserve fired event waits so
+	// AwaitEvent can detect a timeout.
+	// Checking the child inside this write closes the gap between
+	// AwaitChild reading the result and registering its wait. A child
+	// that was retried needs a fresh wait even if the old one fired.
+	now := time.Now().UTC()
 	row := s.db.QueryRowContext(ctx, `
-INSERT INTO durable_waits(id, task_id, run_id, kind, event_name, child_task_id, wake_at, status, created_at)
-VALUES(?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?)
+WITH child(done) AS (
+	SELECT ? = 'child' AND EXISTS (
+		SELECT 1 FROM durable_tasks c JOIN durable_tasks p ON c.user_id = p.user_id
+		WHERE c.id = ? AND p.id = ? AND c.status IN ('completed', 'failed', 'cancelled')
+	)
+)
+INSERT INTO durable_waits(id, task_id, run_id, kind, event_name, child_task_id, wake_at, status, created_at, fired_at)
+SELECT ?, ?, NULLIF(?, ''), ?, ?, ?, ?, CASE WHEN done THEN 'fired' ELSE ? END, ?, CASE WHEN done THEN ? END
+FROM child WHERE true
 ON CONFLICT(id) DO UPDATE SET
-	status = CASE WHEN durable_waits.status = 'cancelled' THEN excluded.status ELSE durable_waits.status END,
-	fired_at = CASE WHEN durable_waits.status = 'cancelled' THEN NULL ELSE durable_waits.fired_at END,
-	run_id = CASE WHEN durable_waits.status = 'cancelled' THEN excluded.run_id ELSE durable_waits.run_id END,
+	status = CASE WHEN durable_waits.status = 'cancelled' OR excluded.kind = 'child' THEN excluded.status ELSE durable_waits.status END,
+	fired_at = CASE WHEN durable_waits.status = 'cancelled' OR excluded.kind = 'child' THEN excluded.fired_at ELSE durable_waits.fired_at END,
+	run_id = CASE WHEN durable_waits.status = 'cancelled' OR excluded.kind = 'child' THEN excluded.run_id ELSE durable_waits.run_id END,
 	wake_at = CASE WHEN durable_waits.status = 'cancelled' THEN excluded.wake_at ELSE durable_waits.wake_at END
 RETURNING id, task_id, COALESCE(run_id,''), kind, event_name, child_task_id, wake_at, status, created_at, fired_at
-`, wait.ID, wait.TaskID, wait.RunID, string(wait.Kind), wait.EventName, wait.ChildTaskID, wait.WakeAt, nonEmpty(wait.Status, "waiting"), time.Now().UTC())
+`, string(wait.Kind), wait.ChildTaskID, wait.TaskID,
+		wait.ID, wait.TaskID, wait.RunID, string(wait.Kind), wait.EventName, wait.ChildTaskID, wait.WakeAt, nonEmpty(wait.Status, "waiting"), now, now)
 	return scanWait(row)
 }
 
@@ -1056,7 +1070,17 @@ func (s *SQLiteStore) WakeChildWaits(ctx context.Context, childTaskID string) er
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT task_id FROM durable_waits WHERE kind = 'child' AND status = 'waiting' AND child_task_id = ?`, childTaskID)
+	if err := sqliteWakeChildWaits(ctx, tx, childTaskID, time.Now().UTC()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func sqliteWakeChildWaits(ctx context.Context, tx *sql.Tx, childTaskID string, now time.Time) error {
+	rows, err := tx.QueryContext(ctx, `
+UPDATE durable_waits SET status = 'fired', fired_at = ?
+WHERE kind = 'child' AND status = 'waiting' AND child_task_id = ?
+RETURNING task_id`, now, childTaskID)
 	if err != nil {
 		return err
 	}
@@ -1064,16 +1088,12 @@ func (s *SQLiteStore) WakeChildWaits(ctx context.Context, childTaskID string) er
 	if err != nil {
 		return err
 	}
-	now := time.Now().UTC()
-	if _, err := tx.ExecContext(ctx, `UPDATE durable_waits SET status = 'fired', fired_at = ? WHERE kind = 'child' AND status = 'waiting' AND child_task_id = ?`, now, childTaskID); err != nil {
-		return err
-	}
 	for _, taskID := range taskIDs {
 		if _, err := tx.ExecContext(ctx, `UPDATE durable_tasks SET status = 'queued', available_at = ?, updated_at = ? WHERE id = ? AND status = 'waiting'`, now, now, taskID); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *SQLiteStore) QueueStats(ctx context.Context) ([]QueueStats, error) {

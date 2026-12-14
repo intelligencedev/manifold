@@ -173,7 +173,7 @@ func (w *Worker) runOnce(ctx context.Context, queues []string) error {
 		log.Warn().Err(err).Str("task_id", task.ID).Msg("durable_complete_task_failed")
 		return err
 	}
-	return w.store.WakeChildWaits(ctx, task.ID)
+	return nil // Local stores wake parents in the terminal transition.
 }
 
 func normalizeQueueConcurrency(in map[string]int) map[string]int {

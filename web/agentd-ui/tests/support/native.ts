@@ -46,6 +46,11 @@ export const ProjectMounts = {
   SelectAndMountProject: vi.fn(),
   UnmountProject: vi.fn(),
 };
+export const StorageCheck = {
+  CheckProfile: vi.fn(),
+  CheckCopy: vi.fn(),
+  SaveReport: vi.fn(),
+};
 export const Streams = { GetConfig: vi.fn() };
 
 /** Delivers an event as the native side would. */
@@ -71,6 +76,7 @@ export function resetNative(host: "web" | "desktop") {
     DesktopNotifications,
     MicrophonePermissions,
     ProjectMounts,
+    StorageCheck,
     Streams,
   ];
   services

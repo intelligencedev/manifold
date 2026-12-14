@@ -61,7 +61,10 @@
             {{ sectionDescriptions[activeSection] }}
           </p>
         </div>
-        <div class="flex items-center gap-2 flex-wrap">
+        <div
+          v-if="activeSection !== 'workspace'"
+          class="flex items-center gap-2 flex-wrap"
+        >
           <span v-if="agentdSaveError" class="text-xs text-danger-foreground">{{
             agentdSaveError
           }}</span>
@@ -90,7 +93,7 @@
       </div>
 
       <div
-        v-if="agentdLoadError"
+        v-if="activeSection !== 'workspace' && agentdLoadError"
         class="flex items-center justify-between gap-3 rounded-md border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
       >
         <span>{{ agentdLoadError }}</span>
@@ -102,9 +105,14 @@
           Retry
         </button>
       </div>
-      <div v-if="agentdLoading" class="text-sm text-subtle-foreground">
+      <div
+        v-if="activeSection !== 'workspace' && agentdLoading"
+        class="text-sm text-subtle-foreground"
+      >
         Loading configuration…
       </div>
+
+      <StorageCheckPanel v-if="activeSection === 'workspace'" />
 
       <!-- General (Application + high-level) -->
       <template v-if="activeSection === 'general'">
@@ -1987,6 +1995,7 @@ import ChromeConnection from "@/components/settings/ChromeConnection.vue";
 import BrowserSettingsPanel from "@/components/settings/BrowserSettingsPanel.vue";
 import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
+import StorageCheckPanel from "@/components/settings/StorageCheckPanel.vue";
 import TtsSettingsPanel from "@/components/settings/TtsSettingsPanel.vue";
 import { useTtsStore } from "@/stores/tts";
 import { useThemeStore } from "@/stores/theme";
@@ -2843,6 +2852,7 @@ function handleDesktopMCPOAuthCompleted() {
 
 // Sections (sidebar navigation)
 type SectionKey =
+  | "workspace"
   | "general"
   | "llm"
   | "memory"
@@ -2862,6 +2872,9 @@ type SectionKey =
   | "secrets";
 const sections: { key: SectionKey; label: string }[] = [
   { key: "general", label: "General" },
+  ...(appHost === "desktop"
+    ? [{ key: "workspace" as const, label: "Workspace & data" }]
+    : []),
   { key: "llm", label: "Primary LLM" },
   { key: "secrets", label: "Secrets" },
   { key: "memory", label: "Memory" },
@@ -3018,6 +3031,7 @@ watch(activeSection, (section, previous) => {
   }
 });
 const sectionDescriptions: Record<SectionKey, string> = {
+  workspace: "Check your local SQLite database or choose a copy to inspect.",
   general: "Client-local app settings and runtime identifiers.",
   llm: "Primary provider credentials. Propagates to chat, summary, and specialists by default.",
   secrets:

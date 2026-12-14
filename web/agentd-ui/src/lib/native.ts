@@ -12,6 +12,7 @@ export {
   DesktopNotifications,
   MicrophonePermissions,
   ProjectMounts,
+  StorageCheck,
   Streams,
 } from "@/bindings/manifold/internal/desktop";
 export type { MountedProject } from "@/bindings/manifold/internal/desktop";

@@ -168,7 +168,7 @@
             while the app is not active.
           </p>
         </fieldset>
-        <fieldset class="space-y-4">
+        <fieldset v-if="appHost !== 'desktop'" class="space-y-4">
           <legend class="text-sm font-semibold text-foreground">
             Runtime Overview
           </legend>
@@ -2176,9 +2176,9 @@ const sections: { key: SectionKey; label: string }[] = [
   { key: "prompts", label: "Prompts" },
   { key: "embeddings", label: "Embeddings" },
   { key: "timeouts", label: "Timeouts & Safety" },
-  { key: "observability", label: "Observability & Logging" },
+  ...(appHost === "desktop" ? [] : [{ key: "observability" as const, label: "Observability & Logging" }]),
   { key: "web", label: "Search & Web" },
-  { key: "databases", label: "Databases" },
+  ...(appHost === "desktop" ? [] : [{ key: "databases" as const, label: "Databases" }]),
   { key: "runtime", label: "Runtime & Tools" },
   { key: "browser", label: "Browser" },
   { key: "decisions", label: "Decisions" },
@@ -2186,7 +2186,12 @@ const sections: { key: SectionKey; label: string }[] = [
   { key: "mcp", label: "MCP Servers" },
 ];
 /** Retired section keys, so existing deep links still land somewhere useful. */
-const SECTION_ALIASES: Record<string, SectionKey> = { archaeology: "memory" };
+const SECTION_ALIASES: Record<string, SectionKey> = {
+  archaeology: "memory",
+  ...(appHost === "desktop"
+    ? { databases: "workspace", observability: "diagnostics" } as const
+    : {}),
+};
 const route = useRoute();
 const router = useRouter();
 

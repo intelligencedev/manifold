@@ -137,3 +137,29 @@ test("Flow imports into an unsaved draft, exports on request and stops its own e
   await expect.poll(() => stops).toBe(1);
   await expect(page.getByText("cancelled", { exact: true })).toBeVisible();
 });
+
+for (const [retired, label] of [
+  ["observability", "Diagnostics"],
+  ["databases", "Workspace & data"],
+]) {
+  test(
+    "desktop redirects " + retired + " to local controls",
+    async ({ page }) => {
+      const path = "/settings?section=" + retired;
+      await useDesktop(page, path);
+      await page.goto(path);
+      await expect(
+        page.getByRole("heading", { name: label, exact: true }).first(),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", {
+          name: /^(Observability & Logging|Databases)$/,
+        }),
+      ).toHaveCount(0);
+      await page.getByRole("button", { name: "General", exact: true }).click();
+      await expect(
+        page.locator("#otel-service, #otel-endpoint, #database-url"),
+      ).toHaveCount(0);
+    },
+  );
+}

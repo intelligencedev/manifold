@@ -156,6 +156,12 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
       sandboxModeSelection.value === savedSandboxModeSelection.value
     )
       delete changes.sandboxModePending;
+    if (appHost === "desktop") {
+      delete changes.otelExporterOtlpEndpoint;
+      delete changes.otelServiceName;
+      delete changes.environment;
+      delete changes.serviceVersion;
+    }
     delete changes.serverConfig;
     delete changes.configSource;
     delete changes.configPatch;

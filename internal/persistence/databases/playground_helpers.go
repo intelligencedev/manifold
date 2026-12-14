@@ -50,16 +50,13 @@ func isPGConstraint(err error) bool {
 	return false
 }
 
-// Close releases the underlying connection pool.
+// Close releases the connection pool of a store that opened its own.
 func (s *PlaygroundStore) Close() {
 	if s == nil {
 		return
 	}
 	if s.pool != nil {
 		s.pool.Close()
-	}
-	if s.db != nil {
-		_ = s.db.Close()
 	}
 }
 

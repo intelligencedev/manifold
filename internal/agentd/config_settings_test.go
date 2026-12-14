@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	yaml "gopkg.in/yaml.v3"
 
 	"manifold/internal/agent/memory"
@@ -114,7 +115,6 @@ func TestApplyAgentdSettings_UsesNormalizedAliases(t *testing.T) {
 	cfg := &config.Config{}
 	settings := agentdSettings{
 		WebSearXNGURL:                       "https://web.example",
-		DatabaseURL:                         "postgres://canonical",
 		SummaryContextWindowTokens:          32000,
 		SummaryPlainTextContextWindowTokens: 8192,
 		SummaryReserveBufferTokens:          25000,
@@ -152,12 +152,6 @@ func TestApplyAgentdSettings_UsesNormalizedAliases(t *testing.T) {
 
 	if cfg.Web.SearXNGURL != "https://web.example" {
 		t.Fatalf("expected normalized web searxng URL, got %q", cfg.Web.SearXNGURL)
-	}
-	if cfg.Databases.DefaultDSN != "postgres://canonical" {
-		t.Fatalf("expected normalized default DSN, got %q", cfg.Databases.DefaultDSN)
-	}
-	if currentAgentdSettings(cfg).DatabaseURL != "postgres://canonical" {
-		t.Fatalf("expected GET projection to expose the canonical DSN")
 	}
 	if cfg.Summary.PlainTextContextWindowTokens != 8192 {
 		t.Fatalf("expected plain text summary context tokens, got %d", cfg.Summary.PlainTextContextWindowTokens)
@@ -556,4 +550,29 @@ func TestPersistConfigPatchStoresZeroMemSecretReference(t *testing.T) {
 	if memoryCfg["enabled"] != true {
 		t.Fatalf("unrelated memory setting was dropped: %#v", memoryCfg)
 	}
+}
+
+func TestApplyAgentdSettingsRefusesRetiredStorage(t *testing.T) {
+	t.Parallel()
+	valid := agentdSettings{EmbedInstructionMode: "auto", EmbedInstructionFormat: "qwen"}
+	for name, edit := range map[string]func(*agentdSettings){
+		"address":        func(s *agentdSettings) { s.DatabaseURL = "postgres://db.invalid/manifold" },
+		"family address": func(s *agentdSettings) { s.VectorDSN = "http://qdrant.invalid" },
+		"backend":        func(s *agentdSettings) { s.SearchBackend = "postgres" },
+		"unknown":        func(s *agentdSettings) { s.GraphBackend = "bogus" },
+	} {
+		settings := valid
+		edit(&settings)
+		cfg := &config.Config{}
+		require.Error(t, applyAgentdSettings(cfg, settings), name)
+		require.Empty(t, cfg.Databases, name)
+	}
+
+	// An address that SQLite already overrides must not block other edits.
+	cfg := &config.Config{Databases: config.DBConfig{Backend: "sqlite", DefaultDSN: "postgres://db.invalid/manifold"}}
+	settings := valid
+	settings.DatabaseURL = cfg.Databases.DefaultDSN
+	settings.GraphBackend = "memory"
+	require.NoError(t, applyAgentdSettings(cfg, settings))
+	require.Equal(t, "memory", cfg.Databases.Graph.Backend)
 }

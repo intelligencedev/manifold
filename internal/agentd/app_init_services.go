@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog/log"
 
 	"manifold/internal/agent"
@@ -73,6 +72,17 @@ func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *prov
 	if err != nil {
 		return appStartupDeps{}, fmt.Errorf("init databases: %w", err)
 	}
+	deps, err := buildDatabaseDeps(ctx, cfg, httpClient, llm, mgr, providerAuth, accessToken)
+	if err != nil {
+		mgr.Close()
+		return appStartupDeps{}, err
+	}
+	return deps, nil
+}
+
+// buildDatabaseDeps builds the parts that need an open database. Its caller
+// closes mgr when it fails.
+func buildDatabaseDeps(ctx context.Context, cfg *config.Config, httpClient *http.Client, llm llmpkg.Provider, mgr databases.Manager, providerAuth *providerauth.Manager, accessToken string) (appStartupDeps, error) {
 	if err := initializeCommandPolicy(ctx, cfg, mgr.CommandPolicy); err != nil {
 		return appStartupDeps{}, fmt.Errorf("init command policy: %w", err)
 	}
@@ -211,13 +221,13 @@ func newAppShell(deps appShellDeps) *app {
 	return a
 }
 
-func (a *app) initPersistentServices(ctx context.Context, cfg *config.Config) error {
-	trustStore := trust.NewStore(optionalPool(ctx, cfg.Databases.DefaultDSN))
+func (a *app) initPersistentServices(ctx context.Context) error {
+	trustStore := trust.NewStore(nil)
 	a.trustService = trust.NewService(trustStore)
 	if err := a.trustService.Init(ctx); err != nil {
 		return fmt.Errorf("init trust service: %w", err)
 	}
-	constitutionStore := constitution.NewStore(optionalPool(ctx, cfg.Databases.DefaultDSN))
+	constitutionStore := constitution.NewStore(nil)
 	a.constitutionSvc = constitution.NewService(constitutionStore)
 	if err := a.constitutionSvc.Init(ctx); err != nil {
 		return fmt.Errorf("init constitution service: %w", err)
@@ -644,15 +654,4 @@ func (a *app) initMetrics(ctx context.Context, cfg *config.Config) {
 		// live Manifold logger and must remain first for the Overview dashboard.
 		a.logMetrics = append(a.logMetrics, chLogs)
 	}
-}
-
-func optionalPool(ctx context.Context, dsn string) *pgxpool.Pool {
-	if strings.TrimSpace(dsn) == "" {
-		return nil
-	}
-	pool, err := databases.OpenPool(ctx, dsn)
-	if err != nil {
-		return nil
-	}
-	return pool
 }

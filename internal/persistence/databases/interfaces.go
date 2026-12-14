@@ -3,7 +3,6 @@ package databases
 import (
 	"context"
 	"database/sql"
-	"reflect"
 
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/artifact"
@@ -62,7 +61,8 @@ type GraphDB interface {
 	GetNode(ctx context.Context, id string) (Node, bool)
 }
 
-// Manager holds concrete database backends resolved from configuration.
+// Manager holds the stores resolved from configuration. SQLite is nil when no
+// store needs a database.
 type Manager struct {
 	SQLite             *sql.DB
 	Search             FullTextSearch
@@ -89,51 +89,10 @@ type Manager struct {
 	Artifact           artifact.Store
 }
 
-// Close attempts to close any underlying pools. It's a no-op for memory backends.
+// Close closes the database every store shares. Stores only borrow it, so they
+// must be idle by now. Closing twice is harmless.
 func (m Manager) Close() {
-	closeIfPossible(m.SQLite)
-	closeIfPossible(m.Search)
-	closeIfPossible(m.Vector)
-	closeIfPossible(m.Graph)
-	closeIfPossible(m.Chat)
-	closeIfPossible(m.SpecialistActivity)
-	closeIfPossible(m.LLMRequests)
-	closeIfPossible(m.Specialists)
-	closeIfPossible(m.SpecialistTeams)
-	closeIfPossible(m.NamedSecrets)
-	closeIfPossible(m.EvolvingMemory)
-	closeIfPossible(m.Playground)
-	closeIfPossible(m.Warpp)
-	closeIfPossible(m.MCP)
-	closeIfPossible(m.Durable)
-	closeIfPossible(m.Projects)
-	closeIfPossible(m.UserPreferences)
-	closeIfPossible(m.CommandPolicy)
-	closeIfPossible(m.Pulse)
-	closeIfPossible(m.Transit)
-	closeIfPossible(m.Belief)
-	closeIfPossible(m.Decision)
-	closeIfPossible(m.Artifact)
-}
-
-func closeIfPossible(value any) {
-	if value == nil {
-		return
-	}
-
-	rv := reflect.ValueOf(value)
-	switch rv.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		if rv.IsNil() {
-			return
-		}
-	}
-
-	if closer, ok := value.(interface{ Close() }); ok {
-		closer.Close()
-		return
-	}
-	if closer, ok := value.(interface{ Close() error }); ok {
-		_ = closer.Close()
+	if m.SQLite != nil {
+		_ = m.SQLite.Close()
 	}
 }

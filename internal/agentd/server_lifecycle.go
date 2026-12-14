@@ -55,10 +55,8 @@ func (a *app) close() {
 	if a.mgr != nil {
 		a.mgr.Close()
 	}
-	for _, pool := range a.extraPools {
-		if pool != nil {
-			pool.Close()
-		}
+	if a.authPool != nil {
+		a.authPool.Close()
 	}
 }
 

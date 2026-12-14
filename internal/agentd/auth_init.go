@@ -34,6 +34,7 @@ func (a *app) initAuth(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("auth db connect failed: %w", err)
 	}
+	a.authPool = pool
 	a.authStore = auth.NewStore(pool, a.cfg.Auth.SessionTTLHours)
 	if err := a.authStore.InitSchema(ctx); err != nil {
 		return fmt.Errorf("auth schema init failed: %w", err)

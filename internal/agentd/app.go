@@ -147,7 +147,7 @@ type app struct {
 	trustService         *trust.Service
 	constitutionSvc      *constitution.Service
 	zeroMemSvc           *zeroMemService
-	extraPools           []*pgxpool.Pool
+	authPool             *pgxpool.Pool
 }
 
 type tokenMetricsProvider interface {

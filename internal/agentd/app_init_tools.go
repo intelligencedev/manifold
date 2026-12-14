@@ -56,11 +56,15 @@ type appTooling struct {
 }
 
 func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Client, llm llmpkg.Provider, mgr databases.Manager) (appTooling, error) {
+	// Both steps that can fail come before anything that has to be closed.
+	ragOpts, err := buildRAGOptions(ctx, cfg, httpClient, llm)
+	if err != nil {
+		return appTooling{}, err
+	}
 	toolRegistry := tools.NewRegistryWithLogging(cfg.LogPayloads)
 	baseToolRegistry := toolRegistry
 	var browserChat *browser.Chat
 	if cfg.Browser.AllowsRoute("headless") {
-		var err error
 		browserChat, err = initBrowserChat(ctx, mgr.SQLite, cfg.Browser.Headless)
 		if err != nil {
 			return appTooling{}, fmt.Errorf("managed browser: %w", err)
@@ -92,10 +96,6 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 		exec:             exec,
 		terminalManager:  terminalManager,
 	})
-	ragOpts, err := buildRAGOptions(ctx, cfg, httpClient, llm)
-	if err != nil {
-		return appTooling{}, err
-	}
 	registerRAGTools(toolRegistry, mgr, ragOpts)
 	runtimeRAGService := ragservice.New(mgr, ragOpts...)
 	if cfg.Magma.Enabled {
@@ -136,36 +136,16 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 func initCodeQAService(ctx context.Context, cfg *config.Config, exec cli.Executor, llm llmpkg.Provider, mgr databases.Manager) *codeqaservice.Service {
 	codeQAOpts := appcodeqa.OptionsFromConfig(cfg.CodeQA, cfg.Workdir)
 	codeQAStore := codeqastore.CodeQAStore(codeqastore.NewMemoryStore())
-	if shouldUseSQLiteDefault(cfg, mgr) {
+	if mgr.SQLite != nil {
 		sqliteStore := codeqastore.NewSQLiteStore(mgr.SQLite)
 		if initErr := sqliteStore.Init(ctx); initErr != nil {
 			log.Warn().Err(initErr).Msg("codeqa_sqlite_store_init_failed")
 		} else {
 			codeQAStore = sqliteStore
 		}
-	} else if strings.TrimSpace(cfg.Databases.DefaultDSN) != "" {
-		if pool, poolErr := databases.OpenPool(ctx, cfg.Databases.DefaultDSN); poolErr != nil {
-			log.Warn().Err(poolErr).Msg("codeqa_postgres_pool_open_failed")
-		} else {
-			pgStore := codeqastore.NewPostgresStore(pool)
-			if initErr := pgStore.Init(ctx); initErr != nil {
-				log.Warn().Err(initErr).Msg("codeqa_postgres_store_init_failed")
-				pool.Close()
-			} else {
-				codeQAStore = pgStore
-			}
-		}
 	}
 	codeQARunner := appcodeqa.NewCLICommandRunner(exec, codeQAOpts.AllowedCommands).WithSandboxMode(cfg.Exec.Sandbox.EffectiveMode())
 	return codeqaservice.New(codeQAOpts, codeQARunner, llm, codeQAStore)
-}
-
-func shouldUseSQLiteDefault(cfg *config.Config, mgr databases.Manager) bool {
-	if mgr.SQLite == nil || cfg == nil {
-		return false
-	}
-	backend := strings.ToLower(strings.TrimSpace(cfg.Databases.Backend))
-	return backend == "sqlite" || strings.TrimSpace(cfg.Databases.DefaultDSN) == ""
 }
 
 type baseToolOptions struct {

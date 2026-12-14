@@ -1,8 +1,10 @@
 package agentd
 
 import (
+	"errors"
 	"fmt"
 	"manifold/internal/llm/budget"
+	"manifold/internal/persistence/databases"
 	"path/filepath"
 	"strings"
 
@@ -226,6 +228,10 @@ func applyAgentdSettings(cfg *config.Config, settings agentdSettings) error {
 	}
 	if settings.RerankEnabled && strings.TrimSpace(settings.RerankBaseURL) == "" {
 		return fmt.Errorf("rerankBaseUrl is required when rerankEnabled is true")
+	}
+
+	if err := validateDatabaseSettings(cfg, settings); err != nil {
+		return err
 	}
 
 	if err := applyPrimaryLLMSettings(cfg, settings); err != nil {
@@ -462,6 +468,32 @@ func applyWebSettings(cfg *config.Config, settings agentdSettings) {
 	if settings.WebSearXNGURL != "" {
 		cfg.Web.SearXNGURL = settings.WebSearXNGURL
 	}
+}
+
+// validateDatabaseSettings refuses storage the next launch could not open. An
+// address is enough for that: it selects the external database by itself when
+// the settings file names no backend.
+func validateDatabaseSettings(cfg *config.Config, settings agentdSettings) error {
+	next := *cfg
+	applyDatabaseSettings(&next, settings)
+	current := cfg.Databases
+	for _, dsn := range [][2]string{
+		{current.DefaultDSN, next.Databases.DefaultDSN},
+		{current.Search.DSN, next.Databases.Search.DSN},
+		{current.Vector.DSN, next.Databases.Vector.DSN},
+		{current.Graph.DSN, next.Databases.Graph.DSN},
+	} {
+		if dsn[0] != dsn[1] {
+			return errors.New("external databases are no longer supported; Manifold keeps its data in a local database")
+		}
+	}
+	var legacy *databases.LegacyStorageError
+	if err := databases.CheckStorage(next.Databases); errors.As(err, &legacy) {
+		return errors.New("this storage backend is no longer supported; use sqlite")
+	} else if err != nil {
+		return err
+	}
+	return nil
 }
 
 func applyDatabaseSettings(cfg *config.Config, settings agentdSettings) {

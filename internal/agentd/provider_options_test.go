@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/config"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestProviderOptionsRevisionAndSecrecy(t *testing.T) {

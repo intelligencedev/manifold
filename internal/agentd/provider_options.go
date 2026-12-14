@@ -7,9 +7,10 @@ import (
 	"net/http"
 	"strings"
 
-	"golang.org/x/net/http/httpguts"
 	"manifold/internal/config"
 	"manifold/internal/observability"
+
+	"golang.org/x/net/http/httpguts"
 )
 
 // Tuning can contain private application headers and vendor-defined data.

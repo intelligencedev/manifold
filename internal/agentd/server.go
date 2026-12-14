@@ -16,6 +16,7 @@ import (
 	"manifold/internal/desktopauth"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
+	"manifold/internal/persistence/sqlite"
 	"manifold/internal/providerauth"
 	"manifold/internal/sandbox"
 	"manifold/internal/secrets"
@@ -325,6 +326,17 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 		log.Debug().Err(err).Msg("no .env loaded")
 	}
 
+	cfg, err := config.LoadWithSandboxMode(opts.SandboxMode)
+	if err != nil {
+		settings(signals.ErrSettingsInvalid)
+		return failed(fmt.Errorf("agentd: load config: %w", err))
+	}
+	if opts.SingleUser {
+		if err := sqlite.CheckLocalOwners(ctx, cfg.Databases.SQLite.Path); err != nil {
+			settings(signals.ErrStorageUnavailable)
+			return failed(fmt.Errorf("check database ownership: %w", err))
+		}
+	}
 	if homeErr != nil {
 		log.Debug().Err(homeErr).Msg("unable to create ~/.manifold")
 	} else {
@@ -339,11 +351,6 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 		}
 	}
 
-	cfg, err := config.LoadWithSandboxMode(opts.SandboxMode)
-	if err != nil {
-		settings(signals.ErrSettingsInvalid)
-		return failed(fmt.Errorf("agentd: load config: %w", err))
-	}
 	// Resolve and freeze the sandbox mode once, before anything constructs
 	// tools, registries, or background workers. An invalid launch value fails
 	// startup here rather than warning and continuing in a different mode.

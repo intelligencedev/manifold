@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { AppActivity, HistoryWindow } from "@/api/diagnostics";
+import type { AppActivity, HistoryWindow, HostSample } from "@/api/diagnostics";
+import HostReadings from "./HostReadings.vue";
+
 const props = defineProps<{
+  host?: HostSample | null;
   activity?: AppActivity;
   range: HistoryWindow;
   partial?: boolean;
@@ -99,6 +102,7 @@ function seconds(value: number | null) {
         closing.
       </p>
     </template>
+    <HostReadings v-if="host" :host="host" />
   </section>
 </template>
 <style scoped>

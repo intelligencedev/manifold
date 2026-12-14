@@ -207,3 +207,29 @@ it("does not infer activity when the host sent no observations", async () => {
   expect(panel.text()).not.toContain("0 starts");
   wrapper.unmount();
 });
+
+it("keeps current readings available with no historical activity", async () => {
+  const fixture = snapshotFixture();
+  fixture.host = {
+    sampledAt: "2026-01-01T12:30:00Z",
+    residentBytes: null,
+    heapBytes: 64 * 2 ** 20,
+    goroutines: 79,
+    lastGCPauseSeconds: null,
+    profileFreeBytes: 0,
+  };
+  vi.mocked(fetchOverview).mockResolvedValueOnce(fixture);
+  const wrapper = mount(OverviewView);
+  await flushPromises();
+  await wrapper
+    .findAll("button")
+    .find((b) => b.text() === "App activity")!
+    .trigger("click");
+  const panel = wrapper.get('[aria-label="Current resources"]');
+  expect(panel.text()).toContain("64.0 MiB");
+  expect(panel.text()).toContain("0 B");
+  expect(panel.text()).toContain("79");
+  expect(panel.text().match(/Unavailable/g)).toHaveLength(2);
+  expect(panel.get("time").attributes("datetime")).toBe(fixture.host.sampledAt);
+  wrapper.unmount();
+});

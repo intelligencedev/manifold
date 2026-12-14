@@ -58,7 +58,17 @@ export interface AppActivity {
   shutdownsStarted: number;
 }
 
+export interface HostSample {
+  sampledAt: string;
+  heapBytes: number;
+  goroutines: number;
+  lastGCPauseSeconds: number | null;
+  residentBytes: number | null;
+  profileFreeBytes: number | null;
+}
+
 export interface Snapshot {
+  host?: HostSample | null;
   lifecycle?: AppActivity;
   estimates?: { currency: string; amount: number; priced: number }[];
   coverage: RecordingCoverage;

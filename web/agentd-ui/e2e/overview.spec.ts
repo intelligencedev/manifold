@@ -434,6 +434,14 @@ test("app activity keeps startup samples distinct from host actions", async ({
   context,
 }) => {
   const fixture = snapshotFixture();
+  fixture.host = {
+    sampledAt: "2026-01-01T12:30:00Z",
+    residentBytes: 328 * 2 ** 20,
+    heapBytes: 64 * 2 ** 20,
+    goroutines: 79,
+    lastGCPauseSeconds: 0.000045,
+    profileFreeBytes: 0,
+  };
   fixture.lifecycle = {
     starts: 6,
     launches: { ended: 5, success: 4, failed: 1, cancelled: 0, timeout: 0 },
@@ -462,6 +470,10 @@ test("app activity keeps startup samples distinct from host actions", async ({
   const panel = page.getByRole("region", { name: "App activity" });
   await expect(panel).toContainText("1.25 s");
   await expect(panel).toContainText("4 startup samples");
+  const host = page.getByRole("region", { name: "Current resources" });
+  await expect(host).toContainText("328.0 MiB");
+  await expect(host).toContainText("0.045 ms");
+  await expect(host).toContainText("0 B");
   await expect(panel).toContainText("Partial history");
   await expect(
     panel.getByText("Show or focus", { exact: true }).locator(".."),

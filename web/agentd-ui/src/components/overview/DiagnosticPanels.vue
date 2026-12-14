@@ -38,6 +38,7 @@
       v-if="panel === 'App activity'"
       :range="range"
       :activity="snapshot?.lifecycle"
+      :host="snapshot?.host"
       :partial="snapshot?.partial"
       :message="snapshot ? '' : message"
     />

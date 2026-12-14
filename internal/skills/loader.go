@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"manifold/internal/agent/skillstate"
+	"manifold/internal/profile"
 )
 
 const (
@@ -75,6 +76,15 @@ func rootsForProject(dir string) []rootSpec {
 }
 
 func universalRoots() []rootSpec {
+	if profile.Isolated() {
+		dir, err := profile.Directory()
+		if err != nil {
+			return nil
+		}
+		skills := filepath.Join(dir, "skills")
+		return []rootSpec{{source: SourceManifold, path: skills, base: skills}}
+	}
+
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
 		return nil

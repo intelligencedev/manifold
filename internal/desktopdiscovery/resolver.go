@@ -20,6 +20,7 @@ import (
 
 	"manifold/internal/config"
 	"manifold/internal/desktopauth"
+	"manifold/internal/profile"
 )
 
 // DiscoveryFileName is the fixed name of the discovery file under ~/.manifold.
@@ -38,6 +39,9 @@ type Discovery struct {
 
 // EnvOverride returns the explicit MANIFOLD_DESKTOP_BACKEND_URL when set.
 func EnvOverride() string {
+	if profile.Isolated() {
+		return ""
+	}
 	return strings.TrimSpace(os.Getenv("MANIFOLD_DESKTOP_BACKEND_URL"))
 }
 

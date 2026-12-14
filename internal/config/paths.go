@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"manifold/internal/profile"
 )
 
 const (
@@ -14,14 +16,8 @@ const (
 	PreferPort = 32180
 )
 
-// DefaultConfigDir returns ~/.manifold (or an error when HOME is unavailable).
-func DefaultConfigDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
-		return "", fmt.Errorf("home directory is unavailable")
-	}
-	return filepath.Join(home, ".manifold"), nil
-}
+// DefaultConfigDir returns the app directory pinned by the desktop host.
+func DefaultConfigDir() (string, error) { return profile.Directory() }
 
 // DefaultConfigPath returns the stable desktop config path (~/.manifold/config.yaml).
 func DefaultConfigPath() string {
@@ -100,6 +96,14 @@ func EnsureManifoldHome() (string, error) {
 //
 // When no file exists found=false and path is DefaultConfigPath() (write destination).
 func ResolveConfigPath() (path string, found bool, err error) {
+	if profile.Isolated() {
+		path = DefaultConfigPath()
+		_, err = os.Stat(path)
+		if os.IsNotExist(err) {
+			return path, false, nil
+		}
+		return path, err == nil, err
+	}
 	override := strings.TrimSpace(os.Getenv(EnvConfigPath))
 	if override != "" {
 		info, statErr := os.Stat(override)
@@ -136,6 +140,9 @@ func ResolveConfigPath() (path string, found bool, err error) {
 
 // ConfigYAMLCandidates lists candidate path strings used by legacy helpers / tests.
 func ConfigYAMLCandidates() []string {
+	if profile.Isolated() {
+		return []string{DefaultConfigPath()}
+	}
 	candidates := []string{"config.yaml", "config.yml"}
 	if dir, err := DefaultConfigDir(); err == nil {
 		candidates = append(candidates,

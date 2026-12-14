@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"syscall"
 
 	"github.com/rs/zerolog/log"
@@ -74,9 +73,6 @@ func publicBaseURL(bindAddr string) string {
 }
 
 func findConfigYAMLPath() string {
-	if override := strings.TrimSpace(os.Getenv(config.EnvConfigPath)); override != "" {
-		return override
-	}
 	path, found, err := config.ResolveConfigPath()
 	if err == nil && found {
 		return path

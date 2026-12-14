@@ -10,6 +10,8 @@ import (
 
 	"github.com/joho/godotenv"
 	yaml "gopkg.in/yaml.v3"
+
+	"manifold/internal/profile"
 )
 
 // Load reads configuration from YAML files, with optional ${VAR} expansion from
@@ -68,7 +70,7 @@ func resolveSandboxLaunchLayerWithOverride(cfg *Config, launchMode string) error
 		_, err := ApplySandboxModeOverride(&cfg.Exec, launchMode, SandboxSourceFlag)
 		return err
 	}
-	if raw := strings.TrimSpace(os.Getenv(SandboxModeEnvVar)); raw != "" {
+	if raw := strings.TrimSpace(os.Getenv(SandboxModeEnvVar)); !profile.Isolated() && raw != "" {
 		_, err := ApplySandboxModeOverride(&cfg.Exec, raw, SandboxSourceEnv)
 		return err
 	}
@@ -91,6 +93,9 @@ func resolveSandboxLaunchLayerWithOverride(cfg *Config, launchMode string) error
 // their process working directory. If neither is present, example.env remains
 // the development fallback.
 func LoadEnv() error {
+	if profile.Isolated() {
+		return nil
+	}
 	loaded := false
 	if path := DefaultEnvPath(); strings.TrimSpace(path) != "" {
 		if err := godotenv.Overload(path); err == nil {
@@ -184,6 +189,9 @@ func mergeLegacyOpenRouterConfig(current *OpenAIConfig, legacy OpenAIConfig) {
 }
 
 func loadExternalConfigs(cfg *Config) error {
+	if profile.Isolated() {
+		return nil
+	}
 	// MCP servers are configured in the Settings UI and stored in the encrypted
 	// database; there is no external MCP config file to load.
 	return loadSpecialistsFile(cfg)
@@ -229,6 +237,9 @@ func readExpandedYAML(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if profile.Isolated() {
+		return data, nil
 	}
 	return []byte(os.ExpandEnv(string(data))), nil
 }
@@ -414,11 +425,11 @@ func validateConfigWorkdir(cfg *Config) error {
 }
 
 func defaultWorkdir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
+	root, err := DefaultConfigDir()
+	if err != nil {
 		return "", errors.New("workdir is required when HOME is unavailable")
 	}
-	return filepath.Join(home, ".manifold", "projects"), nil
+	return filepath.Join(root, "projects"), nil
 }
 
 func validateConfigExec(cfg *Config) error {

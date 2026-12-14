@@ -128,6 +128,9 @@ func (l *Lock) Release() error {
 	if l.owner == nil {
 		return nil
 	}
+	if s := desktop.Load(); s != nil && s.lock == l {
+		desktop.CompareAndSwap(s, nil)
+	}
 	readyErr := l.markClosing()
 	ownerErr := unlockAndClose(l.owner)
 	l.owner = nil

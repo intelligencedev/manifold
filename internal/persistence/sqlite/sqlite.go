@@ -11,6 +11,8 @@ import (
 
 	"github.com/ncruces/go-sqlite3/driver"
 	"github.com/ncruces/go-sqlite3/ext/vec1"
+
+	"manifold/internal/profile"
 )
 
 const (
@@ -26,11 +28,11 @@ type Config struct {
 }
 
 func DefaultPath() (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := profile.Directory()
 	if err != nil {
 		return "", fmt.Errorf("resolve user home: %w", err)
 	}
-	return filepath.Join(home, ".manifold", "manifold.db"), nil
+	return filepath.Join(home, "manifold.db"), nil
 }
 
 func Open(ctx context.Context, cfg Config) (*sql.DB, error) {

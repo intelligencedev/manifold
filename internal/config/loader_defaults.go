@@ -4,12 +4,22 @@ import (
 	"os"
 	"reflect"
 	"strings"
+
+	"manifold/internal/profile"
 )
 
 const (
 	defaultZeroMemTimeoutMs = 10_000
 	minimumJevTimeoutMs     = 5_000
 )
+
+// A profile created during account recovery starts without inherited keys.
+func settingFromEnv(name string) string {
+	if profile.Isolated() {
+		return ""
+	}
+	return os.Getenv(name)
+}
 
 func applyDefaults(cfg *Config) {
 	applyLLMDefaults(cfg)
@@ -57,7 +67,7 @@ func applyZeroMemDefaults(cfg *Config) {
 		} else if strings.EqualFold(strings.TrimSpace(zero.Provider), "openrouter") || strings.EqualFold(strings.TrimSpace(zero.Provider), "open-router") {
 			envKey = "OPENROUTER_API_KEY"
 		}
-		zero.APIKey = strings.TrimSpace(os.Getenv(envKey))
+		zero.APIKey = strings.TrimSpace(settingFromEnv(envKey))
 	}
 	if strings.EqualFold(strings.TrimSpace(zero.Provider), "openrouter") || strings.EqualFold(strings.TrimSpace(zero.Provider), "open-router") {
 		if strings.TrimSpace(zero.Model) == "" || strings.EqualFold(strings.TrimSpace(zero.Model), "jev-latest") {
@@ -307,21 +317,21 @@ func applyLLMEnvDefaults(cfg *Config) {
 	if strings.TrimSpace(cfg.LLMClient.OpenAI.APIKey) == "" {
 		if NormalizeProvider(cfg.LLMClient.Provider) == "openrouter" {
 			cfg.LLMClient.OpenAI.APIKey = firstNonEmpty(
-				strings.TrimSpace(os.Getenv("OPEN_ROUTER_API_KEY")),
-				strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY")),
+				strings.TrimSpace(settingFromEnv("OPEN_ROUTER_API_KEY")),
+				strings.TrimSpace(settingFromEnv("OPENROUTER_API_KEY")),
 			)
 		}
 		if strings.TrimSpace(cfg.LLMClient.OpenAI.APIKey) == "" {
-			cfg.LLMClient.OpenAI.APIKey = strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
+			cfg.LLMClient.OpenAI.APIKey = strings.TrimSpace(settingFromEnv("OPENAI_API_KEY"))
 		}
 	}
 	if strings.TrimSpace(cfg.LLMClient.Anthropic.APIKey) == "" {
-		cfg.LLMClient.Anthropic.APIKey = strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY"))
+		cfg.LLMClient.Anthropic.APIKey = strings.TrimSpace(settingFromEnv("ANTHROPIC_API_KEY"))
 	}
 	if strings.TrimSpace(cfg.LLMClient.Google.APIKey) == "" {
 		cfg.LLMClient.Google.APIKey = firstNonEmpty(
-			strings.TrimSpace(os.Getenv("GOOGLE_LLM_API_KEY")),
-			strings.TrimSpace(os.Getenv("GOOGLE_API_KEY")),
+			strings.TrimSpace(settingFromEnv("GOOGLE_LLM_API_KEY")),
+			strings.TrimSpace(settingFromEnv("GOOGLE_API_KEY")),
 		)
 	}
 }
@@ -566,7 +576,7 @@ func applyEmbeddingAndRerankingDefaults(cfg *Config) {
 	if strings.TrimSpace(cfg.Embedding.APIKey) == "" {
 		cfg.Embedding.APIKey = firstNonEmpty(
 			strings.TrimSpace(cfg.LLMClient.OpenAI.APIKey),
-			strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
+			strings.TrimSpace(settingFromEnv("OPENAI_API_KEY")),
 		)
 	}
 	if cfg.Embedding.APIHeader == "" {

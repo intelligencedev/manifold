@@ -3,6 +3,7 @@ package runtime
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"strings"
 	"sync"
@@ -133,16 +134,21 @@ func (s *Runtime) DeleteWorkflow(ctx context.Context, userID int64, workflowID s
 
 // CreateRun creates an in-memory run and returns its generated ID.
 func (s *Runtime) CreateRun(userID int64, workflowID string, input map[string]any) string {
-	runID := fmt.Sprintf("warpprun_%d", time.Now().UnixNano())
-	s.CreateRunWithID(userID, workflowID, runID, input)
-	return runID
+	return s.CreateRunWithID(userID, workflowID, "warpprun_"+rand.Text(), input)
 }
 
 // CreateRunWithID creates or attaches to an in-memory run with a stable ID.
+// An empty result means the ID is missing or belongs to another workflow or owner.
 func (s *Runtime) CreateRunWithID(userID int64, workflowID, runID string, input map[string]any) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if run, ok := s.runs[runID]; ok && run.UserID == userID {
+	if strings.TrimSpace(runID) == "" {
+		return ""
+	}
+	if run, ok := s.runs[runID]; ok {
+		if run.UserID != userID || run.WorkflowID != workflowID {
+			return ""
+		}
 		return runID
 	}
 	now := time.Now().UTC()
@@ -325,8 +331,8 @@ func (s *Runtime) hydrateRunFromDurable(ctx context.Context, userID int64, runID
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if existing, ok := s.runs[runID]; ok && existing.UserID == userID {
-		return true
+	if existing, ok := s.runs[runID]; ok {
+		return existing.UserID == userID && existing.WorkflowID == workflowID
 	}
 	s.runs[runID] = &runRecord{
 		ID:         runID,

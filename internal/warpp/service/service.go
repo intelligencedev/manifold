@@ -336,7 +336,9 @@ func (s *Service) RunDurableTask(ctx context.Context, params map[string]any) (ma
 	if err := durable.CheckAttempt(ctx); err != nil {
 		return nil, err
 	}
-	s.deps.State.CreateRunWithID(taskContext.Task.UserID, doc.ID, taskContext.Task.ID, input)
+	if id := s.CreateRunWithID(taskContext.Task.UserID, doc.ID, taskContext.Task.ID, input); id == "" || id != taskContext.Task.ID {
+		return nil, fmt.Errorf("workflow run identity conflict")
+	}
 	result := s.Execute(ctx, taskContext.Task.UserID, taskContext.Task.ID, doc, input)
 	if result.Err != nil {
 		return nil, result.Err

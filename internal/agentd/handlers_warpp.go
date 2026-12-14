@@ -279,7 +279,10 @@ func (a *app) spawnDurableWarppRun(w http.ResponseWriter, ctx context.Context, u
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
-	a.warppState().CreateRunWithID(userID, doc.ID, spawn.TaskID, input)
+	if id := a.warppState().CreateRunWithID(userID, doc.ID, spawn.TaskID, input); id == "" || id != spawn.TaskID {
+		http.Error(w, "workflow run identity conflict", http.StatusConflict)
+		return
+	}
 	writeWarppJSON(w, http.StatusAccepted, warppRunHTTPResponse{RunID: spawn.TaskID, Status: warpp.StatusRunning})
 }
 

@@ -157,7 +157,7 @@
                 @change="handleFileImport"
               />
               <span class="text-xs text-faint-foreground">
-                JSON, JSONL, or CSV. CSV headers
+                JSON, JSONL, or CSV up to 32 MiB. CSV headers
                 <code class="font-mono">id, inputs, expected, meta, split</code>
                 are reserved; all other columns become inputs.
               </span>
@@ -447,7 +447,7 @@
           <AppButton
             variant="ghost"
             size="sm"
-            :disabled="detailLoading"
+            :disabled="detailLoading || saving"
             @click="refreshSelected"
           >
             Refresh
@@ -456,7 +456,7 @@
             v-if="selectedDatasetId"
             variant="danger"
             size="sm"
-            :disabled="detailLoading"
+            :disabled="detailLoading || saving"
             @click="deleteDataset(selectedDatasetId)"
           >
             Delete
@@ -492,14 +492,23 @@
               <span class="text-xs font-medium text-subtle-foreground"
                 >Name</span
               >
-              <input v-model="editForm.name" required :class="fieldClass" />
+              <input
+                v-model="editForm.name"
+                :disabled="saving"
+                required
+                :class="fieldClass"
+              />
             </label>
             <label class="flex flex-col gap-1.5 text-sm">
               <span class="text-xs font-medium text-subtle-foreground">
                 Tags
                 <span class="text-faint-foreground">(comma separated)</span>
               </span>
-              <input v-model="editForm.tags" :class="fieldClass" />
+              <input
+                v-model="editForm.tags"
+                :disabled="saving"
+                :class="fieldClass"
+              />
             </label>
             <label class="flex flex-col gap-1.5 text-sm">
               <span class="text-xs font-medium text-subtle-foreground"
@@ -507,6 +516,7 @@
               >
               <textarea
                 v-model="editForm.description"
+                :disabled="saving"
                 rows="4"
                 :class="[fieldClass, 'resize-none']"
               ></textarea>
@@ -518,11 +528,18 @@
             <AppButton
               variant="accent"
               size="sm"
-              :disabled="detailLoading || !!jsonEditorError"
+              :disabled="detailLoading || saving || !!jsonEditorError"
               @click="handleUpdate"
             >
               Save changes
             </AppButton>
+            <AppButton
+              variant="ghost"
+              size="sm"
+              :disabled="exporting || !!jsonEditorError"
+              @click="exportRows"
+              >Export rows</AppButton
+            >
             <Transition name="fade">
               <span
                 v-if="detailStatus"
@@ -632,6 +649,7 @@
               <textarea
                 v-else
                 v-model="editRowsJson"
+                :disabled="saving"
                 spellcheck="false"
                 class="h-full min-h-[20rem] w-full resize-none bg-transparent px-4 py-3 font-mono text-[11px] leading-relaxed text-muted-foreground outline-none"
               ></textarea>
@@ -645,10 +663,30 @@
             <p v-if="jsonEditorError" class="text-danger">
               {{ jsonEditorError }}
             </p>
-            <p v-else class="text-subtle-foreground">
-              Showing first {{ rowPreviewLimit }} of
-              {{ selectedRowCount }} rows.
-            </p>
+            <nav
+              v-else
+              aria-label="Row preview"
+              class="flex items-center justify-between"
+            >
+              <AppButton
+                variant="ghost"
+                size="sm"
+                :disabled="rowPage === 0"
+                @click="rowPage--"
+                >Previous rows</AppButton
+              >
+              <span role="status"
+                >{{ rowStart + 1 }}–{{ rowStart + previewRows.length }} of
+                {{ selectedRowCount }} rows</span
+              >
+              <AppButton
+                variant="ghost"
+                size="sm"
+                :disabled="rowStart + previewRows.length >= selectedRowCount"
+                @click="rowPage++"
+                >Next rows</AppButton
+              >
+            </nav>
           </div>
         </GlassCard>
       </div>
@@ -665,6 +703,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import type { Dataset, DatasetRow } from "@/api/playground";
+import { PlaygroundExports } from "@/lib/native";
+import { useSelectedDataset } from "@/stores/datasets";
 import { usePlaygroundStore } from "@/stores/playground";
 import {
   formatRowsForEditor,
@@ -687,7 +727,9 @@ const editForm = reactive({ name: "", description: "", tags: "" });
 const editRowsJson = ref("");
 
 const selectedDatasetId = ref<string | null>(null);
-const selectedDataset = ref<Dataset | null>(null);
+const selectedDataset = useSelectedDataset(selectedDatasetId);
+const saving = ref(false);
+const exporting = ref(false);
 const detailLoading = ref(false);
 const detailStatus = ref("");
 const detailError = ref("");
@@ -724,8 +766,20 @@ const effectiveRows = computed(() =>
   jsonEditorError.value ? baseRows.value : jsonEditorState.value.rows,
 );
 const selectedRowCount = computed(() => effectiveRows.value.length);
+const rowPage = ref(0);
+const rowStart = computed(() => rowPage.value * rowPreviewLimit);
 const previewRows = computed(() =>
-  effectiveRows.value.slice(0, rowPreviewLimit),
+  effectiveRows.value.slice(rowStart.value, rowStart.value + rowPreviewLimit),
+);
+watch(selectedRowCount, (count) => {
+  if (rowStart.value >= count) rowPage.value = 0;
+});
+watch(
+  () => store.datasets,
+  (list) => {
+    const selected = selectedDatasetId.value;
+    if (selected && !list.some((d) => d.id === selected)) clearSelection();
+  },
 );
 const hasMorePreview = computed(
   () => effectiveRows.value.length > rowPreviewLimit,
@@ -783,6 +837,7 @@ onMounted(async () => {
 });
 
 watch(selectedDatasetId, (id) => {
+  rowPage.value = 0;
   detailStatus.value = "";
   detailError.value = "";
   void loadSelectedDataset(id);
@@ -812,40 +867,43 @@ async function loadSelectedDataset(
   id: string | null,
   options: { force?: boolean } = {},
 ) {
+  const requestId = ++detailRequestSeq;
   if (!id) {
-    selectedDataset.value = null;
     detailLoading.value = false;
     resetEditForm();
     return;
   }
   detailLoading.value = true;
-  const requestId = ++detailRequestSeq;
+  detailError.value = "";
+  const dataset = await store.ensureDataset(id, options);
+  if (selectedDatasetId.value !== id || requestId !== detailRequestSeq) return;
+  detailLoading.value = false;
+  if (!dataset) {
+    detailError.value = "Could not load this dataset. Try refreshing.";
+    return;
+  }
+  populateEditForm(dataset);
+}
+
+async function exportRows() {
+  if (exporting.value || jsonEditorError.value) return;
+  const id = selectedDatasetId.value;
+  exporting.value = true;
+  detailStatus.value = "";
+  detailError.value = "";
   try {
-    const dataset = await store.ensureDataset(id, options);
-    if (selectedDatasetId.value !== id || requestId !== detailRequestSeq) {
-      return;
-    }
-    if (!dataset) {
-      selectedDataset.value = null;
-      detailError.value = "Dataset not found.";
-      resetEditForm();
-      return;
-    }
-    selectedDataset.value = {
-      ...dataset,
-      rows: dataset.rows ?? [],
-    };
-    populateEditForm(selectedDataset.value);
-  } catch (err) {
-    if (selectedDatasetId.value === id && requestId === detailRequestSeq) {
-      detailError.value = extractErr(err, "Failed to load dataset.");
-      selectedDataset.value = null;
-      resetEditForm();
-    }
+    const saved = await PlaygroundExports.Save(
+      "dataset.json",
+      editRowsJson.value.trim() || "[]",
+    );
+    if (saved && selectedDatasetId.value === id)
+      detailStatus.value = "Rows exported.";
+  } catch {
+    if (selectedDatasetId.value === id)
+      detailError.value =
+        "Could not export rows. Choose a new JSON file up to 32 MiB.";
   } finally {
-    if (selectedDatasetId.value === id && requestId === detailRequestSeq) {
-      detailLoading.value = false;
-    }
+    exporting.value = false;
   }
 }
 
@@ -865,7 +923,6 @@ function refreshSelected() {
 
 function clearSelection() {
   selectedDatasetId.value = null;
-  selectedDataset.value = null;
   detailStatus.value = "";
   detailError.value = "";
   resetEditForm();
@@ -890,6 +947,7 @@ async function deleteDataset(id: string) {
 
 async function handleCreate() {
   createError.value = "";
+  createStatus.value = "";
   try {
     const normalized = parseDatasetRows(form.rows, { format: "json" });
     const tags = parseTags(form.tags);
@@ -902,7 +960,6 @@ async function handleCreate() {
     form.description = "";
     form.tags = "";
     form.rows = "";
-    setTimeout(() => (createStatus.value = ""), 3_000);
   } catch (err) {
     createError.value = extractErr(err, "Failed to create dataset.");
   }
@@ -917,6 +974,8 @@ async function handleFileImport(event: Event) {
     return;
   }
   try {
+    if (file.size > 32 * 1024 * 1024)
+      throw new Error("Choose a dataset up to 32 MiB.");
     const text = await readFileText(file);
     const rows = parseDatasetRows(text, { filename: file.name });
     if (rows.length === 0) {
@@ -946,16 +1005,16 @@ function readFileText(file: File): Promise<string> {
 }
 
 async function handleUpdate() {
-  if (!selectedDatasetId.value) {
-    return;
-  }
+  const id = selectedDatasetId.value;
+  if (!id || saving.value) return;
+  saving.value = true;
   detailError.value = "";
   detailStatus.value = "";
   try {
     const normalized = parseDatasetRows(editRowsJson.value, { format: "json" });
     const tags = parseTags(editForm.tags);
     const dataset = await store.saveDataset(
-      selectedDatasetId.value,
+      id,
       {
         name: editForm.name,
         description: editForm.description,
@@ -966,17 +1025,14 @@ async function handleUpdate() {
     if (selectedDatasetId.value !== dataset.id) {
       return;
     }
-    selectedDataset.value = {
-      ...dataset,
-      rows: dataset.rows ?? [],
-    };
-    populateEditForm(selectedDataset.value);
+    populateEditForm(dataset);
     detailStatus.value = "Dataset updated.";
-    setTimeout(() => {
-      detailStatus.value = "";
-    }, 3_000);
-  } catch (err) {
-    detailError.value = extractErr(err, "Failed to update dataset.");
+  } catch {
+    if (selectedDatasetId.value === id)
+      detailError.value =
+        "Could not update this dataset. Your edits are still here.";
+  } finally {
+    saving.value = false;
   }
 }
 

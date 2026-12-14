@@ -1,31 +1,25 @@
 import { defineStore } from "pinia";
-import { ref, computed } from "vue";
+import { useDatasets } from "./datasets";
+import { ref, computed, onScopeDispose } from "vue";
 import {
   type Prompt,
   type PromptVersion,
-  type Dataset,
-  type DatasetRow,
   type ExperimentSpec,
   type Run,
   type RunResult,
-  createDataset,
-  updateDataset,
   createExperiment,
   deleteExperiment,
   createPrompt,
   deletePrompt,
   createPromptVersion,
-  getDataset,
   getExperiment,
   getPrompt,
-  listDatasets,
   listExperiments,
   listExperimentRuns,
   listRunResults,
   listPrompts,
   listPromptVersions,
   startExperimentRun,
-  deleteDataset,
 } from "@/api/playground";
 
 export interface PromptForm {
@@ -48,10 +42,8 @@ export const usePlaygroundStore = defineStore("playground", () => {
   const promptCache = ref<Record<string, Prompt>>({});
   const promptVersions = ref<Record<string, PromptVersion[]>>({});
 
-  const datasets = ref<Dataset[]>([]);
-  const datasetsLoading = ref(false);
-  const datasetsError = ref<string | null>(null);
-  const datasetCache = ref<Record<string, Dataset>>({});
+  const datasetState = useDatasets();
+  const { datasets } = datasetState;
 
   const experiments = ref<ExperimentSpec[]>([]);
   const experimentsLoading = ref(false);
@@ -64,6 +56,11 @@ export const usePlaygroundStore = defineStore("playground", () => {
   const runResultsLoading = ref<Record<string, boolean>>({});
   const runPollTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+  const runReads = new Map<string, symbol>();
+  onScopeDispose(() => {
+    runReads.clear();
+    for (const id of runPollTimers.keys()) clearRunPolling(id);
+  });
   const promptCount = computed(() => prompts.value.length);
   const datasetCount = computed(() => datasets.value.length);
   const experimentCount = computed(() => experiments.value.length);
@@ -148,97 +145,6 @@ export const usePlaygroundStore = defineStore("playground", () => {
     promptVersions.value[promptId] = [created, ...existing];
   }
 
-  async function loadDatasets() {
-    datasetsLoading.value = true;
-    datasetsError.value = null;
-    try {
-      const items = await listDatasets();
-      datasets.value = items;
-      for (const ds of items) {
-        const cached = datasetCache.value[ds.id];
-        const merged: Dataset = {
-          ...ds,
-          metadata: ds.metadata ?? cached?.metadata,
-          rows: cached?.rows ? [...cached.rows] : undefined,
-        };
-        datasetCache.value[ds.id] = merged;
-      }
-    } catch (err) {
-      datasetsError.value = extractErr(err, "Failed to load datasets.");
-    } finally {
-      datasetsLoading.value = false;
-    }
-  }
-
-  async function ensureDataset(
-    id: string,
-    options?: { force?: boolean },
-  ): Promise<Dataset | null> {
-    const force = options?.force ?? false;
-    const cached = datasetCache.value[id];
-    if (!force && cached?.rows) {
-      return cached;
-    }
-    try {
-      const ds = await getDataset(id);
-      const merged: Dataset = {
-        ...ds,
-        metadata: ds.metadata ?? cached?.metadata,
-        rows: ds.rows
-          ? [...ds.rows]
-          : cached?.rows
-            ? [...cached.rows]
-            : undefined,
-      };
-      datasetCache.value[id] = merged;
-      datasets.value = datasets.value.map((item) =>
-        item.id === id ? { ...item, ...ds } : item,
-      );
-      return merged;
-    } catch (err) {
-      datasetsError.value = extractErr(err, "Failed to load dataset.");
-      return null;
-    }
-  }
-
-  async function addDataset(
-    dataset: { name: string; description?: string; tags: string[] },
-    rows: DatasetRow[],
-  ) {
-    const payload = await createDataset({ dataset, rows });
-    datasets.value = [payload, ...datasets.value];
-    datasetCache.value[payload.id] = { ...payload, rows: [...rows] };
-  }
-
-  async function removeDataset(id: string) {
-    await deleteDataset(id);
-    datasets.value = datasets.value.filter((d) => d.id !== id);
-    delete datasetCache.value[id];
-  }
-
-  async function saveDataset(
-    id: string,
-    dataset: { name: string; description?: string; tags: string[] },
-    rows: DatasetRow[],
-  ): Promise<Dataset> {
-    const response = await updateDataset(id, {
-      dataset: { ...dataset, id },
-      rows,
-    });
-    const existing = datasetCache.value[id];
-    const merged: Dataset = {
-      ...(existing ?? {}),
-      ...response,
-      metadata: response.metadata ?? existing?.metadata,
-      rows: response.rows ? [...response.rows] : [...rows],
-    };
-    datasetCache.value[id] = merged;
-    datasets.value = datasets.value.map((item) =>
-      item.id === id ? { ...item, ...response } : item,
-    );
-    return merged;
-  }
-
   async function loadExperiments() {
     experimentsLoading.value = true;
     experimentsError.value = null;
@@ -279,20 +185,31 @@ export const usePlaygroundStore = defineStore("playground", () => {
     await deleteExperiment(id);
     experiments.value = experiments.value.filter((e) => e.id !== id);
     delete experimentCache.value[id];
+    clearRunPolling(id);
+    runReads.delete(id);
+    delete runsLoading.value[id];
     delete runsByExperiment.value[id];
     delete runStarting.value[id];
   }
 
   async function refreshExperimentRuns(experimentId: string) {
+    clearRunPolling(experimentId);
+    const read = Symbol();
+    runReads.set(experimentId, read);
     runsLoading.value[experimentId] = true;
     try {
-      runsByExperiment.value[experimentId] =
-        await listExperimentRuns(experimentId);
+      const runs = await listExperimentRuns(experimentId);
+      if (runReads.get(experimentId) !== read) return;
+      runsByExperiment.value[experimentId] = runs;
       scheduleRunPolling(experimentId);
-    } catch (err) {
-      experimentsError.value = extractErr(err, "Failed to load runs.");
+    } catch {
+      if (runReads.get(experimentId) === read)
+        experimentsError.value = "Failed to load runs.";
     } finally {
-      runsLoading.value[experimentId] = false;
+      if (runReads.get(experimentId) === read) {
+        runReads.delete(experimentId);
+        runsLoading.value[experimentId] = false;
+      }
     }
   }
 
@@ -389,9 +306,7 @@ export const usePlaygroundStore = defineStore("playground", () => {
     promptsLoading,
     promptsError,
     promptVersions,
-    datasets,
-    datasetsLoading,
-    datasetsError,
+    ...datasetState,
     experiments,
     experimentsLoading,
     experimentsError,
@@ -410,11 +325,6 @@ export const usePlaygroundStore = defineStore("playground", () => {
     addPrompt,
     removePrompt,
     addPromptVersion,
-    loadDatasets,
-    ensureDataset,
-    addDataset,
-    removeDataset,
-    saveDataset,
     loadExperiments,
     ensureExperiment,
     addExperiment,

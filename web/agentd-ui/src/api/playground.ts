@@ -188,16 +188,21 @@ export async function createPromptVersion(
   return data;
 }
 
-export async function listDatasets(): Promise<Dataset[]> {
+export async function listDatasets(signal?: AbortSignal): Promise<Dataset[]> {
   const { data } = await apiClient.get<{ datasets: Dataset[] }>(
     "/v1/playground/datasets",
+    { signal },
   );
   return data.datasets ?? [];
 }
 
-export async function getDataset(id: string): Promise<Dataset> {
+export async function getDataset(
+  id: string,
+  signal?: AbortSignal,
+): Promise<Dataset> {
   const { data } = await apiClient.get<Dataset>(
     `/v1/playground/datasets/${encodeURIComponent(id)}`,
+    { signal },
   );
   return data;
 }

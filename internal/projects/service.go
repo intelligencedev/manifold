@@ -129,6 +129,17 @@ func ensureDir(path string, perm fs.FileMode) error {
 	return nil
 }
 
+// openContent opens a project's content directory. File operations go through
+// the root, so a link inside the project cannot reach a file outside it.
+func (s *Service) openContent(userID int64, projectID string) (string, *os.Root, error) {
+	base, err := s.contentRoot(userID, projectID)
+	if err != nil {
+		return "", nil, err
+	}
+	root, err := os.OpenRoot(base)
+	return base, root, err
+}
+
 // sanitizeUnder trims a single leading slash or backslash (for URL style inputs)
 // and validates the path remains under base using sandbox.SanitizeArg.
 func sanitizeUnder(base, p string) (string, error) {
@@ -495,25 +506,24 @@ func (s *Service) UploadFile(_ context.Context, userID int64, projectID, path, n
 	if strings.Contains(name, "/") || strings.Contains(name, "\\") {
 		return fmt.Errorf("invalid file name")
 	}
-	base, err := s.contentRoot(userID, projectID)
+	base, root, err := s.openContent(userID, projectID)
 	if err != nil {
 		return err
 	}
+	defer root.Close()
 	rel, err := sanitizeUnder(base, path)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(base, rel)
-	if err := ensureDir(dir, 0o755); err != nil {
+	if err := root.MkdirAll(rel, 0o755); err != nil {
 		return err
 	}
-	dst := filepath.Join(dir, name)
-	f, err := os.Create(dst)
+	f, err := root.Create(filepath.Join(rel, name))
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	if _, err := io.Copy(f, r); err != nil {
+	_, copyErr := io.Copy(f, r)
+	if err := errors.Join(copyErr, f.Close()); err != nil {
 		return err
 	}
 	fullRel := filepath.ToSlash(filepath.Join(rel, name))
@@ -528,10 +538,11 @@ func (s *Service) UploadFile(_ context.Context, userID int64, projectID, path, n
 // the directory is removed recursively (like rm -r). Symlinks are never
 // followed and will not be deleted.
 func (s *Service) DeleteFile(_ context.Context, userID int64, projectID, path string) error {
-	base, err := s.contentRoot(userID, projectID)
+	base, root, err := s.openContent(userID, projectID)
 	if err != nil {
 		return err
 	}
+	defer root.Close()
 	rel, err := sanitizeUnder(base, path)
 	if err != nil {
 		return err
@@ -539,8 +550,7 @@ func (s *Service) DeleteFile(_ context.Context, userID int64, projectID, path st
 	if rel == "." || rel == "" {
 		return fmt.Errorf("invalid path")
 	}
-	target := filepath.Join(base, rel)
-	info, err := os.Lstat(target)
+	info, err := root.Lstat(rel)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -553,11 +563,11 @@ func (s *Service) DeleteFile(_ context.Context, userID int64, projectID, path st
 	}
 	// Delete files directly; delete directories recursively.
 	if info.IsDir() {
-		if err := os.RemoveAll(target); err != nil {
+		if err := root.RemoveAll(rel); err != nil {
 			return err
 		}
 	} else {
-		if err := os.Remove(target); err != nil {
+		if err := root.Remove(rel); err != nil {
 			return err
 		}
 	}
@@ -571,10 +581,11 @@ func (s *Service) DeleteFile(_ context.Context, userID int64, projectID, path st
 // path must include the final filename (or directory name) and must not
 // already exist. Moving into a descendant of the source directory is refused.
 func (s *Service) MovePath(_ context.Context, userID int64, projectID, from, to string) error {
-	base, err := s.contentRoot(userID, projectID)
+	base, root, err := s.openContent(userID, projectID)
 	if err != nil {
 		return err
 	}
+	defer root.Close()
 	srcRel, err := sanitizeUnder(base, from)
 	if err != nil {
 		return err
@@ -591,14 +602,14 @@ func (s *Service) MovePath(_ context.Context, userID int64, projectID, from, to 
 	}
 	srcAbs := filepath.Join(base, srcRel)
 	dstAbs := filepath.Join(base, dstRel)
-	info, err := os.Lstat(srcAbs)
+	info, err := root.Lstat(srcRel)
 	if err != nil {
 		return err
 	}
 	if info.Mode()&fs.ModeSymlink != 0 {
 		return fmt.Errorf("refusing to move symlink")
 	}
-	if _, err := os.Lstat(dstAbs); err == nil {
+	if _, err := root.Lstat(dstRel); err == nil {
 		return fmt.Errorf("destination exists")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -609,10 +620,10 @@ func (s *Service) MovePath(_ context.Context, userID int64, projectID, from, to 
 			return fmt.Errorf("cannot move into descendant")
 		}
 	}
-	if err := ensureDir(filepath.Dir(dstAbs), 0o755); err != nil {
+	if err := root.MkdirAll(filepath.Dir(dstRel), 0o755); err != nil {
 		return err
 	}
-	if err := os.Rename(srcAbs, dstAbs); err != nil {
+	if err := root.Rename(srcRel, dstRel); err != nil {
 		return err
 	}
 	fullSrc := filepath.ToSlash(srcRel)
@@ -624,16 +635,16 @@ func (s *Service) MovePath(_ context.Context, userID int64, projectID, from, to 
 
 // CreateDir creates a directory (and parents) within a project.
 func (s *Service) CreateDir(_ context.Context, userID int64, projectID, path string) error {
-	base, err := s.contentRoot(userID, projectID)
+	base, root, err := s.openContent(userID, projectID)
 	if err != nil {
 		return err
 	}
+	defer root.Close()
 	rel, err := sanitizeUnder(base, path)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(base, rel)
-	if err := ensureDir(dir, 0o755); err != nil {
+	if err := root.MkdirAll(rel, 0o755); err != nil {
 		return err
 	}
 	fullRel := filepath.ToSlash(rel)
@@ -644,10 +655,11 @@ func (s *Service) CreateDir(_ context.Context, userID int64, projectID, path str
 
 // ReadFile opens a file for reading and returns a reader for the raw file contents.
 func (s *Service) ReadFile(_ context.Context, userID int64, projectID, path string) (io.ReadCloser, error) {
-	base, err := s.contentRoot(userID, projectID)
+	base, root, err := s.openContent(userID, projectID)
 	if err != nil {
 		return nil, err
 	}
+	defer root.Close()
 	rel, err := sanitizeUnder(base, path)
 	if err != nil {
 		return nil, err
@@ -655,8 +667,7 @@ func (s *Service) ReadFile(_ context.Context, userID int64, projectID, path stri
 	if rel == "." || rel == "" {
 		return nil, fmt.Errorf("invalid path")
 	}
-	p := filepath.Join(base, rel)
-	f, err := os.Open(p)
+	f, err := root.Open(rel)
 	if err != nil {
 		return nil, err
 	}

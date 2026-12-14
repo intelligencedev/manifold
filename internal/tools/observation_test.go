@@ -30,11 +30,9 @@ func TestToolSignalsByClass(t *testing.T) {
 		require.ErrorIs(t, err, tool.err)
 	}
 	results := signalstest.Of[signals.ToolEnded](rec)
-	require.Len(t, results, 3)
+	require.Len(t, results, 2)
 	require.Equal(t, signals.OutcomeCancelled, results[0].Outcome)
 	require.Equal(t, signals.ToolTerminal, results[0].Class)
-	require.Equal(t, signals.OutcomeSuccess, results[1].Outcome)
-	require.Equal(t, signals.ToolBrowser, results[1].Class)
-	require.Equal(t, signals.OutcomeTimeout, results[2].Outcome)
-	require.Equal(t, signals.ToolRetrieval, results[2].Class)
+	require.Equal(t, signals.OutcomeTimeout, results[1].Outcome)
+	require.Equal(t, signals.ToolRetrieval, results[1].Class)
 }

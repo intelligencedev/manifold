@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
+
+	"manifold/internal/signals"
 )
 
 const ChromeReadingGuide = " chrome_open reads a bounded feed or viewport. chrome_extract in the same tab reads ordered article titles, times and available links, table rows or visible text. chrome_observe reads the viewport. chrome_scroll takes values [down] or [up]. Omit document for scroll or extract to use the current observation. Use the latest document and ref for chrome_follow. progress.count counts entries in this view. moreBelow means scrollable space. nextRef is a pagination link. If unchanged or empty, do not repeat the same read or open duplicate tabs. If progress.stop is true, return available evidence and limitations immediately. Stop when enough items are verified."
@@ -62,6 +65,7 @@ func (b BrowserTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 		if json.Unmarshal(raw, &envelope) == nil && strings.HasPrefix(envelope.Action, "chrome_") {
 			chat := b.Chrome.Chat()
 			if chat == nil {
+				activity(ctx, signals.BrowserChrome, signals.BrowserCheck, time.Now(), Denied)
 				return nil, Denied
 			}
 			return chat.Call(ctx, raw)

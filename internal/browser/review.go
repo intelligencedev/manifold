@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"strings"
 	"time"
+
+	"manifold/internal/signals"
 )
 
 type FieldDescriber interface {
@@ -65,23 +67,30 @@ func (a *Chat) review(ctx context.Context, b Binding, c Command) error {
 		}
 		a.mu.Unlock()
 	}()
+	started := time.Now()
+	outcome := error(Stale)
+	defer func() { activity(ctx, a.svc.driverKind(), signals.BrowserReview, started, outcome) }()
 	timer := time.NewTimer(90 * time.Second)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
+		outcome = ctx.Err()
 		return Denied
 	case <-l.canceled.Done():
 		return Stale
 	case <-timer.C:
+		outcome = context.DeadlineExceeded
 		return Denied
 	case yes := <-req.done:
 		if !yes {
+			outcome = context.Canceled
 			return Denied
 		}
 		current, e := driver.Describe(b, c)
 		if e != nil || current != label {
 			return Stale
 		}
-		return a.svc.Approve(ctx, b, c, req.digest)
+		outcome = a.svc.Approve(ctx, b, c, req.digest)
+		return outcome
 	}
 }

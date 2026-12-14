@@ -186,7 +186,9 @@ func (s *Service) store(ctx context.Context, b Binding, data []byte) (string, er
 	}
 	return id, nil
 }
-func (s *Service) Run(ctx context.Context, b Binding, call string, c Command) (Observation, error) {
+func (s *Service) Run(ctx context.Context, b Binding, call string, c Command) (result Observation, runErr error) {
+	op := execution{driver: s.driverKind(), action: actionKind(c)}
+	defer op.finish(ctx, &result, &runErr)
 	var empty Observation
 	if call == "" || !c.valid() {
 		return empty, Invalid
@@ -240,6 +242,7 @@ func (s *Service) Run(ctx context.Context, b Binding, call string, c Command) (O
 			}
 			return empty, Stale
 		}
+		op.started = time.Now()
 		out, err := s.driver.Execute(ctx, b, c, rand.Text())
 		if l.canceled.Err() != nil {
 			return empty, Stale
@@ -274,12 +277,12 @@ func (s *Service) Run(ctx context.Context, b Binding, call string, c Command) (O
 		}
 		return obs, nil
 	}
-	return s.write(ctx, b, call, c)
+	return s.write(ctx, b, call, c, &op)
 }
 
 // A dispatch marker commits before the remote effect. On any later retry
 // verify the original operation, even if the model changed its call ID.
-func (s *Service) write(ctx context.Context, b Binding, call string, c Command) (Observation, error) {
+func (s *Service) write(ctx context.Context, b Binding, call string, c Command, op *execution) (Observation, error) {
 	var empty Observation
 	key := digest(b.Scope)
 	semantic := c
@@ -320,6 +323,7 @@ func (s *Service) write(ctx context.Context, b Binding, call string, c Command) 
 		if _, e = s.get(b); e != nil || ctx.Err() != nil {
 			return empty, Unknown
 		}
+		op.started = time.Now()
 		_, _ = s.driver.Execute(ctx, b, c, id)
 	} else {
 		return empty, e

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"manifold/internal/signals"
 )
 
 // SafariSessions holds at most one grant, like the single paired companion.
@@ -170,7 +172,9 @@ func (s *SafariSessions) claim(ctx context.Context, t *turn, id string) (*safari
 	g.used[id] = true
 	return g, len(g.used), nil
 }
-func (s *SafariSessions) call(ctx context.Context, action string) (any, error) {
+func (s *SafariSessions) call(ctx context.Context, action string) (response any, callErr error) {
+	op := execution{driver: signals.BrowserSafari, action: signals.BrowserCount}
+	defer op.finish(ctx, &Observation{}, &callErr)
 	t, _ := ctx.Value(runKey{}).(*turn)
 	id, _ := ctx.Value(callKey{}).(string)
 	if t == nil || id == "" || ctx.Err() != nil {
@@ -185,6 +189,7 @@ func (s *SafariSessions) call(ctx context.Context, action string) (any, error) {
 	defer cancel()
 	off := context.AfterFunc(g.ctx, cancel)
 	defer off()
+	op.started = time.Now()
 	result := s.transport(child, fmt.Sprintf("%s %s %d", action, g.secret, n))
 	matches := countsResponse.FindStringSubmatch(result)
 	if matches == nil || child.Err() != nil || g.ctx.Err() != nil {

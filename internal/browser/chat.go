@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"manifold/internal/signals"
 )
 
 type runKey struct{}
@@ -383,8 +385,10 @@ func (a *Chat) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	if e != nil || c.write() && !a.edits {
 		return nil, Invalid
 	}
+	check := time.Now()
 	b, e := a.claim(ctx, t, c)
 	if e != nil {
+		activity(ctx, a.svc.driverKind(), signals.BrowserCheck, check, e)
 		return nil, e
 	}
 	if c.write() {

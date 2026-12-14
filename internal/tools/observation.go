@@ -12,8 +12,6 @@ import (
 
 func toolClass(name string) signals.ToolClass {
 	switch {
-	case name == "browser":
-		return signals.ToolBrowser
 	case strings.HasPrefix(name, "terminal_"):
 		return signals.ToolTerminal
 	case strings.HasPrefix(name, "file_"):
@@ -33,7 +31,8 @@ func observeDispatch(ctx context.Context, t Tool) func(error) {
 		return nil
 	}
 	name := t.Name()
-	if name == "multi_tool_use_parallel" || name == "multi_tool_use.parallel" {
+	// Browser drivers count at execution. A refusal or verified replay does not execute.
+	if name == "browser" || name == "multi_tool_use_parallel" || name == "multi_tool_use.parallel" {
 		return nil
 	}
 	start := time.Now()

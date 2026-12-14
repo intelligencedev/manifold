@@ -40,6 +40,7 @@
 </template>
 
 <script setup lang="ts">
+import { fetchCurrentUser, type CurrentUser } from "@/api/account";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import AccountButton from "@/components/AccountButton.vue";
@@ -63,9 +64,7 @@ const projectsStore = useProjectsStore();
 const isSetupRoute = computed(() => route.name === "setup");
 const appHost = isDesktop() ? "desktop" : "web";
 
-const user = ref<{ name?: string; email?: string; picture?: string } | null>(
-  null,
-);
+const user = ref<CurrentUser | null>(null);
 const commandOpen = ref(false);
 const sidebarCollapsed = ref(
   typeof window !== "undefined" &&
@@ -151,17 +150,7 @@ onMounted(async () => {
   compactMediaQuery = window.matchMedia("(max-width: 1100px)");
   handleViewportChange(compactMediaQuery);
   compactMediaQuery.addEventListener("change", handleViewportChange);
-  try {
-    const res = await fetch("/api/me", { credentials: "include" });
-    if (res.ok) user.value = await res.json();
-    else {
-      const g = (window as any).__MANIFOLD_USER__;
-      if (g) user.value = g;
-    }
-  } catch (_) {
-    const g = (window as any).__MANIFOLD_USER__;
-    if (g) user.value = g;
-  }
+  user.value = await fetchCurrentUser();
 });
 
 onBeforeUnmount(() => {

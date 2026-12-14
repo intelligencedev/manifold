@@ -1,3 +1,6 @@
+vi.mock("@/api/account", () => ({
+  fetchCurrentUser: async () => ({ name: "Test User" }),
+}));
 import { fireEvent, render, waitFor } from "@testing-library/vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChatView from "@/views/ChatView.vue";
@@ -154,15 +157,6 @@ function conversationRowFor(button: HTMLElement) {
 describe("ChatView conversation pinning", () => {
   beforeEach(() => {
     chatApiMocks.updateChatSessionPinned.mockClear();
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-      if (String(input).includes("/api/me")) {
-        return new Response(JSON.stringify({ name: "Test User" }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      throw new Error(`Unexpected fetch in a unit test: ${String(input)}`);
-    });
   });
 
   it("keeps pinned conversations above regular conversations", async () => {

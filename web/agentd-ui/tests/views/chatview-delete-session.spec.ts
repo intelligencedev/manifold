@@ -1,3 +1,6 @@
+vi.mock("@/api/account", () => ({
+  fetchCurrentUser: async () => ({ name: "Test User" }),
+}));
 import { fireEvent, render, waitFor } from "@testing-library/vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChatView from "@/views/ChatView.vue";
@@ -137,15 +140,6 @@ vi.mock("@/api/chat", () => ({
 describe("ChatView conversation delete", () => {
   beforeEach(() => {
     chatApiMocks.deleteChatSession.mockClear();
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-      if (String(input).includes("/api/me")) {
-        return new Response(JSON.stringify({ name: "Test User" }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      throw new Error(`Unexpected fetch in a unit test: ${String(input)}`);
-    });
   });
 
   it("shows cancel/delete confirmation before deleting a conversation", async () => {

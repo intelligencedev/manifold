@@ -1,3 +1,6 @@
+vi.mock("@/api/account", () => ({
+  fetchCurrentUser: async () => ({ name: "Test User" }),
+}));
 import { render, fireEvent, waitFor } from "@testing-library/vue";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import ChatView from "@/views/ChatView.vue";
@@ -220,15 +223,6 @@ beforeEach(() => {
   nativeAttachmentMocks.selectNativeChatAttachmentFiles.mockReset();
   nativeAttachmentMocks.selectNativeChatAttachmentFiles.mockResolvedValue(null);
   desktopNotificationMocks.notifyDesktopRunCompleted.mockClear();
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-    if (String(input).includes("/api/me")) {
-      return new Response(JSON.stringify({ name: "Test User" }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-    throw new Error(`Unexpected fetch in a unit test: ${String(input)}`);
-  });
 });
 
 // Smoke test for chat send interaction

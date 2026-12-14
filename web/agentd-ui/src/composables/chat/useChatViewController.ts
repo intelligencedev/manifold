@@ -1,3 +1,4 @@
+import { fetchCurrentUser, type CurrentUser } from "@/api/account";
 import {
   computed,
   nextTick,
@@ -82,21 +83,9 @@ export function useChatViewController() {
   });
 
   // --- Current user ---
-  type CurrentUser = { name?: string; email?: string; picture?: string };
   const currentUser = ref<CurrentUser | null>(null);
-
   async function loadCurrentUser() {
-    try {
-      const res = await fetch("/api/me", { credentials: "include" });
-      if (res.ok) {
-        currentUser.value = await res.json();
-        return;
-      }
-    } catch {
-      // ignore
-    }
-    const g = (window as any).__MANIFOLD_USER__;
-    if (g) currentUser.value = g;
+    currentUser.value = await fetchCurrentUser();
   }
 
   function usernameFromUser(user: CurrentUser | null): string | null {

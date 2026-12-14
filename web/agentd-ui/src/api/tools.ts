@@ -1,4 +1,4 @@
-import { baseURL } from "./clientCore";
+import { apiClient } from "./clientCore";
 
 export interface ToolCatalogEntry {
   name: string;
@@ -9,9 +9,6 @@ export interface ToolCatalogEntry {
 // fetchToolCatalog returns every registered tool schema, for building
 // specialist tool allow-lists.
 export async function fetchToolCatalog(): Promise<ToolCatalogEntry[]> {
-  const resp = await fetch(`${baseURL.replace(/\/$/, "")}/tools/catalog`);
-  if (!resp.ok) {
-    throw new Error(`request failed (${resp.status})`);
-  }
-  return (await resp.json()) as ToolCatalogEntry[];
+  const { data } = await apiClient.get<ToolCatalogEntry[]>("/tools/catalog");
+  return data;
 }

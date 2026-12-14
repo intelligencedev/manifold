@@ -1,3 +1,4 @@
+import { invalidateSetup } from "./setupReadiness";
 export { apiClient, baseURL } from "./clientCore";
 import { apiClient } from "./clientCore";
 export * from "./clientMetrics";
@@ -440,6 +441,7 @@ export async function updateAgentdSettings(
   for (const method of methods) {
     try {
       const { data } = await tryCall(method);
+      invalidateSetup();
       return data;
     } catch (e: any) {
       const status = e?.response?.status;
@@ -542,6 +544,7 @@ export async function fetchProviderOAuthAccounts(): Promise<
 
 export async function signOutProviderOAuth(provider: string): Promise<void> {
   await apiClient.post("/provider-oauth/signout", { provider });
+  invalidateSetup();
 }
 
 export async function fetchSetupStatus(): Promise<SetupStatus> {

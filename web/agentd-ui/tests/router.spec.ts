@@ -16,8 +16,12 @@ vi.mock("@/views/playground/PlaygroundDatasetsView.vue", () => view);
 async function loadRouter(setup: () => Promise<Response>) {
   vi.resetModules();
   window.history.replaceState(null, "", "/");
-  const probe = vi.fn(setup);
-  vi.stubGlobal("fetch", probe);
+  const { apiClient } = await import("@/api/clientCore");
+  const probe = vi.spyOn(apiClient, "get").mockImplementation(async () => {
+    const res = await setup();
+    if (!res.ok) throw new Error("unavailable");
+    return { data: await res.json() };
+  });
   const { default: router, markSetupComplete } = await import("@/router");
   return { router, markSetupComplete, probe };
 }
@@ -99,9 +103,7 @@ describe("setup guard", () => {
     await router.push("/realtime");
 
     expect(probe).toHaveBeenCalledTimes(1);
-    expect(probe).toHaveBeenCalledWith("/api/setup/status", {
-      credentials: "include",
-    });
+    expect(probe).toHaveBeenCalledWith("/setup/status");
   });
 
   it.each([
@@ -130,4 +132,20 @@ describe("setup guard", () => {
 
     expect(router.currentRoute.value.name).toBe("chat");
   });
+});
+
+it("rechecks readiness after saving settings and retries unavailable probes", async () => {
+  const { router, probe } = await loadRouter(ready(false));
+  probe.mockRejectedValueOnce(new Error("offline"));
+  await router.push("/chat");
+  await router.push("/realtime");
+  expect(router.currentRoute.value.name).toBe("setup");
+  const { apiClient } = await import("@/api/clientCore");
+  vi.spyOn(apiClient, "patch").mockResolvedValueOnce({ data: {} });
+  const { updateAgentdSettings } = await import("@/api/client");
+  await updateAgentdSettings({});
+  probe.mockResolvedValueOnce({ data: { ready: true } });
+  await router.push("/chat");
+  expect(router.currentRoute.value.name).toBe("chat");
+  expect(probe).toHaveBeenCalledTimes(3);
 });

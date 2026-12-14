@@ -1,3 +1,6 @@
+import { fetchSetupStatus } from "@/api/client";
+import { setupReady } from "@/api/setupReadiness";
+export { markSetupComplete } from "@/api/setupReadiness";
 import { createRouter, createWebHistory } from "vue-router";
 
 const router = createRouter({
@@ -248,41 +251,9 @@ const router = createRouter({
   ],
 });
 
-let setupChecked = false;
-let setupReady = true;
-
-/**
- * Records that onboarding finished so the guard stops redirecting to /setup.
- * The check is cached for the lifetime of the page, so without this a
- * successful setup could only take effect after restarting the app.
- */
-export function markSetupComplete() {
-  setupReady = true;
-  setupChecked = true;
-}
-
 router.beforeEach(async (to) => {
-  if (to.name === "setup") {
-    return true;
-  }
-  if (!setupChecked) {
-    try {
-      const res = await fetch("/api/setup/status", { credentials: "include" });
-      if (res.ok) {
-        const data = await res.json();
-        setupReady = Boolean(data?.ready);
-      } else {
-        setupReady = true;
-      }
-    } catch {
-      setupReady = true;
-    }
-    setupChecked = true;
-  }
-  if (!setupReady) {
-    return { name: "setup" };
-  }
-  return true;
+  if (to.name === "setup" || (await setupReady(fetchSetupStatus))) return true;
+  return { name: "setup" };
 });
 
 export default router;

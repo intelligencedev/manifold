@@ -1,3 +1,4 @@
+import { apiClient } from "@/api/clientCore";
 import { expect, it, vi } from "vitest";
 
 // The one test that loads a real view through the router's own lazy import.
@@ -11,11 +12,7 @@ import ChatView from "@/views/ChatView.vue";
 import router from "@/router";
 
 it("loads the chat view behind the root redirect", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response(JSON.stringify({ ready: true }))),
-  );
-
+  vi.spyOn(apiClient, "get").mockResolvedValue({ data: { ready: true } });
   await router.push("/");
 
   const route = router.currentRoute.value;

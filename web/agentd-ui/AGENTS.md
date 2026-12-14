@@ -366,3 +366,12 @@ Runtime config is **build-time only**. New configurable values must:
 2. If no precedent exists, prefer the **smallest** change that is consistent
    with sections 2 and 6 of this file.
 3. Document the decision in the PR description.
+
+### Desktop transport exceptions
+
+Use the shared Axios instance for ordinary JSON, browser controls and uploads. It uses the app origin, includes credentials, rejects non-2xx responses and has a 30-second timeout. Forward AbortSignal to cancellable calls. Separate response status checks for 204 and 409 belong at the resource boundary.
+
+- Chat and vision SSE use fetchDesktopStream. Native streaming authorization is request-local and redirects are forbidden. Chat start shares the keepalive request builder with the byte stream. Do not buffer stream responses through Axios.
+- Warpp and CodeQA use EventSource on private app routes. Close once on terminal events, errors and disposal.
+- Voice recording and speech playback have separate audio routes, upload and incremental PCM requirements. Keep microphone and playback cancellation independent.
+- Use origin-checked Wails bindings for native operations and the desktop navigation policy for external links. Never print request options, OAuth data or pairing responses.

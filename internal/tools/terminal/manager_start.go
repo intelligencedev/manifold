@@ -93,12 +93,12 @@ func (m *Manager) startSessionLocked(prepared preparedStart, req StartRequest, n
 	cmd := exec.Command(prepared.execCommand, prepared.execArgs...)
 	cmd.Dir = prepared.base
 	cmd.Env = prepared.env
-	tty, err := startProcessPTY(cmd, prepared.rows, prepared.cols)
+	tty, slave, err := startProcessPTY(cmd, prepared.rows, prepared.cols)
 	if err != nil {
 		return nil, err
 	}
 	id := uuid.NewString()
-	return &session{
+	s := &session{
 		id:               id,
 		name:             strings.TrimSpace(req.Name),
 		scopeKey:         prepared.scopeKey,
@@ -118,7 +118,9 @@ func (m *Manager) startSessionLocked(prepared preparedStart, req StartRequest, n
 		lastUsed:         now,
 		buffer:           newOutputBuffer(m.bufferBytes),
 		done:             make(chan struct{}),
-	}, nil
+	}
+	m.watchSession(s, slave, prepared.timeout)
+	return s, nil
 }
 
 func (m *Manager) startResult(s *session) StartResult {

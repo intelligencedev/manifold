@@ -13,18 +13,25 @@ import (
 	"github.com/creack/pty"
 )
 
-func startProcessPTY(cmd *exec.Cmd, rows, cols int) (*os.File, error) {
-	if rows <= 0 {
-		rows = 24
+// Return both ends so the manager can start the reader before closing the slave.
+// Darwin drops unread output when the last slave closes. Closing it as soon
+// as Start returns loses output from programs that exit before the reader runs.
+func startProcessPTY(cmd *exec.Cmd, rows, cols int) (*os.File, *os.File, error) {
+	master, slave, err := pty.Open()
+	if err != nil {
+		return nil, nil, err
 	}
-	if cols <= 0 {
-		cols = 80
+	if err = pty.Setsize(master, &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)}); err == nil {
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+		err = cmd.Start()
 	}
-	return pty.StartWithAttrs(cmd, &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)}, &syscall.SysProcAttr{
-		Setsid:  true,
-		Setctty: true,
-		Ctty:    0,
-	})
+	if err != nil {
+		_ = slave.Close()
+		_ = master.Close()
+		return nil, nil, err
+	}
+	return master, slave, nil
 }
 
 func terminateProcess(cmd *exec.Cmd, signalName string, grace time.Duration, done <-chan struct{}) error {

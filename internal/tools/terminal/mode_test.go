@@ -52,8 +52,11 @@ func TestTerminalPreservesPreparedCleanup(t *testing.T) {
 	session, err := manager.startSessionLocked(prepared, StartRequest{}, time.Now())
 	require.NoError(t, err)
 	require.NotNil(t, session.cleanup)
-	require.NoError(t, session.cmd.Wait())
-	defer session.pty.Close()
-	session.cleanupResources()
+	select {
+	case <-session.done:
+		require.Zero(t, *session.info().ExitCode)
+	case <-time.After(3 * time.Second):
+		t.Fatal("session did not finish cleanup")
+	}
 	require.True(t, called)
 }

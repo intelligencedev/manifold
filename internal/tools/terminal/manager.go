@@ -261,7 +261,6 @@ func (m *Manager) Start(ctx context.Context, req StartRequest) (StartResult, err
 	if req.Stdin != "" {
 		_, _ = session.pty.Write([]byte(req.Stdin))
 	}
-	m.watchSession(session, prepared.timeout)
 	select {
 	case <-session.done:
 	case <-time.After(defaultInitialOutputWait):
@@ -467,7 +466,7 @@ func (m *Manager) reapLoop() {
 	}
 }
 
-func (m *Manager) watchSession(s *session, timeout time.Duration) {
+func (m *Manager) watchSession(s *session, slave *os.File, timeout time.Duration) {
 	s.timer = time.AfterFunc(timeout, func() {
 		s.mu.Lock()
 		s.exitError = "terminal runtime exceeded"
@@ -475,9 +474,11 @@ func (m *Manager) watchSession(s *session, timeout time.Duration) {
 		_ = m.stopSession(s, "term", defaultStopGrace)
 	})
 	outputDone := make(chan struct{})
+	reading := make(chan struct{})
 	go func() {
 		defer close(outputDone)
 		buf := make([]byte, 4096)
+		close(reading)
 		for {
 			n, err := s.pty.Read(buf)
 			if n > 0 {
@@ -496,6 +497,11 @@ func (m *Manager) watchSession(s *session, timeout time.Duration) {
 		}
 	}()
 	go func() {
+		// Closing the parent's copy during Start can block the sole reader
+		// from ever draining a short-lived command on macOS. Conversely, a
+		// session leader may wait for the terminal to drain before Wait returns.
+		<-reading
+		_ = slave.Close()
 		err := s.cmd.Wait()
 		if s.timer != nil {
 			s.timer.Stop()

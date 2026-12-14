@@ -15,42 +15,67 @@ const MainWindow = "main"
 // reports the same choice as an empty selection.
 const dialogCancelled = "cancelled by user"
 
-func selectFolder(app *application.App, title string) (string, error) {
-	dialog := app.Dialog.OpenFile().
-		SetTitle(title).
-		SetMessage(title).
-		CanChooseFiles(false).
-		CanChooseDirectories(true).
-		CanCreateDirectories(true).
-		ResolvesAliases(true)
-	if window, ok := app.Window.GetByName(MainWindow); ok {
-		dialog.AttachToWindow(window)
-	}
-	path, err := dialog.PromptForSingleSelection()
+// A closed Windows picker returns an error. macOS returns an empty
+// selection. Neither outcome is a request to open or replace a file.
+func selection(path string, err error) (string, error) {
 	if isDialogCancelled(err) {
 		return "", nil
 	}
-	return path, err
+	if err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
-func selectFiles(app *application.App, title string, filters []application.FileFilter) ([]string, error) {
-	dialog := app.Dialog.OpenFile().
-		SetTitle(title).
-		SetMessage(title).
-		CanChooseFiles(true).
-		CanCreateDirectories(false).
-		ResolvesAliases(true)
+func saveFile(app *application.App, title, name string) (string, error) {
+	if app == nil {
+		return "", context.Canceled
+	}
+	dialog := app.Dialog.SaveFile().SetMessage(title).SetFilename(name)
+	if window, ok := app.Window.GetByName(MainWindow); ok {
+		dialog.AttachToWindow(window)
+	}
+	return selection(dialog.PromptForSingleSelection())
+}
+
+func openDialog(app *application.App, title string, folder bool, filters []application.FileFilter) *application.OpenFileDialogStruct {
+	dialog := app.Dialog.OpenFile().SetTitle(title).SetMessage(title).
+		CanChooseFiles(!folder).CanChooseDirectories(folder).CanCreateDirectories(folder).ResolvesAliases(true)
 	for _, filter := range filters {
 		dialog.AddFilter(filter.DisplayName, filter.Pattern)
 	}
 	if window, ok := app.Window.GetByName(MainWindow); ok {
 		dialog.AttachToWindow(window)
 	}
-	paths, err := dialog.PromptForMultipleSelection()
+	return dialog
+}
+
+func selectFolder(app *application.App, title string) (string, error) {
+	if app == nil {
+		return "", context.Canceled
+	}
+	return selection(openDialog(app, title, true, nil).PromptForSingleSelection())
+}
+
+func selectFile(app *application.App, title string, filters ...application.FileFilter) (string, error) {
+	if app == nil {
+		return "", context.Canceled
+	}
+	return selection(openDialog(app, title, false, filters).PromptForSingleSelection())
+}
+
+func selectFiles(app *application.App, title string, filters []application.FileFilter) ([]string, error) {
+	if app == nil {
+		return nil, context.Canceled
+	}
+	paths, err := openDialog(app, title, false, filters).PromptForMultipleSelection()
 	if isDialogCancelled(err) {
 		return nil, nil
 	}
-	return paths, err
+	if err != nil {
+		return nil, err
+	}
+	return paths, nil
 }
 
 func isDialogCancelled(err error) bool {
@@ -109,16 +134,5 @@ func Ask(ctx context.Context, app *application.App, title, message string, label
 // ChooseLegacySettings keeps the selected file local to the native host. A
 // cancelled dialog leaves the current preview intact.
 func ChooseLegacySettings(app *application.App) (string, error) {
-	if app == nil {
-		return "", context.Canceled
-	}
-	dialog := app.Dialog.OpenFile().SetTitle("Choose earlier Manifold settings").CanChooseFiles(true).CanChooseDirectories(false).CanCreateDirectories(false).AddFilter("Manifold settings", "*.yaml;*.yml")
-	if window, ok := app.Window.GetByName(MainWindow); ok {
-		dialog.AttachToWindow(window)
-	}
-	path, err := dialog.PromptForSingleSelection()
-	if isDialogCancelled(err) {
-		return "", nil
-	}
-	return path, err
+	return selectFile(app, "Choose earlier Manifold settings", application.FileFilter{DisplayName: "Manifold settings", Pattern: "*.yaml;*.yml"})
 }

@@ -25,25 +25,10 @@ type FlowTemplates struct {
 func NewFlowTemplates(app *application.App) *FlowTemplates {
 	return &FlowTemplates{
 		open: func() (string, error) {
-			paths, err := selectFiles(app, "Open one Flow template", []application.FileFilter{{DisplayName: "Flow template", Pattern: "*.json"}})
-			if err != nil || len(paths) == 0 {
-				return "", err
-			}
-			if len(paths) != 1 {
-				return "", errTemplate
-			}
-			return paths[0], nil
+			return selectFile(app, "Open one Flow template", application.FileFilter{DisplayName: "Flow template", Pattern: "*.json"})
 		},
 		save: func() (string, error) {
-			dialog := app.Dialog.SaveFile().SetMessage("Save Flow template").SetFilename("flow-template.json")
-			if window, ok := app.Window.GetByName(MainWindow); ok {
-				dialog.AttachToWindow(window)
-			}
-			path, err := dialog.PromptForSingleSelection()
-			if isDialogCancelled(err) {
-				return "", nil
-			}
-			return path, err
+			return saveFile(app, "Save Flow template", "flow-template.json")
 		},
 	}
 }

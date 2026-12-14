@@ -37,22 +37,10 @@ var (
 func NewBackups(app *application.App) *Backups {
 	return &Backups{
 		save: func() (string, error) {
-			dialog := app.Dialog.SaveFile().SetMessage("Back up this database").SetFilename("Manifold-" + time.Now().Format("20060102-150405") + ".manifold")
-			if w, ok := app.Window.GetByName(MainWindow); ok {
-				dialog.AttachToWindow(w)
-			}
-			path, err := dialog.PromptForSingleSelection()
-			if isDialogCancelled(err) {
-				return "", nil
-			}
-			return path, err
+			return saveFile(app, "Back up this database", "Manifold-"+time.Now().Format("20060102-150405")+".manifold")
 		},
 		choose: func() (string, error) {
-			files, err := selectFiles(app, "Choose an encrypted Manifold backup", nil)
-			if err != nil || len(files) == 0 {
-				return "", err
-			}
-			return files[0], nil
+			return selectFile(app, "Choose an encrypted Manifold backup")
 		},
 		folder: func() (string, error) { return selectFolder(app, "Choose a working folder for Manifold") },
 		ask: func(ctx context.Context, message string) bool {

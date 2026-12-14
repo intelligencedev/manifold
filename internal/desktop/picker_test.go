@@ -71,3 +71,24 @@ func TestDesktopNativeRegistration(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "unavailable", status)
 }
+
+func TestFileActionsWithoutHostDontAccessDisk(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	_, err := NewBackups(nil).Backup(ctx)
+	require.ErrorIs(t, err, errBackup)
+	_, err = NewMCPPrograms(nil).Choose(ctx)
+	require.ErrorContains(t, err, "picker")
+	_, err = NewFlowTemplates(nil).Import(ctx)
+	require.ErrorIs(t, err, errTemplate)
+	_, err = NewStorageCheck(nil, nil).CheckCopy(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = NewPlaygroundExports(nil).Save(ctx, "report.json", "{}")
+	require.Error(t, err)
+	diagnostics := NewDiagnostics(nil, nil)
+	diagnostics.preview = "reviewed"
+	_, err = diagnostics.Save(ctx, "reviewed")
+	require.ErrorIs(t, err, errSave)
+	_, err = selectFolder(nil, "Choose folder")
+	require.ErrorIs(t, err, context.Canceled)
+}

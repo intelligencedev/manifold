@@ -39,15 +39,7 @@ func NewDiagnostics(app *application.App, r *observability.LogRecorder) *Diagnos
 		}
 		return app.Env.OpenFileManager(path, true)
 	}, saveAs: func() (string, error) {
-		dialog := app.Dialog.SaveFile().SetMessage("Save diagnostic report").SetFilename("manifold-diagnostics.json")
-		if w, ok := app.Window.GetByName(MainWindow); ok {
-			dialog.AttachToWindow(w)
-		}
-		path, err := dialog.PromptForSingleSelection()
-		if isDialogCancelled(err) {
-			return "", nil
-		}
-		return path, err
+		return saveFile(app, "Save diagnostic report", "manifold-diagnostics.json")
 	}}
 }
 

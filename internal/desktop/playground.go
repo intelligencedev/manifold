@@ -26,15 +26,7 @@ var (
 // NewPlaygroundExports attaches export dialogs to the main window.
 func NewPlaygroundExports(app *application.App) *PlaygroundExports {
 	return &PlaygroundExports{choose: func(name string) (string, error) {
-		dialog := app.Dialog.SaveFile().SetMessage("Save Playground export").SetFilename(name)
-		if w, ok := app.Window.GetByName(MainWindow); ok {
-			dialog.AttachToWindow(w)
-		}
-		path, err := dialog.PromptForSingleSelection()
-		if isDialogCancelled(err) {
-			return "", nil
-		}
-		return path, err
+		return saveFile(app, "Save Playground export", name)
 	}}
 }
 

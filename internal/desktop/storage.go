@@ -38,22 +38,10 @@ func NewStorageCheck(app *application.App, profile func() (string, error)) *Stor
 	return &StorageCheck{
 		profile: profile,
 		choose: func() (string, error) {
-			paths, err := selectFiles(app, "Choose a Manifold database to check", nil)
-			if err != nil || len(paths) == 0 {
-				return "", err
-			}
-			return paths[0], nil
+			return selectFile(app, "Choose a Manifold database to check")
 		},
 		saveAs: func(name string) (string, error) {
-			dialog := app.Dialog.SaveFile().SetMessage("Save the storage report").SetFilename(name)
-			if window, ok := app.Window.GetByName(MainWindow); ok {
-				dialog.AttachToWindow(window)
-			}
-			path, err := dialog.PromptForSingleSelection()
-			if isDialogCancelled(err) {
-				return "", nil
-			}
-			return path, err
+			return saveFile(app, "Save the storage report", name)
 		},
 		home:    os.UserHomeDir,
 		timeout: storageCheckTimeout,

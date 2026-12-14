@@ -616,7 +616,11 @@ UPDATE durable_tasks SET status='completed', result=$2::jsonb, updated_at=NOW(),
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	return s.AppendCompletionEvent(ctx, taskID, "task_completed", result)
+	// Preserve this retired store's former worker-driven wake until P05.
+	if err := s.AppendCompletionEvent(ctx, taskID, "task_completed", result); err != nil {
+		return err
+	}
+	return s.WakeChildWaits(ctx, taskID)
 }
 
 func (s *PostgresStore) AppendCompletionEvent(ctx context.Context, taskID, name string, result json.RawMessage) error {

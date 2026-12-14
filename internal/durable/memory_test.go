@@ -327,8 +327,8 @@ func TestMemoryStoreRetryTaskRequeuesAndControlsCheckpoints(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("list events found=%v err=%v", found, err)
 	}
-	if len(events) != 1 || events[0].Name != "task_retried" {
-		t.Fatalf("events = %+v, want task_retried", events)
+	if len(events) != 2 || events[0].Name != "task_failed" || events[1].Name != "task_retried" {
+		t.Fatalf("events = %+v, want task_failed then task_retried", events)
 	}
 	task, run, ok, err = store.ClaimNext(ctx, []string{DefaultQueue}, "worker", time.Minute)
 	if err != nil || !ok {

@@ -15,124 +15,7 @@ import (
 // README.md lists them with the task that owns each. A test here asserts the
 // wrong behavior on purpose and says so in its last assertion.
 
-// spawnParentAwaitingChild parks a parent on a child that is still queued.
-func spawnParentAwaitingChild(t *testing.T, store Store, child SpawnRequest) (parent Task, childTask Task) {
-	t.Helper()
-	client := NewClient(store)
-	parent, parentRun := spawnClaimed(t, store, SpawnRequest{Queue: "parents", Name: "parent", UserID: contractUser})
-	child.UserID, child.ParentTaskID = contractUser, parent.ID
-	childTask = mustSpawn(t, store, child)
-	parentCtx := WithTaskContext(t.Context(), TaskContext{Task: parent, Run: parentRun, Store: store, Client: client})
-	_, err := AwaitChild(parentCtx, childTask.ID)
-	require.ErrorIs(t, err, ErrSuspended)
-	require.NoError(t, store.MarkTaskWaiting(t.Context(), parent.ID, parentRun.ID))
-	return parent, childTask
-}
-
-// D02B: a final failure is a terminal transition without a terminal event.
-func TestStoreKnownGapFinalFailureHasNoEvent(t *testing.T) {
-	t.Parallel()
-	eachLocalStore(t, func(t *testing.T, store Store) {
-		task, run := spawnClaimed(t, store, SpawnRequest{Name: "fatal", UserID: contractUser})
-		require.NoError(t, store.FailTask(t.Context(), task.ID, run.ID, []byte(`{"error":"boom"}`), "boom", time.Time{}))
-
-		require.Equal(t, TaskStatusFailed, mustGetTask(t, store, contractUser, task.ID).Status)
-		assert.Empty(t, taskEvents(t, store, contractUser, task.ID), "gap: nothing tells a reader of the log that the task failed")
-	})
-}
-
-// D02B: SQLite commits a completion and appends its event afterwards. If the
-// append fails, or the process dies in between, the task is completed for good
-// and the event is never written.
-func TestSQLiteStoreKnownGapCompletionCommitsBeforeItsEvent(t *testing.T) {
-	t.Parallel()
-	store, db := newSQLiteDurableStore(t, t.TempDir()+"/durable.db")
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	ctx := t.Context()
-	task, run := spawnClaimed(t, store, SpawnRequest{Name: "probe", UserID: contractUser})
-	_, err := db.ExecContext(ctx, `
-CREATE TRIGGER fail_completion_event BEFORE INSERT ON durable_events
-WHEN NEW.name = 'task_completed'
-BEGIN SELECT RAISE(ABORT, 'injected: event not published'); END`)
-	require.NoError(t, err)
-
-	err = store.CompleteTask(ctx, task.ID, run.ID, []byte(`{"answer":42}`))
-
-	require.ErrorContains(t, err, "injected")
-	assert.Equal(t, TaskStatusCompleted, mustGetTask(t, store, contractUser, task.ID).Status, "gap: the caller saw an error, yet the completion is committed")
-	assert.Empty(t, taskEvents(t, store, contractUser, task.ID), "gap: and its event is lost")
-}
-
-// D02B: completing a child does not wake its parent. The worker does that in a
-// second call, so a crash between the two leaves the parent parked.
-func TestStoreKnownGapCompletionDoesNotWakeTheParent(t *testing.T) {
-	t.Parallel()
-	eachLocalStore(t, func(t *testing.T, store Store) {
-		parent, child := spawnParentAwaitingChild(t, store, SpawnRequest{Name: "child"})
-		_, childRun := claimDefault(t, store, "worker")
-
-		require.NoError(t, store.CompleteTask(t.Context(), child.ID, childRun.ID, []byte(`{}`)))
-
-		assert.Equal(t, TaskStatusWaiting, mustGetTask(t, store, contractUser, parent.ID).Status, "gap: the parent waits for a second call that may never come")
-	})
-}
-
-// D02B: the worker wakes parents after a completion only. A child that fails
-// for good leaves its parent parked.
-func TestWorkerKnownGapFailedChildStrandsItsParent(t *testing.T) {
-	t.Parallel()
-	eachLocalStore(t, func(t *testing.T, store Store) {
-		ctx := t.Context()
-		parent, _ := spawnParentAwaitingChild(t, store, SpawnRequest{Name: "child", RetryPolicy: RetryPolicy{MaxAttempts: 1}})
-		registry := NewRegistry()
-		registry.Register(DefaultQueue, "child", func(context.Context, map[string]any) (map[string]any, error) {
-			return nil, errors.New("boom")
-		})
-		worker := NewWorker(store, NewClient(store), registry, WorkerOptions{WorkerID: "worker", Lease: time.Minute})
-
-		require.NoError(t, worker.RunOnce(ctx))
-
-		assert.Equal(t, TaskStatusWaiting, mustGetTask(t, store, contractUser, parent.ID).Status, "gap: nobody tells the parent that its child failed")
-	})
-}
-
-// finishChildBeforeWait finishes a child at the moment its parent registers the
-// wait for it, the window between AwaitChild's look at the child and its
-// CreateWait.
-type finishChildBeforeWait struct {
-	Store
-	finish func()
-}
-
-func (s finishChildBeforeWait) CreateWait(ctx context.Context, wait Wait) (Wait, error) {
-	s.finish()
-	return s.Store.CreateWait(ctx, wait)
-}
-
-// D02B: a child that finishes after its parent looked at it and before the
-// parent registered its wait is never noticed.
-func TestStoreKnownGapChildFinishingBeforeTheWaitStrandsItsParent(t *testing.T) {
-	t.Parallel()
-	eachLocalStore(t, func(t *testing.T, store Store) {
-		ctx := t.Context()
-		parent, parentRun := spawnClaimed(t, store, SpawnRequest{Queue: "parents", Name: "parent", UserID: contractUser})
-		child, childRun := spawnClaimed(t, store, SpawnRequest{Name: "child", UserID: contractUser, ParentTaskID: parent.ID})
-		racing := finishChildBeforeWait{Store: store, finish: func() {
-			require.NoError(t, store.CompleteTask(ctx, child.ID, childRun.ID, []byte(`{}`)))
-			require.NoError(t, store.WakeChildWaits(ctx, child.ID))
-		}}
-		parentCtx := WithTaskContext(ctx, TaskContext{Task: parent, Run: parentRun, Store: racing, Client: NewClient(store)})
-
-		_, err := AwaitChild(parentCtx, child.ID)
-		require.ErrorIs(t, err, ErrSuspended)
-		require.NoError(t, store.MarkTaskWaiting(ctx, parent.ID, parentRun.ID))
-
-		assert.Equal(t, TaskStatusWaiting, mustGetTask(t, store, contractUser, parent.ID).Status, "gap: the parent waits for a child that already finished")
-	})
-}
-
-// D02C: only CompleteTask checks which attempt is writing. Every other worker
-// write of an attempt that lost its task to another worker is still applied.
+// D02C: remaining writes after a reclaim.
 func TestStoreKnownGapStaleAttemptWritesAfterReclaim(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -140,15 +23,6 @@ func TestStoreKnownGapStaleAttemptWritesAfterReclaim(t *testing.T) {
 		write func(ctx context.Context, store Store, stale TaskContext) error
 		check func(t *testing.T, store Store, task Task)
 	}{
-		{
-			name: "final failure",
-			write: func(ctx context.Context, store Store, stale TaskContext) error {
-				return store.FailTask(ctx, stale.Task.ID, stale.Run.ID, []byte(`{"error":"old"}`), "old", time.Time{})
-			},
-			check: func(t *testing.T, store Store, task Task) {
-				assert.Equal(t, TaskStatusFailed, mustGetTask(t, store, contractUser, task.ID).Status, "gap: the stale attempt failed the task under its new owner")
-			},
-		},
 		{
 			name: "suspension",
 			write: func(ctx context.Context, store Store, stale TaskContext) error {
@@ -237,21 +111,6 @@ func TestStoreKnownGapRenewalRevivesAnExpiredLease(t *testing.T) {
 		_, _, ok, err := store.ClaimNext(ctx, []string{DefaultQueue}, "b", time.Minute)
 		require.NoError(t, err)
 		assert.False(t, ok, "gap: the expired attempt owns the task again")
-	})
-}
-
-// D02C: a failure reported for a cancelled task replaces the cancellation, and
-// with attempts left even makes the task runnable again.
-func TestStoreKnownGapFailureOverwritesCancellation(t *testing.T) {
-	t.Parallel()
-	eachLocalStore(t, func(t *testing.T, store Store) {
-		ctx := t.Context()
-		task, run := spawnClaimed(t, store, SpawnRequest{Name: "probe", UserID: contractUser})
-		require.NoError(t, store.CancelTask(ctx, contractUser, task.ID))
-
-		require.NoError(t, store.FailTask(ctx, task.ID, run.ID, []byte(`{"error":"late"}`), "late", time.Now()))
-
-		assert.Equal(t, TaskStatusQueued, mustGetTask(t, store, contractUser, task.ID).Status, "gap: the cancelled task will run again")
 	})
 }
 

@@ -2,7 +2,6 @@ package durable
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"testing"
 	"time"
@@ -98,63 +97,6 @@ func TestStoreDifferenceEmptyValues(t *testing.T) {
 	})
 }
 
-// A wake-up can arrive while the task it is meant for is still running: the
-// handler registered the wait and has not returned yet. SQLite leaves such a
-// task alone and lets MarkTaskWaiting queue it. Memory queues it at once, which
-// lets a second worker claim it while the first attempt is still at work.
-func TestStoreDifferenceWakeOfARunningTask(t *testing.T) {
-	t.Parallel()
-	wakeAt := time.Now().UTC().Add(-time.Minute)
-	tests := []struct {
-		name string
-		wait Wait
-		wake func(ctx context.Context, store Store) error
-	}{
-		{
-			name: "event",
-			wait: Wait{Kind: WaitKindEvent, EventName: "go"},
-			wake: func(ctx context.Context, store Store) error {
-				_, err := store.EmitEvent(ctx, contractUser, DefaultQueue, "go", nil)
-				return err
-			},
-		},
-		{
-			name: "timer",
-			wait: Wait{Kind: WaitKindTimer, WakeAt: &wakeAt},
-			wake: func(ctx context.Context, store Store) error {
-				_, err := store.FireDueTimers(ctx, time.Now(), 10)
-				return err
-			},
-		},
-		{
-			name: "child",
-			wait: Wait{Kind: WaitKindChild, ChildTaskID: "child"},
-			wake: func(ctx context.Context, store Store) error { return store.WakeChildWaits(ctx, "child") },
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			eachLocalStore(t, func(t *testing.T, store Store) {
-				ctx := t.Context()
-				task, run := spawnClaimed(t, store, SpawnRequest{Name: "waiter", UserID: contractUser})
-				wait := tt.wait
-				wait.ID, wait.TaskID, wait.RunID = "wait-1", task.ID, run.ID
-				_, err := store.CreateWait(ctx, wait)
-				require.NoError(t, err)
-
-				require.NoError(t, tt.wake(ctx, store))
-
-				assert.Equal(t, "fired", mustGetWait(t, store, "wait-1").Status)
-				assert.Equal(t, perStore(t, store, TaskStatusQueued, TaskStatusRunning), mustGetTask(t, store, contractUser, task.ID).Status)
-				_, _, claimedAgain, err := store.ClaimNext(ctx, []string{DefaultQueue}, "second", time.Minute)
-				require.NoError(t, err)
-				assert.Equal(t, perStore(t, store, true, false), claimedAgain, "a second worker gets the task while the first attempt is still live")
-			})
-		})
-	}
-}
-
 func TestStoreDifferenceFailTask(t *testing.T) {
 	t.Parallel()
 	eachLocalStore(t, func(t *testing.T, store Store) {
@@ -172,9 +114,6 @@ func TestStoreDifferenceFailTask(t *testing.T) {
 		completed := mustGetTask(t, store, contractUser, task.ID)
 		assert.Equal(t, perStore(t, store, "", "one"), completed.Error, "and SQLite still shows it after the retry succeeded")
 		assert.Equal(t, perStore(t, store, "", `{"error":"one"}`), string(completed.Failure))
-
-		err := store.FailTask(ctx, "missing", run.ID, nil, "boom", time.Time{})
-		assert.ErrorIs(t, err, perStore(t, store, ErrTaskNotFound, sql.ErrNoRows), "a missing task is reported with a store-specific error")
 	})
 }
 
@@ -190,34 +129,6 @@ func TestStoreDifferenceMarkTaskWaitingOfAnUnknownTask(t *testing.T) {
 		assert.Equal(t, perStore(t, store, TaskStatusWaiting, TaskStatus("")), invented.Status)
 		_, found = runRecord(t, store, "missing-run")
 		assert.Equal(t, perStore(t, store, true, false), found, "and one for the unknown attempt")
-	})
-}
-
-func TestStoreDifferenceTerminalEvents(t *testing.T) {
-	t.Parallel()
-	eachLocalStore(t, func(t *testing.T, store Store) {
-		ctx := t.Context()
-		completed, run := spawnClaimed(t, store, SpawnRequest{Queue: "completed", Name: "job", UserID: contractUser})
-		require.NoError(t, store.CompleteTask(ctx, completed.ID, run.ID, []byte(`{"answer":42}`)))
-		events := taskEvents(t, store, contractUser, completed.ID)
-		assert.Equal(t, perStore(t, store, []string{}, []string{"task_completed"}), eventNames(events), "only SQLite records a completion")
-		if len(events) == 1 {
-			assert.Equal(t, map[string]any{"result": map[string]any{"answer": float64(42)}}, events[0].Payload)
-		}
-
-		cancelled := mustSpawn(t, store, SpawnRequest{Queue: "cancelled", Name: "job", UserID: contractUser})
-		require.NoError(t, store.CancelTask(ctx, contractUser, cancelled.ID))
-		events = taskEvents(t, store, contractUser, cancelled.ID)
-		assert.Equal(t, perStore(t, store, []string{}, []string{"task_cancelled"}), eventNames(events), "only SQLite records a cancellation")
-		if len(events) == 1 {
-			assert.Equal(t, map[string]any{"status": "cancelled"}, events[0].Payload)
-		}
-
-		again, err := store.CancelTaskTree(ctx, contractUser, cancelled.ID)
-		require.NoError(t, err)
-		assert.Equal(t, []string{cancelled.ID}, again, "both stores cancel a cancelled task once more")
-		assert.Equal(t, perStore(t, store, []string{}, []string{"task_cancelled", "task_cancelled"}),
-			eventNames(taskEvents(t, store, contractUser, cancelled.ID)), "and SQLite records that as a second cancellation")
 	})
 }
 

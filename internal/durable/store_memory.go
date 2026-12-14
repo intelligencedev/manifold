@@ -207,6 +207,11 @@ func (s *MemoryStore) appendTaskEvent(taskID string, eventKey string, name strin
 			}
 		}
 	}
+	return s.appendTaskEventLocked(task, eventKey, name, payload), nil
+}
+
+func (s *MemoryStore) appendTaskEventLocked(task Task, eventKey, name string, payload map[string]any) Event {
+	taskID := task.ID
 	seq := int64(1)
 	for _, ev := range s.events {
 		if ev.TaskID == taskID && ev.Sequence >= seq {
@@ -216,7 +221,7 @@ func (s *MemoryStore) appendTaskEvent(taskID string, eventKey string, name strin
 	s.nextEventID++
 	ev := Event{ID: s.nextEventID, TaskID: taskID, Queue: task.Queue, Name: name, Sequence: seq, EventKey: eventKey, Payload: cloneMap(payload), OccurredAt: time.Now().UTC()}
 	s.events = append(s.events, ev)
-	return cloneEvent(ev), nil
+	return cloneEvent(ev)
 }
 
 func (s *MemoryStore) EmitEvent(_ context.Context, userID int64, queue string, name string, payload map[string]any) (Event, error) {
@@ -236,10 +241,7 @@ func (s *MemoryStore) EmitEvent(_ context.Context, userID int64, queue string, n
 		wait.Status = "fired"
 		wait.FiredAt = &firedAt
 		s.waits[id] = wait
-		task.Status = TaskStatusQueued
-		task.AvailableAt = time.Now().UTC()
-		task.UpdatedAt = time.Now().UTC()
-		s.tasks[task.ID] = task
+		s.queueWaiterLocked(task.ID, firedAt)
 		raw, _ := json.Marshal(payload)
 		s.checkpoints[checkpointKey(task.ID, EventCheckpointKey(name))] = raw
 	}
@@ -306,20 +308,28 @@ func (s *MemoryStore) Heartbeat(_ context.Context, taskID, runID, workerID strin
 	return nil
 }
 
+func (s *MemoryStore) activeRunLocked(taskID, runID string) (Task, Run, error) {
+	task, ok := s.tasks[taskID]
+	if !ok {
+		return Task{}, Run{}, ErrTaskNotFound
+	}
+	if task.Status == TaskStatusCancelled {
+		return Task{}, Run{}, ErrCancelled
+	}
+	run, ok := s.runs[runID]
+	if !ok || run.TaskID != taskID || run.Status != RunStatusRunning || task.Status != TaskStatusRunning {
+		return Task{}, Run{}, ErrStaleRun
+	}
+	return task, run, nil
+}
+
 func (s *MemoryStore) CompleteTask(_ context.Context, taskID, runID string, result json.RawMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
-	task, ok := s.tasks[taskID]
-	if !ok {
-		return ErrTaskNotFound
-	}
-	if task.Status == TaskStatusCancelled {
-		return ErrCancelled
-	}
-	run, ok := s.runs[runID]
-	if !ok || run.TaskID != taskID || run.Status != RunStatusRunning || task.Status != TaskStatusRunning {
-		return ErrStaleRun
+	task, run, err := s.activeRunLocked(taskID, runID)
+	if err != nil {
+		return err
 	}
 	task.Status = TaskStatusCompleted
 	task.Result = append(json.RawMessage(nil), result...)
@@ -329,6 +339,8 @@ func (s *MemoryStore) CompleteTask(_ context.Context, taskID, runID string, resu
 	run.Status = RunStatusCompleted
 	run.CompletedAt = &now
 	s.runs[runID] = run
+	s.appendTaskEventLocked(task, "", "task_completed", map[string]any{"result": json.RawMessage(nullJSON(result))})
+	s.wakeChildWaitsLocked(taskID, now)
 	return nil
 }
 
@@ -336,11 +348,10 @@ func (s *MemoryStore) FailTask(_ context.Context, taskID, runID string, failure 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
-	task, ok := s.tasks[taskID]
-	if !ok {
-		return ErrTaskNotFound
+	task, run, err := s.activeRunLocked(taskID, runID)
+	if err != nil {
+		return err
 	}
-	run := s.runs[runID]
 	run.Status = RunStatusFailed
 	run.Error = errText
 	run.CompletedAt = &now
@@ -357,6 +368,8 @@ func (s *MemoryStore) FailTask(_ context.Context, taskID, runID string, failure 
 		task.Failure = append(json.RawMessage(nil), failure...)
 		task.Error = errText
 		task.CompletedAt = &now
+		s.appendTaskEventLocked(task, "", "task_failed", map[string]any{"status": "failed"})
+		s.wakeChildWaitsLocked(taskID, now)
 	}
 	task.UpdatedAt = now
 	s.tasks[taskID] = task
@@ -396,6 +409,14 @@ func (s *MemoryStore) wakeFiredDuringRunLocked(taskID string, run Run) bool {
 		if wait.TaskID != taskID || wait.Status != "fired" || wait.FiredAt == nil {
 			continue
 		}
+		// Child waits are registered for this specific attempt, even on
+		// retry. Two successive attempts can share a timestamp.
+		if wait.Kind == WaitKindChild && wait.RunID != "" {
+			if wait.RunID == run.ID {
+				return true
+			}
+			continue
+		}
 		if !wait.FiredAt.Before(run.StartedAt) {
 			return true
 		}
@@ -429,7 +450,7 @@ func (s *MemoryStore) cancelTaskTreeLocked(userID int64, taskID string) ([]strin
 	cancelledSet := map[string]bool{}
 	for _, id := range taskIDs {
 		task := s.tasks[id]
-		if task.Status == TaskStatusCompleted {
+		if task.Status == TaskStatusCompleted || task.Status == TaskStatusCancelled {
 			continue
 		}
 		task.Status = TaskStatusCancelled
@@ -440,6 +461,7 @@ func (s *MemoryStore) cancelTaskTreeLocked(userID int64, taskID string) ([]strin
 		cancelled = append(cancelled, id)
 		cancelledSet[id] = true
 		s.cancelRunsForTaskLocked(id, now)
+		s.appendTaskEventLocked(task, "", "task_cancelled", map[string]any{"status": "cancelled"})
 	}
 	s.cancelWaitsForTasksLocked(cancelledSet, now)
 	return cancelled, nil
@@ -485,13 +507,7 @@ func (s *MemoryStore) cancelWaitsForTasksLocked(cancelledSet map[string]bool, no
 			wait.Status = "fired"
 			wait.FiredAt = &now
 			s.waits[id] = wait
-			task := s.tasks[wait.TaskID]
-			if task.Status == TaskStatusWaiting {
-				task.Status = TaskStatusQueued
-				task.AvailableAt = now
-				task.UpdatedAt = now
-				s.tasks[task.ID] = task
-			}
+			s.queueWaiterLocked(wait.TaskID, now)
 		}
 	}
 }
@@ -531,22 +547,7 @@ func (s *MemoryStore) RetryTask(_ context.Context, userID int64, taskID string, 
 			s.waits[id] = wait
 		}
 	}
-	seq := int64(1)
-	for _, ev := range s.events {
-		if ev.TaskID == taskID && ev.Sequence >= seq {
-			seq = ev.Sequence + 1
-		}
-	}
-	s.nextEventID++
-	s.events = append(s.events, Event{
-		ID:         s.nextEventID,
-		TaskID:     taskID,
-		Queue:      task.Queue,
-		Name:       "task_retried",
-		Sequence:   seq,
-		Payload:    map[string]any{"reset_checkpoints": resetCheckpoints},
-		OccurredAt: now,
-	})
+	s.appendTaskEventLocked(task, "", "task_retried", map[string]any{"reset_checkpoints": resetCheckpoints})
 	return cloneTask(task), nil
 }
 
@@ -574,22 +575,23 @@ func (s *MemoryStore) SaveCheckpoint(_ context.Context, taskID, stepKey string, 
 func (s *MemoryStore) CreateWait(_ context.Context, wait Wait) (Wait, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	wait.CreatedAt = now
 	if existing, ok := s.waits[wait.ID]; ok {
-		// Re-arm a wait left behind by a cancelled attempt; see the SQLite
-		// implementation for why a cancelled wait is stale here.
-		if existing.Status != "cancelled" {
+		// A child may have been retried since the last notification. Unlike
+		// an event timeout, its fired wait can be armed again.
+		if existing.Status != "cancelled" && wait.Kind != WaitKindChild {
 			return existing, nil
 		}
-		existing.Status = nonEmpty(wait.Status, "waiting")
-		existing.FiredAt = nil
-		existing.RunID = wait.RunID
-		existing.WakeAt = wait.WakeAt
-		s.waits[wait.ID] = existing
-		return existing, nil
+		wait.CreatedAt = existing.CreatedAt
 	}
-	wait.CreatedAt = time.Now().UTC()
-	if wait.Status == "" {
-		wait.Status = "waiting"
+	wait.Status = nonEmpty(wait.Status, "waiting")
+	wait.FiredAt = nil
+	if wait.Kind == WaitKindChild {
+		child, found := s.tasks[wait.ChildTaskID]
+		if found && child.UserID == s.tasks[wait.TaskID].UserID && isTerminalTaskStatus(child.Status) {
+			wait.Status, wait.FiredAt = "fired", &now
+		}
 	}
 	s.waits[wait.ID] = wait
 	return wait, nil
@@ -620,12 +622,7 @@ func (s *MemoryStore) FireDueTimers(_ context.Context, now time.Time, limit int)
 		wait.Status = "fired"
 		wait.FiredAt = &firedAt
 		s.waits[id] = wait
-		readyAt := time.Now().UTC()
-		task := s.tasks[wait.TaskID]
-		task.Status = TaskStatusQueued
-		task.AvailableAt = readyAt
-		task.UpdatedAt = readyAt
-		s.tasks[task.ID] = task
+		s.queueWaiterLocked(wait.TaskID, time.Now().UTC())
 		count++
 	}
 	return count, nil
@@ -634,7 +631,11 @@ func (s *MemoryStore) FireDueTimers(_ context.Context, now time.Time, limit int)
 func (s *MemoryStore) WakeChildWaits(_ context.Context, childTaskID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := time.Now().UTC()
+	s.wakeChildWaitsLocked(childTaskID, time.Now().UTC())
+	return nil
+}
+
+func (s *MemoryStore) wakeChildWaitsLocked(childTaskID string, now time.Time) {
 	for id, wait := range s.waits {
 		if wait.Kind != WaitKindChild || wait.ChildTaskID != childTaskID || wait.Status != "waiting" {
 			continue
@@ -642,13 +643,20 @@ func (s *MemoryStore) WakeChildWaits(_ context.Context, childTaskID string) erro
 		wait.Status = "fired"
 		wait.FiredAt = &now
 		s.waits[id] = wait
-		task := s.tasks[wait.TaskID]
+		s.queueWaiterLocked(wait.TaskID, now)
+	}
+}
+
+// A live run consumes the wake in MarkTaskWaiting. Queuing it now would
+// allow a second worker to claim it before the handler returns.
+func (s *MemoryStore) queueWaiterLocked(id string, now time.Time) {
+	task := s.tasks[id]
+	if task.Status == TaskStatusWaiting {
 		task.Status = TaskStatusQueued
 		task.AvailableAt = now
 		task.UpdatedAt = now
-		s.tasks[task.ID] = task
+		s.tasks[id] = task
 	}
-	return nil
 }
 
 func (s *MemoryStore) QueueStats(_ context.Context) ([]QueueStats, error) {

@@ -45,7 +45,7 @@ func OAuthStartHandler(deps OAuthHandlerDeps) http.HandlerFunc {
 		}
 		authURL, status, err := deps.PrepareRedirect(w, r, userID, OAuthStartRequest{ServerID: req.ServerID, URL: req.URL})
 		if err != nil {
-			http.Error(w, err.Error(), status)
+			http.Error(w, "could not start authorization", status)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"redirectUrl": authURL})
@@ -68,13 +68,13 @@ func OAuthBootstrapHandler(deps OAuthHandlerDeps) http.HandlerFunc {
 			return
 		}
 		serverID, err := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("serverId")), 10, 64)
-		if err != nil || serverID == 0 {
+		if err != nil || serverID <= 0 {
 			http.Error(w, "serverId required", http.StatusBadRequest)
 			return
 		}
 		authURL, status, err := deps.PrepareRedirect(w, r, deps.SystemUserID, OAuthStartRequest{ServerID: serverID})
 		if err != nil {
-			http.Error(w, err.Error(), status)
+			http.Error(w, "could not start authorization", status)
 			return
 		}
 		http.Redirect(w, r, authURL, http.StatusFound)

@@ -55,8 +55,15 @@ func ReadOAuthCallbackState(w http.ResponseWriter, r *http.Request, statePrefix,
 	if len(parts) >= 5 && strings.TrimSpace(parts[4]) != "" {
 		callbackState.Resource = strings.TrimSpace(parts[4])
 	}
-	callbackState.UserID, _ = strconv.ParseInt(parts[2], 10, 64)
-	callbackState.ServerID, _ = strconv.ParseInt(parts[3], 10, 64)
+	// Zero is a real desktop owner and also denotes an unregistered server.
+	// Never coerce a malformed identifier into either value.
+	user, userErr := strconv.ParseInt(parts[2], 10, 64)
+	server, serverErr := strconv.ParseInt(parts[3], 10, 64)
+	if userErr != nil || serverErr != nil || user < 0 || server < 0 {
+		http.Error(w, "invalid state cookie", http.StatusBadRequest)
+		return OAuthCallbackState{}, false
+	}
+	callbackState.UserID, callbackState.ServerID = user, server
 	callbackState.PKCEVerifier = pkceCookie.Value
 	return callbackState, true
 }

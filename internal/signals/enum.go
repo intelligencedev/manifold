@@ -1,0 +1,199 @@
+package signals
+
+import "slices"
+
+// Outcome classifies how a unit of work ended. Success rate is
+// success / (success + failed + timeout); cancellations are shown apart.
+type Outcome string
+
+const (
+	OutcomeSuccess   Outcome = "success"
+	OutcomeFailed    Outcome = "failed"
+	OutcomeTimeout   Outcome = "timeout"
+	OutcomeCancelled Outcome = "cancelled"
+)
+
+var outcomes = []Outcome{OutcomeSuccess, OutcomeFailed, OutcomeTimeout, OutcomeCancelled}
+
+// Valid reports whether o is one of the four outcomes.
+func (o Outcome) Valid() bool { return slices.Contains(outcomes, o) }
+
+// Operation names the kind of root work a correlation belongs to.
+type Operation string
+
+const (
+	// OperationLaunch is the start of the app, from process start to the first
+	// interactive frame. It has no run.
+	OperationLaunch Operation = "app.launch"
+	// OperationSetup is the verification and activation of provider settings.
+	// It has no run.
+	OperationSetup Operation = "setup.verify"
+	// OperationChat is one accepted chat turn. It is a run.
+	OperationChat Operation = "chat"
+)
+
+var operations = []Operation{OperationLaunch, OperationSetup, OperationChat}
+
+// Valid reports whether o is a known operation.
+func (o Operation) Valid() bool { return slices.Contains(operations, o) }
+
+// IsRun reports whether o is counted as a run. Launch and setup are not.
+func (o Operation) IsRun() bool { return o == OperationChat }
+
+// LaunchPhase is one step of the app launch, in the order they happen.
+type LaunchPhase string
+
+const (
+	PhaseSettings              LaunchPhase = "settings"
+	PhaseCredentialStore       LaunchPhase = "credential_store"
+	PhaseLocalDatabase         LaunchPhase = "local_database"
+	PhaseMigrations            LaunchPhase = "migrations"
+	PhaseMinimalUI             LaunchPhase = "minimal_ui"
+	PhaseFirstInteractiveFrame LaunchPhase = "first_interactive_frame"
+)
+
+var launchPhases = []LaunchPhase{
+	PhaseSettings, PhaseCredentialStore, PhaseLocalDatabase, PhaseMigrations,
+	PhaseMinimalUI, PhaseFirstInteractiveFrame,
+}
+
+// Valid reports whether p is a known launch phase.
+func (p LaunchPhase) Valid() bool { return slices.Contains(launchPhases, p) }
+
+// SetupStep is one step of verifying and activating provider settings.
+type SetupStep string
+
+const (
+	StepConnection      SetupStep = "connection"
+	StepModelValidation SetupStep = "model_validation"
+	StepCommit          SetupStep = "commit"
+	StepActivation      SetupStep = "activation"
+)
+
+var setupSteps = []SetupStep{StepConnection, StepModelValidation, StepCommit, StepActivation}
+
+// Valid reports whether s is a known setup step.
+func (s SetupStep) Valid() bool { return slices.Contains(setupSteps, s) }
+
+// RunState is what a run that has not ended is doing now.
+type RunState string
+
+const (
+	// RunQueued means accepted and waiting for a worker.
+	RunQueued RunState = "queued"
+	// RunExecuting means a worker is running it.
+	RunExecuting RunState = "executing"
+	// RunWaitingHuman means it waits for an approval or other input.
+	RunWaitingHuman RunState = "waiting_human"
+)
+
+var runStates = []RunState{RunQueued, RunExecuting, RunWaitingHuman}
+
+// Valid reports whether s is a known run state.
+func (s RunState) Valid() bool { return slices.Contains(runStates, s) }
+
+// Waiting reports whether a run in state s counts in the waiting gauge.
+func (s RunState) Waiting() bool { return s == RunQueued || s == RunWaitingHuman }
+
+// ResponseMode says how the answer of a run reached the user. First visible
+// response is reported per mode, never mixed.
+type ResponseMode string
+
+const (
+	// ModeStreamed means assistant text arrived as deltas.
+	ModeStreamed ResponseMode = "streamed"
+	// ModeNonStream means the text arrived whole.
+	ModeNonStream ResponseMode = "nonstream"
+	// ModeToolOnly means the run produced tool activity and no assistant text.
+	ModeToolOnly ResponseMode = "tool_only"
+)
+
+var responseModes = []ResponseMode{ModeStreamed, ModeNonStream, ModeToolOnly}
+
+// Valid reports whether m is a known response mode.
+func (m ResponseMode) Valid() bool { return slices.Contains(responseModes, m) }
+
+// ProviderFamily is the bounded provider dimension. A provider that is not
+// listed is Other; its name never becomes a metric label.
+type ProviderFamily string
+
+const (
+	ProviderOpenAI    ProviderFamily = "openai"
+	ProviderAnthropic ProviderFamily = "anthropic"
+	ProviderGoogle    ProviderFamily = "google"
+	ProviderLocal     ProviderFamily = "local"
+	ProviderOther     ProviderFamily = "other"
+)
+
+var providerFamilies = []ProviderFamily{ProviderOpenAI, ProviderAnthropic, ProviderGoogle, ProviderLocal, ProviderOther}
+
+// Valid reports whether p is a known provider family.
+func (p ProviderFamily) Valid() bool { return slices.Contains(providerFamilies, p) }
+
+// ModelSlot is the role a model plays in the app. It is the bounded model
+// dimension; the configured model name is a record field, not a label.
+type ModelSlot string
+
+const (
+	// SlotPrimary is the model that answers the user.
+	SlotPrimary ModelSlot = "primary"
+	// SlotSummary is the model that compacts context.
+	SlotSummary ModelSlot = "summary"
+	// SlotSpecialist is a model called by a specialist or delegated agent.
+	SlotSpecialist ModelSlot = "specialist"
+	// SlotMemory is a model called by memory maintenance.
+	SlotMemory ModelSlot = "memory"
+	// SlotOther is any other model call.
+	SlotOther ModelSlot = "other"
+)
+
+var modelSlots = []ModelSlot{SlotPrimary, SlotSummary, SlotSpecialist, SlotMemory, SlotOther}
+
+// Valid reports whether s is a known model slot.
+func (s ModelSlot) Valid() bool { return slices.Contains(modelSlots, s) }
+
+// Billing says how a provider attempt is paid for. Only metered attempts can
+// carry an estimated cost.
+type Billing string
+
+const (
+	// BillingMetered means the provider charges per token.
+	BillingMetered Billing = "metered"
+	// BillingSubscription means a flat-rate account; tokens have no price.
+	BillingSubscription Billing = "subscription"
+	// BillingLocal means the model runs on this machine.
+	BillingLocal Billing = "local"
+	// BillingUnknown means the producer cannot tell. It is never free.
+	BillingUnknown Billing = "unknown"
+)
+
+var billings = []Billing{BillingMetered, BillingSubscription, BillingLocal, BillingUnknown}
+
+// Valid reports whether b is a known billing mode.
+func (b Billing) Valid() bool { return slices.Contains(billings, b) }
+
+// UsageState says where token counts came from.
+type UsageState string
+
+const (
+	// UsageMeasured means the provider reported the counts.
+	UsageMeasured UsageState = "measured"
+	// UsageEstimated means Manifold estimated them. Estimates are never added
+	// to measured totals.
+	UsageEstimated UsageState = "estimated"
+	// UsageUnavailable means there are no counts. It is not zero.
+	UsageUnavailable UsageState = "unavailable"
+)
+
+var usageStates = []UsageState{UsageMeasured, UsageEstimated, UsageUnavailable}
+
+// Valid reports whether s is a known usage state.
+func (s UsageState) Valid() bool { return slices.Contains(usageStates, s) }
+
+func stringsOf[T ~string](values []T) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = string(v)
+	}
+	return out
+}

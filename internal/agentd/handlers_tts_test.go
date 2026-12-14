@@ -3,8 +3,10 @@ package agentd
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -156,28 +158,6 @@ func TestTTSHandlerAgainstLiveSidecar(t *testing.T) {
 	t.Logf("live sidecar: %d chunks, %d PCM bytes (%.2fs audio)", chunks, totalPCM, float64(totalPCM/2)/44100.0)
 }
 
-func TestBornFirstUseFailureAndRetry(t *testing.T) {
-	isolateModelDirCandidates(t)
-	server := httptest.NewServer(http.NotFoundHandler())
-	defer server.Close()
-	a := &app{cfg: &config.Config{TTS: config.TTSConfig{Engine: "born"}}, bornInstaller: bornInstaller{source: server.URL + "/"}}
-	req := httptest.NewRequest(http.MethodPost, "/tts", strings.NewReader(`{"text":"hi"}`))
-	rec := httptest.NewRecorder()
-	a.ttsHandler()(rec, req)
-	if rec.Code != 503 || !strings.Contains(rec.Body.String(), "404") {
-		t.Fatalf("unexpected failure: %d %s", rec.Code, rec.Body.String())
-	}
-	first := a.bornInstaller.jobs[bornPreparationDir("")]
-	if a.bornInstaller.prepare("", false) != first {
-		t.Fatal("speech requests retried failed download")
-	}
-	retry := a.bornInstaller.prepare("", true)
-	<-retry.done
-	if retry == first || retry.err == nil {
-		t.Fatal("explicit enable should retry failed preparation")
-	}
-}
-
 func TestBornInstallerResumesAfterTruncatedDownload(t *testing.T) {
 	dir := t.TempDir()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -186,13 +166,13 @@ func TestBornInstallerResumesAfterTruncatedDownload(t *testing.T) {
 			return
 		}
 		if r.URL.Path == "/voice_styles/M1.json" {
-			io.WriteString(w, "M1")
+			io.WriteString(w, "{}")
 			return
 		}
 		io.WriteString(w, "F")
 	}))
 	defer server.Close()
-	assets := []bornAsset{{"onnx/model", 5, ""}, {"voice_styles/M1.json", 2, ""}, {"voice_styles/F1.json", 2, ""}}
+	assets := []bornAsset{{"onnx/model", 5, fmt.Sprintf("%x", sha256.Sum256([]byte("graph")))}, {"voice_styles/M1.json", 2, fmt.Sprintf("%x", sha256.Sum256([]byte("{}")))}, {"voice_styles/F1.json", 2, fmt.Sprintf("%x", sha256.Sum256([]byte("{}")))}}
 	if err := installBornAssets(context.Background(), dir, server.URL+"/", assets, &bornPreparation{}); err == nil {
 		t.Fatal("truncated response accepted")
 	}
@@ -203,11 +183,24 @@ func TestBornInstallerResumesAfterTruncatedDownload(t *testing.T) {
 		if r.URL.Path != "/voice_styles/F1.json" {
 			t.Errorf("re-fetched %s", r.URL.Path)
 		}
-		io.WriteString(w, "F1")
+		io.WriteString(w, "{}")
 	}))
 	defer fixed.Close()
 	if err := installBornAssets(context.Background(), dir, fixed.URL+"/", assets, &bornPreparation{}); err != nil {
 		t.Fatal(err)
+	}
+	if !hasVoiceInstall(dir) {
+		t.Fatal("missing completion marker")
+	}
+	extra := filepath.Join(dir, "other")
+	if err := os.WriteFile(extra, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeBornAssets(dir, assets); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(extra); err != nil || hasVoiceInstall(dir) {
+		t.Fatal("user file lost or install retained")
 	}
 }
 
@@ -245,7 +238,7 @@ func TestTTSBornEngineLive(t *testing.T) {
 		httpClient: http.DefaultClient,
 	}
 	req := httptest.NewRequest(http.MethodPost, "/tts",
-		strings.NewReader(`{"text":"In process synthesis check for the Reachy Mini robot.","totalSteps":5,"speed":1.05}`))
+		strings.NewReader(`{"text":"Local speech playback check for Manifold.","totalSteps":5,"speed":1.05}`))
 	rec := httptest.NewRecorder()
 	a.ttsHandler()(rec, req)
 

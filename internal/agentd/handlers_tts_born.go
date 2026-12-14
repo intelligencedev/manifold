@@ -30,7 +30,7 @@ func (h *bornTTSHolder) getLocked(dir string) (*supertonic.TTS, error) {
 		}
 		h.dir = dir
 		h.tts = tts
-		log.Info().Str("backend", tts.BackendName()).Str("model_dir", dir).Msg("born_tts_loaded")
+		log.Info().Str("backend", tts.BackendName()).Msg("born_tts_loaded")
 	}
 	return tts, err
 }
@@ -39,30 +39,34 @@ func (h *bornTTSHolder) close() {
 	defer h.mu.Unlock()
 	if h.tts != nil {
 		h.tts.Close()
+		h.tts = nil
 	}
 }
 
-// ttsBornResponse serves /tts entirely in-process via the Born Supertonic
-// engine (services/born-supertonic-fork), streaming the same SSE tts_chunk
-// frames (base64 PCM16 + rate) the sidecar proxy path emits, so clients like
-// the Reachy Mini bot cannot tell the engines apart.
 func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsRequest, speech config.TTSConfig) {
-	job := a.bornInstaller.prepare(speech.ModelDir, false)
-	select {
-	case <-r.Context().Done():
-		return
-	case <-job.done:
-	}
-	if job.err != nil {
+	a.bornInstaller.mu.Lock()
+	info := inspectBornModelDir(speech.ModelDir)
+	if a.bornInstaller.closed || !info.Ready {
+		a.bornInstaller.mu.Unlock()
 		http.Error(w, "Check voice assets in Settings.", http.StatusServiceUnavailable)
 		return
 	}
-	modelDir := job.dir
+	modelDir := info.ModelDir
 	a.bornTTS.mu.Lock()
+	a.bornInstaller.mu.Unlock()
 	defer a.bornTTS.mu.Unlock()
+	if r.Context().Err() != nil {
+		return
+	}
+	if modelDir == managedBornDir() && (a.bornTTS.tts == nil || a.bornTTS.dir != modelDir) {
+		if err := verifyVoiceInstall(r.Context(), modelDir); err != nil {
+			http.Error(w, "Remove and reinstall the voice model in Settings.", 503)
+			return
+		}
+	}
 	tts, err := a.bornTTS.getLocked(modelDir)
 	if err != nil {
-		log.Warn().Err(err).Str("model_dir", modelDir).Msg("born_tts_load_failed")
+		log.Warn().Msg("born_tts_load_failed")
 		http.Error(w, "The local speech engine could not load.", http.StatusServiceUnavailable)
 		return
 	}
@@ -72,7 +76,7 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 		voice = "M1"
 	}
 
-	if !slices.Contains(bornVoices(modelDir), voice) {
+	if !slices.Contains(info.Voices, voice) {
 		http.Error(w, "Choose an installed voice.", 422)
 		return
 	}
@@ -125,7 +129,7 @@ func (a *app) ttsBornResponse(w http.ResponseWriter, r *http.Request, req ttsReq
 	if err != nil {
 		// Headers are already sent; signal failure in-band and omit the done
 		// frame so clients do not mistake a truncated stream for success.
-		log.Warn().Err(err).Str("voice", voice).Msg("born_tts_synthesize_failed")
+		log.Warn().Msg("born_tts_synthesize_failed")
 		_ = writeFrame(map[string]any{"type": "error", "error": "Could not synthesize speech."})
 		return
 	}

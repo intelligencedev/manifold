@@ -30,34 +30,14 @@ type bornModelDirInfo struct {
 	Problem string `json:"problem,omitempty"`
 }
 
-// bornModelDirCandidates lists where a Supertonic model directory conventionally
-// lands, in preference order, for an operator who did not configure one.
+// Only the active profile is searched automatically. External models require
+// an explicit selection in Settings.
 func bornModelDirCandidates() []string {
-	candidates := []string{strings.TrimSpace(os.Getenv("SUPERTONIC_MODEL_DIR"))}
-	if home, err := os.UserHomeDir(); err == nil {
-		candidates = append(candidates,
-			filepath.Join(home, ".cache", "manifold", "supertonic-models"),
-			filepath.Join(home, ".cache", "manifold", "supertonic"),
-		)
+	dir := managedBornDir()
+	if dir != "" && hasVoiceInstall(dir) {
+		return []string{dir}
 	}
-	return candidates
-}
-
-// resolveBornModelDir returns the model directory the born engine should load:
-// the configured one, or failing that whichever conventional location holds a
-// usable model. Discovery here mirrors what the settings panel offers, so
-// selecting the born engine works without also pasting a path — an empty
-// tts.modelDir used to be a hard 503 that reached the user as silence.
-func resolveBornModelDir(configured string) string {
-	if dir := strings.TrimSpace(configured); dir != "" {
-		return dir
-	}
-	for _, candidate := range bornModelDirCandidates() {
-		if candidate != "" && isBornModelDir(candidate) {
-			return candidate
-		}
-	}
-	return ""
+	return nil
 }
 
 // isBornModelDir reports whether dir holds both halves of a Supertonic model:
@@ -83,7 +63,7 @@ func bornVoices(dir string) []string {
 	voices := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".json") {
+		if !entry.Type().IsRegular() || !strings.HasSuffix(name, ".json") {
 			continue
 		}
 		voices = append(voices, strings.TrimSuffix(name, ".json"))
@@ -98,7 +78,7 @@ func inspectBornModelDir(configured string) bornModelDirInfo {
 	configured = strings.TrimSpace(configured)
 	if configured != "" {
 		info := bornModelDirInfo{ModelDir: configured, Source: "configured"}
-		if !isBornModelDir(configured) {
+		if !filepath.IsAbs(configured) || !isBornModelDir(configured) || filepath.Clean(configured) == managedBornDir() && !hasVoiceInstall(configured) {
 			info.Problem = "not a Supertonic model directory: expected onnx/ and voice_styles/ inside " + configured
 			return info
 		}

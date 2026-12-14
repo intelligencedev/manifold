@@ -64,15 +64,23 @@ func isolateModelDirCandidates(t *testing.T) {
 	t.Helper()
 	t.Setenv("SUPERTONIC_MODEL_DIR", "")
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
 }
 
-// Nothing configured: find a model dir where one conventionally lands, so the
-// panel can fill the path in rather than asking the operator to remember it.
-func TestInspectBornModelDir_DiscoversConventionalLocation(t *testing.T) {
+func TestInspectBornModelDir_ProfileOnly(t *testing.T) {
 	isolateModelDirCandidates(t)
-	dir := writeBornModelDir(t, "M1")
-	t.Setenv("SUPERTONIC_MODEL_DIR", dir)
-
+	t.Setenv("SUPERTONIC_MODEL_DIR", writeBornModelDir(t, "M2"))
+	require.False(t, inspectBornModelDir("").Ready)
+	dir := managedBornDir()
+	root, err := voiceRoot(dir, true)
+	require.NoError(t, err)
+	defer root.Close()
+	for _, sub := range []string{"onnx", "voice_styles"} {
+		require.NoError(t, root.Mkdir(sub, 0700))
+	}
+	require.NoError(t, root.WriteFile("voice_styles/M1.json", []byte("{}"), 0600))
+	require.False(t, inspectBornModelDir("").Ready)
+	require.NoError(t, writeVoiceMarker(root, bornComplete))
 	info := inspectBornModelDir("")
 
 	require.True(t, info.Ready)

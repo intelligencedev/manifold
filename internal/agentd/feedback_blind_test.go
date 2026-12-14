@@ -10,11 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/judgment"
 	"manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 	sqlitep "manifold/internal/persistence/sqlite"
+
+	"github.com/stretchr/testify/require"
 )
 
 // TestBlindedFeedbackSQLite reads only the reviewer packet. Scoring is offline.

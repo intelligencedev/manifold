@@ -53,13 +53,6 @@ type AuditDistiller interface {
 	DistillWithAudit(ctx context.Context, input DistillationInput) (DistillationResult, error)
 }
 
-// NoopDistiller disables decision extraction.
-type NoopDistiller struct{}
-
-func (NoopDistiller) Distill(context.Context, DistillationInput) ([]Candidate, error) {
-	return nil, nil
-}
-
 // SimpleDistiller records an explicit decision only when the episode text looks decision-like.
 type SimpleDistiller struct {
 	Embed EmbedFunc

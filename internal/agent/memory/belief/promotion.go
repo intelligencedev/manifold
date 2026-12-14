@@ -239,10 +239,6 @@ func (s LifecycleService) Supersede(ctx context.Context, tenantID int64, oldBeli
 	return oldBelief, replacement, nil
 }
 
-func (s LifecycleService) MirrorContradiction(ctx context.Context, sourceID, targetID, evidenceID string) error {
-	return s.mirrorRelation(ctx, sourceID, RelationContradicts, targetID, map[string]any{"evidenceId": strings.TrimSpace(evidenceID)})
-}
-
 func (s LifecycleService) policy() PromotionPolicy {
 	policy := s.Policy
 	defaults := DefaultPromotionPolicy()

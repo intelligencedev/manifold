@@ -2,9 +2,6 @@ package testhelpers
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
-	"sync"
 
 	"manifold/internal/llm"
 )
@@ -33,16 +30,4 @@ func (f *FakeProvider) ChatStream(ctx context.Context, msgs []llm.Message, tools
 		h.OnDelta(d)
 	}
 	return nil
-}
-
-// NewTestServer returns an httptest.Server for the given handler func.
-func NewTestServer(handler func(w http.ResponseWriter, r *http.Request)) *httptest.Server {
-	return httptest.NewServer(http.HandlerFunc(handler))
-}
-
-// WaitGroupDoneOnce returns a function that will call wg.Done() only once; useful for
-// tests that need to ensure a WaitGroup is decremented a single time from multiple places.
-func WaitGroupDoneOnce(wg *sync.WaitGroup) func() {
-	once := sync.Once{}
-	return func() { once.Do(wg.Done) }
 }

@@ -51,13 +51,6 @@ type AuditDistiller interface {
 	DistillWithAudit(ctx context.Context, input DistillationInput) (DistillationResult, error)
 }
 
-// NoopDistiller is used while belief distillation is disabled or unconfigured.
-type NoopDistiller struct{}
-
-func (NoopDistiller) Distill(context.Context, DistillationInput) ([]Candidate, error) {
-	return nil, nil
-}
-
 // SimpleDistiller is the conservative MVP distiller. It creates at most one
 // low-confidence candidate from the completed episode envelope and optional
 // summary text, leaving richer extraction to later LLM-backed distillers.

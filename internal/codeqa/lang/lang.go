@@ -2,9 +2,7 @@ package lang
 
 import (
 	"io/fs"
-	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -102,16 +100,4 @@ func detectMarkers(repoRoot string) []Language {
 		return nil
 	}
 	return sortLanguages(seen)
-}
-
-func Exists(root string, rel string) bool {
-	if root == "" || rel == "" {
-		return false
-	}
-	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
-	return err == nil && !info.IsDir()
-}
-
-func Contains(languages []Language, target Language) bool {
-	return slices.Contains(languages, target)
 }

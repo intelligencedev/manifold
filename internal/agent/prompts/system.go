@@ -152,12 +152,6 @@ func (source SummaryInstructions) Snapshot() func([]string) []llm.Message {
 	}
 }
 
-// BuildRunningSummaryMessages returns the prompt messages for updating a running
-// conversation summary from one or more summary sections.
-func BuildRunningSummaryMessages(sections []string) []llm.Message {
-	return buildRunningSummaryMessages(sections, DefaultSummaryInstructions)
-}
-
 func buildRunningSummaryMessages(sections []string, instructions string) []llm.Message {
 	trimmedSections := make([]string, 0, len(sections))
 	for _, section := range sections {
@@ -169,12 +163,6 @@ func buildRunningSummaryMessages(sections []string, instructions string) []llm.M
 		{Role: "system", Content: instructions},
 		{Role: "user", Content: userPrompt},
 	}
-}
-
-// BuildConversationSummaryMessages returns the prompt messages for producing a
-// compact one-shot conversation summary.
-func BuildConversationSummaryMessages(conversationMaterial string) []llm.Message {
-	return BuildRunningSummaryMessages([]string{conversationMaterial})
 }
 
 // EnsureMemoryInstructions appends memory system instructions to any system

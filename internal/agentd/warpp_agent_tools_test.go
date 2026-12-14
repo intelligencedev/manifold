@@ -80,7 +80,7 @@ func TestPublishedToolRegistrationAndCall(t *testing.T) {
 
 func TestWorkflowSaveToolReturnsDiagnostics(t *testing.T) {
 	a := newWarppToolTestApp()
-	save := &warppSaveTool{app: a}
+	save := a.warppService().SaveTool()
 	raw, _ := json.Marshal(map[string]any{
 		"document": map[string]any{"id": "bad", "name": "Bad",
 			"nodes": []any{map[string]any{"id": "a", "type": "nope.x"}}},

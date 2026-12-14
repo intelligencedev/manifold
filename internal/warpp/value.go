@@ -85,8 +85,7 @@ type Value struct {
 	Data any  `json:"data"`
 }
 
-func NewValue(t Type, data any) Value { return Value{Type: t, Data: data} }
-func NewText(s string) Value          { return Value{Type: Type{Kind: KindText}, Data: s} }
+func NewText(s string) Value { return Value{Type: Type{Kind: KindText}, Data: s} }
 
 func asNumber(data any) (float64, bool) {
 	switch n := data.(type) {

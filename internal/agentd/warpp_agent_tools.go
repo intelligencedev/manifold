@@ -2,7 +2,6 @@ package agentd
 
 import (
 	"context"
-	"encoding/json"
 
 	"manifold/internal/tools"
 	"manifold/internal/warpp"
@@ -43,15 +42,4 @@ func (a *app) registerWarppAgentTools() {
 		return
 	}
 	a.warppService().RegisterAuthoringTools(reg)
-}
-
-type warppSaveTool struct{ app *app }
-
-func (t *warppSaveTool) inner() tools.Tool { return t.app.warppService().SaveTool() }
-func (t *warppSaveTool) Name() string      { return t.inner().Name() }
-func (t *warppSaveTool) JSONSchema() map[string]any {
-	return t.inner().JSONSchema()
-}
-func (t *warppSaveTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
-	return t.inner().Call(ctx, raw)
 }

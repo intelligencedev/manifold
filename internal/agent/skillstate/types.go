@@ -52,12 +52,6 @@ type RunConfig struct {
 	ResendRatio float64
 }
 
-// DefaultRunConfig returns the disabled-by-default configuration; opting in
-// stays explicit, matching the harness precedent.
-func DefaultRunConfig() RunConfig {
-	return normalizeRunConfig(RunConfig{})
-}
-
 func normalizeRunConfig(cfg RunConfig) RunConfig {
 	if cfg.MaxSteps <= 0 {
 		cfg.MaxSteps = defaultMaxSteps

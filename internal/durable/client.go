@@ -2,7 +2,6 @@ package durable
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 )
 
@@ -127,12 +126,4 @@ func (c *Client) ListEventsPage(ctx context.Context, userID int64, taskID string
 		return EventPage{}, ErrNotFound
 	}
 	return c.store.ListTaskEventsPage(ctx, userID, taskID, filter)
-}
-
-func MarshalResult(value map[string]any) json.RawMessage {
-	if value == nil {
-		value = map[string]any{}
-	}
-	b, _ := json.Marshal(value)
-	return b
 }

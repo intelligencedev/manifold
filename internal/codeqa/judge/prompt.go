@@ -22,10 +22,6 @@ func DefaultProfiles() []JudgeProfile {
 	}
 }
 
-func SwapApplied(bundle codeqa.DiffBundle) bool {
-	return SwapAppliedForJudge(bundle, "")
-}
-
 func SwapAppliedForJudge(bundle codeqa.DiffBundle, judgeID string) bool {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(bundle.BaseRef))

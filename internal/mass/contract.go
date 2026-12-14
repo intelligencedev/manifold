@@ -3,8 +3,6 @@ package mass
 import (
 	"fmt"
 	"strings"
-
-	"manifold/internal/agent/harness"
 )
 
 // Terminal tool names. Every subagent must call SubmitToolName to return its
@@ -15,33 +13,6 @@ const (
 	SubmitWorkspaceToolName = "submit_workspace"
 	CallSubagentToolName    = "call_subagent"
 )
-
-// CompileContracts maps one role's contract checks onto a Forge harness run
-// config: submission is a required terminal step, so the harness guarantees the
-// evidence channel the paper's contracts promise in prose.
-func CompileContracts(spec WorkflowSpec, role string) harness.RunConfig {
-	cfg := harness.RunConfig{
-		Mode:              harness.ModeWorkflow,
-		RescueEnabled:     true,
-		MaxRetriesPerStep: 3,
-		MaxToolErrors:     2,
-		Workflow: harness.WorkflowConfig{
-			RequiredSteps: []string{SubmitToolName},
-			TerminalTools: []string{SubmitToolName},
-		},
-	}
-	for _, r := range spec.Roles {
-		if r.Name != role {
-			continue
-		}
-		for _, check := range r.Contracts {
-			// A contract check becomes a required step name the submission must
-			// cover; EvaluateSubmission below is the actual enforcement point.
-			cfg.Workflow.RequiredSteps = append(cfg.Workflow.RequiredSteps, "contract:"+check.Name)
-		}
-	}
-	return cfg
-}
 
 // Submission is what a subagent (or the orchestrator) returns through its
 // terminal tool. Checks carries contract outcomes keyed by contract name;

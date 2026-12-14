@@ -83,15 +83,6 @@ type HarnessMessage struct {
 	Meta    MessageMeta
 }
 
-// DefaultRunConfig returns the safe default: existing legacy behavior.
-func DefaultRunConfig() RunConfig {
-	return RunConfig{
-		Mode:              ModeLegacy,
-		MaxRetriesPerStep: defaultMaxRetriesPerStep,
-		MaxToolErrors:     defaultMaxToolErrors,
-	}
-}
-
 // NormalizeMode maps empty and unknown modes to legacy so opt-in remains explicit.
 func NormalizeMode(mode Mode) Mode {
 	switch Mode(strings.ToLower(strings.TrimSpace(string(mode)))) {

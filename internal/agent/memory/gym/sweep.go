@@ -37,13 +37,6 @@ type Dimension struct {
 // SuiteEvaluator wraps RunSuite; tests may substitute fakes.
 type Evaluator func(ctx context.Context, run string, knobs Knobs) SuiteResult
 
-// SuiteEvaluator wraps RunSuite over a fixed scenario list.
-func SuiteEvaluator(suiteName string, scenarios []Scenario) Evaluator {
-	return func(ctx context.Context, run string, knobs Knobs) SuiteResult {
-		return RunSuite(ctx, suiteName+"/"+run, scenarios, knobs)
-	}
-}
-
 // Persist receives every evaluated run so the caller can write artifacts.
 // It must not alter the sweep outcome.
 type Persist func(run string, suite SuiteResult, card Scorecard) error

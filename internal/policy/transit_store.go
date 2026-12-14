@@ -26,16 +26,8 @@ func ConstraintProjectKey(projectID, constraintID string) string {
 	return "constraint/project/" + strings.TrimSpace(projectID) + "/" + strings.TrimSpace(constraintID)
 }
 
-func ConstraintOrgKey(tenantID int64, constraintID string) string {
-	return fmt.Sprintf("constraint/org/%d/%s", tenantID, strings.TrimSpace(constraintID))
-}
-
 func PolicyProjectRoleKey(projectID, roleName, policyID string) string {
 	return "policy/project/" + strings.TrimSpace(projectID) + "/role/" + strings.TrimSpace(roleName) + "/" + strings.TrimSpace(policyID)
-}
-
-func PolicyOrgKey(tenantID int64, policyID string) string {
-	return fmt.Sprintf("policy/org/%d/%s", tenantID, strings.TrimSpace(policyID))
 }
 
 func (e TransitEnforcer) Evaluate(ctx context.Context, req EvaluationRequest) (Decision, error) {

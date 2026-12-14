@@ -41,6 +41,7 @@ func (a *app) close() {
 	if a.engine != nil && a.engine.EvolvingMemory != nil {
 		a.engine.EvolvingMemory.Close()
 	}
+	a.closeBeliefChanges()
 	a.zeroMemSvc.close()
 	a.settingsMu.Lock()
 	shadow := a.shadowWrites

@@ -448,23 +448,37 @@ func (a *app) configureArchaeologyRunState(eng *agent.Engine) {
 		ConflictSimilarityFloor:   a.cfg.Archaeology.AutoActivate.ConflictSimilarityFloor,
 	}}
 	eng.DecisionService = service
-	reactor := &decision.Reactor{
-		Decisions: service,
-		Beliefs:   eng.BeliefStore,
-		Config: decision.ReactorConfig{
-			ConfidenceFloor:     a.cfg.Archaeology.Reactor.ConfidenceFloor,
-			ConfidenceDropDelta: a.cfg.Archaeology.Reactor.ConfidenceDropDelta,
-		},
+	eng.BeliefStore = a.observedBeliefs(eng.BeliefStore, service)
+}
+
+// observedBeliefs returns the one store whose changes flag dependent decisions.
+// Every engine shares it. app.close drains it before releasing the database.
+func (a *app) observedBeliefs(store belief.Store, decisions *decision.Service) belief.Store {
+	if store == nil {
+		return nil
 	}
-	if notifying, ok := eng.BeliefStore.(*belief.NotifyingStore); ok {
-		notifying.RegisterListener(reactor)
-		return
+	a.beliefChangesOnce.Do(func() {
+		a.beliefChanges = belief.NewNotifyingStore(store, 256)
+		a.beliefChanges.RegisterListener(&decision.Reactor{
+			Decisions: decisions,
+			Beliefs:   store,
+			Config: decision.ReactorConfig{
+				ConfidenceFloor:     a.cfg.Archaeology.Reactor.ConfidenceFloor,
+				ConfidenceDropDelta: a.cfg.Archaeology.Reactor.ConfidenceDropDelta,
+			},
+		})
+	})
+	if a.beliefChanges == nil { // The app is closing.
+		return store
 	}
-	if eng.BeliefStore != nil {
-		notifying := belief.NewNotifyingStore(eng.BeliefStore, 256)
-		notifying.RegisterListener(reactor)
-		eng.BeliefStore = notifying
-	}
+	return a.beliefChanges
+}
+
+// closeBeliefChanges lets queued changes reach the decision store. An engine
+// configured afterwards writes to the plain store.
+func (a *app) closeBeliefChanges() {
+	a.beliefChangesOnce.Do(func() {})
+	a.beliefChanges.Close()
 }
 
 func (a *app) newDecisionDistiller() decision.Distiller {

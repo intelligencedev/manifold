@@ -8,14 +8,17 @@ import (
 )
 
 // NotifyingStore decorates a belief store with non-blocking change events.
+// It owns one dispatch goroutine, so whoever creates it must close it.
 type NotifyingStore struct {
 	Store
 
+	mu          sync.Mutex // guards closing and every send on queue
+	closing     bool
 	queue       chan ChangeEvent
+	drained     chan struct{}
 	listenersMu sync.RWMutex
 	listeners   []ChangeListener
 	dropped     atomic.Uint64
-	closed      chan struct{}
 }
 
 // NewNotifyingStore wraps a belief store. queueSize <= 0 uses a conservative default.
@@ -24,9 +27,9 @@ func NewNotifyingStore(inner Store, queueSize int) *NotifyingStore {
 		queueSize = 256
 	}
 	s := &NotifyingStore{
-		Store:  inner,
-		queue:  make(chan ChangeEvent, queueSize),
-		closed: make(chan struct{}),
+		Store:   inner,
+		queue:   make(chan ChangeEvent, queueSize),
+		drained: make(chan struct{}),
 	}
 	go s.dispatch()
 	return s
@@ -42,7 +45,8 @@ func (s *NotifyingStore) RegisterListener(listener ChangeListener) {
 	s.listeners = append(s.listeners, listener)
 }
 
-// DroppedEvents returns how many events were dropped because the queue was full.
+// DroppedEvents returns how many events were dropped because the queue was
+// full or the store was closing.
 func (s *NotifyingStore) DroppedEvents() uint64 {
 	if s == nil {
 		return 0
@@ -50,19 +54,20 @@ func (s *NotifyingStore) DroppedEvents() uint64 {
 	return s.dropped.Load()
 }
 
-// Close stops the dispatch worker and closes the wrapped store when it supports Close.
+// Close stops accepting events, delivers the queued ones and waits for their
+// listeners. Call it before closing the database. The wrapped store is borrowed
+// and stays open. Listeners must not call Close.
 func (s *NotifyingStore) Close() {
 	if s == nil {
 		return
 	}
-	select {
-	case <-s.closed:
-	default:
-		close(s.closed)
+	s.mu.Lock()
+	if !s.closing {
+		s.closing = true
+		close(s.queue)
 	}
-	if closer, ok := s.Store.(interface{ Close() }); ok {
-		closer.Close()
-	}
+	s.mu.Unlock()
+	<-s.drained
 }
 
 // UpsertBelief delegates the write and emits status/confidence change events.
@@ -99,6 +104,12 @@ func (s *NotifyingStore) UpsertBelief(ctx context.Context, item Belief) (Belief,
 }
 
 func (s *NotifyingStore) emit(ev ChangeEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		s.dropped.Add(1)
+		return
+	}
 	select {
 	case s.queue <- ev:
 	default:
@@ -107,17 +118,13 @@ func (s *NotifyingStore) emit(ev ChangeEvent) {
 }
 
 func (s *NotifyingStore) dispatch() {
-	for {
-		select {
-		case <-s.closed:
-			return
-		case ev := <-s.queue:
-			s.listenersMu.RLock()
-			listeners := append([]ChangeListener(nil), s.listeners...)
-			s.listenersMu.RUnlock()
-			for _, listener := range listeners {
-				listener.OnBeliefChanged(context.Background(), ev)
-			}
+	defer close(s.drained)
+	for ev := range s.queue {
+		s.listenersMu.RLock()
+		listeners := append([]ChangeListener(nil), s.listeners...)
+		s.listenersMu.RUnlock()
+		for _, listener := range listeners {
+			listener.OnBeliefChanged(context.Background(), ev)
 		}
 	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
+	"manifold/internal/agent/memory/belief"
 	"manifold/internal/auth"
 	"manifold/internal/browser"
 	codeqaservice "manifold/internal/codeqa/service"
@@ -114,6 +115,8 @@ type app struct {
 	evolvingSessionTTL      time.Duration
 	rememMaxInnerSteps      int
 	beliefLLM               llmpkg.Provider
+	beliefChangesOnce       sync.Once
+	beliefChanges           *belief.NotifyingStore
 	// beliefSystemPrompt overrides the built-in belief distiller system text when set.
 	beliefSystemPrompt string
 	// evolvingSystemPrompt overrides the built-in ReMem system text when set.

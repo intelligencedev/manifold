@@ -156,7 +156,7 @@ func (h *history) change(ctx context.Context, now time.Time, days int, paused, p
 	}
 	defer tx.Rollback()
 	if purge {
-		for _, q := range []string{"DELETE FROM span", "DELETE FROM detail", "DELETE FROM bucket", "DELETE FROM coverage", "DELETE FROM receipt"} {
+		for _, q := range []string{"DELETE FROM span", "DELETE FROM detail", "DELETE FROM bucket", "DELETE FROM estimate", "DELETE FROM coverage", "DELETE FROM receipt"} {
 			if _, err = tx.ExecContext(ctx, q); err != nil {
 				return err
 			}

@@ -82,7 +82,7 @@ func (h *history) initialize(ctx context.Context) error {
 			return err
 		}
 	}
-	if !(id == historyID && (version >= 1 && version <= 4) || id == 0 && version == 0 && tables == 0) {
+	if !(id == historyID && (version >= 1 && version <= 5) || id == 0 && version == 0 && tables == 0) {
 		return errors.New("unsupported diagnostics database")
 	}
 	for _, q := range []string{"PRAGMA journal_mode=DELETE", "PRAGMA secure_delete=ON", "PRAGMA max_page_count=" + strconv.Itoa(historyBytes/pageSize)} {
@@ -90,7 +90,7 @@ func (h *history) initialize(ctx context.Context) error {
 			return err
 		}
 	}
-	if version == 4 {
+	if version == 5 {
 		return h.loadRetention(ctx)
 	}
 	tx, err := h.db.BeginTx(ctx, nil)
@@ -124,7 +124,10 @@ func (h *history) initialize(ctx context.Context) error {
 	}
 	// A receipt proves an event happened, not that the writer ran in the
 	// intervening minutes. Start coverage at upgrade without backfilling.
-	ddl = append(ddl, "CREATE TABLE coverage (at INTEGER PRIMARY KEY CHECK(at%60=0))", "PRAGMA user_version=4")
+	if version < 4 {
+		ddl = append(ddl, "CREATE TABLE coverage (at INTEGER PRIMARY KEY CHECK(at%60=0))")
+	}
+	ddl = append(ddl, "CREATE TABLE estimate (at INTEGER, currency TEXT, amount REAL NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(at,currency)) WITHOUT ROWID", "PRAGMA user_version=5")
 	for _, q := range ddl {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
@@ -216,6 +219,12 @@ func storeRecord(ctx context.Context, tx *sql.Tx, now time.Time, r logRecord, da
 	if r.Time.Before(now.Add(-48 * time.Hour).Truncate(time.Hour)) {
 		resolution = time.Hour
 	}
+	if r.charge.currency != "" {
+		_, err = tx.ExecContext(ctx, "INSERT INTO estimate VALUES(?,?,?,1) ON CONFLICT(at,currency) DO UPDATE SET n=n+1, amount=amount+excluded.amount", r.Time.Truncate(resolution).Unix(), r.charge.currency, r.charge.amount)
+		if err != nil {
+			return err
+		}
+	}
 	band := -1
 	if r.Duration != nil {
 		band = 0
@@ -256,6 +265,7 @@ func expire(ctx context.Context, tx *sql.Tx, now time.Time, days int) error {
 		{"DELETE FROM receipt WHERE at<?", oldest.UnixMicro()},
 		{"DELETE FROM span WHERE at<?", now.Add(-time.Duration(min(3, days)) * 24 * time.Hour).UnixMicro()},
 		{"DELETE FROM detail WHERE at<?", now.Add(-time.Duration(min(7, days)) * 24 * time.Hour).UnixMicro()},
+		{"DELETE FROM estimate WHERE at<?", oldest.Truncate(time.Hour).Unix()},
 		{"DELETE FROM bucket WHERE at<?", oldest.Truncate(time.Hour).Unix()},
 		{"INSERT INTO bucket SELECT (at/3600)*3600,3600,event,outcome,family,usage,band,sum(n),sum(input),sum(output),sum(cached),sum(reasoning) FROM bucket WHERE resolution=60 AND at<? GROUP BY (at/3600),event,outcome,family,usage,band" + mergeBucket, cutoff},
 		{"DELETE FROM bucket WHERE resolution=60 AND at<?", cutoff},
@@ -281,6 +291,7 @@ func relievePressure(ctx context.Context, tx *sql.Tx, limit int64) (bool, error)
 		"DELETE FROM span WHERE id IN (SELECT id FROM span ORDER BY at LIMIT 512)",
 		"DELETE FROM detail WHERE id IN (SELECT id FROM detail ORDER BY at LIMIT 512)",
 		"DELETE FROM receipt WHERE key IN (SELECT key FROM receipt ORDER BY at LIMIT 512)",
+		"DELETE FROM estimate WHERE at<coalesce((SELECT min(at) FROM bucket),9223372036854775807)",
 		"DELETE FROM bucket WHERE at=(SELECT min(at) FROM bucket)",
 	} {
 		result, err := tx.ExecContext(ctx, q)

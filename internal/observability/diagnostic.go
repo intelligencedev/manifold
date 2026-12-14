@@ -19,6 +19,7 @@ const maxLogInput = 64 << 10
 // Only values in this struct can cross the diagnostics boundary. In particular,
 // model names, exception text, raw data, browser state and HTTP fields never do.
 type logRecord struct {
+	charge    charge   // aggregate only, never serialized
 	Active    *float64 `json:"active_ms,omitempty"`
 	QueueWait *float64 `json:"queue_wait_ms,omitempty"`
 	HumanWait *float64 `json:"human_wait_ms,omitempty"`

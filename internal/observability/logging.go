@@ -166,6 +166,7 @@ func (w *logOutputs) send(line []byte) {
 // LogRecorder queues only projected fields, never a context or an input
 // payload. Its worker owns delivery. Log sinks are shared with legacy logs.
 type LogRecorder struct {
+	prices     atomic.Pointer[PriceBook]
 	desktop    bool
 	detailDays atomic.Int32
 	history    atomic.Pointer[history]
@@ -206,6 +207,9 @@ func (r *LogRecorder) Record(ctx context.Context, event signals.Event) {
 	if !ok {
 		r.dropped.Add(1)
 		return
+	}
+	if end, isEnd := event.(signals.AttemptEnded); isEnd {
+		record.charge = r.prices.Load().estimate(record.Time, end)
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()

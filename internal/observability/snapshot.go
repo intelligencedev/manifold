@@ -26,29 +26,30 @@ var windows = map[string]struct{ period, step time.Duration }{
 // Snapshot contains observations in one half-open time window. A nil rate
 // or latency means there were too few samples to display the measure.
 type Snapshot struct {
-	Coverage       RecordingCoverage `json:"coverage"`
-	Browser        []BrowserSummary  `json:"browser"`
-	Tools          []ToolSummary     `json:"tools"`
-	AsOf           time.Time         `json:"asOf"`
-	RequestedStart time.Time         `json:"requestedStart"`
-	Start          time.Time         `json:"start"`
-	Resolution     int               `json:"resolutionSeconds"`
-	Partial        bool              `json:"partial"`
-	Persistent     bool              `json:"persistent"`
-	Degraded       bool              `json:"degraded"`
-	Dropped        uint64            `json:"dropped"`
-	Queued         int               `json:"queued"`
-	Bytes          int64             `json:"bytes"`
-	Oldest         *time.Time        `json:"oldest,omitempty"`
-	Latest         *time.Time        `json:"latest,omitempty"`
-	Runs           Outcomes          `json:"runs"`
-	SuccessRate    *float64          `json:"successRate"`
-	FirstVisible   Latency           `json:"firstVisible"`
-	Providers      []ProviderUsage   `json:"providers"`
-	Measured       Counts            `json:"measured"`
-	Estimated      Counts            `json:"estimated"`
-	Missing        int64             `json:"missingUsage"`
-	Points         []Point           `json:"points"`
+	Estimates      []CurrencyEstimate `json:"estimates,omitempty"`
+	Coverage       RecordingCoverage  `json:"coverage"`
+	Browser        []BrowserSummary   `json:"browser"`
+	Tools          []ToolSummary      `json:"tools"`
+	AsOf           time.Time          `json:"asOf"`
+	RequestedStart time.Time          `json:"requestedStart"`
+	Start          time.Time          `json:"start"`
+	Resolution     int                `json:"resolutionSeconds"`
+	Partial        bool               `json:"partial"`
+	Persistent     bool               `json:"persistent"`
+	Degraded       bool               `json:"degraded"`
+	Dropped        uint64             `json:"dropped"`
+	Queued         int                `json:"queued"`
+	Bytes          int64              `json:"bytes"`
+	Oldest         *time.Time         `json:"oldest,omitempty"`
+	Latest         *time.Time         `json:"latest,omitempty"`
+	Runs           Outcomes           `json:"runs"`
+	SuccessRate    *float64           `json:"successRate"`
+	FirstVisible   Latency            `json:"firstVisible"`
+	Providers      []ProviderUsage    `json:"providers"`
+	Measured       Counts             `json:"measured"`
+	Estimated      Counts             `json:"estimated"`
+	Missing        int64              `json:"missingUsage"`
+	Points         []Point            `json:"points"`
 }
 
 // BrowserSummary counts partial reads and stale failures as subsets.
@@ -279,6 +280,9 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 		}
 	}
 	if err := rows.Err(); err != nil {
+		return Snapshot{}, err
+	}
+	if err := s.readEstimates(ctx, conn); err != nil {
 		return Snapshot{}, err
 	}
 	if denominator := s.Runs.Ended - s.Runs.Cancelled; denominator > 0 {

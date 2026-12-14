@@ -73,7 +73,7 @@ func TestUpgradeKeepsCountersAndSeparatesToolClasses(t *testing.T) {
 	require.NoError(t, err)
 	now := time.Now().UTC()
 	require.NoError(t, h.write(t.Context(), now, []logRecord{historyFixture(t, now)}))
-	for _, q := range []string{"DROP TABLE coverage", "DROP TABLE retention", "DROP INDEX detail_kind", "ALTER TABLE bucket RENAME COLUMN family TO provider", "PRAGMA user_version=1"} {
+	for _, q := range []string{"DROP TABLE estimate", "DROP TABLE coverage", "DROP TABLE retention", "DROP INDEX detail_kind", "ALTER TABLE bucket RENAME COLUMN family TO provider", "PRAGMA user_version=1"} {
 		_, err = h.db.ExecContext(t.Context(), q)
 		require.NoError(t, err)
 	}
@@ -194,7 +194,7 @@ func TestCoverageUpgradeDoesNotInventSamples(t *testing.T) {
 	require.NoError(t, err)
 	now := time.Now().UTC()
 	require.NoError(t, h.write(ctx, now, []logRecord{historyFixture(t, now)}))
-	for _, q := range []string{"DROP TABLE coverage", "PRAGMA user_version=3"} {
+	for _, q := range []string{"DROP TABLE estimate", "DROP TABLE coverage", "PRAGMA user_version=3"} {
 		_, err = h.db.ExecContext(ctx, q)
 		require.NoError(t, err)
 	}

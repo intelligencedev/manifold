@@ -1,6 +1,8 @@
 import { fireEvent, render, waitFor } from "@testing-library/vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { projectDropEvent } from "@/lib/nativeProjectMounts";
+import { flushPromises } from "@vue/test-utils";
+import MarkdownPreview from "@/components/projects/MarkdownPreview.vue";
 import ProjectsView from "@/views/ProjectsView.vue";
 import { emitNative, nativeListeners, resetNative } from "../support/native";
 
@@ -88,6 +90,20 @@ describe("ProjectsView", () => {
 
   afterEach(() => {
     document.documentElement.removeAttribute("data-host");
+  });
+
+  it("ignores a late diagram when the preview source changes", async () => {
+    let finish!: (result: { svg: string }) => void;
+    mermaidMocks.render.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const { container, rerender } = render(MarkdownPreview, {
+      props: { source: "~~~mermaid\ngraph TD\nA-->B\n~~~" },
+    });
+    await waitFor(() => expect(mermaidMocks.render).toHaveBeenCalledOnce());
+    await rerender({ source: "Next file" });
+    finish({ svg: "<svg><text>stale</text></svg>" });
+    await flushPromises();
+    expect(container.textContent).toContain("Next file");
+    expect(container.querySelector("svg")).toBeNull();
   });
 
   it("renders mermaid fences in markdown preview", async () => {

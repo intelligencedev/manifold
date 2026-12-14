@@ -595,11 +595,9 @@ func (a *app) applyChatSessionPatch(
 		return persist.ChatSession{}, false
 	}
 	if previousProjectID != sess.ProjectID {
-		a.chromeBrowser.Chat().Stop(chatRequestOwner(currentUser, userID), sessionID)
-		a.safariSessions.Stop(chatRequestOwner(currentUser, userID), sessionID)
+		a.stopChatBrowsers(chatRequestOwner(currentUser, userID), sessionID)
 	}
 	if deletePreviousProject {
-		a.browserChat.Stop(chatRequestOwner(currentUser, userID), sessionID)
 		a.chatTerminals.closeProject(sessionID, previousProjectID)
 		err = a.projectsService.DeleteTemporaryProject(r.Context(), chatRequestOwner(currentUser, userID), previousProjectID)
 		if err != nil {

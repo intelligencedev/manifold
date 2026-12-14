@@ -13,6 +13,14 @@ import (
 	persist "manifold/internal/persistence"
 )
 
+// Call with chatProjectMu held so that an old project cannot be rearmed
+// while its session is being moved or deleted.
+func (a *app) stopChatBrowsers(owner int64, sessionID string) {
+	a.chromeBrowser.Chat().Stop(owner, sessionID)
+	a.browserChat.Stop(owner, sessionID)
+	a.safariSessions.Stop(owner, sessionID)
+}
+
 // deleteChatSession removes session-owned resources before dropping the session
 // record. If cleanup fails, the project association remains available to retry.
 func (a *app) deleteChatSession(ctx context.Context, userID *int64, owner int64, sessionID string) error {
@@ -32,9 +40,7 @@ func (a *app) deleteChatSession(ctx context.Context, userID *int64, owner int64,
 	if err := a.deleteCommandPolicySessionOverride(ctx, userID, sessionID); err != nil {
 		return fmt.Errorf("delete command policy session override: %w", err)
 	}
-	a.chromeBrowser.Chat().Stop(owner, sessionID)
-	a.browserChat.Stop(owner, sessionID)
-	a.safariSessions.Stop(owner, sessionID)
+	a.stopChatBrowsers(owner, sessionID)
 	a.chatTerminals.closeProject(sessionID, "")
 	if deleteProject {
 		if err := a.projectsService.DeleteTemporaryProject(ctx, owner, strings.TrimSpace(sess.ProjectID)); err != nil {

@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"manifold/internal/projects"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -62,4 +63,47 @@ func TestBrowserSessionConsent(t *testing.T) {
 	require.Equal(t, 403, call("POST", grant, "1"))
 	a.cfg.Auth.Enabled = true
 	require.Equal(t, 401, call("POST", grant, "1"))
+}
+
+func TestBrowserGrantEndsWhenMovingBetweenSavedProjects(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(t.TempDir(), "chat.sqlite"), MaxOpenConns: 1})
+	require.NoError(t, err)
+	defer db.Close()
+	store := databases.NewSQLiteChatStore(db)
+	projectsService := projects.NewService(t.TempDir(), "")
+	first, err := projectsService.CreateProject(ctx, systemUserID, "first")
+	require.NoError(t, err)
+	second, err := projectsService.CreateProject(ctx, systemUserID, "second")
+	require.NoError(t, err)
+	svc, err := browser.New(ctx, db, &chromium.Driver{}, make([]byte, 32))
+	require.NoError(t, err)
+	const origin = "https://fixture.invalid"
+	chat, err := browser.NewManagedChat(svc, []string{origin}, true)
+	require.NoError(t, err)
+	defer chat.Close()
+	a := &app{chatStore: store, projectsService: projectsService, cfg: &config.Config{}, browserChat: chat}
+	for _, id := range []string{"move", "stay"} {
+		_, err = store.EnsureSession(ctx, nil, id, "Chat")
+		require.NoError(t, err)
+		_, err = store.SetSessionProject(ctx, nil, id, first.ID)
+		require.NoError(t, err)
+		require.NoError(t, chat.Arm(systemUserID, id, first.ID, origin))
+	}
+	patch := func(id string) bool {
+		request := httptest.NewRequestWithContext(ctx, "PATCH", "/", nil)
+		_, ok := a.applyChatSessionPatch(httptest.NewRecorder(), request, nil, nil, "move", nil, &id)
+		return ok
+	}
+	require.True(t, patch(first.ID))
+	require.False(t, patch("missing"))
+	require.Equal(t, origin, chat.Status(systemUserID, "move", first.ID).Origin)
+	require.True(t, patch(second.ID))
+	require.Empty(t, chat.Status(systemUserID, "move", first.ID).Origin)
+	require.NoError(t, chat.Arm(systemUserID, "move", second.ID, origin))
+	require.True(t, patch(first.ID))
+	require.Empty(t, chat.Status(systemUserID, "move", first.ID).Origin)
+	require.Empty(t, chat.Status(systemUserID, "move", second.ID).Origin)
+	require.Equal(t, origin, chat.Status(systemUserID, "stay", first.ID).Origin)
 }

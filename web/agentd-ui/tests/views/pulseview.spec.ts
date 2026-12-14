@@ -377,6 +377,20 @@ describe("PulseView detail pane", () => {
     expect(pulseApiMocks.listPulseTasks).toHaveBeenCalledTimes(1);
   });
 
+  it("allows a failed output request to be retried without re-running the task", async () => {
+    durableApiMocks.fetchDurableTask.mockRejectedValueOnce(new Error("private"));
+    pulseApiMocks.listPulseTasks.mockResolvedValue([
+      taskFixture({ id: "recover", title: "Recovery", lastRunId: "previous", lastResultSummary: "saved" }),
+    ]);
+    renderPulseView();
+    await screen.findByText("Recovery");
+    await fireEvent.click(taskCard("Recovery"));
+    const pane = within(await screen.findByRole("complementary"));
+    await fireEvent.click(await pane.findByRole("button", { name: "Retry" }));
+    expect(await pane.findByText("FULL RUN OUTPUT")).toBeInTheDocument();
+    expect(pulseApiMocks.runPulseTaskNow).not.toHaveBeenCalled();
+  });
+
   it("falls back to the stored summary when the run carries no output", async () => {
     durableApiMocks.fetchDurableTask.mockResolvedValue({
       id: "durable-completed",

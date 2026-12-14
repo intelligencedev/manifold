@@ -16,7 +16,7 @@ import {
   type PulseTaskUpsertInput,
   type PulseTaskPatchInput,
 } from "@/api/pulse";
-import { fetchDurableTask } from "@/api/durable";
+import RunResult from "@/components/pulse/RunResult.vue";
 import { isDesktop, onNativeEvent } from "@/lib/native";
 import { confirmDialog } from "@/composables/dialogs";
 
@@ -156,42 +156,6 @@ function closeDetail() {
   selectedTaskId.value = null;
   cancelEdit();
 }
-
-// The durable run behind the selected task carries the full output; the task
-// list only carries the summary text.
-const selectedRunId = computed(() =>
-  selectedTask.value ? taskDurableRunId(selectedTask.value) : "",
-);
-
-const { data: selectedRun, isFetching: runLoading } = useQuery({
-  queryKey: computed(() => ["pulse-run", selectedRunId.value]),
-  queryFn: () => fetchDurableTask(selectedRunId.value),
-  enabled: computed(() => !!selectedRunId.value),
-  // Follow an in-flight run to completion without hammering the API at rest.
-  refetchInterval: computed(() =>
-    selectedTask.value && isPulseRunActive(selectedTask.value) ? 2_000 : false,
-  ),
-});
-
-/** Full agent output for the selected run, falling back to the stored summary. */
-const selectedRunOutput = computed(() => {
-  const result = selectedRun.value?.result;
-  if (result && typeof result === "object") {
-    const summary = (result as Record<string, unknown>).summary;
-    if (typeof summary === "string" && summary.trim()) return summary;
-  }
-  return selectedTask.value?.lastResultSummary ?? "";
-});
-
-const selectedRunError = computed(() => {
-  const run = selectedRun.value;
-  if (!run) return "";
-  if (typeof run.error === "string" && run.error.trim()) return run.error;
-  const failure = run.failure;
-  if (typeof failure === "string" && failure.trim()) return failure;
-  if (failure && typeof failure === "object") return JSON.stringify(failure);
-  return "";
-});
 
 // task form state
 const showNewTask = ref(false);
@@ -1095,74 +1059,11 @@ async function doDelete(id: string) {
             </div>
           </section>
 
-          <!-- results -->
-          <section class="border-t border-border/30 pt-4">
-            <div class="mb-2 flex items-center justify-between gap-2">
-              <p
-                class="text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
-              >
-                Latest result
-              </p>
-              <RouterLink
-                :to="{ name: 'chat', query: { session: 'pulse' } }"
-                class="text-[11px] font-semibold text-accent transition hover:text-accent/80"
-              >
-                Open Pulse Agent chat
-              </RouterLink>
-              <RouterLink
-                v-if="selectedRunId"
-                :to="{
-                  name: 'durable-task',
-                  params: { taskId: selectedRunId },
-                }"
-                class="text-[11px] font-semibold text-accent transition hover:text-accent/80"
-              >
-                Open run
-              </RouterLink>
-            </div>
-
-            <p v-if="!selectedRunId" class="text-[11px] text-faint-foreground">
-              This task has not run yet.
-            </p>
-
-            <template v-else>
-              <div class="mb-2 flex flex-wrap items-center gap-1.5">
-                <Pill
-                  v-if="selectedRun?.status"
-                  :tone="
-                    selectedRun.status === 'completed'
-                      ? 'success'
-                      : selectedRun.status === 'failed'
-                        ? 'danger'
-                        : 'info'
-                  "
-                  size="sm"
-                  >{{ selectedRun.status }}</Pill
-                >
-                <span
-                  v-if="runLoading"
-                  class="text-[11px] text-faint-foreground"
-                  >refreshing…</span
-                >
-              </div>
-
-              <p
-                v-if="selectedRunError"
-                class="mb-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[11px] text-danger-foreground"
-              >
-                {{ selectedRunError }}
-              </p>
-
-              <pre
-                v-if="selectedRunOutput"
-                class="max-h-[28rem] overflow-auto whitespace-pre-wrap break-words rounded-md border border-border/40 bg-surface px-3 py-2 text-[11px] leading-relaxed text-subtle-foreground"
-                >{{ selectedRunOutput }}</pre
-              >
-              <p v-else class="text-[11px] text-faint-foreground">
-                No output recorded for this run.
-              </p>
-            </template>
-          </section>
+          <RunResult
+            :selected-run-id="taskDurableRunId(selectedTask)"
+            :active="isPulseRunActive(selectedTask)"
+            :summary="selectedTask.lastResultSummary ?? ''"
+          />
         </div>
       </aside>
     </div>

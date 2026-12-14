@@ -35,6 +35,10 @@ var (
 // massRuntime tracks per-user MASS study state: file stores, live pipelines,
 // and which phase is currently running for a study.
 type massRuntime struct {
+	ctx       context.Context
+	cancel    context.CancelFunc
+	phases    sync.WaitGroup
+	snapshots map[string]massSnapshot
 	mu        sync.Mutex
 	stores    map[int64]*mass.FileStore
 	pipelines map[string]*mass.Pipeline // key: userID/studyID
@@ -45,7 +49,9 @@ type massRuntime struct {
 }
 
 func newMassRuntime() *massRuntime {
+	ctx, cancel := context.WithCancel(context.Background())
 	return &massRuntime{
+		ctx: ctx, cancel: cancel, snapshots: map[string]massSnapshot{},
 		stores:    map[int64]*mass.FileStore{},
 		pipelines: map[string]*mass.Pipeline{},
 		running:   map[string]string{},
@@ -53,6 +59,24 @@ func newMassRuntime() *massRuntime {
 		lastErr:   map[string]string{},
 		lastRes:   map[string]any{},
 	}
+}
+
+func (m *massRuntime) close() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.cancel()
+	m.mu.Unlock()
+	m.phases.Wait()
+}
+
+// A stage owns its mutable pipeline from admission through completion.
+// While it runs, polling reads the last complete study instead.
+type massSnapshot struct {
+	detail   json.RawMessage
+	feedback json.RawMessage
+	manifest mass.ExportManifest
 }
 
 func massKey(userID int64, studyID string) string {
@@ -257,7 +281,15 @@ func (a *app) massStudyDetailHandler() http.HandlerFunc {
 				http.Error(w, "study not found", http.StatusNotFound)
 				return
 			}
-			writeWarppJSON(w, http.StatusOK, p.Manifest)
+			m := a.massRuntime
+			m.mu.Lock()
+			snap, busy := m.snapshots[massKey(userID, studyID)]
+			manifest := snap.manifest
+			if !busy {
+				manifest = p.Manifest
+			}
+			m.mu.Unlock()
+			writeWarppJSON(w, http.StatusOK, manifest)
 		case suffix == "events" && r.Method == http.MethodGet:
 			a.serveMassEvents(w, r, userID, studyID)
 		default:
@@ -273,28 +305,44 @@ func (a *app) serveMassStudyDetail(w http.ResponseWriter, r *http.Request, userI
 		return
 	}
 	key := massKey(userID, studyID)
-	a.massRuntime.mu.Lock()
-	resp := map[string]any{
-		"study":  p.Study,
-		"report": p.Report(),
+	m := a.massRuntime
+	m.mu.Lock()
+	snap, busy := m.snapshots[key]
+	var encodeErr error
+	if !busy {
+		snap, encodeErr = m.snapshotLocked(key, p)
 	}
-	if phase := a.massRuntime.running[key]; phase != "" {
+	m.mu.Unlock()
+	if encodeErr != nil {
+		http.Error(w, "could not read study", 500)
+		return
+	}
+	writeWarppJSON(w, http.StatusOK, snap.detail)
+}
+
+func (m *massRuntime) snapshotLocked(key string, p *mass.Pipeline) (massSnapshot, error) {
+	resp := map[string]any{"study": p.Study, "report": p.Report()}
+	if phase := m.running[key]; phase != "" {
 		resp["running"] = phase
 	}
-	if phase := a.massRuntime.lastPhase[key]; phase != "" {
+	if phase := m.lastPhase[key]; phase != "" {
 		resp["lastPhase"] = phase
 	}
-	if lastErr := a.massRuntime.lastErr[key]; lastErr != "" {
-		resp["lastError"] = lastErr
+	if msg := m.lastErr[key]; msg != "" {
+		resp["lastError"] = msg
 	}
-	if res := a.massRuntime.lastRes[key]; res != nil {
+	if res := m.lastRes[key]; res != nil {
 		resp["lastResult"] = res
 	}
 	if p.Manifest.StudyID != "" {
 		resp["manifest"] = p.Manifest
 	}
-	a.massRuntime.mu.Unlock()
-	writeWarppJSON(w, http.StatusOK, resp)
+	detail, err := json.Marshal(resp)
+	if err != nil {
+		return massSnapshot{}, err
+	}
+	feedback, err := json.Marshal(p.Study.Feedback)
+	return massSnapshot{detail: detail, feedback: feedback, manifest: p.Manifest}, err
 }
 
 func (a *app) serveMassAdvance(w http.ResponseWriter, r *http.Request, userID int64, studyID string) {
@@ -312,55 +360,70 @@ func (a *app) serveMassAdvance(w http.ResponseWriter, r *http.Request, userID in
 		return
 	}
 	key := massKey(userID, studyID)
-	a.massRuntime.mu.Lock()
-	if running := a.massRuntime.running[key]; running != "" {
-		a.massRuntime.mu.Unlock()
+	m := a.massRuntime
+	m.mu.Lock()
+	if m.ctx.Err() != nil {
+		m.mu.Unlock()
+		http.Error(w, "app is closing", http.StatusServiceUnavailable)
+		return
+	}
+	if running := m.running[key]; running != "" {
+		m.mu.Unlock()
 		http.Error(w, "study is already running phase "+running, http.StatusConflict)
 		return
 	}
+	m.running[key] = phase
+	snapshot, err := m.snapshotLocked(key, p)
+	if err != nil {
+		delete(m.running, key)
+		m.mu.Unlock()
+		http.Error(w, "could not prepare study", 500)
+		return
+	}
+	m.snapshots[key] = snapshot
+	m.phases.Add(1)
+	m.mu.Unlock()
+
+	run := func(ctx context.Context) (json.RawMessage, error) {
+		defer m.phases.Done()
+		ctx, cancel := context.WithTimeout(ctx, massPhaseTimeout)
+		defer cancel()
+		stop := context.AfterFunc(m.ctx, cancel)
+		defer stop()
+		result, err := runMassPhase(ctx, p, phase, a.massExportDir(userID, studyID))
+		var encoded json.RawMessage
+		if err == nil {
+			encoded, err = json.Marshal(result)
+		}
+		m.mu.Lock()
+		delete(m.snapshots, key)
+		delete(m.running, key)
+		m.lastPhase[key] = phase
+		if err != nil {
+			m.lastErr[key] = err.Error()
+			delete(m.lastRes, key)
+		} else {
+			delete(m.lastErr, key)
+			m.lastRes[key] = encoded
+		}
+		m.mu.Unlock()
+		return encoded, err
+	}
 	if massAsyncPhases[phase] {
-		a.massRuntime.running[key] = phase
-		a.massRuntime.mu.Unlock()
-		go a.runMassPhaseBackground(userID, studyID, p, phase)
+		go func() {
+			if _, err := run(m.ctx); err != nil && !errors.Is(err, context.Canceled) {
+				log.Error().Str("phase", phase).Msg("mass_phase_failed")
+			}
+		}()
 		writeWarppJSON(w, http.StatusAccepted, map[string]any{"phase": phase, "status": "running"})
 		return
 	}
-	a.massRuntime.mu.Unlock()
-	result, err := runMassPhase(r.Context(), p, phase, a.massExportDir(userID, studyID))
-	a.massRuntime.mu.Lock()
-	a.massRuntime.lastPhase[key] = phase
-	if err != nil {
-		a.massRuntime.lastErr[key] = err.Error()
-		a.massRuntime.lastRes[key] = nil
-	} else {
-		a.massRuntime.lastErr[key] = ""
-		a.massRuntime.lastRes[key] = result
-	}
-	a.massRuntime.mu.Unlock()
+	result, err := run(r.Context())
 	if err != nil {
 		writeWarppJSON(w, http.StatusInternalServerError, map[string]any{"phase": phase, "error": err.Error()})
 		return
 	}
 	writeWarppJSON(w, http.StatusOK, map[string]any{"phase": phase, "result": result})
-}
-
-func (a *app) runMassPhaseBackground(userID int64, studyID string, p *mass.Pipeline, phase string) {
-	ctx, cancel := context.WithTimeout(context.Background(), massPhaseTimeout)
-	defer cancel()
-	key := massKey(userID, studyID)
-	result, err := runMassPhase(ctx, p, phase, a.massExportDir(userID, studyID))
-	a.massRuntime.mu.Lock()
-	a.massRuntime.running[key] = ""
-	a.massRuntime.lastPhase[key] = phase
-	if err != nil {
-		a.massRuntime.lastErr[key] = err.Error()
-		a.massRuntime.lastRes[key] = nil
-		log.Error().Err(err).Int64("user_id", userID).Str("study_id", studyID).Str("phase", phase).Msg("mass_phase_failed")
-	} else {
-		a.massRuntime.lastErr[key] = ""
-		a.massRuntime.lastRes[key] = result
-	}
-	a.massRuntime.mu.Unlock()
 }
 
 func (a *app) serveMassEvents(w http.ResponseWriter, r *http.Request, userID int64, studyID string) {
@@ -369,10 +432,25 @@ func (a *app) serveMassEvents(w http.ResponseWriter, r *http.Request, userID int
 		http.Error(w, "study not found", http.StatusNotFound)
 		return
 	}
-	judgments, _ := a.massStoreFor(userID).ListJudgments(r.Context(), studyID)
+	m := a.massRuntime
+	m.mu.Lock()
+	feedback := m.snapshots[massKey(userID, studyID)].feedback
+	if feedback == nil {
+		feedback, err = json.Marshal(p.Study.Feedback)
+	}
+	m.mu.Unlock()
+	if err != nil {
+		http.Error(w, "could not read study feedback", 500)
+		return
+	}
+	judgments, err := a.massStoreFor(userID).ListJudgments(r.Context(), studyID)
+	if err != nil {
+		http.Error(w, "could not read study judgments", 500)
+		return
+	}
 	writeWarppJSON(w, http.StatusOK, map[string]any{
 		"studyId":   studyID,
-		"feedback":  p.Study.Feedback,
+		"feedback":  json.RawMessage(feedback),
 		"judgments": judgments,
 	})
 }
@@ -385,7 +463,7 @@ func massValidPhase(phase string) bool {
 	return false
 }
 
-// runMassPhase mirrors the CLI stage surface over one pipeline stage.
+// runMassPhase executes one action chosen in the study view.
 func runMassPhase(ctx context.Context, p *mass.Pipeline, phase, expDir string) (any, error) {
 	switch phase {
 	case "plan":
@@ -445,7 +523,11 @@ func (a *app) massPipelineFor(ctx context.Context, userID int64, studyID string)
 		return nil, err
 	}
 	a.massRuntime.mu.Lock()
-	a.massRuntime.pipelines[key] = p
+	if existing := a.massRuntime.pipelines[key]; existing != nil {
+		p = existing
+	} else {
+		a.massRuntime.pipelines[key] = p
+	}
 	a.massRuntime.mu.Unlock()
 	return p, nil
 }

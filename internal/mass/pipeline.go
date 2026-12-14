@@ -92,7 +92,7 @@ func (p *Pipeline) Plan() (map[string]any, error) {
 		"rankPairs":                rankPairs,
 		"selectedTrain":            p.Config.Select.TrainPerTask,
 		"selectedVal":              p.Config.Select.ValPerTask,
-		"note":                     "estimate only; run `mass export` after search/collect for exact usage",
+		"note":                     "Estimate only. Choose Export after collecting runs to see actual usage.",
 	}
 	return est, nil
 }

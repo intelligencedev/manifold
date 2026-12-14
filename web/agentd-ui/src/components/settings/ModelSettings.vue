@@ -46,7 +46,7 @@ async function disconnect() {
       "Chat and background work can use this provider until you quit Manifold. Reopen the app to choose a provider. The previous encrypted settings remain available for recovery until your next settings change. Subscription accounts stay signed in.",
       {
         title: "Disconnect the primary model?",
-        confirmLabel: "Disconnect on quit",
+        confirmLabel: "Confirm disconnect",
       },
     );
     if (!confirmed) return;

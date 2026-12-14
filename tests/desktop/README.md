@@ -26,6 +26,13 @@ Each run leaves `report.json` with the source revision, build tags, scenario,
 processes, timings and result. A failed phase adds a screenshot of the app's
 own window, its controls and a redacted log. `-artifacts` keeps these files.
 
+The model scenario verifies the loopback fixture in Settings, sends one
+synthetic chat, reopens the profile, schedules a disconnect and checks that
+the next launch returns to setup. The navigation scenario checks storage,
+diagnostics, execution policy, browser restrictions, projects, specialists,
+Pulse and MASS. It must generate no inference traffic. It does not pair a
+browser, authorize a site, mount a folder or execute a scheduled task.
+
 ## The test build
 
 The `desktoptest` build tag replaces
@@ -34,7 +41,7 @@ bundle and single-instance identity and reads three variables at startup:
 
 | Variable | Meaning |
 | --- | --- |
-| `MANIFOLD_TEST_SCENARIO` | `first-run` or `chat`. Anything else stops the launch. |
+| `MANIFOLD_TEST_SCENARIO` | `first-run`, `chat`, `delegation` or `recovery`. Anything else stops the launch. |
 | `MANIFOLD_TEST_ROOT` | A `manifold-desktop-test-*` directory directly under the temporary directory. Any other path stops the launch. |
 | `MANIFOLD_TEST_PROVIDER` | The fake model's loopback URL. |
 

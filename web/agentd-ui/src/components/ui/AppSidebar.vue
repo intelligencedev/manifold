@@ -55,6 +55,7 @@
             :to="target(item.name)"
             :active="isActive(item.name)"
             :collapsed="collapsed"
+            :aria-label="item.label"
             :title="collapsed ? item.label : undefined"
           >
             <template #icon>
@@ -86,6 +87,7 @@
         :to="{ name: 'settings' }"
         :active="isActive('settings')"
         :collapsed="collapsed"
+        aria-label="Settings"
         :title="collapsed ? 'Settings' : undefined"
       >
         <template #icon

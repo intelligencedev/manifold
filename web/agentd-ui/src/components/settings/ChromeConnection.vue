@@ -1,7 +1,7 @@
 <template>
   <p v-if="disabled" class="text-sm text-subtle-foreground">
-    Chrome pairing is unavailable. Check the local desktop SQLite connection and
-    the browser.enabled and browser.chrome.enabled settings.
+    Chrome pairing is unavailable for this profile. You can still use Chat.
+    Check Storage in Settings under Workspace &amp; data if local storage is unavailable.
   </p>
   <section
     v-if="available || error"

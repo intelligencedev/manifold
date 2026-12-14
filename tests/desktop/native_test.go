@@ -69,6 +69,75 @@ func TestNative(t *testing.T) {
 		require.NoError(t, again.quit())
 	})
 
+	t.Run("model verification and disconnect survive quit", func(t *testing.T) {
+		p := newProvider()
+		t.Cleanup(p.Close)
+		a := start(t, desktoptest.Chat, p)
+		require.NoError(t, a.waitFor(TextBox, "Message", readyTimeout))
+		require.NoError(t, a.press(Link, "Settings", readyTimeout))
+		require.NoError(t, a.press(Button, "Models", readyTimeout))
+		require.NoError(t, a.press(Button, "Connect a provider", readyTimeout))
+		require.NoError(t, a.waitFor(Heading, "Change provider", readyTimeout))
+		require.NoError(t, a.write("Base URL", p.endpoint(), readyTimeout))
+		require.NoError(t, a.write("Model", desktoptest.Model, readyTimeout))
+		require.NoError(t, a.press(Button, "Verify and save", readyTimeout))
+		require.NoError(t, a.press(Button, "Start chat", readyTimeout))
+		require.NoError(t, a.write("Message", "Synthetic verification", readyTimeout))
+		require.NoError(t, a.press(Button, "Send message", readyTimeout))
+		require.NoError(t, a.waitFor(Text, scriptedReply, readyTimeout))
+		require.NoError(t, a.quit())
+
+		restart := func() *app {
+			next, err := launch(d, executable, desktoptest.Chat, p.endpoint(), a.root, t.TempDir())
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, next.cleanUp()) })
+			return next
+		}
+		next := restart()
+		require.NoError(t, next.waitFor(TextBox, "Message", readyTimeout))
+		require.NoError(t, next.press(Link, "Settings", readyTimeout))
+		require.NoError(t, next.press(Button, "Models", readyTimeout))
+		require.NoError(t, next.press(Button, "Disconnect on quit", readyTimeout))
+		require.NoError(t, next.press(Button, "Confirm disconnect", readyTimeout))
+		require.NoError(t, next.waitFor(Text, "Disconnect scheduled", readyTimeout))
+		require.NoError(t, next.quit())
+
+		last := restart()
+		require.NoError(t, last.waitFor(Heading, "Welcome", readyTimeout))
+		require.NoError(t, last.quit())
+	})
+
+	t.Run("local controls do not require inference or a browser connection", func(t *testing.T) {
+		p := newProvider()
+		t.Cleanup(p.Close)
+		a := start(t, desktoptest.Chat, p)
+		require.NoError(t, a.waitFor(TextBox, "Message", readyTimeout))
+		require.NoError(t, a.press(Link, "Settings", readyTimeout))
+		require.NoError(t, a.press(Button, "Workspace & data", readyTimeout))
+		require.NoError(t, a.press(Button, "Check Storage", readyTimeout))
+		require.NoError(t, a.waitFor(Text, "Active profile", readyTimeout))
+		for _, section := range []struct{ button, heading string }{
+			{"Diagnostics", "Local history"},
+			{"Timeouts & Safety", "Agent limits and sandbox"},
+			{"Browser", "Browser restrictions"},
+		} {
+			require.NoError(t, a.press(Button, section.button, readyTimeout))
+			require.NoError(t, a.waitFor(Heading, section.heading, readyTimeout))
+		}
+		require.NoError(t, a.waitFor(Heading, "Safari profile", readyTimeout))
+		for _, view := range []struct{ link, role, name string }{
+			{"Projects", Button, "Mount folder"},
+			{"Specialists", Heading, "Specialists & Teams"},
+			{"Pulse", Heading, "Scheduled tasks"},
+			{"MASS", Heading, "MASS studies"},
+		} {
+			require.NoError(t, a.press(Link, view.link, readyTimeout))
+			require.NoError(t, a.waitFor(view.role, view.name, readyTimeout))
+		}
+		require.NoError(t, a.quit())
+		require.Zero(t, p.served())
+	})
+
 	t.Run("a specialist answers without host discovery", func(t *testing.T) {
 		p := newProvider(step{Delegate: true}, step{Text: "editor response"}, step{Text: scriptedReply})
 		t.Cleanup(p.Close)

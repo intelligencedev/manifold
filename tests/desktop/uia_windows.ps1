@@ -44,7 +44,7 @@ function Get-Elements {
 
 function Find-Element {
     foreach ($element in Get-Elements) {
-        if ($element.Current.IsEnabled -and $element.Current.Name -ceq $request.name -and (Get-Role $element) -ceq $request.role) {
+        if ($element.Current.IsEnabled -and $element.Current.Name -ieq $request.name -and (Get-Role $element) -ceq $request.role) {
             return $element
         }
     }
@@ -80,7 +80,7 @@ switch ($request.action) {
         $element = Find-Element
         $element.SetFocus()
         # SendKeys goes to the focused window, so check it is ours first.
-        if ($automation::FocusedElement.Current.Name -cne $request.name) { throw 'the control did not take focus' }
+        if ($automation::FocusedElement.Current.Name -ine $request.name) { throw 'the control did not take focus' }
         $text = [regex]::Replace($request.text, '[+^%~(){}\[\]]', '{$0}')
         [System.Windows.Forms.SendKeys]::SendWait('^a{DEL}' + $text)
     }

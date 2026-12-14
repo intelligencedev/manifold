@@ -151,7 +151,9 @@ static bool match_element(AXUIElementRef element, void *context) {
   struct search *search = context;
   if (strcmp(role_of(element), search->role) != 0) return false;
   CFStringRef name = copy_name(element);
-  bool match = name && CFEqual(name, search->name) && enabled(element);
+  // WebKit applies CSS text-transform to names, so case carries no meaning.
+  bool match = name && CFStringCompare(name, search->name, kCFCompareCaseInsensitive) == kCFCompareEqualTo &&
+               enabled(element);
   if (name) CFRelease(name);
   if (match) search->found = (AXUIElementRef)CFRetain(element);
   return match;

@@ -48,8 +48,10 @@ type driver interface {
 var errNotFound = errors.New("no such control")
 
 // shows reports whether an element with this role has the text as its name or
-// value.
+// value. Case is ignored because a webview reports text the way CSS draws it,
+// so an uppercase style turns "Provider" into "PROVIDER".
 func (e Element) shows(role, text string) bool {
+	text = strings.ToLower(text)
 	return (role == "" || e.Role == role) &&
-		(strings.Contains(e.Name, text) || strings.Contains(e.Value, text))
+		(strings.Contains(strings.ToLower(e.Name), text) || strings.Contains(strings.ToLower(e.Value), text))
 }

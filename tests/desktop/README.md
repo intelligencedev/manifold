@@ -71,7 +71,8 @@ Manifold is running. The release workflow runs both on macOS and Windows.
 
 ## How controls are found
 
-Tests name a control by role and accessible name. Give every Vue control a
+Tests name a control by role and accessible name, ignoring case: webviews
+report a label the way CSS draws it, so an uppercase style changes it. Give every Vue control a
 visible label or `aria-label`, and prefer changing the label to changing the
 driver.
 

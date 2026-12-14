@@ -117,7 +117,7 @@ func TestNative(t *testing.T) {
 		require.NoError(t, a.waitFor(Heading, "Earlier desktop settings", readyTimeout))
 		require.NoError(t, a.press(Button, "Keep these limits", readyTimeout))
 		require.NoError(t, a.press(Button, "Save settings", readyTimeout))
-		require.NoError(t, a.waitFor(Text, "Chrome and execution limits saved. An encrypted copy of the earlier settings is stored in this profile.", readyTimeout))
+		require.NoError(t, a.waitFor(Text, "Local preferences saved. An encrypted copy of the earlier settings is stored in this profile.", readyTimeout))
 		require.NoError(t, a.press(Button, "Check Storage", readyTimeout))
 		require.NoError(t, a.waitFor(Text, "Active profile", readyTimeout))
 		for _, section := range []struct{ button, heading string }{

@@ -26,6 +26,7 @@ const (
 	StatusRunning   RunStatus = "running"
 	StatusCompleted RunStatus = "completed"
 	StatusFailed    RunStatus = "failed"
+	StatusCancelled RunStatus = "cancelled"
 
 	RunEventQueued             RunEventType = "queued"
 	RunEventStarted            RunEventType = "run_started"
@@ -36,6 +37,7 @@ const (
 	RunEventIterationCompleted RunEventType = "iteration_completed"
 	RunEventCompleted          RunEventType = "run_completed"
 	RunEventFailed             RunEventType = "run_failed"
+	RunEventCancelled          RunEventType = "run_cancelled"
 )
 
 type ChangedFile struct {

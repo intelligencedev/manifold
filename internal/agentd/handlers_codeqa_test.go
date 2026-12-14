@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +20,8 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/tools/cli"
+
+	"github.com/stretchr/testify/require"
 )
 
 type fakeCodeQAProvider struct{}
@@ -192,4 +195,81 @@ func testExecConfig(maxCommandSeconds int) config.ExecConfig {
 			Enabled: &disabled,
 		},
 	}
+}
+
+type waitingCodeQACommand struct {
+	entered, stopped chan struct{}
+	release          context.Context
+	once             sync.Once
+}
+
+func (r *waitingCodeQACommand) Run(ctx context.Context, _ string, _ codeqa.CommandRequest) (codeqa.CommandResult, error) {
+	r.once.Do(func() {
+		close(r.entered)
+		select {
+		case <-ctx.Done():
+		case <-r.release.Done():
+		}
+		close(r.stopped)
+	})
+	return codeqa.CommandResult{}, context.Canceled
+}
+func TestCodeQAStopsWithApp(t *testing.T) {
+	release, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	dir := t.TempDir()
+	runner := &waitingCodeQACommand{entered: make(chan struct{}), stopped: make(chan struct{}), release: release}
+	a := &app{cfg: &config.Config{Workdir: dir}, codeQARuntime: newCodeQARuntime(), codeQAService: codeqaservice.New(codeqa.Options{ArtifactDir: dir, Workdir: dir}, runner, fakeCodeQAProvider{}, nil)}
+	start := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		a.codeQARunsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/codeqa/runs", strings.NewReader(`{"base_ref":"base","head_ref":"head"}`)))
+		return rec
+	}
+	created := start()
+	require.Equal(t, http.StatusAccepted, created.Code)
+	var resp struct {
+		ID string `json:"run_id"`
+	}
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &resp))
+	select {
+	case <-runner.entered:
+	case <-time.After(time.Second):
+		t.Fatal("comparison did not start")
+	}
+	a.close()
+	select {
+	case <-runner.stopped:
+	default:
+		t.Fatal("Quit did not wait for comparison")
+	}
+	result, ok, err := a.codeQAService.GetRun(t.Context(), systemUserID, resp.ID)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, "cancelled", string(result.Status))
+	require.Equal(t, http.StatusServiceUnavailable, start().Code)
+}
+
+func (*waitingCodeQACommand) LookPath(file string) (string, error) { return file, nil }
+
+func TestCodeQAProgressCoalescesAndUnsubscribes(t *testing.T) {
+	r := newCodeQARuntime()
+	defer r.close()
+	ch := r.subscribeRun(0, "run")
+	for i := range 128 {
+		r.publish(0, codeqa.RunEvent{RunID: "run", Sequence: int64(i + 1)})
+	}
+	require.Len(t, ch, 1)
+	<-ch
+	r.publish(1, codeqa.RunEvent{RunID: "run"})
+	require.Empty(t, ch)
+	var tasks sync.WaitGroup
+	tasks.Go(func() {
+		for range 100 {
+			r.publish(0, codeqa.RunEvent{RunID: "run"})
+		}
+	})
+	r.unsubscribeRun(0, "run", ch)
+	r.unsubscribeRun(0, "run", ch)
+	tasks.Wait()
+	require.Empty(t, r.subscribers)
 }

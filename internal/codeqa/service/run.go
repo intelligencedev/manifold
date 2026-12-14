@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -48,7 +49,7 @@ func (s *Service) Run(ctx context.Context, userID int64, req codeqa.RunRequest, 
 		"project_id": result.ProjectID,
 		"mode":       result.Mode,
 	}, onEvent); err != nil {
-		return codeqa.RunResult{}, err
+		return s.failRun(ctx, userID, &result, err, onEvent)
 	}
 	if err := s.acquireRunSlot(ctx); err != nil {
 		return s.failRun(ctx, userID, &result, err, onEvent)
@@ -56,7 +57,7 @@ func (s *Service) Run(ctx context.Context, userID int64, req codeqa.RunRequest, 
 	defer s.releaseRunSlot()
 	result.Status = codeqa.StatusRunning
 	if err := s.store.Save(ctx, userID, result); err != nil {
-		return codeqa.RunResult{}, fmt.Errorf("save running run: %w", err)
+		return s.failRun(ctx, userID, &result, err, onEvent)
 	}
 	if _, err := s.emitEvent(ctx, userID, runID, codeqa.RunEventStarted, map[string]any{
 		"repository": result.Repository,
@@ -65,7 +66,7 @@ func (s *Service) Run(ctx context.Context, userID int64, req codeqa.RunRequest, 
 		"head_ref":   req.HeadRef,
 		"mode":       result.Mode,
 	}, onEvent); err != nil {
-		return codeqa.RunResult{}, err
+		return s.failRun(ctx, userID, &result, err, onEvent)
 	}
 	if mode == codeqa.ModeOptimize {
 		return s.runOptimize(ctx, userID, &result, req, repoPath, onEvent)
@@ -95,7 +96,7 @@ func (s *Service) Run(ctx context.Context, userID int64, req codeqa.RunRequest, 
 		return s.failRun(ctx, userID, &result, err, onEvent)
 	}
 	if err := s.store.Save(ctx, userID, result); err != nil {
-		return codeqa.RunResult{}, fmt.Errorf("save run: %w", err)
+		return s.failRun(ctx, userID, &result, err, onEvent)
 	}
 	if _, err := s.emitEvent(ctx, userID, runID, codeqa.RunEventCompleted, map[string]any{
 		"action":        result.Aggregate.Action,
@@ -183,7 +184,7 @@ func (s *Service) runOptimize(ctx context.Context, userID int64, result *codeqa.
 		return s.failRun(ctx, userID, result, err, onEvent)
 	}
 	if err := s.store.Save(ctx, userID, *result); err != nil {
-		return codeqa.RunResult{}, fmt.Errorf("save optimized run: %w", err)
+		return s.failRun(ctx, userID, result, err, onEvent)
 	}
 	if _, err := s.emitEvent(ctx, userID, result.RunID, codeqa.RunEventCompleted, map[string]any{
 		"action":        result.Aggregate.Action,
@@ -313,6 +314,9 @@ func cloneRunResult(in codeqa.RunResult) codeqa.RunResult {
 }
 
 func (s *Service) acquireRunSlot(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	select {
 	case s.runSlots <- struct{}{}:
 		return nil
@@ -338,7 +342,17 @@ func normalizeMode(mode codeqa.RunMode) codeqa.RunMode {
 }
 
 func (s *Service) failRun(ctx context.Context, userID int64, result *codeqa.RunResult, runErr error, onEvent func(codeqa.RunEvent)) (codeqa.RunResult, error) {
+	// A cancelled caller can no longer write the terminal record. Preserve
+	// request values and give the local store a separate bounded deadline.
+	terminal := codeqa.RunEventFailed
 	result.Status = codeqa.StatusFailed
+	if errors.Is(ctx.Err(), context.Canceled) || errors.Is(runErr, context.Canceled) {
+		terminal = codeqa.RunEventCancelled
+		result.Status = codeqa.StatusCancelled
+		runErr = context.Canceled
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	result.Error = runErr.Error()
 	result.CompletedAt = time.Now().UTC()
 	if result.Aggregate.Action == "" {
@@ -348,7 +362,7 @@ func (s *Service) failRun(ctx context.Context, userID int64, result *codeqa.RunR
 	if saveErr := s.store.Save(ctx, userID, *result); saveErr != nil {
 		return codeqa.RunResult{}, fmt.Errorf("save failed run: %w", saveErr)
 	}
-	if _, eventErr := s.emitEvent(ctx, userID, result.RunID, codeqa.RunEventFailed, map[string]any{"error": runErr.Error()}, onEvent); eventErr != nil {
+	if _, eventErr := s.emitEvent(ctx, userID, result.RunID, terminal, map[string]any{"error": runErr.Error()}, onEvent); eventErr != nil {
 		return codeqa.RunResult{}, eventErr
 	}
 	return *result, nil

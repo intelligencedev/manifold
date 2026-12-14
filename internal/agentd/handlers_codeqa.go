@@ -69,7 +69,21 @@ func (a *app) codeQARunsHandler() http.HandlerFunc {
 			}
 			req.RepositoryPath = repoPath
 			req.RunID = uuid.NewString()
-			go a.executeCodeQARun(userID, req)
+			// Do not return an ID that the detail view cannot read yet.
+			queued := make(chan bool, 1)
+			if !a.codeQARuntime.start(func(ctx context.Context) { a.executeCodeQARun(ctx, userID, req, queued) }) {
+				http.Error(w, "code review is stopping", http.StatusServiceUnavailable)
+				return
+			}
+			select {
+			case <-r.Context().Done():
+				return
+			case ok := <-queued:
+				if !ok {
+					http.Error(w, "could not queue code review", http.StatusInternalServerError)
+					return
+				}
+			}
 			writeWarppJSON(w, http.StatusAccepted, map[string]any{
 				"run_id": req.RunID,
 				"status": codeqa.StatusQueued,
@@ -151,40 +165,47 @@ func (a *app) serveCodeQARunEvents(w http.ResponseWriter, r *http.Request, userI
 	if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream") {
 		ch := a.codeQARuntime.subscribeRun(userID, runID)
 		defer a.codeQARuntime.unsubscribeRun(userID, runID, ch)
-		events, err := a.codeQAService.ListEvents(r.Context(), userID, runID)
-		if err != nil {
-			log.Error().Err(err).Str("run_id", runID).Msg("codeqa_list_events_failed")
-			http.Error(w, "internal server error", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
 		fl, ok := w.(http.Flusher)
 		if !ok {
 			http.Error(w, "streaming not supported", http.StatusInternalServerError)
 			return
 		}
-		seen := make(map[int64]struct{}, len(events))
-		for _, event := range events {
-			seen[event.Sequence] = struct{}{}
-			writeCodeQASSE(w, fl, event)
-		}
-		if run.Status == codeqa.StatusCompleted || run.Status == codeqa.StatusFailed {
-			return
-		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		var last int64
 		for {
+			current, found, err := a.codeQAService.GetRun(r.Context(), userID, runID)
+			if err != nil || !found {
+				return
+			}
+			events, err := a.codeQAService.ListEvents(r.Context(), userID, runID)
+			if err != nil {
+				if last == 0 {
+					http.Error(w, "cannot read run events", http.StatusInternalServerError)
+				}
+				return
+			}
+			for _, event := range events {
+				if event.Sequence <= last {
+					continue
+				}
+				if !writeCodeQASSE(w, fl, event) {
+					return
+				}
+				last = event.Sequence
+				if event.Type == codeqa.RunEventCompleted || event.Type == codeqa.RunEventFailed || event.Type == codeqa.RunEventCancelled {
+					return
+				}
+			}
+			if current.Status != codeqa.StatusRunning && current.Status != codeqa.StatusQueued {
+				return
+			}
 			select {
 			case <-r.Context().Done():
 				return
-			case event := <-ch:
-				if _, ok := seen[event.Sequence]; ok {
-					continue
-				}
-				seen[event.Sequence] = struct{}{}
-				writeCodeQASSE(w, fl, event)
-				if event.Type == codeqa.RunEventCompleted || event.Type == codeqa.RunEventFailed {
-					return
-				}
+			case <-a.codeQARuntime.ctx.Done():
+				return
+			case <-ch:
 			}
 		}
 	}
@@ -201,24 +222,32 @@ func (a *app) serveCodeQARunEvents(w http.ResponseWriter, r *http.Request, userI
 	})
 }
 
-func writeCodeQASSE(w http.ResponseWriter, fl http.Flusher, event codeqa.RunEvent) {
-	b, _ := json.Marshal(event)
-	_, _ = w.Write([]byte("data: " + string(b) + "\n\n"))
+func writeCodeQASSE(w http.ResponseWriter, fl http.Flusher, event codeqa.RunEvent) bool {
+	b, err := json.Marshal(event)
+	if err != nil {
+		return false
+	}
+	if _, err = w.Write([]byte("data: " + string(b) + "\n\n")); err != nil {
+		return false
+	}
 	fl.Flush()
+	return true
 }
 
-func (a *app) executeCodeQARun(userID int64, req codeqa.RunRequest) {
+func (a *app) executeCodeQARun(ctx context.Context, userID int64, req codeqa.RunRequest, queued chan<- bool) {
+	defer close(queued)
 	// Fresh root: re-attach the launch-resolved sandbox mode explicitly so the
 	// background run cannot loosen the process restriction.
-	runCtx, cancel := context.WithTimeout(sandbox.WithSandboxMode(context.Background(), a.cfg.Exec.Sandbox.EffectiveMode()), codeQARunTimeout)
+	runCtx, cancel := context.WithTimeout(sandbox.WithSandboxMode(ctx, a.cfg.Exec.Sandbox.EffectiveMode()), codeQARunTimeout)
 	defer cancel()
 	_, err := a.codeQAService.Run(runCtx, userID, req, func(event codeqa.RunEvent) {
-		if a.codeQARuntime != nil {
-			a.codeQARuntime.publish(userID, event)
+		if event.Type == codeqa.RunEventQueued {
+			queued <- true
 		}
+		a.codeQARuntime.publish(userID, event)
 	})
 	if err != nil {
-		log.Error().Err(err).Str("run_id", req.RunID).Int64("user_id", userID).Msg("codeqa_run_failed")
+		log.Error().Msg("codeqa_run_failed")
 	}
 }
 

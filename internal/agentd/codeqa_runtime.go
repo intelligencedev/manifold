@@ -1,6 +1,7 @@
 package agentd
 
 import (
+	"context"
 	"sync"
 
 	"manifold/internal/codeqa"
@@ -8,28 +9,32 @@ import (
 
 type codeQARuntime struct {
 	mu          sync.RWMutex
-	subscribers map[int64]map[string]map[chan codeqa.RunEvent]struct{}
+	ctx         context.Context
+	cancel      context.CancelFunc
+	runs        sync.WaitGroup
+	subscribers map[int64]map[string]map[chan struct{}]struct{}
 }
 
 func newCodeQARuntime() *codeQARuntime {
-	return &codeQARuntime{subscribers: make(map[int64]map[string]map[chan codeqa.RunEvent]struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &codeQARuntime{ctx: ctx, cancel: cancel, subscribers: make(map[int64]map[string]map[chan struct{}]struct{})}
 }
 
-func (r *codeQARuntime) subscribeRun(userID int64, runID string) chan codeqa.RunEvent {
+func (r *codeQARuntime) subscribeRun(userID int64, runID string) chan struct{} {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.subscribers[userID]; !ok {
-		r.subscribers[userID] = make(map[string]map[chan codeqa.RunEvent]struct{})
+		r.subscribers[userID] = make(map[string]map[chan struct{}]struct{})
 	}
 	if _, ok := r.subscribers[userID][runID]; !ok {
-		r.subscribers[userID][runID] = make(map[chan codeqa.RunEvent]struct{})
+		r.subscribers[userID][runID] = make(map[chan struct{}]struct{})
 	}
-	ch := make(chan codeqa.RunEvent, 32)
+	ch := make(chan struct{}, 1)
 	r.subscribers[userID][runID][ch] = struct{}{}
 	return ch
 }
 
-func (r *codeQARuntime) unsubscribeRun(userID int64, runID string, ch chan codeqa.RunEvent) {
+func (r *codeQARuntime) unsubscribeRun(userID int64, runID string, ch chan struct{}) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	userSubs := r.subscribers[userID]
@@ -41,7 +46,6 @@ func (r *codeQARuntime) unsubscribeRun(userID int64, runID string, ch chan codeq
 		return
 	}
 	delete(runSubs, ch)
-	close(ch)
 	if len(runSubs) == 0 {
 		delete(userSubs, runID)
 	}
@@ -50,18 +54,38 @@ func (r *codeQARuntime) unsubscribeRun(userID int64, runID string, ch chan codeq
 	}
 }
 
+// Events are durable. A single pending notification covers every event
+// appended while the view is busy and never loses the final state.
 func (r *codeQARuntime) publish(userID int64, event codeqa.RunEvent) {
 	r.mu.RLock()
-	runSubs := r.subscribers[userID][event.RunID]
-	subs := make([]chan codeqa.RunEvent, 0, len(runSubs))
-	for ch := range runSubs {
-		subs = append(subs, ch)
-	}
-	r.mu.RUnlock()
-	for _, ch := range subs {
+	defer r.mu.RUnlock()
+	for ch := range r.subscribers[userID][event.RunID] {
 		select {
-		case ch <- event:
+		case ch <- struct{}{}:
 		default:
 		}
 	}
+}
+
+func (r *codeQARuntime) start(fn func(context.Context)) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ctx.Err() != nil {
+		return false
+	}
+	r.runs.Go(func() { fn(r.ctx) })
+	return true
+}
+
+func (r *codeQARuntime) close() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.cancel()
+	r.mu.Unlock()
+	r.runs.Wait()
 }

@@ -12,6 +12,8 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/tools/cli"
+
+	"github.com/stretchr/testify/require"
 )
 
 type fakeProvider struct{ response string }
@@ -200,4 +202,27 @@ func testExecConfig(maxCommandSeconds int) config.ExecConfig {
 			Enabled: &disabled,
 		},
 	}
+}
+
+func TestCancelledCodeQARunDoesNotConsumeSlot(t *testing.T) {
+	svc := newTestService(t.TempDir(), t.TempDir(), "")
+	require.NoError(t, svc.acquireRunSlot(t.Context()))
+	defer svc.releaseRunSlot()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var events []codeqa.RunEventType
+	result, err := svc.Run(ctx, 0, codeqa.RunRequest{RunID: "test"}, func(ev codeqa.RunEvent) {
+		events = append(events, ev.Type)
+		if ev.Type == codeqa.RunEventQueued {
+			cancel()
+		}
+	})
+	require.NoError(t, err)
+	require.Equal(t, "cancelled", string(result.Status))
+	require.Equal(t, []codeqa.RunEventType{codeqa.RunEventQueued, "run_cancelled"}, events)
+	saved, ok, err := svc.GetRun(t.Context(), 0, "test")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, result.Status, saved.Status)
+	require.Len(t, svc.runSlots, 1)
 }

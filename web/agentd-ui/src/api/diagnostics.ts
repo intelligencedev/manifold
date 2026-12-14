@@ -86,6 +86,7 @@ export interface DiagnosticEvent {
   active_ms?: number;
   queue_wait_ms?: number;
   human_wait_ms?: number;
+  interrupted_ms?: number;
   cached_tokens?: number;
   reasoning_tokens?: number;
   time: string;

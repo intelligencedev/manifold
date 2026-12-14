@@ -140,8 +140,13 @@ function bar(event: DiagnosticEvent) {
         </div>
       </dl>
       <p class="text-xs text-muted-foreground">
-        <template v-if="run.resumed">Resumed run. </template> A dash means the
-        interval was not measured.
+        <template v-if="run.resumed">
+          Resumed run.
+          <span v-if="run.interrupted_ms != null"
+            >System sleep {{ elapsed(run.interrupted_ms) }}.</span
+          >
+        </template>
+        A dash means the interval was not measured.
       </p>
     </div>
     <button

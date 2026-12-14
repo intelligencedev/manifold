@@ -129,3 +129,32 @@ it("retries only the failed detail request", async () => {
   expect(w.text()).toContain("Trace links unavailable");
   w.unmount();
 });
+
+it("reports measured sleep separately and leaves unknown interruptions unestimated", async () => {
+  vi.mocked(fetchEvents).mockResolvedValue({ events: [], partial: false });
+  const w = mount(RunInspector, opts);
+  await flushPromises();
+  expect(w.text()).not.toContain("System sleep");
+  await w.setProps({
+    run: {
+      ...end,
+      resumed: true,
+      active_ms: undefined,
+      queue_wait_ms: undefined,
+    },
+  });
+  expect(w.text()).toContain("Resumed run");
+  expect(w.text()).not.toContain("System sleep");
+  await w.setProps({
+    run: {
+      ...end,
+      resumed: true,
+      active_ms: undefined,
+      queue_wait_ms: undefined,
+      interrupted_ms: 4500,
+    },
+  });
+  expect(w.text()).toContain("System sleep");
+  expect(w.text()).toContain("4.50 s");
+  w.unmount();
+});

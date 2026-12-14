@@ -197,3 +197,74 @@ test("browser activity opens by keyboard, preserves layout and returns focus", a
   await popup.getByRole("button", { name: "Close" }).click();
   await expect(popup).not.toBeVisible();
 });
+
+const reviewSizes = [
+  { width: 900, height: 640, theme: "orbital-cobalt", scale: 1 },
+  { width: 1280, height: 800, theme: "orbital-ceramic", scale: 1.25 },
+  { width: 1440, height: 900, theme: "orbital-cobalt", scale: 2 },
+  { width: 1920, height: 1080, theme: "orbital-ceramic", scale: 1 },
+];
+for (const { width, height, theme, scale } of reviewSizes) {
+  test(
+    "summary and panels reflow at " +
+      width +
+      "x" +
+      height +
+      " with " +
+      Math.round(100 * scale) +
+      "% text",
+    async ({ page, context }) => {
+      const fixture = snapshotFixture();
+      fixture.activeRuns = 1;
+      fixture.runs = {
+        ended: 12,
+        success: 8,
+        failed: 1,
+        timeout: 1,
+        cancelled: 2,
+      };
+      fixture.successRate = 0.8;
+      fixture.measured = {
+        attempts: 2,
+        input: 140,
+        output: 30,
+        cached: 0,
+        reasoning: 0,
+      };
+      fixture.missingUsage = 1;
+      fixture.points[47]!.runs = fixture.runs;
+      await context.route("**/api/diagnostics/overview**", (route) =>
+        route.fulfill({ json: fixture }),
+      );
+      await context.route("**/api/diagnostics/events**", (route) =>
+        route.fulfill({ json: pageFixture() }),
+      );
+      await page.setViewportSize({ width, height });
+      await page.goto("/overview?uiTheme=" + theme);
+      await page.addStyleTag({
+        content: "html { font-size:" + scale * 100 + "% !important; }",
+      });
+      await expect(page.locator(".summary")).toContainText("1 active now");
+      await expect(page.locator(".summary dd span:first-child")).toHaveText([
+        "12",
+        "80%",
+        "1.5 s",
+        "170",
+      ]);
+      for (let i = 0; i < 2; i++) {
+        await dashboard(page);
+        const overflow = () =>
+          page
+            .locator(".overview,.summary,.summary > div,.dashboard")
+            .evaluateAll((nodes) =>
+              Math.max(...nodes.map((n) => n.scrollWidth - n.clientWidth)),
+            );
+        await expect.poll(overflow).toBeLessThanOrEqual(1);
+        if (!i)
+          await page
+            .getByRole("button", { name: /^(Expand|Collapse) sidebar$/ })
+            .click();
+      }
+    },
+  );
+}

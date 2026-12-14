@@ -2,12 +2,14 @@ package textsplitters
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // MarkdownConfig configures markdown-aware splitting.
 type MarkdownConfig struct {
-	// Headers to treat as top-level boundaries (e.g., ["#","##"]). If empty, any heading starts a section.
+	// Headers are the heading levels that start a section, for example "#" and
+	// "##". Any heading does when it is empty.
 	Headers []string
 	// Within each section, group by BoundaryConfig (e.g., sentences) to target size.
 	Within BoundaryConfig
@@ -26,54 +28,33 @@ func (m *markdownSplitter) Split(text string) []string {
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
-	// Find headings; segment text by heading lines
-	type seg struct {
-		heading string
-		body    string
-	}
-	var segs []seg
-	idxs := mdHeadingRe.FindAllStringSubmatchIndex(text, -1)
-	if len(idxs) == 0 {
-		// No headings; fallback to boundary grouping
-		return (&boundarySplitter{mode: "hybrid", cfg: m.cfg.Within}).Split(text)
-	}
-	// Append trailing end index
-	for i := range idxs {
-		start := idxs[i][0]
-		end := 0
-		if i+1 < len(idxs) {
-			end = idxs[i+1][0]
-		} else {
-			end = len(text)
+	type segment struct{ heading, body string }
+	current := segment{}
+	var segments []segment
+	start := 0 // of the current segment's body
+	for _, match := range mdHeadingRe.FindAllStringSubmatchIndex(text, -1) {
+		level := text[match[2]:match[3]]
+		if len(m.cfg.Headers) > 0 && !slices.Contains(m.cfg.Headers, level) {
+			continue
 		}
-		line := text[start:idxs[i][1]]
-		body := strings.TrimSpace(text[idxs[i][1]:end])
-		segs = append(segs, seg{heading: line, body: body})
+		current.body = text[start:match[0]]
+		segments = append(segments, current)
+		current = segment{heading: text[match[0]:match[1]]}
+		start = match[1]
 	}
+	current.body = text[start:]
+	segments = append(segments, current)
 
-	// Filter by desired header levels if provided
-	want := map[string]struct{}{}
-	for _, h := range m.cfg.Headers {
-		want[h] = struct{}{}
-	}
 	var chunks []string
-	for _, s := range segs {
-		if len(want) > 0 {
-			m := mdHeadingRe.FindStringSubmatch(s.heading)
-			if len(m) >= 2 {
-				if _, ok := want[m[1]]; !ok {
-					// Not desired level; merge into previous body or treat as plain
-				}
-			}
+	within := &boundarySplitter{mode: "hybrid", cfg: m.cfg.Within}
+	for _, s := range segments {
+		// The heading is a chunk of its own, as context for what follows.
+		if heading := strings.TrimSpace(s.heading); heading != "" {
+			chunks = append(chunks, heading)
 		}
-		// First chunk is the heading itself for metadata/context
-		header := strings.TrimSpace(s.heading)
-		if header != "" {
-			chunks = append(chunks, header)
+		if body := strings.TrimSpace(s.body); body != "" {
+			chunks = append(chunks, within.Split(body)...)
 		}
-		// Then group the body using boundary grouping
-		bs := (&boundarySplitter{mode: "hybrid", cfg: m.cfg.Within}).Split(s.body)
-		chunks = append(chunks, bs...)
 	}
 	return chunks
 }

@@ -170,11 +170,16 @@ func (a *app) act(name string, timeout time.Duration, action func() error) error
 // quit leaves the app as a person would and checks that it took everything
 // with it.
 func (a *app) quit() error {
+	return a.leave("choose quit", func() error { return a.driver.quit(a.report.PID) })
+}
+
+// leave ends the app with action and checks that it took everything with it.
+func (a *app) leave(name string, action func() error) error {
 	a.processes = descendants(a.report.PID)
 	for _, p := range a.processes {
 		a.report.Processes = append(a.report.Processes, a.redact(p.Name))
 	}
-	if err := a.act("choose quit", readyTimeout, func() error { return a.driver.quit(a.report.PID) }); err != nil {
+	if err := a.act(name, readyTimeout, action); err != nil {
 		return err
 	}
 	if err := a.do("exit", func() error {

@@ -34,6 +34,9 @@ const (
 	FirstRun = "first-run"
 	// Chat starts with the scripted provider configured and must show chat.
 	Chat = "chat"
+	// Recovery starts with settings this version refuses, so the app cannot
+	// start and must say why.
+	Recovery = "recovery"
 
 	// Model is the only model the scripted provider serves.
 	Model = "scripted-model"
@@ -45,7 +48,16 @@ const (
 var scenarios = map[string]func(provider string) (string, error){
 	FirstRun: func(string) (string, error) { return "", nil },
 	Chat:     scriptedProviderConfig,
+	Recovery: func(string) (string, error) { return retiredStorageConfig, nil },
 }
+
+// retiredStorageConfig names an external database. The app refuses it before
+// it opens anything, and nothing listens at that address.
+const retiredStorageConfig = `databases:
+  chat:
+    backend: postgres
+    dsn: "postgres://127.0.0.1:9/retired"
+`
 
 // inheritedEnv lists what the app needs from the machine. Everything else is
 // dropped, so no ambient credential or Manifold setting reaches a fixture.

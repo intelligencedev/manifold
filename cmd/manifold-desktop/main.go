@@ -96,7 +96,7 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 	if backendURL == "" {
 		var err error
 		if accessToken, err = h.startBackend(opts); err != nil {
-			return err
+			return h.recoverFrom(err)
 		}
 		backendURL = h.backend.URL()
 	}
@@ -120,6 +120,39 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 		}
 	})
 	return h.app.Run()
+}
+
+// recoverFrom runs the app without its backend or window, so that the user
+// learns why it could not start and can check the database. It returns cause
+// once they quit.
+func (h *host) recoverFrom(cause error) error {
+	log.Printf("start Manifold: %v", cause)
+	r := recovery{
+		ask: func(title, message string, buttons ...string) string {
+			return desktop.Ask(h.app.Context(), h.app, title, message, buttons...)
+		},
+		storage: desktop.NewStorageCheck(h.app, agentd.DatabasePath),
+		showLog: func() error { return showLog(h.app, config.DefaultLogPath()) },
+	}
+	h.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		// Later launches hand over to this one instead of waiting for it.
+		if err := h.lock.MarkReady(); err != nil {
+			log.Printf("accept later launches: %v", err)
+		}
+		go func() {
+			r.run(h.app.Context(), cause)
+			h.app.Quit()
+		}()
+	})
+	return errors.Join(cause, h.app.Run())
+}
+
+// showLog reveals the log file in the system's file manager.
+func showLog(app *application.App, path string) error {
+	if _, err := os.Stat(path); err != nil {
+		return errors.New("Manifold has not written a log yet")
+	}
+	return app.Env.OpenFileManager(path, true)
 }
 
 func loadWindowState() (*desktop.WindowStateStore, desktop.WindowState) {

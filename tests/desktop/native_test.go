@@ -69,6 +69,20 @@ func TestNative(t *testing.T) {
 		require.NoError(t, again.quit())
 	})
 
+	t.Run("a failed start explains itself and checks storage", func(t *testing.T) {
+		p := newProvider()
+		t.Cleanup(p.Close)
+		a := start(t, desktoptest.Recovery, p)
+		require.NoError(t, a.waitFor(Text, "Manifold could not start", readyTimeout))
+		require.NoError(t, a.waitFor(Text, "external database", time.Second))
+		require.NoError(t, a.press(Button, "Check Storage", 5*time.Second))
+		require.NoError(t, a.waitFor(Text, "There is no database", 5*time.Second))
+		require.NoError(t, a.press(Button, "Back", 5*time.Second))
+		require.NoError(t, a.waitFor(Text, "Manifold could not start", 5*time.Second))
+		require.NoError(t, a.leave("press Quit", func() error { return a.driver.press(a.report.PID, Button, "Quit") }))
+		assert.NoFileExists(t, filepath.Join(desktoptest.Home(a.root), ".manifold", "manifold.db"), "a refused profile must stay untouched")
+	})
+
 	t.Run("a timeout leaves evidence", func(t *testing.T) {
 		p := newProvider()
 		t.Cleanup(p.Close)

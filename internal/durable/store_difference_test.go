@@ -167,6 +167,12 @@ func TestStoreDifferenceFailTask(t *testing.T) {
 		assert.Equal(t, perStore(t, store, "", "one"), queued.Error, "only SQLite shows the last error of a task that will be retried")
 		assert.Equal(t, perStore(t, store, "", `{"error":"one"}`), string(queued.Failure))
 
+		_, second := claimDefault(t, store, "worker")
+		require.NoError(t, store.CompleteTask(ctx, task.ID, second.ID, []byte(`{"ok":true}`)))
+		completed := mustGetTask(t, store, contractUser, task.ID)
+		assert.Equal(t, perStore(t, store, "", "one"), completed.Error, "and SQLite still shows it after the retry succeeded")
+		assert.Equal(t, perStore(t, store, "", `{"error":"one"}`), string(completed.Failure))
+
 		err := store.FailTask(ctx, "missing", run.ID, nil, "boom", time.Time{})
 		assert.ErrorIs(t, err, perStore(t, store, ErrTaskNotFound, sql.ErrNoRows), "a missing task is reported with a store-specific error")
 	})

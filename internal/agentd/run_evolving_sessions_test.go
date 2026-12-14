@@ -118,3 +118,30 @@ func TestEvictionKeepsPendingEpisodeVisible(t *testing.T) {
 	a.close()
 	require.Equal(t, 1, a.cleanupExpiredEvolvingSessions(now))
 }
+
+type sessionOverrideProvider struct {
+	stubLLMProvider
+	prompt string
+}
+
+func (p *sessionOverrideProvider) Chat(_ context.Context, messages []llm.Message, _ []llm.ToolSchema, _ string) (llm.Message, error) {
+	p.prompt = messages[0].Content
+	return llm.Message{Content: `{"action":"ACT","content":"done"}`}, nil
+}
+func TestSessionReMemPromptAndOptOut(t *testing.T) {
+	provider := new(sessionOverrideProvider)
+	a := &app{engine: &agent.Engine{ReMemEnabled: true}, evolvingCfg: memory.EvolvingMemoryConfig{LLM: provider}, evolvingSystemPrompt: "fixture-specific prompt"}
+	a.engine.EvolvingMemory = memory.NewEvolvingMemory(a.evolvingCfg)
+	defer a.close()
+	engine := &agent.Engine{}
+	session := a.attachSessionEvolvingMemory(engine, 0, "one", true)
+	require.NotNil(t, session)
+	result, _, err := engine.ReMemController.Execute(t.Context(), "fixture", nil)
+	require.NoError(t, err)
+	require.Equal(t, "done", result)
+	require.Equal(t, a.evolvingSystemPrompt, provider.prompt)
+	require.Nil(t, a.attachSessionEvolvingMemory(engine, 0, "one", false))
+	require.Nil(t, engine.ReMemController)
+	require.Same(t, session, a.attachSessionEvolvingMemory(engine, 0, "one", true))
+	require.NotSame(t, session, a.attachSessionEvolvingMemory(engine, 0, "two", true))
+}

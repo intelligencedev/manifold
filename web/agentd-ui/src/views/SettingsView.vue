@@ -20,28 +20,6 @@
           {{ s.label }}
         </button>
       </nav>
-      <div class="pt-4 border-t border-border/50 space-y-2">
-        <p class="text-xs text-subtle-foreground">
-          App settings are stored locally. Runtime configuration is loaded from
-          the server.
-        </p>
-        <div class="flex gap-2 flex-wrap">
-          <button
-            type="button"
-            class="rounded border border-border/70 px-2 py-1 text-xs hover:border-border"
-            @click="resetToDefaults"
-          >
-            Reset App
-          </button>
-          <button
-            type="button"
-            class="rounded bg-accent px-2 py-1 text-xs font-semibold text-accent-foreground hover:bg-accent/90"
-            @click="persist"
-          >
-            Save App
-          </button>
-        </div>
-      </div>
     </aside>
 
     <!-- Main content -->
@@ -122,23 +100,9 @@
       <template v-if="activeSection === 'general'">
         <fieldset class="space-y-4">
           <legend class="text-sm font-semibold text-foreground">
-            Application (Client)
+            Appearance and accounts
           </legend>
-          <div class="grid gap-4 grid-cols-2">
-            <div class="space-y-1">
-              <label
-                for="api-url"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >API Base URL</label
-              >
-              <input
-                id="api-url"
-                v-model="apiUrl"
-                type="url"
-                placeholder="https://localhost:32180/api"
-                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
-              />
-            </div>
+          <div class="grid gap-4">
             <div class="space-y-1">
               <label
                 for="ui-theme"
@@ -1813,16 +1777,7 @@
         </fieldset>
       </template>
 
-      <!-- MCP Servers -->
-      <template v-if="activeSection === 'mcp'">
-        <div
-          v-if="mcpOAuthStatus"
-          class="rounded border border-border/70 bg-surface-muted/50 px-3 py-2 text-sm text-subtle-foreground"
-        >
-          {{ mcpOAuthStatus }}
-        </div>
-        <MCPServersPanel ref="mcpPanel" @connect="connectServer" />
-      </template>
+      <MCPSettings v-if="activeSection === 'mcp'" />
 
       <template v-if="activeSection === 'secrets'">
         <NamedSecretsPanel />
@@ -1832,7 +1787,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
+import { computed, nextTick, onMounted, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   fetchAgentdSettings,
@@ -1845,11 +1800,7 @@ import {
   type SpecialistProviderDefaults,
 } from "@/api/client";
 import { providerNames } from "@/utils/specialists";
-import { startMCPOAuth } from "@/api/mcp";
 import { llmProviderOptions } from "@/constants/llmProviders";
-import type { MCPServer } from "@/types/mcp";
-import { connectDesktopMCPOAuth } from "@/lib/desktopMCPOAuth";
-import { openDesktopExternalURL } from "@/lib/desktopExternalLinks";
 import { isDesktop } from "@/lib/native";
 import ProviderAccounts from "@/components/settings/ProviderAccounts.vue";
 import {
@@ -1864,7 +1815,7 @@ import {
   namedSecretsKey,
   namedSecretsLoadingKey,
 } from "@/components/settings/namedSecretsInjection";
-import MCPServersPanel from "@/components/settings/MCPServersPanel.vue";
+import MCPSettings from "@/components/settings/MCPSettings.vue";
 import NamedSecretsPanel from "@/components/settings/NamedSecretsPanel.vue";
 import ConfigGroupsForm, {
   type ConfigGroup,
@@ -1885,11 +1836,9 @@ import TtsSettingsPanel from "@/components/settings/TtsSettingsPanel.vue";
 import { useTtsStore } from "@/stores/tts";
 import { useThemeStore } from "@/stores/theme";
 import type { ThemeChoice } from "@/theme/themes";
-import { alertDialog } from "@/lib/dialogs";
 
 const themeStore = useThemeStore();
 const appHost = isDesktop() ? "desktop" : "web";
-let disconnectDesktopMCPOAuth: (() => void) | undefined;
 
 const selectedThemeId = computed<ThemeChoice>({
   get: () => themeStore.selection,
@@ -1907,7 +1856,6 @@ const themeDropdownOptions = computed(() =>
   })),
 );
 
-const apiUrl = ref("");
 const desktopNotificationsState = ref<DesktopNotificationState>("unavailable");
 const desktopNotificationBusy = ref(false);
 const desktopNotificationError = ref("");
@@ -1980,12 +1928,6 @@ async function toggleDesktopNotifications() {
     desktopNotificationBusy.value = false;
   }
 }
-
-const STORAGE_KEY = "agentd.ui.settings";
-
-type Settings = {
-  apiUrl: string;
-};
 
 const defaultAgentdSettings: AgentdSettings = {
   serverConfig: {},
@@ -2711,46 +2653,6 @@ async function saveAgentdSettings() {
 }
 
 // MCP Management
-const mcpOAuthStatus = ref("");
-// Template ref so OAuth completion can refresh the panel that owns the list.
-const mcpPanel = ref<{ refresh: () => Promise<void> } | null>(null);
-async function connectServer(server: MCPServer) {
-  if (!server.url) return;
-  try {
-    mcpOAuthStatus.value = "";
-    const res = await startMCPOAuth(server.id, server.url);
-    if (res.redirectUrl) {
-      if (await openDesktopExternalURL(res.redirectUrl)) {
-        mcpOAuthStatus.value =
-          "Complete authorization in your browser. This page will update automatically.";
-      } else {
-        window.open(res.redirectUrl, "mcp_oauth", "width=600,height=700");
-      }
-    }
-  } catch (e: any) {
-    await alertDialog(
-      "Failed to start OAuth: " + (e.response?.data || e.message),
-    );
-  }
-}
-
-function handleMessage(event: MessageEvent) {
-  if (
-    event.origin === window.location.origin &&
-    event.data?.type === "mcp-oauth-success"
-  ) {
-    mcpOAuthStatus.value = "MCP authorization complete.";
-    void mcpPanel.value?.refresh();
-  }
-}
-
-function handleDesktopMCPOAuthCompleted() {
-  mcpOAuthStatus.value = "MCP authorization complete.";
-  void mcpPanel.value?.refresh();
-}
-
-// theme selection UI removed; theme controlled via header toggle
-
 // Sections (sidebar navigation)
 type SectionKey =
   | "workspace"
@@ -3100,15 +3002,6 @@ const currentSectionLabel = computed(
 );
 
 onMounted(() => {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      const parsed = JSON.parse(stored) as Settings;
-      apiUrl.value = parsed.apiUrl;
-    }
-  } catch (error) {
-    console.warn("Unable to parse stored settings", error);
-  }
   const sectionQuery = String(route.query.section || "").trim();
   const resolvedSection = SECTION_ALIASES[sectionQuery] ?? sectionQuery;
   if (resolvedSection && sections.some((s) => s.key === resolvedSection)) {
@@ -3118,32 +3011,5 @@ onMounted(() => {
   void loadNamedSecrets();
   void loadProviderDefaults();
   void loadDesktopNotificationState();
-  window.addEventListener("message", handleMessage);
-  disconnectDesktopMCPOAuth = connectDesktopMCPOAuth(
-    handleDesktopMCPOAuthCompleted,
-  );
 });
-
-onUnmounted(() => {
-  window.removeEventListener("message", handleMessage);
-  disconnectDesktopMCPOAuth?.();
-});
-
-function persist() {
-  const payload: Settings = {
-    apiUrl: apiUrl.value,
-  };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-}
-
-function resetToDefaults() {
-  localStorage.removeItem(STORAGE_KEY);
-  disableDesktopNotifications();
-  if (appHost === "desktop") desktopNotificationsState.value = "off";
-  apiUrl.value = "";
-}
-
-// Appearance panel removed
-
-// User management removed per redesign (admin UI not part of Settings now)
 </script>

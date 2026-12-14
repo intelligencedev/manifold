@@ -299,6 +299,16 @@ describe("SettingsView", () => {
     expect(wrapper.find('[data-test="empty"]').exists()).toBe(true);
   });
 
+  it("does not advertise a server override or a reset that only disables notifications", async () => {
+    resetNative("desktop");
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    expect(wrapper.find("#api-url").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Reset App");
+    expect(wrapper.text()).not.toContain("Save App");
+    wrapper.unmount();
+  });
+
   it("uses the system browser and refreshes after desktop MCP OAuth", async () => {
     resetNative("desktop");
     mcpMocks.listMCPServers.mockResolvedValue([
@@ -322,14 +332,21 @@ describe("SettingsView", () => {
       .findAll("button")
       .find((button) => button.text() === "Authorize");
     if (!connectButton) throw new Error("Missing MCP connect button");
-    await connectButton.trigger("click");
+    await Promise.all([connectButton.trigger("click"), connectButton.trigger("click")]);
     await flushPromises();
 
+    expect(mcpMocks.startMCPOAuth).toHaveBeenCalledTimes(1);
     expect(openURL).toHaveBeenCalledWith(
       "https://auth.example/authorize?state=one",
     );
     expect(wrapper.text()).toContain("Complete authorization in your browser");
 
+    window.dispatchEvent(new MessageEvent("message", {
+      origin: window.location.origin, data: { type: "mcp-oauth-success" },
+    }));
+    emitNative(desktopMCPOAuthCompletedEvent, 15);
+    await flushPromises();
+    expect(mcpMocks.listMCPServers).toHaveBeenCalledTimes(1);
     emitNative(desktopMCPOAuthCompletedEvent, 42);
     await flushPromises();
     expect(mcpMocks.listMCPServers).toHaveBeenCalledTimes(2);

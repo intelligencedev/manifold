@@ -72,10 +72,6 @@ func (a *app) chatDeps() chatpkg.Deps {
 	}
 }
 
-func (a *app) chatService() *chatpkg.Service {
-	return chatpkg.New(a.chatDeps())
-}
-
 func (a *app) chatSessionHandlerDeps() chatpkg.SessionHandlerDeps {
 	return chatpkg.SessionHandlerDeps{
 		AuthEnabled: a.cfg != nil && a.cfg.Auth.Enabled,

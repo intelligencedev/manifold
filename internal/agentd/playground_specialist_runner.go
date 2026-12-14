@@ -72,7 +72,7 @@ func (r *playgroundSpecialistRunner) RunTask(ctx context.Context, task worker.Ta
 		defer r.app.commitWorkspace(runCtx, workspace)
 	}
 
-	build := r.app.buildSpecialistChatEngine(runCtx, chatEngineBuildRequest{
+	build := r.app.chatDeps().BuildSpecialist(runCtx, chatEngineBuildRequest{
 		Name:           execution.SpecialistName,
 		SessionID:      sessionID,
 		ProjectID:      task.ProjectID,

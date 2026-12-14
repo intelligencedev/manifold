@@ -83,7 +83,7 @@ func TestBuildSpecialistChatEngineUsesOverrideAndSkills(t *testing.T) {
 
 	req := buildSpecialistTestRequest("alpha", "override system", "sess-1", 7)
 	req.MemorySettings = enabledChatMemoryRunSettings()
-	result := app.buildSpecialistChatEngine(ctx, req)
+	result := app.chatDeps().BuildSpecialist(ctx, req)
 	if result.Err != nil {
 		t.Fatalf("buildSpecialistChatEngine: %v", result.Err)
 	}
@@ -161,7 +161,7 @@ func TestBuildTeamChatEngineBuildsDelegatorAndDefaultPrompt(t *testing.T) {
 		t.Fatalf("upsert team: %v", err)
 	}
 
-	result := app.buildTeamChatEngine(ctx, buildTeamTestRequest("ops", "sess-team", 9))
+	result := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-team", 9))
 	if result.Err != nil {
 		t.Fatalf("buildTeamChatEngine: %v", result.Err)
 	}
@@ -240,7 +240,7 @@ func TestBuildTeamChatEngineUsesSelectedOrchestratorSpecialistConfig(t *testing.
 		t.Fatalf("upsert team: %v", err)
 	}
 
-	result := app.buildTeamChatEngine(ctx, buildTeamTestRequest("ops", "sess-team", 9))
+	result := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-team", 9))
 	if result.Err != nil {
 		t.Fatalf("buildTeamChatEngine: %v", result.Err)
 	}
@@ -265,7 +265,7 @@ func TestBuildOrchestratorChatEngineUsesOverride(t *testing.T) {
 	t.Parallel()
 
 	app := newChatEngineBuilderTestApp(t)
-	result := app.buildOrchestratorChatEngine(context.Background(), buildOrchestratorTestRequest("sess-1", "override system", 7, nil))
+	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "override system", 7, nil))
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
@@ -296,7 +296,7 @@ func TestBuildOrchestratorChatEngineScopesTheCatalogToTheCaller(t *testing.T) {
 	}
 	app.invalidateSpecialistsCache(ctx, 7)
 
-	result := app.buildOrchestratorChatEngine(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
+	result := app.chatDeps().BuildOrchestrator(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
@@ -316,7 +316,7 @@ func TestBuildOrchestratorChatEnginePreservesZeroMaxSteps(t *testing.T) {
 	app.cfg.MaxSteps = 0
 	app.engine.MaxSteps = 0
 
-	result := app.buildOrchestratorChatEngine(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, nil))
+	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, nil))
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
@@ -376,9 +376,9 @@ func TestBuildChatEnginesCarryHarnessConfig(t *testing.T) {
 	}
 
 	app.cfg.MaxToolParallelism = 3
-	orchestrator := app.buildOrchestratorChatEngine(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
-	specialist := app.buildSpecialistChatEngine(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", 7))
-	team := app.buildTeamChatEngine(ctx, buildTeamTestRequest("ops", "sess-3", 9))
+	orchestrator := app.chatDeps().BuildOrchestrator(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
+	specialist := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", 7))
+	team := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-3", 9))
 
 	for name, result := range map[string]chatEngineBuildResult{
 		"orchestrator": orchestrator,
@@ -467,9 +467,9 @@ func TestBuildChatEnginesApplyPerTargetHarnessOverrides(t *testing.T) {
 		t.Fatalf("upsert team: %v", err)
 	}
 
-	orchestrator := app.buildOrchestratorChatEngine(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
-	specialist := app.buildSpecialistChatEngine(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", 7))
-	team := app.buildTeamChatEngine(ctx, buildTeamTestRequest("ops", "sess-3", 9))
+	orchestrator := app.chatDeps().BuildOrchestrator(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
+	specialist := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", 7))
+	team := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-3", 9))
 
 	for name, result := range map[string]chatEngineBuildResult{
 		"orchestrator": orchestrator,
@@ -514,7 +514,7 @@ func TestBuildSpecialistChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *test
 	}
 	app.invalidateSpecialistsCache(ctx, 7)
 
-	result := app.buildSpecialistChatEngine(ctx, buildSpecialistTestRequest("alpha", "", "sess-1", 7))
+	result := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-1", 7))
 	if result.Err != nil {
 		t.Fatalf("buildSpecialistChatEngine: %v", result.Err)
 	}
@@ -566,13 +566,13 @@ func TestRefreshToolDiscoveryIndexMakesDynamicMCPToolSearchable(t *testing.T) {
 
 	app.refreshToolDiscoveryIndex()
 
-	orchestrator := app.buildOrchestratorChatEngine(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
+	orchestrator := app.chatDeps().BuildOrchestrator(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
 	if orchestrator.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", orchestrator.Err)
 	}
 	assertToolSearchPromotes(t, orchestrator.Engine.Tools, dynamicTool)
 
-	specialist := app.buildSpecialistChatEngine(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", 7))
+	specialist := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", 7))
 	if specialist.Err != nil {
 		t.Fatalf("buildSpecialistChatEngine: %v", specialist.Err)
 	}
@@ -586,7 +586,7 @@ func TestBuildOrchestratorChatEngineKeepsSkillMetadataAmbientWhenToolsDisabled(t
 	app.cfg.AutoDiscover = true
 	app.cfg.EnableTools = false
 	projectDir := skillProjectDir(t, "deploy-runbook", "Deploy the application safely.")
-	result := app.buildOrchestratorChatEngine(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, &workspaces.Workspace{BaseDir: projectDir}))
+	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, &workspaces.Workspace{BaseDir: projectDir}))
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
@@ -624,7 +624,7 @@ func TestBuildOrchestratorChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *te
 	app.toolIndex = tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas())
 	projectDir := skillProjectDir(t, "incident-response", "Handle production incidents with a runbook.")
 
-	result := app.buildOrchestratorChatEngine(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, &workspaces.Workspace{BaseDir: projectDir}))
+	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, &workspaces.Workspace{BaseDir: projectDir}))
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
@@ -661,7 +661,7 @@ func TestBuildOrchestratorChatEngineUsesSkillSearchWhenLegacyAutoDiscoverIsDisab
 	app.cfg.EnableTools = true
 	projectDir := skillProjectDir(t, "release-checklist", "Coordinate a production release checklist.")
 
-	result := app.buildOrchestratorChatEngine(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, &workspaces.Workspace{BaseDir: projectDir}))
+	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, &workspaces.Workspace{BaseDir: projectDir}))
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
@@ -710,7 +710,7 @@ func TestBuildTeamChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *testing.T)
 		t.Fatalf("upsert team: %v", err)
 	}
 
-	result := app.buildTeamChatEngine(ctx, buildTeamTestRequest("ops", "sess-team", 9))
+	result := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-team", 9))
 	if result.Err != nil {
 		t.Fatalf("buildTeamChatEngine: %v", result.Err)
 	}
@@ -749,7 +749,7 @@ func TestBuildSpecialistChatEngineAttachesSessionEvolvingMemory(t *testing.T) {
 
 	req := buildSpecialistTestRequest("alpha", "", "sess-42", 7)
 	req.MemorySettings = enabledChatMemoryRunSettings()
-	result := app.buildSpecialistChatEngine(ctx, req)
+	result := app.chatDeps().BuildSpecialist(ctx, req)
 	if result.Err != nil {
 		t.Fatalf("buildSpecialistChatEngine: %v", result.Err)
 	}
@@ -784,7 +784,7 @@ func TestBuildSpecialistChatEngineCanDisableSessionEvolvingMemory(t *testing.T) 
 	}
 	app.invalidateSpecialistsCache(ctx, 7)
 
-	result := app.buildSpecialistChatEngine(ctx, chatEngineBuildRequest{
+	result := app.chatDeps().BuildSpecialist(ctx, chatEngineBuildRequest{
 		Name:      "alpha",
 		SessionID: "sess-42",
 		Owner:     7,
@@ -854,7 +854,7 @@ func TestBuildTeamChatEngineAttachesSessionEvolvingMemory(t *testing.T) {
 
 	req := buildTeamTestRequest("ops", "sess-team", 9)
 	req.MemorySettings = enabledChatMemoryRunSettings()
-	result := app.buildTeamChatEngine(ctx, req)
+	result := app.chatDeps().BuildTeam(ctx, req)
 	if result.Err != nil {
 		t.Fatalf("buildTeamChatEngine: %v", result.Err)
 	}

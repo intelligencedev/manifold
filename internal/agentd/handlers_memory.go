@@ -368,7 +368,7 @@ func (a *app) debugMemoryTargetProvider(ctx context.Context, owner int64, sessio
 		MemorySettings: defaultChatMemoryRunSettings(),
 	})
 	if !ok {
-		build := a.buildOrchestratorChatEngine(ctx, chatEngineBuildRequest{
+		build := a.chatDeps().BuildOrchestrator(ctx, chatEngineBuildRequest{
 			SessionID:      sessionID,
 			Owner:          owner,
 			MemorySettings: defaultChatMemoryRunSettings(),

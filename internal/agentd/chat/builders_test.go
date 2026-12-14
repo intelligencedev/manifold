@@ -5,20 +5,20 @@ import (
 	"testing"
 
 	"manifold/internal/agent"
+
+	"github.com/stretchr/testify/require"
 )
 
-func TestServiceNilReceiverReturnsUnavailable(t *testing.T) {
-	var service *Service
-
-	for _, build := range []func() BuildResult{
-		func() BuildResult { return service.BuildOrchestrator(context.Background(), BuildRequest{}) },
-		func() BuildResult { return service.BuildSpecialist(context.Background(), BuildRequest{}) },
-		func() BuildResult { return service.BuildTeam(context.Background(), BuildRequest{}) },
+func TestBuildRequiresDependencies(t *testing.T) {
+	t.Parallel()
+	var deps Deps
+	for _, build := range []func(context.Context, BuildRequest) BuildResult{
+		deps.BuildOrchestrator, deps.BuildSpecialist, deps.BuildTeam,
 	} {
-		result := build()
-		if result.Err == nil {
-			t.Fatal("expected nil service to return an error")
-		}
+		result := build(t.Context(), BuildRequest{})
+		require.Error(t, result.Err)
+		require.Nil(t, result.Engine)
+		require.GreaterOrEqual(t, result.StatusCode, 500)
 	}
 }
 

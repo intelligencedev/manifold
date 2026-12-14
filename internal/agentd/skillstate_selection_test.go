@@ -55,7 +55,7 @@ func TestBuildOrchestratorEnablesStateModeForStateSkill(t *testing.T) {
 	req := buildOrchestratorTestRequest("sess-state", "", 7, &workspaces.Workspace{BaseDir: projectDir})
 	req.SkillID = "project:warehouse"
 
-	result := app.buildOrchestratorChatEngine(context.Background(), req)
+	result := app.chatDeps().BuildOrchestrator(context.Background(), req)
 	require.NoError(t, result.Err)
 	require.NotNil(t, result.Engine)
 
@@ -96,7 +96,7 @@ func TestBuildOrchestratorLeavesStateModeOffWhenNotSelected(t *testing.T) {
 			req := buildOrchestratorTestRequest("sess-off", "", 7, &workspaces.Workspace{BaseDir: projectDir})
 			req.SkillID = tt.skillID
 
-			result := app.buildOrchestratorChatEngine(context.Background(), req)
+			result := app.chatDeps().BuildOrchestrator(context.Background(), req)
 			require.NoError(t, result.Err)
 			require.False(t, result.Engine.SkillStateEnabled, "the run must stay on the transcript loop")
 		})
@@ -115,7 +115,7 @@ func TestBuildOrchestratorIgnoresStateModeForPlainSkill(t *testing.T) {
 	req := buildOrchestratorTestRequest("sess-plain", "", 7, &workspaces.Workspace{BaseDir: projectDir})
 	req.SkillID = "project:deploy-runbook"
 
-	result := app.buildOrchestratorChatEngine(context.Background(), req)
+	result := app.chatDeps().BuildOrchestrator(context.Background(), req)
 	require.NoError(t, result.Err)
 	require.False(t, result.Engine.SkillStateEnabled)
 }
@@ -141,7 +141,7 @@ execution:
 	req := buildOrchestratorTestRequest("sess-broken", "", 7, &workspaces.Workspace{BaseDir: projectDir})
 	req.SkillID = "project:broken"
 
-	result := app.buildOrchestratorChatEngine(context.Background(), req)
+	result := app.chatDeps().BuildOrchestrator(context.Background(), req)
 	require.NoError(t, result.Err)
 	require.False(t, result.Engine.SkillStateEnabled)
 	require.NotContains(t, result.Engine.System, "broken", "a skill that fails to load is not advertised")

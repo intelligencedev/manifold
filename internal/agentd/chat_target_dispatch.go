@@ -56,7 +56,7 @@ func (a *app) describeChatTarget(req chatTargetDescribeRequest) (chatTargetDescr
 		teamTimeout := workflowLikeTimeout(a.cfg.WorkflowTimeoutSeconds, a.cfg.AgentRunTimeoutSeconds)
 		return chatTargetDescriptor{
 			Build: func(ctx context.Context) chatEngineBuildResult {
-				return a.buildTeamChatEngine(ctx, chatEngineBuildRequest{
+				return a.chatDeps().BuildTeam(ctx, chatEngineBuildRequest{
 					Name:           req.Target.TeamName,
 					SessionID:      req.SessionID,
 					ProjectID:      req.ProjectID,
@@ -87,7 +87,7 @@ func (a *app) describeChatTarget(req chatTargetDescribeRequest) (chatTargetDescr
 	if req.Target.SpecialistName != "" && !strings.EqualFold(req.Target.SpecialistName, specialists.OrchestratorName) {
 		return chatTargetDescriptor{
 			Build: func(ctx context.Context) chatEngineBuildResult {
-				return a.buildSpecialistChatEngine(ctx, chatEngineBuildRequest{
+				return a.chatDeps().BuildSpecialist(ctx, chatEngineBuildRequest{
 					Name:                 req.Target.SpecialistName,
 					ChatChrome:           a.chromeBrowser,
 					SystemPromptOverride: req.SystemPromptOverride,
@@ -152,7 +152,7 @@ func (d chatTargetDescriptor) dispatch(req chatRunRequest, userID *int64) chatTa
 func (a *app) agentRunOrchestratorDescriptor(baseCtx context.Context, owner int64, req chatRunRequest, checkedOutWorkspace *workspaces.Workspace) chatTargetDescriptor {
 	return chatTargetDescriptor{
 		Build: func(ctx context.Context) chatEngineBuildResult {
-			return a.buildOrchestratorChatEngine(ctx, chatEngineBuildRequest{
+			return a.chatDeps().BuildOrchestrator(ctx, chatEngineBuildRequest{
 				SessionID:           req.SessionID,
 				ProjectID:           req.ProjectID,
 				ObjectiveID:         req.ObjectiveID,
@@ -180,7 +180,7 @@ func (a *app) agentRunOrchestratorDescriptor(baseCtx context.Context, owner int6
 func (a *app) promptOrchestratorDescriptor(baseCtx context.Context, owner int64, req chatRunRequest, checkedOutWorkspace *workspaces.Workspace) chatTargetDescriptor {
 	return chatTargetDescriptor{
 		Build: func(ctx context.Context) chatEngineBuildResult {
-			return a.buildOrchestratorChatEngine(ctx, chatEngineBuildRequest{
+			return a.chatDeps().BuildOrchestrator(ctx, chatEngineBuildRequest{
 				SystemPromptOverride: req.SystemPrompt,
 				SessionID:            req.SessionID,
 				ProjectID:            req.ProjectID,

@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 	"manifold/internal/sandbox"
 	"manifold/internal/workspaces"
 )
+
+var errServiceUnavailable = errors.New("chat service unavailable")
 
 // DurableExecution is the protocol-neutral execution shell for one durable
 // chat task. The composition root supplies lifecycle callbacks for its own

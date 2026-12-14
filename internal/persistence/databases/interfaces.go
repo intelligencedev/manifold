@@ -3,6 +3,7 @@ package databases
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/artifact"
@@ -94,5 +95,12 @@ type Manager struct {
 func (m Manager) Close() {
 	if m.SQLite != nil {
 		_ = m.SQLite.Close()
+		// Canceling a BeginTx context can hand rollback to database/sql.
+		// DB.Close prevents new borrows but returns before that goroutine
+		// releases its connection. There is no pool-drained notification.
+		// Only signal a reusable profile once the last driver close returns.
+		for m.SQLite.Stats().OpenConnections != 0 {
+			time.Sleep(time.Millisecond)
+		}
 	}
 }

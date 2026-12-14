@@ -9,12 +9,14 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/config"
 	"manifold/internal/persistence/databases"
+	"manifold/internal/persistence/sqlite"
 )
 
 func TestPulseImmediateClose(t *testing.T) {
@@ -160,4 +162,28 @@ func TestCloseJoinsJanitors(t *testing.T) {
 	a.janitors.Go(func() { <-ctx.Done(); joined.Store(true) })
 	a.close()
 	require.True(t, joined.Load())
+}
+
+func TestShutdownWaitsForLastSQLiteConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		db, err := sqlite.Open(ctx, sqlite.Config{Path: ":memory:"})
+		require.NoError(t, err)
+		held, err := db.Conn(ctx)
+		require.NoError(t, err)
+		defer held.Close()
+		s := &Server{app: &app{mgr: &databases.Manager{SQLite: db}}}
+		done := make(chan error, 1)
+		go func() { done <- s.Shutdown(ctx) }()
+		synctest.Wait()
+		require.Error(t, db.PingContext(ctx))
+		select {
+		case <-done:
+			t.Fatal("shutdown released a profile still owned by a connection")
+		default:
+		}
+		require.NoError(t, held.Close())
+		require.NoError(t, <-done)
+		require.Zero(t, db.Stats().OpenConnections)
+	})
 }

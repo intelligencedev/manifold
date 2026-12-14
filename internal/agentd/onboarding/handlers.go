@@ -57,7 +57,7 @@ type Deps struct {
 	RequireUserID func(*http.Request) (int64, error)
 	ApplyComplete func(context.Context, CompleteRequest) error
 	SeedPrompt    func(context.Context, int64) error
-	Snapshot      func() (*config.Config, bool, uint64)
+	Snapshot      func() (*config.Config, bool, uint64, bool)
 }
 
 // StatusHandler returns the GET-only setup status handler.
@@ -128,10 +128,10 @@ func CompleteHandler(deps Deps) http.HandlerFunc {
 }
 
 func setupStatus(deps Deps) StatusResponse {
-	var ready bool
+	var ready, verified bool
 	var revision uint64
 	if deps.Snapshot != nil {
-		deps.Config, ready, revision = deps.Snapshot()
+		deps.Config, ready, revision, verified = deps.Snapshot()
 	} else {
 		ready = config.HasPrimaryLLMCredentials(deps.Config)
 	}
@@ -146,15 +146,15 @@ func setupStatus(deps Deps) StatusResponse {
 	state := "needs_setup"
 	if ready {
 		state = "ready"
-	} else if revision != 0 {
+	} else if verified {
 		state = "repair_required"
 	}
 	endpoint := ""
-	if revision != 0 {
+	if verified {
 		endpoint = deps.Config.LLMClient.ActiveBaseURL()
 	}
 	return StatusResponse{
-		State: state, Revision: revision, Verified: revision != 0, Endpoint: endpoint,
+		State: state, Revision: revision, Verified: verified, Endpoint: endpoint,
 		Ready:             ready,
 		NeedsSetup:        !ready,
 		Provider:          strings.ToLower(strings.TrimSpace(deps.Config.LLMClient.Provider)),

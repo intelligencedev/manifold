@@ -42,7 +42,7 @@ func (a *app) setupHandlerDeps() onboarding.Deps {
 		AuthEnabled: a.cfg.Auth.Enabled,
 		ListenAddr:  a.listenAddr,
 		PublicURL:   a.publicURL,
-		Snapshot: func() (*config.Config, bool, uint64) {
+		Snapshot: func() (*config.Config, bool, uint64, bool) {
 			a.settingsMu.Lock()
 			defer a.settingsMu.Unlock()
 			snapshot := *a.cfg
@@ -51,7 +51,7 @@ func (a *app) setupHandlerDeps() onboarding.Deps {
 			if a.desktopSettings != nil {
 				revision = a.desktopSettings.current.Revision
 			}
-			return &snapshot, a.hasPrimaryCredential(), revision
+			return &snapshot, a.hasPrimaryCredential(), revision, revision != 0 && !a.desktopSettings.current.BeforeSetup
 		},
 		ResolveModel:  resolveLLMClientModel,
 		RequireUserID: a.requireUserID,
@@ -217,7 +217,7 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 	if d := a.desktopSettings; d != nil && d.current.Revision != req.ExpectedRevision {
 		// A retried submit may follow a lost response or interrupted prompt seed.
 		active := a.cfg.LLMClient
-		if d.current.Revision == req.ExpectedRevision+1 && sameProviderEndpoint(active, draft.LLMClient) &&
+		if !d.current.BeforeSetup && d.current.Revision == req.ExpectedRevision+1 && sameProviderEndpoint(active, draft.LLMClient) &&
 			active.ActiveModel() == draft.LLMClient.ActiveModel() && active.ActiveAPIKey() == draft.LLMClient.ActiveAPIKey() {
 			return nil
 		}

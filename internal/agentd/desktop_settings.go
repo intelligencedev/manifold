@@ -36,10 +36,12 @@ type desktopSettings struct {
 }
 
 type settingsDocument struct {
-	Version  int              `json:"schemaVersion"`
-	Revision uint64           `json:"revision"`
-	Imported bool             `json:"imported"`
-	Primary  verifiedProvider `json:"primary"`
+	Execution   executionPreferences `json:"execution,omitzero"`
+	BeforeSetup bool                 `json:"beforeSetup,omitempty"`
+	Version     int                  `json:"schemaVersion"`
+	Revision    uint64               `json:"revision"`
+	Imported    bool                 `json:"imported"`
+	Primary     verifiedProvider     `json:"primary"`
 }
 
 type verifiedProvider struct {
@@ -113,7 +115,7 @@ func (d *desktopSettings) document(name string) (settingsDocument, error) {
 	if err != nil || !found {
 		return settingsDocument{}, err
 	}
-	if doc.Version != 1 || doc.Revision == 0 || !doc.Primary.valid() {
+	if doc.Version != 1 || doc.Revision == 0 || !doc.validExecution() {
 		return settingsDocument{}, errSetupInvalid
 	}
 	return doc, nil
@@ -169,6 +171,16 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 		return err
 	}
 	if active.Revision == 0 {
+		return nil
+	}
+	if next := active.Execution; next.Sandbox != "" {
+		if _, err := config.ApplySandboxModeOverride(&cfg.Exec, next.Sandbox, config.SandboxSourceDesktop); err != nil {
+			return errSetupInvalid
+		}
+		cfg.MaxSteps = next.MaxSteps
+	}
+	if active.BeforeSetup {
+		d.current = active
 		return nil
 	}
 	p := active.Primary
@@ -233,9 +245,9 @@ func (d *desktopSettings) commitOptions(expected uint64, client config.LLMClient
 	if !p.valid() {
 		return errSetupInvalid
 	}
-	next := settingsDocument{Version: 1, Revision: expected + 1, Imported: active.Imported, Primary: p}
+	next := settingsDocument{Version: 1, Revision: expected + 1, Imported: active.Imported, Primary: p, Execution: active.Execution}
 	intent := settingsIntent{Staged: p}
-	if previous.Revision != 0 {
+	if previous.Revision != 0 && !previous.BeforeSetup {
 		intent.Retired = &previous.Primary
 	}
 	if err := d.save(pendingSettingsName, intent); err != nil {
@@ -256,6 +268,10 @@ func (d *desktopSettings) commitOptions(expected uint64, client config.LLMClient
 			return errSetupSave
 		}
 	}
+	return d.publish(active, next)
+}
+
+func (d *desktopSettings) publish(active, next settingsDocument) error {
 	if active.Revision != 0 {
 		if err := d.save(previousSettingsName, active); err != nil {
 			return err

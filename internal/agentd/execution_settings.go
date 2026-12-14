@@ -1,0 +1,133 @@
+package agentd
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"manifold/internal/config"
+	"manifold/internal/desktopauth"
+)
+
+// These settings are frozen together at launch. Zero steps explicitly means
+// unbounded. An empty sandbox only occurs in older, provider-only documents.
+type executionPreferences struct {
+	MaxSteps int    `json:"maxSteps"`
+	Sandbox  string `json:"sandbox"`
+}
+
+func (p executionPreferences) valid() bool {
+	mode, err := config.ParseSandboxMode(p.Sandbox)
+	return err == nil && mode.String() == p.Sandbox && p.Sandbox != "" && p.MaxSteps >= 0
+}
+
+func (doc settingsDocument) validExecution() bool {
+	if doc.BeforeSetup {
+		return doc.Primary == (verifiedProvider{}) && doc.Execution.valid()
+	}
+	return doc.Primary.valid() && (doc.Execution == (executionPreferences{}) || doc.Execution.valid())
+}
+
+func (d *desktopSettings) commitExecution(expected uint64, prefs executionPreferences) error {
+	if !prefs.valid() {
+		return errSetupInvalid
+	}
+	active, previous, err := d.load()
+	if err != nil {
+		return err
+	}
+	if active != d.current || expected == ^uint64(0) {
+		return errStaleRevision
+	}
+	if active.Revision == expected+1 && active.Execution == prefs {
+		return nil
+	}
+	if active.Revision != expected {
+		return errStaleRevision
+	}
+	if active.Execution == prefs {
+		return nil
+	}
+	next := active
+	next.Version = 1
+	next.Revision++
+	next.Execution = prefs
+	next.BeforeSetup = active.Primary.Provider == ""
+	// Only a displaced rollback revision can own credentials we may retire.
+	if previous.Primary.Provider != "" {
+		if err := d.save(pendingSettingsName, settingsIntent{Staged: active.Primary, Retired: &previous.Primary}); err != nil {
+			return err
+		}
+	}
+	return d.publish(active, next)
+}
+
+type executionStatus struct {
+	Revision uint64               `json:"revision"`
+	Active   executionPreferences `json:"active"`
+	Next     executionPreferences `json:"next"`
+}
+
+func (a *app) executionSettings(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !desktopauth.Verified(r) || !a.singleUser || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		http.Error(w, "Desktop access required", http.StatusForbidden)
+		return
+	}
+	var next executionPreferences
+	var revision uint64
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPut:
+		var input struct {
+			Revision *uint64 `json:"revision"`
+			MaxSteps *int    `json:"maxSteps"`
+			Sandbox  string  `json:"sandbox"`
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || input.MaxSteps == nil || input.Revision == nil {
+			writeError(w, http.StatusBadRequest, errSetupInvalid)
+			return
+		}
+		revision = *input.Revision
+		next = executionPreferences{MaxSteps: *input.MaxSteps, Sandbox: input.Sandbox}
+		if !next.valid() {
+			writeError(w, http.StatusBadRequest, errSetupInvalid)
+			return
+		}
+	default:
+		w.Header().Set("Allow", "GET, PUT")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	state, err := a.executionSnapshot(revision, next)
+	switch {
+	case errors.Is(err, errStaleRevision):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, errors.New("Cannot access execution settings. Check storage and retry."))
+	default:
+		writeJSON(w, http.StatusOK, state)
+	}
+}
+
+func (a *app) executionSnapshot(revision uint64, next executionPreferences) (executionStatus, error) {
+	a.settingsMu.Lock()
+	defer a.settingsMu.Unlock()
+	d := a.desktopSettings
+	if d == nil {
+		return executionStatus{}, errSetupInvalid
+	}
+	if next.Sandbox != "" {
+		if err := d.commitExecution(revision, next); err != nil {
+			return executionStatus{}, err
+		}
+	}
+	state := executionStatus{Revision: d.current.Revision, Next: d.current.Execution, Active: executionPreferences{MaxSteps: a.cfg.MaxSteps, Sandbox: a.cfg.Exec.Sandbox.EffectiveMode().String()}}
+	if state.Next.Sandbox == "" {
+		state.Next = state.Active
+	}
+	return state, nil
+}

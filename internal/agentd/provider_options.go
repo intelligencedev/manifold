@@ -83,7 +83,9 @@ func (a *app) projectDesktopProvider(settings *agentdSettings, cfg *config.Confi
 	if a.desktopSettings == nil {
 		return
 	}
-	settings.ProviderRevision = a.desktopSettings.current.Revision
+	if !a.desktopSettings.current.BeforeSetup {
+		settings.ProviderRevision = a.desktopSettings.current.Revision
+	}
 	settings.LLMAPIKey = ""
 	cfg.LLMClient.OpenAI.ExtraHeaders = maskedHeaders(cfg.LLMClient.OpenAI.ExtraHeaders)
 	cfg.Summary.LLMClient.OpenAI.ExtraHeaders = maskedHeaders(cfg.Summary.LLMClient.OpenAI.ExtraHeaders)
@@ -95,7 +97,7 @@ func (a *app) projectDesktopProvider(settings *agentdSettings, cfg *config.Confi
 
 func (a *app) saveProviderOptions(w http.ResponseWriter, revision uint64, patch any) {
 	d := a.desktopSettings
-	if d == nil || revision == 0 || revision != d.current.Revision {
+	if d == nil || d.current.BeforeSetup || revision == 0 || revision != d.current.Revision {
 		writeError(w, http.StatusConflict, errStaleRevision)
 		return
 	}

@@ -356,16 +356,6 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 		}
 	}
 
-	// Resolve and freeze the sandbox mode once, before anything constructs
-	// tools, registries, or background workers. An invalid launch value fails
-	// startup here rather than warning and continuing in a different mode.
-	sandboxRes := cfg.Exec.Sandbox.Resolution
-	if err := sandbox.SetProcessSandboxMode(sandboxRes.Mode); err != nil {
-		settings(signals.ErrSettingsInvalid)
-		return failed(fmt.Errorf("agentd: sandbox mode: %w", err))
-	}
-	sandbox.LogLaunch(sandboxRes)
-	ctx = sandbox.WithSandboxMode(ctx, sandboxRes.Mode)
 	settings("")
 	credentials := signals.StartLaunchPhase(ctx, signals.PhaseCredentialStore)
 	var profile *desktopSettings
@@ -380,12 +370,22 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 			return failed(fmt.Errorf("cannot restore desktop settings: %w", err))
 		}
 	}
-	if opts.PrimaryCredentialStore != nil && (profile == nil || profile.current.Revision == 0) {
+	if opts.PrimaryCredentialStore != nil && (profile == nil || profile.current.Primary.Provider == "") {
 		if err := hydratePrimaryCredential(&cfg, opts.PrimaryCredentialStore); err != nil {
 			credentials(signals.ErrCredentialStore)
 			return failed(fmt.Errorf("agentd: load primary credential: %w", err))
 		}
 	}
+	// Resolve and freeze the sandbox mode once, before anything constructs
+	// tools, registries, or background workers. An invalid launch value fails
+	// startup here rather than warning and continuing in a different mode.
+	sandboxRes := cfg.Exec.Sandbox.Resolution
+	if err := sandbox.SetProcessSandboxMode(sandboxRes.Mode); err != nil {
+		credentials(signals.ErrSettingsInvalid)
+		return failed(fmt.Errorf("agentd: sandbox mode: %w", err))
+	}
+	sandbox.LogLaunch(sandboxRes)
+	ctx = sandbox.WithSandboxMode(ctx, sandboxRes.Mode)
 	credentials("")
 	applyDesktopDefaults(&cfg, opts)
 	// Publish configured model metadata before anything budgets context: a model

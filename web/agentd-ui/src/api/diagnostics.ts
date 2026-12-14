@@ -110,6 +110,8 @@ export interface DiagnosticEvent {
   parent_span_id?: string;
 }
 
+export type RunOutcome = "failed" | "timeout" | "cancelled" | "success";
+
 export interface EventPage {
   events: DiagnosticEvent[];
   partial: boolean;
@@ -131,7 +133,13 @@ export async function fetchOverview(
 
 export async function fetchEvents(
   window: HistoryWindow,
-  filters: { kind?: string; run?: string; limit: number; cursor?: string },
+  filters: {
+    outcome?: RunOutcome;
+    kind?: string;
+    run?: string;
+    limit: number;
+    cursor?: string;
+  },
   signal: AbortSignal,
 ) {
   const { data } = await apiClient.get<EventPage>("/diagnostics/events", {

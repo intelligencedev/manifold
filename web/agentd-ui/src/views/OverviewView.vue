@@ -94,13 +94,37 @@
           <p v-if="!snapshot">{{ message }}</p>
           <ul v-else class="space-y-2 text-sm">
             <li v-if="snapshot.degraded || snapshot.dropped">
-              Collection interrupted · {{ snapshot.dropped }} dropped
+              <button
+                type="button"
+                class="halo-focus text-left text-accent"
+                @click="
+                  router.push({
+                    name: 'settings',
+                    query: { section: 'diagnostics' },
+                  })
+                "
+              >
+                Collection interrupted · {{ snapshot.dropped }} dropped →
+              </button>
             </li>
             <li v-if="snapshot.runs.failed">
-              {{ snapshot.runs.failed }} failed runs
+              <button
+                type="button"
+                class="halo-focus text-accent"
+                @click="recent?.filterBy('failed')"
+              >
+                {{ snapshot.runs.failed }} failed
+                {{ snapshot.runs.failed === 1 ? "run" : "runs" }} →
+              </button>
             </li>
             <li v-if="snapshot.runs.timeout">
-              {{ snapshot.runs.timeout }} timed out
+              <button
+                type="button"
+                class="halo-focus text-accent"
+                @click="recent?.filterBy('timeout')"
+              >
+                {{ snapshot.runs.timeout }} timed out →
+              </button>
             </li>
             <li v-if="snapshot.pendingInputs">
               <button
@@ -127,7 +151,13 @@
               </button>
             </li>
             <li v-if="snapshot.memory?.evolveErrors">
-              {{ snapshot.memory.evolveErrors }} memory errors
+              <button
+                type="button"
+                class="halo-focus text-accent"
+                @click="selectSection('memory')"
+              >
+                {{ snapshot.memory.evolveErrors }} memory errors →
+              </button>
             </li>
             <li v-if="!attention">
               {{
@@ -257,6 +287,7 @@
           </div>
         </section>
         <RecentRunsPanel
+          ref="recent"
           data-panel="runs"
           :active="visible"
           :range="range"
@@ -290,6 +321,7 @@ const sections = [
   { id: "memory", label: "Memory" },
   { id: "queue-ops", label: "Queue Ops" },
 ] as const;
+const recent = ref<InstanceType<typeof RecentRunsPanel>>();
 const route = useRoute();
 const router = useRouter();
 const section = computed(() => {

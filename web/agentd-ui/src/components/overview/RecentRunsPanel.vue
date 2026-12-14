@@ -2,6 +2,18 @@
   <section class="halo-surface flex flex-col gap-2">
     <header class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="font-semibold">Recent runs</h2>
+      <select
+        ref="filter"
+        v-model="outcome"
+        aria-label="Filter recent runs"
+        class="halo-focus rounded border border-border bg-surface px-2 py-1 text-xs"
+      >
+        <option value="">All outcomes</option>
+        <option value="failed">Failed</option>
+        <option value="timeout">Timed out</option>
+        <option value="cancelled">Cancelled</option>
+        <option value="success">Successful</option>
+      </select>
       <div class="flex gap-4 text-xs">
         <button
           type="button"
@@ -31,7 +43,7 @@
           ? "Run history unavailable"
           : pending
             ? "Loading runs…"
-            : "No recent runs recorded in this range."
+            : "No matching runs recorded in this range."
       }}
     </p>
     <div v-else class="overflow-auto">
@@ -106,6 +118,7 @@ import { useQuery } from "@tanstack/vue-query";
 import {
   fetchEvents,
   type HistoryWindow,
+  type RunOutcome,
   type DiagnosticEvent,
 } from "@/api/diagnostics";
 const props = defineProps<{
@@ -113,6 +126,14 @@ const props = defineProps<{
   active: boolean;
   refresh: number;
 }>();
+const filter = ref<HTMLSelectElement>();
+const outcome = ref<RunOutcome | "">("");
+function filterBy(value: RunOutcome) {
+  outcome.value = value;
+  pages.value = [];
+  filter.value?.focus();
+}
+defineExpose({ filterBy });
 const pages = ref<string[]>([]);
 const selected = ref<DiagnosticEvent | null>(null);
 const dialog = ref<HTMLDialogElement>();
@@ -123,11 +144,21 @@ const {
   isError: error,
   refetch,
 } = useQuery({
-  queryKey: computed(() => ["diagnostic-runs", props.range, cursor.value]),
+  queryKey: computed(() => [
+    "diagnostic-runs",
+    props.range,
+    outcome.value,
+    cursor.value,
+  ]),
   queryFn: ({ signal }) =>
     fetchEvents(
       props.range,
-      { limit: 6, kind: "run.ended", cursor: cursor.value },
+      {
+        limit: 6,
+        kind: "run.ended",
+        outcome: outcome.value || undefined,
+        cursor: cursor.value,
+      },
       signal,
     ),
   enabled: computed(() => props.active && !selected.value),
@@ -143,7 +174,7 @@ function advance() {
   if (runs.value?.next) pages.value.push(runs.value.next);
 }
 watch(
-  () => props.range,
+  [() => props.range, outcome],
   () => {
     pages.value = [];
     dialog.value?.close();

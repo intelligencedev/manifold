@@ -347,3 +347,35 @@ test("inspecting a retry keeps the run filter and never replays work", async ({
   await page.keyboard.press("Escape");
   await expect(row).toBeFocused();
 });
+
+test("a failure warning opens the filtered list and preserves the window", async ({
+  page,
+  context,
+}) => {
+  await context.route("**/api/diagnostics/overview**", (route) =>
+    route.fulfill({ json: snapshotFixture() }),
+  );
+  await context.route("**/api/diagnostics/events**", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const result = pageFixture();
+    if (
+      params.get("outcome") === "failed" &&
+      params.get("window") === "24h" &&
+      !params.has("cursor")
+    )
+      result.events = result.events
+        .slice(0, 2)
+        .map((event) => ({ ...event, outcome: "failed" }));
+    return route.fulfill({ json: result });
+  });
+  await page.goto("/overview");
+  const filter = page.getByRole("combobox", { name: "Filter recent runs" });
+  const rows = page.locator("[data-panel=runs] tbody tr");
+  await expect(rows).toHaveCount(6);
+  await page.getByRole("button", { name: /2 failed runs/ }).press("Enter");
+  await expect(filter).toBeFocused();
+  await expect(filter).toHaveValue("failed");
+  await expect(rows).toHaveCount(2);
+  await filter.selectOption("");
+  await expect(rows).toHaveCount(6);
+});

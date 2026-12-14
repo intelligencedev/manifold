@@ -15,6 +15,7 @@ import (
 // EventQuery filters sanitized detail. The cursor is an exclusive (time, ID)
 // boundary. The original as-of time travels with it.
 type EventQuery struct {
+	Outcome             signals.Outcome
 	Window, Cursor, Run string
 	Kind                signals.Name
 	Limit               int
@@ -37,6 +38,9 @@ func (q EventQuery) bounds() (boundary, error) {
 		return boundary{}, ErrQuery
 	}
 	if _, ok := descriptions[q.Kind]; !ok && q.Kind != "" {
+		return boundary{}, ErrQuery
+	}
+	if q.Outcome != "" && !q.Outcome.Valid() {
 		return boundary{}, ErrQuery
 	}
 	if q.Cursor == "" {
@@ -92,6 +96,10 @@ func (r *LogRecorder) Events(ctx context.Context, q EventQuery) (EventPage, erro
 			sql += " AND json_extract(CAST(d.line AS TEXT),'$.event')=?"
 			args = append(args, q.Kind)
 		}
+		if q.Outcome != "" {
+			sql += " AND json_extract(CAST(d.line AS TEXT),'$.outcome')=?"
+			args = append(args, q.Outcome)
+		}
 		sql += " ORDER BY d.at DESC,d.id DESC LIMIT ?"
 		rows, err := h.db.QueryContext(ctx, sql, append(args, q.Limit+1)...)
 		if err != nil {
@@ -122,7 +130,12 @@ func (r *LogRecorder) Events(ctx context.Context, q EventQuery) (EventPage, erro
 		r.recentMu.RLock()
 		for _, item := range r.recent {
 			at := item.Time.UnixMicro()
-			if at < from || at > b.at || at == b.at && item.EventID >= b.id || q.Run != "" && q.Run != item.Run || q.Kind != "" && q.Kind != item.Event {
+			if at < from || at > b.at || at == b.at && item.EventID >= b.id {
+				continue
+			}
+			if (q.Run != "" && q.Run != item.Run) ||
+				(q.Kind != "" && q.Kind != item.Event) ||
+				(q.Outcome != "" && q.Outcome != item.Outcome) {
 				continue
 			}
 			items = append(items, item)

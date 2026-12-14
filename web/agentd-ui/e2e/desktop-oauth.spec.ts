@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/app";
 import { useDesktop } from "./support/native";
 
 test("desktop MCP OAuth opens the system browser and refreshes on callback", async ({

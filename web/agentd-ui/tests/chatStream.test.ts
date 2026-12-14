@@ -44,8 +44,13 @@ describe("extractEventPayload", () => {
   });
 
   it("returns null for invalid JSON", () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const event = extractEventPayload("data: not-json");
     expect(event).toBeNull();
+    expect(logged).toHaveBeenCalledExactlyOnceWith(
+      "Failed to parse SSE payload",
+      expect.any(SyntaxError),
+    );
   });
 
   it("returns null when type missing", () => {

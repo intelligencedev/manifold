@@ -6,11 +6,8 @@
 
 ## 1. What this package is
 
-`agentd-ui` is the Vue 3 single-page application that ships as the production
-UI for `agentd`. The built assets are embedded into the Go binary via
-`make frontend` (run from the repo root) and served by `agentd` on port
-**32180**. During development, Vite serves the app on its own port and proxies
-API traffic to a running `agentd` instance.
+`agentd-ui` is the Vue 3 interface embedded in the Manifold desktop app.
+Vite preview and Playwright serve disposable fixtures for development checks.
 
 Treat this package as a **library that is bundled into a Go binary**, not a
 standalone web app:
@@ -25,11 +22,11 @@ standalone web app:
 
 | Area            | Choice                                                                   |
 | --------------- | ------------------------------------------------------------------------ |
-| Framework       | Vue 3.4 with `<script setup lang="ts">` SFCs                             |
+| Framework       | Vue 3.5 with `<script setup lang="ts">` SFCs                             |
 | Language        | TypeScript (strict via `tsconfig.base.json`)                             |
 | Build           | Vite 6 (`@vitejs/plugin-vue`, `@vitejs/plugin-vue-jsx`)                  |
 | Package manager | pnpm `9.15.9` (see `packageManager` field — do not change)               |
-| Node            | `>=22.16.0 <23` (use `nvm use` from repo root)                           |
+| Node            | 22 (≥22.16.0) for CI and local checks. Engines permit `<26`.                           |
 | State           | Pinia                                                                    |
 | Routing         | vue-router 4                                                             |
 | Server state    | `@tanstack/vue-query`                                                    |
@@ -39,8 +36,8 @@ standalone web app:
 | Grid            | `vue3-grid-layout-next`                                                  |
 | Styling         | Tailwind CSS 3 with CSS-variable theme tokens                            |
 | Unit tests      | Vitest + jsdom + `@vue/test-utils` + `@testing-library/vue`              |
-| E2E tests       | Playwright (Chromium project)                                            |
-| Lint / format   | ESLint (`eslint-plugin-vue`, `@vue/eslint-config-typescript`) + Prettier |
+| E2E tests       | Playwright with Chromium and WebKit route checks                                            |
+| Lint / format   | ESLint 10 flat config in `eslint.config.js` and Prettier |
 
 Do not introduce alternative libraries that overlap with the above
 (e.g. Vuex, fetch wrappers, Chakra, styled-components, Jest, Cypress) without
@@ -52,7 +49,7 @@ From the repo root:
 
 ```bash
 nvm use                              # picks Node 22
-pnpm -C web/agentd-ui install        # uses lockfile; do NOT run plain `npm install`
+pnpm -C web/agentd-ui install --frozen-lockfile # uses lockfile; do NOT run plain `npm install`
 ```
 
 If you change dependencies, commit the updated `pnpm-lock.yaml`. CI uses
@@ -70,9 +67,10 @@ Run from `web/agentd-ui/` (or use `pnpm -C web/agentd-ui <script>` from root):
 | Preview build       | `pnpm preview`                                          |
 | Lint                | `pnpm lint`                                             |
 | Format              | `pnpm format`                                           |
-| Unit tests          | `pnpm test:unit`                                        |
+| Typecheck           | `pnpm run typecheck`                                     |
+| Unit tests          | `pnpm run test:unit --run`                                        |
 | Unit tests (watch)  | `pnpm test:unit --watch`                                |
-| Single unit file    | `pnpm test:unit tests/path/to/file.spec.ts`             |
+| Single unit file    | `pnpm run test:unit --run tests/path/to/file.spec.ts`             |
 | E2E (headless)      | `pnpm test:e2e`                                         |
 | E2E (headed)        | `pnpm test:e2e:headed`                                  |
 | Build + embed       | `make frontend` (from repo root)                        |
@@ -80,13 +78,15 @@ Run from `web/agentd-ui/` (or use `pnpm -C web/agentd-ui <script>` from root):
 **Before opening a PR, you must run, in this order, and all must pass:**
 
 ```bash
-pnpm lint
-pnpm test:unit
-pnpm build
+pnpm run lint
+pnpm run typecheck
+pnpm run test:unit --run
+pnpm run build
 ```
 
-E2E (`pnpm test:e2e`) is required when changes touch routing, auth, or any
-flow already covered under `e2e/`.
+The build runs Vite only. Check test types separately with
+`pnpm exec vue-tsc -p tsconfig.vitest.json` when changing unit tests.
+Run `pnpm run test:e2e` when changing routing, auth, or any flow covered by `e2e/`.
 
 ## 5. Project layout
 
@@ -254,13 +254,7 @@ imports (`../../../foo/bar`).
 
 ## 7. API & dev proxy
 
-Set `VITE_DEV_SERVER_PROXY` to point Vite at a running `agentd`:
-
-```bash
-VITE_DEV_SERVER_PROXY=http://127.0.0.1:32180 pnpm dev
-```
-
-This proxies `/api`, `/stt`, `/audio`, `/auth` (see `vite.config.ts`). When
+The development-only `VITE_DEV_SERVER_PROXY` option proxies `/api`, `/stt`, `/audio`, `/auth` (see `vite.config.ts`). Preview tests disable the proxy. When
 adding a new top-level API path, update the proxy block in `vite.config.ts`
 in the **same PR**.
 
@@ -281,7 +275,14 @@ Runtime config is **build-time only**. New configurable values must:
   `@testing-library/vue` + `@testing-library/jest-dom` for behavior-style
   assertions.
 - Mock the network at the **api module** boundary (`vi.mock('@/api/agents')`),
-  not at axios. Do not hit the real network in unit tests.
+  not at axios. Setup rejects unexpected fetch, XHR and socket connections
+  even when the application handles the error. Intentional console warnings
+  and errors require a spy and an assertion on the exact failure.
+- Shared setup unmounts components, clears Vue Query and restores spies, fake
+  timers and stubbed globals. Dispose resources started outside components.
+- Only the Go fixture runners for Chrome and Safari supply
+  `MANIFOLD_TEST_SETTINGS_URL` and select the specific integration file.
+  Leave probe switches unset for ordinary tests. Never use a personal profile.
 - Components that use `vue3-grid-layout-next` must rely on the existing
   `tests/styleMock.css` alias — do not import the real CSS in tests.
 - A change to `src/` requires either a new test or a clearly justified note
@@ -289,14 +290,17 @@ Runtime config is **build-time only**. New configurable values must:
 
 ### E2E (Playwright)
 
-- Specs in `e2e/`. Default `baseURL` is `http://127.0.0.1:4173` (Vite preview).
-- In CI, Playwright runs `pnpm preview` automatically; locally you must
-  `pnpm build && pnpm preview` first, or pass `PLAYWRIGHT_BASE_URL`.
-- Keep E2E tests deterministic: stub network at the route level
-  (`page.route('**/api/...', ...)`) unless the test is explicitly an
-  integration test against a real `agentd`.
-- Do not add new browser projects (Firefox/WebKit) without discussion — the
-  embedded UI only needs to support Chromium-class engines for now.
+- Provision the pinned engines with `pnpm exec playwright install chromium webkit`.
+  Chromium covers the full suite. WebKit also runs `wkwebview-routes.spec.ts`.
+- Both local and CI runs build a fresh bundle and start their own Vite preview
+  on 127.0.0.1 port 4173. A busy port fails the run. Keep the preview isolated
+  from installed applications and user profiles.
+- Import `test` and `expect` from `./support/app`. The shared fixture answers
+  backend calls with empty-install data and blocks requests to other origins.
+  Override specific responses with `page.route` in the spec. The streaming
+  CORS test uses its own ephemeral loopback server to preserve real preflight.
+- Inspect any screenshot differences before updating tracked baselines.
+  These are browser fixtures. Native host checks run separately.
 
 ## 9. Build & embed pipeline
 
@@ -333,7 +337,7 @@ Runtime config is **build-time only**. New configurable values must:
 - Keep PRs focused: a feature change and a dependency bump go in separate PRs.
 - PR description must include:
   - **What** changed and **why**.
-  - Commands run (`pnpm lint`, `pnpm test:unit`, `pnpm build`, optionally
+  - Commands run (`pnpm lint`, `pnpm run typecheck`, `pnpm run test:unit --run`, `pnpm build`, optionally
     `pnpm test:e2e`).
   - Screenshots or a short clip for visible UI changes.
 - Lockfile changes must be intentional. If `pnpm-lock.yaml` changes, mention

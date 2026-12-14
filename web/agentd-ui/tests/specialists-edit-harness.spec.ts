@@ -18,6 +18,10 @@ vi.mock("@/api/playground", () => ({
   ],
 }));
 
+vi.mock("@/api/secrets", () => ({
+  listNamedSecrets: async () => [],
+}));
+
 vi.mock("@/api/tools", () => ({
   fetchToolCatalog: async () => [
     { name: "agent_response", description: "Return the final answer" },

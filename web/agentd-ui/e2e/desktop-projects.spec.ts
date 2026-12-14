@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/app";
 import { useDesktop } from "./support/native";
 
 test("unmount removes a project immediately without touching the host folder", async ({

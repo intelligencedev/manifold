@@ -3,7 +3,10 @@ import { mount } from "@vue/test-utils";
 import KeyValueSecretEditor from "@/components/settings/KeyValueSecretEditor.vue";
 import { SECRET_MASK } from "@/api/mcp";
 
-const mountEditor = (props: Record<string, unknown>) =>
+const mountEditor = (props: {
+  modelValue: Record<string, string>;
+  secretKeys?: string[];
+}) =>
   mount(KeyValueSecretEditor, {
     props: { label: "Environment variables", ...props },
   });

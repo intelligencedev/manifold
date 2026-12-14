@@ -27,6 +27,19 @@ export default defineConfig(({ mode }) => {
     process.env.VITEST === "true" ||
     process.env.VITEST === "1";
 
+  // The Go fixture runners explicitly select one integration spec. An ambient
+  // settings URL must never opt the ordinary unit suite in to a live endpoint.
+  const fixtureURL =
+    isTest &&
+    process.argv.some((arg) =>
+      [
+        "tests/chrome-live.spec.ts",
+        "tests/safari-settings-integration.spec.ts",
+      ].includes(arg),
+    )
+      ? process.env.MANIFOLD_TEST_SETTINGS_URL
+      : undefined;
+
   const alias: Record<string, string> = {
     "@": path.resolve(__dirname, "src"),
   };
@@ -52,6 +65,8 @@ export default defineConfig(({ mode }) => {
     worker: {
       format: "es",
     },
+    // Preview is an offline test fixture even if the developer set a dev proxy.
+    preview: { proxy: {} },
     server: proxyTarget
       ? {
           proxy: {
@@ -80,12 +95,17 @@ export default defineConfig(({ mode }) => {
       : undefined,
     test: {
       environment: "jsdom",
-      ...(process.env.MANIFOLD_TEST_SETTINGS_URL && {
+      ...(fixtureURL && {
         environmentOptions: {
-          jsdom: { url: process.env.MANIFOLD_TEST_SETTINGS_URL },
+          jsdom: { url: fixtureURL },
         },
       }),
       globals: true,
+      // A failed test must not leave its stubs, spies or environment behind
+      // for the next one, so these are undone by the runner, not by the spec.
+      unstubGlobals: true,
+      unstubEnvs: true,
+      restoreMocks: true,
       setupFiles: "./tests/setupTests.ts",
       include: ["tests/**/*.spec.ts", "tests/**/*.test.ts"],
       exclude: ["e2e/**", "node_modules/**", "dist/**"],

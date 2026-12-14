@@ -1,7 +1,6 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
 import { mount } from "@vue/test-utils";
-import { VueQueryPlugin, QueryClient } from "@tanstack/vue-query";
 
 vi.mock("vue3-grid-layout-next/dist/style.css", () => ({}));
 vi.mock("@/components/DashboardGrid.vue", () => ({
@@ -48,19 +47,9 @@ vi.mock("@/api/client", () => ({
 }));
 
 describe("OverviewView", () => {
-  let queryClient: QueryClient;
-
-  beforeEach(() => {
-    queryClient = new QueryClient();
-  });
-
   it("renders stats once data resolves", async () => {
     const { default: OverviewView } = await import("@/views/OverviewView.vue");
-    const wrapper = mount(OverviewView, {
-      global: {
-        plugins: [[VueQueryPlugin, { queryClient }]],
-      },
-    });
+    const wrapper = mount(OverviewView);
 
     await flushPromises();
 

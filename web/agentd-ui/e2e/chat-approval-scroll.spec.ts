@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/app";
 
 const chatCSS = readFileSync(
   new URL("../src/components/chat/chat.css", import.meta.url),

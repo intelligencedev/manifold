@@ -1,7 +1,5 @@
 import { render, fireEvent, waitFor } from "@testing-library/vue";
-import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import { createPinia } from "pinia";
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import ChatView from "@/views/ChatView.vue";
 import type { ChatStreamEvent, StreamAgentRunOptions } from "@/api/chat";
 
@@ -22,13 +20,34 @@ const chatApiMocks = vi.hoisted(() => ({
     },
   ],
   listProjects: vi.fn(async () => [{ id: "proj-1", name: "Demo Project" }]),
-  startChatRun: vi.fn(async (_options: StreamAgentRunOptions) => ({
-    run_id: "run-1",
-    session_id: "session-1",
-    user_message_id: "user-1",
-    assistant_message_id: "assistant-1",
-    status: "running",
-  })),
+  // The app stores both sides of a turn, and the view reads the transcript
+  // back once the run ends. A server that had forgotten the turn would be
+  // reported as stale, so the fake remembers it too.
+  startChatRun: vi.fn(async (options: StreamAgentRunOptions) => {
+    const createdAt = "2026-01-01T00:00:00.000Z";
+    chatApiMocks.messages = [
+      ...chatApiMocks.messages,
+      {
+        id: options.userMessageId,
+        role: "user",
+        content: options.prompt,
+        createdAt,
+      },
+      {
+        id: options.assistantMessageId,
+        role: "assistant",
+        content: "done",
+        createdAt,
+      },
+    ];
+    return {
+      run_id: "run-1",
+      session_id: "session-1",
+      user_message_id: "user-1",
+      assistant_message_id: "assistant-1",
+      status: "running",
+    };
+  }),
   streamChatRunEvents: vi.fn(
     async (options: { onEvent: (event: ChatStreamEvent) => void }) => {
       options.onEvent({ type: "final", data: "done", sequence: 1 });
@@ -78,7 +97,9 @@ const chatApiMocks = vi.hoisted(() => ({
 }));
 
 const nativeAttachmentMocks = vi.hoisted(() => ({
-  selectNativeChatAttachmentFiles: vi.fn(async () => null),
+  selectNativeChatAttachmentFiles: vi.fn(
+    async (): Promise<File[] | null> => null,
+  ),
 }));
 
 const desktopNotificationMocks = vi.hoisted(() => ({
@@ -87,6 +108,13 @@ const desktopNotificationMocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/nativeChatAttachments", () => nativeAttachmentMocks);
 vi.mock("@/lib/desktopNotifications", () => desktopNotificationMocks);
+
+// The browser controls have their own specs. Here the app answers that it
+// does not offer them, which is what a build without browser tools does.
+vi.mock("@/api/clientCore", () => ({
+  baseURL: "/api",
+  apiClient: { request: vi.fn(async () => ({ status: 204 })) },
+}));
 
 vi.mock("@/api/client", () => ({
   fetchAgentdSettings: async () => ({
@@ -199,27 +227,15 @@ beforeEach(() => {
         headers: { "Content-Type": "application/json" },
       });
     }
-    return new Response("", { status: 204 });
+    throw new Error(`Unexpected fetch in a unit test: ${String(input)}`);
   });
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
 });
 
 // Smoke test for chat send interaction
 
 describe("ChatView", () => {
   function renderChatView() {
-    return render(ChatView, {
-      global: {
-        plugins: [
-          createPinia(),
-          [VueQueryPlugin, { queryClient: new QueryClient() }],
-        ],
-      },
-    });
+    return render(ChatView);
   }
 
   function sessionMeta(overrides: Record<string, unknown> = {}) {

@@ -255,6 +255,7 @@ describe("chat durable resume", () => {
     const loadMessagesFromServer = vi.fn(async (sessionId: string) => {
       state.setMessages(sessionId, []);
     });
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const actions = createChatStreamActions(
       state,
@@ -272,6 +273,10 @@ describe("chat durable resume", () => {
       }),
     ]);
     expect(state.sessions.value[0].messageCount).toBe(2);
+    expect(warned).toHaveBeenCalledExactlyOnceWith(
+      "chat message refresh returned stale completed turn",
+      expect.objectContaining({ sessionId: "session-1" }),
+    );
   });
 
   it("marks realtime barge-in as an interruption and clears streaming state immediately", () => {
@@ -299,6 +304,8 @@ describe("chat durable resume", () => {
       {} as any,
     );
 
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+
     actions.stopStreaming("session-1", {
       reason: "Interrupted in realtime",
       markAsError: false,
@@ -313,6 +320,10 @@ describe("chat durable resume", () => {
         interrupted: true,
         error: undefined,
       }),
+    );
+    expect(warned).toHaveBeenCalledExactlyOnceWith(
+      "chat stopStreaming called",
+      { sessionId: "session-1" },
     );
   });
 });

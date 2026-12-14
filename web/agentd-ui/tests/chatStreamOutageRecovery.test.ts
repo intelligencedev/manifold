@@ -115,16 +115,22 @@ describe("chat stream outage recovery", () => {
     );
 
     let attempts = 0;
+    const failure = new Error("chat run events failed (401)");
     chatApiMocks.streamChatRunEvents.mockImplementation(async () => {
       attempts += 1;
-      throw new Error("chat run events failed (401)");
+      throw failure;
     });
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const pending = actions.sendPrompt("run a command");
     await vi.runAllTimersAsync();
     await pending;
 
     expect(attempts).toBe(1);
+    expect(warned).toHaveBeenCalledExactlyOnceWith(
+      "chat stream error",
+      failure,
+    );
     const assistant = (state.messagesBySession.value["session-1"] || []).find(
       (message) => message.role === "assistant",
     );

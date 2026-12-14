@@ -3,12 +3,18 @@ import { mount } from "@vue/test-utils";
 import ChromeConnection from "@/components/settings/ChromeConnection.vue";
 import ChatBrowser from "@/components/chat/ChatBrowser.vue";
 
+import { permitLoopbackFixture } from "./support/networkGuard";
+
 const endpoint = process.env.MANIFOLD_TEST_SETTINGS_URL;
-it.skipIf(!endpoint || process.env.MANIFOLD_CHROME_FIXTURE !== "1")(
+it.skipIf(
+  !endpoint ||
+    location.origin !== endpoint ||
+    process.env.MANIFOLD_CHROME_FIXTURE !== "1",
+)(
   "pairs and grants chat access through the desktop proxy",
   async () => {
     expect(endpoint).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    expect(location.origin).toBe(endpoint);
+    permitLoopbackFixture(endpoint!);
     const settings = mount(ChromeConnection);
     try {
       await vi.waitFor(() =>
@@ -38,9 +44,10 @@ it.skipIf(!endpoint || process.env.MANIFOLD_CHROME_FIXTURE !== "1")(
       dialog.showModal = vi.fn();
       await chat.get("button").trigger("click");
       await vi.waitFor(() =>
-        expect(chat.findAll("dialog button").at(-1)!.element.disabled).toBe(
-          false,
-        ),
+        expect(
+          chat.findAll<HTMLButtonElement>("dialog button").at(-1)!.element
+            .disabled,
+        ).toBe(false),
       );
       expect(chat.text()).toMatch(/Manifold [0-9A-F]{6}/);
       await chat.findAll("dialog button").at(-1)!.trigger("click");

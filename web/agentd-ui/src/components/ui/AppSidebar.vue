@@ -9,7 +9,8 @@
     aria-label="Primary navigation"
   >
     <div
-      class="flex h-[var(--app-toolbar-height)] shrink-0 items-center gap-2 border-b border-border px-3"
+      class="flex h-[var(--app-toolbar-height)] shrink-0 items-center border-b border-border"
+      :class="collapsed ? 'justify-center' : 'gap-2 px-3'"
     >
       <img
         :src="logoUrl"

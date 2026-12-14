@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/app";
 import { useDesktop } from "./support/native";
 
 for (const width of [900, 1600]) {

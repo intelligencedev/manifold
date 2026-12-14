@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 
 const apiMocks = vi.hoisted(() => ({
   approveMagmaEdge: vi.fn(),
@@ -75,8 +75,6 @@ vi.mock("@vue-flow/minimap", async () => {
     }),
   };
 });
-
-enableAutoUnmount(afterEach);
 
 function overviewResponse() {
   return {

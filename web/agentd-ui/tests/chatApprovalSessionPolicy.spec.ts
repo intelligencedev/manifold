@@ -102,9 +102,11 @@ describe("approval answer keeps session command policy in sync", () => {
   // the resuming run apply the same policy server-side.
   it("still reflects the lock locally when the policy write fails", async () => {
     const state = seededState();
+    const failure = new Error("network down");
     chatApiMocks.updateChatSessionCommandPolicyAllowAll.mockRejectedValue(
-      new Error("network down"),
+      failure,
     );
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     await submitInputRequest(state, "session-1", "assistant-1", "req-1", "", [
       "allow_all_session",
@@ -114,5 +116,9 @@ describe("approval answer keeps session command policy in sync", () => {
     const request = (state.messagesBySession.value["session-1"] || [])[0]
       .inputRequests?.[0];
     expect(request?.status).toBe("answered");
+    expect(warned).toHaveBeenCalledExactlyOnceWith(
+      "failed to persist session command policy allow-all",
+      failure,
+    );
   });
 });

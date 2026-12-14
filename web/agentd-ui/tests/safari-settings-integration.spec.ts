@@ -2,12 +2,14 @@ import { expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import BrowserSettingsPanel from "@/components/settings/BrowserSettingsPanel.vue";
 
+import { permitLoopbackFixture } from "./support/networkGuard";
+
 const endpoint = process.env.MANIFOLD_TEST_SETTINGS_URL;
-it.skipIf(!endpoint)(
+it.skipIf(!endpoint || location.origin !== endpoint)(
   "checks through the desktop proxy and clears stale success",
   async () => {
     expect(endpoint).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    expect(location.origin).toBe(endpoint);
+    permitLoopbackFixture(endpoint!);
     const panel = mount(BrowserSettingsPanel);
     try {
       const button = panel

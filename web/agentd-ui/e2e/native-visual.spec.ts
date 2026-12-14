@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support/app";
 
 const routedViews = [
   "/chat",
@@ -28,12 +29,6 @@ async function stabilize(page: Page, theme = "orbital-cobalt") {
   await page.addInitScript((selectedTheme) => {
     window.localStorage.setItem("agentd.ui.theme-choice", selectedTheme);
   }, theme);
-  await page.route("**/api/setup/status", (route) =>
-    route.fulfill({ json: { ready: true } }),
-  );
-  await page.route("**/api/me", (route) =>
-    route.fulfill({ json: { name: "Operator" } }),
-  );
   await page.addInitScript(() => {
     document.addEventListener("DOMContentLoaded", () => {
       const style = document.createElement("style");
@@ -84,8 +79,15 @@ test.describe("native-quality shell", () => {
         await page.goto(`/chat?uiTheme=${theme}`);
 
         await expect(page.locator(".chat-pane")).toBeVisible();
-        await expect(page.locator(".chat-session-panel")).toBeVisible();
-        if (size.width < 1320) {
+        // Conversations live in the sidebar, which starts collapsed in a
+        // window up to 1100px wide and opens on request.
+        const conversations = page.locator(".chat-session-panel");
+        if (size.width <= 1100) {
+          await expect(conversations).toBeHidden();
+          await page.getByRole("button", { name: "Expand sidebar" }).click();
+        }
+        await expect(conversations).toBeVisible();
+        if (size.width <= 1320) {
           await expect(page.locator(".chat-participants-panel")).toBeHidden();
         } else {
           await expect(page.locator(".chat-participants-panel")).toBeVisible();
@@ -138,6 +140,7 @@ test.describe("native-quality shell", () => {
       await stabilize(page, fixture.theme);
       await page.goto(`${fixture.route}?uiTheme=${fixture.theme}`);
       await expect(page.locator("[data-host='web']")).toBeVisible();
+      await page.waitForLoadState("networkidle");
       await expect(page).toHaveScreenshot(`${fixture.name}.png`, {
         animations: "disabled",
         fullPage: true,

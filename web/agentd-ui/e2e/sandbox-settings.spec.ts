@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/app";
 
 test("sandbox mode is editable and saves as next-start configuration", async ({ page }) => {
   const settings = {

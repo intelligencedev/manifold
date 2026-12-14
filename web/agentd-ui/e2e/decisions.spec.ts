@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./support/app";
 
 test("keeps controls inside a narrow desktop window", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });

@@ -63,7 +63,8 @@ describe("PlaygroundDatasetsView", () => {
     const input = (await findByLabelText(/Import file/)) as HTMLInputElement;
     const file = new File(["id\nrow-1"], "bad.csv", { type: "text/csv" });
 
-    await fireEvent.change(input, { target: { files: [file] } });
+    Object.defineProperty(input, "files", { value: [file] });
+    await fireEvent.update(input);
 
     expect(await findByText(/Row 1 must include inputs/)).toBeInTheDocument();
   });

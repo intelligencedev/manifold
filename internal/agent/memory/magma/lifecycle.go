@@ -387,41 +387,6 @@ func edgeReviewState(edge Edge) string {
 	return stringProp(edge.Props, "review_state")
 }
 
-func evidenceList(raw any) []map[string]string {
-	out := []map[string]string{}
-	switch values := raw.(type) {
-	case []map[string]string:
-		return append(out, values...)
-	case []map[string]any:
-		for _, value := range values {
-			out = append(out, map[string]string{
-				"sourceKind": stringFromAny(value["sourceKind"]),
-				"sourceId":   stringFromAny(value["sourceId"]),
-			})
-		}
-	case []any:
-		for _, item := range values {
-			if m, ok := item.(map[string]any); ok {
-				out = append(out, map[string]string{
-					"sourceKind": stringFromAny(m["sourceKind"]),
-					"sourceId":   stringFromAny(m["sourceId"]),
-				})
-			}
-		}
-	}
-	return out
-}
-
-func stringFromAny(value any) string {
-	if value == nil {
-		return ""
-	}
-	if s, ok := value.(string); ok {
-		return s
-	}
-	return ""
-}
-
 func stringProp(props map[string]any, key string) string {
 	if value, ok := props[key].(string); ok {
 		return value

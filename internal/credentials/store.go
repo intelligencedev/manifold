@@ -179,7 +179,7 @@ func (s *FileStore) codec() (secrets.Codec, error) {
 	if _, err := secrets.EnsurePersistentKey(s.keyPath); err != nil {
 		return nil, fmt.Errorf("credentials: load secrets key: %w", err)
 	}
-	codec, err := secrets.NewCodecFromEnv()
+	codec, err := secrets.NewStorageCodec()
 	if err != nil {
 		return nil, fmt.Errorf("credentials: initialize encryption: %w", err)
 	}

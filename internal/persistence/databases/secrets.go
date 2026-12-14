@@ -25,7 +25,7 @@ func (c *sqliteSecretCodec) ensureCodec() (secrets.Codec, error) {
 	defer c.mu.Unlock()
 
 	if c.codec == nil {
-		codec, err := secrets.NewCodecFromEnv()
+		codec, err := secrets.NewStorageCodec()
 		if err != nil {
 			return nil, err
 		}
@@ -38,7 +38,7 @@ func databaseSecretCodec(codec secrets.Codec) (secrets.Codec, error) {
 	if codec != nil {
 		return codec, nil
 	}
-	return secrets.NewCodecFromEnv()
+	return secrets.NewStorageCodec()
 }
 
 func specialistSecretAAD(userID int64, name, field string) string {

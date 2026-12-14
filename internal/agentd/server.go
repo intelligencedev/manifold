@@ -17,6 +17,7 @@ import (
 	"manifold/internal/llm"
 	"manifold/internal/observability"
 	"manifold/internal/persistence/sqlite"
+	"manifold/internal/profile"
 	"manifold/internal/providerauth"
 	"manifold/internal/sandbox"
 	"manifold/internal/secrets"
@@ -345,6 +346,10 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 
 	if keyPath := config.DefaultSecretsKeyPath(); keyPath != "" {
 		if created, err := secrets.EnsurePersistentKey(keyPath); err != nil {
+			if profile.Isolated() {
+				settings(signals.ErrCredentialStore)
+				return failed(errors.New("cannot unlock local storage. The original key is required"))
+			}
 			log.Warn().Err(err).Str("path", keyPath).Msg("unable to provision secrets key")
 		} else if created {
 			log.Info().Str("path", keyPath).Msg("generated persistent secrets key")

@@ -41,7 +41,10 @@ func NewCodec(key []byte) (Codec, error) {
 
 // NewCodecFromEnv creates a codec from MANIFOLD_SECRETS_KEY.
 func NewCodecFromEnv() (Codec, error) {
-	value := strings.TrimSpace(os.Getenv(EnvKeyName))
+	return decodeKey(strings.TrimSpace(os.Getenv(EnvKeyName)))
+}
+
+func decodeKey(value string) (Codec, error) {
 	if value == "" {
 		return nil, fmt.Errorf("%s is required for database-backed secret storage; generate one with: openssl rand -base64 32", EnvKeyName)
 	}

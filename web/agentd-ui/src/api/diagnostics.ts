@@ -40,6 +40,7 @@ export interface BrowserSummary extends Outcomes, Latency {
 }
 
 export interface Snapshot {
+  activeRuns?: number | null;
   browser: BrowserSummary[] | null;
   browserGrants: number | null;
   asOf: string;

@@ -34,6 +34,34 @@ const storageKey = "overview-dashboard-layout";
 afterEach(() => localStorage.removeItem(storageKey));
 
 describe("Overview", () => {
+  it("keeps current activity separate from terminal outcomes and measured usage", async () => {
+    const snapshot = snapshotFixture();
+    snapshot.activeRuns = 1;
+    snapshot.runs = {
+      ended: 12,
+      success: 8,
+      failed: 1,
+      timeout: 1,
+      cancelled: 2,
+    };
+    snapshot.successRate = 0.8;
+    snapshot.measured = {
+      input: 140,
+      output: 30,
+      attempts: 2,
+      cached: 0,
+      reasoning: 0,
+    };
+    snapshot.missingUsage = 1;
+    vi.mocked(fetchOverview).mockResolvedValueOnce(snapshot);
+    const wrapper = mount(OverviewView);
+    await flushPromises();
+    expect(
+      wrapper.findAll(".summary dd span:first-child").map((el) => el.text()),
+    ).toEqual(["12", "80%", "1.5 s", "170"]);
+    expect(wrapper.get(".summary").text()).toContain("1 active now");
+    wrapper.unmount();
+  });
   it("shows separate browser failure, cancellation, partial and stale counts", async () => {
     const wrapper = mount(OverviewView);
     await flushPromises();

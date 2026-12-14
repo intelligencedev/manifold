@@ -28,6 +28,7 @@ func (a *app) registerDiagnostics(mux *http.ServeMux) {
 		}
 		reply := struct {
 			observability.Snapshot
+			ActiveRuns    *int64              `json:"activeRuns"`
 			BrowserGrants *int                `json:"browserGrants"`
 			Queue         *queueHealth        `json:"queue"`
 			Memory        *memoryMetricTotals `json:"memory"`
@@ -35,8 +36,22 @@ func (a *app) registerDiagnostics(mux *http.ServeMux) {
 		if count, ok := browser.ActiveGrants(a.browserChat, a.chromeBrowser, a.safariSessions); ok {
 			reply.BrowserGrants = &count
 		}
+		// Current activity is independent of the selected history window.
+		// A failed durable lookup must not present a misleading zero.
+		if a.durableStore == nil {
+			n := a.liveChats.Load()
+			reply.ActiveRuns = &n
+		}
 		if a.durableStore != nil {
 			ctx, cancel := context.WithTimeout(r.Context(), 250*time.Millisecond)
+			if roots, ok := a.durableStore.(interface {
+				ActiveRoots(context.Context, string, string) (int64, error)
+			}); ok {
+				if count, err := roots.ActiveRoots(ctx, durableChatQueue, durableChatRunTaskName); err == nil {
+					n := a.liveChats.Load() + count
+					reply.ActiveRuns = &n
+				}
+			}
 			queues, err := a.durableStore.QueueStats(ctx)
 			cancel()
 			if err == nil {

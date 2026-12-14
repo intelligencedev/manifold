@@ -49,6 +49,7 @@ const (
 )
 
 type app struct {
+	liveChats               atomic.Int64
 	frame                   *frameObserver
 	stopRuntime             context.CancelFunc
 	janitors                sync.WaitGroup

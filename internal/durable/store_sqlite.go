@@ -1115,6 +1115,18 @@ RETURNING task_id`, now, childTaskID)
 	return nil
 }
 
+// ActiveRoots counts unfinished root tasks, including work resumed after restart.
+func (s *SQLiteStore) ActiveRoots(ctx context.Context, queue, name string) (int64, error) {
+	if err := s.Init(ctx); err != nil {
+		return 0, err
+	}
+	var count int64
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM durable_tasks
+ WHERE queue=? AND name=? AND COALESCE(parent_task_id,'')=''
+ AND status IN ('queued','running','waiting')`, queue, name).Scan(&count)
+	return count, err
+}
+
 func (s *SQLiteStore) QueueStats(ctx context.Context) ([]QueueStats, error) {
 	if err := s.Init(ctx); err != nil {
 		return nil, err

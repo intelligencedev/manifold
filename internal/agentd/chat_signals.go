@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"manifold/internal/signals"
@@ -15,9 +16,15 @@ func (a *app) startChatObservation(ctx context.Context, id string) func(signals.
 	if a.recorder == nil || id == "" || c.RunID != id || c.TaskID != "" {
 		return func(signals.ResponseMode, error) {}
 	}
+	a.liveChats.Add(1)
+	var ended atomic.Bool
 	start := time.Now()
 	a.recorder.Record(ctx, signals.RunStarted{})
 	return func(mode signals.ResponseMode, err error) {
+		if !ended.CompareAndSwap(false, true) {
+			return
+		}
+		a.liveChats.Add(-1)
 		event := signals.RunEnded{Mode: mode, Wall: time.Since(start), Outcome: signals.OutcomeSuccess}
 		switch {
 		case errors.Is(err, context.Canceled):

@@ -1159,3 +1159,31 @@ func TestStoreContractClientsShareOneView(t *testing.T) {
 		assert.JSONEq(t, fmt.Sprintf(`{"task_id":%q,"state":"completed","result":{"answer":42}}`, spawned.TaskID), string(raw))
 	})
 }
+
+func TestLocalActiveRoots(t *testing.T) {
+	t.Parallel()
+	eachLocalStore(t, func(t *testing.T, store Store) {
+		counter, ok := store.(interface {
+			ActiveRoots(context.Context, string, string) (int64, error)
+		})
+		require.True(t, ok)
+		req := SpawnRequest{Queue: "chat", Name: "root", UserID: contractUser}
+		ctx := t.Context()
+		parent, run := spawnClaimed(t, store, req)
+		child := req
+		child.ParentTaskID = parent.ID
+		mustSpawn(t, store, child)
+		mustSpawn(t, store, SpawnRequest{Queue: "chat", Name: "other", UserID: contractUser})
+		check := func(n int64) {
+			t.Helper()
+			got, err := counter.ActiveRoots(ctx, "chat", "root")
+			require.NoError(t, err)
+			require.Equal(t, n, got)
+		}
+		check(1)
+		require.NoError(t, store.CompleteTask(ctx, parent.ID, run.ID, []byte(`{}`)))
+		check(0)
+		mustSpawn(t, store, req)
+		check(1)
+	})
+}

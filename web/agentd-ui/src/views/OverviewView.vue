@@ -351,7 +351,11 @@ const stats = computed(() => {
     {
       label: "Ended runs",
       value: num(s?.runs.ended),
-      detail: "Last " + range.value,
+      detail:
+        "Last " + range.value +
+        (snapshot.value?.activeRuns == null
+          ? ""
+          : " · " + num(snapshot.value.activeRuns) + " active now"),
     },
     {
       label: "Success rate",

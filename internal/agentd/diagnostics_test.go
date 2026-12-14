@@ -67,3 +67,34 @@ func TestFirstVisibleRequiresKnownChatAndBoundedTiming(t *testing.T) {
 	require.Equal(t, task.ID, rec.Entries()[0].Correlation.RunID)
 	require.Equal(t, 120*time.Millisecond, rec.Entries()[0].Event.(signals.RunFirstVisible).Duration)
 }
+func TestOverviewCountsOnlyActiveRoots(t *testing.T) {
+	t.Parallel()
+	store := durable.NewMemoryStore()
+	parent, _, err := store.SpawnTask(t.Context(), durable.SpawnRequest{Queue: durableChatQueue, Name: durableChatRunTaskName})
+	require.NoError(t, err)
+	for _, req := range []durable.SpawnRequest{
+		{Queue: durableChatQueue, Name: durableChatRunTaskName, ParentTaskID: parent.ID},
+		{Queue: durableChatQueue, Name: "other"},
+	} {
+		_, _, err = store.SpawnTask(t.Context(), req)
+		require.NoError(t, err)
+	}
+	rec := observability.NewLogRecorder()
+	defer rec.Shutdown(t.Context())
+	a := &app{singleUser: true, accessToken: "fixture", recorder: rec, durableStore: store}
+	mux := http.NewServeMux()
+	a.registerDiagnostics(mux)
+	check := func(want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/diagnostics/overview?window=24h", nil))
+		require.Equal(t, 200, w.Code)
+		require.Contains(t, w.Body.String(), fmt.Sprintf(`"activeRuns":%d`, want))
+	}
+	check(1)
+	end := a.startChatObservation(chatRunContext(t.Context(), "root"), "root")
+	check(2)
+	end(signals.ModeStreamed, nil)
+	end(signals.ModeStreamed, nil)
+	check(1)
+}

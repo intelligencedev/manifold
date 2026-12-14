@@ -684,6 +684,26 @@ func (s *MemoryStore) queueWaiterLocked(id string, now time.Time) {
 	}
 }
 
+// ActiveRoots returns the unfinished root tasks for a single operation.
+func (s *MemoryStore) ActiveRoots(ctx context.Context, queue, name string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var count int64
+	for _, task := range s.tasks {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		if task.Queue != queue || task.Name != name || task.ParentTaskID != "" {
+			continue
+		}
+		switch task.Status {
+		case TaskStatusQueued, TaskStatusRunning, TaskStatusWaiting:
+			count++
+		}
+	}
+	return count, ctx.Err()
+}
+
 func (s *MemoryStore) QueueStats(_ context.Context) ([]QueueStats, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

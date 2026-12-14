@@ -4,12 +4,35 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 
 	"manifold/internal/persistence"
 	"manifold/internal/secrets"
 )
 
 var secretMapKeyPattern = regexp.MustCompile(`(?i)(^|[_\-.])(api[_\-.]?key|key|secret|token|password|credential|auth)([_\-.]|$)`)
+
+// Each SQLite store calls ensureCodec in Init before accessing encrypted
+// fields. The first successful call fixes the codec for the store's lifetime.
+// A missing key can be supplied and retried without rebuilding the store.
+type sqliteSecretCodec struct {
+	mu    sync.Mutex
+	codec secrets.Codec
+}
+
+func (c *sqliteSecretCodec) ensureCodec() (secrets.Codec, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.codec == nil {
+		codec, err := secrets.NewCodecFromEnv()
+		if err != nil {
+			return nil, err
+		}
+		c.codec = codec
+	}
+	return c.codec, nil
+}
 
 func databaseSecretCodec(codec secrets.Codec) (secrets.Codec, error) {
 	if codec != nil {

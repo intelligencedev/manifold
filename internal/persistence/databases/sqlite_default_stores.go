@@ -225,8 +225,8 @@ WHERE user_id = ? AND session_id = ?`, userID, sessionID)
 }
 
 type sqliteMCPStore struct {
-	db    *sql.DB
-	codec secrets.Codec
+	db *sql.DB
+	sqliteSecretCodec
 }
 
 func NewSQLiteMCPStore(db *sql.DB) persist.MCPStore {
@@ -234,16 +234,7 @@ func NewSQLiteMCPStore(db *sql.DB) persist.MCPStore {
 }
 
 func NewSQLiteMCPStoreWithCodec(db *sql.DB, codec secrets.Codec) persist.MCPStore {
-	return &sqliteMCPStore{db: db, codec: codec}
-}
-
-func (s *sqliteMCPStore) ensureCodec() (secrets.Codec, error) {
-	codec, err := databaseSecretCodec(s.codec)
-	if err != nil {
-		return nil, err
-	}
-	s.codec = codec
-	return codec, nil
+	return &sqliteMCPStore{db: db, sqliteSecretCodec: sqliteSecretCodec{codec: codec}}
 }
 
 func (s *sqliteMCPStore) Init(ctx context.Context) error {

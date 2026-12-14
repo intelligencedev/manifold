@@ -33,8 +33,8 @@ func NewSpecialistsStoreWithCodec(pool *pgxpool.Pool, codec secrets.Codec) persi
 }
 
 type sqliteSpecStore struct {
-	db       *sql.DB
-	codec    secrets.Codec
+	db *sql.DB
+	sqliteSecretCodec
 	initOnce sync.Once
 	initErr  error
 }
@@ -44,16 +44,7 @@ func NewSQLiteSpecialistsStore(db *sql.DB) persistence.SpecialistsStore {
 }
 
 func NewSQLiteSpecialistsStoreWithCodec(db *sql.DB, codec secrets.Codec) persistence.SpecialistsStore {
-	return &sqliteSpecStore{db: db, codec: codec}
-}
-
-func (s *sqliteSpecStore) ensureCodec() (secrets.Codec, error) {
-	codec, err := databaseSecretCodec(s.codec)
-	if err != nil {
-		return nil, err
-	}
-	s.codec = codec
-	return codec, nil
+	return &sqliteSpecStore{db: db, sqliteSecretCodec: sqliteSecretCodec{codec: codec}}
 }
 
 func (s *sqliteSpecStore) Init(ctx context.Context) error {

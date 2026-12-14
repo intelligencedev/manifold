@@ -54,7 +54,7 @@ func NewSQLiteNamedSecretsStore(db *sql.DB) persistence.NamedSecretsStore {
 
 // NewSQLiteNamedSecretsStoreWithCodec constructs a SQLite store with an optional codec.
 func NewSQLiteNamedSecretsStoreWithCodec(db *sql.DB, codec secrets.Codec) persistence.NamedSecretsStore {
-	return &sqliteNamedSecretsStore{db: db, codec: codec}
+	return &sqliteNamedSecretsStore{db: db, sqliteSecretCodec: sqliteSecretCodec{codec: codec}}
 }
 
 type memNamedSecret struct {
@@ -153,19 +153,10 @@ func (s *memNamedSecretsStore) Delete(ctx context.Context, userID int64, name st
 }
 
 type sqliteNamedSecretsStore struct {
-	db       *sql.DB
-	codec    secrets.Codec
+	db *sql.DB
+	sqliteSecretCodec
 	initOnce sync.Once
 	initErr  error
-}
-
-func (s *sqliteNamedSecretsStore) ensureCodec() (secrets.Codec, error) {
-	codec, err := databaseSecretCodec(s.codec)
-	if err != nil {
-		return nil, err
-	}
-	s.codec = codec
-	return codec, nil
 }
 
 func (s *sqliteNamedSecretsStore) Init(ctx context.Context) error {
@@ -238,20 +229,16 @@ func (s *sqliteNamedSecretsStore) GetValue(ctx context.Context, userID int64, na
 	if err := s.Init(ctx); err != nil {
 		return "", false, err
 	}
-	codec, err := s.ensureCodec()
-	if err != nil {
-		return "", false, err
-	}
 	name = strings.TrimSpace(name)
 	var sealed string
-	err = s.db.QueryRowContext(ctx, `SELECT value FROM named_secrets WHERE user_id = ? AND name = ?`, userID, name).Scan(&sealed)
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM named_secrets WHERE user_id = ? AND name = ?`, userID, name).Scan(&sealed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, err
 	}
-	opened, err := openSecretString(codec, sealed, namedSecretAAD(userID, name), "named secret value")
+	opened, err := openSecretString(s.codec, sealed, namedSecretAAD(userID, name), "named secret value")
 	if err != nil {
 		return "", false, err
 	}
@@ -260,10 +247,6 @@ func (s *sqliteNamedSecretsStore) GetValue(ctx context.Context, userID int64, na
 
 func (s *sqliteNamedSecretsStore) Upsert(ctx context.Context, userID int64, secret persistence.NamedSecret, value string) (persistence.NamedSecret, error) {
 	if err := s.Init(ctx); err != nil {
-		return persistence.NamedSecret{}, err
-	}
-	codec, err := s.ensureCodec()
-	if err != nil {
 		return persistence.NamedSecret{}, err
 	}
 	name, err := normalizeNamedSecretName(secret.Name)
@@ -277,7 +260,7 @@ func (s *sqliteNamedSecretsStore) Upsert(ctx context.Context, userID int64, secr
 	value = strings.TrimSpace(value)
 	var sealed string
 	if value != "" {
-		sealed, err = sealSecretString(codec, value, namedSecretAAD(userID, name), "named secret value")
+		sealed, err = sealSecretString(s.codec, value, namedSecretAAD(userID, name), "named secret value")
 		if err != nil {
 			return persistence.NamedSecret{}, err
 		}

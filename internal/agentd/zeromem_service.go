@@ -41,16 +41,22 @@ type zeroMemSyncReport struct {
 	firstSkipErr   error
 }
 
+type zeroMemHistory interface {
+	GetSession(context.Context, *int64, string) (persist.ChatSession, error)
+	ListSessionsByKind(ctx context.Context, owner *int64, kind string) ([]persist.ChatSession, error)
+	ListMessages(ctx context.Context, owner *int64, id string, limit int) ([]persist.ChatMessage, error)
+}
+
 // zeroMemService serves the zero-token evidence lane. It maintains one
 // zeromem.Index per user, fed from persisted Chat and embeddable Transit
 // records (the sources of record). Sync runs in the background so the
 // retrieval path stays within the runtime lane timeout; queries answer over
 // whatever is indexed so far.
 type zeroMemService struct {
-	app              *app
+	currentPolicy    func() *string
 	retrievalPolicy  string
 	shadowSlot       chan struct{}
-	chat             persist.ChatStore
+	chat             zeroMemHistory
 	transit          transit.Store
 	embedder         zeromem.Embedder
 	semanticCfg      zeromem.SemanticConfig
@@ -76,14 +82,15 @@ type zeroMemService struct {
 }
 
 type liveDecisionEvaluator struct {
-	app         *app
+	defaults    func() config.DecisionsConfig
+	judgments   *judgment.Service
 	cfg         config.ZeroMemConfig
 	fallback    zeromem.JudgmentEvaluator
 	fallbackErr error
 }
 
 func (e liveDecisionEvaluator) Evaluate(ctx context.Context, state any, questions map[string]judgment.Question) (judgment.Response, error) {
-	d := e.app.decisionDefaults()
+	d := e.defaults()
 	if d.Endpoint == "" && e.fallbackErr != nil {
 		return judgment.Response{}, e.fallbackErr
 	}
@@ -99,7 +106,7 @@ func (e liveDecisionEvaluator) Evaluate(ctx context.Context, state any, question
 	if _, err := decisionURL(d.Endpoint, protocol); err != nil {
 		return judgment.Response{}, err
 	}
-	return e.app.memoryJudgments.Evaluate(ctx, judgment.Destination{Endpoint: d.Endpoint, Protocol: protocol, Model: d.Model, Timeout: time.Duration(e.cfg.TimeoutMs) * time.Millisecond, Retries: e.cfg.MaxRetries}, state, questions)
+	return e.judgments.Evaluate(ctx, judgment.Destination{Endpoint: d.Endpoint, Protocol: protocol, Model: d.Model, Timeout: time.Duration(e.cfg.TimeoutMs) * time.Millisecond, Retries: e.cfg.MaxRetries}, state, questions)
 }
 
 func (a *app) newZeroMemService(chat persist.ChatStore, embedCfg config.EmbeddingConfig, authEnabled bool, semanticCfg config.ZeroMemConfig) *zeroMemService {
@@ -138,7 +145,7 @@ func (a *app) newZeroMemService(chat persist.ChatStore, embedCfg config.Embeddin
 			if err == nil {
 				fallback = jevClient
 			}
-			jevClient = liveDecisionEvaluator{app: a, cfg: semanticCfg, fallback: fallback, fallbackErr: err}
+			jevClient = liveDecisionEvaluator{defaults: a.decisionDefaults, judgments: &a.memoryJudgments, cfg: semanticCfg, fallback: fallback, fallbackErr: err}
 			err = nil
 		}
 		if err != nil {
@@ -154,7 +161,7 @@ func (a *app) newZeroMemService(chat persist.ChatStore, embedCfg config.Embeddin
 		}
 	}
 	return &zeroMemService{
-		app:              a,
+		currentPolicy:    a.zeroMemPolicy.Load,
 		retrievalPolicy:  semanticCfg.RetrievalPolicy,
 		shadowSlot:       make(chan struct{}, 1),
 		chat:             chat,
@@ -162,7 +169,7 @@ func (a *app) newZeroMemService(chat persist.ChatStore, embedCfg config.Embeddin
 		semanticCfg:      selectorCfg,
 		semanticProvider: strings.TrimSpace(semanticCfg.Provider),
 		selector:         selector,
-		relevance:        liveDecisionEvaluator{app: a, cfg: semanticCfg},
+		relevance:        liveDecisionEvaluator{defaults: a.decisionDefaults, judgments: &a.memoryJudgments, cfg: semanticCfg},
 		authEnabled:      authEnabled,
 		indexes:          map[int64]*zeromem.Index{},
 		syncDone:         map[int64]chan struct{}{},
@@ -173,8 +180,8 @@ func (a *app) newZeroMemService(chat persist.ChatStore, embedCfg config.Embeddin
 }
 
 func (s *zeroMemService) policy() string {
-	if s.app != nil {
-		if policy := s.app.zeroMemPolicy.Load(); policy != nil {
+	if s.currentPolicy != nil {
+		if policy := s.currentPolicy(); policy != nil {
 			return *policy
 		}
 	}
@@ -414,6 +421,13 @@ func (s *zeroMemService) liveTurns(ctx context.Context, req memory.ZeroMemReques
 		verify(msgs)
 	} else {
 		for sess := range sessions {
+			session, err := s.chat.GetSession(ctx, owner, sess)
+			if err != nil {
+				return nil, err
+			}
+			if !ownsHistory(owner, session.UserID) {
+				continue
+			}
 			msgs, err := s.chat.ListMessages(ctx, owner, sess, 0)
 			if err != nil {
 				return nil, err
@@ -421,14 +435,14 @@ func (s *zeroMemService) liveTurns(ctx context.Context, req memory.ZeroMemReques
 			verify(msgs)
 		}
 	}
-	if len(keys) > 0 && s.transitStore() != nil {
-		records, err := s.transitStore().Get(ctx, req.UserID, keys)
+	if store := s.transitStore(); len(keys) > 0 && store != nil {
+		records, err := store.Get(ctx, req.UserID, keys)
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range records {
 			id := "transit:" + r.KeyName
-			if t, ok := byID[id]; ok && r.Embed && t.Text == formatTransitTurn(r) {
+			if t, ok := byID[id]; ok && r.TenantID == req.UserID && r.Embed && t.Text == formatTransitTurn(r) {
 				allowed[id] = true
 			}
 		}
@@ -777,28 +791,35 @@ func (s *zeroMemService) syncUserWithReport(ctx context.Context, userID int64) (
 	// Ingest chronologically so windows, episodes, and session order reflect
 	// the true interaction timeline.
 	sort.Slice(sessions, func(a, b int) bool {
+		if sessions[a].CreatedAt.Equal(sessions[b].CreatedAt) {
+			return sessions[a].ID < sessions[b].ID
+		}
 		return sessions[a].CreatedAt.Before(sessions[b].CreatedAt)
 	})
 	for _, sess := range sessions {
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
+		if !ownsHistory(scopedUser, sess.UserID) {
+			continue
+		}
 		msgs, err := s.chat.ListMessages(ctx, scopedUser, sess.ID, 0)
 		if err != nil {
 			return report, err
 		}
-		sort.Slice(msgs, func(a, b int) bool {
+		sort.SliceStable(msgs, func(a, b int) bool {
 			return msgs[a].CreatedAt.Before(msgs[b].CreatedAt)
 		})
 		for _, msg := range msgs {
-			if msg.Role != "user" && msg.Role != "assistant" && msg.Role != "tool" {
+			if err := ctx.Err(); err != nil {
+				return report, err
+			}
+			turn, ok := chatIndexTurn(sess.ID, msg)
+			if !ok {
 				continue
 			}
-			if msg.ID != "" {
-				chatTurnIDs[msg.ID] = true
-			}
-			text := strings.TrimSpace(msg.Content)
-			if text == "" {
-				continue
-			}
-			if err := ix.IngestProjectTurn(ctx, msg.ID, sess.ID, msg.ProjectID, msg.Role, text, msg.CreatedAt.Unix()); err != nil {
+			chatTurnIDs[turn.ID] = true
+			if err := ix.IngestProjectTurn(ctx, turn.ID, turn.SessionID, turn.ProjectID, turn.Speaker, turn.Text, turn.TS); err != nil {
 				if ctxErr := ctx.Err(); ctxErr != nil {
 					return report, ctxErr
 				}
@@ -812,15 +833,37 @@ func (s *zeroMemService) syncUserWithReport(ctx context.Context, userID int64) (
 		}
 	}
 	staleChatTurnIDs := make(map[string]bool)
-	for _, item := range ix.Snapshot().Turns {
-		if isChatSpeaker(item.Turn.Speaker) && item.Turn.ID != "" && !chatTurnIDs[item.Turn.ID] {
-			staleChatTurnIDs[item.Turn.ID] = true
+	for _, turn := range ix.Turns() {
+		if isChatSpeaker(turn.Speaker) && turn.ID != "" && !chatTurnIDs[turn.ID] {
+			staleChatTurnIDs[turn.ID] = true
 		}
 	}
 	if removed := ix.RemoveTurnIDs(staleChatTurnIDs); removed > 0 {
 		log.Info().Int64("user", userID).Int("removed_turns", removed).Msg("zeromem_chat_index_reconciled")
 	}
 	return report, nil
+}
+
+// A nil query owner requests historical desktop data. Some legacy stores
+// return every row for that query, including records owned by accounts.
+func ownsHistory(want, got *int64) bool {
+	if want == nil {
+		return got == nil || *got == 0
+	}
+	return got != nil && *got == *want
+}
+
+func chatIndexTurn(session string, msg persist.ChatMessage) (zeromem.Turn, bool) {
+	text := strings.TrimSpace(msg.Content)
+	if text == "" || session == "" || strings.TrimSpace(msg.ID) == "" || (msg.SessionID != "" && msg.SessionID != session) {
+		return zeromem.Turn{}, false
+	}
+	switch msg.Role {
+	case "user", "assistant", "tool":
+		return zeromem.Turn{ID: msg.ID, SessionID: session, ProjectID: msg.ProjectID, Speaker: msg.Role, Text: text, TS: msg.CreatedAt.Unix()}, true
+	default:
+		return zeromem.Turn{}, false
+	}
 }
 
 func isChatSpeaker(speaker string) bool {
@@ -883,7 +926,7 @@ func (s *zeroMemService) syncTransit(ctx context.Context, userID int64, ix *zero
 	}
 	transitSkipped := false
 	for _, record := range records {
-		if !record.Embed {
+		if record.TenantID != userID || !record.Embed || strings.TrimSpace(record.KeyName) == "" {
 			continue
 		}
 		text := formatTransitTurn(record)

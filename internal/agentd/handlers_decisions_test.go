@@ -223,7 +223,7 @@ func TestDecisionSettingsApplyToRunningApp(t *testing.T) {
 	t.Setenv("MANIFOLD_CONFIG_PATH", dir+"/config.yaml")
 	require.NoError(t, os.WriteFile(dir+"/config.yaml", []byte("{}\n"), 0600))
 	a := &app{cfg: &config.Config{}}
-	evaluator := liveDecisionEvaluator{app: a, cfg: config.ZeroMemConfig{TimeoutMs: 1000}}
+	evaluator := liveDecisionEvaluator{defaults: a.decisionDefaults, judgments: &a.memoryJudgments, cfg: config.ZeroMemConfig{TimeoutMs: 1000}}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload struct{ Model string }
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))

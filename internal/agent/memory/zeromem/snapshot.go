@@ -2,6 +2,7 @@ package zeromem
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -220,4 +221,12 @@ func cloneVector(vector []float32) []float32 {
 		return nil
 	}
 	return append([]float32(nil), vector...)
+}
+
+// Turns returns detached turn records in index order without copying the
+// embedding vectors or entity graph needed for a restorable snapshot.
+func (ix *Index) Turns() []Turn {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	return slices.Clone(ix.turns)
 }

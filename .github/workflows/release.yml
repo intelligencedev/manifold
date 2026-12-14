@@ -117,13 +117,13 @@ jobs:
       - name: Check the packaged app
         shell: pwsh
         env:
-          MANIFOLD_DESKTOP_APP: dist/Manifold.exe
+          MANIFOLD_DESKTOP_APP: "${{ github.workspace }}/dist/Manifold.exe"
         run: go test -count=1 -run 'TestReleaseArtifact$' -v ./tests/desktop
 
       - name: Start the packaged app
         shell: pwsh
         env:
-          MANIFOLD_DESKTOP_APP: dist/Manifold.exe
+          MANIFOLD_DESKTOP_APP: "${{ github.workspace }}/dist/Manifold.exe"
           MANIFOLD_DESKTOP_START: "1"
         run: go test -count=1 -run 'TestReleaseArtifactStarts$' -v ./tests/desktop
 

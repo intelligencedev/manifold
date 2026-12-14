@@ -216,27 +216,18 @@ jobs:
         shell: pwsh
         run: ./scripts/build-desktop-windows.ps1
 
-      - name: Check what the Windows application contains
+      - name: Check the packaged app
         shell: pwsh
         env:
-          MANIFOLD_DESKTOP_APP: dist/Manifold.exe
+          MANIFOLD_DESKTOP_APP: "${{ github.workspace }}/dist/Manifold.exe"
         run: go test -count=1 -run 'TestReleaseArtifact$' -v ./tests/desktop
 
-      - name: Smoke test Windows desktop startup
+      - name: Start the packaged app
         shell: pwsh
-        run: |
-          $process = Start-Process -FilePath "./dist/Manifold.exe" -PassThru
-          try {
-            Start-Sleep -Seconds 10
-            if ($process.HasExited) {
-              Get-Content "$env:USERPROFILE/.manifold/logs/manifold.log" -ErrorAction SilentlyContinue
-              throw "Manifold.exe exited during startup with code $($process.ExitCode)"
-            }
-          } finally {
-            if (-not $process.HasExited) {
-              Stop-Process -Id $process.Id -Force
-            }
-          }
+        env:
+          MANIFOLD_DESKTOP_APP: "${{ github.workspace }}/dist/Manifold.exe"
+          MANIFOLD_DESKTOP_START: "1"
+        run: go test -count=1 -run 'TestReleaseArtifactStarts$' -v ./tests/desktop
 
       - name: Upload Windows desktop artifact
         uses: actions/upload-artifact@v4

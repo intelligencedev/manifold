@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { computed, onScopeDispose, reactive, ref } from "vue";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/vue-query";
 import type { ProjectSummary, FileEntry } from "@/api/client";
 import {
   listProjects,
@@ -16,96 +17,83 @@ import {
 } from "@/api/client";
 
 export const useProjectsStore = defineStore("projects", () => {
-  const projects = ref<ProjectSummary[]>([]);
-  const loading = ref(false);
-  const error = ref<string | null>(null);
-  const currentProjectId = ref<string>("");
+  // Both list variants describe the same mounts. A usage request can serve
+  // a plain reader, but an in-flight plain request must be upgraded.
+  const client = useQueryClient();
+  const queryKey = ["projectCatalog"] as const;
+  const catalog = useQuery<ProjectSummary[]>({
+    queryKey,
+    queryFn: skipToken,
+    enabled: false,
+  });
+  const loading = computed(() => catalog.isFetching.value);
+  const error = computed(() =>
+    catalog.isError.value ? "Failed to load projects" : null,
+  );
+  const currentProjectId = ref("");
   const treeByPath = ref<Record<string, FileEntry[]>>({});
   const treeRequests = new Map<string, Promise<FileEntry[]>>();
-  const registeredProjects = new Map<string, ProjectSummary>();
-  const unmountedProjectIDs = new Set<string>();
-  let projectsRequest: {
-    includeUsage: boolean;
-    promise: Promise<ProjectSummary[]>;
-  } | null = null;
-  let projectsRequestSequence = 0;
-
-  function selectFallbackProject(projectList: ProjectSummary[]) {
-    if (
-      projectList.length &&
-      !projectList.find((p) => p.id === currentProjectId.value)
-    ) {
-      currentProjectId.value = projectList[0].id;
-    }
-  }
-
-  function mergeRegisteredProjects(projectList: ProjectSummary[]) {
-    const serverProjectIDs = new Set(projectList.map((project) => project.id));
-    for (const projectID of unmountedProjectIDs) {
-      if (!serverProjectIDs.has(projectID)) {
-        unmountedProjectIDs.delete(projectID);
-      }
-    }
-    const visibleProjects = projectList.filter(
-      (project) => !unmountedProjectIDs.has(project.id),
-    );
-    const visibleProjectIDs = new Set(
-      visibleProjects.map((project) => project.id),
-    );
-    const pendingProjects = Array.from(registeredProjects.values()).filter(
-      (project) => !visibleProjectIDs.has(project.id),
-    );
-    for (const projectID of visibleProjectIDs) {
-      registeredProjects.delete(projectID);
-    }
-    return [...pendingProjects, ...visibleProjects];
-  }
+  const registeredProjects = reactive(new Map<string, ProjectSummary>());
+  const unmountedProjectIDs = reactive(new Set<string>());
+  const projects = computed(() => [
+    ...registeredProjects.values(),
+    ...(catalog.data.value ?? []).filter(
+      (item) =>
+        !unmountedProjectIDs.has(item.id) && !registeredProjects.has(item.id),
+    ),
+  ]);
+  let request:
+    | { includeUsage: boolean; promise: Promise<ProjectSummary[]> }
+    | undefined;
+  let selection = 0;
+  let disposed = false;
+  onScopeDispose(() => {
+    disposed = true;
+    request = undefined;
+    selection++;
+    treeRequests.clear();
+    treeByPath.value = {};
+    currentProjectId.value = "";
+    client.removeQueries({ queryKey, exact: true });
+  });
 
   async function refresh(
     options: { includeUsage?: boolean; force?: boolean } = {},
   ) {
+    if (disposed) return [];
     const includeUsage = options.includeUsage ?? true;
-    const force = options.force ?? false;
-    loading.value = true;
-    error.value = null;
-    if (
-      force ||
-      !projectsRequest ||
-      (includeUsage && !projectsRequest.includeUsage)
-    ) {
-      const sequence = projectsRequestSequence + 1;
-      projectsRequestSequence = sequence;
-      projectsRequest = {
-        includeUsage,
-        promise: listProjects({ includeUsage })
-          .then((projectList) => {
-            if (
-              sequence === projectsRequestSequence ||
-              !projects.value.length
-            ) {
-              const mergedProjects = mergeRegisteredProjects(projectList);
-              projects.value = mergedProjects;
-              selectFallbackProject(mergedProjects);
-            }
-            return projectList;
-          })
-          .finally(() => {
-            if (sequence === projectsRequestSequence) {
-              projectsRequest = null;
-            }
-          }),
-      };
-    }
-
-    try {
-      return await projectsRequest.promise;
-    } catch (e) {
-      error.value = "Failed to load projects";
-      console.error(e);
-      return projects.value;
-    } finally {
-      loading.value = false;
-    }
+    if (request && !options.force && (!includeUsage || request.includeUsage))
+      return request.promise;
+    if (request) void client.cancelQueries({ queryKey, exact: true });
+    const promise = client
+      .fetchQuery({
+        queryKey,
+        queryFn: ({ signal }) => listProjects({ includeUsage, signal }),
+        staleTime: 0,
+        retry: false,
+        networkMode: "always",
+      })
+      .then((list) => {
+        if (request?.promise !== promise) return projects.value;
+        // A successful list is the only acknowledgement of an overlay.
+        const ids = new Set(list.map((item) => item.id));
+        for (const id of registeredProjects.keys())
+          if (ids.has(id)) registeredProjects.delete(id);
+        for (const id of unmountedProjectIDs)
+          if (!ids.has(id)) unmountedProjectIDs.delete(id);
+        if (
+          !projects.value.some((item) => item.id === currentProjectId.value)
+        ) {
+          currentProjectId.value = projects.value[0]?.id ?? "";
+        }
+        return projects.value;
+      })
+      .catch(() => projects.value)
+      .finally(() => {
+        if (request?.promise === promise) request = undefined;
+      });
+    request = { includeUsage, promise };
+    return promise;
   }
 
   async function ensureProjects() {
@@ -114,6 +102,8 @@ export const useProjectsStore = defineStore("projects", () => {
   }
 
   async function setCurrent(id: string) {
+    if (disposed) return;
+    selection++;
     currentProjectId.value = id;
     // Persist to backend (triggers MCP session setup when auth is enabled)
     try {
@@ -128,7 +118,9 @@ export const useProjectsStore = defineStore("projects", () => {
   // Initialize from user preferences (called on app mount)
   async function initFromPreferences() {
     try {
+      const previous = selection;
       const prefs = await getUserPreferences();
+      if (previous !== selection) return;
       if (prefs?.activeProjectId) {
         // Only set if the project exists in our list
         const exists = projects.value.find(
@@ -157,31 +149,40 @@ export const useProjectsStore = defineStore("projects", () => {
     if (!request) {
       request = listProjectTree(id, clean)
         .then((entries) => {
+          if (treeRequests.get(key) !== request) return [];
           treeByPath.value[key] = entries;
           return entries;
         })
         .finally(() => {
-          treeRequests.delete(key);
+          if (treeRequests.get(key) === request) treeRequests.delete(key);
         });
       treeRequests.set(key, request);
     }
     return request;
   }
 
+  // Never refresh the newly selected project on completion of an old write.
+  async function changedDirectory(id: string, path: string) {
+    if (disposed) return;
+    const key = id + ":" + path;
+    treeRequests.delete(key);
+    delete treeByPath.value[key];
+    if (currentProjectId.value === id) await ensureTree(path, { force: true });
+  }
+
   async function makeDir(path: string) {
-    if (!currentProjectId.value) return;
-    await createDir(currentProjectId.value, path);
-    await ensureTree(path.split("/").slice(0, -1).join("/") || ".", {
-      force: true,
-    });
+    const id = currentProjectId.value;
+    if (!id) return;
+    await createDir(id, path);
+    await changedDirectory(id, parentPath(path));
   }
 
   async function removePath(path: string) {
-    if (!currentProjectId.value) return;
-    await deletePath(currentProjectId.value, path);
-    await ensureTree(path.split("/").slice(0, -1).join("/") || ".", {
-      force: true,
-    });
+    const id = currentProjectId.value;
+    if (!id) return;
+    await deletePath(id, path);
+    invalidateCachedSubtree(id, path);
+    await changedDirectory(id, parentPath(path));
   }
 
   function normalizePath(path: string) {
@@ -197,8 +198,12 @@ export const useProjectsStore = defineStore("projects", () => {
     if (!prefix) return;
     const cleanPrefix = normalizePath(prefix);
     const keyPrefix = `${projectID}:${cleanPrefix}`;
-    for (const key of Object.keys(treeByPath.value)) {
+    for (const key of [
+      ...Object.keys(treeByPath.value),
+      ...treeRequests.keys(),
+    ]) {
       if (key === keyPrefix || key.startsWith(`${keyPrefix}/`)) {
+        treeRequests.delete(key);
         delete treeByPath.value[key];
       }
     }
@@ -232,10 +237,12 @@ export const useProjectsStore = defineStore("projects", () => {
     const srcParent = parentPath(src);
     const destParent = parentPath(dest);
     invalidateCachedSubtree(projectID, src);
-    await ensureTree(srcParent, { force: true });
-    if (destParent !== srcParent) {
-      await ensureTree(destParent, { force: true });
-    }
+    invalidateCachedSubtree(projectID, dest);
+    await Promise.all(
+      [...new Set([srcParent, destParent])].map((dir) =>
+        changedDirectory(projectID, dir),
+      ),
+    );
   }
 
   async function readTextFile(path: string) {
@@ -250,13 +257,15 @@ export const useProjectsStore = defineStore("projects", () => {
     const name = fileName(clean);
     if (!name) return;
     const dir = parentPath(clean);
-    await saveProjectFileText(currentProjectId.value, dir, name, content);
-    await ensureTree(dir, { force: true });
+    const id = currentProjectId.value;
+    await saveProjectFileText(id, dir, name, content);
+    await changedDirectory(id, dir);
   }
 
   async function create(name: string) {
     const p = await createProject(name);
-    projects.value = [p, ...projects.value];
+    if (disposed) return;
+    registerProject(p);
     // Set as current and persist preference
     await setCurrent(p.id);
   }
@@ -264,16 +273,6 @@ export const useProjectsStore = defineStore("projects", () => {
   function registerProject(project: ProjectSummary) {
     unmountedProjectIDs.delete(project.id);
     registeredProjects.set(project.id, project);
-    const existingIndex = projects.value.findIndex(
-      (candidate) => candidate.id === project.id,
-    );
-    if (existingIndex === -1) {
-      projects.value = [project, ...projects.value];
-      return;
-    }
-    projects.value = projects.value.map((candidate, index) =>
-      index === existingIndex ? project : candidate,
-    );
   }
 
   async function applyUnmountedProject(projectID: string) {
@@ -284,11 +283,12 @@ export const useProjectsStore = defineStore("projects", () => {
 
     unmountedProjectIDs.add(projectID);
     registeredProjects.delete(projectID);
-    projects.value = projects.value.filter(
-      (candidate) => candidate.id !== projectID,
-    );
-    for (const key of Object.keys(treeByPath.value)) {
+    for (const key of [
+      ...Object.keys(treeByPath.value),
+      ...treeRequests.keys(),
+    ]) {
       if (key.startsWith(`${projectID}:`)) {
+        treeRequests.delete(key);
         delete treeByPath.value[key];
       }
     }

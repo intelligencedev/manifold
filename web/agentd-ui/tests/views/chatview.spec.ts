@@ -262,6 +262,7 @@ describe("ChatView", () => {
     await waitFor(() => {
       expect(chatApiMocks.listProjects).toHaveBeenCalledWith({
         includeUsage: false,
+        signal: expect.anything(),
       });
     });
   });

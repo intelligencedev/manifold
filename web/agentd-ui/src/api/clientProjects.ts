@@ -21,11 +21,12 @@ export interface FileEntry {
 }
 
 export async function listProjects(
-  options: { includeUsage?: boolean } = {},
+  options: { includeUsage?: boolean; signal?: AbortSignal } = {},
 ): Promise<ProjectSummary[]> {
   const { data } = await apiClient.get<{ projects: ProjectSummary[] }>(
     "/projects",
     {
+      signal: options.signal,
       params: {
         ...(options.includeUsage === undefined
           ? {}

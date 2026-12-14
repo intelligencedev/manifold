@@ -342,6 +342,13 @@ func hydratePrimaryCredential(cfg *config.Config, store PrimaryCredentialStore) 
 	}
 	if found {
 		cfg.LLMClient.SetActiveAPIKey(credential)
+		// Setup seeds a matching summary client but persists no duplicate key.
+		summary := &cfg.Summary.LLMClient
+		if cfg.Summary.APIKeySecret == "" && summary.ActiveAPIKey() == "" &&
+			config.NormalizeProvider(summary.Provider) == provider &&
+			summary.ActiveBaseURL() != "" && summary.ActiveBaseURL() == cfg.LLMClient.ActiveBaseURL() {
+			summary.SetActiveAPIKey(credential)
+		}
 	}
 	return nil
 }

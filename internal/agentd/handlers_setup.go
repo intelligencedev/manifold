@@ -1,12 +1,13 @@
 package agentd
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
-	"github.com/rs/zerolog/log"
 	yaml "gopkg.in/yaml.v3"
 
 	"manifold/internal/agentd/onboarding"
@@ -42,6 +43,8 @@ func (a *app) setupHandlerDeps() onboarding.Deps {
 }
 
 func (a *app) applySetupComplete(req setupCompleteRequest) error {
+	a.settingsMu.Lock()
+	defer a.settingsMu.Unlock()
 	provider := strings.ToLower(strings.TrimSpace(req.Provider))
 	if provider == "" {
 		provider = strings.ToLower(strings.TrimSpace(a.cfg.LLMClient.Provider))
@@ -73,36 +76,41 @@ func (a *app) applySetupComplete(req setupCompleteRequest) error {
 	model := strings.TrimSpace(req.Model)
 	baseURL := strings.TrimSpace(req.BaseURL)
 
-	a.cfg.LLMClient.Provider = provider
+	draft := *a.cfg
+	draft.LLMClient = cloneSetupLLMClient(a.cfg.LLMClient)
+	draft.LLMClient.Provider = provider
 	pd, _ := config.ProviderDefaults(provider)
-	if isOAuthProvider {
-		a.cfg.LLMClient.SetActiveAPIKey("")
+	if isOAuthProvider || provider != config.NormalizeProvider(a.cfg.LLMClient.Provider) ||
+		(baseURL != "" && baseURL != a.cfg.LLMClient.ActiveBaseURL()) {
+		draft.LLMClient.SetActiveAPIKey("")
 	}
 	switch pd.Backend {
 	case "anthropic":
 		if !isOAuthProvider && apiKey == "" {
 			return fmt.Errorf("apiKey is required for %s", provider)
 		}
-		a.cfg.LLMClient.Anthropic.APIKey = apiKey
+		if !isOAuthProvider {
+			draft.LLMClient.Anthropic.APIKey = apiKey
+		}
 		if model != "" {
-			a.cfg.LLMClient.Anthropic.Model = model
+			draft.LLMClient.Anthropic.Model = model
 		}
 		switch {
 		case baseURL != "":
-			a.cfg.LLMClient.Anthropic.BaseURL = baseURL
+			draft.LLMClient.Anthropic.BaseURL = baseURL
 		case pd.BaseURL != "":
-			a.cfg.LLMClient.Anthropic.BaseURL = pd.BaseURL
+			draft.LLMClient.Anthropic.BaseURL = pd.BaseURL
 		}
 	case "google":
 		if apiKey == "" {
 			return fmt.Errorf("apiKey is required for google")
 		}
-		a.cfg.LLMClient.Google.APIKey = apiKey
+		draft.LLMClient.Google.APIKey = apiKey
 		if model != "" {
-			a.cfg.LLMClient.Google.Model = model
+			draft.LLMClient.Google.Model = model
 		}
 		if baseURL != "" {
-			a.cfg.LLMClient.Google.BaseURL = baseURL
+			draft.LLMClient.Google.BaseURL = baseURL
 		}
 	default: // openai (openai/local/llamacpp)
 		// openai requires a key; local/llamacpp servers usually do not.
@@ -113,68 +121,90 @@ func (a *app) applySetupComplete(req setupCompleteRequest) error {
 		if provider == "llamacpp" && baseURL == "" {
 			return fmt.Errorf("baseURL is required for llamacpp")
 		}
-		if apiKey != "" {
-			a.cfg.LLMClient.OpenAI.APIKey = apiKey
+		if apiKey != "" && !isOAuthProvider {
+			draft.LLMClient.OpenAI.APIKey = apiKey
 		}
 		if model != "" {
-			a.cfg.LLMClient.OpenAI.Model = model
+			draft.LLMClient.OpenAI.Model = model
 		}
 		switch {
 		case baseURL != "":
-			a.cfg.LLMClient.OpenAI.BaseURL = baseURL
+			draft.LLMClient.OpenAI.BaseURL = baseURL
 		case pd.BaseURL != "":
-			a.cfg.LLMClient.OpenAI.BaseURL = pd.BaseURL
+			draft.LLMClient.OpenAI.BaseURL = pd.BaseURL
 		}
 		if provider == "local" {
-			a.cfg.LLMClient.OpenAI.API = "completions"
+			draft.LLMClient.OpenAI.API = "completions"
 		} else if pd.API != "" {
-			a.cfg.LLMClient.OpenAI.API = pd.API
+			draft.LLMClient.OpenAI.API = pd.API
 		}
 	}
-	applyProviderDefaultExtraParams(a.cfg, provider)
-	seedDependentLLMClients(a.cfg)
+	// The provider default can also change the endpoint when the request
+	// omits baseURL. Never carry a credential across that boundary.
+	if apiKey == "" && draft.LLMClient.ActiveBaseURL() != a.cfg.LLMClient.ActiveBaseURL() {
+		draft.LLMClient.SetActiveAPIKey("")
+	}
+	applyProviderDefaultExtraParams(&draft, provider)
+	seedDependentLLMClients(&draft)
 
 	if req.MemoryEnabled != nil {
-		a.cfg.Memory.Enabled = *req.MemoryEnabled
-		a.cfg.MemoryConfigured = true
-		a.cfg.EvolvingMemory.Enabled = *req.MemoryEnabled
-		a.cfg.BeliefMemory.Enabled = *req.MemoryEnabled
-		a.cfg.Magma.Enabled = *req.MemoryEnabled
+		draft.Memory.Enabled = *req.MemoryEnabled
+		draft.MemoryConfigured = true
+		draft.EvolvingMemory.Enabled = *req.MemoryEnabled
+		draft.BeliefMemory.Enabled = *req.MemoryEnabled
+		draft.Magma.Enabled = *req.MemoryEnabled
 	}
 
 	// Single embedding endpoint, applied whether or not memory is on: retrieval,
 	// transit, and other lanes can use embeddings independently of memory.
-	if strings.TrimSpace(req.EmbedAPIKey) != "" {
-		a.cfg.Embedding.APIKey = strings.TrimSpace(req.EmbedAPIKey)
-	} else if provider == "openai" && strings.TrimSpace(a.cfg.LLMClient.OpenAI.APIKey) != "" {
-		// Convenience: reuse the OpenAI key for the OpenAI embedding endpoint.
-		a.cfg.Embedding.APIKey = a.cfg.LLMClient.OpenAI.APIKey
+	if draft.Embedding.APIKeySecret == "" && draft.Embedding.APIKey == a.cfg.LLMClient.ActiveAPIKey() {
+		draft.Embedding.APIKey = ""
 	}
-	if strings.TrimSpace(req.EmbedBaseURL) != "" {
-		a.cfg.Embedding.BaseURL = strings.TrimSpace(req.EmbedBaseURL)
+	if endpoint := strings.TrimSpace(req.EmbedBaseURL); endpoint != "" && endpoint != draft.Embedding.BaseURL {
+		draft.Embedding.BaseURL = endpoint
+		draft.Embedding.APIKey = ""
+		draft.Embedding.APIKeySecret = ""
+	}
+	if key := strings.TrimSpace(req.EmbedAPIKey); key != "" {
+		draft.Embedding.APIKey = key
+		draft.Embedding.APIKeySecret = ""
+	} else if provider == "openai" && draft.Embedding.APIKeySecret == "" && draft.Embedding.APIKey == "" && draft.Embedding.BaseURL != "" &&
+		strings.TrimRight(draft.Embedding.BaseURL, "/") == strings.TrimRight(draft.LLMClient.ActiveBaseURL(), "/") {
+		draft.Embedding.APIKey = draft.LLMClient.ActiveAPIKey()
 	}
 	if strings.TrimSpace(req.EmbedModel) != "" {
-		a.cfg.Embedding.Model = strings.TrimSpace(req.EmbedModel)
+		draft.Embedding.Model = strings.TrimSpace(req.EmbedModel)
 	}
 
-	if err := a.persistPrimaryCredential(); err != nil {
-		return fmt.Errorf("persist encrypted credential: %w", err)
-	}
-	if err := persistPrimaryLLMConfig(a.cfg, a.primaryCredentialStore == nil); err != nil {
-		return fmt.Errorf("persist config: %w", err)
-	}
-
-	// Hot-reload primary LLM used by chat/orchestrator when possible.
+	next := a.llm
 	if a.httpClient != nil {
-		llm, err := a.buildProvider(a.cfg.LLMClient)
+		built, err := a.buildProvider(draft.LLMClient)
 		if err != nil {
-			log.Warn().Err(err).Msg("setup: failed to rebuild llm provider; restart may be required")
-		} else {
-			a.llm = llm
-			if a.engine != nil {
-				a.engine.LLM = llm
-				a.engine.Model = resolveLLMClientModel(a.cfg.LLMClient)
-			}
+			return errors.New("could not prepare the selected provider")
+		}
+		next = built
+	}
+	if err := a.persistSetup(&draft); err != nil {
+		return errors.New("could not save setup. Check storage and credentials before retrying")
+	}
+	// Publish only the fields owned by onboarding. Other subsystems keep
+	// references to the same config object.
+	a.cfg.ConfigPath = draft.ConfigPath
+	a.cfg.LLMClient = draft.LLMClient
+	a.cfg.Summary.LLMClient = draft.Summary.LLMClient
+	a.cfg.Embedding = draft.Embedding
+	if req.MemoryEnabled != nil {
+		a.cfg.Memory.Enabled = draft.Memory.Enabled
+		a.cfg.MemoryConfigured = draft.MemoryConfigured
+		a.cfg.EvolvingMemory.Enabled = draft.EvolvingMemory.Enabled
+		a.cfg.BeliefMemory.Enabled = draft.BeliefMemory.Enabled
+		a.cfg.Magma.Enabled = draft.Magma.Enabled
+	}
+	if a.httpClient != nil {
+		a.llm = next
+		if a.engine != nil {
+			a.engine.LLM = next
+			a.engine.Model = resolveLLMClientModel(draft.LLMClient)
 		}
 	}
 	return nil
@@ -288,7 +318,8 @@ func (a *app) persistPrimaryCredential() error {
 	return a.primaryCredentialStore.Save(a.cfg.LLMClient.Provider, credential)
 }
 
-func persistPrimaryLLMConfig(cfg *config.Config, persistPrimaryAPIKey bool) error {
+func (a *app) persistSetup(cfg *config.Config) error {
+	persistPrimaryAPIKey := a.primaryCredentialStore == nil
 	if cfg == nil {
 		return fmt.Errorf("nil config")
 	}
@@ -299,7 +330,11 @@ func persistPrimaryLLMConfig(cfg *config.Config, persistPrimaryAPIKey bool) erro
 
 	root := map[string]any{}
 	if b, err := os.ReadFile(path); err == nil {
-		_ = yaml.Unmarshal(b, &root)
+		if err := yaml.Unmarshal(b, &root); err != nil || root == nil {
+			return errors.New("existing settings are invalid and were left unchanged")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return errors.New("cannot read existing settings")
 	}
 
 	setNestedMapValue(root, []string{"llm_client", "provider"}, cfg.LLMClient.Provider)
@@ -355,7 +390,13 @@ func persistPrimaryLLMConfig(cfg *config.Config, persistPrimaryAPIKey bool) erro
 		}
 	}
 
-	setNestedMapValue(root, []string{"summary", "llm_client"}, cfg.Summary.LLMClient)
+	summary := cfg.Summary.LLMClient
+	if !persistPrimaryAPIKey {
+		summary.OpenAI.APIKey = ""
+		summary.Google.APIKey = ""
+		summary.Anthropic.APIKey = ""
+	}
+	setNestedMapValue(root, []string{"summary", "llm_client"}, summary)
 	setNestedMapValue(root, []string{"memory", "specialists"}, cfg.Memory.Specialists)
 	setNestedMapValue(root, []string{"memory", "instructions"}, cfg.Memory.Instructions)
 
@@ -363,12 +404,14 @@ func persistPrimaryLLMConfig(cfg *config.Config, persistPrimaryAPIKey bool) erro
 	// The embedding endpoint is persisted regardless of memory: memory is only
 	// one of its consumers, and gating the write silently discarded an endpoint
 	// the operator had already configured.
+	deleteNestedMapValue(root, []string{"embedding", "apiKey"})
+	deleteNestedMapValue(root, []string{"embedding", "apiKeySecret"})
 	// When a named secret owns the key, cfg.Embedding.APIKey holds the resolved
 	// plaintext; persist only the reference so the secret is never written out.
 	if secret := strings.TrimSpace(cfg.Embedding.APIKeySecret); secret != "" {
 		setNestedMapValue(root, []string{"embedding", "apiKeySecret"}, secret)
 		setNestedMapValue(root, []string{"embedding", "apiKey"}, "")
-	} else if cfg.Embedding.APIKey != "" && (persistPrimaryAPIKey || cfg.Embedding.APIKey != cfg.LLMClient.ActiveAPIKey()) {
+	} else if cfg.Embedding.APIKey != "" && (persistPrimaryAPIKey || (cfg.Embedding.APIKey != cfg.LLMClient.ActiveAPIKey() && cfg.Embedding.APIKey != a.cfg.LLMClient.ActiveAPIKey())) {
 		setNestedMapValue(root, []string{"embedding", "apiKey"}, cfg.Embedding.APIKey)
 	}
 	if cfg.Embedding.BaseURL != "" {
@@ -385,9 +428,49 @@ func persistPrimaryLLMConfig(cfg *config.Config, persistPrimaryAPIKey bool) erro
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, b, 0o644); err != nil {
+	file, err := os.CreateTemp(filepath.Dir(path), ".setup-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if _, err = file.Write(b); err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err != nil || closeErr != nil {
+		return errors.Join(err, closeErr)
+	}
+	if err := commitSetup(a.primaryCredentialStore, cfg.LLMClient, func() error { return os.Rename(file.Name(), path) }); err != nil {
 		return err
 	}
 	cfg.ConfigPath = path
+	return nil
+}
+
+// Restore the old credential if publication fails after a successful save.
+// This legacy pair of files cannot guarantee rollback across process loss.
+func commitSetup(store PrimaryCredentialStore, client config.LLMClientConfig, publish func() error) error {
+	provider, key := client.Provider, client.ActiveAPIKey()
+	if store == nil || key == "" || providerauth.IsOAuthProvider(provider) {
+		return publish()
+	}
+	prior, found, err := store.LoadCredential(provider)
+	if err != nil {
+		return errors.New("cannot read the existing provider credential")
+	}
+	if err := store.Save(provider, key); err != nil {
+		return errors.New("could not store the provider credential")
+	}
+	if err := publish(); err != nil {
+		var restore error
+		if found {
+			restore = store.SaveCredential(provider, prior)
+		} else {
+			restore = store.DeleteCredential(provider)
+		}
+		if restore != nil {
+			return errors.New("settings save failed and the previous credential could not be restored")
+		}
+		return err
+	}
 	return nil
 }

@@ -18,7 +18,16 @@ vi.mock("@/api/client", () => ({
     },
   ]),
   fetchTokenMetrics: async () => ({ source: "none", models: [] }),
-  fetchTraceMetrics: async () => ({ source: "none", traces: [] }),
+  fetchTraceMetrics: async () => ({
+    source: "local",
+    traces: [
+      { name: "Total only", totalTokens: 120 },
+      { name: "Partial", promptTokens: 3 },
+      { name: "Complete", promptTokens: 15, completionTokens: 0 },
+      { name: "Zero", totalTokens: 0 },
+      { name: "Unavailable" },
+    ].map((trace) => ({ ...trace, status: "ok", timestamp: 100 })),
+  }),
   fetchLogMetrics: async () => ({ source: "none", logs: [] }),
   fetchMemoryMetrics: async () => ({ source: "none" }),
 }));
@@ -63,6 +72,23 @@ describe("Overview", () => {
       wrapper.find("[draggable=true],.vue-resizable-handle").exists(),
     ).toBe(false);
     expect(localStorage.getItem(storageKey)).toBe(value);
+  });
+
+  it("does not invent missing trace token counts", async () => {
+    const wrapper = mount(OverviewView);
+    await flushPromises();
+    const labels = wrapper
+      .get('[data-panel="traces"]')
+      .findAll("p")
+      .map((element) => element.text())
+      .filter((text) => /tokens|prompt|completion/i.test(text));
+    expect(labels).toEqual([
+      "120 tokens",
+      "3 prompt",
+      "15 tokens · 15 prompt / 0 completion",
+      "0 tokens",
+      "Tokens not reported",
+    ]);
   });
 
   it("distinguishes failed requests from a measured zero", async () => {

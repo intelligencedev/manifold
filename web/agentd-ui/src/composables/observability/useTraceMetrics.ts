@@ -1,6 +1,6 @@
 import { computed, type Ref } from "vue";
 import { keepPreviousData, useQuery } from "@tanstack/vue-query";
-import { fetchTraceMetrics } from "@/api/client";
+import { fetchTraceMetrics, type TraceMetricRow } from "@/api/client";
 import { type MetricsTimeRangeValue } from "@/composables/observability/useTokenMetrics";
 
 export interface TraceDisplayRow {
@@ -40,16 +40,13 @@ export function useTraceMetrics(selectedRange: Ref<MetricsTimeRangeValue>) {
       .slice()
       .sort((a, b) => Number(b.timestamp ?? 0) - Number(a.timestamp ?? 0))
       .map((trace, idx) => {
-        const prompt = Number(trace.promptTokens ?? 0);
-        const completion = Number(trace.completionTokens ?? 0);
-        const total = Number(trace.totalTokens ?? prompt + completion);
         return {
           key: trace.traceId || `${trace.name}-${trace.timestamp}-${idx}`,
           name: trace.name || "LLM trace",
           modelLabel: trace.model || "unknown model",
           status: trace.status || "ok",
           durationLabel: formatDuration(trace.durationMillis),
-          tokenLabel: formatTokenLabel(prompt, completion, total),
+          tokenLabel: formatTokenLabel(trace),
           timeLabel: formatTimestamp(trace.timestamp),
           timestamp: Number(trace.timestamp ?? 0),
         };
@@ -80,11 +77,17 @@ function formatTimestamp(seconds?: number): string {
   return timeFormatter.format(new Date(seconds * 1000));
 }
 
-function formatTokenLabel(
-  prompt: number,
-  completion: number,
-  total: number,
-): string {
-  if (total <= 0) return "Tokens not reported";
-  return `${numberFormatter.format(total)} tokens · ${numberFormatter.format(prompt)} prompt / ${numberFormatter.format(completion)} completion`;
+function formatTokenLabel(trace: TraceMetricRow): string {
+  const { promptTokens: prompt, completionTokens: completion } = trace;
+  const split: string[] = [];
+  if (prompt != null) split.push(`${numberFormatter.format(prompt)} prompt`);
+  if (completion != null) {
+    split.push(`${numberFormatter.format(completion)} completion`);
+  }
+  const total =
+    trace.totalTokens ??
+    (prompt != null && completion != null ? prompt + completion : undefined);
+  if (total == null) return split.join(" / ") || "Tokens not reported";
+  const label = `${numberFormatter.format(total)} tokens`;
+  return split.length ? `${label} · ${split.join(" / ")}` : label;
 }

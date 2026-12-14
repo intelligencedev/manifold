@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"reflect"
+	"regexp"
 	"strings"
 	"time"
 
@@ -24,11 +25,36 @@ type LLMRequestSnapshot struct {
 	CreatedAt        time.Time
 }
 
-// CanCaptureRequest applies the same browser privacy boundary to engine
-// snapshots and provider adapters, including resumed history.
+const MaxRequestCaptureBytes = 4 << 20
+
+// CanCaptureRequest checks both engine snapshots and provider calls before
+// any application copy or fingerprint is made, including resumed history.
 func CanCaptureRequest(ctx context.Context, msgs []llm.Message) bool {
-	return !browser.Used(ctx) && !hasBrowserHistory(msgs)
+	if ctx.Err() != nil || browser.Used(ctx) || len(msgs) > 4096 {
+		return false
+	}
+	remaining := MaxRequestCaptureBytes
+	for _, m := range msgs {
+		remaining -= len(m.Content)
+		if remaining < 0 || len(m.Images) > 0 || len(m.Videos) > 0 || m.BrowserEvidence {
+			return false
+		}
+		if strings.Contains(m.Content, ":") {
+			if inlineCaptureMedia.MatchString(m.Content) {
+				return false
+			}
+		}
+		for _, call := range m.ToolCalls {
+			remaining -= len(call.Args)
+			if remaining < 0 || inlineCaptureMedia.Match(call.Args) {
+				return false
+			}
+		}
+	}
+	return !hasBrowserHistory(msgs)
 }
+
+var inlineCaptureMedia = regexp.MustCompile(`(?i)data:(image|video|audio)/`)
 
 func (e *Engine) emitLLMRequest(ctx context.Context, msgs []llm.Message, schemas []llm.ToolSchema, model string) string {
 	var rendered []memory.RenderedPassage

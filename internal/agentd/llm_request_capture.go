@@ -117,8 +117,8 @@ func (r *llmRequestCaptureRecorder) captureProviderCall(ctx context.Context, msg
 	model = strings.TrimSpace(firstNonEmptyString(model, r.defaultModel))
 	r.storeSnapshot(ctx, agent.LLMRequestSnapshot{
 		ID:               uuid.NewString(),
-		Messages:         cloneLLMMessagesForCapture(msgs),
-		Tools:            cloneToolSchemasForCapture(tools),
+		Messages:         msgs,
+		Tools:            tools,
 		Model:            model,
 		Provider:         r.providerName,
 		InputTokens:      r.countMessagesTokens(ctx, msgs),
@@ -156,7 +156,7 @@ func (r *llmRequestCaptureRecorder) storeSnapshot(ctx context.Context, snapshot 
 	payload, err := buildLLMRequestPayload(snapshot)
 	if err != nil {
 		r.releaseFingerprint(fingerprint, snapshot.ID)
-		log.Error().Err(err).Str("session", r.cfg.SessionID).Msg("build_llm_request_payload")
+		log.Error().Msg("build_llm_request_payload")
 		return
 	}
 	req := persist.LLMRequest{
@@ -177,9 +177,11 @@ func (r *llmRequestCaptureRecorder) storeSnapshot(ctx context.Context, snapshot 
 		Redacted:            true,
 		CreatedAt:           snapshot.CreatedAt,
 	}
-	if err := r.cfg.Store.AppendLLMRequest(context.Background(), req); err != nil {
+	saveCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := r.cfg.Store.AppendLLMRequest(saveCtx, req); err != nil {
 		r.releaseFingerprint(fingerprint, snapshot.ID)
-		log.Error().Err(err).Str("session", r.cfg.SessionID).Str("request_id", snapshot.ID).Msg("store_llm_request")
+		log.Error().Msg("store_llm_request")
 	}
 }
 
@@ -189,7 +191,7 @@ func (r *llmRequestCaptureRecorder) reserveFingerprint(fingerprint string, reque
 	if r.captured == nil {
 		r.captured = map[string]string{}
 	}
-	if _, ok := r.captured[fingerprint]; ok {
+	if _, ok := r.captured[fingerprint]; ok || len(r.captured) >= 256 {
 		return false
 	}
 	r.captured[fingerprint] = requestID
@@ -264,90 +266,27 @@ func llmRequestFingerprint(messages []llm.Message, tools []llm.ToolSchema, model
 	return hex.EncodeToString(sum[:])
 }
 
-func cloneLLMMessagesForCapture(msgs []llm.Message) []llm.Message {
-	out := make([]llm.Message, len(msgs))
-	for i, msg := range msgs {
-		out[i] = msg
-		if len(msg.ToolCalls) > 0 {
-			out[i].ToolCalls = append([]llm.ToolCall(nil), msg.ToolCalls...)
-			for j := range out[i].ToolCalls {
-				if msg.ToolCalls[j].Args != nil {
-					out[i].ToolCalls[j].Args = append([]byte(nil), msg.ToolCalls[j].Args...)
-				}
-			}
-		}
-		if len(msg.Images) > 0 {
-			out[i].Images = append([]llm.GeneratedImage(nil), msg.Images...)
-			for j := range out[i].Images {
-				if msg.Images[j].Data != nil {
-					out[i].Images[j].Data = append([]byte(nil), msg.Images[j].Data...)
-				}
-			}
-		}
-		if len(msg.Videos) > 0 {
-			out[i].Videos = append([]llm.GeneratedVideo(nil), msg.Videos...)
-			for j := range out[i].Videos {
-				if msg.Videos[j].Data != nil {
-					out[i].Videos[j].Data = append([]byte(nil), msg.Videos[j].Data...)
-				}
-			}
-		}
-		if msg.Compaction != nil {
-			compaction := *msg.Compaction
-			out[i].Compaction = &compaction
-		}
-	}
-	return out
-}
-
-func cloneToolSchemasForCapture(schemas []llm.ToolSchema) []llm.ToolSchema {
-	out := make([]llm.ToolSchema, len(schemas))
-	for i, schema := range schemas {
-		out[i] = schema
-		if schema.Parameters != nil {
-			out[i].Parameters = cloneCaptureMap(schema.Parameters)
-		}
-	}
-	return out
-}
-
-func cloneCaptureMap(in map[string]any) map[string]any {
-	out := make(map[string]any, len(in))
-	for k, v := range in {
-		out[k] = cloneCaptureValue(v)
-	}
-	return out
-}
-
-func cloneCaptureValue(value any) any {
-	switch v := value.(type) {
-	case map[string]any:
-		return cloneCaptureMap(v)
-	case []any:
-		out := make([]any, len(v))
-		for i, item := range v {
-			out[i] = cloneCaptureValue(item)
-		}
-		return out
-	case []string:
-		return append([]string(nil), v...)
-	case json.RawMessage:
-		return append(json.RawMessage(nil), v...)
-	case []byte:
-		return append([]byte(nil), v...)
-	default:
-		return v
-	}
-}
-
 func buildLLMRequestPayload(snapshot agent.LLMRequestSnapshot) (json.RawMessage, error) {
+	// Normalize typed schema fields before walking them. A map-only
+	// redactor cannot see nested secrets inside []llm.ToolSchema.
+	raw, err := json.Marshal(snapshot.Tools)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > agent.MaxRequestCaptureBytes {
+		return nil, errors.New("tool schemas exceed inspection budget")
+	}
+	var tools any
+	if err := json.Unmarshal(raw, &tools); err != nil {
+		return nil, err
+	}
 	payload := map[string]any{
-		"model":    snapshot.Model,
+		"model":    redactString(snapshot.Model),
 		"messages": snapshotMessages(snapshot.Messages),
-		"tools":    snapshot.Tools,
+		"tools":    redactValue(tools),
 	}
 	if snapshot.Provider != "" {
-		payload["provider"] = snapshot.Provider
+		payload["provider"] = redactString(snapshot.Provider)
 	}
 	if snapshot.InputTokens > 0 {
 		payload["input_tokens"] = snapshot.InputTokens
@@ -355,7 +294,10 @@ func buildLLMRequestPayload(snapshot agent.LLMRequestSnapshot) (json.RawMessage,
 	if snapshot.MaxContextTokens > 0 {
 		payload["max_context_tokens"] = snapshot.MaxContextTokens
 	}
-	b, err := json.Marshal(redactValue(payload))
+	b, err := json.Marshal(payload)
+	if len(b) > agent.MaxRequestCaptureBytes {
+		return nil, errors.New("request exceeds inspection budget")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -368,6 +310,9 @@ func snapshotMessages(messages []llm.Message) []map[string]any {
 		m := map[string]any{
 			"role":    msg.Role,
 			"content": redactString(msg.Content),
+		}
+		if msg.Role == "tool" {
+			m["content"] = "[TOOL OUTPUT OMITTED]"
 		}
 		if msg.ToolID != "" {
 			m["tool_id"] = msg.ToolID
@@ -394,7 +339,7 @@ func redactJSONBytes(raw []byte) any {
 	}
 	var value any
 	if err := json.Unmarshal(raw, &value); err != nil {
-		return redactString(string(raw))
+		return "[INVALID ARGUMENTS OMITTED]"
 	}
 	return redactValue(value)
 }
@@ -425,8 +370,8 @@ func redactValue(value any) any {
 }
 
 func isSecretKey(key string) bool {
-	k := strings.ToLower(strings.TrimSpace(key))
-	secretMarkers := []string{"api_key", "apikey", "authorization", "password", "passwd", "secret", "token", "credential", "private_key", "access_key"}
+	k := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(key)), "-", "_")
+	secretMarkers := []string{"api_key", "apikey", "authorization", "password", "passwd", "secret", "token", "credential", "private_key", "access_key", "cookie", "bearer"}
 	for _, marker := range secretMarkers {
 		if strings.Contains(k, marker) {
 			return true
@@ -436,6 +381,8 @@ func isSecretKey(key string) bool {
 }
 
 var secretValuePatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)("(?:api[_-]?key|password|passwd|authorization|cookie|token|access_token|refresh_token|secret|credential)"\s*:\s*)"(?:[^"\\]|\\.)*"`),
+	regexp.MustCompile(`(?i)(bearer\s+)[^\s,;}"]+`),
 	regexp.MustCompile(`(?i)(authorization\s*[:=]\s*)(bearer\s+)?[^\s,;}]+`),
 	regexp.MustCompile(`(?i)(api[_-]?key\s*[:=]\s*)[^\s,;}]+`),
 	regexp.MustCompile(`(?i)(password\s*[:=]\s*)[^\s,;}]+`),

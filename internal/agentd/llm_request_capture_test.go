@@ -1,16 +1,23 @@
 package agentd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/agent"
 	"manifold/internal/durable"
 	"manifold/internal/llm"
+	persist "manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 )
 
@@ -306,4 +313,70 @@ func TestRequestCaptureSkipsPrivateObservationsAtBothBoundaries(t *testing.T) {
 	records, err = store.ListLLMRequestsForMessage(ctx, nil, "private", "assistant")
 	require.NoError(t, err)
 	require.Len(t, records, 1)
+}
+
+type checkingCaptureStore struct {
+	persist.LLMRequestStore
+	attempts   int
+	bounded    bool
+	firstError error
+}
+
+func (s *checkingCaptureStore) AppendLLMRequest(ctx context.Context, _ persist.LLMRequest) error {
+	s.attempts++
+	_, s.bounded = ctx.Deadline()
+	if s.attempts == 1 {
+		return s.firstError
+	}
+	return nil
+}
+
+func TestCaptureFailureDoesNotDiscloseOrBlockRetry(t *testing.T) {
+	var logs bytes.Buffer
+	original := log.Logger
+	log.Logger = zerolog.New(&logs)
+	defer func() { log.Logger = original }()
+	store := &checkingCaptureStore{firstError: errors.New("marker-private-provider")}
+	engine := &agent.Engine{LLM: &llmCaptureBoundaryProvider{}}
+	attachLLMRequestCapture(engine, llmRequestCaptureConfig{Store: store, SessionID: "marker-session", MessageID: "m", RunID: "r"})
+	for range 3 {
+		out, err := engine.LLM.Chat(t.Context(), []llm.Message{{Role: "user", Content: "marker-prompt"}}, nil, "model")
+		require.NoError(t, err)
+		require.Equal(t, "ok", out.Content)
+	}
+	require.Equal(t, 2, store.attempts)
+	require.NotContains(t, logs.String(), "marker-")
+	require.Contains(t, logs.String(), "store_llm_request")
+	require.True(t, store.bounded)
+}
+
+func TestRequestCaptureSkipsMediaAndOversize(t *testing.T) {
+	store := new(checkingCaptureStore)
+	eng := &agent.Engine{LLM: &llmCaptureBoundaryProvider{}}
+	attachLLMRequestCapture(eng, llmRequestCaptureConfig{Store: store, SessionID: "s", MessageID: "m", RunID: "r"})
+	for _, msg := range []llm.Message{
+		{Role: "user", Content: "private", Images: []llm.GeneratedImage{{Data: []byte("image-marker")}}},
+		{Role: "user", Videos: []llm.GeneratedVideo{{Data: []byte("video-marker")}}},
+		{Role: "user", Content: "data:image/png;base64,c2VjcmV0"},
+		{Role: "user", Content: strings.Repeat("z", 5<<20)},
+	} {
+		_, err := eng.LLM.Chat(t.Context(), []llm.Message{msg}, nil, "model")
+		require.NoError(t, err)
+		eng.OnLLMRequest(agent.LLMRequestSnapshot{Messages: []llm.Message{msg}})
+	}
+	require.Zero(t, store.attempts)
+}
+
+func TestRequestPayloadRedactsTypedAndMalformedContent(t *testing.T) {
+	tool := llm.ToolSchema{Name: "fixture", Parameters: map[string]any{"nested": []map[string]string{{"api-key": "marker-key"}}}}
+	payload, err := buildLLMRequestPayload(agent.LLMRequestSnapshot{InputTokens: 23, Tools: []llm.ToolSchema{tool}, Messages: []llm.Message{
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "one", Name: "fixture", Args: json.RawMessage(`{"incomplete":"marker-malformed`)}}},
+		{Role: "tool", Content: "marker-command-output"},
+		{Role: "user", Content: `{"password":"marker-password"}`},
+	}})
+	require.NoError(t, err)
+	require.NotContains(t, string(payload), "marker-")
+	require.Contains(t, string(payload), `"input_tokens":23`)
+	require.Contains(t, string(payload), "fixture")
+	require.Equal(t, "marker-key", tool.Parameters["nested"].([]map[string]string)[0]["api-key"])
 }

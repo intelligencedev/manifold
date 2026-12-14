@@ -90,29 +90,35 @@ func LoadedToolNames(payload []byte) []string {
 	return names
 }
 
+// Schemas describes the tools Dispatch will run. An extra replaces a base tool
+// of the same name in place, so the order the provider caches stays stable.
 func (r *overlayRegistry) Schemas() []llm.ToolSchema {
 	baseSchemas := r.base.Schemas()
 	known := make(map[string]bool, len(baseSchemas)+len(r.extra))
 	out := make([]llm.ToolSchema, 0, len(baseSchemas)+len(r.extra))
 	for _, schema := range baseSchemas {
 		known[schema.Name] = true
+		if extra := r.extra[schema.Name]; extra != nil {
+			schema = overlaySchema(schema.Name, extra)
+		}
 		out = append(out, schema)
 	}
 	for _, name := range r.order {
-		extra := r.extra[name]
-		if extra == nil || known[name] {
-			continue
+		if !known[name] {
+			out = append(out, overlaySchema(name, r.extra[name]))
 		}
-		schema := EnsureToolSchemaTitle(extra.JSONSchema(), name)
-		schema = addCommonWarppIO(schema)
-		out = append(out, llm.ToolSchema{
-			Name:        name,
-			Title:       strFrom(schema["title"]),
-			Description: strFrom(schema["description"]),
-			Parameters:  mapFrom(schema["parameters"]),
-		})
 	}
 	return out
+}
+
+func overlaySchema(name string, extra Tool) llm.ToolSchema {
+	schema := addCommonWarppIO(EnsureToolSchemaTitle(extra.JSONSchema(), name))
+	return llm.ToolSchema{
+		Name:        name,
+		Title:       strFrom(schema["title"]),
+		Description: strFrom(schema["description"]),
+		Parameters:  mapFrom(schema["parameters"]),
+	}
 }
 
 func (r *overlayRegistry) ToolTitle(name string) string {

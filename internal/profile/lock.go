@@ -72,7 +72,7 @@ func Claim(ctx context.Context, dir string) (*Lock, error) {
 		if err != nil {
 			return nil, fmt.Errorf("check profile owner: %w", err)
 		}
-		if err := probe.Close(); err != nil {
+		if err := unlockAndClose(probe); err != nil {
 			return nil, fmt.Errorf("check profile owner: %w", err)
 		}
 		select {
@@ -115,7 +115,7 @@ func (l *Lock) markClosing() error {
 	if l.ready == nil {
 		return nil
 	}
-	err := l.ready.Close()
+	err := unlockAndClose(l.ready)
 	l.ready = nil
 	return err
 }
@@ -129,7 +129,7 @@ func (l *Lock) Release() error {
 		return nil
 	}
 	readyErr := l.markClosing()
-	ownerErr := l.owner.Close()
+	ownerErr := unlockAndClose(l.owner)
 	l.owner = nil
 	return errors.Join(readyErr, ownerErr)
 }
@@ -152,4 +152,11 @@ func openLocked(path string, mode lockMode) (*os.File, error) {
 		return nil, err
 	}
 	return file, nil
+}
+
+// unlockAndClose unlocks explicitly: while this process starts another program,
+// the child briefly holds a copy of the file, which would keep the lock past
+// Close.
+func unlockAndClose(file *os.File) error {
+	return errors.Join(unlockFile(file), file.Close())
 }

@@ -21,3 +21,7 @@ func lockFile(file *os.File, mode lockMode) error {
 	}
 	return err
 }
+
+func unlockFile(file *os.File) error {
+	return windows.UnlockFileEx(windows.Handle(file.Fd()), 0, 1, 0, new(windows.Overlapped))
+}

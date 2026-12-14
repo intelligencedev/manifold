@@ -31,3 +31,11 @@ func lockFile(file *os.File, mode lockMode) error {
 		}
 	}
 }
+
+func unlockFile(file *os.File) error {
+	for {
+		if err := unix.Flock(int(file.Fd()), unix.LOCK_UN); !errors.Is(err, unix.EINTR) {
+			return err
+		}
+	}
+}

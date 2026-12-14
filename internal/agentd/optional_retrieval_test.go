@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"manifold/internal/agent/memory/belief"
-	"manifold/internal/agent/memory/decision"
 	"manifold/internal/config"
 
 	"github.com/stretchr/testify/require"
@@ -35,7 +34,6 @@ func TestRetrievalStartupStaysOffline(t *testing.T) {
 		if !enabled {
 			a := &app{cfg: cfg}
 			require.Nil(t, a.newBeliefDistiller().(belief.SimpleDistiller).Embed)
-			require.Nil(t, a.newDecisionDistiller().(decision.SimpleDistiller).Embed)
 			_, err := newZeroMemEmbedder(cfg.Embedding).Embed(t.Context(), []string{"private-memory"})
 			require.NoError(t, err)
 			require.Zero(t, requests.Load())

@@ -15,7 +15,6 @@ type LLMDistillerConfig struct {
 	Model                  string
 	MaxCandidates          int
 	MinCandidateConfidence float64
-	Embed                  EmbedFunc
 }
 
 // LLMDistiller extracts decision candidates with a strict JSON payload.
@@ -95,17 +94,6 @@ func (d LLMDistiller) DistillWithAudit(ctx context.Context, input DistillationIn
 		result.Audit = append(result.Audit, record)
 		if ok {
 			result.Candidates = append(result.Candidates, candidate)
-		}
-	}
-	if d.Config.Embed != nil && len(result.Candidates) > 0 {
-		texts := make([]string, 0, len(result.Candidates))
-		for _, candidate := range result.Candidates {
-			texts = append(texts, candidate.Statement)
-		}
-		if embeddings, err := d.Config.Embed(ctx, texts); err == nil && len(embeddings) == len(result.Candidates) {
-			for i := range result.Candidates {
-				result.Candidates[i].Metadata["embedding"] = "attached"
-			}
 		}
 	}
 	return result, nil

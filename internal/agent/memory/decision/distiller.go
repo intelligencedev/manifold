@@ -12,9 +12,6 @@ const (
 	maxCandidateConfidence = 0.90
 )
 
-// EmbedFunc embeds candidate statements for semantic search.
-type EmbedFunc func(ctx context.Context, texts []string) ([][]float32, error)
-
 // ArtifactRef is the bounded artifact context offered to decision distillers.
 type ArtifactRef struct {
 	ID         string `json:"id"`
@@ -54,12 +51,10 @@ type AuditDistiller interface {
 }
 
 // SimpleDistiller records an explicit decision only when the episode text looks decision-like.
-type SimpleDistiller struct {
-	Embed EmbedFunc
-}
+type SimpleDistiller struct{}
 
 // Distill returns at most one conservative candidate from explicit decision language.
-func (d SimpleDistiller) Distill(ctx context.Context, input DistillationInput) ([]Candidate, error) {
+func (SimpleDistiller) Distill(_ context.Context, input DistillationInput) ([]Candidate, error) {
 	statement := explicitDecisionStatement(input)
 	if statement == "" {
 		return nil, nil
@@ -95,11 +90,6 @@ func (d SimpleDistiller) Distill(ctx context.Context, input DistillationInput) (
 			Polarity:   EvidencePolarityFor,
 			Note:       strings.TrimSpace(artifact.Title),
 		})
-	}
-	if d.Embed != nil {
-		if embeddings, err := d.Embed(ctx, []string{statement}); err == nil && len(embeddings) == 1 {
-			candidate.Metadata["embedding"] = "attached"
-		}
 	}
 	return []Candidate{candidate}, nil
 }

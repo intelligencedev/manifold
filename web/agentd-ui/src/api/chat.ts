@@ -186,18 +186,22 @@ export async function fetchChatMessages(
 export async function fetchChatLLMRequests(
   sessionId: string,
   messageId: string,
+  signal?: AbortSignal,
 ): Promise<ChatLLMRequestSummary[]> {
   const { data } = await apiClient.get<ChatLLMRequestSummary[]>(
     `/chat/sessions/${encodeURIComponent(sessionId)}/llm-requests/${encodeURIComponent(messageId)}`,
+    { signal },
   );
   return data;
 }
 
 export async function fetchLLMRequestContext(
   requestId: string,
+  signal?: AbortSignal,
 ): Promise<ChatLLMRequestContext> {
   const { data } = await apiClient.get<ChatLLMRequestContext>(
     `/llm-requests/${encodeURIComponent(requestId)}/context`,
+    { signal },
   );
   return data;
 }

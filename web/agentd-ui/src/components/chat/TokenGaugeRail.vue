@@ -120,6 +120,21 @@ const title = computed(() => {
       `${segmentLabels[segment.kind]}: ${formatNumber(segment.tokens)}`,
     );
   }
+  const estimates = metrics.requestTokenEstimates;
+  if (estimates) {
+    for (const [key, label] of [
+      ["images", "image"],
+      ["tool_schemas", "tool schema"],
+      ["tool_arguments", "tool argument"],
+      ["fresh_tool_results", "fresh tool result"],
+      ["replayed_tool_results", "replayed tool result"],
+      ["saved_tool_result_tokens", "saved tool result"],
+    ] as const) {
+      const tokens = estimates[key];
+      if (tokens !== undefined)
+        lines.push(`Estimated ${label} tokens ${formatNumber(tokens)}`);
+    }
+  }
   return lines.join("\n");
 });
 
@@ -147,6 +162,7 @@ function trimFixed(value: number) {
     :class="[statusClass, variantClass]"
     :style="gaugeStyle"
     :title="title"
+    :aria-valuetext="title"
     role="meter"
     :aria-valuenow="metrics?.inputTokens ?? 0"
     :aria-valuemin="0"

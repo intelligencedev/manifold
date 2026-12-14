@@ -521,6 +521,7 @@ export function useChatViewController() {
   });
 
   watch(activeSessionId, (sessionId) => {
+    contextInspector.close();
     commandPolicyDisableError.value = "";
     if (sessionId) {
       void chat.loadMessagesFromServer(sessionId);
@@ -556,6 +557,7 @@ export function useChatViewController() {
   });
 
   onBeforeUnmount(() => {
+    contextInspector.close();
     if (pulseRefreshTimer) clearInterval(pulseRefreshTimer);
     responseTimers.stopAllResponseTimers();
     stopCockpitTimelineLiveUpdates();

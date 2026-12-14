@@ -158,6 +158,7 @@ export function contextMetricsFromEvent(
     ),
     willSummarize:
       event.will_summarize === true || event.willSummarize === true,
+    requestTokenEstimates: event.request_token_estimates,
     segments: parseContextMetricSegments(event.segments),
   };
 }

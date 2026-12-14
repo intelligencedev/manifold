@@ -16,45 +16,74 @@ export function useContextInspector() {
   const contextLoading = ref(false);
   const error = ref("");
 
+  let listRequest: AbortController | undefined;
+  let detailRequest: AbortController | undefined;
+
   async function inspect(nextSessionId: string, nextMessageId: string) {
+    close();
+    const request = new AbortController();
+    listRequest = request;
     sessionId.value = nextSessionId;
     messageId.value = nextMessageId;
     open.value = true;
     loading.value = true;
-    error.value = "";
-    requests.value = [];
-    selectedRequestId.value = "";
-    selectedContext.value = null;
+
     try {
-      const list = await fetchChatLLMRequests(nextSessionId, nextMessageId);
+      const list = await fetchChatLLMRequests(
+        nextSessionId,
+        nextMessageId,
+        request.signal,
+      );
+      if (request.signal.aborted) return;
       requests.value = list;
       if (list.length) {
         await selectRequest(list[0].id);
       }
     } catch (err) {
-      error.value = errorMessage(err, "Failed to load LLM requests.");
+      if (!request.signal.aborted)
+        error.value = errorMessage(err, "Failed to load LLM requests.");
     } finally {
-      loading.value = false;
+      if (!request.signal.aborted) loading.value = false;
     }
   }
 
   async function selectRequest(requestId: string) {
-    if (!requestId || selectedRequestId.value === requestId) return;
+    if (
+      !open.value ||
+      !requests.value.some((r) => r.id === requestId) ||
+      (selectedRequestId.value === requestId && !error.value)
+    )
+      return;
+    detailRequest?.abort();
+    const request = new AbortController();
+    detailRequest = request;
     selectedRequestId.value = requestId;
     selectedContext.value = null;
     contextLoading.value = true;
     error.value = "";
     try {
-      selectedContext.value = await fetchLLMRequestContext(requestId);
+      const detail = await fetchLLMRequestContext(requestId, request.signal);
+      if (!request.signal.aborted) selectedContext.value = detail;
     } catch (err) {
-      error.value = errorMessage(err, "Failed to load request context.");
+      if (!request.signal.aborted)
+        error.value = errorMessage(err, "Failed to load request context.");
     } finally {
-      contextLoading.value = false;
+      if (!request.signal.aborted) contextLoading.value = false;
     }
   }
 
   function close() {
-    open.value = false;
+    listRequest?.abort();
+    detailRequest?.abort();
+    listRequest = detailRequest = undefined;
+    sessionId.value =
+      messageId.value =
+      selectedRequestId.value =
+      error.value =
+        "";
+    requests.value = [];
+    selectedContext.value = null;
+    contextLoading.value = loading.value = open.value = false;
   }
 
   return {

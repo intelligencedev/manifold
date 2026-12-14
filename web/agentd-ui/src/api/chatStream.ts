@@ -3,6 +3,7 @@ export { extractEventPayload } from "./chatFrames";
 import { apiClient } from "./clientCore";
 import { fetchDesktopStream } from "@/api/desktopStream";
 import type {
+  RequestTokenEstimates,
   ChatContextMetricSegment,
   ChatInputRequestChoice,
   ChatMemoryContextLane,
@@ -81,14 +82,7 @@ export interface ChatStreamEvent {
   durationMs?: number;
   count?: number;
   sequence?: number;
-  request_token_estimates?: {
-    images?: number;
-    tool_schemas?: number;
-    tool_arguments?: number;
-    fresh_tool_results?: number;
-    replayed_tool_results?: number;
-    saved_tool_result_tokens?: number;
-  };
+  request_token_estimates?: RequestTokenEstimates;
   lanes?: Record<string, ChatMemoryContextLane>;
   phase?: string;
   context_window?: number;

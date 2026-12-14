@@ -84,7 +84,17 @@ export interface ChatContextMetricSegment {
   tokens: number;
 }
 
+export interface RequestTokenEstimates {
+  images?: number;
+  tool_schemas?: number;
+  tool_arguments?: number;
+  fresh_tool_results?: number;
+  replayed_tool_results?: number;
+  saved_tool_result_tokens?: number;
+}
+
 export interface ChatContextMetrics {
+  requestTokenEstimates?: RequestTokenEstimates;
   phase: string;
   inputTokens: number;
   contextWindow: number;

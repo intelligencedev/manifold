@@ -65,6 +65,10 @@ export type EngineStatus =
 export type SynthesizeOptions = {
   text: string;
   signal?: AbortSignal;
+  voiceId?: string;
+  lang?: string;
+  totalSteps?: number;
+  speed?: number;
 };
 
 export type SynthesizeResult = {

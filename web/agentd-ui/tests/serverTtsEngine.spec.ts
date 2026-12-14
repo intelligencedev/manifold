@@ -83,13 +83,10 @@ describe("serverEngine.synthesize", () => {
     });
     const received: number[][] = [];
     const request = serverEngine
-      .synthesizeStream(
-        { text: "Hello world." },
-        (samples) => {
-          received.push(Array.from(samples));
-          deliverFirst();
-        },
-      )
+      .synthesizeStream({ text: "Hello world." }, (samples) => {
+        received.push(Array.from(samples));
+        deliverFirst();
+      })
       .finally(() => {
         requestFinished = true;
       });
@@ -190,7 +187,7 @@ describe("server TTS failure reporting", () => {
 
   // A misconfigured backend used to be a console.warn returning silent audio,
   // which looked exactly like an assistant with nothing to say.
-  it("reports the backend status and body when the request is rejected", async () => {
+  it("reports status without displaying or logging the backend body", async () => {
     const warned = captureWarnings();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response("tts not configured: set tts.baseURL or tts.engine", {
@@ -203,9 +200,40 @@ describe("server TTS failure reporting", () => {
     expect(result.samples.length).toBe(0);
     expect(serverEngine.getStatus()).toBe("error");
     expect(serverEngine.getError()).toContain("503");
-    expect(serverEngine.getError()).toContain("tts not configured");
-    expectFailureLogged(warned, "tts not configured");
+    expect(serverEngine.getError()).not.toContain("tts not configured");
+    expectFailureLogged(warned, "503");
   });
+
+  it.each(["truncated", "error", "sequence", "rate"])(
+    "keeps a %s failure after partial playback",
+    async (kind) => {
+      captureWarnings();
+      const audio = {
+        type: "tts_chunk",
+        rate: 24000,
+        b64: pcm16Base64([1, 2]),
+        seq: 0,
+      };
+      const extra =
+        kind === "error"
+          ? { type: "error", error: "private-marker" }
+          : kind === "rate"
+            ? { ...audio, rate: 16000, seq: 1 }
+            : { ...audio, seq: 3 };
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        streamingResponse(
+          sseFrame(audio) +
+            (kind === "truncated"
+              ? ""
+              : sseFrame(extra) + sseFrame({ type: "done", rate: 24000 })),
+        ),
+      );
+      const result = await serverEngine.synthesize({ text: "test" });
+      expect(serverEngine.getStatus()).toBe("error");
+      expect(serverEngine.getError()).not.toContain("private-marker");
+      expect(result.samples).toHaveLength(0);
+    },
+  );
 
   it("reports a transport failure", async () => {
     const warned = captureWarnings();
@@ -214,8 +242,8 @@ describe("server TTS failure reporting", () => {
     await serverEngine.synthesize({ text: "hello" });
 
     expect(serverEngine.getStatus()).toBe("error");
-    expect(serverEngine.getError()).toContain("boom");
-    expectFailureLogged(warned, "boom");
+    expect(serverEngine.getError()).not.toContain("boom");
+    expectFailureLogged(warned, "Speech request failed");
   });
 
   it("notifies status listeners so the store can surface the error", async () => {

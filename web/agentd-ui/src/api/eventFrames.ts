@@ -19,7 +19,8 @@ export function frameData(raw: string): unknown {
 export async function readFrames(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   decoder: TextDecoder,
-  onEvent: (value: unknown) => void,
+  onEvent: (value: unknown) => void | Promise<void>,
+  strict = false,
 ) {
   let bytes = new Uint8Array(4096);
   let used = 0;
@@ -29,7 +30,8 @@ export async function readFrames(
     if (!used) return;
     const payload = frameData(decoder.decode(bytes.subarray(0, used)));
     used = 0;
-    if (payload) onEvent(payload);
+    if (payload) return onEvent(payload);
+    if (strict) throw new Error("Malformed stream event");
   }
   function append(byte: number) {
     if (used === frameLimit)
@@ -52,7 +54,7 @@ export async function readFrames(
         }
         prevCR = byte === 13;
         if (prevCR || byte === 10) {
-          if (empty) flush();
+          if (empty) await flush();
           else append(10);
           empty = true;
         } else {
@@ -61,7 +63,7 @@ export async function readFrames(
         }
       }
     }
-    flush();
+    await flush();
   } catch (error) {
     void reader.cancel().catch(() => undefined);
     throw error;

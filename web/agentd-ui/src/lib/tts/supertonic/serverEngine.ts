@@ -1,14 +1,6 @@
-// @ts-nocheck
-// Server-backed TTS engine: instead of running Supertonic in-browser via
-// onnxruntime-web (WebGPU/WASM), stream audio from Manifold's host-side /tts
-// endpoint (tts.engine = born | supertonic). It sends text and nothing else:
-// voice, language and the diffusion controls are server config, edited in
-// Settings > Integrations > Text to speech.
-//
-// Why host-side for THIS workload: ~380 MB of weights per client download, and
-// born runs the same graphs on the GPU in pure Go (gogpu/wgpu). It is not a
-// precedent against browser WebGPU — Manifold uses GPU compute on both sides and
-// chooses per workload. See wiki/architecture/compute-placement.md.
+// The host sends mono PCM16 through the authenticated desktop stream.
+import { fetchDesktopStream } from "@/api/desktopStream";
+import { readFrames } from "@/api/eventFrames";
 import { isDesktop } from "@/lib/native";
 import type {
   EngineStatus,
@@ -85,61 +77,6 @@ class ServerTtsEngine {
     return () => this.statusListeners.delete(listener);
   }
 
-  // Parses SSE frames out of `text`, emitting each PCM chunk. Shared by the
-  // streaming reader and the buffered fallback so both hosts decode audio
-  // identically. Returns any trailing partial frame when more text may follow.
-  private async consumeFrames(
-    text: string,
-    sampleRate: number,
-    onChunk: StreamChunkHandler,
-    flushTail: boolean,
-  ): Promise<{
-    sampleRate: number;
-    total: number;
-    failed: boolean;
-    rest: string;
-  }> {
-    let rest = text;
-    let total = 0;
-    let failed = false;
-
-    for (;;) {
-      const sep = rest.indexOf("\n\n");
-      let frame: string;
-      if (sep !== -1) {
-        frame = rest.slice(0, sep);
-        rest = rest.slice(sep + 2);
-      } else if (flushTail && rest.trim()) {
-        frame = rest;
-        rest = "";
-      } else {
-        break;
-      }
-
-      const line = frame.trim();
-      if (!line.startsWith("data:")) continue;
-      const payload = line.slice(5).trim();
-      if (!payload) continue;
-      let evt: Record<string, unknown>;
-      try {
-        evt = JSON.parse(payload);
-      } catch {
-        continue;
-      }
-      if (evt.type === "tts_chunk" && typeof evt.b64 === "string") {
-        if (typeof evt.rate === "number" && evt.rate > 0) sampleRate = evt.rate;
-        const pcm = decodePcm16Base64(evt.b64 as string);
-        total += pcm.length;
-        await onChunk(pcm16ToFloat32(pcm), sampleRate);
-      } else if (evt.type === "error") {
-        this.fail(`speech backend error: ${String(evt.error ?? "unknown")}`);
-        failed = true;
-        break;
-      }
-    }
-    return { sampleRate, total, failed, rest };
-  }
-
   async synthesize(options: SynthesizeOptions): Promise<SynthesizeResult> {
     const chunks: Float32Array[] = [];
     let total = 0;
@@ -148,6 +85,7 @@ class ServerTtsEngine {
       total += samples.length;
     });
 
+    if (!result.durationSec) return result;
     const samples = new Float32Array(total);
     let offset = 0;
     for (const chunk of chunks) {
@@ -182,114 +120,107 @@ class ServerTtsEngine {
 
     let response: Response;
     try {
-      response = await fetch(TTS_ENDPOINT, {
+      response = await fetchDesktopStream(TTS_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
         signal: options.signal,
         credentials: "same-origin",
       });
-    } catch (error) {
+    } catch {
       if (options.signal?.aborted)
         throw new DOMException("Aborted", "AbortError");
-      this.fail(
-        error instanceof Error
-          ? `speech request failed: ${error.message}`
-          : "speech request failed",
-      );
-      return {
-        samples: new Float32Array(0),
-        sampleRate: 44100,
-        durationSec: 0,
-      };
+      this.fail("Speech request failed. Check the speech settings.");
+      return emptyAudio();
     }
-
     if (!response.ok) {
-      const detail = (await response.text().catch(() => "")).trim();
+      await response.body?.cancel().catch(() => undefined);
       this.fail(
-        `speech backend returned ${response.status}${detail ? `: ${detail}` : ""}`,
+        `Speech request failed (${response.status}). Check the engine, voice and credential.`,
       );
-      return {
-        samples: new Float32Array(0),
-        sampleRate: 44100,
-        durationSec: 0,
-      };
+      return emptyAudio();
     }
-    let sampleRate = 44100;
+    let rate = 0;
     let total = 0;
-    let serverFailed = false;
-
-    // WKWebView does not expose a readable stream body for responses served
-    // through a custom URL scheme, so the desktop app read zero frames and
-    // played silence while the identical code streamed fine in a browser.
-    // Buffering the whole SSE payload costs incremental playback but is the
-    // only shape that works in both hosts.
-    if (!response.body || isDesktop()) {
-      const whole = await response.text().catch(() => "");
-      const parsed = await this.consumeFrames(
-        whole,
-        sampleRate,
-        onChunk,
-        /* flushTail */ true,
-      );
-      sampleRate = parsed.sampleRate;
-      total = parsed.total;
-      if (parsed.failed) serverFailed = true;
-      if (!serverFailed && total > 0) this.clearError();
-      else if (!serverFailed && total === 0) {
-        this.fail("speech backend returned no audio frames");
-      }
-      return {
-        samples: new Float32Array(0),
-        sampleRate,
-        durationSec: total / sampleRate,
-      };
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffered = "";
-
+    let seq = 0;
+    let done = false;
     try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffered += decoder.decode(value, { stream: true });
-        // flushTail is false: a partial frame at the end of a network chunk
-        // must wait for the rest rather than being parsed as truncated JSON.
-        const parsed = await this.consumeFrames(
-          buffered,
-          sampleRate,
-          onChunk,
-          /* flushTail */ false,
+      // WebView2 streams directly over loopback. The macOS custom scheme may
+      // provide only text, which goes through the same bounded frame decoder.
+      const source =
+        response.body && (!isDesktop() || response.type === "cors")
+          ? response.body
+          : new Response(await response.text()).body;
+      if (!source) throw new Error();
+      const reader = source.getReader();
+      const cancel = () => {
+        void reader.cancel().catch(() => undefined);
+      };
+      options.signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        options.signal?.throwIfAborted();
+        await readFrames(
+          reader,
+          new TextDecoder(),
+          async (value) => {
+            options.signal?.throwIfAborted();
+            if (done || !value || typeof value !== "object") throw new Error();
+            const event = value as Record<string, unknown>;
+            if (event.type === "done") {
+              if (total > 0 && event.rate !== rate) throw new Error();
+              done = true;
+              return;
+            }
+            if (
+              event.type !== "tts_chunk" ||
+              typeof event.b64 !== "string" ||
+              event.b64.length > 65536 ||
+              typeof event.rate !== "number" ||
+              !Number.isInteger(event.rate) ||
+              event.rate < 8000 ||
+              event.rate > 192000 ||
+              (rate && rate !== event.rate) ||
+              (event.seq !== undefined && event.seq !== seq)
+            )
+              throw new Error();
+            const pcm = decodePcm16Base64(event.b64);
+            if (
+              !pcm.length ||
+              (event.bytes !== undefined && event.bytes !== pcm.byteLength)
+            )
+              throw new Error();
+            rate = event.rate;
+            seq++;
+            total += pcm.length;
+            await onChunk(pcm16ToFloat32(pcm), rate);
+          },
+          true,
         );
-        buffered = parsed.rest;
-        sampleRate = parsed.sampleRate;
-        total += parsed.total;
-        if (parsed.failed) serverFailed = true;
-        if (serverFailed) {
-          await reader.cancel();
-          break;
-        }
+      } finally {
+        options.signal?.removeEventListener("abort", cancel);
       }
-    } catch (error) {
+      options.signal?.throwIfAborted();
+      if (!done) throw new Error();
+    } catch {
       if (options.signal?.aborted)
         throw new DOMException("Aborted", "AbortError");
-      this.fail(
-        error instanceof Error
-          ? `speech stream failed: ${error.message}`
-          : "speech stream failed",
-      );
+      this.fail("Speech playback failed. Check the engine and voice.");
+      return emptyAudio();
     }
-
-    if (!serverFailed && total > 0) this.clearError();
-
+    if (!total) {
+      this.fail("Speech backend returned no audio frames");
+      return emptyAudio();
+    }
+    this.clearError();
     return {
       samples: new Float32Array(0),
-      sampleRate,
-      durationSec: total / sampleRate,
+      sampleRate: rate,
+      durationSec: total / rate,
     };
   }
 }
 
+function emptyAudio(): SynthesizeResult {
+  return { samples: new Float32Array(0), sampleRate: 44100, durationSec: 0 };
+}
 export const serverEngine = new ServerTtsEngine();

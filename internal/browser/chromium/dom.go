@@ -105,6 +105,9 @@ func (d *Driver) edit(ctx context.Context, t *tab, b browser.Binding, c browser.
 // Verify checks the current field independently. This is evidence of a local
 // draft value only. No inference about submission, persistence or autosave.
 func (d *Driver) Verify(ctx context.Context, b browser.Binding, id string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	d.mu.Lock()
 	t := d.tabs[b.ID]
 	if t == nil || !b.Write || id == "" || t.receipt.Operation != id || t.site != b.Origin {

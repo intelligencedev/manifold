@@ -279,6 +279,9 @@ func (d *Driver) newDocument(t *tab) {
 
 func (d *Driver) Execute(ctx context.Context, b browser.Binding, c browser.Command, op string) (browser.Output, error) {
 	var out browser.Output
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
 	if b.ID == "" {
 		return out, browser.Denied
 	}

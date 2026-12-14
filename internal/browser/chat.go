@@ -141,12 +141,13 @@ type permission struct {
 	history          []string
 }
 type Chat struct {
-	edits   bool
-	svc     *Service
-	origins []string
-	mu      sync.Mutex
-	active  map[session]*permission
-	closed  bool
+	edits    bool
+	svc      *Service
+	origins  []string
+	mu       sync.Mutex
+	active   map[session]*permission
+	sleeping bool
+	closed   bool
 }
 type Status struct {
 	Group    string   `json:"group,omitempty"`
@@ -220,7 +221,7 @@ func (a *Chat) Arm(user int64, chat, project, site string) (err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	k := session{user, chat}
-	if a.closed || a.active[k] != nil || user < 0 || project == "" || chat == "" {
+	if a.closed || a.sleeping || a.active[k] != nil || user < 0 || project == "" || chat == "" {
 		return Denied
 	}
 	prefs, err := a.Preferences(context.Background(), user)
@@ -281,6 +282,26 @@ func (a *Chat) releaseBinding(k session, p *permission) {
 		p.binding = Binding{}
 	}
 }
+
+// SetSleeping revokes both unused grants and live bindings, including
+// pending reviews. The process-wide preference is unaffected.
+func (a *Chat) SetSleeping(sleeping bool) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.sleeping = sleeping
+	var count int
+	if sleeping {
+		for k, p := range a.active {
+			a.stopLocked(k, p)
+			count++
+		}
+	}
+	a.mu.Unlock()
+	a.recordStops(count)
+}
+
 func (a *Chat) Close() {
 	if a == nil {
 		return
@@ -332,7 +353,7 @@ func (a *Chat) claim(ctx context.Context, t *turn, c Command) (Binding, error) {
 	s := t.scope
 	k := session{s.User, s.Chat}
 	p := a.active[k]
-	if t.closed || a.closed || p == nil || s.Project != p.project {
+	if t.closed || a.closed || a.sleeping || p == nil || s.Project != p.project {
 		return Binding{}, Denied
 	}
 	_, connected := a.svc.driver.(*chromeLink)

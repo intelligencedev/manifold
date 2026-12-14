@@ -96,3 +96,24 @@ func TestChromeFailureCategories(t *testing.T) {
 		require.NotErrorIs(t, e, Denied)
 	}
 }
+
+func TestSuspendInvalidatesBrowserTurns(t *testing.T) {
+	l := fixture(t)
+	a, err := NewChat(l.svc, []string{site})
+	require.NoError(t, err)
+	defer a.Close()
+	require.NoError(t, a.Arm(1, "chat", "p", site))
+	ctx, end := StartTurn(l.ctx, 1, "chat", "p", "orchestrator")
+	defer end()
+	_, err = a.Call(WithCall(ctx, "initial"), []byte(`{"action":"observe"}`))
+	require.NoError(t, err)
+	a.SetSleeping(true)
+	require.ErrorIs(t, a.Arm(1, "chat", "p", site), Denied)
+	a.SetSleeping(false)
+	_, err = a.Call(WithCall(ctx, "after"), []byte(`{"action":"observe"}`))
+	require.ErrorIs(t, err, Denied)
+	require.NoError(t, a.Arm(1, "chat", "p", site))
+	a.Close()
+	a.SetSleeping(false)
+	require.ErrorIs(t, a.Arm(1, "chat", "p", site), Denied)
+}

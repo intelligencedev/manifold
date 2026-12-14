@@ -201,3 +201,19 @@ func TestSafariParallelDispatch(t *testing.T) {
 	require.NoError(t, <-results)
 	require.Equal(t, "2", <-entered)
 }
+
+func TestSuspendInvalidatesSafariGrant(t *testing.T) {
+	s := NewSafariSessions()
+	defer s.Close()
+	s.transport = func(context.Context, string) string { return "granted\n" }
+	arm := func() error { return s.Arm(t.Context(), 1, "chat", "p", "12345678") }
+	require.NoError(t, arm())
+	s.SetSleeping(true)
+	require.ErrorIs(t, arm(), Denied)
+	s.SetSleeping(false)
+	require.False(t, s.Active(1, "chat", "p"))
+	require.NoError(t, arm())
+	s.Close()
+	s.SetSleeping(false)
+	require.ErrorIs(t, arm(), Denied)
+}

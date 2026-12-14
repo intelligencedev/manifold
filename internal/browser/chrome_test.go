@@ -370,3 +370,26 @@ func TestChromeScopeRequiresExplicitSpecialistHandoff(t *testing.T) {
 		})
 	}
 }
+
+func TestSuspendInvalidatesPairing(t *testing.T) {
+	t.Parallel()
+	db, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "pair.sqlite")})
+	require.NoError(t, err)
+	defer db.Close()
+	c := NewChrome(t.Context(), db, nil, false)
+	defer c.Close()
+	old, err := c.Pair()
+	require.NoError(t, err)
+	c.SetSleeping(true)
+	require.False(t, c.Status().Pending)
+	_, err = c.Pair()
+	require.ErrorIs(t, err, Denied)
+	c.SetSleeping(false)
+	next, err := c.Pair()
+	require.NoError(t, err)
+	require.NotEqual(t, old, next)
+	c.Close()
+	c.SetSleeping(false)
+	_, err = c.Pair()
+	require.ErrorIs(t, err, Denied)
+}

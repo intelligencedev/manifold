@@ -19,6 +19,7 @@ import (
 type SafariSessions struct {
 	mu        sync.Mutex
 	closed    bool
+	sleeping  bool
 	grant     *safariGrant
 	transport func(context.Context, string) string
 }
@@ -61,7 +62,7 @@ func (s *SafariSessions) Arm(ctx context.Context, user int64, chat, project, cod
 	token := hex.EncodeToString(key[:])
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.closed || s.sleeping {
 		return Denied
 	}
 	until := time.Now().Add(5 * time.Minute)
@@ -113,6 +114,19 @@ func (s *SafariSessions) Active(user int64, chat, project string) bool {
 	defer s.mu.Unlock()
 	g := s.grant
 	return g != nil && g.scope.User == user && g.scope.Chat == chat && g.scope.Project == project && time.Now().Before(g.until)
+}
+
+// SetSleeping cancels active work and requires a new grant on wake.
+func (s *SafariSessions) SetSleeping(sleeping bool) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sleeping = sleeping
+	if sleeping {
+		s.clearLocked()
+	}
 }
 
 // Close revokes outstanding work and permanently disables grants on shutdown.

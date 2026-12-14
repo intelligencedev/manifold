@@ -36,6 +36,7 @@ type Chrome struct {
 	started  time.Time
 	link     *chromeLink
 	closed   bool
+	sleeping bool
 	issue    string
 }
 
@@ -118,6 +119,20 @@ func (c *Chrome) Chat() *Chat {
 	return nil
 }
 
+// SetSleeping closes invitations and the connected peer on suspend.
+// Waking permits a fresh pairing, never reuse of an old peer.
+func (c *Chrome) SetSleeping(sleeping bool) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.sleeping = sleeping
+	c.mu.Unlock()
+	if sleeping {
+		c.Disconnect()
+	}
+}
+
 // Disconnect cancels outstanding requests and invalidates every grant.
 func (c *Chrome) Disconnect() {
 	if c == nil {
@@ -164,7 +179,7 @@ func (c *Chrome) record(action signals.BrowserAction, started time.Time, err err
 func (c *Chrome) Pair() (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed || c.db == nil || c.link != nil || c.pending != nil {
+	if c.closed || c.sleeping || c.db == nil || c.link != nil || c.pending != nil {
 		return "", Denied
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -198,7 +213,7 @@ func (c *Chrome) Pair() (string, error) {
 		}
 		defer conn.Close()
 		c.mu.Lock()
-		if c.closed || c.pending != ln {
+		if c.closed || c.sleeping || c.pending != ln {
 			c.mu.Unlock()
 			return
 		}
@@ -348,7 +363,7 @@ func (c *Chrome) accept(ln net.Listener, key []byte, conn *websocket.Conn) {
 		return
 	}
 	c.mu.Lock()
-	if c.closed || c.pending != ln || time.Since(c.started) >= time.Minute {
+	if c.closed || c.sleeping || c.pending != ln || time.Since(c.started) >= time.Minute {
 		c.mu.Unlock()
 		reject("expired")
 		return

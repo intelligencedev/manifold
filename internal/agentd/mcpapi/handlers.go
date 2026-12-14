@@ -180,12 +180,12 @@ func saveServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, 
 			return
 		}
 	}
-	if existing, found, err := deps.Store.GetByName(r.Context(), userID, server.Name); err == nil && found {
-		server = mergeStoredSecrets(existing, server)
+	if !prepareServer(w, r, deps, userID, &server, false) {
+		return
 	}
 	saved, err := deps.Store.Upsert(r.Context(), userID, server)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "MCP storage unavailable", http.StatusInternalServerError)
 		return
 	}
 	registerServer(r, deps, saved)
@@ -199,7 +199,7 @@ func deleteServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps
 	}
 	_, found, err := deps.Store.GetByName(r.Context(), userID, name)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "MCP storage unavailable", http.StatusInternalServerError)
 		return
 	}
 	if !found {
@@ -212,7 +212,7 @@ func deleteServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps
 		return
 	}
 	if err := deps.Store.Delete(r.Context(), userID, name); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "MCP storage unavailable", http.StatusInternalServerError)
 		return
 	}
 	// Persistence already committed. Live unregister/tool-index refresh must

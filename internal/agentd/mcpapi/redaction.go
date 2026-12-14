@@ -1,6 +1,9 @@
 package mcpapi
 
 import (
+	"maps"
+	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -54,7 +57,8 @@ func MergeSecretMap(stored, incoming map[string]string) map[string]string {
 // values removed.
 func redactServer(server persistence.MCPServer, source, status string) ServerResponse {
 	safeEnv, envSecretKeys := RedactSecretMap(server.Env)
-	safeHeaders, headerSecretKeys := RedactSecretMap(server.Headers)
+	// MCP headers are encrypted as a group. A custom name can carry a credential too.
+	headerSecretKeys := slices.Sorted(maps.Keys(server.Headers))
 	return ServerResponse{
 		ID:               server.ID,
 		Name:             server.Name,
@@ -63,7 +67,7 @@ func redactServer(server persistence.MCPServer, source, status string) ServerRes
 		Env:              safeEnv,
 		EnvSecretKeys:    envSecretKeys,
 		URL:              server.URL,
-		Headers:          safeHeaders,
+		Headers:          nil,
 		HeaderSecretKeys: headerSecretKeys,
 		Origin:           server.Origin,
 		ProtocolVersion:  server.ProtocolVersion,
@@ -75,6 +79,53 @@ func redactServer(server persistence.MCPServer, source, status string) ServerRes
 		Status:           status,
 		HasToken:         server.OAuthAccessToken != "" || server.BearerToken != "",
 	}
+}
+
+// prepareServer applies the same credential boundary to connection tests
+// and saves. A name alone does not authorize a new target to use secrets.
+func prepareServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, userID int64, candidate *persistence.MCPServer, probe bool) bool {
+	command, url := strings.TrimSpace(candidate.Command), strings.TrimSpace(candidate.URL)
+	if command == "" && url == "" && (probe || !candidate.Disabled) {
+		http.Error(w, "command or url required", http.StatusBadRequest)
+		return false
+	}
+	if command != "" && url != "" {
+		http.Error(w, "choose only one transport", http.StatusBadRequest)
+		return false
+	}
+	candidate.Command, candidate.URL = command, url
+	if deps.Store == nil {
+		return true
+	}
+	existing, found, err := deps.Store.GetByName(r.Context(), userID, candidate.Name)
+	if err != nil {
+		http.Error(w, "cannot read stored connection", http.StatusServiceUnavailable)
+		return false
+	}
+	if !found {
+		return true
+	}
+	if existing.Command != command || existing.URL != url || !slices.Equal(existing.Args, candidate.Args) || existing.Origin != candidate.Origin || existing.OAuthClientID != candidate.OAuthClientID {
+		if hasCredentials(existing) {
+			http.Error(w, "use a new connection name for a different target", http.StatusConflict)
+			return false
+		}
+		return true
+	}
+	*candidate = mergeStoredSecrets(existing, *candidate)
+	return true
+}
+
+func hasCredentials(s persistence.MCPServer) bool {
+	if len(s.Headers) > 0 || s.BearerToken != "" || s.OAuthClientSecret != "" || s.OAuthAccessToken != "" || s.OAuthRefreshToken != "" {
+		return true
+	}
+	for key := range s.Env {
+		if databases.IsSecretMapKey(key) {
+			return true
+		}
+	}
+	return false
 }
 
 // mergeStoredSecrets folds any stored secrets the client could not have seen
@@ -91,6 +142,9 @@ func mergeStoredSecrets(existing, incoming persistence.MCPServer) persistence.MC
 	}
 	if out.OAuthAccessToken == "" {
 		out.OAuthAccessToken = existing.OAuthAccessToken
+		out.OAuthExpiresAt = existing.OAuthExpiresAt
+		out.OAuthScopes = slices.Clone(existing.OAuthScopes)
+		out.OAuthProvider = existing.OAuthProvider
 	}
 	if out.OAuthRefreshToken == "" {
 		out.OAuthRefreshToken = existing.OAuthRefreshToken

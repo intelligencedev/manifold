@@ -45,16 +45,8 @@ func ValidateHandler(deps ServerHandlerDeps) http.HandlerFunc {
 			http.Error(w, "name required", http.StatusBadRequest)
 			return
 		}
-		if strings.TrimSpace(candidate.Command) == "" && strings.TrimSpace(candidate.URL) == "" {
-			http.Error(w, "command or url required", http.StatusBadRequest)
+		if !prepareServer(w, r, deps, userID, &candidate, true) {
 			return
-		}
-		// The client never receives secret values, so restore stored ones to let
-		// an unmodified configuration authenticate during the probe.
-		if deps.Store != nil {
-			if existing, found, err := deps.Store.GetByName(r.Context(), userID, candidate.Name); err == nil && found {
-				candidate = mergeStoredSecrets(existing, candidate)
-			}
 		}
 
 		ctx, cancel := context.WithTimeout(r.Context(), validateProbeTimeout)
@@ -66,7 +58,14 @@ func ValidateHandler(deps ServerHandlerDeps) http.HandlerFunc {
 		defer probe.Close()
 		registry := tools.NewRegistry()
 		if err := probe.RegisterOne(ctx, registry, ConvertToConfig(candidate)); err != nil {
-			writeJSON(w, http.StatusOK, validateResult{OK: false, Error: err.Error()})
+			message := "Check the server address, credentials and availability."
+			if candidate.Command != "" {
+				message = "Check the program, its arguments and permissions."
+			}
+			if ctx.Err() != nil {
+				message = "The connection test stopped before the server responded."
+			}
+			writeJSON(w, http.StatusOK, validateResult{OK: false, Error: message})
 			return
 		}
 		writeJSON(w, http.StatusOK, validateResult{OK: true, ToolCount: len(registry.Schemas())})

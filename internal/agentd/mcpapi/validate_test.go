@@ -44,6 +44,7 @@ func TestValidateHandlerReportsUnreachableCommand(t *testing.T) {
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &result))
 	require.False(t, result.OK)
 	require.NotEmpty(t, result.Error)
+	require.NotContains(t, result.Error, "manifold-nonexistent-binary")
 }
 
 func TestValidateHandlerRejectsNonPost(t *testing.T) {

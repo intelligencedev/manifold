@@ -64,25 +64,38 @@ test("desktop SSE uses real CORS and delivers data before completion", async ({
       throw new Error("missing address");
     origin = `http://wails.localhost:${address.port}`;
     await page.goto(origin);
-    const source = await readFile(
-      new URL("../src/api/desktopStream.ts", import.meta.url),
-      "utf8",
+    // The page runs on the loopback fixture without Vite's alias resolver.
+    // Load both real modules and supply only the native boundary below.
+    const modules = await Promise.all(
+      ["../src/lib/windowHealth.ts", "../src/api/desktopStream.ts"].map(
+        (path) => readFile(new URL(path, import.meta.url), "utf8"),
+      ),
     );
-    const compiled = ts.transpileModule(source.replace(/^import .*\n/, ""), {
+    const source = modules
+      .join("\n")
+      .replace(
+        /^import \{[^}]+\} from "(?:\.\/native|@\/lib\/(?:native|windowHealth))";$/gm,
+        "",
+      );
+    const compiled = ts.transpileModule(source, {
       compilerOptions: {
         target: ts.ScriptTarget.ES2022,
         module: ts.ModuleKind.ESNext,
       },
     }).outputText;
+    expect(compiled).not.toMatch(/^import /m);
     await page.addScriptTag({
       type: "module",
       content: `const isDesktop = () => true;
+      const onNativeEvent = () => () => {};
       const Streams = { GetConfig: async () => ({
         baseURL: "http://127.0.0.1:${address.port}", token: "test-secret",
       }) };
       ${compiled}
+      const stop = observeWindow();
+      window.streamHealth = windowHealth;
       const controller = new AbortController();
-      window.cancelStream = () => controller.abort();
+      window.cancelStream = () => { stop(); controller.abort(); };
       fetchDesktopStream('/agent/vision', {method: 'POST', headers: {'Content-Type': 'application/json', Accept: 'text/event-stream'}, body: '{}', signal: controller.signal})
         .then(async response => {
           const reader = response.body.getReader();
@@ -94,6 +107,11 @@ test("desktop SSE uses real CORS and delivers data before completion", async ({
     await expect
       .poll(() => page.evaluate(() => Reflect.get(window, "firstChunk")))
       .toContain('"data":"first"');
+    const health = await page.evaluate(() =>
+      Reflect.get(window, "streamHealth")(),
+    );
+    expect(health).toMatchObject({ lookups: 1, failedLookups: 0 });
+    expect(JSON.stringify(health)).not.toContain("test-secret");
     expect(preflight).toBe(true);
     expect(authenticated).toBe(true);
     expect(stream?.writableEnded).toBe(false);

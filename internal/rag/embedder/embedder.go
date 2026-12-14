@@ -4,8 +4,6 @@ import (
 	"context"
 	"hash/fnv"
 	"math"
-	"sync"
-	"time"
 
 	"manifold/internal/config"
 	"manifold/internal/embedding"
@@ -17,80 +15,27 @@ type Embedder interface {
 	EmbedBatch(ctx context.Context, texts []string) ([][]float32, error)
 	// Name returns a model identifier string.
 	Name() string
-	// Dimension returns the embedding dimensionality (0 for variable/unknown).
-	Dimension() int
-	// Ping checks if the embedding service is reachable.
-	Ping(ctx context.Context) error
 }
 
-// clientEmbedder wraps the embedding.EmbedText HTTP client for real embeddings.
-type clientEmbedder struct {
-	cfg       config.EmbeddingConfig
-	dim       int
-	batchSize int           // max texts per API call
-	mu        sync.Mutex    // serializes API calls
-	lastCall  time.Time     // last API call timestamp
-	minDelay  time.Duration // minimum delay between API calls
-}
+type clientEmbedder struct{ cfg config.EmbeddingConfig }
 
-// NewClient constructs an embedder that calls the configured embedding endpoint.
-// It sends one chunk per request to avoid batch inference issues with some
-// embedding servers (e.g. llama.cpp). Rate limiting remains configurable.
-func NewClient(cfg config.EmbeddingConfig, dim int) Embedder {
-	// Use single-item batches so each chunk is sent individually.
-	// This avoids llama.cpp crashes related to batching/concurrency.
-	return &clientEmbedder{
-		cfg:       cfg,
-		dim:       dim,
-		batchSize: 1,
-		minDelay:  0,
-	}
-}
+// NewClient constructs an embedder that calls the configured endpoint.
+func NewClient(cfg config.EmbeddingConfig) Embedder { return clientEmbedder{cfg: cfg} }
 
-func (c *clientEmbedder) Name() string   { return c.cfg.Model }
-func (c *clientEmbedder) Dimension() int { return c.dim }
+func (c clientEmbedder) Name() string { return c.cfg.Model }
 
-func (c *clientEmbedder) Ping(ctx context.Context) error {
-	return embedding.CheckReachability(ctx, c.cfg)
-}
-
-func (c *clientEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]float32, error) {
-	if len(texts) == 0 {
-		return nil, nil
-	}
-
-	// If texts fit in a single batch, call directly with rate limiting
-	if len(texts) <= c.batchSize {
-		return c.rateLimitedCall(ctx, texts)
-	}
-
-	// Otherwise, batch the requests with rate limiting
-	var allEmbeddings [][]float32
-	for i := 0; i < len(texts); i += c.batchSize {
-		end := min(i+c.batchSize, len(texts))
-		batch := texts[i:end]
-		embeddings, err := c.rateLimitedCall(ctx, batch)
+// EmbedBatch sends one text per request. Some servers, such as llama.cpp,
+// crash on batched inference.
+func (c clientEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]float32, error) {
+	out := make([][]float32, 0, len(texts))
+	for _, text := range texts {
+		vectors, err := embedding.EmbedText(ctx, c.cfg, []string{text})
 		if err != nil {
-			return allEmbeddings, err
+			return nil, err
 		}
-		allEmbeddings = append(allEmbeddings, embeddings...)
+		out = append(out, vectors...)
 	}
-	return allEmbeddings, nil
-}
-
-// rateLimitedCall ensures a minimum delay between API calls to avoid overwhelming the server
-func (c *clientEmbedder) rateLimitedCall(ctx context.Context, texts []string) ([][]float32, error) {
-	c.mu.Lock()
-	if !c.lastCall.IsZero() {
-		elapsed := time.Since(c.lastCall)
-		if elapsed < c.minDelay {
-			time.Sleep(c.minDelay - elapsed)
-		}
-	}
-	c.lastCall = time.Now()
-	c.mu.Unlock()
-
-	return embedding.EmbedText(ctx, c.cfg, texts)
+	return out, nil
 }
 
 // deterministicEmbedder is a lightweight, deterministic embedder suitable for tests.
@@ -111,10 +56,7 @@ func NewDeterministic(dim int, normalize bool, seed uint64) Embedder {
 	return &deterministicEmbedder{dim: dim, normalize: normalize, seed: seed, name: "deterministic"}
 }
 
-func (d *deterministicEmbedder) Name() string   { return d.name }
-func (d *deterministicEmbedder) Dimension() int { return d.dim }
-
-func (d *deterministicEmbedder) Ping(_ context.Context) error { return nil }
+func (d *deterministicEmbedder) Name() string { return d.name }
 
 func (d *deterministicEmbedder) EmbedBatch(_ context.Context, texts []string) ([][]float32, error) {
 	out := make([][]float32, len(texts))

@@ -233,12 +233,6 @@ type ServiceConfig struct {
 	Observer               Observer
 }
 
-// EvidenceRef identifies evidence that grounds a graph edge.
-type EvidenceRef struct {
-	SourceKind string `json:"sourceKind"`
-	SourceID   string `json:"sourceId"`
-}
-
 type PromptConfig struct {
 	ConsolidationExtraction string
 	IntentClassification    string

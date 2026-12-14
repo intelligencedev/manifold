@@ -21,9 +21,7 @@ func (c *captureIngestEmbedder) EmbedBatch(_ context.Context, texts []string) ([
 	return out, nil
 }
 
-func (c *captureIngestEmbedder) Name() string               { return "capture" }
-func (c *captureIngestEmbedder) Dimension() int             { return 2 }
-func (c *captureIngestEmbedder) Ping(context.Context) error { return nil }
+func (c *captureIngestEmbedder) Name() string { return "capture" }
 
 func TestUpsertChunkEmbeddings_MemoryVector(t *testing.T) {
 	ctx := context.Background()

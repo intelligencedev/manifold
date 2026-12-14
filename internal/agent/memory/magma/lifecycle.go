@@ -108,39 +108,6 @@ func (s *Service) ApproveEdge(ctx context.Context, selector EdgeSelector, review
 	return err
 }
 
-// GroundEdge appends evidence to a selected edge and clears grounding-only review flags.
-func (s *Service) GroundEdge(ctx context.Context, selector EdgeSelector, evidence []EvidenceRef) error {
-	if len(evidence) == 0 {
-		return nil
-	}
-	return s.updateSelectedEdge(ctx, selector, func(edge Edge) Edge {
-		if edge.Props == nil {
-			edge.Props = map[string]any{}
-		}
-		existing := evidenceList(edge.Props["evidence"])
-		before := len(existing)
-		for _, ref := range evidence {
-			if strings.TrimSpace(ref.SourceKind) == "" || strings.TrimSpace(ref.SourceID) == "" {
-				continue
-			}
-			existing = append(existing, map[string]string{
-				"sourceKind": strings.TrimSpace(ref.SourceKind),
-				"sourceId":   strings.TrimSpace(ref.SourceID),
-			})
-		}
-		if len(existing) == before {
-			return edge
-		}
-		edge.Props["evidence"] = existing
-		if stringProp(edge.Props, "review_state") == "needs_review" && stringProp(edge.Props, "review_reason") == "ungrounded_causal" {
-			delete(edge.Props, "review_state")
-			delete(edge.Props, "review_reason")
-			delete(edge.Props, "flagged_at")
-		}
-		return edge
-	})
-}
-
 func (s *Service) RetractEdge(ctx context.Context, selector EdgeSelector, reason string) error {
 	var err error
 	ctx, span := startSpan(ctx, "magma.retract_edge",

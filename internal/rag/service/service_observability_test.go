@@ -27,9 +27,7 @@ func (c *captureEmbedder) EmbedBatch(_ context.Context, texts []string) ([][]flo
 	return out, nil
 }
 
-func (c *captureEmbedder) Name() string               { return "capture" }
-func (c *captureEmbedder) Dimension() int             { return 2 }
-func (c *captureEmbedder) Ping(context.Context) error { return nil }
+func (c *captureEmbedder) Name() string { return "capture" }
 
 type captureReranker struct {
 	queries []string

@@ -24,9 +24,7 @@ func (failingEmbedder) EmbedBatch(context.Context, []string) ([][]float32, error
 	return nil, errors.New("embed failed")
 }
 
-func (failingEmbedder) Name() string               { return "failing" }
-func (failingEmbedder) Dimension() int             { return 0 }
-func (failingEmbedder) Ping(context.Context) error { return nil }
+func (failingEmbedder) Name() string { return "failing" }
 
 type fakeConsolidationLLM struct {
 	response     string

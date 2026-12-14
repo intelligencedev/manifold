@@ -12,6 +12,7 @@ import (
 	"manifold/internal/agent/memory/artifact"
 	"manifold/internal/agent/memory/belief"
 	"manifold/internal/agent/memory/decision"
+	"manifold/internal/config"
 	"manifold/internal/persistence"
 	"manifold/internal/secrets"
 )
@@ -583,4 +584,34 @@ func TestSQLiteEvolvingMemoryDeletion(t *testing.T) {
 	require.EqualValues(t, 1, count)
 	require.Empty(t, inputs(1, "old"))
 	require.Equal(t, []string{"foreign"}, inputs(2, "theirs"))
+}
+
+func TestVectorStoresAgreeOnReplacementAndRemoval(t *testing.T) {
+	t.Parallel()
+	sqlite, err := NewSQLiteVector(openTestSQLite(t), config.VectorConfig{Dimensions: 2}, config.SQLiteVectorConfig{})
+	require.NoError(t, err)
+	for name, store := range map[string]VectorStore{"memory": NewMemoryVector(), "sqlite": sqlite} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			require.NoError(t, store.Upsert(ctx, "east", []float32{1, 0}, map[string]string{"tenant": "1"}))
+			require.NoError(t, store.Upsert(ctx, "north", []float32{0, 1}, map[string]string{"tenant": "1"}))
+			require.NoError(t, store.Upsert(ctx, "foreign", []float32{1, 0}, map[string]string{"tenant": "2"}))
+			nearest := func() []string {
+				t.Helper()
+				hits, err := store.SimilaritySearch(ctx, []float32{1, 0}, 5, map[string]string{"tenant": "1"})
+				require.NoError(t, err)
+				var ids []string
+				for _, hit := range hits {
+					ids = append(ids, hit.ID)
+				}
+				return ids
+			}
+			require.Equal(t, []string{"east", "north"}, nearest())
+			require.NoError(t, store.Upsert(ctx, "east", []float32{-1, 0}, map[string]string{"tenant": "1"}))
+			require.Equal(t, []string{"north", "east"}, nearest(), "a replaced vector leaves no copy behind")
+			require.NoError(t, store.Delete(ctx, "north"))
+			require.NoError(t, store.Delete(ctx, "north"), "deleting twice is harmless")
+			require.Equal(t, []string{"east"}, nearest())
+		})
+	}
 }

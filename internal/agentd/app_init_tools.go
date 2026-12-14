@@ -205,7 +205,7 @@ func buildRAGOptions(ctx context.Context, cfg *config.Config, httpClient *http.C
 	}
 	var emb embedder.Embedder
 	if cfg.Embedding.Enabled {
-		emb = embedder.NewClient(cfg.Embedding, cfg.Databases.Vector.Dimensions)
+		emb = embedder.NewClient(cfg.Embedding)
 	}
 	magmaCfg := cfg.Magma
 	magmaLLM := llm

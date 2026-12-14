@@ -260,10 +260,6 @@ LIMIT ?`, whereSQL, distanceFn)
 	return query, args, remaining
 }
 
-func (s *sqliteVector) Dimension() int {
-	return s.dimensions
-}
-
 func (s *sqliteVector) ensureFlatIndex(ctx context.Context) error {
 	var existing string
 	err := s.db.QueryRowContext(ctx, `SELECT value FROM manifold_embeddings_vec_state WHERE key = 'index_mode'`).Scan(&existing)

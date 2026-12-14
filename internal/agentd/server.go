@@ -53,16 +53,16 @@ type PrimaryCredentialStore interface {
 
 // Server owns a running Manifold HTTP server and its application resources.
 type Server struct {
-	app          *app
-	httpServer   *http.Server
-	listener     net.Listener
-	baseURL      string
-	done         chan error
-	serveStopped chan struct{}
-	cancel       context.CancelFunc
-	shutdownOTel func(context.Context) error
-	shutdownOnce sync.Once
-	shutdownErr  error
+	app             *app
+	httpServer      *http.Server
+	listener        net.Listener
+	baseURL         string
+	done            chan error
+	serveStopped    chan struct{}
+	cancel          context.CancelFunc
+	stopDiagnostics func(context.Context) error
+	shutdownOnce    sync.Once
+	shutdownErr     error
 }
 
 // Start initializes Manifold and begins serving its HTTP API. The returned URL
@@ -76,7 +76,7 @@ func Start(ctx context.Context, opts ServerOptions) (*Server, error) {
 	}
 
 	serverCtx, cancel := context.WithCancel(ctx)
-	a, shutdownOTel, err := initializeServerApp(serverCtx, opts)
+	a, stopDiagnostics, err := initializeServerApp(serverCtx, opts)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -106,7 +106,7 @@ func Start(ctx context.Context, opts ServerOptions) (*Server, error) {
 	}
 	if err != nil {
 		a.close()
-		shutdownTelemetry(shutdownOTel)
+		stopDiagnosticsOnError(stopDiagnostics)
 		cancel()
 		return nil, fmt.Errorf("agentd: bind HTTP listener: %w", err)
 	}
@@ -115,14 +115,14 @@ func Start(ctx context.Context, opts ServerOptions) (*Server, error) {
 	a.listenAddr = bindAddr
 	a.publicURL = baseURL
 	server := &Server{
-		app:          a,
-		httpServer:   &http.Server{Handler: desktopAccessHandler(opts.AccessToken, !opts.SingleUser, a.wrapWithMiddleware(mux))},
-		listener:     listener,
-		baseURL:      baseURL,
-		done:         make(chan error, 1),
-		serveStopped: make(chan struct{}),
-		cancel:       cancel,
-		shutdownOTel: shutdownOTel,
+		app:             a,
+		httpServer:      &http.Server{Handler: desktopAccessHandler(opts.AccessToken, !opts.SingleUser, a.wrapWithMiddleware(mux))},
+		listener:        listener,
+		baseURL:         baseURL,
+		done:            make(chan error, 1),
+		serveStopped:    make(chan struct{}),
+		cancel:          cancel,
+		stopDiagnostics: stopDiagnostics,
 	}
 	server.serve(serverCtx)
 
@@ -203,8 +203,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		if s.app != nil {
 			s.app.close()
 		}
-		if s.shutdownOTel != nil {
-			if err := s.shutdownOTel(ctx); err != nil && s.shutdownErr == nil {
+		if s.stopDiagnostics != nil {
+			if err := s.stopDiagnostics(ctx); err != nil && s.shutdownErr == nil {
 				s.shutdownErr = err
 			}
 		}
@@ -290,15 +290,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 	llm.SetContextWindowOverrides(cfg.Models.ContextWindows, cfg.Models.DefaultContextWindowTokens)
 
 	cfg.LogPath = resolveServerLogPath(cfg.LogPath, opts.SingleUser)
-	observability.InitLogger(cfg.LogPath, cfg.LogLevel)
-
-	shutdownOTel, err := observability.InitOTel(ctx, cfg.Obs)
-	if err != nil {
-		log.Warn().Err(err).Msg("otel init failed, continuing without observability")
-		shutdownOTel = nil
-	} else {
-		observability.EnableOTelLogging(cfg.Obs.ServiceName)
-	}
+	stopDiagnostics := startDiagnostics(ctx, &cfg)
 
 	var providerAuth *providerauth.Manager
 	if opts.PrimaryCredentialStore != nil {
@@ -306,7 +298,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 	}
 	a, err := newApp(ctx, &cfg, providerAuth, opts.AccessToken)
 	if err != nil {
-		shutdownTelemetry(shutdownOTel)
+		stopDiagnosticsOnError(stopDiagnostics)
 		return nil, nil, fmt.Errorf("agentd: initialize application: %w", err)
 	}
 	a.primaryCredentialStore = opts.PrimaryCredentialStore
@@ -316,7 +308,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, func(co
 		a.chatTerminals = newChatTerminals(a)
 	}
 	a.mcpOAuthCompleted = opts.MCPOAuthCompleted
-	return a, shutdownOTel, nil
+	return a, stopDiagnostics, nil
 }
 
 // resolveServerLogPath defaults desktop (single-user) servers to the persistent
@@ -354,10 +346,31 @@ func hydratePrimaryCredential(cfg *config.Config, store PrimaryCredentialStore) 
 	return nil
 }
 
-func shutdownTelemetry(shutdown func(context.Context) error) {
-	if shutdown == nil {
-		return
+// The runtime owns the file even when no exporter is configured. Keep it
+// open until exporter shutdown has finished, including on a failed start.
+func startDiagnostics(ctx context.Context, cfg *config.Config) func(context.Context) error {
+	observability.InitLogger(cfg.LogPath, cfg.LogLevel)
+	var shutdown func(context.Context) error
+	if cfg.Obs.OTLP != "" {
+		stop, err := observability.InitOTel(ctx, cfg.Obs)
+		if err != nil {
+			log.Warn().Str("event", "runtime.export.failed").Msg("Telemetry export is unavailable")
+		} else {
+			shutdown = stop
+			observability.EnableOTelLogging(cfg.Obs.ServiceName)
+		}
 	}
+	return func(ctx context.Context) error {
+		defer observability.CloseLogger()
+		if shutdown != nil {
+			return shutdown(ctx)
+		}
+		return nil
+	}
+}
+
+func stopDiagnosticsOnError(shutdown func(context.Context) error) {
+	log.Error().Str("event", "app.start.failed").Msg("Runtime startup failed")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := shutdown(ctx); err != nil {

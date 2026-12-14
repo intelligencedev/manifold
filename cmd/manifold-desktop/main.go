@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	zlog "github.com/rs/zerolog/log"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
@@ -33,8 +34,16 @@ const (
 
 func main() {
 	if err := run(); err != nil {
-		log.Fatal(err)
+		zlog.Error().Str("event", startupFailureEvent(err)).Msg("Desktop startup failed")
+		os.Exit(1)
 	}
+}
+
+func startupFailureEvent(err error) string {
+	if errors.Is(err, profile.ErrBusy) {
+		return "app.profile.busy"
+	}
+	return "app.start.failed"
 }
 
 func run() error {
@@ -126,7 +135,6 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 // learns why it could not start and can check the database. It returns cause
 // once they quit.
 func (h *host) recoverFrom(cause error) error {
-	log.Printf("start Manifold: %v", cause)
 	r := recovery{
 		ask: func(title, message string, buttons ...string) string {
 			return desktop.Ask(h.app.Context(), h.app, title, message, buttons...)
@@ -211,8 +219,9 @@ func (h *host) options() application.Options {
 		// Release builds of Wails drop these unless the app handles them.
 		ErrorHandler:   func(err error) { log.Printf("desktop host: %v", err) },
 		WarningHandler: func(message string) { log.Printf("desktop host: %s", message) },
-		PanicHandler: func(details *application.PanicDetails) {
-			log.Fatalf("desktop host panicked: %v\n%s", details.Error, details.StackTrace)
+		PanicHandler: func(*application.PanicDetails) {
+			zlog.Error().Str("event", "app.host.panic").Msg("Desktop host stopped unexpectedly")
+			os.Exit(1)
 		},
 	}
 }

@@ -321,3 +321,8 @@ func TestFailedStartupReleasesProfile(t *testing.T) {
 	next := startLaunch(t, home, "normal")
 	next.expect("starting")
 }
+
+func TestStartupFailureEvent(t *testing.T) {
+	require.Equal(t, "app.profile.busy", startupFailureEvent(fmt.Errorf("profile: %w", profile.ErrBusy)))
+	require.Equal(t, "app.start.failed", startupFailureEvent(errors.New("private startup details")))
+}

@@ -21,7 +21,7 @@ func TestResolveBackends(t *testing.T) {
 	all := func(name string) backends {
 		return backends{defaults: name, search: name, vector: name, graph: name, chat: name}
 	}
-	everything := []string{"agents, projects, schedules and settings", "conversations", "search index", "embeddings", "knowledge graph"}
+	everything := []string{"agents, projects, schedules, settings, trust budgets and constitution versions", "conversations", "search index", "embeddings", "knowledge graph"}
 	tests := []struct {
 		name   string
 		cfg    config.DBConfig
@@ -54,7 +54,7 @@ func TestResolveBackends(t *testing.T) {
 		{
 			name:   "memory never covered the default stores of an address",
 			cfg:    config.DBConfig{Backend: "memory", DefaultDSN: dsn},
-			legacy: []string{"agents, projects, schedules and settings"},
+			legacy: []string{"agents, projects, schedules, settings, trust budgets and constitution versions"},
 		},
 	}
 	for _, test := range tests {

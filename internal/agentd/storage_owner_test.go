@@ -49,7 +49,8 @@ func TestDesktopRequiresMigrationBeforeProfileActivation(t *testing.T) {
 	}{
 		{"external conversations", "chat: {backend: postgres, dsn: private-secret}", []string{"conversations"}},
 		{"forgotten vector address", "vector: {dsn: private-secret}", []string{"embeddings"}},
-		{"ambiguous default address", "backend: sqlite, defaultDSN: private-secret", []string{"agents, projects, schedules and settings"}},
+		{"legacy default service", "backend: pg, defaultDSN: private-secret", []string{"agents, projects, schedules, settings, trust budgets and constitution versions", "conversations", "search index", "embeddings", "knowledge graph"}},
+		{"ambiguous default address", "backend: sqlite, defaultDSN: private-secret", []string{"agents, projects, schedules, settings, trust budgets and constitution versions"}},
 		{"mixed", "graph: {backend: pg}, search: {dsn: private-secret}", []string{"search index", "knowledge graph"}},
 		{"unrecognized backend", "chat: {backend: private-secret}", nil},
 	} {

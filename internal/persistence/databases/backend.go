@@ -73,7 +73,7 @@ func resolveStorage(cfg config.DBConfig, desktop bool) (backends, error) {
 		name, label, backend, dsn string
 		result                    *string
 	}{
-		{"default", "agents, projects, schedules and settings", "", cfg.DefaultDSN, &result.defaults},
+		{"default", "agents, projects, schedules, settings, trust budgets and constitution versions", "", cfg.DefaultDSN, &result.defaults},
 		{"chat", "conversations", cfg.Chat.Backend, cfg.Chat.DSN, &result.chat},
 		{"search", "search index", cfg.Search.Backend, cfg.Search.DSN, &result.search},
 		{"vector", "embeddings", cfg.Vector.Backend, cfg.Vector.DSN, &result.vector},

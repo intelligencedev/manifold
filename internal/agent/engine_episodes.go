@@ -454,13 +454,21 @@ func (e *Engine) compileEnforceableBeliefs(ctx context.Context, items []belief.B
 		if item.Kind != belief.BeliefKindConstraint {
 			continue
 		}
-		if item.Enforcement == belief.EnforcementSoftPolicy && item.Confidence < policy.SoftPolicyThreshold {
+		var threshold float64
+		switch item.Enforcement {
+		case belief.EnforcementSoftPolicy:
+			threshold = policy.SoftPolicyThreshold
+		case belief.EnforcementHardConstraint:
+			if item.EvidenceFor < policy.HardConstraintMinEvidenceFor {
+				continue
+			}
+			threshold = policy.HardConstraintThreshold
+		default:
 			continue
 		}
-		if item.Enforcement == belief.EnforcementHardConstraint && (item.Confidence < policy.HardConstraintThreshold || item.EvidenceFor < policy.HardConstraintMinEvidenceFor) {
-			continue
-		}
-		if item.Enforcement != belief.EnforcementSoftPolicy && item.Enforcement != belief.EnforcementHardConstraint {
+		// Require an ordered probability. A less-than rejection alone allows
+		// NaN in either the confidence or the configured threshold.
+		if !(item.Confidence >= threshold && item.Confidence <= 1) {
 			continue
 		}
 		if err := e.BeliefPolicySink.UpsertPolicyForBelief(ctx, item, promotion); err != nil {

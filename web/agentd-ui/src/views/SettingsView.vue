@@ -2469,7 +2469,7 @@ const matchingSections = computed(() => {
 function selectSection(key: SectionKey) {
   activeSection.value = key;
   sectionQuery.value = "";
-  if (appHost === "desktop" && route.query.section !== key) {
+  if (appHost === "desktop" && route.name === "settings" && route.query.section !== key) {
     void router.replace({ name: "settings", query: { ...route.query, section: key } });
   }
 }

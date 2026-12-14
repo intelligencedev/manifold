@@ -14,9 +14,10 @@ const versionFile = "profile-version"
 // The native host owns a single profile for its entire lifetime. A recovery
 // selection takes effect on the next launch, never during an active session.
 type selection struct {
-	lock     *Lock
-	path     string
-	isolated bool
+	locations Locations
+	lock      *Lock
+	path      string
+	isolated  bool
 }
 
 var desktop atomic.Pointer[selection]
@@ -68,6 +69,10 @@ func (l *Lock) ActivateDesktop() error {
 		s.isolated = true
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return errors.New("cannot inspect the local profile")
+	}
+	s.locations, err = readLocations(s.path)
+	if err != nil {
+		return err
 	}
 	if !desktop.CompareAndSwap(nil, s) {
 		return ErrBusy

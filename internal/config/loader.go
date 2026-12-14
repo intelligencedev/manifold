@@ -52,6 +52,21 @@ func LoadWithSandboxMode(launchMode string) (Config, error) {
 
 	applyDefaults(&cfg)
 	applyDerivedConfig(&cfg)
+	loc := profile.ActiveLocations()
+	if loc.Database != "" {
+		dir, err := profile.Directory()
+		if err != nil {
+			return Config{}, err
+		}
+		path := filepath.Join(dir, loc.Database)
+		if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return Config{}, errors.New("selected database is unavailable. Choose the previous database in recovery")
+		}
+		cfg.Databases.SQLite.Path = path
+	}
+	if loc.Workdir != "" {
+		cfg.Workdir = loc.Workdir
+	}
 	if err := validateConfig(&cfg); err != nil {
 		return Config{}, err
 	}

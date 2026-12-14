@@ -1,0 +1,39 @@
+package config
+
+import (
+	"manifold/internal/profile"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestDesktopStorageSelection(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("HOME", root)
+	t.Setenv("USERPROFILE", root)
+	claim := func() *profile.Lock {
+		l, err := profile.Claim(t.Context(), filepath.Join(root, "run"))
+		require.NoError(t, err)
+		require.NoError(t, l.ActivateDesktop())
+		t.Cleanup(func() { require.NoError(t, l.Release()) })
+		return l
+	}
+	l := claim()
+	loc := profile.Locations{Database: "restored-15530e87-6aba-4284-9973-17a20873fe2d.db", Workdir: t.TempDir()}
+	path := filepath.Join(root, loc.Database)
+	require.NoError(t, os.WriteFile(path, []byte("copy"), 0600))
+	require.NoError(t, profile.Schedule(profile.Locations{}, loc))
+	require.NoError(t, l.Release())
+	claim()
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, path, cfg.Databases.SQLite.Path)
+	require.Equal(t, loc.Workdir, cfg.Workdir)
+	require.NoError(t, os.Rename(path, path+".moved"))
+	_, err = Load()
+	require.Error(t, err)
+	require.NoFileExists(t, path)
+}

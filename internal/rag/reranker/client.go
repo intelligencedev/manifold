@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -42,7 +43,11 @@ type responseResult struct {
 
 // NewClient constructs a reranker backed by cfg.
 func NewClient(cfg config.RerankingConfig) *Client {
-	return &Client{cfg: cfg, httpClient: http.DefaultClient}
+	// Documents may hold private memory. Never replay them, or a custom
+	// credential header, at an address the endpoint chose.
+	return &Client{cfg: cfg, httpClient: &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
 }
 
 // Rerank orders items by endpoint relevance. It preserves every input item,
@@ -78,50 +83,37 @@ func (c *Client) Rerank(ctx context.Context, query string, items []retrieve.Retr
 
 	req, err := http.NewRequestWithContext(cctx, http.MethodPost, endpointURL(c.cfg), bytes.NewReader(body))
 	if err != nil {
-		return items, err
+		return items, errors.New("invalid reranking endpoint")
 	}
 	applyHeaders(req, c.cfg)
 	req.Header.Set("Content-Type", "application/json")
 
-	client := c.httpClient
-	if client == nil {
-		client = http.DefaultClient
-	}
-	resp, err := client.Do(req)
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return items, err
+		if cctx.Err() != nil {
+			return items, cctx.Err()
+		}
+		return items, errors.New("reranking connection failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		b, _ := io.ReadAll(resp.Body)
-		return items, fmt.Errorf("reranking error: %s: %s", resp.Status, string(b))
+		return items, fmt.Errorf("reranking service returned HTTP %d", resp.StatusCode)
 	}
 
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return items, fmt.Errorf("read reranking response: %w", err)
+	const maxResponse = 4 << 20
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	if err != nil || len(raw) > maxResponse {
+		return items, errors.New("cannot read bounded reranking response")
 	}
 	var parsed responseBody
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return items, fmt.Errorf("parse reranking response: %w", err)
+	if json.Unmarshal(raw, &parsed) != nil {
+		return items, errors.New("invalid reranking response")
 	}
 	results := parsed.Results
 	if len(results) == 0 {
 		results = parsed.Data
 	}
 	return applyResults(items, results), nil
-}
-
-// Ping verifies the endpoint can score a minimal request.
-func (c *Client) Ping(ctx context.Context) error {
-	_, err := c.Rerank(ctx, "ping", []retrieve.RetrievedItem{
-		{ID: "ping-a", Text: "ping"},
-		{ID: "ping-b", Text: "pong"},
-	})
-	if err != nil {
-		return fmt.Errorf("reranking endpoint reachability check failed: %w", err)
-	}
-	return nil
 }
 
 func documentText(item retrieve.RetrievedItem) string {

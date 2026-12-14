@@ -17,6 +17,11 @@ func (a *app) startDurableTaskJanitor(ctx context.Context, interval time.Duratio
 		return
 	}
 	prune := func() {
+		if a.desktopSettings != nil {
+			if err := a.reconcileDurableChat(ctx); err != nil && ctx.Err() == nil {
+				log.Warn().Msg("durable_chat_diagnostics_incomplete")
+			}
+		}
 		removed, err := a.durableClient.PruneTerminalTasks(ctx, time.Now().UTC().Add(-retention))
 		if err != nil {
 			log.Warn().Err(err).Msg("durable_task_prune_failed")

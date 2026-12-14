@@ -12,11 +12,12 @@ type delivery struct {
 }
 
 type historyCommand struct {
-	ctx    context.Context
-	action string
-	days   int
-	paused bool
-	reply  chan historyReply
+	records []logRecord
+	ctx     context.Context
+	action  string
+	days    int
+	paused  bool
+	reply   chan historyReply
 }
 
 type historyReply struct {
@@ -59,9 +60,13 @@ func (r *LogRecorder) History(ctx context.Context, action string, days int, paus
 	default:
 		return HistoryStatus{}, ErrQuery
 	}
+	return r.historyRequest(ctx, &historyCommand{action: action, days: days, paused: paused})
+}
+
+func (r *LogRecorder) historyRequest(ctx context.Context, cmd *historyCommand) (HistoryStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	cmd := &historyCommand{ctx, action, days, paused, make(chan historyReply, 1)}
+	cmd.ctx, cmd.reply = ctx, make(chan historyReply, 1)
 	r.mu.RLock()
 	if !r.desktop || r.closed {
 		r.mu.RUnlock()
@@ -97,6 +102,12 @@ func (r *LogRecorder) control(home string, h *history, c *historyCommand) *histo
 			return nil
 		}
 		r.history.Store(h)
+	}
+	if c.action == "reconcile" {
+		if h == nil || h.reconcile(c.ctx, c.records) != nil {
+			reply.err = errHistory
+		}
+		return h
 	}
 	reply.status = HistoryStatus{Available: h != nil, Dropped: r.Dropped(), Degraded: r.degraded.Load()}
 	reply.status.LogFiles, reply.status.LogBytes, reply.status.LogAvailable = outputs.logUsage()

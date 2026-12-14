@@ -58,6 +58,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS durable_tasks_idempotency_idx
 	WHERE idempotency_key <> '';
 CREATE INDEX IF NOT EXISTS durable_tasks_runnable_idx
 	ON durable_tasks(queue, status, available_at);
+CREATE INDEX IF NOT EXISTS durable_tasks_completions_idx
+	ON durable_tasks(user_id,queue,name,completed_at DESC,id DESC)
+	WHERE parent_task_id IS NULL AND completed_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS durable_tasks_parent_idx
 	ON durable_tasks(parent_task_id);
 
@@ -1211,4 +1214,37 @@ func sqliteInClause(values []string) (string, []any) {
 		args[i] = value
 	}
 	return strings.Join(placeholders, ","), args
+}
+
+// RecentCompletions reads the newest local terminal facts for the recorder.
+// It never loads a task's JSON, user text, results or failure description.
+func (s *SQLiteStore) RecentCompletions(ctx context.Context, userID int64, queue, name string, since time.Time) ([]Completion, error) {
+	if err := s.Init(ctx); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,status,attempt,created_at,completed_at FROM durable_tasks
+ WHERE user_id=? AND queue=? AND name=? AND parent_task_id IS NULL
+ AND status IN ('completed','failed','cancelled') AND completed_at>=? AND completed_at<=?
+ ORDER BY completed_at DESC,id DESC LIMIT 256`, userID, queue, name, since.UTC(), time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var completions []Completion
+	for rows.Next() {
+		var c Completion
+		if err := rows.Scan(&c.ID, &c.Status, &c.Attempt, &c.CreatedAt, &c.CompletedAt); err != nil {
+			return nil, err
+		}
+		completions = append(completions, c)
+	}
+	return completions, rows.Err()
+}
+
+// Completion is a metadata-only projection of a committed root task.
+type Completion struct {
+	ID                     string
+	Status                 TaskStatus
+	Attempt                int
+	CreatedAt, CompletedAt time.Time
 }

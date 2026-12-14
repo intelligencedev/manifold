@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/durable"
+	"manifold/internal/observability"
+	"manifold/internal/persistence/sqlite"
 	"manifold/internal/signals"
 	"manifold/internal/signals/signalstest"
 )
@@ -68,4 +72,72 @@ func TestDurableSignalsFollowCommittedState(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReconcileDurableChatAfterInterruptedRecording(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	home := t.TempDir()
+	db, err := sqlite.Open(ctx, sqlite.Config{Path: filepath.Join(home, "tasks.db"), WAL: true})
+	require.NoError(t, err)
+	defer db.Close()
+	store := durable.NewSQLiteStore(db)
+	first := observability.NewDesktopRecorder(home)
+	a := &app{durableStore: store, recorder: first}
+	spawn := func(owner int64, name string) durable.Task {
+		task, _, err := store.SpawnTask(ctx, durable.SpawnRequest{Queue: durableChatQueue, Name: name, UserID: owner, Params: map[string]any{"prompt": "private-input"}})
+		require.NoError(t, err)
+		return task
+	}
+	done := spawn(systemUserID, durableChatRunTaskName)
+	a.acceptedChat(ctx, done.ID)
+	claimed, run, ok, err := store.ClaimNext(ctx, []string{durableChatQueue}, "fixture", time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, done.ID, claimed.ID)
+	require.NoError(t, store.CompleteTask(ctx, done.ID, run.ID, json.RawMessage(`{"answer":"private-result"}`)))
+	for _, kind := range []string{"lost", "already counted", "not observed", "unrelated", "other owner", "active"} {
+		name, owner := durableChatRunTaskName, systemUserID
+		if kind == "unrelated" {
+			name = "other-task"
+		}
+		if kind == "other owner" {
+			owner = 77
+		}
+		task := spawn(owner, name)
+		if kind != "not observed" {
+			a.acceptedChat(ctx, task.ID)
+		}
+		if kind == "active" {
+			continue
+		}
+		require.NoError(t, store.CancelTask(ctx, owner, task.ID))
+		if kind == "already counted" {
+			a.observeDurableChat(ctx, task, durable.TaskStatusCancelled)
+		}
+	}
+	require.NoError(t, first.Shutdown(ctx))
+	second := observability.NewDesktopRecorder(home)
+	defer second.Shutdown(ctx)
+	a.recorder = second
+	for range 2 {
+		require.NoError(t, a.reconcileDurableChat(ctx))
+		s, err := second.Overview(ctx, "1h")
+		require.NoError(t, err)
+		require.EqualValues(t, 3, s.Runs.Ended)
+		require.EqualValues(t, 2, s.Runs.Cancelled)
+		require.EqualValues(t, 1, s.Runs.Success)
+	}
+	page, err := second.Events(ctx, observability.EventQuery{Window: "1h", Limit: 100})
+	require.NoError(t, err)
+	data, err := json.Marshal(page)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "private-")
+	require.NotContains(t, string(data), done.ID)
+	_, err = second.History(ctx, "clear", 0, false)
+	require.NoError(t, err)
+	require.NoError(t, a.reconcileDurableChat(ctx))
+	s, err := second.Overview(ctx, "1h")
+	require.NoError(t, err)
+	require.Zero(t, s.Runs.Ended)
 }

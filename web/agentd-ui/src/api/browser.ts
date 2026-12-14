@@ -20,10 +20,12 @@ export async function browserSession(
     | { origin: string; project: string }
     | { project: string; review: string; accept: boolean },
   chrome = false,
+  signal?: AbortSignal,
 ) {
   const response = await apiClient.request<BrowserStatus>({
     url: chrome ? "/browser/chrome/session" : "/browser/session",
     params: { session_id: chat },
+    signal,
     method,
     data,
     headers: { "X-Manifold-Browser": "1" },
@@ -40,11 +42,16 @@ export async function browserSession(
   return response.data;
 }
 
-export async function browserPreview(chat: string, preview: string) {
+export async function browserPreview(
+  chat: string,
+  preview: string,
+  signal?: AbortSignal,
+) {
   return (
     await apiClient.get<Blob>("/browser/session", {
       params: { session_id: chat, preview },
       responseType: "blob",
+      signal,
       headers: { "X-Manifold-Browser": "1" },
     })
   ).data;
@@ -61,9 +68,13 @@ export interface BrowserSettings {
   drafts: boolean;
   preferences: BrowserPreferences;
 }
-export async function browserSettings(data?: BrowserPreferences) {
+export async function browserSettings(
+  data?: BrowserPreferences,
+  signal?: AbortSignal,
+) {
   const response = await apiClient.request<BrowserSettings>({
     url: "/browser/settings",
+    signal,
     method: data ? "PATCH" : "GET",
     data,
     headers: { "X-Manifold-Browser": "1" },
@@ -71,13 +82,51 @@ export async function browserSettings(data?: BrowserPreferences) {
   return response.status === 204 ? undefined : response.data;
 }
 
-export async function checkSafariHealth(): Promise<string> {
+export async function checkSafariHealth(signal?: AbortSignal): Promise<string> {
   const { data } = await apiClient.post<{ status: string }>(
     "/browser/safari/health",
     undefined,
     {
+      signal,
       headers: { "X-Manifold-Browser": "1" },
     },
   );
   return data.status;
+}
+
+export type ChromeConnectionStatus = {
+  extensionVersion?: string;
+  connected?: boolean;
+  pending?: boolean;
+  origin?: string;
+  invitation?: string;
+  issue?: string;
+};
+
+export function chromeConnection(
+  method: "GET" | "POST" | "DELETE",
+  signal: AbortSignal,
+) {
+  return apiClient.request<ChromeConnectionStatus>({
+    method,
+    url: "/browser/chrome/connection",
+    headers: { "X-Manifold-Browser": "1" },
+    signal,
+  });
+}
+
+export function safariSession(
+  chat: string,
+  method: "GET" | "POST" | "DELETE",
+  data: { project?: string; code: string } | undefined,
+  signal: AbortSignal,
+) {
+  return apiClient.request<{ active: boolean; project: string }>({
+    method,
+    url: "/browser/safari/session",
+    params: { session_id: chat },
+    data,
+    headers: { "X-Manifold-Browser": "1" },
+    signal,
+  });
 }

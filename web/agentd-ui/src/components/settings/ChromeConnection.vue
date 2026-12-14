@@ -95,18 +95,10 @@
 </template>
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from "vue";
-import { apiClient } from "@/api/clientCore";
+import { chromeConnection, type ChromeConnectionStatus } from "@/api/browser";
 import AppButton from "@/components/ui/AppButton.vue";
 import ChromeInstaller from "./ChromeInstaller.vue";
 defineProps<{ installer?: boolean }>();
-type State = {
-  extensionVersion?: string;
-  connected?: boolean;
-  pending?: boolean;
-  origin?: string;
-  invitation?: string;
-  issue?: string;
-};
 const emit = defineEmits<{ connected: [] }>();
 const issues: Record<string, string> = {
   expired:
@@ -135,11 +127,12 @@ async function copyKey() {
 }
 const seconds = ref(0);
 const disabled = ref(false);
-const session = ref<State>(),
+const session = ref<ChromeConnectionStatus>(),
   invitation = ref(""),
   busy = ref(false),
   error = ref(false),
   available = ref(false);
+const lifetime = new AbortController();
 let timer: ReturnType<typeof setTimeout> | undefined,
   expiry: ReturnType<typeof setInterval> | undefined,
   disposed = false;
@@ -151,11 +144,7 @@ async function request(method: "GET" | "POST" | "DELETE") {
   busy.value = true;
   clearTimeout(timer);
   try {
-    const response = await apiClient.request<State>({
-      method,
-      url: "/browser/chrome/connection",
-      headers: { "X-Manifold-Browser": "1" },
-    });
+    const response = await chromeConnection(method, lifetime.signal);
     if (disposed) return;
     available.value = response.status !== 204;
     disabled.value = !available.value;
@@ -189,6 +178,7 @@ async function request(method: "GET" | "POST" | "DELETE") {
     }
     error.value = false;
   } catch {
+    if (disposed) return;
     error.value = true;
   } finally {
     busy.value = false;
@@ -206,6 +196,7 @@ async function request(method: "GET" | "POST" | "DELETE") {
 onMounted(() => request("GET"));
 onUnmounted(() => {
   disposed = true;
+  lifetime.abort();
   clearTimeout(timer);
   clearInterval(expiry);
   invitation.value = "";

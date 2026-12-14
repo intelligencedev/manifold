@@ -1,3 +1,4 @@
+import { apiClient } from "./clientCore";
 import { fetchDesktopStream } from "@/api/desktopStream";
 import type {
   ChatContextMetricSegment,
@@ -77,6 +78,15 @@ export interface ChatStreamEvent {
   duration_ms?: number;
   durationMs?: number;
   count?: number;
+  sequence?: number;
+  request_token_estimates?: {
+    images: number;
+    tool_schemas: number;
+    tool_arguments: number;
+    fresh_tool_results: number;
+    replayed_tool_results: number;
+    saved_tool_result_tokens: number;
+  };
   lanes?: Record<string, ChatMemoryContextLane>;
   phase?: string;
   context_window?: number;
@@ -148,7 +158,6 @@ export interface ChatRunResumeResponse {
 const baseURL = (import.meta.env.VITE_AGENTD_BASE_URL || "").replace(/\/$/, "");
 const runEndpoint = `${baseURL}/agent/run`;
 const chatRunsEndpoint = `${baseURL}/api/chat/runs`;
-const chatSessionsEndpoint = `${baseURL}/api/chat/sessions`;
 const visionEndpoint = `${baseURL}/agent/vision`;
 
 function chatTargetURL(
@@ -300,50 +309,41 @@ export async function streamChatRunEvents(options: {
   );
 }
 
-export async function cancelChatRun(runId: string): Promise<void> {
-  await fetch(`${chatRunsEndpoint}/${encodeURIComponent(runId)}/cancel`, {
-    method: "POST",
-    credentials: "include",
-    cache: "no-store",
-  });
+export async function cancelChatRun(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await apiClient.post(
+    "/chat/runs/" + encodeURIComponent(runId) + "/cancel",
+    undefined,
+    { signal },
+  );
 }
-
 export async function resumeChatRun(
   runId: string,
+  signal?: AbortSignal,
 ): Promise<ChatRunResumeResponse> {
-  const response = await fetch(
-    `${chatRunsEndpoint}/${encodeURIComponent(runId)}/resume`,
-    {
-      method: "POST",
-      credentials: "include",
-      cache: "no-store",
-    },
-  );
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(
-      text.trim() || `chat run resume failed (${response.status})`,
-    );
-  }
-  return (await response.json()) as ChatRunResumeResponse;
+  return (
+    await apiClient.post<ChatRunResumeResponse>(
+      "/chat/runs/" + encodeURIComponent(runId) + "/resume",
+      undefined,
+      { signal },
+    )
+  ).data;
 }
-
 export async function listActiveChatRuns(
   sessionId: string,
+  signal?: AbortSignal,
 ): Promise<ChatRunSummary[]> {
-  const response = await fetch(
-    `${chatSessionsEndpoint}/${encodeURIComponent(sessionId)}/runs?active=true`,
+  const { data } = await apiClient.get<{ runs?: ChatRunSummary[] }>(
+    "/chat/sessions/" + encodeURIComponent(sessionId) + "/runs",
     {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
+      params: { active: true },
+      signal,
+      headers: { "Cache-Control": "no-store" },
     },
   );
-  if (!response.ok) return [];
-  const body = (await response.json().catch(() => ({}))) as {
-    runs?: ChatRunSummary[];
-  };
-  return body.runs || [];
+  return data.runs ?? [];
 }
 
 export function extractEventPayload(raw: string): ChatStreamEvent | null {

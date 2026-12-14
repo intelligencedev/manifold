@@ -19,6 +19,7 @@ it("keeps the pairing invitation in settings and clears it on connection", async
   expect(request).toHaveBeenLastCalledWith({
     method: "POST",
     url: "/browser/chrome/connection",
+    signal: expect.any(AbortSignal),
     headers: { "X-Manifold-Browser": "1" },
   });
   expect((panel.get("input").element as HTMLInputElement).value).toBe(
@@ -129,4 +130,13 @@ it("prepares the bundled folder only on request and flags legacy or mismatched c
     panel.unmount();
     resetNative("web");
   }
+});
+
+it("cancels pending pairing status when Settings closes", () => {
+  request.mockImplementationOnce(() => new Promise(() => {}));
+  const wrapper = mount(ChromeConnection);
+  const signal = request.mock.calls.at(-1)?.[0].signal;
+  expect(signal?.aborted).toBe(false);
+  wrapper.unmount();
+  expect(signal?.aborted).toBe(true);
 });

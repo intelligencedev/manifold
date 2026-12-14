@@ -27,6 +27,7 @@ it("isolates the one-time code from chat and stops access", async () => {
   await flushPromises();
   expect(request).toHaveBeenLastCalledWith({
     url: "/browser/safari/session",
+    signal: expect.any(AbortSignal),
     method: "POST",
     params: { session_id: "chat" },
     data: { project: "p", code: "12345678" },

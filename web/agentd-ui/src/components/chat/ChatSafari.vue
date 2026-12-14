@@ -55,13 +55,14 @@
 </template>
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
-import { apiClient } from "@/api/clientCore";
+import { safariSession } from "@/api/browser";
 const props = defineProps<{ chat: string; disabled: boolean }>();
 const panel = ref<HTMLDialogElement>();
 const state = ref<{ active: boolean; project: string }>();
 const busy = ref(false),
   code = ref(""),
   error = ref("");
+const lifetime = new AbortController();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let disposed = false;
 function show() {
@@ -80,16 +81,12 @@ async function request(method: "GET" | "POST" | "DELETE") {
       : undefined;
   if (method !== "GET") code.value = "";
   try {
-    const response = await apiClient.request<{
-      active: boolean;
-      project: string;
-    }>({
-      url: "/browser/safari/session",
+    const response = await safariSession(
+      props.chat,
       method,
-      params: { session_id: props.chat },
       data,
-      headers: { "X-Manifold-Browser": "1" },
-    });
+      lifetime.signal,
+    );
     if (disposed) return;
     if (method === "DELETE" && state.value) state.value.active = false;
     else state.value = response.status === 204 ? undefined : response.data;
@@ -98,6 +95,7 @@ async function request(method: "GET" | "POST" | "DELETE") {
       panel.value?.close();
     }
   } catch {
+    if (disposed) return;
     if (method !== "GET" || state.value)
       error.value =
         "Could not confirm Safari permission. Check the companion and try again.";
@@ -118,6 +116,7 @@ watch(
 );
 onUnmounted(() => {
   disposed = true;
+  lifetime.abort();
   clearTimeout(timer);
 });
 </script>

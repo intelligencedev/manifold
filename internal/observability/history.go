@@ -166,7 +166,7 @@ func (h *history) write(ctx context.Context, now time.Time, batch []logRecord) e
 			return err
 		}
 	}
-	pressure, err := relievePressure(ctx, tx, historyBytes*9/10)
+	pressure, err := relievePressure(ctx, tx, historyBytes*9/10, len(batch))
 	if err != nil {
 		return err
 	}
@@ -279,7 +279,7 @@ func expire(ctx context.Context, tx *sql.Tx, now time.Time, days int) error {
 
 // Reclaim old detail before compact counters. Retain receipts as long as
 // possible to prevent duplicate accounting after a restart.
-func relievePressure(ctx context.Context, tx *sql.Tx, limit int64) (bool, error) {
+func relievePressure(ctx context.Context, tx *sql.Tx, limit int64, incoming int) (bool, error) {
 	var used int64
 	if err := tx.QueryRowContext(ctx, "SELECT (page_count-freelist_count)*page_size FROM pragma_page_count,pragma_freelist_count,pragma_page_size").Scan(&used); err != nil {
 		return false, err
@@ -287,6 +287,10 @@ func relievePressure(ctx context.Context, tx *sql.Tx, limit int64) (bool, error)
 	if used < limit {
 		return false, nil
 	}
+	// A busy writer can replace every span just removed. If a tier is
+	// smaller than the arriving batch, move to the next one while there
+	// is still space for a new transaction. Each delete is bounded.
+	evicted := false
 	for _, q := range []string{
 		"DELETE FROM span WHERE id IN (SELECT id FROM span ORDER BY at LIMIT 512)",
 		"DELETE FROM detail WHERE id IN (SELECT id FROM detail ORDER BY at LIMIT 512)",
@@ -302,9 +306,10 @@ func relievePressure(ctx context.Context, tx *sql.Tx, limit int64) (bool, error)
 		if err != nil {
 			return false, err
 		}
-		if count > 0 {
-			return true, nil
+		evicted = evicted || count > 0
+		if count > int64(incoming) {
+			break
 		}
 	}
-	return false, nil
+	return evicted, nil
 }

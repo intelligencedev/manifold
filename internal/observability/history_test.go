@@ -14,7 +14,7 @@ import (
 	"manifold/internal/signals"
 )
 
-func historyFixture(t *testing.T, at time.Time) logRecord {
+func historyFixture(t testing.TB, at time.Time) logRecord {
 	t.Helper()
 	ctx := signals.WithCorrelation(t.Context(), signals.Correlation{RunID: "private-project", Operation: signals.OperationChat}.ChildSpan())
 	record, ok := signalRecord(ctx, signals.AttemptEnded{
@@ -138,7 +138,7 @@ func TestStoragePressureShedsSpansBeforeSummaries(t *testing.T) {
 	tx, err := h.db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
-	evicted, err := relievePressure(t.Context(), tx, 1)
+	evicted, err := relievePressure(t.Context(), tx, 1, 0)
 	require.NoError(t, err)
 	require.True(t, evicted)
 	var spans, details, count int

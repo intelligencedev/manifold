@@ -4,12 +4,26 @@
     <aside
       class="halo-hairline-r w-60 shrink-0 space-y-4 overflow-y-auto p-4 pr-5"
     >
-      <nav class="space-y-1">
+      <input
+        v-if="appHost === 'desktop'"
+        v-model="sectionQuery"
+        type="search"
+        aria-label="Search settings"
+        placeholder="Search settings"
+        class="w-full rounded border border-border bg-surface px-3 py-2 text-sm"
+        @keydown.esc.prevent.stop="sectionQuery = ''"
+        @keydown.enter.prevent="openFirstResult"
+      />
+      <p v-if="!matchingSections.length" class="text-sm" role="status">
+        No matching settings. Try a different search.
+      </p>
+      <nav aria-label="Settings sections" class="space-y-1">
         <button
-          v-for="s in sections"
+          v-for="s in matchingSections"
           :key="s.key"
           type="button"
-          @click="activeSection = s.key"
+          @click="selectSection(s.key)"
+          :aria-current="activeSection === s.key ? 'page' : undefined"
           :class="[
             'w-full text-left rounded-md px-3 py-2 text-sm transition',
             activeSection === s.key
@@ -71,7 +85,7 @@
       </div>
 
       <div
-        v-if="usesSettingsForm && agentdLoadError"
+        v-if="readsSettings && agentdLoadError" role="alert"
         class="flex items-center justify-between gap-3 rounded-md border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
       >
         <span>{{ agentdLoadError }}</span>
@@ -84,7 +98,7 @@
         </button>
       </div>
       <div
-        v-if="usesSettingsForm && agentdLoading"
+        v-if="readsSettings && agentdLoading" role="status"
         class="text-sm text-subtle-foreground"
       >
         Loading configuration…
@@ -163,8 +177,7 @@
             </button>
           </div>
           <p class="text-xs text-subtle-foreground">
-            Manifold asks macOS for permission only when you enable this
-            setting. Notifications are sent only when a chat response finishes
+            Your system may ask for permission when you enable notifications. Notifications are sent only when a chat response finishes
             while the app is not active.
           </p>
         </fieldset>
@@ -1860,7 +1873,7 @@ const desktopNotificationStatusDescription = computed(() => {
     case "enabled":
       return "Manifold will let you know when a background chat response is ready.";
     case "off":
-      return "Notifications are off. Enabling them will show the macOS permission prompt.";
+      return "Notifications are off.";
     case "denied":
       return "Notification access is disabled. You may need to allow Manifold in System Settings.";
     default:
@@ -2318,8 +2331,13 @@ function goToSecretsSettings() {
   void router.replace({ path: "/settings", query: { section: "secrets" } });
 }
 const activeSection = ref<SectionKey>("general");
+const readsSettings = computed(
+  () => !["workspace", "diagnostics"].includes(activeSection.value),
+);
 const usesSettingsForm = computed(
-  () => activeSection.value !== "workspace" && activeSection.value !== "diagnostics",
+  () =>
+    readsSettings.value &&
+    !(appHost === "desktop" && ["general", "llm"].includes(activeSection.value)),
 );
 watch(activeSection, (section, previous) => {
   if (
@@ -2332,9 +2350,9 @@ watch(activeSection, (section, previous) => {
   }
 });
 const sectionDescriptions: Record<SectionKey, string> = {
-  diagnostics: "Manage local history and prepare a report for support.",
-  workspace: "Check your local SQLite database or choose a copy to inspect.",
-  general: "Client-local app settings and runtime identifiers.",
+  diagnostics: "Manage local diagnostic history, review logs and prepare a support report.",
+  workspace: "Check storage, choose a working folder, back up your database or restore a copy.",
+  general: "Choose a theme, manage subscription accounts and set desktop notifications.",
   llm: "Verify your chat provider and review which features use their own models.",
   secrets:
     "Named API keys and credentials encrypted at rest. Select them on specialists instead of pasting raw keys.",
@@ -2357,6 +2375,32 @@ const sectionDescriptions: Record<SectionKey, string> = {
   integrations: "Authentication, messaging, and speech configuration.",
   mcp: "Manage Model Context Protocol servers and connections.",
 };
+
+const sectionQuery = ref("");
+const sectionTerms: Partial<Record<SectionKey, string>> = {
+  workspace: "backup import migration sqlite folder rollback",
+  diagnostics: "telemetry retention traces metrics export",
+  general: "appearance chatgpt claude",
+  llm: "connection api key endpoint openai anthropic google",
+  browser: "sites permissions extension",
+  integrations: "voice audio microphone transcription speakers",
+  timeouts: "permissions sandbox command terminal",
+};
+const matchingSections = computed(() => {
+  const words = sectionQuery.value.toLowerCase().trim().split(/\s+/);
+  return sections.filter(({ key, label }) => {
+    const text = [label, sectionDescriptions[key], sectionTerms[key]].join(" ").toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+});
+function selectSection(key: SectionKey) {
+  activeSection.value = key;
+  sectionQuery.value = "";
+}
+function openFirstResult() {
+  const first = matchingSections.value[0];
+  if (first && sectionQuery.value.trim()) selectSection(first.key);
+}
 
 const providerConfig = computed(() => ({
   models: agentdSettings.value.serverConfig?.models,
@@ -2493,8 +2537,8 @@ const currentSectionLabel = computed(
 );
 
 onMounted(() => {
-  const sectionQuery = String(route.query.section || "").trim();
-  const resolvedSection = SECTION_ALIASES[sectionQuery] ?? sectionQuery;
+  const requested = String(route.query.section || "").trim();
+  const resolvedSection = SECTION_ALIASES[requested] ?? requested;
   if (resolvedSection && sections.some((s) => s.key === resolvedSection)) {
     activeSection.value = resolvedSection as SectionKey;
   }

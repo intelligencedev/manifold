@@ -163,3 +163,33 @@ for (const [retired, label] of [
     },
   );
 }
+
+test("settings search reaches local controls by keyboard without losing the current panel", async ({
+  page,
+}) => {
+  await useDesktop(page, "/settings");
+  await page.goto("/settings");
+  const search = page.getByRole("searchbox", { name: "Search settings" });
+  await search.fill("no such thing");
+  await expect(
+    page.getByText("No matching settings.", { exact: false }),
+  ).toBeVisible();
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await search.fill("backup");
+  await search.press("Enter");
+  await expect(
+    page
+      .getByRole("heading", { name: "Workspace & data", exact: true })
+      .first(),
+  ).toBeVisible();
+  await expect(search).toHaveValue("");
+  await search.fill("logs");
+  await page
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "Diagnostics" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Diagnostics", exact: true }).first(),
+  ).toBeVisible();
+});

@@ -28,6 +28,12 @@ func TestMain(m *testing.M) {
 		if len(os.Args) == 2 && os.Args[1] == "child" {
 			time.Sleep(time.Hour)
 		}
+		if len(os.Args) == 3 && os.Args[1] == "release" {
+			if err := fakeRelease(os.Args[2]); err != nil {
+				log.Fatal(err)
+			}
+			return
+		}
 		os.Exit(m.Run())
 	}
 	if err := fakeApp(); err != nil {
@@ -70,6 +76,41 @@ func fakeApp() error {
 	}
 	_ = child.Wait()
 	return lock.Release()
+}
+
+// fakeRelease stands in for a release app that reaches one stage of startup
+// in the home directory it is given.
+func fakeRelease(mode string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(home, ".manifold")
+	var lock *profile.Lock
+	if mode != "unowned" {
+		if lock, err = profile.Claim(context.Background(), filepath.Join(dir, "run")); err != nil {
+			return err
+		}
+	}
+	if mode == "exits" {
+		return errors.New("cannot start")
+	}
+	if mode != "no-skills" {
+		skill := filepath.Join(dir, "skills", "manifold-api", "SKILL.md")
+		if err := os.MkdirAll(filepath.Dir(skill), 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(skill, nil, 0o600); err != nil {
+			return err
+		}
+	}
+	if mode == "ready" || mode == "no-skills" {
+		if err := lock.MarkReady(); err != nil {
+			return err
+		}
+	}
+	time.Sleep(time.Hour)
+	return nil
 }
 
 func exists(path string) bool {

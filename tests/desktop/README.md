@@ -42,12 +42,25 @@ It drops the rest of the environment. The router, stores, worker and UI are the
 product's own. The fake model runs in the test process.
 
 Release builds contain none of this. `TestReleaseBuildExcludesTestSupport`
-checks the package graph. To check an artifact:
+checks the package graph. The packaging scripts refuse the tag.
 
-    MANIFOLD_DESKTOP_APP=dist/Manifold.app/Contents/MacOS/Manifold \
-      go test -run TestReleaseArtifact -v ./tests/desktop
+## Checking a packaged app
 
-The packaging scripts refuse the tag.
+    make check-desktop-package
+
+inspects `dist/Manifold.app` or `dist/Manifold.exe`. It fails when the app was
+built with the test tag or without `production`, when it lacks the UI page and
+entry script now in `internal/webui/dist`, a bundled skill or a Chrome
+extension file, when it contains the placeholder page, or when a macOS bundle
+lacks the extension archive. A `production` build without a built UI does not
+compile at all.
+
+    make check-desktop-package DESKTOP_PACKAGE_START=1
+
+also starts the app on an empty temporary home and waits until it has
+installed a bundled skill and owns its profile, then ends it. A release build
+hands a second launch over to the first, so run this only where no other
+Manifold is running. The release workflow runs both on macOS and Windows.
 
 ## How controls are found
 

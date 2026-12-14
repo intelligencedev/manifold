@@ -1,4 +1,4 @@
-//go:build !dev && !forge
+//go:build !dev && !forge && !production
 
 package webui
 

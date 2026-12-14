@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"manifold/internal/desktoptest"
@@ -80,17 +81,25 @@ func infoPlist() []byte {
 	return plist.Bytes()
 }
 
-// checkRelease reports every trace of the test build in a compiled app.
+// checkRelease reports every trace of the test build in a compiled app, and a
+// build that the packaging scripts would not have produced.
 func checkRelease(executable string) error {
 	var problems []error
 	info, err := buildinfo.ReadFile(executable)
 	if err != nil {
 		return fmt.Errorf("read build information: %w", err)
 	}
+	tags := ""
 	for _, setting := range info.Settings {
-		if setting.Key == "-tags" && strings.Contains(setting.Value, testTag) {
-			problems = append(problems, fmt.Errorf("built with -tags %s", setting.Value))
+		if setting.Key == "-tags" {
+			tags = setting.Value
 		}
+	}
+	if slices.Contains(strings.Split(tags, ","), testTag) {
+		problems = append(problems, fmt.Errorf("built with -tags %s", tags))
+	}
+	if !slices.Contains(strings.Split(tags, ","), "production") {
+		problems = append(problems, fmt.Errorf("built with -tags %q, without production", tags))
 	}
 	binary, err := os.ReadFile(executable)
 	if err != nil {

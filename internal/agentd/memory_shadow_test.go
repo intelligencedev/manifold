@@ -104,7 +104,7 @@ func TestShadowWriteDoesNotChangeSpecialistPrompt(t *testing.T) {
 	}))
 	defer server.Close()
 	a := &app{cfg: &config.Config{Decisions: config.DecisionsConfig{Endpoint: server.URL + "/v1/systemone", Model: "shadow-fixture"}}}
-	a.shadowCtx = ctx
+	a.runtimeCtx = ctx
 	a.mgr = &databases.Manager{EvolvingMemory: store}
 	settings := config.EvolvingMemoryConfig{Enabled: true, ShadowWriteClassification: true}
 	require.NoError(t, a.configureShadowWrites(settings))
@@ -157,7 +157,7 @@ func TestShadowWriteSettingsApplyWithoutRestart(t *testing.T) {
 	require.NoError(t, err)
 	defer db.Close()
 	require.NoError(t, databases.NewSQLiteChatStore(db).Init(t.Context()))
-	a := &app{cfg: &cfg, shadowCtx: t.Context(), mgr: &databases.Manager{EvolvingMemory: databases.NewSQLiteEvolvingMemoryStore(db)}}
+	a := &app{cfg: &cfg, runtimeCtx: t.Context(), mgr: &databases.Manager{EvolvingMemory: databases.NewSQLiteEvolvingMemoryStore(db)}}
 	defer func() {
 		if a.shadowWrites != nil {
 			a.shadowWrites.stop()

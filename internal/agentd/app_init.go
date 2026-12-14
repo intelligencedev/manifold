@@ -94,7 +94,7 @@ func (a *app) init(ctx context.Context, cfg *config.Config, startup appStartupDe
 	if err := a.pulseRuntime.Start(ctx); err != nil {
 		return fmt.Errorf("start pulse runtime: %w", err)
 	}
-	a.shadowCtx = ctx
+	a.runtimeCtx = ctx
 	if err := a.configureShadowWrites(cfg.EvolvingMemory); err != nil {
 		return fmt.Errorf("start shadow memory classification: %w", err)
 	}

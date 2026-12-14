@@ -31,7 +31,15 @@ func (a *app) providerOAuthStartHandler() http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid provider OAuth request: %w", err))
 			return
 		}
-		flow, err := a.providerAuth.StartLogin(r.Context(), request.Provider)
+		// The browser callback outlives this request and ends on app shutdown.
+		if r.Context().Err() != nil {
+			return
+		}
+		if a.runtimeCtx == nil || a.runtimeCtx.Err() != nil {
+			writeError(w, http.StatusServiceUnavailable, fmt.Errorf("account sign-in unavailable"))
+			return
+		}
+		flow, err := a.providerAuth.StartLogin(a.runtimeCtx, request.Provider)
 		if err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, providerauth.ErrCallbackPortBusy) {

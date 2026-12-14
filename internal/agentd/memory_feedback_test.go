@@ -193,7 +193,7 @@ func TestFeedbackWorkerDeletesInflightJudgment(t *testing.T) {
 		fmt.Fprint(w, `{"model":"fixture","answers":{"target":{"type":"choice","choice":"c1","confidence":1,"probabilities":{"c1":1}},"relation":{"type":"choice","choice":"confirms","confidence":1,"probabilities":{"confirms":1}}}}`)
 	}))
 	defer srv.Close()
-	a := &app{chatStore: chat, shadowCtx: ctx, cfg: &config.Config{Decisions: config.DecisionsConfig{Endpoint: srv.URL + "/v1/systemone", Model: "fixture"}}, mgr: &databases.Manager{EvolvingMemory: databases.NewSQLiteEvolvingMemoryStore(db)}}
+	a := &app{chatStore: chat, runtimeCtx: ctx, cfg: &config.Config{Decisions: config.DecisionsConfig{Endpoint: srv.URL + "/v1/systemone", Model: "fixture"}}, mgr: &databases.Manager{EvolvingMemory: databases.NewSQLiteEvolvingMemoryStore(db)}}
 	settings := config.EvolvingMemoryConfig{Enabled: true, ShadowWriteClassification: true}
 	require.NoError(t, a.configureShadowWrites(settings))
 	defer func() {

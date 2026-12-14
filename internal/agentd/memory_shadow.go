@@ -78,10 +78,10 @@ func (a *app) configureShadowWrites(cfg config.EvolvingMemoryConfig) error {
 		a.shadowConfig = &cfg
 		return nil
 	}
-	if a.mgr == nil || a.shadowCtx == nil {
+	if a.mgr == nil || a.runtimeCtx == nil || a.runtimeCtx.Err() != nil {
 		return errors.New("SQLite memory store unavailable")
 	}
-	if err := a.startShadowWrites(a.shadowCtx, a.mgr.EvolvingMemory, cfg.ShadowWriteAllowedEndpoints); err != nil {
+	if err := a.startShadowWrites(a.runtimeCtx, a.mgr.EvolvingMemory, cfg.ShadowWriteAllowedEndpoints); err != nil {
 		return err
 	}
 	a.shadowConfig = &cfg

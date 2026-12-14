@@ -45,7 +45,6 @@ func (a *app) close() {
 	a.settingsMu.Lock()
 	shadow := a.shadowWrites
 	a.shadowWrites = nil
-	a.shadowCtx = nil
 	a.settingsMu.Unlock()
 	if shadow != nil {
 		shadow.stop()

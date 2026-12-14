@@ -376,6 +376,7 @@
                  wherever the transcript is scrolled. -->
             <div
               v-if="responseTextForMessage(message)"
+              :data-response-id="message.role === 'assistant' ? message.id : undefined"
               class="chat-markdown response-text-part"
               :class="{ 'is-streaming': message.streaming }"
               v-html="

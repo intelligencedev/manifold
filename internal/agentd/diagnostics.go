@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -17,6 +18,7 @@ func (a *app) registerDiagnostics(mux *http.ServeMux) {
 	if !ok || !a.singleUser || a.accessToken == "" {
 		return
 	}
+	mux.HandleFunc("POST /api/diagnostics/visible", a.firstVisible)
 	mux.HandleFunc("GET /api/diagnostics/overview", func(w http.ResponseWriter, r *http.Request) {
 		data, err := recorder.Overview(r.Context(), r.URL.Query().Get("window"))
 		if err != nil {
@@ -84,4 +86,36 @@ type queueHealth struct {
 	Queued  int64 `json:"queued"`
 	Running int64 `json:"running"`
 	Waiting int64 `json:"waiting"`
+}
+
+// Both timestamps are on the WebView's monotonic clock. Never accept a
+// metric label or free text from a page. The receipt key deduplicates retries.
+func (a *app) firstVisible(w http.ResponseWriter, r *http.Request) {
+	var sample struct {
+		Run          string               `json:"run"`
+		Milliseconds *int64               `json:"milliseconds"`
+		Mode         signals.ResponseMode `json:"mode"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&sample) != nil || dec.Decode(new(any)) != io.EOF || !signals.ValidID(sample.Run) || sample.Milliseconds == nil || *sample.Milliseconds < 0 || *sample.Milliseconds > int64(24*time.Hour/time.Millisecond) || (sample.Mode != signals.ModeStreamed && sample.Mode != signals.ModeNonStream) {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if a.durableStore == nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	task, ok, err := a.durableStore.GetTask(r.Context(), systemUserID, sample.Run)
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	if !ok || task.Name != durableChatRunTaskName || task.Queue != durableChatQueue || task.ParentTaskID != "" {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	ctx := chatRunContext(r.Context(), task.ID)
+	a.recorder.Record(ctx, signals.RunFirstVisible{Duration: time.Duration(*sample.Milliseconds) * time.Millisecond, Mode: sample.Mode})
+	w.WriteHeader(http.StatusNoContent)
 }

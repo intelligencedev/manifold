@@ -1,13 +1,19 @@
 package agentd
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"manifold/internal/durable"
 	"manifold/internal/observability"
+	"manifold/internal/signals"
+	"manifold/internal/signals/signalstest"
 )
 
 func TestDiagnosticsRoutes(t *testing.T) {
@@ -34,4 +40,27 @@ func TestDiagnosticsRoutes(t *testing.T) {
 		require.Equal(t, tc.want, w.Code, tc.path)
 		require.NotContains(t, w.Body.String(), "private")
 	}
+}
+
+func TestFirstVisibleRequiresKnownChatAndBoundedTiming(t *testing.T) {
+	t.Parallel()
+	rec := signalstest.New(t, nil)
+	store := durable.NewMemoryStore()
+	a := &app{durableStore: store, recorder: rec}
+	task, _, err := store.SpawnTask(t.Context(), durable.SpawnRequest{Queue: durableChatQueue, Name: durableChatRunTaskName})
+	require.NoError(t, err)
+	post := func(id, elapsed, mode string) int {
+		r := httptest.NewRequest("POST", "/api/diagnostics/visible", strings.NewReader(fmt.Sprintf(`{"run":"%s","milliseconds":%s,"mode":"%s"}`, id, elapsed, mode)))
+		w := httptest.NewRecorder()
+		a.firstVisible(w, r)
+		return w.Code
+	}
+	require.Equal(t, 404, post("unknown", "100", "streamed"))
+	require.Equal(t, 400, post(task.ID, "-1", "streamed"))
+	require.Equal(t, 400, post(task.ID, "999999999", "streamed"))
+	require.Equal(t, 400, post(task.ID, "120", "tool_only"))
+	require.Equal(t, 204, post(task.ID, "120", "streamed"))
+	require.Len(t, rec.Entries(), 1)
+	require.Equal(t, task.ID, rec.Entries()[0].Correlation.RunID)
+	require.Equal(t, 120*time.Millisecond, rec.Entries()[0].Event.(signals.RunFirstVisible).Duration)
 }

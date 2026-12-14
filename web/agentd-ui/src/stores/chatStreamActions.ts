@@ -1,3 +1,4 @@
+import { responseTiming } from "@/lib/responseTiming";
 import {
   cancelChatRun,
   generateChatSessionTitle,
@@ -86,6 +87,13 @@ export function createChatStreamActions(
 
     const assistantId = createId();
     const streamId = createId();
+    const visible = responseTiming(assistantId, () => {
+      const active = state.streamingStateFor(sessionId);
+      return (
+        state.activeSessionId.value === sessionId &&
+        (!active || active.streamId === streamId)
+      );
+    });
     const localMetrics = localContextMetricsForMessages(
       state.messagesBySession.value[sessionId] || [],
     );
@@ -151,7 +159,8 @@ export function createChatStreamActions(
         if (f) imageFiles.push(f);
       }
 
-      const onEvent = (event: ChatStreamEvent) =>
+      const onEvent = (event: ChatStreamEvent) => {
+        if (!state.isStreamCurrent(sessionId, streamId)) return;
         handleStreamEvent(
           state,
           queryClient,
@@ -160,6 +169,15 @@ export function createChatStreamActions(
           assistantId,
           streamId,
         );
+        if (
+          (event.type === "delta" || event.type === "final") &&
+          event.data?.trim()
+        ) {
+          const run = state.streamingStateFor(sessionId)?.runId;
+          if (run)
+            visible(run, event.type === "delta" ? "streamed" : "nonstream");
+        }
+      };
       if (imageFiles.length) {
         await streamAgentVisionRun({
           prompt: promptToSend,

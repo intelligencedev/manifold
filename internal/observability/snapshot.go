@@ -26,6 +26,7 @@ var windows = map[string]struct{ period, step time.Duration }{
 // Snapshot contains observations in one half-open time window. A nil rate
 // or latency means there were too few samples to display the measure.
 type Snapshot struct {
+	Lifecycle      *AppActivity       `json:"lifecycle,omitempty"`
 	Estimates      []CurrencyEstimate `json:"estimates,omitempty"`
 	Coverage       RecordingCoverage  `json:"coverage"`
 	Browser        []BrowserSummary   `json:"browser"`
@@ -50,6 +51,22 @@ type Snapshot struct {
 	Estimated      Counts             `json:"estimated"`
 	Missing        int64              `json:"missingUsage"`
 	Points         []Point            `json:"points"`
+}
+
+// AppActivity counts observed transitions in the selected window. A start
+// and its completion can fall in different windows. Do not infer crashes by
+// subtracting the two counts.
+type AppActivity struct {
+	Starts           int64    `json:"starts"`
+	Launches         Outcomes `json:"launches"`
+	Startup          Latency  `json:"startup"`
+	Hides            int64    `json:"hides"`
+	Shows            int64    `json:"shows"`
+	Handoffs         int64    `json:"handoffs"`
+	TrayFailures     int64    `json:"trayFailures"`
+	Sleeps           int64    `json:"sleeps"`
+	Wakes            int64    `json:"wakes"`
+	ShutdownsStarted int64    `json:"shutdownsStarted"`
 }
 
 // BrowserSummary counts partial reads and stale failures as subsets.
@@ -187,6 +204,8 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 		s.Oldest, s.Latest = &from, &to
 	}
 
+	var activity AppActivity
+	startup := rollup.NewDurationHistogram()
 	browserHist := map[browserKey]*rollup.Histogram{}
 	toolHist := map[signals.ToolClass]*rollup.Histogram{}
 	hist := make([]*rollup.Histogram, 0, 61)
@@ -277,6 +296,10 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 			default:
 				s.Missing += c.Attempts
 			}
+		default:
+			if activity.add(name, outcome, c.Attempts, band, startup) {
+				s.Lifecycle = &activity
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -288,6 +311,9 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 	if denominator := s.Runs.Ended - s.Runs.Cancelled; denominator > 0 {
 		rate := float64(s.Runs.Success) / float64(denominator)
 		s.SuccessRate = &rate
+	}
+	if s.Lifecycle != nil {
+		s.Lifecycle.Startup = latency(startup)
 	}
 	for i, row := range s.Browser {
 		s.Browser[i].Latency = latency(browserHist[browserKey{row.Driver, row.Action}])
@@ -307,6 +333,35 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 	}
 	s.FirstVisible = latency(all)
 	return s, nil
+}
+
+func (a *AppActivity) add(name signals.Name, outcome signals.Outcome, n int64, band int, startup *rollup.Histogram) bool {
+	switch name {
+	case signals.NameLaunchStarted:
+		a.Starts += n
+	case signals.NameLaunchEnded:
+		a.Launches.add(outcome, n)
+		if outcome == signals.OutcomeSuccess {
+			fillBand(startup, band, n)
+		}
+	case signals.NameWindowHidden:
+		a.Hides += n
+	case signals.NameWindowShown:
+		a.Shows += n
+	case signals.NameLaunchForwarded:
+		a.Handoffs += n
+	case signals.NameTrayUnavailable:
+		a.TrayFailures += n
+	case signals.NameSleepStarted:
+		a.Sleeps += n
+	case signals.NameWakeObserved:
+		a.Wakes += n
+	case signals.NameShutdownStarted:
+		a.ShutdownsStarted += n
+	default:
+		return false
+	}
+	return true
 }
 
 func fillBand(h *rollup.Histogram, band int, count int64) {

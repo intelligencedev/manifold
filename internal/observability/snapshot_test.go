@@ -210,3 +210,52 @@ func TestCoverageUpgradeDoesNotInventSamples(t *testing.T) {
 	require.Zero(t, s.Coverage.Sampled)
 	require.True(t, s.Partial)
 }
+
+func TestSnapshotLifecycleAcrossBuckets(t *testing.T) {
+	t.Parallel()
+	r := makeRecorder()
+	ctx := t.Context()
+	snap, err := r.Overview(ctx, "24h")
+	require.NoError(t, err)
+	require.Nil(t, snap.Lifecycle)
+	h, err := openHistory(ctx, t.TempDir())
+	require.NoError(t, err)
+	defer h.db.Close()
+	r.history.Store(h)
+	now := time.Now().UTC()
+	events := []signals.Event{
+		signals.LaunchStarted{}, signals.LaunchEnded{Outcome: signals.OutcomeSuccess, Duration: 2 * time.Second},
+		signals.LaunchStarted{}, signals.LaunchEnded{Outcome: signals.OutcomeFailed, Error: signals.ErrInternal, Duration: 6 * time.Second},
+		signals.WindowHidden{}, signals.WindowShown{}, signals.WindowShown{}, signals.TrayUnavailable{},
+		signals.LaunchForwarded{}, signals.ShutdownStarted{}, signals.SleepStarted{}, signals.WakeObserved{},
+	}
+	var batch []logRecord
+	for _, event := range events {
+		record, ok := signalRecord(ctx, event)
+		require.True(t, ok)
+		record.Time = now.Add(-3 * time.Hour)
+		batch = append(batch, record, record)
+	}
+	require.NoError(t, h.write(ctx, now, batch))
+	for _, window := range []string{"24h", "7d"} {
+		snap, err = r.Overview(ctx, window)
+		require.NoError(t, err)
+		require.NotNil(t, snap.Lifecycle)
+		app := snap.Lifecycle
+		require.EqualValues(t, 2, app.Starts)
+		require.EqualValues(t, 1, app.Startup.Samples)
+		require.Nil(t, app.Startup.Median, "one launch cannot establish a median")
+		require.EqualValues(t, 1, app.Launches.Success)
+		require.EqualValues(t, 1, app.Launches.Failed)
+		require.EqualValues(t, 1, app.Hides)
+		require.EqualValues(t, 2, app.Shows)
+		require.EqualValues(t, 1, app.Handoffs)
+		require.EqualValues(t, 1, app.TrayFailures)
+		require.EqualValues(t, 1, app.ShutdownsStarted)
+		require.EqualValues(t, 1, app.Sleeps)
+		require.EqualValues(t, 1, app.Wakes)
+	}
+	snap, err = r.Overview(ctx, "1h")
+	require.NoError(t, err)
+	require.Nil(t, snap.Lifecycle)
+}

@@ -1,4 +1,4 @@
-package main
+package browserprobe
 
 import (
 	"bytes"
@@ -28,7 +28,7 @@ func TestHandshake(t *testing.T) {
 				return n
 			}
 			done := make(chan error, 1)
-			go func() { defer reply.Close(); defer in.Close(); done <- serve(origin, in, reply, next) }()
+			go func() { defer reply.Close(); defer in.Close(); done <- Serve(origin, in, reply, next) }()
 			require.NoError(t, writeFrame(send, message{1, "hello", id, ""}))
 			m, err := readFrame(out)
 			require.NoError(t, err)
@@ -55,7 +55,7 @@ func TestHandshake(t *testing.T) {
 	}
 }
 func TestRejectFraming(t *testing.T) {
-	require.Error(t, serve("wrong", nil, nil, time.Now))
+	require.Error(t, Serve("wrong", nil, nil, time.Now))
 	for _, b := range [][]byte{nil, []byte("{}"), []byte(`{"v":1,"type":"hello","request_id":"00112233445566778899aabbccddeeff","cmd":"bad"}`), []byte("{}{}")} {
 		var f bytes.Buffer
 		require.NoError(t, binary.Write(&f, binary.NativeEndian, uint32(len(b))))

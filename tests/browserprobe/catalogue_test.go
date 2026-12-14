@@ -1,10 +1,8 @@
-// Command browser-eval validates the frozen catalogue. It never starts a browser.
-package main
+package browserprobe
 
 import (
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -74,21 +72,4 @@ func run(path, phase string, w io.Writer) error {
 		return fmt.Errorf("no matching scenarios for %q", phase)
 	}
 	return json.NewEncoder(w).Encode(filtered)
-}
-func main() {
-	path := flag.String("catalog", "docs/browser-automation-scenarios.json", "acceptance inventory")
-	phase := flag.String("milestone", "", "list a single milestone")
-	measurements := flag.String("score", "", "score a matched offline JSON array of redacted site-graded attempts")
-	flag.Parse()
-	if *measurements != "" {
-		if err := score(*measurements, os.Stdout); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
-	if err := run(*path, *phase, os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
 }

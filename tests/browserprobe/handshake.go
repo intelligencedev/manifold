@@ -1,6 +1,5 @@
-// Command manifold-browser-host is an M1 transport probe. It cannot execute
-// commands, open a browser or receive page data. One handshake per native port.
-package main
+// Package browserprobe implements an offline transport fixture for extension tests.
+package browserprobe
 
 import (
 	"bytes"
@@ -9,9 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"os"
 	"time"
 )
 
@@ -68,7 +65,9 @@ func writeFrame(w io.Writer, m message) error {
 	}
 	return err
 }
-func serve(caller string, r io.Reader, w io.Writer, now func() time.Time) error {
+
+// Serve performs one test handshake. A receipt cannot authorize browser actions.
+func Serve(caller string, r io.Reader, w io.Writer, now func() time.Time) error {
 	if caller != origin {
 		return errors.New("unexpected caller")
 	}
@@ -95,15 +94,4 @@ func serve(caller string, r io.Reader, w io.Writer, now func() time.Time) error 
 	// Echo only a transport receipt. This confers no site grant or agent authority.
 	challenge.Type = "paired"
 	return writeFrame(w, challenge)
-}
-func main() {
-	if len(os.Args) < 2 {
-		os.Exit(2)
-	}
-	timeout := time.AfterFunc(65*time.Second, func() { os.Exit(1) })
-	defer timeout.Stop()
-	if err := serve(os.Args[1], os.Stdin, os.Stdout, time.Now); err != nil {
-		fmt.Fprintln(os.Stderr, "browser probe refused")
-		os.Exit(1)
-	}
 }

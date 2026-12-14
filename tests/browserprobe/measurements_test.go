@@ -1,12 +1,9 @@
-package main
+package browserprobe
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"math/rand/v2"
-	"os"
 	"sort"
 )
 
@@ -78,28 +75,6 @@ func summarize(rows []attempt) metrics {
 	m.WarmP95 = quantile(warm, .95)
 	m.BrokerP95 = quantile(broker, .95)
 	return m
-}
-func score(path string, w io.Writer) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 8<<20 {
-		return errors.New("invalid measurement file")
-	}
-	var rows []attempt
-	d := json.NewDecoder(f)
-	d.DisallowUnknownFields()
-	if d.Decode(&rows) != nil || d.Decode(new(any)) != io.EOF {
-		return errors.New("invalid measurement JSON")
-	}
-	out, err := compare(rows)
-	if err != nil {
-		return err
-	}
-	return json.NewEncoder(w).Encode(out)
 }
 func compare(rows []attempt) (comparison, error) {
 	var out comparison

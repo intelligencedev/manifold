@@ -194,6 +194,7 @@ func (t *ParallelTool) prepareExecution(ctx context.Context, args parallelArgs) 
 
 func (t *ParallelTool) prepareCalls(calls []parallelCall, parentToolID string) ([]preparedParallelCall, error) {
 	prepared := make([]preparedParallelCall, 0, len(calls))
+	seen := make(map[string]bool, len(calls))
 	for i, call := range calls {
 		toolName, err := normalizeRecipient(call.RecipientName)
 		if err != nil {
@@ -210,6 +211,12 @@ func (t *ParallelTool) prepareCalls(calls []parallelCall, parentToolID string) (
 				toolCallID = uuid.NewString()
 			}
 		}
+		// The ID indexes both the durable step and the browser receipt.
+		// Validate the whole batch before dispatching any of its children.
+		if seen[toolCallID] {
+			return nil, errors.New("duplicate tool call ID")
+		}
+		seen[toolCallID] = true
 		prepared = append(prepared, preparedParallelCall{spec: call, toolName: toolName, toolCallID: toolCallID})
 	}
 	return prepared, nil

@@ -614,3 +614,21 @@ func TestParallelToolCheckpointsCompletedChildrenAcrossSuspend(t *testing.T) {
 		}
 	}
 }
+
+func TestRepeatedChildIDRejectedBeforeDispatch(t *testing.T) {
+	t.Parallel()
+	reg := tools.NewRegistry()
+	var calls atomic.Int32
+	reg.Register(fakeTool{name: "browser", call: func(context.Context, json.RawMessage) (any, error) {
+		calls.Add(1)
+		return nil, nil
+	}})
+	result, err := NewParallel(reg).Call(t.Context(), json.RawMessage(`{"tool_uses":[
+ {"recipient_name":"functions.browser","tool_call_id":"double","parameters":{"action":"observe"}},
+ {"recipient_name":"functions.browser","tool_call_id":" double ","parameters":{"action":"observe"}}
+ ]}`))
+	require.NoError(t, err)
+	require.Zero(t, calls.Load())
+	require.Equal(t, false, result.(map[string]any)["ok"])
+	require.Equal(t, "duplicate tool call ID", result.(map[string]any)["error"])
+}

@@ -298,6 +298,7 @@ func (h *host) connect(backendURL, accessToken string) error {
 	}
 	if h.backend != nil {
 		h.app.RegisterService(application.NewService(h.backend.ChatTerminals()))
+		h.app.RegisterService(application.NewService(desktop.NewDiagnostics(h.app, h.backend.LocalDiagnostics())))
 	}
 	return nil
 }

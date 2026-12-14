@@ -5,6 +5,7 @@ import * as Browser from "./browser.js";
 import * as ChatAttachments from "./chatattachments.js";
 import * as DesktopNavigation from "./desktopnavigation.js";
 import * as DesktopNotifications from "./desktopnotifications.js";
+import * as Diagnostics from "./diagnostics.js";
 import * as MicrophonePermissions from "./microphonepermissions.js";
 import * as ProjectMounts from "./projectmounts.js";
 import * as StorageCheck from "./storagecheck.js";
@@ -14,6 +15,7 @@ export {
     ChatAttachments,
     DesktopNavigation,
     DesktopNotifications,
+    Diagnostics,
     MicrophonePermissions,
     ProjectMounts,
     StorageCheck,

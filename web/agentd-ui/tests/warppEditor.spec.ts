@@ -41,7 +41,7 @@ vi.mock("@/api/warpp", () => ({
   WarppValidationError: class extends Error {},
 }));
 
-import { deleteWorkflow, listWorkflows } from "@/api/warpp";
+import { deleteWorkflow, listWorkflows, saveWorkflow } from "@/api/warpp";
 import { useWarppEditor } from "@/stores/warppEditor";
 
 describe("warppEditor", () => {
@@ -100,6 +100,44 @@ describe("warppEditor", () => {
     store.removeNode(a);
     expect(store.nodeAtPath(b)!.inputs!.value).toBeUndefined();
     expect(store.flowEdges).toHaveLength(0);
+  });
+
+  it("opens a new workflow as a draft and keeps edits made during a save", async () => {
+    const store = useWarppEditor();
+    expect(store.dirty).toBe(true);
+    let finish!: () => void;
+    vi.mocked(saveWorkflow).mockImplementationOnce(
+      (_id, payload) =>
+        new Promise((resolve) => {
+          finish = () => resolve(payload);
+        }),
+    );
+    const saving = store.save();
+    store.addNode("data.stringify", { x: 0, y: 0 });
+    finish();
+    await saving;
+    expect(store.dirty).toBe(true);
+  });
+  it("imports a template into an unpublished draft without saving it", () => {
+    const store = useWarppEditor();
+    vi.mocked(saveWorkflow).mockClear();
+    store.importTemplate(
+      JSON.stringify({
+        version: 1,
+        document: {
+          id: "flow-copy",
+          name: "copy",
+          nodes: [{ id: "item", type: "data.stringify" }],
+        },
+        canvas: { nodes: { item: { x: 3, y: 5 } } },
+      }),
+    );
+    expect(store.doc?.id).toBe("flow-copy");
+    expect(store.dirty).toBe(true);
+    expect(store.canvas.nodes?.item?.x).toBe(3);
+    expect(saveWorkflow).not.toHaveBeenCalled();
+    expect(() => store.importTemplate("{}")).toThrow();
+    expect(store.doc?.id).toBe("flow-copy");
   });
 
   it("setLiteral marks dirty and survives save payload", async () => {

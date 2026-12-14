@@ -17,6 +17,7 @@ export {
   DesktopNavigation,
   DesktopNotifications,
   Diagnostics,
+  FlowTemplates,
   MicrophonePermissions,
   PlaygroundExports,
   ProjectMounts,

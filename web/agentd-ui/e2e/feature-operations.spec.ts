@@ -67,3 +67,73 @@ test("the packaged navigation reaches review and memory without account requests
   expect(accounts).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("Flow imports into an unsaved draft, exports on request and stops its own execution", async ({
+  page,
+}) => {
+  const draft = {
+    version: 1,
+    document: {
+      id: "flow-copy",
+      name: "Example",
+      nodes: [{ id: "item", type: "data.stringify" }],
+    },
+    canvas: { nodes: {} },
+  };
+  let exports = 0,
+    stops = 0,
+    saves = 0;
+  await useDesktop(page, "/flow", {
+    "FlowTemplates.Import": () => JSON.stringify(draft),
+    "FlowTemplates.Export": () => {
+      exports++;
+      return true;
+    },
+  });
+  await page.route("**/api/warpp/**", (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith("/catalog"))
+      return route.fulfill({
+        json: { manifests: [], coercions: [], workflows: [] },
+      });
+    if (path.endsWith("/workflows"))
+      return route.fulfill({ json: { workflows: [] } });
+    if (path.endsWith("/workflows/flow-copy") && req.method() === "PUT") {
+      saves++;
+      return route.fulfill({ json: draft });
+    }
+    if (path.endsWith("/runs"))
+      return route.fulfill({ json: { run_id: "mine", status: "running" } });
+    if (path.endsWith("/mine/cancel")) {
+      stops++;
+      return route.fulfill({ status: 204 });
+    }
+    if (path.endsWith("/mine/events")) {
+      if (req.headers().accept === "text/event-stream")
+        return route.fulfill({ status: 503 });
+      return route.fulfill({
+        json: { run_id: "mine", status: "cancelled", events: [] },
+      });
+    }
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto("/flow");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Import template").click();
+  await expect(page.getByRole("status")).toContainText("Review");
+  await expect(button("Run")).toBeDisabled();
+  expect(saves).toBe(0);
+  await button("Export template").click();
+  await button("Save template").click();
+  await expect.poll(() => exports).toBe(1);
+  await button("Save").click();
+  await expect.poll(() => saves).toBe(1);
+  await button("Run").click();
+  await button("Start run").click();
+  await expect(button("Reconnect to run")).toBeVisible();
+  await button("Stop run").click();
+  await expect.poll(() => stops).toBe(1);
+  await expect(page.getByText("cancelled", { exact: true })).toBeVisible();
+});

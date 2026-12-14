@@ -15,6 +15,7 @@ import type {
   WarppCatalog,
   WarppDiagnostic,
   WarppDocument,
+  WarppGetResponse,
   WarppManifest,
   WarppNode,
   WarppWorkflowSummary,
@@ -327,26 +328,44 @@ export const useWarppEditor = defineStore("warppEditor", () => {
   }
 
   async function loadList(): Promise<void> {
-    workflows.value = (await listWorkflows()).workflows;
+    workflows.value = (await listWorkflows()).workflows ?? [];
   }
 
-  async function load(id: string): Promise<void> {
-    const resp = await getWorkflow(id);
+  function openDraft(resp: WarppGetResponse, unsaved: boolean): void {
     doc.value = resp.document;
     canvas.value = resp.canvas ?? { nodes: {} };
     edgeStyle.value = canvas.value.edge_style ?? "default";
     diagnostics.value = [];
-    dirty.value = false;
+    dirty.value = unsaved;
     selectedPath.value = null;
   }
 
+  async function load(id: string): Promise<void> {
+    openDraft(await getWorkflow(id), false);
+  }
+
+  function importTemplate(source: string) {
+    const draft = JSON.parse(source) as WarppGetResponse & { version: number };
+    const flow = draft?.document;
+    if (
+      draft?.version !== 1 ||
+      !flow?.id?.startsWith("flow-") ||
+      flow.project_id ||
+      flow.publish?.tool ||
+      !Array.isArray(flow.nodes) ||
+      flow.nodes.length === 0 ||
+      workflows.value.some((w) => w.id === flow.id)
+    ) {
+      throw new Error("Invalid template");
+    }
+    openDraft(draft, true);
+  }
+
   function create(id: string, name: string): void {
-    doc.value = { id, name, nodes: [], outputs: {} };
-    canvas.value = { nodes: {} };
-    edgeStyle.value = "default";
-    diagnostics.value = [];
-    dirty.value = false;
-    selectedPath.value = null;
+    openDraft(
+      { document: { id, name, nodes: [], outputs: {} }, canvas: { nodes: {} } },
+      true,
+    );
   }
 
   // Delete a workflow by id. If it is the one currently open, the editor is
@@ -365,15 +384,20 @@ export const useWarppEditor = defineStore("warppEditor", () => {
 
   async function save(): Promise<boolean> {
     if (!doc.value) return false;
+    const before = JSON.stringify({
+      document: doc.value,
+      canvas: canvas.value,
+    });
+    const unchanged = () =>
+      JSON.stringify({ document: doc.value, canvas: canvas.value }) === before;
     try {
-      await saveWorkflow(doc.value.id, {
-        document: doc.value,
-        canvas: canvas.value,
-      });
+      await saveWorkflow(doc.value.id, JSON.parse(before));
+      if (!unchanged()) return false;
       diagnostics.value = [];
       dirty.value = false;
       return true;
     } catch (err) {
+      if (!unchanged()) return false;
       if (err instanceof WarppValidationError) {
         diagnostics.value = err.diagnostics;
         return false;
@@ -413,6 +437,7 @@ export const useWarppEditor = defineStore("warppEditor", () => {
     loadCatalog,
     loadList,
     load,
+    importTemplate,
     create,
     remove,
     save,

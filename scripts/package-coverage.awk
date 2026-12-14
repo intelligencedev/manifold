@@ -2,14 +2,13 @@
 # Keep the adapter profile separate. It also counts calls from the router.
 BEGIN {
     target = 80
-    n = split("extensions/browser internal/agentd/durableapi internal/agentd/fleetapi internal/agentd/mcpapi internal/agentd/observability internal/agentd/specialistsapi internal/agentd/teamsapi internal/browser internal/skills internal/credentials internal/desktopauth internal/fleet internal/httpapi internal/observability internal/observability/rollup internal/signals internal/warpp", packages, " ")
+    n = split("extensions/browser internal/agentd/durableapi internal/agentd/fleetapi internal/agentd/mcpapi internal/agentd/observability internal/agentd/specialistsapi internal/agentd/teamsapi internal/browser internal/skills internal/credentials internal/desktopauth internal/fleet internal/httpapi internal/observability internal/observability/rollup internal/signals internal/warpp internal/warpp/runtime internal/warpp/service", packages, " ")
     for (i = 1; i <= n; ++i) floorFor[packages[i]] = target
     # Legacy floors rounded down to the last whole percent. Raise as owners
     # add meaningful failure and cancellation cases.
     floorFor["internal/browser/chromium"] = 15
     floorFor["internal/constitution"] = 50
     floorFor["internal/trust"] = 60
-    floorFor["internal/warpp/service"] = 20
 }
 NR == 1 {
     if ($0 !~ /^mode: (atomic|count|set)$/) failed = 1

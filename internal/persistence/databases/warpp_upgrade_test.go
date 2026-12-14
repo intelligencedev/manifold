@@ -1,9 +1,10 @@
 package databases
 
 import (
-	"manifold/internal/persistence/sqlite"
 	"path/filepath"
 	"testing"
+
+	"manifold/internal/persistence/sqlite"
 
 	"github.com/stretchr/testify/require"
 )

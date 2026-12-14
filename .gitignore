@@ -66,10 +66,9 @@ develop/**/.env.*
 !.golangci.yml
 !.github/
 !.github/**
-# Tracked only because it predates the blanket rule above. Without this, removing
-# and re-adding it silently drops the frontend lint config, which is the gate
-# that keeps native dialogs (broken in the desktop WKWebView) out of the UI.
-!web/agentd-ui/.eslintrc.cjs
+!.gitmodules
+!.gitattributes
+!.editorconfig
 
 # Ignore specific files or folders
 dist/
@@ -110,5 +109,16 @@ docs/superpowers/plans/2026-07-04-manifold-chat-cockpit-redesign.md
 docs/evolving-memory-retrieval-fix-plan.md
 docs/superpowers/specs/2026-07-09-llm-provider-defaults-design.md
 docs/superpowers/plans/2026-07-17-windows-native-sandbox.md
-Library/
+# Go telemetry when HOME is redirected to the checkout.
+/Library/Application Support/go/telemetry/
+
+# Local desktop profiles and diagnostic exports at the workspace root.
+/settings.json
+/settings.pending.json
+/settings.previous.json
+/credentials.json
+/diagnostics.db
+/diagnostics.db-wal
+/diagnostics.db-shm
+/*.manifold
 docs/jev-memory-consumers-implementation-plan.md

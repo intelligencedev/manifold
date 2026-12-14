@@ -20,6 +20,7 @@ const props = defineProps<{
     | "degraded"
     | "queued"
     | "running"
+    | "cancelled"
     | "failed"
     | "completed";
 }>();
@@ -33,6 +34,7 @@ const statusClasses = computed(() => {
       return "border border-live/40 bg-live/10 text-live";
     case "queued":
       return "border border-warning/40 bg-warning/10 text-warning";
+    case "cancelled":
     case "degraded":
       return "border border-warning/40 bg-warning/10 text-warning";
     case "failed":
@@ -51,6 +53,7 @@ const dotClass = computed(() => {
       return "bg-live halo-pulse";
     case "queued":
       return "animate-pulse bg-warning";
+    case "cancelled":
     case "degraded":
       return "animate-pulse bg-warning";
     case "failed":

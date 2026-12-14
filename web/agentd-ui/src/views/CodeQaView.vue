@@ -563,6 +563,7 @@ type BadgeState =
   | "degraded"
   | "queued"
   | "running"
+  | "cancelled"
   | "failed"
   | "completed";
 
@@ -702,7 +703,7 @@ watch(
   async ([runId, status]) => {
     stopStreaming?.();
     stopStreaming = null;
-    if (!runId || !status || status !== "running") {
+    if (!runId || (status !== "running" && status !== "queued")) {
       return;
     }
     stopStreaming = streamCodeQARunEvents(
@@ -717,7 +718,11 @@ watch(
             (a, b) => a.sequence - b.sequence,
           );
         }
-        if (event.type === "run_completed" || event.type === "run_failed") {
+        if (
+          event.type === "run_completed" ||
+          event.type === "run_cancelled" ||
+          event.type === "run_failed"
+        ) {
           stopStreaming?.();
           stopStreaming = null;
           queryClient.invalidateQueries({
@@ -765,6 +770,7 @@ function badgeState(status: string): BadgeState {
   switch (status) {
     case "running":
     case "queued":
+    case "cancelled":
     case "failed":
     case "completed":
       return status;

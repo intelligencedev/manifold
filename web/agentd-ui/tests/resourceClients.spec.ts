@@ -11,7 +11,10 @@ import {
 } from "@/api/warpp";
 import { streamCodeQARunEvents } from "@/api/codeqa";
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 it("uses the shared client for account and catalog requests", async () => {
   const get = vi
     .spyOn(apiClient, "get")
@@ -51,36 +54,57 @@ it("preserves workflow validation diagnostics only on a structured 400", async (
 });
 it.each(["warpp", "codeqa"])(
   "closes %s once on terminal, error or disposal",
-  (kind) => {
-    for (const reason of ["terminal", "error", "dispose"]) {
-      const source = { close: vi.fn(), onmessage: vi.fn(), onerror: vi.fn() };
-      vi.stubGlobal(
-        "EventSource",
-        class {
-          constructor() {
-            return source;
+  async (kind) => {
+    for (const reason of ["terminal", "cancel", "error", "dispose"]) {
+      const cancel = vi.fn();
+      const stream = new ReadableStream({
+        start(c) {
+          if (reason === "error") {
+            c.error(new Error("offline"));
+            return;
           }
+          const line = (type: string, id = "id", sequence = 1) =>
+            "data: " +
+            JSON.stringify({ type, run_id: id, sequence }) +
+            "\r\n\r\n";
+          const frame =
+            line("run_started", "other") +
+            line("run_started") +
+            line("run_started") +
+            line(
+              reason === "cancel" ? "run_cancelled" : "run_completed",
+              "id",
+              2,
+            ) +
+            line("run_started", "id", 3);
+          const bytes = new TextEncoder().encode(frame);
+          c.enqueue(bytes.slice(0, 43));
+          c.enqueue(bytes.slice(43));
         },
+        cancel,
+      });
+      const request = vi.fn(
+        async (_url: string, _init: RequestInit) => new Response(stream),
       );
+      vi.stubGlobal("fetch", request);
       const event = vi.fn(),
         done = vi.fn();
       const close =
         kind === "warpp"
           ? streamRunEvents("id", event, done)
           : streamCodeQARunEvents("id", event, done);
-      if (reason === "terminal")
-        source.onmessage({ data: '{"type":"run_completed"}' });
-      if (reason === "error") source.onerror(new Event("error"));
       if (reason === "dispose") close();
-      expect(source.close).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+      const [url, init] = request.mock.calls[0];
+      expect(url).toBe("/api/" + kind + "/runs/id/events");
+      await vi.waitFor(() => expect(init.signal?.aborted).toBe(true));
       close();
-      source.onerror(new Event("error"));
-      expect(source.close).toHaveBeenCalledTimes(1);
+      const terminal = reason === "terminal" || reason === "cancel";
+      expect(event).toHaveBeenCalledTimes(terminal ? 2 : 0);
       expect(done).toHaveBeenCalledTimes(
-        reason === "error" || (kind === "warpp" && reason === "terminal")
-          ? 1
-          : 0,
+        reason === "error" || (kind === "warpp" && terminal) ? 1 : 0,
       );
+      if (terminal) expect(cancel).toHaveBeenCalledOnce();
     }
   },
 );

@@ -1,9 +1,13 @@
 import { apiClient } from "@/api/client";
 
-const baseURL = (import.meta.env.VITE_AGENTD_BASE_URL || "").replace(/\/$/, "");
-const codeqaEventsBase = `${baseURL}/api/codeqa/runs`;
+import { subscribeRun } from "./runEvents";
 
-export type CodeQARunStatus = "queued" | "running" | "completed" | "failed";
+export type CodeQARunStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "cancelled"
+  | "failed";
 export type CodeQAAction =
   | "accept"
   | "reject"
@@ -76,11 +80,14 @@ export interface CodeQARunEvent {
   type:
     | "queued"
     | "run_started"
+    | "iteration_started"
+    | "iteration_completed"
     | "diff_packaged"
     | "gates_completed"
     | "judges_completed"
     | "run_completed"
-    | "run_failed";
+    | "run_failed"
+    | "run_cancelled";
   payload?: Record<string, unknown>;
   occurred_at: string;
 }
@@ -141,34 +148,7 @@ export function streamCodeQARunEvents(
   onEvent: (event: CodeQARunEvent) => void,
   onError?: (error: Event) => void,
 ): () => void {
-  const source = new EventSource(
-    `${codeqaEventsBase}/${encodeURIComponent(runId)}/events`,
-    { withCredentials: true },
-  );
-  let closed = false;
-  function close() {
-    if (closed) return;
-    closed = true;
-    source.close();
-  }
-  source.onmessage = (message) => {
-    if (closed) return;
-    let event: CodeQARunEvent;
-    try {
-      event = JSON.parse(message.data) as CodeQARunEvent;
-    } catch {
-      return;
-    }
-    if (!event || typeof event.type !== "string") return;
-    const terminal =
-      event.type === "run_completed" || event.type === "run_failed";
-    if (terminal) close();
-    onEvent(event);
-  };
-  source.onerror = (error) => {
-    if (closed) return;
-    close();
-    onError?.(error);
-  };
-  return close;
+  return subscribeRun("codeqa", runId, onEvent, (done) => {
+    if (!done) onError?.(new Event("error"));
+  });
 }

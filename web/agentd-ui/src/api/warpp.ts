@@ -1,5 +1,6 @@
 import { isAxiosError } from "axios";
-import { apiClient, baseURL } from "./clientCore";
+import { subscribeRun } from "./runEvents";
+import { apiClient } from "./clientCore";
 import type {
   WarppCanvas,
   WarppCatalog,
@@ -9,8 +10,6 @@ import type {
   WarppRunEvent,
   WarppWorkflowSummary,
 } from "@/types/warpp";
-
-const warppBase = `${baseURL.replace(/\/$/, "")}/warpp`;
 
 export class WarppValidationError extends Error {
   diagnostics: WarppDiagnostic[];
@@ -75,7 +74,6 @@ export async function startRun(
     })
   ).data;
 }
-const TERMINAL = new Set(["run_completed", "run_failed", "run_cancelled"]);
 
 // streamRunEvents subscribes to a run's SSE stream and returns a cancel fn.
 export function streamRunEvents(
@@ -83,32 +81,5 @@ export function streamRunEvents(
   onEvent: (ev: WarppRunEvent) => void,
   onDone: () => void,
 ): () => void {
-  const url = `${warppBase}/runs/${encodeURIComponent(runId)}/events`;
-  const source = new EventSource(url);
-  let closed = false;
-  function close() {
-    if (closed) return;
-    closed = true;
-    source.close();
-  }
-  source.onmessage = (message) => {
-    if (closed) return;
-    let event: WarppRunEvent;
-    try {
-      event = JSON.parse(message.data) as WarppRunEvent;
-    } catch {
-      return;
-    }
-    if (!event || typeof event.type !== "string") return;
-    const terminal = TERMINAL.has(event.type);
-    if (terminal) close();
-    onEvent(event);
-    if (terminal) onDone();
-  };
-  source.onerror = () => {
-    if (closed) return;
-    close();
-    onDone();
-  };
-  return close;
+  return subscribeRun("warpp", runId, onEvent, onDone);
 }

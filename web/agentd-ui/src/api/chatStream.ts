@@ -152,10 +152,9 @@ export interface ChatRunResumeResponse {
   last_retry_sequence?: number;
 }
 
-const baseURL = (import.meta.env.VITE_AGENTD_BASE_URL || "").replace(/\/$/, "");
-const runEndpoint = `${baseURL}/agent/run`;
-const chatRunsEndpoint = `${baseURL}/api/chat/runs`;
-const visionEndpoint = `${baseURL}/agent/vision`;
+const runEndpoint = "/agent/run";
+const chatRunsEndpoint = "/api/chat/runs";
+const visionEndpoint = "/agent/vision";
 
 function chatTargetURL(
   endpoint: string,

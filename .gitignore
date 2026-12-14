@@ -91,6 +91,7 @@ playground-artifacts
 /manifold
 /agent
 /openapi
+/mass
 /plans
 docs/backend-rewrite.md
 mcp.yaml

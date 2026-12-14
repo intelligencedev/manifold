@@ -14,7 +14,10 @@ type BoundaryConfig struct {
 	Tokenizer Tokenizer // used when Unit==tokens
 }
 
-var sentRe = regexp.MustCompile(`(?s)([^\.!?]+[\.!?]+|[^\.!?]+$)`) // naive sentence finder
+var (
+	sentRe      = regexp.MustCompile(`[^.!?]*[.!?]+|[^.!?]+$`)
+	paragraphRe = regexp.MustCompile(`\n\s*\n+`)
+)
 
 func sentencesOf(text string) []string {
 	parts := sentRe.FindAllString(strings.TrimSpace(text), -1)
@@ -33,7 +36,7 @@ func sentencesOf(text string) []string {
 
 func paragraphsOf(text string) []string {
 	// split on blank line
-	raw := regexp.MustCompile(`\n\s*\n+`).Split(strings.TrimSpace(text), -1)
+	raw := paragraphRe.Split(strings.TrimSpace(text), -1)
 	out := make([]string, 0, len(raw))
 	for _, p := range raw {
 		p = strings.TrimSpace(p)
@@ -68,22 +71,12 @@ func clipOverlapTail(chunk string, want int, unit Unit, tok Tokenizer) string {
 		}
 		return tok.Detokenize(toks[len(toks)-want:])
 	}
-	// chars
-	// walk runes from end
-	n := utf8.RuneCountInString(chunk)
-	if want >= n {
-		return chunk
+	start := len(chunk)
+	for want > 0 && start > 0 {
+		_, width := utf8.DecodeLastRuneInString(chunk[:start])
+		start -= width
+		want--
 	}
-	// compute forward to reduce complexity
-	var idxs []int
-	idxs = make([]int, 0, n+1)
-	idxs = append(idxs, 0)
-	for i := 0; i < len(chunk); {
-		_, w := utf8.DecodeRuneInString(chunk[i:])
-		i += w
-		idxs = append(idxs, i)
-	}
-	start := idxs[n-want]
 	return chunk[start:]
 }
 
@@ -92,64 +85,50 @@ func groupByTarget(units []string, cfg BoundaryConfig) []string {
 	if size <= 0 {
 		size = 500
 	}
-	if cfg.Overlap < 0 {
-		cfg.Overlap = 0
-	}
-	var tok Tokenizer
-	if cfg.Unit == UnitTokens {
-		tok = cfg.Tokenizer
-		if tok == nil {
-			tok = WhitespaceTokenizer{}
-		}
-	}
-
 	var chunks []string
-	var cur strings.Builder
-	var tail string
-	for i, u := range units {
-		if u == "" {
+	var current strings.Builder
+	var used int
+	for _, unit := range units {
+		if unit == "" {
 			continue
 		}
-		candidate := u
-		if cur.Len() > 0 {
-			candidate = cur.String() + "\n" + u
-		}
-		m := measure(candidate, cfg.Unit, tok)
-		if m <= size || cur.Len() == 0 {
-			if cur.Len() > 0 {
-				cur.WriteString("\n")
+		width := measure(unit, cfg.Unit, cfg.Tokenizer)
+		if current.Len() > 0 {
+			combined := used + 1 + width
+			if cfg.Unit == UnitTokens {
+				// A tokenizer may merge across the separator.
+				combined = measure(current.String()+"\n"+unit, cfg.Unit, cfg.Tokenizer)
 			}
-			cur.WriteString(u)
-			if i == len(units)-1 {
-				s := cur.String()
-				if s != "" {
-					chunks = append(chunks, s)
+			if combined <= size {
+				current.WriteByte('\n')
+				current.WriteString(unit)
+				used = combined
+				continue
+			}
+			previous := current.String()
+			chunks = append(chunks, previous)
+			current.Reset()
+			// An indivisible unit can exceed the target. Overlap should never
+			// compound that excess or carry the entire history into later chunks.
+			room := size - width
+			if cfg.Unit != UnitTokens {
+				room--
+			}
+			tail := clipOverlapTail(previous, min(cfg.Overlap, room), cfg.Unit, cfg.Tokenizer)
+			if tail != "" {
+				candidate := tail + "\n" + unit
+				if n := measure(candidate, cfg.Unit, cfg.Tokenizer); n <= size {
+					current.WriteString(candidate)
+					used = n
+					continue
 				}
 			}
-			continue
 		}
-		// close current chunk
-		s := cur.String()
-		if s != "" {
-			chunks = append(chunks, s)
-		}
-		// compute overlap tail from s
-		tail = clipOverlapTail(s, cfg.Overlap, cfg.Unit, tok)
-		cur.Reset()
-		if tail != "" {
-			cur.WriteString(tail)
-			cur.WriteString("\n")
-		}
-		cur.WriteString(u)
-		if i == len(units)-1 {
-			s := cur.String()
-			if s != "" {
-				chunks = append(chunks, s)
-			}
-		}
+		current.WriteString(unit)
+		used = width
 	}
-	if len(units) == 0 {
-		return nil
+	if current.Len() > 0 {
+		chunks = append(chunks, current.String())
 	}
 	return chunks
 }

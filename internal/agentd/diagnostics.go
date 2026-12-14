@@ -12,6 +12,7 @@ import (
 	"manifold/internal/browser"
 	"manifold/internal/durable"
 	"manifold/internal/observability"
+	"manifold/internal/profile"
 	"manifold/internal/signals"
 )
 
@@ -29,12 +30,15 @@ func (a *app) registerDiagnostics(mux *http.ServeMux) {
 		}
 		reply := struct {
 			observability.Snapshot
+			Host          *hostSample         `json:"host"`
 			PendingInputs *int64              `json:"pendingInputs"`
 			ActiveRuns    *int64              `json:"activeRuns"`
 			BrowserGrants *int                `json:"browserGrants"`
 			Queue         *queueHealth        `json:"queue"`
 			Memory        *memoryMetricTotals `json:"memory"`
 		}{Snapshot: data}
+		dir, _ := profile.Directory()
+		reply.Host = sampleHost(r.Context(), dir)
 		if count, ok := browser.ActiveGrants(a.browserChat, a.chromeBrowser, a.safariSessions); ok {
 			reply.BrowserGrants = &count
 		}

@@ -41,6 +41,17 @@ func TestDiagnosticsRoutes(t *testing.T) {
 		require.Equal(t, tc.want, w.Code, tc.path)
 		if tc.want == 200 && strings.HasPrefix(tc.path, "overview") {
 			require.Contains(t, w.Body.String(), `"browserGrants":0`)
+			var overview struct {
+				Host map[string]any `json:"host"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &overview))
+			require.Len(t, overview.Host, 6)
+			require.Positive(t, overview.Host["heapBytes"])
+			require.Positive(t, overview.Host["goroutines"])
+			require.Contains(t, overview.Host, "residentBytes")
+			require.Contains(t, overview.Host, "profileFreeBytes")
+			require.Contains(t, overview.Host, "lastGCPauseSeconds")
+			require.Contains(t, overview.Host, "sampledAt")
 		}
 		require.NotContains(t, w.Body.String(), "private")
 	}

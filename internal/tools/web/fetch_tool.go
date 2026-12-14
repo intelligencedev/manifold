@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"strconv"
 	"time"
 
 	"manifold/internal/persistence/databases"
@@ -207,12 +209,19 @@ func (t *fetchTool) cachedResult(ctx context.Context, url string) (fetchToolResu
 	if !ok {
 		return fetchToolResult{}, false
 	}
+	// Entries written before error pages were excluded may hold one.
+	status, err := strconv.Atoi(cached.Metadata["status"])
+	if err != nil {
+		status = http.StatusOK
+	} else if !succeeded(status) {
+		return fetchToolResult{}, false
+	}
 	fetchedAt := parseFetchedAt(cached.Metadata["fetched_at"])
 	return fetchToolResult{
 		OK:           true,
 		InputURL:     url,
 		FinalURL:     cached.ID,
-		Status:       200,
+		Status:       status,
 		ContentType:  cached.Metadata["content_type"],
 		Charset:      cached.Metadata["charset"],
 		Title:        cached.Metadata["title"],
@@ -234,11 +243,13 @@ func parseFetchedAt(value string) time.Time {
 }
 
 func (t *fetchTool) indexResult(ctx context.Context, res *Result, index bool) {
-	if !index || t.search == nil {
+	if !index || t.search == nil || !succeeded(res.Status) {
 		return
 	}
 	_ = t.search.Index(ctx, idFor(res), res.Markdown, resultMetadata(res))
 }
+
+func succeeded(status int) bool { return status >= 200 && status < 300 }
 
 func resultMetadata(res *Result) map[string]string {
 	return map[string]string{

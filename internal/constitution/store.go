@@ -2,12 +2,16 @@ package constitution
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+var ErrVersionNotFound = errors.New("constitution version not found")
 
 type Version struct {
 	ID        string    `json:"id"`
@@ -54,14 +58,14 @@ func (s *memStore) Create(_ context.Context, body string, createdBy int64) (Vers
 func (s *memStore) Activate(_ context.Context, id string) (Version, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out Version
-	for i := range s.versions {
-		s.versions[i].Active = s.versions[i].ID == id
-		if s.versions[i].Active {
-			out = s.versions[i]
-		}
+	index := slices.IndexFunc(s.versions, func(v Version) bool { return v.ID == id })
+	if index < 0 {
+		return Version{}, ErrVersionNotFound
 	}
-	return out, nil
+	for i := range s.versions {
+		s.versions[i].Active = i == index
+	}
+	return s.versions[index], nil
 }
 func (s *memStore) GetActive(_ context.Context) (Version, bool, error) {
 	s.mu.RLock()
@@ -112,9 +116,12 @@ func (s *pgStore) Create(ctx context.Context, body string, createdBy int64) (Ver
 	return v, err
 }
 func (s *pgStore) Activate(ctx context.Context, id string) (Version, error) {
-	_, err := s.pool.Exec(ctx, `UPDATE constitutions SET active = (id = $1)`, id)
+	result, err := s.pool.Exec(ctx, `UPDATE constitutions SET active = (id = $1) WHERE EXISTS (SELECT 1 FROM constitutions WHERE id = $1)`, id)
 	if err != nil {
 		return Version{}, err
+	}
+	if result.RowsAffected() == 0 {
+		return Version{}, ErrVersionNotFound
 	}
 	var v Version
 	err = s.pool.QueryRow(ctx, `SELECT id, version, body, active, created_at, created_by FROM constitutions WHERE id=$1`, id).Scan(&v.ID, &v.Version, &v.Body, &v.Active, &v.CreatedAt, &v.CreatedBy)

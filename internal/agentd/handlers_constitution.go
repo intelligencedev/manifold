@@ -2,8 +2,11 @@ package agentd
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
+
+	"manifold/internal/constitution"
 )
 
 func (a *app) constitutionVersionsHandler() http.HandlerFunc {
@@ -57,6 +60,10 @@ func (a *app) constitutionVersionActionHandler() http.HandlerFunc {
 			return
 		}
 		version, err := a.constitutionSvc.Activate(r.Context(), parts[0])
+		if errors.Is(err, constitution.ErrVersionNotFound) {
+			http.NotFound(w, r)
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err)
 			return

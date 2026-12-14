@@ -13,6 +13,8 @@ Manifold is built for workflows that go beyond one-shot prompts. It gives you a 
 
 ## Features
 
+[Connect Chrome](docs/browser-automation-chrome.md) from Settings to enable optional, scoped browser research in a saved project chat.
+
 ### Agent chat
 
 Use a traditional chat interface to assign objectives to specialists. Agent specialists can be configured to render visualizations in addition to text responses.

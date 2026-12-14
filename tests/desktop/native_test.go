@@ -69,6 +69,21 @@ func TestNative(t *testing.T) {
 		require.NoError(t, again.quit())
 	})
 
+	t.Run("a specialist answers without host discovery", func(t *testing.T) {
+		p := newProvider(step{Delegate: true}, step{Text: "editor response"}, step{Text: scriptedReply})
+		t.Cleanup(p.Close)
+		a := start(t, desktoptest.Delegation, p)
+		require.NoError(t, a.waitFor(TextBox, "Message", readyTimeout))
+		path := filepath.Join(desktoptest.Home(a.root), ".manifold", "desktop-api.json")
+		require.NoFileExists(t, path)
+		require.NoError(t, a.write("Message", "Edit my draft", readyTimeout))
+		require.NoError(t, a.press(Button, "Send message", 5*time.Second))
+		require.NoError(t, a.waitFor(Text, scriptedReply, readyTimeout))
+		require.True(t, p.delegated(), "editor reply was not returned to the parent")
+		require.NoFileExists(t, path)
+		require.NoError(t, a.quit())
+	})
+
 	t.Run("a failed start explains itself and checks storage", func(t *testing.T) {
 		p := newProvider()
 		t.Cleanup(p.Close)

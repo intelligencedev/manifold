@@ -93,3 +93,13 @@ Password fields never report their value.
   wake need a person.
 - WebKit's helper processes belong to the system, so the report lists only the
   app's own children.
+
+### Private delegation
+
+The native test build ignores external backend overrides and never writes a
+discovery record. The editor fixture requests an `ask_agent` call, observes
+the specialist's model request and checks for its tool result in the next
+parent request. The UI must display the final reply while the discovery file
+is still absent. Run `go test -run TestPrivateBridge ./tests/desktop` for the
+same provider exchange with the asset proxy and backend in a disposable
+process. Only the native suite also drives the packaged webview.

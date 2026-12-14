@@ -99,7 +99,10 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 	if err := configureDesktopRuntime(); err != nil {
 		return err
 	}
-	backendURL := desktopdiscovery.EnvOverride()
+	backendURL := ""
+	if legacyDiscovery && !profile.Isolated() {
+		backendURL = desktopdiscovery.EnvOverride()
+	}
 	if backendURL != "" && opts.sandboxMode != "" {
 		return errors.New("--sandbox cannot change the sandbox mode of a remote backend at MANIFOLD_DESKTOP_BACKEND_URL; launch that backend with --sandbox instead")
 	}
@@ -272,11 +275,12 @@ func (h *host) startBackend(opts serveOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// Publish the live endpoint + token atomically so external agents and
-	// internal self-call tools can authenticate. Overwrites any stale file
-	// from a crashed earlier run.
-	if err := desktopdiscovery.Write(h.backend.URL(), accessToken); err != nil {
-		log.Printf("desktop discovery write failed: %v", err)
+	// The desktop engine never consumes discovery. Retain publication only
+	// for legacy clients until the installed cutover has been exercised.
+	if legacyDiscovery && !profile.Isolated() {
+		if err := desktopdiscovery.Write(h.backend.URL(), accessToken); err != nil {
+			log.Printf("desktop discovery write failed: %v", err)
+		}
 	}
 	return accessToken, nil
 }
@@ -335,8 +339,10 @@ func (h *host) stop() {
 		if h.backend == nil {
 			return
 		}
-		if err := desktopdiscovery.Remove(); err != nil {
-			log.Printf("remove desktop discovery: %v", err)
+		if legacyDiscovery && !profile.Isolated() {
+			if err := desktopdiscovery.Remove(); err != nil {
+				log.Printf("remove desktop discovery: %v", err)
+			}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()

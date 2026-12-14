@@ -282,7 +282,7 @@ and must fail closed on unexpected network requests.
 ### E2E (Playwright)
 
 - Provision the pinned engines with `pnpm exec playwright install chromium webkit`.
-  Chromium covers the full suite. WebKit also runs `wkwebview-routes.spec.ts`.
+  Chromium covers the full suite. WebKit runs the route, Overview and feature operation specs.
 - Both local and CI runs build a fresh bundle and start their own Vite preview
   on 127.0.0.1 port 4173. A busy port fails the run. Keep the preview isolated
   from installed applications and user profiles.

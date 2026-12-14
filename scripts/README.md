@@ -16,6 +16,16 @@ and values below the floor fail the check. Raise a legacy floor as its tests
 improve. Run `LC_ALL=C awk -f scripts/package-coverage.awk coverage.out` to
 recheck an existing profile.
 
+### Managed browser coverage
+
+Set `MANIFOLD_TEST_HEADLESS_SHELL` to the absolute path of the trusted
+`chrome-headless-shell` executable installed by Playwright. Run
+`make test-managed-browser` from the repository root. It runs isolated
+sessions against local test pages with the race detector and requires
+80% statement coverage in `internal/browser/chromium`. The regular
+`make test` checks the cases that run without a browser. An absent shell
+cannot pass the integration gate. Do not use a personal browser profile.
+
 ### Private adapter coverage
 
 Run `make test-adapters` to measure the durable, fleet, MCP, specialist and

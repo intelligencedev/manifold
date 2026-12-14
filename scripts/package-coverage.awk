@@ -1,7 +1,10 @@
 # Input is the package-local Go cover profile from make test.
 # Keep the adapter profile separate. It also counts calls from the router.
 BEGIN {
-    target = 80
+    if (managed) floorFor["internal/browser/chromium"] = 80
+    else packageFloors(80)
+}
+function packageFloors(target) {
     floorFor["extensions/browser"] = target
     floorFor["internal/agentd/durableapi"] = target
     floorFor["internal/agentd/fleetapi"] = target
@@ -32,7 +35,7 @@ BEGIN {
     floorFor["internal/warpp/runtime"] = target
     floorFor["internal/warpp/service"] = target
     # Browser integration also runs separately against an isolated shell.
-    floorFor["internal/browser/chromium"] = 15
+    floorFor["internal/browser/chromium"] = 27
 }
 NR == 1 {
     if ($0 !~ /^mode: (atomic|count|set)$/) failed = 1

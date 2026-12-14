@@ -94,7 +94,7 @@ jobs:
           path: coverage-adapters.out
 
   webview:
-    name: WKWebView route coverage
+    name: Desktop UI and managed browser
     runs-on: macos-15
     steps:
       - name: Checkout
@@ -136,7 +136,9 @@ jobs:
 
       - name: Typecheck
         working-directory: web/agentd-ui
-        run: pnpm run typecheck
+        run: |
+          pnpm run typecheck
+          pnpm exec vue-tsc --noEmit -p tsconfig.vitest.json
 
       - name: Unit tests
         working-directory: web/agentd-ui
@@ -146,15 +148,21 @@ jobs:
       # gaps that only reach users there.
       - name: Install Playwright browsers
         working-directory: web/agentd-ui
-        run: pnpm exec playwright install --with-deps chromium webkit
+        run: |
+          PLAYWRIGHT_BROWSERS_PATH=$(mktemp -d "$RUNNER_TEMP/manifold-playwright.XXXXXX")
+          export PLAYWRIGHT_BROWSERS_PATH
+          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+          pnpm exec playwright install --with-deps chromium webkit
 
-      - name: Build frontend
-        working-directory: web/agentd-ui
-        run: pnpm run build
+      - name: Exercise isolated managed tabs
+        run: |
+          shell=$(find "$PLAYWRIGHT_BROWSERS_PATH" -type f -name chrome-headless-shell)
+          MANIFOLD_TEST_HEADLESS_SHELL="$shell" make test-managed-browser
 
-      - name: Route coverage (Chromium + WebKit)
+      # Playwright builds the bundle before launching its private preview.
+      - name: Desktop fixtures (Chromium and WebKit)
         working-directory: web/agentd-ui
-        run: pnpm exec playwright test wkwebview-routes
+        run: pnpm run test:e2e
 
       - name: Upload Playwright report
         if: failure()

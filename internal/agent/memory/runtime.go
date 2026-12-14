@@ -620,12 +620,16 @@ func buildRuntimeContext(sections map[string]string, maxTokens int) (ContextBloc
 	if maxTokens <= 0 || tokenEstimate <= maxTokens {
 		return ContextBlock{Text: text, TokenEstimate: tokenEstimate}, zeroStart
 	}
-	maxChars := maxTokens * 4
-	if maxChars < 256 {
-		maxChars = 256
-	}
-	if len(text) > maxChars {
-		text = strings.TrimSpace(limitUTF8Bytes(text, maxChars)) + "\n\n[Additional memory context omitted due to prompt budget.]"
+	// EstimateTokens counts four runes per token, plus one. Preserve the
+	// exact prefix so evidence offsets continue to point at the original text.
+	// Truncation is signaled separately and consumes no extra prompt space.
+	remaining := maxTokens*4 - 1
+	for i := range text {
+		if remaining == 0 {
+			text = strings.TrimSpace(text[:i])
+			break
+		}
+		remaining--
 	}
 	return ContextBlock{Text: text, TokenEstimate: llm.EstimateTokens(text), Truncated: true}, zeroStart
 }

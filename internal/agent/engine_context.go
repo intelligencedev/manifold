@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const maxEvolvingMemoryContextChars = 12000
@@ -186,7 +187,11 @@ func capEvolvingMemoryContext(memoryContext string) string {
 	if len(memoryContext) <= maxEvolvingMemoryContextChars {
 		return memoryContext
 	}
-	return memoryContext[:maxEvolvingMemoryContextChars] + "\n\n[Additional memory context omitted due to prompt budget.]\n"
+	end := maxEvolvingMemoryContextChars
+	for end > 0 && !utf8.RuneStart(memoryContext[end]) {
+		end--
+	}
+	return memoryContext[:end]
 }
 
 func (e *Engine) augmentWithBeliefMemory(ctx context.Context, userInput string, msgs []llm.Message) []llm.Message {

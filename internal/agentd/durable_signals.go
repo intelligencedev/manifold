@@ -75,8 +75,13 @@ func (a *app) observeDurableChat(ctx context.Context, task durable.Task, status 
 	case durable.TaskStatusWaiting:
 		a.recorder.Record(ctx, signals.RunStateChanged{State: signals.RunWaitingHuman})
 	default:
-		if event, ok := durableChatEnd(status, task.Attempt, time.Since(task.CreatedAt)); ok {
-			addClaimTiming(ctx, task, &event)
+		if event, ok := durableChatEnd(status, time.Since(task.CreatedAt)); ok {
+			// An input reply or retry advances the attempt number in the same
+			// process. Only a task accepted before this runtime crossed a restart.
+			event.Resumed = !task.CreatedAt.IsZero() && task.CreatedAt.Before(a.runtimeStarted)
+			if !event.Resumed {
+				addClaimTiming(ctx, task, &event)
+			}
 			a.recorder.Record(ctx, event)
 		}
 	}
@@ -92,8 +97,8 @@ func (a *app) acceptedChat(ctx context.Context, id string) {
 	a.recorder.Record(ctx, signals.RunStateChanged{State: signals.RunQueued})
 }
 
-func durableChatEnd(status durable.TaskStatus, attempt int, wall time.Duration) (signals.RunEnded, bool) {
-	event := signals.RunEnded{Wall: max(0, wall), Resumed: attempt > 1}
+func durableChatEnd(status durable.TaskStatus, wall time.Duration) (signals.RunEnded, bool) {
+	event := signals.RunEnded{Wall: max(0, wall)}
 	switch status {
 	case durable.TaskStatusCompleted:
 		event.Outcome = signals.OutcomeSuccess
@@ -132,7 +137,8 @@ func (a *app) reconcileDurableChat(ctx context.Context) error {
 	}
 	batch := make([]observability.RunCompletion, 0, len(tasks))
 	for _, task := range tasks {
-		if end, ok := durableChatEnd(task.Status, task.Attempt, task.CompletedAt.Sub(task.CreatedAt)); ok {
+		if end, ok := durableChatEnd(task.Status, task.CompletedAt.Sub(task.CreatedAt)); ok {
+			end.Resumed = task.CreatedAt.Before(a.runtimeStarted) && !task.CompletedAt.Before(a.runtimeStarted)
 			batch = append(batch, observability.RunCompletion{ID: task.ID, At: task.CompletedAt, End: end})
 		}
 	}

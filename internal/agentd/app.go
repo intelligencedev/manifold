@@ -53,6 +53,7 @@ type app struct {
 	frame                   *frameObserver
 	stopRuntime             context.CancelFunc
 	janitors                sync.WaitGroup
+	runtimeStarted          time.Time
 	recorder                signals.Recorder
 	zeroMemPolicy           atomic.Pointer[string]
 	projectReuseOverride    atomic.Pointer[bool]

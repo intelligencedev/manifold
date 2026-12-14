@@ -20,6 +20,7 @@ func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.
 		return nil, err
 	}
 	app := newAppShell(startup.shellDeps(cfg))
+	app.runtimeStarted = time.Now().UTC()
 	app.desktopSettings = profile
 	app.primaryConnection = startup.connection
 	startup.tooling.speech.app.Store(app)

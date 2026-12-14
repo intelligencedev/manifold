@@ -200,7 +200,7 @@ func TestDurableChatResumesWithMeasuredInputTime(t *testing.T) {
 		ends := signalstest.Of[signals.RunEnded](rec)
 		require.Len(t, ends, 1)
 		end := ends[0]
-		require.True(t, end.Resumed)
+		require.False(t, end.Resumed, "an input reply does not imply a new process")
 		require.Equal(t, end.Wall, end.Active+end.HumanWait+end.QueueWait)
 		require.Equal(t, 12*time.Second, end.HumanWait)
 		foreign := task
@@ -208,4 +208,19 @@ func TestDurableChatResumesWithMeasuredInputTime(t *testing.T) {
 		a.observeDurableChat(ctx, foreign, durable.TaskStatusCompleted)
 		require.Len(t, signalstest.Of[signals.RunEnded](rec), 1)
 	})
+}
+
+func TestChatStartedBeforeThisRuntime(t *testing.T) {
+	t.Parallel()
+	recorder := signalstest.New(t, nil)
+	a := app{recorder: recorder, runtimeStarted: time.Now().UTC().Add(-time.Second)}
+	task := durable.Task{ID: "task_fixture", Queue: durableChatQueue, Name: durableChatRunTaskName, Attempt: 1, CreatedAt: a.runtimeStarted.Add(-time.Hour)}
+	run := durable.Run{TaskID: task.ID, Attempt: 1, StartedAt: a.runtimeStarted}
+	ctx := durable.WithTaskContext(t.Context(), durable.TaskContext{Task: task, Run: run})
+	a.observeDurableChat(ctx, task, durable.TaskStatusCompleted)
+	ended := signalstest.Of[signals.RunEnded](recorder)
+	require.Len(t, ended, 1)
+	require.True(t, ended[0].Resumed)
+	require.Zero(t, ended[0].QueueWait)
+	require.Zero(t, ended[0].Active)
 }

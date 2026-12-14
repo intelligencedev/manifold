@@ -68,3 +68,51 @@ func TestMeasurePriorRejectsGaps(t *testing.T) {
 		})
 	}
 }
+
+func TestRequeuedClaimTiming(t *testing.T) {
+	t.Parallel()
+	eachReopenableStore(t, func(t *testing.T, store Store, reopen func() Store) {
+		ctx := t.Context()
+		task, run := spawnClaimed(t, store, SpawnRequest{UserID: contractUser, Queue: "chat", Name: "root"})
+		require.NoError(t, store.FailTask(ctx, task.ID, run.ID, nil, "private", time.Now().UTC()))
+		store = reopen()
+		task, run = claimQueue(t, store, "chat", "worker2")
+		reader := func(c context.Context) (PriorTiming, bool) {
+			return store.(interface {
+				PriorInputTiming(context.Context, Task, Run, string) (PriorTiming, bool)
+			}).PriorInputTiming(c, task, run, "input_answer.")
+		}
+		p, ok := reader(ctx)
+		require.True(t, ok)
+		require.Zero(t, p.Input)
+		require.Equal(t, run.StartedAt.Sub(task.CreatedAt), p.Active+p.Queued)
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		_, ok = reader(canceled)
+		require.False(t, ok)
+		park(t, store, task, run, Wait{ID: "after", Kind: WaitKindEvent, EventName: "input_answer.again", Status: "waiting"})
+		_, err := store.EmitEvent(ctx, task.UserID, task.Queue, "input_answer.again", map[string]any{"text": "private"})
+		require.NoError(t, err)
+		store = reopen()
+		task, run = claimQueue(t, store, "chat", "worker3")
+		p, ok = reader(ctx)
+		require.True(t, ok)
+		require.Equal(t, run.StartedAt.Sub(task.CreatedAt), p.Active+p.Queued+p.Input)
+	})
+}
+
+func TestClaimTimingExcludesLostLeases(t *testing.T) {
+	t.Parallel()
+	eachLocalStoreInBubble(t, func(t *testing.T, store Store) {
+		mustSpawn(t, store, SpawnRequest{UserID: contractUser, Name: "root"})
+		claimDefault(t, store, "first")
+		time.Sleep(time.Minute)
+		task, second := claimDefault(t, store, "second")
+		require.Equal(t, 2, task.Attempt)
+		reader := store.(interface {
+			PriorInputTiming(context.Context, Task, Run, string) (PriorTiming, bool)
+		})
+		_, ok := reader.PriorInputTiming(t.Context(), task, second, "input_answer.")
+		require.False(t, ok)
+	})
+}

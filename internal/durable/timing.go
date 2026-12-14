@@ -7,7 +7,7 @@ import (
 )
 
 // PriorTiming covers acceptance to the start of a resumed claim. A missing
-// result means the store cannot prove a continuous set of input suspensions.
+// result means the store cannot prove a continuous set of claims and waits. Queued includes retry backoff.
 type PriorTiming struct {
 	Active, Queued, Input time.Duration
 }
@@ -46,20 +46,21 @@ func measurePrior(task Task, current Run, prior []suspension) (PriorTiming, bool
 	return result, true
 }
 
-// PriorInputTiming reads timestamps only, never the prompt or the answer.
-// Ambiguous waits, lease loss, retries and gaps invalidate the split.
+// PriorInputTiming reads timestamps only. A failed worker releases its
+// claim at completion, then waits in the queue through any retry backoff.
+// Lease expiry does not say when work stopped, so leave that split unknown.
 func (s *SQLiteStore) PriorInputTiming(ctx context.Context, task Task, current Run, prefix string) (PriorTiming, bool) {
 	if task.Attempt < 2 || task.Attempt > maxTimedClaims || prefix == "" {
 		return PriorTiming{}, false
 	}
 	rows, err := s.db.QueryContext(ctx, `
-SELECT r.attempt, r.started_at, r.completed_at, w.fired_at
+SELECT r.attempt, r.started_at, r.completed_at, r.status, r.lease_until, w.fired_at
 FROM durable_runs r
 JOIN durable_tasks t ON t.id=r.task_id
-JOIN durable_waits w ON w.task_id=r.task_id AND w.run_id=r.id
-WHERE t.id=? AND t.user_id=? AND r.status='waiting'
+LEFT JOIN durable_waits w ON r.status='waiting' AND w.task_id=r.task_id AND w.run_id=r.id
  AND w.kind='event' AND w.status='fired' AND instr(w.event_name,?)=1
-ORDER BY r.attempt LIMIT ?`, task.ID, task.UserID, prefix, task.Attempt)
+WHERE t.id=? AND t.user_id=? AND r.attempt<? AND r.status IN ('waiting','failed')
+ORDER BY r.attempt LIMIT ?`, prefix, task.ID, task.UserID, task.Attempt, task.Attempt)
 	if err != nil {
 		return PriorTiming{}, false
 	}
@@ -67,7 +68,20 @@ ORDER BY r.attempt LIMIT ?`, task.ID, task.UserID, prefix, task.Attempt)
 	prior := make([]suspension, 0, task.Attempt-1)
 	for rows.Next() {
 		var part suspension
-		if err := rows.Scan(&part.attempt, &part.start, &part.parked, &part.answered); err != nil {
+		var status RunStatus
+		var lease time.Time
+		var answered *time.Time
+		if err := rows.Scan(&part.attempt, &part.start, &part.parked, &status, &lease, &answered); err != nil {
+			return PriorTiming{}, false
+		}
+		if status == RunStatusFailed {
+			if !part.parked.Before(lease) {
+				return PriorTiming{}, false
+			}
+			part.answered = part.parked
+		} else if answered != nil {
+			part.answered = *answered
+		} else {
 			return PriorTiming{}, false
 		}
 		prior = append(prior, part)
@@ -90,6 +104,21 @@ func (s *MemoryStore) PriorInputTiming(ctx context.Context, task Task, current R
 		return PriorTiming{}, false
 	}
 	prior := make([]suspension, task.Attempt-1)
+	if ctx.Err() != nil {
+		return PriorTiming{}, false
+	}
+	for _, r := range s.runs {
+		if ctx.Err() != nil {
+			return PriorTiming{}, false
+		}
+		if r.TaskID != task.ID || r.Status != RunStatusFailed {
+			continue
+		}
+		if r.CompletedAt == nil || !r.CompletedAt.Before(r.LeaseUntil) || r.Attempt < 1 || r.Attempt >= task.Attempt || prior[r.Attempt-1].attempt != 0 {
+			return PriorTiming{}, false
+		}
+		prior[r.Attempt-1] = suspension{r.Attempt, r.StartedAt, *r.CompletedAt, *r.CompletedAt}
+	}
 	for _, w := range s.waits {
 		if ctx.Err() != nil {
 			return PriorTiming{}, false

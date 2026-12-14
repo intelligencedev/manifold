@@ -17,6 +17,7 @@ const backendPath = /^\/(api|stt|tts|audio|auth|wails)(\/|$)/;
 
 const answers: Record<string, unknown> = {
   "GET /api/setup/status": { ready: true },
+  "GET /api/provider-oauth/accounts": { accounts: [] },
   "GET /api/me": { name: "Operator" },
 };
 

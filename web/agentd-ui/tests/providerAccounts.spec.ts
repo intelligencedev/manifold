@@ -116,3 +116,11 @@ it("expires a stalled status request and ignores delayed success", async () => {
   expect(api.fetchProviderOAuthAccounts).toHaveBeenCalledOnce();
   panel.unmount();
 });
+
+it("shows recovery for an incomplete account response", async () => {
+  api.fetchProviderOAuthAccounts.mockResolvedValueOnce(undefined);
+  const panel = mount(ProviderAccounts);
+  await flushPromises();
+  expect(panel.text()).toContain("Unable to load");
+  panel.unmount();
+});

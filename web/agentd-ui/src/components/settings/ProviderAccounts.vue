@@ -45,6 +45,15 @@ async function refresh() {
   try {
     const result = await fetchProviderOAuthAccounts();
     if (disposed) return;
+    if (
+      !Array.isArray(result) ||
+      result.some(
+        (item) =>
+          typeof item?.provider !== "string" ||
+          typeof item.signed_in !== "boolean",
+      )
+    )
+      throw new Error("Invalid account status");
     accounts.value = result;
     loaded.value = true;
   } catch {

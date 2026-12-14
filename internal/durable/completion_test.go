@@ -203,40 +203,38 @@ func TestCompleteTaskRejectsInvalidOwnership(t *testing.T) {
 // wake the parent that is waiting for the task.
 func TestWorkerStaleCompletionDoesNotWakeParent(t *testing.T) {
 	t.Parallel()
-	eachLocalStore(t, func(t *testing.T, store Store) {
+	eachReopenableStore(t, func(t *testing.T, store Store, reopen func() Store) {
 		ctx := t.Context()
-		client := NewClient(store)
-		parent, err := client.Spawn(ctx, SpawnRequest{Queue: "parents", Name: "parent", UserID: 7})
-		require.NoError(t, err)
-		parentTask, parentRun, ok, err := store.ClaimNext(ctx, []string{"parents"}, "parent-worker", time.Minute)
-		require.NoError(t, err)
-		require.True(t, ok)
-		child, err := client.Spawn(ctx, SpawnRequest{Name: "child", UserID: 7, ParentTaskID: parent.TaskID})
-		require.NoError(t, err)
-		parentCtx := WithTaskContext(ctx, TaskContext{Task: parentTask, Run: parentRun, Store: store, Client: client})
-		_, err = AwaitChild(parentCtx, child.TaskID)
-		require.ErrorIs(t, err, ErrSuspended)
-		require.NoError(t, store.MarkTaskWaiting(ctx, parentTask.ID, parentRun.ID))
+		parent, child := spawnParentAwaitingChild(t, store, SpawnRequest{Name: "child"})
 
-		var successor Run
+		var previous, successor Run
 		registry := NewRegistry()
 		registry.Register(DefaultQueue, "child", func(ctx context.Context, _ map[string]any) (map[string]any, error) {
 			tc, _ := FromContext(ctx)
+			previous = tc.Run
 			_, successor = reclaimAfterSuspension(t, store, tc.Task.ID, tc.Run.ID, "a", "b")
 			return map[string]any{"source": "old"}, nil
 		})
-		stale := NewWorker(store, client, registry, WorkerOptions{WorkerID: "a", Lease: time.Minute})
+		stale := NewWorker(store, NewClient(store), registry, WorkerOptions{WorkerID: "a", Lease: time.Minute})
 		require.ErrorIs(t, stale.RunOnce(ctx), ErrStaleRun)
 
-		waiting, _, err := store.GetTask(ctx, 7, parent.TaskID)
-		require.NoError(t, err)
-		assert.Equal(t, TaskStatusWaiting, waiting.Status)
+		// A process restart cannot reinstate the old writer or lose the wait.
+		store = reopen()
+		require.ErrorIs(t, store.CompleteTask(ctx, child.ID, previous.ID, nil), ErrStaleRun)
+		require.Empty(t, taskEvents(t, store, contractUser, child.ID))
+		require.Equal(t, TaskStatusWaiting, mustGetTask(t, store, contractUser, parent.ID).Status)
+		result := []byte(`{"source":"new"}`)
+		require.NoError(t, store.CompleteTask(ctx, child.ID, successor.ID, result))
 
-		require.NoError(t, store.CompleteTask(ctx, child.TaskID, successor.ID, []byte(`{"source":"new"}`)))
-		require.NoError(t, store.WakeChildWaits(ctx, child.TaskID))
-		woken, _, err := store.GetTask(ctx, 7, parent.TaskID)
+		store = reopen()
+		require.ErrorIs(t, store.CompleteTask(ctx, child.ID, successor.ID, result), ErrStaleRun)
+		require.JSONEq(t, string(result), string(mustGetTask(t, store, contractUser, child.ID).Result))
+		require.Equal(t, []string{"task_completed"}, eventNames(taskEvents(t, store, contractUser, child.ID)))
+		woken, _ := claimQueue(t, store, "parents", "parent-worker")
+		require.Equal(t, parent.ID, woken.ID)
+		_, _, found, err := store.ClaimNext(ctx, []string{"parents"}, "duplicate", time.Minute)
 		require.NoError(t, err)
-		assert.Equal(t, TaskStatusQueued, woken.Status)
+		require.False(t, found, "one completion must wake the parent only once")
 	})
 }
 

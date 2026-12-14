@@ -204,6 +204,11 @@ func newAppShell(deps appShellDeps) *app {
 		ragService:         deps.tooling.ragService,
 		fleetBus:           fleet.NewBus(512),
 	}
+	// Discovery is indexed before the shell exists. Bind the run factory
+	// exactly once, before admitting any work.
+	if local := deps.routing.local; local != nil {
+		local.engine = a.cloneEngine
+	}
 	if a.mcpPool != nil {
 		a.mcpPool.SetToolsChangedCallback(a.refreshToolDiscoveryIndex)
 	}

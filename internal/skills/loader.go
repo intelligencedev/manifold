@@ -5,11 +5,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 	"gopkg.in/yaml.v3"
@@ -206,12 +208,22 @@ func Instructions(md Metadata) (string, error) {
 	if dir == "" {
 		return "", fmt.Errorf("skill directory unavailable")
 	}
-	data, err := os.ReadFile(filepath.Join(dir, skillFileName))
+	f, err := os.Open(filepath.Join(dir, skillFileName))
+	if err != nil {
+		return "", fmt.Errorf("open: %w", err)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxInstructionsBytes+1))
 	if err != nil {
 		return "", fmt.Errorf("read: %w", err)
 	}
 	if len(data) > maxInstructionsBytes {
-		data = data[:maxInstructionsBytes]
+		// Only a rune crossing the byte boundary may be truncated.
+		end := maxInstructionsBytes
+		for end > 0 && end > maxInstructionsBytes-utf8.UTFMax && !utf8.RuneStart(data[end]) {
+			end--
+		}
+		data = data[:end]
 	}
 	return stripFrontmatter(string(data)), nil
 }

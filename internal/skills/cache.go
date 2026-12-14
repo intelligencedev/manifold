@@ -1,7 +1,7 @@
 package skills
 
 import (
-	"fmt"
+	"maps"
 	"sync"
 	"time"
 )
@@ -19,16 +19,18 @@ type CachedSkills struct {
 // Cache provides generation-aware skills caching per project.
 type Cache struct {
 	mu    sync.RWMutex
-	cache map[string]*CachedSkills // key: projectID:generation:skillsGen:fingerprint
+	cache map[cacheKey]*CachedSkills
+	epoch uint64 // invalidation barrier for in-flight loads
 }
 
 // NewCache builds a skills cache.
 func NewCache() *Cache {
-	return &Cache{cache: make(map[string]*CachedSkills)}
+	return &Cache{cache: make(map[cacheKey]*CachedSkills)}
 }
 
-func cacheKey(projectID string, generation, skillsGen int64, fingerprint string) string {
-	return fmt.Sprintf("%s:%d:%d:%s", projectID, generation, skillsGen, fingerprint)
+type cacheKey struct {
+	project, fingerprint string
+	generation, skills   int64
 }
 
 // GetOrLoad returns cached skills for the provided generation or loads them via loader.
@@ -40,9 +42,10 @@ func (c *Cache) GetOrLoad(projectID string, generation, skillsGen int64, loader 
 // GetOrLoadWithFingerprint returns cached skills for a generation/fingerprint
 // tuple or loads them via loader.
 func (c *Cache) GetOrLoadWithFingerprint(projectID string, generation, skillsGen int64, fingerprint string, loader func() (*CachedSkills, error)) (*CachedSkills, error) {
-	key := cacheKey(projectID, generation, skillsGen, fingerprint)
+	key := cacheKey{projectID, fingerprint, generation, skillsGen}
 
 	c.mu.RLock()
+	epoch := c.epoch
 	if out, ok := c.cache[key]; ok {
 		c.mu.RUnlock()
 		return out, nil
@@ -54,10 +57,14 @@ func (c *Cache) GetOrLoadWithFingerprint(projectID string, generation, skillsGen
 		return nil, err
 	}
 	if loaded != nil {
-		loaded.CachedAt = time.Now().UTC()
-		loaded.Fingerprint = fingerprint
+		entry := *loaded
+		entry.CachedAt = time.Now().UTC()
+		entry.Fingerprint = fingerprint
+		loaded = &entry
 		c.mu.Lock()
-		c.cache[key] = loaded
+		if epoch == c.epoch {
+			c.cache[key] = loaded
+		}
 		c.mu.Unlock()
 	}
 	return loaded, nil
@@ -66,10 +73,7 @@ func (c *Cache) GetOrLoadWithFingerprint(projectID string, generation, skillsGen
 // Invalidate clears cached entries for a project (all generations).
 func (c *Cache) Invalidate(projectID string) {
 	c.mu.Lock()
-	for k := range c.cache {
-		if len(projectID) == 0 || (len(k) >= len(projectID) && k[:len(projectID)] == projectID && (len(k) == len(projectID) || k[len(projectID)] == ':')) {
-			delete(c.cache, k)
-		}
-	}
+	c.epoch++
+	maps.DeleteFunc(c.cache, func(key cacheKey, _ *CachedSkills) bool { return projectID == "" || key.project == projectID })
 	c.mu.Unlock()
 }

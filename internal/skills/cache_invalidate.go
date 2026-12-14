@@ -1,27 +1,13 @@
 package skills
 
-// InvalidateCacheForProject clears cached skills entries for the given project path.
-// The cache keys are projectID:generation:skillsGen; here we invalidate using the
-// project path as the projectID used by the prompt renderer.
+// The desktop process has one active profile. Prompt rendering and
+// workspace change notifications must use the same cache.
+var defaultCache = NewCache()
+
+// InvalidateCacheForProject invalidates all generations of a project.
 func InvalidateCacheForProject(projectID string) {
-	defaultCache := skillsCacheSingleton()
-	if defaultCache != nil {
-		defaultCache.Invalidate(projectID)
-	}
+	defaultCache.Invalidate(projectID)
 }
 
-var globalCache *Cache
-
-// skillsCacheSingleton returns a process-wide cache, lazily initialized.
-func skillsCacheSingleton() *Cache {
-	if globalCache == nil {
-		globalCache = NewCache()
-	}
-	return globalCache
-}
-
-// DefaultCache returns the process-wide skills cache singleton.
-// This is the exported version for use by other packages.
-func DefaultCache() *Cache {
-	return skillsCacheSingleton()
-}
+// DefaultCache returns the process cache shared with the prompt renderer.
+func DefaultCache() *Cache { return defaultCache }

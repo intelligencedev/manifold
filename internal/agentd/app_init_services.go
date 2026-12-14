@@ -36,7 +36,6 @@ import (
 	"manifold/internal/projects"
 	"manifold/internal/providerauth"
 	ragreranker "manifold/internal/rag/reranker"
-	"manifold/internal/skills"
 	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
@@ -590,12 +589,6 @@ func (a *app) initProjectServices(cfg *config.Config) {
 
 	a.projectsService = projects.NewService(cfg.Workdir, defaultSkillsDir)
 	log.Info().Str("workdir", cfg.Workdir).Msg("projects_filesystem_backend_initialized")
-
-	if err := skills.InitCacheService(skills.CacheServiceConfig{}); err != nil {
-		log.Warn().Err(err).Msg("skills_cache_service_init_failed")
-	} else {
-		log.Info().Msg("skills_cache_service_initialized")
-	}
 }
 
 func (a *app) initMetrics(ctx context.Context, cfg *config.Config) {

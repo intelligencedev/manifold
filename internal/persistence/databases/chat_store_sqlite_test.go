@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"manifold/internal/persistence"
 )
 
@@ -133,4 +135,39 @@ func TestSQLiteChatStoreListSessionsPinsFirst(t *testing.T) {
 	if sessions[0].ID != "sqlite-pinned" || !sessions[0].Pinned {
 		t.Fatalf("expected pinned session first, got %#v", sessions)
 	}
+}
+
+func TestSQLiteSessionMutationsKeepOwnerAndKind(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestSQLite(t)
+	s := NewSQLiteChatStore(db)
+	owner, other := int64(1), int64(2)
+	chat, err := s.CreateSession(ctx, &owner, " ")
+	require.NoError(t, err)
+	require.Equal(t, "New Chat", chat.Name)
+	require.Equal(t, persistence.ChatSessionKindChat, chat.Kind)
+	pulse, err := s.CreateSessionKind(ctx, &owner, "automated", persistence.ChatSessionKindPulse)
+	require.NoError(t, err)
+	require.NotEqual(t, chat.ID, pulse.ID)
+	require.Equal(t, persistence.ChatSessionKindPulse, pulse.Kind)
+	_, err = s.RenameSession(ctx, &owner, chat.ID, " ")
+	require.Error(t, err)
+	_, err = s.RenameSession(ctx, &owner, chat.ID, "personal")
+	require.NoError(t, err)
+	_, err = s.SetSessionMemorySettings(ctx, &owner, chat.ID, false, true, false, true)
+	require.NoError(t, err)
+	require.NoError(t, s.UpdateSummary(ctx, &owner, chat.ID, "checkpoint", 3))
+	_, err = s.RenameSession(ctx, &other, chat.ID, "wrong")
+	require.ErrorIs(t, err, persistence.ErrForbidden)
+	require.ErrorIs(t, s.UpdateSummary(ctx, &other, chat.ID, "wrong", 4), persistence.ErrForbidden)
+	got, err := NewSQLiteChatStore(db).GetSession(ctx, &owner, chat.ID)
+	require.NoError(t, err)
+	require.Equal(t, "personal", got.Name)
+	require.Equal(t, "checkpoint", got.Summary)
+	require.Equal(t, 3, got.SummarizedCount)
+	require.False(t, got.MemoryEnabled)
+	require.True(t, got.EvolvingMemoryEnabled)
+	require.False(t, got.BeliefMemoryEnabled)
+	require.True(t, got.ZeroMemEnabled)
 }

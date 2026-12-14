@@ -14,7 +14,7 @@ import (
 )
 
 func TestListenHTTPFallsBackWhenPreferredBusy(t *testing.T) {
-	blocker, err := net.Listen("tcp", ":0")
+	blocker, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen blocker: %v", err)
 	}
@@ -28,6 +28,9 @@ func TestListenHTTPFallsBackWhenPreferredBusy(t *testing.T) {
 	defer ln.Close()
 
 	boundPort := ln.Addr().(*net.TCPAddr).Port
+	if !ln.Addr().(*net.TCPAddr).IP.IsLoopback() {
+		t.Fatalf("fallback escaped loopback: %s", bindAddr)
+	}
 	if boundPort == port {
 		t.Fatalf("expected fallback free port, still on %d", port)
 	}

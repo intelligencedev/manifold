@@ -27,6 +27,7 @@ func init() {
 }
 
 type logOutputs struct {
+	size, limit                     int64
 	mu                              sync.Mutex
 	file                            *os.File
 	fallback, console, side, export io.Writer
@@ -49,14 +50,10 @@ func ConsoleLoggingRequested() bool {
 // InitLogger replaces the previous destinations. Never print the attempted
 // path or the OS error, both of which can contain personal information.
 func InitLogger(logPath string, level string) {
-	var file *os.File
-	if logPath != "" {
-		file, _ = os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	}
 	outputs.mu.Lock()
 	outputs.close()
-	outputs.file, outputs.tee = file, ConsoleLoggingRequested()
-	outputs.unavailable = file == nil && logPath != ""
+	outputs.tee = ConsoleLoggingRequested()
+	outputs.unavailable = logPath != "" && outputs.open(logPath) != nil
 	if outputs.unavailable {
 		outputs.reportFailure()
 	}
@@ -130,8 +127,10 @@ func (w *logOutputs) send(line []byte) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.file != nil {
-		if n, err := w.file.Write(line); err != nil || n != len(line) {
-			_ = w.file.Close()
+		if err := w.appendLine(line); err != nil {
+			if w.file != nil {
+				_ = w.file.Close()
+			}
 			w.file = nil
 			w.unavailable = true
 			w.reportFailure()

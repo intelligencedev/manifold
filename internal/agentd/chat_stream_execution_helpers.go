@@ -176,22 +176,26 @@ func startStreamKeepalive(ctx context.Context, stream *chatSSEWriter, enabled bo
 	if !enabled {
 		return func() {}
 	}
-	stopKeepalive := make(chan struct{})
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-stopKeepalive:
-				return
 			case <-ticker.C:
+				if ctx.Err() != nil {
+					return
+				}
 				stream.WriteText(": keepalive\n\n")
 			}
 		}
 	}()
-	return func() { close(stopKeepalive) }
+	// A handler must not return its ResponseWriter while a flush is in flight.
+	return func() { cancel(); <-done }
 }
 
 func (a *app) handleStreamChatError(ctx context.Context, r *http.Request, stream *chatSSEWriter, workspace *workspaces.Workspace, req streamChatErrorRequest) {

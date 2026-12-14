@@ -1,12 +1,14 @@
 package agentd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"manifold/internal/agent"
@@ -115,4 +117,29 @@ func TestSameAttemptKeepsOneFinalAndAllDeltas(t *testing.T) {
 		}
 	}
 	require.Equal(t, []string{"delta", "delta", "final"}, kinds)
+}
+
+func TestChatStreamStopJoinsInFlightKeepalive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var frames bytes.Buffer
+		release := make(chan struct{})
+		stream := &chatSSEWriter{w: &frames, flush: func() error { <-release; return nil }}
+		stop := startStreamKeepalive(t.Context(), stream, true)
+		synctest.Wait()
+		time.Sleep(15 * time.Second)
+		synctest.Wait()
+		stopped := make(chan struct{})
+		go func() { stop(); close(stopped) }()
+		synctest.Wait()
+		select {
+		case <-stopped:
+			t.Error("handler returned while keepalive was still flushing")
+		default:
+		}
+		close(release)
+		<-stopped
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		require.Equal(t, ": keepalive\n\n", frames.String())
+	})
 }

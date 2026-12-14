@@ -16,6 +16,7 @@ import (
 
 	"manifold/internal/agent/inputrequest"
 	"manifold/internal/agent/memory"
+	"manifold/internal/agent/memory/belief"
 	"manifold/internal/browser"
 	"manifold/internal/durable"
 	"manifold/internal/graphscope"
@@ -526,7 +527,11 @@ func (e *Engine) runDelegatedTool(ctx context.Context, tc llm.ToolCall) []byte {
 // project_id may only name the engine's current project, or pick one when the
 // engine has none. Rejecting a mismatch, rather than silently replacing it,
 // tells the model why the call did not run where it asked.
-func (e *Engine) delegatedProjectID(requested string) (string, error) {
+//
+// A chat without a project carries memory's placeholder instead of an ID. No
+// directory belongs to it, so the delegated run has no project either and keeps
+// the caller's sandbox.
+func (e *Engine) delegatedProjectID(ctx context.Context, requested string) (string, error) {
 	requested = strings.TrimSpace(requested)
 	current := strings.TrimSpace(e.ProjectID)
 	if current == "" {
@@ -534,6 +539,9 @@ func (e *Engine) delegatedProjectID(requested string) (string, error) {
 	}
 	if requested != "" && requested != current {
 		return "", fmt.Errorf("project_id %q does not match the current project; delegated runs stay in the current project", requested)
+	}
+	if checkedOut, _ := sandbox.ProjectIDFromContext(ctx); current == belief.DefaultProjectID && checkedOut != current {
+		return "", nil
 	}
 	return current, nil
 }
@@ -580,7 +588,7 @@ func (e *Engine) runDelegatedAgent(ctx context.Context, tc llm.ToolCall) []byte 
 	if strings.TrimSpace(args.Prompt) == "" {
 		return []byte(`{"ok":false,"error":"prompt is required"}`)
 	}
-	projectID, err := e.delegatedProjectID(args.ProjectID)
+	projectID, err := e.delegatedProjectID(ctx, args.ProjectID)
 	if err != nil {
 		return fmt.Appendf(nil, `{"ok":false,"error":%q}`, err.Error())
 	}
@@ -645,7 +653,7 @@ func (e *Engine) runDelegatedTeam(ctx context.Context, tc llm.ToolCall) []byte {
 	if strings.TrimSpace(args.Prompt) == "" {
 		return []byte(`{"ok":false,"error":"prompt is required"}`)
 	}
-	projectID, err := e.delegatedProjectID(args.ProjectID)
+	projectID, err := e.delegatedProjectID(ctx, args.ProjectID)
 	if err != nil {
 		return fmt.Appendf(nil, `{"ok":false,"error":%q}`, err.Error())
 	}

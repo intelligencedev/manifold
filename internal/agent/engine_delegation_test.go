@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"manifold/internal/agent/memory/belief"
 	"manifold/internal/llm"
+	"manifold/internal/sandbox"
 	"manifold/internal/tools"
 	"manifold/internal/tools/multitool"
 )
@@ -339,10 +341,15 @@ func TestDelegationRunsAsTheEngineUser(t *testing.T) {
 	tests := []struct {
 		name          string
 		engineProject string
+		checkedOut    string
 		args          string
 		wantProject   string
 		wantErr       string
 	}{
+		{name: "memory's placeholder is not a project", engineProject: belief.DefaultProjectID, args: `{"to":"coder","prompt":"go"}`},
+		{name: "the placeholder may be named", engineProject: belief.DefaultProjectID, args: `{"to":"coder","prompt":"go","project_id":"default"}`},
+		{name: "the placeholder grants no other project", engineProject: belief.DefaultProjectID, args: `{"to":"coder","prompt":"go","project_id":"theirs"}`, wantErr: "does not match the current project"},
+		{name: "a real project may share the placeholder's name", engineProject: belief.DefaultProjectID, checkedOut: belief.DefaultProjectID, args: `{"to":"coder","prompt":"go"}`, wantProject: belief.DefaultProjectID},
 		{name: "model user_id is ignored", engineProject: "mine", args: `{"to":"coder","prompt":"go","user_id":7}`, wantProject: "mine"},
 		{name: "current project may be named", engineProject: "mine", args: `{"to":"coder","prompt":"go","project_id":"mine"}`, wantProject: "mine"},
 		{name: "another project is rejected", engineProject: "mine", args: `{"to":"coder","prompt":"go","project_id":"theirs","user_id":7}`, wantErr: "does not match the current project"},
@@ -353,7 +360,11 @@ func TestDelegationRunsAsTheEngineUser(t *testing.T) {
 			t.Parallel()
 			spy := &captureDelegator{out: "ok"}
 			eng := &Engine{Delegator: spy, UserID: 5, ProjectID: tt.engineProject}
-			payload := eng.runDelegatedTool(context.Background(), llm.ToolCall{ID: "c1", Name: "ask_agent", Args: json.RawMessage(tt.args)})
+			ctx := t.Context()
+			if tt.checkedOut != "" {
+				ctx = sandbox.WithProjectID(ctx, tt.checkedOut)
+			}
+			payload := eng.runDelegatedTool(ctx, llm.ToolCall{ID: "c1", Name: "ask_agent", Args: json.RawMessage(tt.args)})
 			if tt.wantErr != "" {
 				if !strings.Contains(string(payload), tt.wantErr) || spy.ctx != nil {
 					t.Fatalf("expected rejection without delegating, got %s (delegated=%t)", payload, spy.ctx != nil)
@@ -364,6 +375,16 @@ func TestDelegationRunsAsTheEngineUser(t *testing.T) {
 				t.Fatalf("delegated as user=%d project=%q, want user=5 project=%q", spy.req.UserID, spy.req.ProjectID, tt.wantProject)
 			}
 		})
+	}
+}
+
+func TestTeamDelegationWithoutAProject(t *testing.T) {
+	t.Parallel()
+	spy := &captureTeamDelegator{out: "ok"}
+	eng := &Engine{TeamDelegator: spy, ProjectID: belief.DefaultProjectID}
+	payload := eng.runDelegatedTool(t.Context(), llm.ToolCall{ID: "c1", Name: "delegate_to_team", Args: json.RawMessage(`{"team":"t","prompt":"go"}`)})
+	if !strings.Contains(string(payload), `"ok":true`) || spy.req.ProjectID != "" {
+		t.Fatalf("delegated to project %q, payload %s", spy.req.ProjectID, payload)
 	}
 }
 

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,7 +24,10 @@ import (
 // a discovery record. A subprocess contains process-wide policy and fixtures.
 func TestPrivateBridge(t *testing.T) {
 	if os.Getenv(desktoptest.ScenarioEnv) != desktoptest.Delegation {
-		p := newProvider(step{Delegate: true}, step{Text: "editor response"}, step{Text: scriptedReply})
+		p := newProvider(
+			step{Delegate: true}, step{Text: "editor response"}, step{Text: scriptedReply},
+			step{Delegate: true}, step{Text: "editor response"}, step{Text: scriptedReply},
+		)
 		t.Cleanup(p.Close)
 		root := fixtureRoot(t)
 		exe, err := os.Executable()
@@ -56,13 +60,23 @@ func TestPrivateBridge(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, direct.StatusCode)
 	handler, err := ui.NewHandler(ui.Options{BackendURL: server.URL(), AccessToken: token})
 	require.NoError(t, err)
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agent/run?stream=0", strings.NewReader(`{"prompt":"Edit my draft","session_id":"private-bridge","memory_enabled":false}`))
-	req.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, req)
+	handler.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/chat/sessions", nil))
 	require.Equal(t, http.StatusOK, response.Code, "%s", response.Body.String())
-	require.Contains(t, response.Body.String(), scriptedReply)
-	require.False(t, strings.Contains(response.Body.String(), token), "token in reply")
+	var sessions []struct{ ID, Kind string }
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &sessions))
+	require.Len(t, sessions, 1)
+	require.Equal(t, "pulse", sessions[0].Kind)
+	// A new profile opens the Pulse Agent chat, which has no project.
+	for _, session := range []string{"private-bridge", sessions[0].ID} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agent/run?stream=0", strings.NewReader(`{"prompt":"Edit my draft","session_id":"`+session+`","memory_enabled":false}`))
+		req.Header.Set("Content-Type", "application/json")
+		response = httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		require.Equal(t, http.StatusOK, response.Code, "%s", response.Body.String())
+		require.Contains(t, response.Body.String(), scriptedReply)
+		require.False(t, strings.Contains(response.Body.String(), token), "token in reply")
+	}
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 	assertPrivateProfile(t, home)

@@ -87,7 +87,7 @@ func (a *app) runDurableChatTask(ctx context.Context, params map[string]any) (ma
 		if err != nil {
 			return chatpkg.DurableExecution{}, err
 		}
-		restrictChromeResearch(exec.prepared.exec.Engine, exec.prepared.exec.RunRequest.Prompt)
+		restrictChromeResearch(exec.prepared.exec.Engine, exec.prepared.exec.RunRequest)
 		return chatpkg.DurableExecution{
 			Context: exec.runCtx,
 			Engine:  exec.prepared.exec.Engine,
@@ -243,6 +243,9 @@ func durableChatTaskParamsFromMap(params map[string]any) (durableChatTaskParams,
 		return durableChatTaskParams{}, err
 	}
 	out.Request.Normalize()
+	if err := validateChromeOnly(out.Request, out.Target.Team); err != nil {
+		return durableChatTaskParams{}, err
+	}
 	return out, nil
 }
 

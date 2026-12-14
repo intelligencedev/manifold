@@ -3,14 +3,16 @@ package agentd
 import (
 	"context"
 	"encoding/json"
-	"manifold/internal/agent"
-	"manifold/internal/browser"
-	"manifold/internal/llm"
-	"manifold/internal/tools"
+	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
+	"manifold/internal/agent"
+	"manifold/internal/browser"
 	"manifold/internal/desktopauth"
+	"manifold/internal/llm"
+	"manifold/internal/tools"
 )
 
 func (a *app) chromeAccess(w http.ResponseWriter, r *http.Request) bool {
@@ -75,7 +77,26 @@ func (a *app) chromeSession(w http.ResponseWriter, r *http.Request) {
 // tool allowlist, the paired site, chat and project.
 type chromeReads struct{ tools.Registry }
 
-func chromeResearchRegistry(base tools.Registry) tools.Registry { return chromeReads{base} }
+func chromeResearchRegistry(base tools.Registry) tools.Registry {
+	// Never synthesize a capability that the caller has disabled.
+	scoped := tools.ForRun(base)
+	tools.RestoreDiscovery(scoped, []string{"browser"})
+	if scoped == nil || !slices.Contains(tools.SchemaNames(scoped), "browser") {
+		return tools.NewRegistry()
+	}
+	return chromeReads{scoped}
+}
+
+func chromeOnly(req chatRunRequest) bool {
+	return req.ChromeOnly || strings.HasPrefix(strings.TrimSpace(req.Prompt), "[connected-chrome-only]")
+}
+
+func validateChromeOnly(req chatRunRequest, team string) error {
+	if chromeOnly(req) && (strings.TrimSpace(team) != "" || req.SkillID != "" || req.Image) {
+		return errors.New("Chrome-only research requires a text turn without a team or skill")
+	}
+	return nil
+}
 
 var readActions = []string{"chrome_open", "chrome_observe", "chrome_scroll", "chrome_wait", "chrome_follow", "chrome_extract"}
 
@@ -100,11 +121,12 @@ func (r chromeReads) Dispatch(ctx context.Context, name string, raw json.RawMess
 
 // Use the same explicit opt-in for live, synchronous and durable turns.
 // It can only narrow a run's existing permissions.
-func restrictChromeResearch(eng *agent.Engine, prompt string) {
-	if eng != nil && eng.Tools != nil && strings.HasPrefix(strings.TrimSpace(prompt), "[connected-chrome-only]") {
+func restrictChromeResearch(eng *agent.Engine, req chatRunRequest) {
+	if eng != nil && chromeOnly(req) {
 		eng.Tools = chromeResearchRegistry(eng.Tools)
 		eng.Delegator = nil
 		eng.TeamDelegator = nil
+		eng.SafariSessions = nil
 		eng.System += "\nOnly the connected Chrome browser tool is available. Use chrome_open within the approved scope. Never fall back to other tools."
 	}
 }

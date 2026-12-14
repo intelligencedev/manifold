@@ -447,7 +447,7 @@ func connectedLive(t *testing.T, wide bool) {
 		require.True(t, script.complete, "both engines must see both authenticated sites, step %d", script.step)
 		t.Log("One chat grant, orchestrator and delegated specialist read shop.test and news.test")
 	}
-	restrictChromeResearch(eng, "[connected-chrome-only] verify")
+	restrictChromeResearch(eng, chatRunRequest{Prompt: "[connected-chrome-only] verify"})
 	eng.LLM = &chromeScript{}
 	_, e = eng.RunStream(ctx, "Read the member page again", nil)
 	require.NoError(t, e)
@@ -570,9 +570,9 @@ func TestChromeResearchRestriction(t *testing.T) {
 	reg := tools.NewRegistry()
 	reg.Register(browser.BrowserTool{})
 	eng := &agent.Engine{Tools: reg}
-	restrictChromeResearch(eng, "normal chat")
+	restrictChromeResearch(eng, chatRunRequest{Prompt: "normal chat"})
 	require.Same(t, reg, eng.Tools)
-	restrictChromeResearch(eng, "[connected-chrome-only] research")
+	restrictChromeResearch(eng, chatRunRequest{Prompt: "[connected-chrome-only] research"})
 	require.Equal(t, []string{"browser"}, tools.SchemaNames(eng.Tools))
 	for _, call := range []struct{ name, raw string }{
 		{"web_fetch", "{}"}, {"brave_brave_web_search", "{}"}, {"tool_search", "{}"}, {"browser", `{"action":"chrome_fill"}`}, {"browser", `{"action":"open"}`}, {"browser", `{"action":"safari_count_tabs"}`},

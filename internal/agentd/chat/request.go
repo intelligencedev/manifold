@@ -11,6 +11,7 @@ import (
 // durable execution.
 type RunRequest struct {
 	Prompt             string `json:"prompt"`
+	ChromeOnly         bool   `json:"chrome_only,omitempty"`
 	DisplayPrompt      string `json:"-"`
 	SessionID          string `json:"session_id,omitempty"`
 	UserMessageID      string `json:"user_message_id,omitempty"`

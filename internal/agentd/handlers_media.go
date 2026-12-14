@@ -65,9 +65,10 @@ type visionJSONImage struct {
 }
 
 type visionJSONRequest struct {
-	Prompt    string            `json:"prompt"`
-	SessionID string            `json:"session_id"`
-	Images    []visionJSONImage `json:"images"`
+	ChromeOnly bool              `json:"chrome_only,omitempty"`
+	Prompt     string            `json:"prompt"`
+	SessionID  string            `json:"session_id"`
+	Images     []visionJSONImage `json:"images"`
 }
 
 type visionRequest struct {
@@ -204,6 +205,10 @@ func readVisionJSONRequest(w http.ResponseWriter, r *http.Request) (string, stri
 	var payload visionJSONRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<20)).Decode(&payload); err != nil {
 		http.Error(w, "bad json body", http.StatusBadRequest)
+		return "", "", nil, false
+	}
+	if chromeOnly(chatRunRequest{ChromeOnly: payload.ChromeOnly, Prompt: payload.Prompt}) {
+		http.Error(w, "Chrome-only research cannot include images", http.StatusBadRequest)
 		return "", "", nil, false
 	}
 	prompt := strings.TrimSpace(payload.Prompt)

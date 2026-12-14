@@ -664,7 +664,7 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 	collector.attach(eng)
 
 	assistantStartedAt := time.Now()
-	restrictChromeResearch(eng, req.Prompt)
+	restrictChromeResearch(eng, req)
 	result, err := eng.RunStream(ctx, req.Prompt, history)
 	durationMs := time.Since(assistantStartedAt).Milliseconds()
 	if err != nil {
@@ -749,7 +749,7 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 	collector.attach(eng)
 
 	assistantStartedAt := time.Now()
-	restrictChromeResearch(eng, req.Prompt)
+	restrictChromeResearch(eng, req)
 	result, err := eng.Run(ctx, req.Prompt, history)
 	durationMs := time.Since(assistantStartedAt).Milliseconds()
 	if err != nil {

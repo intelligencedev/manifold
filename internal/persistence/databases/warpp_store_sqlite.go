@@ -21,6 +21,7 @@ func NewSQLiteWarppStore(db *sql.DB) persist.WarppWorkflowStore {
 }
 
 func (s *sqliteWarppStore) Init(ctx context.Context) error {
+	// Legacy flow_v2_workflows belongs to the previous application. Startup must leave it available to that reader.
 	if s.db == nil {
 		return errors.New("sqlite warpp store requires db")
 	}
@@ -35,7 +36,6 @@ CREATE TABLE IF NOT EXISTS warpp_workflows (
 	updated_at DATETIME NOT NULL,
 	UNIQUE(user_id, workflow_id)
 );
-DROP TABLE IF EXISTS flow_v2_workflows;
 `)
 	return err
 }

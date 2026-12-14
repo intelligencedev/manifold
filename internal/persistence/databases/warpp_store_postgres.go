@@ -90,6 +90,7 @@ func (s *memWarppStore) DeleteWorkflow(_ context.Context, userID int64, workflow
 type pgWarppStore struct{ pool *pgxpool.Pool }
 
 func (s *pgWarppStore) Init(ctx context.Context) error {
+	// Legacy flow_v2_workflows belongs to the previous application. Startup must leave it available to that reader.
 	_, err := s.pool.Exec(ctx, `
 CREATE TABLE IF NOT EXISTS warpp_workflows (
   id BIGSERIAL PRIMARY KEY,
@@ -103,7 +104,6 @@ CREATE TABLE IF NOT EXISTS warpp_workflows (
 
 CREATE UNIQUE INDEX IF NOT EXISTS warpp_workflows_user_workflow_idx ON warpp_workflows(user_id, workflow_id);
 
-DROP TABLE IF EXISTS flow_v2_workflows;
 `)
 	return err
 }

@@ -3,8 +3,6 @@ package desktop
 import (
 	"context"
 	"errors"
-	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -96,13 +94,7 @@ func (d *Diagnostics) Save(ctx context.Context, reviewed string) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return false, errSave
-	}
-	_, err = io.WriteString(file, d.preview)
-	if closeErr := file.Close(); err != nil || closeErr != nil {
-		_ = os.Remove(path)
+	if err := writeNewFile(path, d.preview); err != nil {
 		return false, errSave
 	}
 	d.preview = ""

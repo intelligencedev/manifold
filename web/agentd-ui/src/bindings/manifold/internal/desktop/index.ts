@@ -7,6 +7,7 @@ import * as DesktopNavigation from "./desktopnavigation.js";
 import * as DesktopNotifications from "./desktopnotifications.js";
 import * as Diagnostics from "./diagnostics.js";
 import * as MicrophonePermissions from "./microphonepermissions.js";
+import * as PlaygroundExports from "./playgroundexports.js";
 import * as ProjectMounts from "./projectmounts.js";
 import * as StorageCheck from "./storagecheck.js";
 import * as Streams from "./streams.js";
@@ -17,6 +18,7 @@ export {
     DesktopNotifications,
     Diagnostics,
     MicrophonePermissions,
+    PlaygroundExports,
     ProjectMounts,
     StorageCheck,
     Streams

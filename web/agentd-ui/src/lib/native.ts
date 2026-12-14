@@ -17,6 +17,7 @@ export {
   DesktopNotifications,
   Diagnostics,
   MicrophonePermissions,
+  PlaygroundExports,
   ProjectMounts,
   StorageCheck,
   Streams,

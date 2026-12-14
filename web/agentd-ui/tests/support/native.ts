@@ -44,6 +44,7 @@ export const DesktopNotifications = {
   SendApprovalRequested: vi.fn(),
 };
 export const MicrophonePermissions = { RequestAccess: vi.fn() };
+export const PlaygroundExports = { Save: vi.fn() };
 export const ProjectMounts = {
   SelectAndMountProject: vi.fn(),
   UnmountProject: vi.fn(),

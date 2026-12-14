@@ -424,6 +424,7 @@ import type {
 } from "@/api/playground";
 import AppButton from "@/components/ui/AppButton.vue";
 import DropdownSelect from "@/components/DropdownSelect.vue";
+import { PlaygroundExports } from "@/lib/native";
 import {
   buildRunExportReport,
   runExportFilename,
@@ -577,7 +578,7 @@ async function refreshSelectedRunResults() {
   }
 }
 
-function exportSelectedRunResults() {
+async function exportSelectedRunResults() {
   exportError.value = "";
   if (!selectedRun.value) {
     return;
@@ -592,24 +593,19 @@ function exportSelectedRunResults() {
     runResults.value,
   );
   const content = serializeRunExportReport(report, exportFormat.value);
-  const mime = exportFormat.value === "json" ? "application/json" : "text/csv";
-  downloadTextFile(
-    content,
-    runExportFilename(experiment.value, selectedRun.value, exportFormat.value),
-    mime,
-  );
-}
-
-function downloadTextFile(content: string, filename: string, mime: string) {
-  const blob = new Blob([content], { type: `${mime};charset=utf-8` });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+  try {
+    await PlaygroundExports.Save(
+      runExportFilename(
+        experiment.value,
+        selectedRun.value,
+        exportFormat.value,
+      ),
+      content,
+    );
+  } catch {
+    exportError.value =
+      "Could not export results. Choose a new file in the selected format (up to 32 MiB).";
+  }
 }
 
 function formatLatency(latency?: number) {

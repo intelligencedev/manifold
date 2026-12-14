@@ -193,27 +193,22 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 		draft.Magma.Enabled = *req.MemoryEnabled
 	}
 
-	// Single embedding endpoint, applied whether or not memory is on: retrieval,
-	// transit, and other lanes can use embeddings independently of memory.
-	if draft.Embedding.APIKeySecret == "" && draft.Embedding.APIKey == a.cfg.LLMClient.ActiveAPIKey() {
-		draft.Embedding.APIKey = ""
-	}
-	if endpoint := strings.TrimSpace(req.EmbedBaseURL); endpoint != "" && endpoint != draft.Embedding.BaseURL {
-		draft.Embedding.BaseURL = endpoint
-		draft.Embedding.APIKey = ""
-		draft.Embedding.APIKeySecret = ""
-	}
-	if key := strings.TrimSpace(req.EmbedAPIKey); key != "" {
-		draft.Embedding.APIKey = key
-		draft.Embedding.APIKeySecret = ""
-	} else if provider == "openai" && draft.Embedding.APIKeySecret == "" && draft.Embedding.APIKey == "" && draft.Embedding.BaseURL != "" &&
-		strings.TrimRight(draft.Embedding.BaseURL, "/") == strings.TrimRight(draft.LLMClient.ActiveBaseURL(), "/") {
-		draft.Embedding.APIKey = draft.LLMClient.ActiveAPIKey()
-	}
-	if strings.TrimSpace(req.EmbedModel) != "" {
-		draft.Embedding.Model = strings.TrimSpace(req.EmbedModel)
-	}
+	// Only legacy setup accepts embedding fields. Never borrow the chat key.
+	if a.desktopSettings == nil {
+		if endpoint := strings.TrimSpace(req.EmbedBaseURL); endpoint != "" && endpoint != draft.Embedding.BaseURL {
+			draft.Embedding.BaseURL = endpoint
+			draft.Embedding.APIKey = ""
+			draft.Embedding.APIKeySecret = ""
+		}
+		if key := strings.TrimSpace(req.EmbedAPIKey); key != "" {
+			draft.Embedding.APIKey = key
+			draft.Embedding.APIKeySecret = ""
+		}
+		if strings.TrimSpace(req.EmbedModel) != "" {
+			draft.Embedding.Model = strings.TrimSpace(req.EmbedModel)
+		}
 
+	}
 	if d := a.desktopSettings; d != nil && d.current.Revision != req.ExpectedRevision {
 		// A retried submit may follow a lost response or interrupted prompt seed.
 		active := a.cfg.LLMClient

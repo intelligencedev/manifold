@@ -706,7 +706,7 @@ func TestLoad_NoConfigFileUsesFirstRunDefaults(t *testing.T) {
 	if !cfg.EvolvingMemory.EnableRAG || !cfg.BeliefMemory.EnableDistillation || !cfg.BeliefMemory.EnableRetrieval || !cfg.BeliefMemory.EnableConstraintEnforcement {
 		t.Fatalf("unexpected memory subsystem defaults: evolving=%+v belief=%+v", cfg.EvolvingMemory, cfg.BeliefMemory)
 	}
-	if cfg.Embedding.BaseURL != OpenAIAPIBaseURL || cfg.Embedding.APIKey != "dummy-openai" {
+	if cfg.Embedding.BaseURL != OpenAIAPIBaseURL || cfg.Embedding.APIKey != "" {
 		t.Fatalf("unexpected embedding defaults: %+v", cfg.Embedding)
 	}
 	if cfg.ImageTool.BaseURL != OpenAIAPIV1BaseURL || cfg.ImageTool.Model != "gpt-5.4-mini" {

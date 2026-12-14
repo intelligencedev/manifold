@@ -573,12 +573,7 @@ func applyEmbeddingAndRerankingDefaults(cfg *Config) {
 	if cfg.Embedding.Model == "" {
 		cfg.Embedding.Model = "text-embedding-3-small"
 	}
-	if strings.TrimSpace(cfg.Embedding.APIKey) == "" {
-		cfg.Embedding.APIKey = firstNonEmpty(
-			strings.TrimSpace(cfg.LLMClient.OpenAI.APIKey),
-			strings.TrimSpace(settingFromEnv("OPENAI_API_KEY")),
-		)
-	}
+	// A chat credential has no authority at an embedding endpoint.
 	if cfg.Embedding.APIHeader == "" {
 		cfg.Embedding.APIHeader = "Authorization"
 	}

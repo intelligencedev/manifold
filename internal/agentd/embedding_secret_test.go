@@ -41,19 +41,19 @@ func TestResolveEmbeddingAPIKey_LoadsSelectedSecret(t *testing.T) {
 	}
 }
 
-// A missing secret must not blank an endpoint that still has an inline key.
-func TestResolveEmbeddingAPIKey_KeepsInlineKeyWhenSecretMissing(t *testing.T) {
+func TestResolveEmbeddingAPIKey_DisablesWhenSecretMissing(t *testing.T) {
 	t.Parallel()
 
 	store := newTestSecretsStore(t, "OTHER", "value")
 	cfg := &config.Config{}
 	cfg.Embedding.APIKeySecret = "NOT_DEFINED"
+	cfg.Embedding.Enabled = true
 	cfg.Embedding.APIKey = "legacy-inline"
 
 	resolveEmbeddingAPIKey(context.Background(), store, cfg)
 
-	if cfg.Embedding.APIKey != "legacy-inline" {
-		t.Fatalf("inline key was clobbered by a missing secret: %q", cfg.Embedding.APIKey)
+	if cfg.Embedding.APIKey != "" || cfg.Embedding.Enabled {
+		t.Fatal("used fallback after losing access to a named key")
 	}
 }
 

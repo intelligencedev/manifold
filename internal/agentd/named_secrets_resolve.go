@@ -28,24 +28,26 @@ func (a *app) resolveSpecialistAPIKey(ctx context.Context, userID int64, sp pers
 	return sp
 }
 
-// resolveEmbeddingAPIKey loads the embedding credential from its named secret
-// when one is selected. It runs before the embedder and RAG service are built,
-// so every consumer sees the resolved key. A missing or empty secret leaves any
-// inline APIKey in place rather than silently blanking the endpoint.
+// Named credentials are authoritative. A missing key disables this optional
+// consumer for the launch without modifying its stored preference.
 func resolveEmbeddingAPIKey(ctx context.Context, store persist.NamedSecretsStore, cfg *config.Config) {
-	if cfg == nil || store == nil {
+	if cfg == nil {
 		return
 	}
 	name := strings.TrimSpace(cfg.Embedding.APIKeySecret)
 	if name == "" {
 		return
 	}
-	value, ok, err := store.GetValue(ctx, systemUserID, name)
-	if err != nil || !ok || strings.TrimSpace(value) == "" {
-		log.Warn().Str("secret", name).Bool("found", ok).Err(err).Msg("embedding_api_key_secret_unresolved")
-		return
+	cfg.Embedding.APIKey = ""
+	if store != nil {
+		value, ok, err := store.GetValue(ctx, systemUserID, name)
+		if err == nil && ok && strings.TrimSpace(value) != "" {
+			cfg.Embedding.APIKey = value
+			return
+		}
 	}
-	cfg.Embedding.APIKey = value
+	cfg.Embedding.Enabled = false
+	log.Warn().Str("event", "embedding.unavailable").Msg("Embedding credential unavailable")
 }
 
 // resolveZeroMemAPIKey loads the Jev credential from a named server secret.

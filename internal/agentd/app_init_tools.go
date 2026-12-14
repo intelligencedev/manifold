@@ -56,11 +56,11 @@ type appTooling struct {
 	ragService      *ragservice.Service
 }
 
-func newDesktopChrome(cfg *config.Config, db *sql.DB) *browser.Chrome {
+func newDesktopChrome(ctx context.Context, cfg *config.Config, db *sql.DB) *browser.Chrome {
 	if cfg.Auth.Enabled || !cfg.Browser.AllowsRoute("chrome") || db == nil {
 		return nil
 	}
-	return browser.NewChrome(db, cfg.Browser.Chrome.Origins, cfg.Browser.ConnectedWrites && cfg.Browser.Chrome.Drafts)
+	return browser.NewChrome(ctx, db, cfg.Browser.Chrome.Origins, cfg.Browser.ConnectedWrites && cfg.Browser.Chrome.Drafts)
 }
 
 func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Client, llm llmpkg.Provider, mgr databases.Manager) (appTooling, error) {
@@ -84,7 +84,7 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 			log.Warn().Str("event", "browser.unavailable").Msg("Managed browsing unavailable")
 		}
 	}
-	chromeBrowser := newDesktopChrome(cfg, mgr.SQLite)
+	chromeBrowser := newDesktopChrome(ctx, cfg, mgr.SQLite)
 	var safariSessions *browser.SafariSessions
 	if runtime.GOOS == "darwin" && !cfg.Auth.Enabled && cfg.Browser.AllowsRoute("safari") {
 		safariSessions = browser.NewSafariSessions()

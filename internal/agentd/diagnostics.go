@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"manifold/internal/browser"
 	"manifold/internal/observability"
 	"manifold/internal/signals"
 )
@@ -27,9 +28,13 @@ func (a *app) registerDiagnostics(mux *http.ServeMux) {
 		}
 		reply := struct {
 			observability.Snapshot
-			Queue  *queueHealth        `json:"queue"`
-			Memory *memoryMetricTotals `json:"memory"`
+			BrowserGrants *int                `json:"browserGrants"`
+			Queue         *queueHealth        `json:"queue"`
+			Memory        *memoryMetricTotals `json:"memory"`
 		}{Snapshot: data}
+		if count, ok := browser.ActiveGrants(a.browserChat, a.chromeBrowser, a.safariSessions); ok {
+			reply.BrowserGrants = &count
+		}
 		if a.durableStore != nil {
 			ctx, cancel := context.WithTimeout(r.Context(), 250*time.Millisecond)
 			queues, err := a.durableStore.QueueStats(ctx)

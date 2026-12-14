@@ -53,7 +53,7 @@ func TestDesktopChromeStartup(t *testing.T) {
 			if tc.noDB {
 				storage = nil
 			}
-			broker := newDesktopChrome(&cfg, storage)
+			broker := newDesktopChrome(t.Context(), &cfg, storage)
 			if !tc.available {
 				require.Nil(t, broker)
 				return
@@ -92,7 +92,7 @@ func TestBrowserPolicyModes(t *testing.T) {
 	policyRequest(t, a, "GET", "", 204)
 	a.cfg.Browser.Enabled = true
 	a.cfg.Browser.Chrome.Enabled = true
-	a.chromeBrowser = newDesktopChrome(a.cfg, db)
+	a.chromeBrowser = newDesktopChrome(t.Context(), a.cfg, db)
 	defer a.chromeBrowser.Close()
 	const patch = `{"revision":0,"paused":true,"textOnly":true,"noEdits":true}`
 	for _, method := range []string{"GET", "PATCH"} {
@@ -105,7 +105,7 @@ func TestBrowserPolicyModes(t *testing.T) {
 	policyRequest(t, a, "PATCH", patch, 409)
 	require.Equal(t, browser.ChromeStatus{}, a.chromeBrowser.Status())
 	a.chromeBrowser.Close()
-	a.chromeBrowser = newDesktopChrome(a.cfg, db)
+	a.chromeBrowser = newDesktopChrome(t.Context(), a.cfg, db)
 	defer a.chromeBrowser.Close()
 	require.JSONEq(t, body, policyRequest(t, a, "GET", "", 200))
 	svc, err := browser.New(t.Context(), db, &chromium.Driver{}, make([]byte, 32))

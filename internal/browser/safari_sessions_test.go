@@ -8,10 +8,14 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"manifold/internal/signals"
+	"manifold/internal/signals/signalstest"
 )
 
 func TestSafariSessionCounts(t *testing.T) {
-	ctx := t.Context()
+	rec := signalstest.New(t, nil)
+	ctx := signals.WithRecorder(t.Context(), rec)
 	s := NewSafariSessions()
 	var token string
 	s.transport = func(_ context.Context, line string) string {
@@ -31,6 +35,13 @@ func TestSafariSessionCounts(t *testing.T) {
 	require.Error(t, s.Arm(ctx, 1, "chat", "project", ""))
 	require.NoError(t, s.Arm(ctx, 1, "chat", "project", "12345678"))
 	require.True(t, s.Active(1, "chat", "project"))
+	count, ok := ActiveGrants(nil, nil, s)
+	require.True(t, ok)
+	require.Equal(t, 1, count)
+	events := signalstest.Of[signals.BrowserEnded](rec)
+	require.Len(t, events, 2)
+	require.Equal(t, signals.BrowserGrant, events[1].Action)
+	require.Equal(t, signals.OutcomeSuccess, events[1].Outcome)
 	raw := json.RawMessage(`{"action":"safari_count_tabs"}`)
 	for _, scope := range []Scope{{User: 2, Chat: "chat", Project: "project", Agent: "orchestrator"}, {User: 1, Chat: "other", Project: "project", Agent: "orchestrator"}, {User: 1, Chat: "chat", Project: "other", Agent: "orchestrator"}, {User: 1, Chat: "chat", Project: "project", Agent: "delegated"}} {
 		bad, finish := s.StartTurn(ctx, scope.User, scope.Chat, scope.Project, scope.Agent)

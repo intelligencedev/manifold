@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"manifold/internal/signals"
 )
 
 const preferencesSchema = `
@@ -42,12 +44,13 @@ type lease struct {
 	redact   *strings.Replacer
 }
 type Service struct {
-	db     *sql.DB
-	driver Driver
-	key    cipher.AEAD
-	mu     sync.Mutex
-	leases map[string]*lease
-	now    func() time.Time
+	recorder signals.Recorder
+	db       *sql.DB
+	driver   Driver
+	key      cipher.AEAD
+	mu       sync.Mutex
+	leases   map[string]*lease
+	now      func() time.Time
 }
 
 func New(ctx context.Context, db *sql.DB, driver Driver, key []byte) (*Service, error) {
@@ -65,7 +68,7 @@ func New(ctx context.Context, db *sql.DB, driver Driver, key []byte) (*Service, 
 	if _, err = db.ExecContext(ctx, schema); err != nil {
 		return nil, err
 	}
-	return &Service{db: db, driver: driver, key: aead, leases: make(map[string]*lease), now: time.Now}, nil
+	return &Service{recorder: signals.RecorderFrom(ctx), db: db, driver: driver, key: aead, leases: make(map[string]*lease), now: time.Now}, nil
 }
 
 // Bind is called by trusted host code only. The tool contract cannot create

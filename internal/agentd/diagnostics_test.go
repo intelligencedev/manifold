@@ -38,6 +38,9 @@ func TestDiagnosticsRoutes(t *testing.T) {
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/diagnostics/"+tc.path, nil))
 		require.Equal(t, tc.want, w.Code, tc.path)
+		if tc.want == 200 && strings.HasPrefix(tc.path, "overview") {
+			require.Contains(t, w.Body.String(), `"browserGrants":0`)
+		}
 		require.NotContains(t, w.Body.String(), "private")
 	}
 }

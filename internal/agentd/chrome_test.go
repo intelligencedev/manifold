@@ -45,7 +45,7 @@ func chromeTestApp(t *testing.T) *app {
 		_, e = store.SetSessionProject(t.Context(), nil, id, "project")
 		require.NoError(t, e)
 	}
-	a := &app{cfg: &config.Config{}, chatStore: store, chromeBrowser: browser.NewChrome(db, []string{"https://shop.test"}, true)}
+	a := &app{cfg: &config.Config{}, chatStore: store, chromeBrowser: browser.NewChrome(t.Context(), db, []string{"https://shop.test"}, true)}
 	a.cfg.Browser.Enabled = true
 	a.cfg.Browser.Chrome.Enabled = true
 	t.Cleanup(func() { a.chromeBrowser.Close(); db.Close() })
@@ -110,7 +110,7 @@ func connectedLive(t *testing.T, wide bool) {
 		a.chromeBrowser.Close()
 		db, e := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "wide.sqlite"), MaxOpenConns: 1})
 		require.NoError(t, e)
-		a.chromeBrowser = browser.NewChrome(db, nil, true)
+		a.chromeBrowser = browser.NewChrome(t.Context(), db, nil, true)
 		t.Cleanup(func() { a.chromeBrowser.Close(); db.Close() })
 	}
 	var hits atomic.Int32

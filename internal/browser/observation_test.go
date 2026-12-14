@@ -65,3 +65,27 @@ func TestBrowserSignalsCancellation(t *testing.T) {
 	require.Equal(t, signals.OutcomeCancelled, events[0].Outcome)
 	require.Len(t, signalstest.Of[signals.ToolEnded](rec), 1)
 }
+
+func TestActiveGrants(t *testing.T) {
+	t.Parallel()
+	l := fixture(t)
+	rec := signalstest.New(t, nil)
+	l.svc.recorder = rec
+	chat, err := NewChat(l.svc, []string{site})
+	require.NoError(t, err)
+	defer chat.Close()
+	require.NoError(t, chat.Arm(1, "one", "p", site))
+	require.NoError(t, chat.Arm(1, "two", "p", site))
+	n, ok := ActiveGrants(chat, nil, nil)
+	require.True(t, ok)
+	require.Equal(t, 2, n)
+	chat.mu.Lock()
+	_, ok = ActiveGrants(chat, nil, nil)
+	chat.mu.Unlock()
+	require.False(t, ok)
+	chat.StopOwner(1)
+	n, ok = ActiveGrants(chat, nil, nil)
+	require.True(t, ok)
+	require.Zero(t, n)
+	require.Len(t, signalstest.Of[signals.BrowserEnded](rec), 4)
+}

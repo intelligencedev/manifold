@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"manifold/internal/persistence/sqlite"
+	"manifold/internal/signals"
+	"manifold/internal/signals/signalstest"
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
@@ -30,7 +32,8 @@ func testChromePairing(t *testing.T, scope string, sites []string) {
 	db, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "pair.sqlite"), MaxOpenConns: 1})
 	require.NoError(t, err)
 	defer db.Close()
-	c := NewChrome(db, sites, false)
+	rec := signalstest.New(t, nil)
+	c := NewChrome(signals.WithRecorder(t.Context(), rec), db, sites, false)
 	defer c.Close()
 	token, err := c.Pair()
 	require.NoError(t, err)
@@ -172,6 +175,13 @@ func testChromePairing(t *testing.T, scope string, sites []string) {
 		require.Eventually(t, func() bool { return !c.Status().Connected }, time.Second, time.Millisecond)
 	}
 	c.Close()
+	events := signalstest.Of[signals.BrowserEnded](rec)
+	require.Len(t, events, 4)
+	require.Equal(t, signals.BrowserPair, events[0].Action)
+	require.Equal(t, signals.OutcomeSuccess, events[0].Outcome)
+	require.Equal(t, signals.BrowserGrant, events[1].Action)
+	require.Equal(t, signals.BrowserStop, events[2].Action)
+	require.Equal(t, signals.BrowserDisconnect, events[3].Action)
 	_, err = c.Pair()
 	require.ErrorIs(t, err, Denied)
 }
@@ -290,7 +300,8 @@ func TestChromeCloseDuringPairing(t *testing.T) {
 	db, err := sqlite.Open(t.Context(), sqlite.Config{Path: filepath.Join(t.TempDir(), "pair.sqlite")})
 	require.NoError(t, err)
 	defer db.Close()
-	broker := NewChrome(db, nil, false)
+	rec := signalstest.New(t, nil)
+	broker := NewChrome(signals.WithRecorder(t.Context(), rec), db, nil, false)
 	defer broker.Close()
 	token, err := broker.Pair()
 	require.NoError(t, err)
@@ -302,6 +313,9 @@ func TestChromeCloseDuringPairing(t *testing.T) {
 	_, _, err = conn.ReadMessage()
 	require.NoError(t, err)
 	broker.Close()
+	events := signalstest.Of[signals.BrowserEnded](rec)
+	require.Len(t, events, 1)
+	require.Equal(t, signals.OutcomeCancelled, events[0].Outcome)
 	require.False(t, broker.Status().Pending)
 	_, _, err = conn.ReadMessage()
 	require.Error(t, err)

@@ -23,6 +23,7 @@ type SafariSessions struct {
 	transport func(context.Context, string) string
 }
 type safariGrant struct {
+	recorder signals.Recorder
 	scope    Scope
 	secret   string
 	until    time.Time
@@ -47,7 +48,9 @@ func NewSafariSessions() *SafariSessions {
 }
 
 // Arm redeems a short-lived code issued by the paired companion.
-func (s *SafariSessions) Arm(ctx context.Context, user int64, chat, project, code string) error {
+func (s *SafariSessions) Arm(ctx context.Context, user int64, chat, project, code string) (err error) {
+	start := time.Now()
+	defer func() { activity(ctx, signals.BrowserSafari, signals.BrowserGrant, start, err) }()
 	if s == nil || chat == "" || project == "" || !countsCode.MatchString(code) {
 		return Denied
 	}
@@ -66,7 +69,7 @@ func (s *SafariSessions) Arm(ctx context.Context, user int64, chat, project, cod
 		return Denied
 	}
 	s.clearLocked()
-	g := &safariGrant{scope: Scope{User: user, Chat: chat, Project: project, Agent: "orchestrator"}, secret: token, until: until, used: map[string]bool{}}
+	g := &safariGrant{recorder: signals.RecorderFrom(ctx), scope: Scope{User: user, Chat: chat, Project: project, Agent: "orchestrator"}, secret: token, until: until, used: map[string]bool{}}
 	g.dispatch = make(chan struct{}, 1)
 	g.ctx, g.cancel = context.WithCancel(context.Background())
 	g.timer = time.AfterFunc(time.Until(until), func() { s.release(g) })
@@ -75,6 +78,7 @@ func (s *SafariSessions) Arm(ctx context.Context, user int64, chat, project, cod
 }
 func (s *SafariSessions) clearLocked() {
 	if s.grant != nil {
+		activity(signals.WithRecorder(context.Background(), s.grant.recorder), signals.BrowserSafari, signals.BrowserStop, time.Now(), nil)
 		s.grant.cancel()
 		s.grant.timer.Stop()
 		s.grant = nil

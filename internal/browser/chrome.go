@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"manifold/internal/observability"
 	"net"
 	"net/http"
 	"strconv"
@@ -19,22 +18,25 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"manifold/internal/signals"
 )
 
 // Chrome owns one explicitly selected profile, window and origin at a time.
 // No listening socket exists until a desktop user requests a pairing.
 type Chrome struct {
-	workers sync.WaitGroup
-	sockets map[*websocket.Conn]struct{}
-	mu      sync.Mutex
-	db      *sql.DB
-	sites   []string
-	drafts  bool
-	pending net.Listener
-	until   time.Time
-	link    *chromeLink
-	closed  bool
-	issue   string
+	recorder signals.Recorder
+	workers  sync.WaitGroup
+	sockets  map[*websocket.Conn]struct{}
+	mu       sync.Mutex
+	db       *sql.DB
+	sites    []string
+	drafts   bool
+	pending  net.Listener
+	started  time.Time
+	link     *chromeLink
+	closed   bool
+	issue    string
 }
 
 // ChromeWide is a permission scope, never a navigable URL.
@@ -69,8 +71,8 @@ const extensionOrigin = "chrome-extension://nhkblffhcjkeehcjgcmojakgeofgjcoi"
 
 // NewChrome creates an idle broker. An empty allowlist permits the user to choose
 // a single HTTPS site in the extension popup, never in a model tool call.
-func NewChrome(db *sql.DB, sites []string, drafts bool) *Chrome {
-	return &Chrome{db: db, sites: append([]string(nil), sites...), drafts: drafts}
+func NewChrome(ctx context.Context, db *sql.DB, sites []string, drafts bool) *Chrome {
+	return &Chrome{recorder: signals.RecorderFrom(ctx), db: db, sites: append([]string(nil), sites...), drafts: drafts}
 }
 
 // ChromeStatus contains no tab IDs, cookies or pairing key.
@@ -119,6 +121,7 @@ func (c *Chrome) Disconnect() {
 	}
 	c.mu.Lock()
 	l, ln := c.link, c.pending
+	started := c.started
 	c.link = nil
 	c.issue = ""
 	c.pending = nil
@@ -132,9 +135,11 @@ func (c *Chrome) Disconnect() {
 	}
 	if ln != nil {
 		ln.Close()
+		c.record(signals.BrowserPair, started, context.Canceled)
 	}
 	if l != nil {
 		l.shutdown()
+		c.record(signals.BrowserDisconnect, time.Now(), nil)
 	}
 }
 func (c *Chrome) Close() {
@@ -145,6 +150,10 @@ func (c *Chrome) Close() {
 		c.Disconnect()
 		c.workers.Wait()
 	}
+}
+
+func (c *Chrome) record(action signals.BrowserAction, started time.Time, err error) {
+	activity(signals.WithRecorder(context.Background(), c.recorder), signals.BrowserChrome, action, started, err)
 }
 
 // Pair returns a single-use, 60-second invitation for the toolbar popup.
@@ -162,7 +171,8 @@ func (c *Chrome) Pair() (string, error) {
 	rand.Read(key)
 	c.pending = ln
 	c.issue = ""
-	c.until = time.Now().Add(time.Minute)
+	started := time.Now()
+	c.started = started
 	server := &http.Server{ReadHeaderTimeout: 4 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 4096}
 	capacity := make(chan struct{}, 4)
 	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -204,11 +214,15 @@ func (c *Chrome) Pair() (string, error) {
 		_ = server.Close()
 		timer.Stop()
 		c.mu.Lock()
-		if c.pending == ln {
+		expired := c.pending == ln
+		if expired {
 			c.pending = nil
 			c.issue = "expired"
 		}
 		c.mu.Unlock()
+		if expired {
+			c.record(signals.BrowserPair, started, context.DeadlineExceeded)
+		}
 	})
 	return fmt.Sprintf("%d.%s", ln.Addr().(*net.TCPAddr).Port, base64.RawURLEncoding.EncodeToString(key)), nil
 }
@@ -318,7 +332,7 @@ func (c *Chrome) accept(ln net.Listener, key []byte, conn *websocket.Conn) {
 	k := make([]byte, 32)
 	rand.Read(k)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	svc, err := New(ctx, c.db, l, k)
+	svc, err := New(signals.WithRecorder(ctx, c.recorder), c.db, l, k)
 	cancel()
 	if err != nil {
 		reject("storage")
@@ -330,11 +344,12 @@ func (c *Chrome) accept(ln net.Listener, key []byte, conn *websocket.Conn) {
 		return
 	}
 	c.mu.Lock()
-	if c.closed || c.pending != ln || time.Now().After(c.until) {
+	if c.closed || c.pending != ln || time.Since(c.started) >= time.Minute {
 		c.mu.Unlock()
 		reject("expired")
 		return
 	}
+	started := c.started
 	c.pending = nil
 	c.link = l
 	c.issue = ""
@@ -343,14 +358,20 @@ func (c *Chrome) accept(ln net.Listener, key []byte, conn *websocket.Conn) {
 
 	defer func() {
 		c.mu.Lock()
-		if c.link == l {
+		remote := c.link == l
+		if remote {
 			c.link = nil
 			c.issue = "disconnected"
 		}
 		c.mu.Unlock()
 		l.shutdown()
+		if remote {
+			c.record(signals.BrowserDisconnect, time.Now(), Unavailable)
+		}
 	}()
-	if l.send(chromePacket{Type: "paired", Origin: l.site}) != nil {
+	err = l.send(chromePacket{Type: "paired", Origin: l.site})
+	c.record(signals.BrowserPair, started, err)
+	if err != nil {
 		return
 	}
 	for {
@@ -446,7 +467,7 @@ func (l *chromeLink) exchange(ctx context.Context, b Binding, p chromePacket) (c
 	}
 }
 func (l *chromeLink) Execute(ctx context.Context, b Binding, c Command, id string) (Output, error) {
-	start := time.Now()
+
 	var r chromePacket
 	var e error
 	var matched *bool
@@ -459,26 +480,15 @@ func (l *chromeLink) Execute(ctx context.Context, b Binding, c Command, id strin
 	} else {
 		r, e = l.exchange(ctx, b, chromePacket{Type: "execute", Operation: id, Command: &c})
 	}
-	actual := r.Origin
-	if e != nil {
-		actual = b.Origin
-	}
-	event := observability.LoggerWithTrace(ctx).Info().Bool("delegated", InheritedChrome(ctx)).Str("action", c.Action).Int("page", r.Page).Str("tab", c.Tab).Str("origin", actual).Int64("duration_ms", time.Since(start).Milliseconds()).Int("bytes", len(r.Text)).Bool("partial", r.Partial).Bool("ok", e == nil)
-	if e != nil {
-		event.Str("reason", e.Error())
-	}
-	if matched != nil {
-		event.Bool("wait_matched", *matched)
-	}
+	// Page state stays in the live connection. Service.Run records bounded
+	// driver activity after validating the result.
 	if progress := r.Progress; progress != nil {
 		switch progress.Kind {
 		case "feed", "table", "viewport":
-			event.Str("view", progress.Kind).Int("items", progress.Count).Bool("unchanged", progress.Unchanged).Bool("more_below", progress.MoreBelow)
 		default:
 			return Output{}, Invalid
 		}
 	}
-	event.Msg("chrome_operation")
 	if e != nil {
 		return Output{}, e
 	}

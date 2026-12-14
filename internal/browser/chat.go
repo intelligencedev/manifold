@@ -212,7 +212,11 @@ func (a *Chat) Preview(ctx context.Context, user int64, chat, project, id string
 	}
 	return a.svc.Evidence(ctx, p.binding, id)
 }
-func (a *Chat) Arm(user int64, chat, project, site string) error {
+func (a *Chat) Arm(user int64, chat, project, site string) (err error) {
+	started := time.Now()
+	defer func() {
+		activity(signals.WithRecorder(context.Background(), a.svc.recorder), a.svc.driverKind(), signals.BrowserGrant, started, err)
+	}()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	k := session{user, chat}
@@ -244,12 +248,19 @@ func (a *Chat) Stop(user int64, chat string) {
 }
 func (a *Chat) stop(k session, expected *permission) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	p := a.active[k]
 	if p == nil || expected != nil && p != expected {
+		a.mu.Unlock()
 		return
 	}
 	a.stopLocked(k, p)
+	a.mu.Unlock()
+	a.recordStops(1)
+}
+func (a *Chat) recordStops(n int) {
+	for range n {
+		activity(signals.WithRecorder(context.Background(), a.svc.recorder), a.svc.driverKind(), signals.BrowserStop, time.Now(), nil)
+	}
 }
 func (a *Chat) stopLocked(k session, p *permission) {
 	if p.timer != nil {

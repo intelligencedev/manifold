@@ -85,3 +85,29 @@ func (x *execution) finish(ctx context.Context, out *Observation, err *error) {
 	r.Record(ctx, tool)
 	r.Record(ctx, signals.BrowserEnded{Driver: x.driver, Action: x.action, Outcome: outcome, Duration: duration, Partial: e == nil && out.Partial, Stale: errors.Is(e, Stale)})
 }
+
+// ActiveGrants returns a live count without waiting behind a browser action.
+// A busy owner makes the sample unavailable, rather than reporting zero.
+func ActiveGrants(managed *Chat, chrome *Chrome, safari *SafariSessions) (int, bool) {
+	total := 0
+	for _, chat := range []*Chat{managed, chrome.Chat()} {
+		if chat == nil {
+			continue
+		}
+		if !chat.mu.TryLock() {
+			return 0, false
+		}
+		total += len(chat.active)
+		chat.mu.Unlock()
+	}
+	if safari != nil {
+		if !safari.mu.TryLock() {
+			return 0, false
+		}
+		if safari.grant != nil && time.Now().Before(safari.grant.until) {
+			total++
+		}
+		safari.mu.Unlock()
+	}
+	return total, true
+}

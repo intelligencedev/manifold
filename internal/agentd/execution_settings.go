@@ -44,19 +44,22 @@ func (p executionPreferences) valid() bool {
 }
 
 func (doc settingsDocument) validExecution() bool {
-	if !doc.validSpeech() {
+	if !doc.validSpeech() || doc.Chrome != nil && !doc.Chrome.valid() {
 		return false
 	}
 	if doc.Embedding != (embeddingPreferences{}) && !doc.Embedding.valid() {
 		return false
 	}
-	if doc.Disconnected {
-		return doc.BeforeSetup && doc.Primary == (verifiedProvider{}) && (doc.Execution == (executionPreferences{}) || doc.Execution.valid())
+	if doc.Execution != (executionPreferences{}) && !doc.Execution.valid() {
+		return false
 	}
-	if doc.BeforeSetup {
-		return doc.Primary == (verifiedProvider{}) && (doc.Execution.valid() || doc.Execution == (executionPreferences{}) && (doc.Embedding.Endpoint != "" || doc.Speech != nil || doc.Transcription != nil))
+	if !doc.BeforeSetup {
+		return !doc.Disconnected && doc.Primary.valid()
 	}
-	return doc.Primary.valid() && (doc.Execution == (executionPreferences{}) || doc.Execution.valid())
+	// A pre-onboarding revision must have a reason to exist.
+	return doc.Primary == (verifiedProvider{}) && (doc.Disconnected ||
+		doc.Execution.valid() || doc.Embedding.Endpoint != "" ||
+		doc.Speech != nil || doc.Transcription != nil || doc.Chrome != nil)
 }
 
 func (d *desktopSettings) commitExecution(expected uint64, prefs executionPreferences) error {

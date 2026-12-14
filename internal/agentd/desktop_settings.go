@@ -39,6 +39,7 @@ type desktopSettings struct {
 }
 
 type settingsDocument struct {
+	Chrome        *chromePreferences   `json:"chrome,omitempty"`
 	Speech        *config.TTSConfig    `json:"speech,omitempty"`
 	Transcription *config.STTConfig    `json:"transcription,omitempty"`
 	Embedding     embeddingPreferences `json:"embedding,omitzero"`
@@ -277,7 +278,7 @@ func (d *desktopSettings) commitOptions(expected uint64, client config.LLMClient
 	if !p.valid() {
 		return errSetupInvalid
 	}
-	next := settingsDocument{Version: 1, Revision: expected + 1, Imported: active.Imported, Primary: p, Execution: active.Execution, Embedding: active.Embedding, Speech: active.Speech, Transcription: active.Transcription}
+	next := settingsDocument{Version: 1, Revision: expected + 1, Imported: active.Imported, Primary: p, Execution: active.Execution, Embedding: active.Embedding, Speech: active.Speech, Transcription: active.Transcription, Chrome: active.Chrome}
 	intent := settingsIntent{Staged: p}
 	if previous.Revision != 0 && !previous.BeforeSetup {
 		intent.Retired = &previous.Primary

@@ -42,6 +42,10 @@ type Chrome struct {
 // ChromeWide is a permission scope, never a navigable URL.
 const ChromeWide = "https://*"
 
+// ValidChromeOrigin accepts one public HTTPS site using the same
+// exclusions as the read-only research scope. Wildcards are not sites.
+func ValidChromeOrigin(site string) bool { return chromeSiteAllowed(ChromeWide, site) }
+
 func chromeSiteAllowed(scope, site string) bool {
 	if scope != ChromeWide {
 		return scope == site

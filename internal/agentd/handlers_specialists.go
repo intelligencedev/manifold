@@ -148,7 +148,11 @@ func (a *app) orchestratorSpecialist(ctx context.Context, userID int64) persist.
 		return out
 	}
 	if sp, ok, _ := a.specStore.GetByName(ctx, userID, specialists.OrchestratorName); ok {
-		sp = a.resolveSpecialistAPIKey(ctx, userID, sp)
+		if a.profileOwnsPrimary() {
+			sp = promptOverlay(sp)
+		} else {
+			sp = a.resolveSpecialistAPIKey(ctx, userID, sp)
+		}
 		out.ID = sp.ID
 		out.Description = sp.Description
 		out.APIKeySecret = sp.APIKeySecret
@@ -352,12 +356,38 @@ func copyAnyMap(in map[string]any) map[string]any {
 	return out
 }
 
+// The verified desktop profile owns the primary model. A legacy specialist
+// may still supply its prompt, tool permissions and harness preferences.
+func (a *app) profileOwnsPrimary() bool {
+	return a.desktopSettings != nil && a.desktopSettings.managed.Load()
+}
+
+func promptOverlay(sp persist.Specialist) persist.Specialist {
+	sp.Provider, sp.Model, sp.BaseURL, sp.APIKey, sp.APIKeySecret = "", "", "", "", ""
+	sp.ExtraHeaders, sp.ExtraParams = nil, nil
+	return sp
+}
+
 func (a *app) applyOrchestratorUpdate(ctx context.Context, sp persist.Specialist) error {
+	return a.configureOrchestrator(ctx, sp, true)
+}
+
+func (a *app) configureOrchestrator(ctx context.Context, sp persist.Specialist, save bool) error {
 	if a.engine == nil {
 		return errors.New("orchestrator overlay requires an initialized agent engine")
 	}
 	a.settingsMu.Lock()
 	defer a.settingsMu.Unlock()
+	managed := a.profileOwnsPrimary()
+	if managed {
+		c := a.cfg.LLMClient
+		if save && (sp.Provider != "" && config.NormalizeProvider(sp.Provider) != config.NormalizeProvider(c.Provider) ||
+			sp.Model != "" && sp.Model != c.ActiveModel() || sp.BaseURL != "" && sp.BaseURL != c.ActiveBaseURL() ||
+			sp.APIKeySecret != "" || sp.APIKey != "" && sp.APIKey != observability.RedactedValue) {
+			return errors.New("change the primary provider in Settings under Models")
+		}
+		sp = promptOverlay(sp)
+	}
 	if sp.APIKey == observability.RedactedValue {
 		sp.APIKey = ""
 	}
@@ -390,8 +420,13 @@ func (a *app) applyOrchestratorUpdate(ctx context.Context, sp persist.Specialist
 	if strings.TrimSpace(sp.APIKeySecret) != "" {
 		sp.APIKey = ""
 	}
-	if _, err := a.specStore.Upsert(ctx, systemUserID, sp); err != nil {
-		return err
+	if save {
+		if managed {
+			sp = promptOverlay(sp)
+		}
+		if _, err := a.specStore.Upsert(ctx, systemUserID, sp); err != nil {
+			return err
+		}
 	}
 	specialists.ApplyOrchestratorConfig(a.cfg, resolved)
 	a.llm = llm

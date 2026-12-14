@@ -521,7 +521,7 @@ func (a *app) resolveOrchestratorVision(ctx context.Context, owner int64, unsupp
 	if provider == "" {
 		provider = "openai"
 	}
-	if a.specStore != nil {
+	if !a.profileOwnsPrimary() && a.specStore != nil {
 		if orch, ok, _ := a.specStore.GetByName(ctx, owner, specialists.OrchestratorName); ok {
 			orch = a.resolveSpecialistAPIKey(ctx, owner, orch)
 			var resolved string

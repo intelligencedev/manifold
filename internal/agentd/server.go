@@ -400,12 +400,11 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 	if opts.PrimaryCredentialStore != nil {
 		providerAuth = providerauth.NewManager(opts.PrimaryCredentialStore)
 	}
-	a, err := newApp(signals.WithRecorder(ctx, recorder), &cfg, providerAuth, opts.AccessToken)
+	a, err := newApp(signals.WithRecorder(ctx, recorder), &cfg, providerAuth, opts.AccessToken, profile)
 	if err != nil {
 		return failed(fmt.Errorf("agentd: initialize application: %w", err))
 	}
 	a.primaryCredentialStore = opts.PrimaryCredentialStore
-	a.desktopSettings = profile
 	a.providerAuth = providerAuth
 	a.singleUser = opts.SingleUser
 	if opts.SingleUser {

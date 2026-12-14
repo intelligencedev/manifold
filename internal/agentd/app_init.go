@@ -12,7 +12,7 @@ import (
 	"manifold/internal/signals"
 )
 
-func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.Manager, accessToken string) (*app, error) {
+func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.Manager, accessToken string, profile *desktopSettings) (*app, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	startup, err := buildAppStartup(ctx, cfg, providerAuth, accessToken)
 	if err != nil {
@@ -20,6 +20,7 @@ func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.
 		return nil, err
 	}
 	app := newAppShell(startup.shellDeps(cfg))
+	app.desktopSettings = profile
 	startup.tooling.speech.app.Store(app)
 	app.stopRuntime = cancel
 	app.recorder = signals.RecorderFrom(ctx)

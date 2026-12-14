@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,6 +35,7 @@ type desktopSettings struct {
 	keys    PrimaryCredentialStore
 	write   func(string, []byte) error
 	current settingsDocument
+	managed atomic.Bool
 }
 
 type settingsDocument struct {
@@ -237,6 +239,7 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 		seedDependentLLMClients(cfg)
 	}
 	d.current = active
+	d.managed.Store(true)
 	return nil
 }
 
@@ -307,6 +310,7 @@ func (d *desktopSettings) publish(active, next settingsDocument) error {
 		}
 	}
 	d.current = next
+	d.managed.Store(next.Primary.Provider != "")
 	// A failed cleanup keeps its journal. The next load retries it before any
 	// further publication, without invalidating the just-committed revision.
 	_ = d.reconcile(next, active)

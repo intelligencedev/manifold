@@ -102,8 +102,11 @@ func (a *app) seedOnboardingPrompt(ctx context.Context, userID int64) error {
 	if err != nil {
 		return fmt.Errorf("load orchestrator prompt config: %w", err)
 	}
+	if ok && (sp.PromptID != "" || sp.PromptVersionID != "" || strings.TrimSpace(sp.System) != "") {
+		return nil
+	}
 	if !ok {
-		sp = a.orchestratorSpecialist(ctx, userID)
+		sp = promptOverlay(a.orchestratorSpecialist(ctx, userID))
 	}
 	sp.Name = specialists.OrchestratorName
 	sp.PromptID = promptID

@@ -60,7 +60,7 @@ func (a *app) bindSpecialistsToEngine(ctx context.Context) {
 		return
 	}
 	if sp, ok, _ := a.specStore.GetByName(ctx, systemUserID, specialists.OrchestratorName); ok {
-		if err := a.applyOrchestratorUpdate(ctx, sp); err != nil {
+		if err := a.configureOrchestrator(ctx, sp, false); err != nil {
 			log.Warn().Err(err).Msg("failed to apply orchestrator overlay")
 		}
 	} else {

@@ -51,7 +51,7 @@ func TestNewAppReleasesDatabaseOnFailure(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
-			app, err := newApp(ctx, &cfg, nil, "")
+			app, err := newApp(ctx, &cfg, nil, "", nil)
 
 			require.ErrorContains(t, err, test.want)
 			assert.Nil(t, app)
@@ -76,7 +76,7 @@ func TestOptionalBrowserFailureKeepsChatAvailable(t *testing.T) {
 		Enabled: true, Shell: filepath.Join(dir, "private-missing", "chrome-headless-shell"),
 		Origins: []string{"https://private.invalid"},
 	}}
-	a, err := newApp(t.Context(), &cfg, nil, "")
+	a, err := newApp(t.Context(), &cfg, nil, "", nil)
 	require.NoError(t, err)
 	defer a.close()
 	require.Nil(t, a.browserChat)

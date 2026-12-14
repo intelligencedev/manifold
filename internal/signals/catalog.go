@@ -62,20 +62,22 @@ const (
 type Dimension string
 
 const (
-	DimOperation    Dimension = "operation"
-	DimOutcome      Dimension = "outcome"
-	DimErrorCode    Dimension = "error_code"
-	DimPhase        Dimension = "phase"
-	DimStep         Dimension = "step"
-	DimRunState     Dimension = "state"
-	DimResponseMode Dimension = "response_mode"
-	DimToolClass    Dimension = "tool_class"
-	DimProvider     Dimension = "provider"
-	DimModelSlot    Dimension = "model_slot"
-	DimUsageState   Dimension = "usage_state"
-	DimBilling      Dimension = "billing"
-	DimCategory     Dimension = "category"
-	DimCurrency     Dimension = "currency"
+	DimOperation     Dimension = "operation"
+	DimOutcome       Dimension = "outcome"
+	DimErrorCode     Dimension = "error_code"
+	DimPhase         Dimension = "phase"
+	DimStep          Dimension = "step"
+	DimRunState      Dimension = "state"
+	DimResponseMode  Dimension = "response_mode"
+	DimBrowserDriver Dimension = "browser_driver"
+	DimBrowserAction Dimension = "browser_action"
+	DimToolClass     Dimension = "tool_class"
+	DimProvider      Dimension = "provider"
+	DimModelSlot     Dimension = "model_slot"
+	DimUsageState    Dimension = "usage_state"
+	DimBilling       Dimension = "billing"
+	DimCategory      Dimension = "category"
+	DimCurrency      Dimension = "currency"
 )
 
 // Request estimate categories. They are the keys of request_token_estimates
@@ -108,6 +110,10 @@ func (d Dimension) Values() []string {
 		return stringsOf(runStates)
 	case DimResponseMode:
 		return stringsOf(responseModes)
+	case DimBrowserDriver:
+		return stringsOf(browserDrivers)
+	case DimBrowserAction:
+		return stringsOf(browserActions)
 	case DimToolClass:
 		return stringsOf(toolClasses)
 	case DimProvider:
@@ -166,7 +172,7 @@ func DurationBuckets() []float64 { return slices.Clone(durationBuckets) }
 var names = []Name{
 	NameLaunchStarted, NameLaunchPhaseEnded, NameLaunchEnded, NameSetupStepEnded,
 	NameRunStarted, NameRunStateChanged, NameRunFirstVisible, NameRunEnded,
-	NameAttemptStarted, NameAttemptFirstContent, NameAttemptEnded, NameToolEnded,
+	NameAttemptStarted, NameAttemptFirstContent, NameAttemptEnded, NameToolEnded, NameBrowserEnded,
 }
 
 // Names returns the name of every event, in lifecycle order.
@@ -344,6 +350,18 @@ var catalog = []Signal{
 		Rule:     "Submit to first rendered text, both on the WebView clock, once per run. Streamed and nonstream are separate series; a tool-only run has none.",
 	},
 	{
+		Name: "browser_events_total", Event: NameBrowserEnded,
+		Producer: "browser service", Point: "a browser action or permission decision ends",
+		Unit: UnitCount, Aggregation: AggCounter, Dimensions: []Dimension{DimBrowserDriver, DimBrowserAction, DimOutcome},
+		Retention: RetainRollup, Privacy: PrivacyAggregate, Consumer: "Overview > Browser activity",
+		Rule: "Count the terminal outcome once. Only executed actions contribute to tool totals. Report partial successes and stale failures as subsets.",
+	}, {
+		Name: "browser_activity_seconds", Event: NameBrowserEnded,
+		Producer: "browser service", Point: "a browser action or permission decision ends",
+		Unit: UnitSeconds, Aggregation: AggHistogram, Dimensions: []Dimension{DimBrowserDriver, DimBrowserAction},
+		Retention: RetainRollup, Privacy: PrivacyAggregate, Consumer: "Overview > Browser activity",
+		Rule: "Separate human review time from driver execution. Exclude checkpoint replay.",
+	}, {
 		Name: "tool_dispatches_total", Event: NameToolEnded,
 		Producer: "tool registry", Point: "after tool invocation",
 		Unit: UnitCount, Aggregation: AggCounter, Dimensions: []Dimension{DimToolClass, DimOutcome},

@@ -213,6 +213,16 @@ func storeRecord(ctx context.Context, tx *sql.Tx, now time.Time, r logRecord, da
 		}
 	}
 	family := string(r.Provider)
+	if r.Event == signals.NameBrowserEnded {
+		// Encode only bounded enum values. Existing minute and hour compaction
+		// group on family, keeping partial and stale subsets independently additive.
+		family = string(r.Driver) + "/" + string(r.Action)
+		if r.Partial {
+			family += "/partial"
+		} else if r.Stale {
+			family += "/stale"
+		}
+	}
 	if r.Event == signals.NameToolEnded {
 		family = string(r.Tool)
 	}

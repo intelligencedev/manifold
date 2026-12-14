@@ -14,7 +14,7 @@ import (
 var allEvents = []Event{
 	LaunchStarted{}, LaunchPhaseEnded{}, LaunchEnded{}, SetupStepEnded{},
 	RunStarted{}, RunStateChanged{}, RunFirstVisible{}, RunEnded{},
-	AttemptStarted{}, AttemptFirstContent{}, AttemptEnded{}, ToolEnded{},
+	AttemptStarted{}, AttemptFirstContent{}, AttemptEnded{}, ToolEnded{}, BrowserEnded{},
 }
 
 func TestNamesListsEveryEventOnce(t *testing.T) {
@@ -109,7 +109,7 @@ func TestDimensionValuesAreBounded(t *testing.T) {
 
 	dims := []Dimension{
 		DimOperation, DimOutcome, DimErrorCode, DimPhase, DimStep, DimRunState,
-		DimResponseMode, DimProvider, DimModelSlot, DimUsageState, DimBilling, DimCategory,
+		DimResponseMode, DimBrowserDriver, DimBrowserAction, DimToolClass, DimProvider, DimModelSlot, DimUsageState, DimBilling, DimCategory,
 	}
 	word := regexp.MustCompile(`^[a-z]+([._][a-z]+)*$`)
 	for _, d := range dims {

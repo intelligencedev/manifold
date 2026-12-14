@@ -19,6 +19,10 @@ const maxLogInput = 64 << 10
 // Only values in this struct can cross the diagnostics boundary. In particular,
 // model names, exception text, raw data, browser state and HTTP fields never do.
 type logRecord struct {
+	Driver    signals.BrowserDriver  `json:"browser_driver,omitempty"`
+	Action    signals.BrowserAction  `json:"browser_action,omitempty"`
+	Partial   bool                   `json:"partial,omitempty"`
+	Stale     bool                   `json:"stale,omitempty"`
 	Tool      signals.ToolClass      `json:"tool_class,omitempty"`
 	Usage     signals.UsageState     `json:"usage_state,omitempty"`
 	Input     int64                  `json:"input_tokens,omitempty"`
@@ -93,6 +97,7 @@ type description struct{ component, message string }
 
 var descriptions = map[signals.Name]description{
 	"browser.unavailable":           {"browser", "Managed browsing unavailable"},
+	signals.NameBrowserEnded:        {"browser", "Browser activity ended."},
 	signals.NameToolEnded:           {"tools", "Tool dispatch ended."},
 	"mcp.auth.required":             {"mcp", "Sign in to connect the MCP server."},
 	"mcp.refresh.failed":            {"mcp", "MCP credential refresh failed."},
@@ -191,6 +196,9 @@ func signalRecord(ctx context.Context, e signals.Event) (logRecord, bool) {
 		r.elapsed(event.Duration)
 	case signals.RunEnded:
 		r.finish(event.Outcome, event.Error, false, event.Wall)
+	case signals.BrowserEnded:
+		r.Driver, r.Action, r.Partial, r.Stale = event.Driver, event.Action, event.Partial, event.Stale
+		r.finish(event.Outcome, "", false, event.Duration)
 	case signals.ToolEnded:
 		r.Tool = event.Class
 		r.finish(event.Outcome, event.Error, false, event.Duration)
@@ -267,6 +275,9 @@ func SanitizeLogLine(line []byte) []byte {
 	}
 	if !r.State.Valid() {
 		r.State = ""
+	}
+	if r.Event != signals.NameBrowserEnded || !r.Driver.Valid() || !r.Action.Valid() {
+		r.Driver, r.Action, r.Partial, r.Stale = "", "", false, false
 	}
 	if !r.Tool.Valid() {
 		r.Tool = ""

@@ -2,6 +2,7 @@ package signals
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -10,6 +11,7 @@ import (
 type Name string
 
 const (
+	NameBrowserEnded        Name = "browser.ended"
 	NameToolEnded           Name = "tool.ended"
 	NameLaunchStarted       Name = "app.launch.started"
 	NameLaunchPhaseEnded    Name = "app.launch.phase.ended"
@@ -193,3 +195,26 @@ type ToolEnded struct {
 }
 
 func (ToolEnded) Name() Name { return NameToolEnded }
+
+// BrowserEnded describes one driver action or lifecycle decision. A partial
+// read is still a successful action. Never attach the page, site or user input.
+type BrowserEnded struct {
+	Driver   BrowserDriver
+	Action   BrowserAction
+	Outcome  Outcome
+	Duration time.Duration
+	Partial  bool
+	Stale    bool
+}
+
+func (BrowserEnded) Name() Name { return NameBrowserEnded }
+
+func (e BrowserEnded) check(Correlation) error {
+	if !e.Driver.Valid() || !e.Action.Valid() {
+		return errors.New("invalid browser category")
+	}
+	if e.Partial && e.Outcome != OutcomeSuccess || e.Stale && e.Outcome == OutcomeSuccess {
+		return errors.New("invalid browser result")
+	}
+	return checkEnd(e.Outcome, "", false, e.Duration)
+}

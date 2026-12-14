@@ -20,7 +20,7 @@ func Validate(e Entry) error {
 	switch e.Event.(type) {
 	case LaunchStarted, LaunchPhaseEnded, LaunchEnded, SetupStepEnded,
 		RunStarted, RunStateChanged, RunFirstVisible, RunEnded,
-		AttemptStarted, AttemptFirstContent, AttemptEnded, ToolEnded:
+		AttemptStarted, AttemptFirstContent, AttemptEnded, ToolEnded, BrowserEnded:
 	default:
 		return errors.New("signals: expected a catalog event value")
 	}

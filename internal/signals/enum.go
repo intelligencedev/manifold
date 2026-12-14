@@ -213,3 +213,40 @@ const (
 var toolClasses = []ToolClass{ToolBrowser, ToolFiles, ToolTerminal, ToolRetrieval, ToolDelegation, ToolOther}
 
 func (c ToolClass) Valid() bool { return slices.Contains(toolClasses, c) }
+
+// BrowserDriver identifies a supported runtime without identifying a profile.
+type BrowserDriver string
+
+const (
+	BrowserChrome  BrowserDriver = "chrome"
+	BrowserManaged BrowserDriver = "managed"
+	BrowserSafari  BrowserDriver = "safari"
+)
+
+var browserDrivers = []BrowserDriver{BrowserChrome, BrowserManaged, BrowserSafari}
+
+// Valid reports whether d is a known driver.
+func (d BrowserDriver) Valid() bool { return slices.Contains(browserDrivers, d) }
+
+// BrowserAction groups operations independently of site, slot and document.
+type BrowserAction string
+
+const (
+	BrowserNavigate   BrowserAction = "navigate"
+	BrowserRead       BrowserAction = "read"
+	BrowserWait       BrowserAction = "wait"
+	BrowserCapture    BrowserAction = "capture"
+	BrowserEdit       BrowserAction = "edit"
+	BrowserCount      BrowserAction = "count"
+	BrowserCheck      BrowserAction = "access"
+	BrowserReview     BrowserAction = "review"
+	BrowserPair       BrowserAction = "pair"
+	BrowserGrant      BrowserAction = "grant"
+	BrowserStop       BrowserAction = "stop"
+	BrowserDisconnect BrowserAction = "disconnect"
+)
+
+var browserActions = []BrowserAction{BrowserNavigate, BrowserRead, BrowserWait, BrowserCapture, BrowserEdit, BrowserCount, BrowserCheck, BrowserReview, BrowserPair, BrowserGrant, BrowserStop, BrowserDisconnect}
+
+// Valid reports whether a belongs to the bounded action catalog.
+func (a BrowserAction) Valid() bool { return slices.Contains(browserActions, a) }

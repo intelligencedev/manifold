@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"manifold/internal/observability/rollup"
@@ -24,27 +25,50 @@ var windows = map[string]struct{ period, step time.Duration }{
 // Snapshot contains observations in one half-open time window. A nil rate
 // or latency means there were too few samples to display the measure.
 type Snapshot struct {
-	Tools          []ToolSummary   `json:"tools"`
-	AsOf           time.Time       `json:"asOf"`
-	RequestedStart time.Time       `json:"requestedStart"`
-	Start          time.Time       `json:"start"`
-	Resolution     int             `json:"resolutionSeconds"`
-	Partial        bool            `json:"partial"`
-	Persistent     bool            `json:"persistent"`
-	Degraded       bool            `json:"degraded"`
-	Dropped        uint64          `json:"dropped"`
-	Queued         int             `json:"queued"`
-	Bytes          int64           `json:"bytes"`
-	Oldest         *time.Time      `json:"oldest,omitempty"`
-	Latest         *time.Time      `json:"latest,omitempty"`
-	Runs           Outcomes        `json:"runs"`
-	SuccessRate    *float64        `json:"successRate"`
-	FirstVisible   Latency         `json:"firstVisible"`
-	Providers      []ProviderUsage `json:"providers"`
-	Measured       Counts          `json:"measured"`
-	Estimated      Counts          `json:"estimated"`
-	Missing        int64           `json:"missingUsage"`
-	Points         []Point         `json:"points"`
+	Browser        []BrowserSummary `json:"browser"`
+	Tools          []ToolSummary    `json:"tools"`
+	AsOf           time.Time        `json:"asOf"`
+	RequestedStart time.Time        `json:"requestedStart"`
+	Start          time.Time        `json:"start"`
+	Resolution     int              `json:"resolutionSeconds"`
+	Partial        bool             `json:"partial"`
+	Persistent     bool             `json:"persistent"`
+	Degraded       bool             `json:"degraded"`
+	Dropped        uint64           `json:"dropped"`
+	Queued         int              `json:"queued"`
+	Bytes          int64            `json:"bytes"`
+	Oldest         *time.Time       `json:"oldest,omitempty"`
+	Latest         *time.Time       `json:"latest,omitempty"`
+	Runs           Outcomes         `json:"runs"`
+	SuccessRate    *float64         `json:"successRate"`
+	FirstVisible   Latency          `json:"firstVisible"`
+	Providers      []ProviderUsage  `json:"providers"`
+	Measured       Counts           `json:"measured"`
+	Estimated      Counts           `json:"estimated"`
+	Missing        int64            `json:"missingUsage"`
+	Points         []Point          `json:"points"`
+}
+
+// BrowserSummary counts partial reads and stale failures as subsets.
+type BrowserSummary struct {
+	Driver  signals.BrowserDriver `json:"driver"`
+	Action  signals.BrowserAction `json:"action"`
+	Partial int64                 `json:"partial"`
+	Stale   int64                 `json:"stale"`
+	Outcomes
+	Latency
+}
+
+type browserKey struct {
+	driver signals.BrowserDriver
+	action signals.BrowserAction
+}
+
+func splitBrowserDimension(value string) (browserKey, string, bool) {
+	driver, rest, _ := strings.Cut(value, "/")
+	action, flag, _ := strings.Cut(rest, "/")
+	k := browserKey{signals.BrowserDriver(driver), signals.BrowserAction(action)}
+	return k, flag, k.driver.Valid() && k.action.Valid() && (flag == "" || flag == "partial" || flag == "stale")
 }
 
 type ToolSummary struct {
@@ -152,6 +176,7 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 		s.Oldest, s.Latest = &from, &to
 	}
 	s.Partial = s.Degraded || s.Dropped != 0 || s.Oldest == nil || s.Oldest.After(start)
+	browserHist := map[browserKey]*rollup.Histogram{}
 	toolHist := map[signals.ToolClass]*rollup.Histogram{}
 	hist := make([]*rollup.Histogram, 0, 61)
 	for at := start; at.Before(now); at = at.Add(w.step) {
@@ -186,6 +211,25 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 			s.Runs.add(outcome, c.Attempts)
 		case signals.NameRunFirstVisible:
 			fillBand(hist[i], band, c.Attempts)
+		case signals.NameBrowserEnded:
+			key, flag, valid := splitBrowserDimension(dimension)
+			if !valid {
+				continue
+			}
+			index := slices.IndexFunc(s.Browser, func(row BrowserSummary) bool { return row.Driver == key.driver && row.Action == key.action })
+			if index < 0 {
+				index = len(s.Browser)
+				s.Browser = append(s.Browser, BrowserSummary{Driver: key.driver, Action: key.action})
+				browserHist[key] = rollup.NewDurationHistogram()
+			}
+			row := &s.Browser[index]
+			row.add(outcome, c.Attempts)
+			if flag == "partial" {
+				row.Partial += c.Attempts
+			} else if flag == "stale" {
+				row.Stale += c.Attempts
+			}
+			fillBand(browserHist[key], band, c.Attempts)
 		case signals.NameToolEnded:
 			class := signals.ToolClass(dimension)
 			if !class.Valid() {
@@ -226,6 +270,9 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 	if denominator := s.Runs.Ended - s.Runs.Cancelled; denominator > 0 {
 		rate := float64(s.Runs.Success) / float64(denominator)
 		s.SuccessRate = &rate
+	}
+	for i, row := range s.Browser {
+		s.Browser[i].Latency = latency(browserHist[browserKey{row.Driver, row.Action}])
 	}
 	for i, tool := range s.Tools {
 		s.Tools[i].Latency = latency(toolHist[tool.Class])

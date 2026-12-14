@@ -183,3 +183,18 @@ func TestToolClassAndDuration(t *testing.T) {
 	assert.Error(t, Validate(entry(chatRun, ToolEnded{Class: "custom-sensitive-name", Outcome: OutcomeSuccess})))
 	assert.Error(t, Validate(entry(chatRun, ToolEnded{Class: ToolFiles, Duration: -time.Second, Outcome: OutcomeSuccess})))
 }
+
+func TestBrowserContract(t *testing.T) {
+	t.Parallel()
+	e := BrowserEnded{Driver: BrowserChrome, Action: BrowserRead, Outcome: OutcomeSuccess, Partial: true}
+	require.NoError(t, Validate(entry(chatRun, e)))
+	e.Stale = true
+	require.Error(t, Validate(entry(chatRun, e)))
+	e.Driver = "profile"
+	require.False(t, e.Driver.Valid())
+	require.Error(t, Validate(entry(chatRun, e)))
+	e.Driver = BrowserSafari
+	e.Action = "origin"
+	require.False(t, e.Action.Valid())
+	require.Error(t, Validate(entry(chatRun, e)))
+}

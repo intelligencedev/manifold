@@ -98,3 +98,45 @@ func TestUpgradeKeepsCountersAndSeparatesToolClasses(t *testing.T) {
 	require.NotNil(t, snap.Tools[0].P95)
 	require.Equal(t, signals.ToolBrowser, snap.Tools[0].Class)
 }
+
+func TestBrowserSnapshotAndSupport(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	r := makeRecorder()
+	home := t.TempDir()
+	h, err := openHistory(ctx, home)
+	require.NoError(t, err)
+	now := time.Now().UTC()
+	event := signals.BrowserEnded{Driver: signals.BrowserChrome, Action: signals.BrowserRead, Duration: time.Second, Outcome: signals.OutcomeSuccess, Partial: true}
+	first, ok := signalRecord(ctx, event)
+	require.True(t, ok)
+	event.Partial = false
+	event.Stale = true
+	event.Outcome = signals.OutcomeFailed
+	second, ok := signalRecord(ctx, event)
+	require.True(t, ok)
+	event.Action = "marker-site"
+	_, ok = signalRecord(ctx, event)
+	require.False(t, ok)
+	require.NotContains(t, string(SanitizeLogLine([]byte(`{"event":"browser.ended","browser_driver":"chrome","browser_action":"marker-site","value":"marker"}`))), "marker")
+	require.NoError(t, h.write(ctx, now, []logRecord{first, first, second}))
+	require.NoError(t, h.db.Close())
+	h, err = openHistory(ctx, home)
+	require.NoError(t, err)
+	defer h.db.Close()
+	r.history.Store(h)
+	snap, err := r.Overview(ctx, "24h")
+	require.NoError(t, err)
+	require.Len(t, snap.Browser, 1)
+	row := snap.Browser[0]
+	require.Equal(t, int64(2), row.Ended)
+	require.Equal(t, int64(1), row.Success)
+	require.Equal(t, int64(1), row.Partial)
+	require.Equal(t, int64(1), row.Stale)
+	require.Equal(t, uint64(2), row.Samples)
+	require.Empty(t, snap.Tools)
+	report, err := r.SupportPreview(ctx, "24h")
+	require.NoError(t, err)
+	require.Contains(t, report, "browser_action")
+	require.NotContains(t, report, "marker")
+}

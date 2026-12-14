@@ -129,6 +129,7 @@
             <input
               id="tts-base-url"
               v-model="draft.baseURL"
+              @input="draft.apiKeySecret = ''"
               type="url"
               spellcheck="false"
               class="field-input"

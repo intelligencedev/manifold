@@ -1847,7 +1847,15 @@
           <legend class="text-sm font-semibold text-foreground">
             Integration configuration
           </legend>
+          <TranscriptionSettings
+            v-if="appHost === 'desktop'"
+            :config="agentdSettings.serverConfig"
+            :secrets="namedSecrets"
+            :saving="agentdSaving"
+            @save="saveConfigGroup"
+          />
           <ConfigGroupsForm
+            v-else
             :config="agentdSettings.serverConfig"
             :groups="integrationConfigGroups"
             :saving="agentdSaving"
@@ -1937,6 +1945,7 @@ import ExecutionSettings from "@/components/settings/ExecutionSettings.vue";
 import DiagnosticsPanel from "@/components/settings/DiagnosticsPanel.vue";
 import BackupPanel from "@/components/settings/BackupPanel.vue";
 import StorageCheckPanel from "@/components/settings/StorageCheckPanel.vue";
+import TranscriptionSettings from "@/components/settings/TranscriptionSettings.vue";
 import AudioDevices from "@/components/settings/AudioDevices.vue";
 import TtsSettingsPanel from "@/components/settings/TtsSettingsPanel.vue";
 import { useTtsStore } from "@/stores/tts";
@@ -2647,6 +2656,9 @@ async function saveConfigGroup(group: string, value: unknown) {
     // the request as a focused save and drop the group edit.
     const saved = await updateAgentdSettings({
       configPatch: { [group]: value },
+      ...(appHost === "desktop" && (group === "tts" || group === "stt")
+        ? { settingsRevision: agentdSettings.value.settingsRevision }
+        : {}),
       ...(group === "providerOptions"
         ? { providerRevision: agentdSettings.value.providerRevision }
         : {}),
@@ -2654,6 +2666,10 @@ async function saveConfigGroup(group: string, value: unknown) {
     acceptAgentdSettings(saved);
     if (group === "providerOptions") {
       agentdSuccess.value = "Provider options saved and active.";
+      return;
+    }
+    if (group === "stt" && appHost === "desktop") {
+      agentdSuccess.value = "Transcription settings saved and active.";
       return;
     }
     if (group === "tts") {
@@ -2689,6 +2705,9 @@ async function saveMemorySettings(payload: {
 }
 
 function executionSaved(previous: number, revision: number) {
+  if (previous === agentdSettings.value.settingsRevision) {
+    agentdSettings.value.settingsRevision = revision;
+  }
   if (previous && previous === agentdSettings.value.providerRevision) {
     agentdSettings.value.providerRevision = revision;
   }

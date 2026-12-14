@@ -23,6 +23,7 @@ const (
 	defaultTerminalRuntimeSeconds    = 30
 	defaultInitialOutputWait         = 250 * time.Millisecond
 	defaultStopGrace                 = 2 * time.Second
+	outputDrainLimit                 = 250 * time.Millisecond
 )
 
 type StartRequest struct {
@@ -273,8 +274,7 @@ func (m *Manager) Read(ctx context.Context, req ReadRequest) (ReadResult, error)
 	if err != nil {
 		return ReadResult{}, err
 	}
-	snap := s.snapshot(req.SinceSeq, req.MaxBytes)
-	info := s.info()
+	snap, info := s.snapshot(req.SinceSeq, req.MaxBytes)
 	return ReadResult{
 		OK:         true,
 		TerminalID: s.id,
@@ -474,7 +474,9 @@ func (m *Manager) watchSession(s *session, timeout time.Duration) {
 		s.mu.Unlock()
 		_ = m.stopSession(s, "term", defaultStopGrace)
 	})
+	outputDone := make(chan struct{})
 	go func() {
+		defer close(outputDone)
 		buf := make([]byte, 4096)
 		for {
 			n, err := s.pty.Read(buf)
@@ -498,27 +500,37 @@ func (m *Manager) watchSession(s *session, timeout time.Duration) {
 		if s.timer != nil {
 			s.timer.Stop()
 		}
-		now := time.Now().UTC()
-		exitCode := 0
-		if err != nil {
-			if exitErr, ok := err.(*exec.ExitError); ok {
-				exitCode = exitErr.ExitCode()
-			} else {
-				exitCode = 1
-			}
-		}
-		s.mu.Lock()
-		s.exitCode = &exitCode
-		s.endedAt = &now
-		s.lastUsed = now
-		if err != nil && s.exitError == "" {
-			s.exitError = err.Error()
-		}
-		s.mu.Unlock()
+		s.finish(err, outputDone)
 		_ = s.pty.Close()
 		s.cleanupResources()
 		close(s.done)
 	}()
+}
+
+// Wait can return while the PTY reader is still copying the final bytes.
+// Bound the drain because a descendant can keep the slave open after exit.
+func (s *session) finish(err error, outputDone <-chan struct{}) {
+	select {
+	case <-outputDone:
+	case <-time.After(outputDrainLimit):
+	}
+	now := time.Now().UTC()
+	exitCode := 0
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		} else {
+			exitCode = 1
+		}
+	}
+	s.mu.Lock()
+	s.exitCode = &exitCode
+	s.endedAt = &now
+	s.lastUsed = now
+	if err != nil && s.exitError == "" {
+		s.exitError = err.Error()
+	}
+	s.mu.Unlock()
 }
 
 func (s *session) cleanupResources() {
@@ -541,14 +553,16 @@ func (s *session) appendOutput(data []byte) {
 	now := time.Now().UTC()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.buffer.append(data, now)
+	if s.endedAt == nil {
+		s.buffer.append(data, now)
+	}
 }
 
-func (s *session) snapshot(sinceSeq int64, maxBytes int) outputSnapshot {
+func (s *session) snapshot(sinceSeq int64, maxBytes int) (outputSnapshot, SessionInfo) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastUsed = time.Now().UTC()
-	return s.buffer.snapshot(sinceSeq, maxBytes)
+	return s.buffer.snapshot(sinceSeq, maxBytes), s.infoLocked()
 }
 
 func (s *session) isRunning() bool {
@@ -572,6 +586,10 @@ func (s *session) lastUsedAt() time.Time {
 func (s *session) info() SessionInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.infoLocked()
+}
+
+func (s *session) infoLocked() SessionInfo {
 	return SessionInfo{
 		TerminalID: s.id,
 		Name:       s.name,

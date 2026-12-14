@@ -122,7 +122,7 @@ func (m *Manager) startSessionLocked(prepared preparedStart, req StartRequest, n
 }
 
 func (m *Manager) startResult(s *session) StartResult {
-	snap := s.snapshot(0, m.bufferBytes)
+	snap, info := s.snapshot(0, m.bufferBytes)
 	return StartResult{
 		OK:               true,
 		Decision:         s.decision,
@@ -137,7 +137,7 @@ func (m *Manager) startResult(s *session) StartResult {
 		Command:          s.command,
 		Args:             append([]string(nil), s.args...),
 		StartedAt:        s.startedAt,
-		Running:          s.isRunning(),
+		Running:          info.Running,
 		Output:           snap.Output,
 		Chunks:           snap.Chunks,
 		NextSeq:          snap.NextSeq,

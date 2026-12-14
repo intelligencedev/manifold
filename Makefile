@@ -40,7 +40,7 @@ export GOFLAGS := $(strip $(shell go env GOFLAGS) -tags=purego)
 TEST_PACKAGES := $$(go list ./... | grep -v '/cmd/manifold-desktop$$')
 endif
 
-.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-adapters test-forge-harness test-extension test-mass modernize modernize-diff ci build tools clean build-tui frontend openapi
+.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-adapters test-forge-harness test-extension test-mass modernize modernize-diff ci build tools clean frontend openapi
 .PHONY: sonar sonar-up sonar-down sonar-scan
 .PHONY: dev dev-backend dev-frontend dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
 
@@ -69,7 +69,6 @@ help:
 	@echo "  make sonar               # alias for sonar-scan"
 	@echo "  make sonar-down          # stop local SonarQube stack"
 	@echo "  make build              # package the desktop app for the current OS (same as build-desktop-app)"
-	@echo "  make build-manifold     # build standard Manifold binary with Forge backend and embedded frontend"
 	@echo "  make build-desktop      # build the desktop app as dist/manifold-desktop, unpackaged"
 	@echo "  make bindings           # regenerate the UI's typed calls to native services"
 	@echo "  make bindings-check     # check that those calls match the Go services"
@@ -80,8 +79,6 @@ help:
 	@echo "  make package-desktop-windows # create a Windows NSIS installer"
 	@echo "  make check-desktop-package # inspect the packaged app; DESKTOP_PACKAGE_START=1 also starts it"
 	@echo "  make release-desktop-macos # Developer ID sign, notarize, and package a DMG"
-	@echo "  make build-agentd       # build Manifold server without refreshing embedded frontend"
-	@echo "  make build-agent        # build only the one-shot agent CLI"
 	@echo "  make frontend           # install frontend deps, lint, then build Vue.js assets"
 	@echo "  make openapi            # generate docs/openapi/openapi.json"
 	@echo "  make ci                 # run the Go, native binding and extension checks that CI runs"
@@ -222,19 +219,6 @@ clean:
 	rm -rf $(DIST) coverage.out coverage-adapters.out || true
 	@echo "Cleaned"
 
-.PHONY: build-agentd
-build-agentd: | $(DIST)
-	@echo "Building Manifold server into $(DIST)/"
-	@rm -f $(DIST)/agentd
-	go build -o $(DIST)/manifold ./cmd/agentd
-	@echo "Manifold server build complete"
-
-.PHONY: build-agent
-build-agent: | $(DIST)
-	@echo "Building agent only into $(DIST)/"
-	go build -o $(DIST)/agent ./cmd/agent
-	@echo "agent build complete"
-
 FRONTEND_DIR := web/agentd-ui
 FRONTEND_SRC_DIST := $(FRONTEND_DIR)/dist
 FRONTEND_EMBED_DIR := internal/webui/dist
@@ -244,14 +228,6 @@ PNPM := pnpm
 .PHONY: test-desktop-native
 test-desktop-native: frontend
 	MANIFOLD_DESKTOP_NATIVE=1 go test -count=1 -timeout 15m -artifacts -outputdir "$(abspath $(DIST))" -run TestNative -v ./tests/desktop
-
-.PHONY: build-manifold build-desktop
-build-manifold: frontend | $(DIST)
-	@echo "Building standard Manifold with Forge backend and embedded frontend using tags '$(FORGE_BUILD_TAGS)' -> $(DIST)/manifold"
-	@rm -f $(DIST)/agentd
-	go build -tags "$(FORGE_BUILD_TAGS)" -o $(DIST)/manifold ./cmd/agentd
-	@echo "Standard Manifold build complete"
-
 
 # The UI's typed calls to the services that cmd/manifold-desktop registers.
 .PHONY: bindings bindings-check
@@ -263,6 +239,7 @@ bindings-check:
 	$(MAKE) --no-print-directory bindings BINDINGS_DIR="$$out/bindings" && \
 	diff -r "$(BINDINGS_DIR)" "$$out/bindings" || { echo "Run 'make bindings' and commit the result."; exit 1; }
 
+.PHONY: build-desktop
 build-desktop: frontend | $(DIST)
 	@echo "Building the desktop app without packaging it -> $(DIST)/manifold-desktop"
 	CGO_LDFLAGS="$(DESKTOP_CGO_LDFLAGS)" go build -tags "$(FORGE_BUILD_TAGS),production" -ldflags "-w -s" -o $(DIST)/manifold-desktop ./cmd/manifold-desktop

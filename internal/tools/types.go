@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
+	"sync"
 
 	"manifold/internal/durable"
 	"manifold/internal/llm"
@@ -127,6 +129,7 @@ func NestedToolDispatcherFromContext(ctx context.Context) NestedToolDispatcher {
 }
 
 type defaultRegistry struct {
+	mu      sync.RWMutex
 	byName  map[string]Tool
 	origins map[string]ToolOrigin
 	order   []string
@@ -209,24 +212,34 @@ func ToolTitle(reg Registry, name string) string {
 
 func (r *defaultRegistry) Register(t Tool) {
 	name := normalizeToolName(t.Name())
+	var origin ToolOrigin
+	if provider, ok := t.(ToolOriginProvider); ok {
+		origin = provider.ToolOrigin()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if _, exists := r.byName[name]; !exists {
 		r.order = append(r.order, name)
 	}
 	r.byName[name] = t
-	if provider, ok := t.(ToolOriginProvider); ok {
-		r.origins[name] = provider.ToolOrigin()
-	} else {
-		delete(r.origins, name)
-	}
+	r.origins[name] = origin
 }
 
 func (r *defaultRegistry) ToolOrigin(name string) ToolOrigin {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	return r.origins[normalizeToolName(name)]
+}
+
+func (r *defaultRegistry) lookup(name string) Tool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.byName[name]
 }
 
 func (r *defaultRegistry) ToolTitle(name string) string {
 	name = normalizeToolName(name)
-	tool := r.byName[name]
+	tool := r.lookup(name)
 	if tool == nil {
 		return ""
 	}
@@ -235,32 +248,37 @@ func (r *defaultRegistry) ToolTitle(name string) string {
 
 func (r *defaultRegistry) Unregister(name string) {
 	name = normalizeToolName(name)
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if _, exists := r.byName[name]; exists {
 		delete(r.byName, name)
 		delete(r.origins, name)
-		// Rebuild order slice to remove the name
-		newOrder := make([]string, 0, len(r.order)-1)
-		for _, n := range r.order {
-			if n != name {
-				newOrder = append(newOrder, n)
-			}
-		}
-		r.order = newOrder
+		r.order = slices.DeleteFunc(r.order, func(entry string) bool { return entry == name })
 	}
 }
 
+// A refresh can replace or remove tools as the client asks for schemas.
+// Capture one generation, then call tool code without holding the lock.
 func (r *defaultRegistry) Schemas() []llm.ToolSchema {
 	const maxToolSchemas = 1000
+	type entry struct {
+		name string
+		tool Tool
+	}
+	r.mu.RLock()
 	total := len(r.order)
-	n := total
-	if n > maxToolSchemas {
-		n = maxToolSchemas
+	n := min(total, maxToolSchemas)
+	snapshot := make([]entry, n)
+	for i, name := range r.order[:n] {
+		snapshot[i] = entry{name, r.byName[name]}
+	}
+	r.mu.RUnlock()
+	if total > n {
 		observability.LoggerWithTrace(context.Background()).Warn().Int("total", total).Int("using", n).Msg("tool_schemas_trimmed_for_model_limit")
 	}
 	out := make([]llm.ToolSchema, 0, n)
-	for i := 0; i < n; i++ {
-		name := r.order[i]
-		t := r.byName[name]
+	for _, item := range snapshot {
+		name, t := item.name, item.tool
 		schema := t.JSONSchema()
 		schema = EnsureToolSchemaTitle(schema, name)
 		// Browser requests have a strict tagged schema and cannot forward WARPP output.
@@ -327,7 +345,7 @@ func (f *filteredRegistry) Dispatch(ctx context.Context, name string, raw json.R
 
 func (r *defaultRegistry) Dispatch(ctx context.Context, name string, raw json.RawMessage) ([]byte, error) {
 	name = normalizeToolName(name)
-	t := r.byName[name]
+	t := r.lookup(name)
 	if t == nil {
 		observability.LoggerWithTrace(ctx).Error().Str("tool", name).Msg("tool_not_found")
 		return []byte(`{"error":"tool not found"}`), nil

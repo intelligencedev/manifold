@@ -1,6 +1,9 @@
 package config
 
-import "strings"
+import (
+	"manifold/internal/profile"
+	"strings"
+)
 
 func applyHarnessDefaults(cfg *Config) {
 	applyHarnessConfigDefaults(&cfg.Harness)
@@ -99,10 +102,30 @@ func googleContextCacheConfigured(cfg GoogleContextCacheConfig) bool {
 }
 
 func applySummaryDefaults(cfg *Config) {
+	explicit := cfg.Summary.LLMClient
 	syncSummarySettingsDefaults(cfg)
 	applySummaryOpenAIDefaults(cfg)
 	applySummaryAnthropicDefaults(cfg)
 	applySummaryGoogleDefaults(cfg)
+	if profile.DesktopActive() {
+		// The legacy loader fills all provider blocks. Keep inherited credentials
+		// and request options only for the active, identical chat destination.
+		s := &cfg.Summary.LLMClient
+		inherit := cfg.Summary.APIKeySecret == "" && NormalizeProvider(s.Provider) == NormalizeProvider(cfg.LLMClient.Provider) && s.ActiveBaseURL() == cfg.LLMClient.ActiveBaseURL()
+		if !inherit || s.Backend() != "openai" {
+			s.OpenAI.APIKey = explicit.OpenAI.APIKey
+			s.OpenAI.ExtraHeaders = explicit.OpenAI.ExtraHeaders
+			s.OpenAI.ExtraParams = explicit.OpenAI.ExtraParams
+		}
+		if !inherit || s.Backend() != "anthropic" {
+			s.Anthropic.APIKey = explicit.Anthropic.APIKey
+			s.Anthropic.ExtraParams = explicit.Anthropic.ExtraParams
+		}
+		if !inherit || s.Backend() != "google" {
+			s.Google.APIKey = explicit.Google.APIKey
+			s.Google.ExtraParams = explicit.Google.ExtraParams
+		}
+	}
 	syncSummaryModelAliases(cfg)
 }
 

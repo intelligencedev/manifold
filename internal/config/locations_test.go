@@ -31,6 +31,16 @@ func TestDesktopStorageSelection(t *testing.T) {
 	cfg, err := Load()
 	require.NoError(t, err)
 	require.Zero(t, cfg.ImageTool)
+	cfg.LLMClient = LLMClientConfig{Provider: "openai", OpenAI: OpenAIConfig{BaseURL: "https://primary.example/v1", APIKey: "primary", ExtraHeaders: map[string]string{"Private": "secret"}, ExtraParams: map[string]any{"private": "param"}}}
+	cfg.Summary.LLMClient = LLMClientConfig{Provider: "openai", OpenAI: OpenAIConfig{BaseURL: "https://summary.example/v1"}}
+	applySummaryDefaults(&cfg)
+	require.Empty(t, cfg.Summary.LLMClient.ActiveAPIKey())
+	require.Empty(t, cfg.Summary.LLMClient.OpenAI.ExtraHeaders)
+	require.Empty(t, cfg.Summary.LLMClient.OpenAI.ExtraParams)
+	cfg.Summary.LLMClient = LLMClientConfig{}
+	cfg.LLMClient.OpenAI.SummaryBaseURL = ""
+	applySummaryDefaults(&cfg)
+	require.Equal(t, "primary", cfg.Summary.LLMClient.ActiveAPIKey())
 	require.Equal(t, path, cfg.Databases.SQLite.Path)
 	require.Equal(t, loc.Workdir, cfg.Workdir)
 	original, err := ConfiguredDatabase()

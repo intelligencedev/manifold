@@ -32,6 +32,7 @@ import (
 	"manifold/internal/playground/provider"
 	playgroundregistry "manifold/internal/playground/registry"
 	"manifold/internal/playground/worker"
+	"manifold/internal/profile"
 	"manifold/internal/projects"
 	"manifold/internal/providerauth"
 	ragreranker "manifold/internal/rag/reranker"
@@ -88,7 +89,14 @@ func buildDatabaseDeps(ctx context.Context, cfg *config.Config, httpClient *http
 	resolveZeroMemAPIKey(ctx, mgr.NamedSecrets, cfg)
 	// The summary client captures its key when built, so resolve its secret
 	// (which needs the database) first.
+	if profile.DesktopActive() && cfg.Summary.APIKeySecret != "" {
+		cfg.Summary.LLMClient.SetActiveAPIKey("")
+	}
 	resolveSummaryAPIKey(ctx, mgr.NamedSecrets, cfg)
+	if profile.DesktopActive() && cfg.Summary.APIKeySecret != "" && cfg.Summary.LLMClient.ActiveAPIKey() == "" {
+		// A missing optional credential must not prevent the user opening Settings to repair it.
+		cfg.Summary.Enabled, cfg.SummaryEnabled = false, false
+	}
 	summaryLLM, summaryModel, err := buildSummaryLLMWithAuth(cfg, httpClient, providerAuth)
 	if err != nil {
 		return appStartupDeps{}, fmt.Errorf("build summary llm provider: %w", err)

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -236,4 +237,57 @@ func TestDesktopToolDefaults(t *testing.T) {
 	require.Equal(t, next.CodeQA.AllowedCommands, cfg.CodeQA.AllowedCommands)
 	require.Equal(t, 2, cfg.CodeQA.MaxGateParallelism)
 	require.True(t, cfg.CodeQA.Enabled)
+}
+
+func TestDesktopSummaryBoundary(t *testing.T) {
+	a, send := preferenceFixture(t)
+	primary := config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{BaseURL: "https://chat.example/v1", Model: "primary", APIKey: "primary-key", ExtraHeaders: map[string]string{"X-Private": "primary-header"}}}
+	a.cfg.LLMClient = primary
+	seedDependentLLMClients(a.cfg)
+	a.namedSecretsStore = newTestSecretsStore(t, "SUMMARY_KEY", "summary-key")
+	send(`{"summaryEnabled":true}`, 400)
+	for _, edit := range []string{
+		`"summaryUrl":"https://user:pw@other.example"`,
+		`"summaryUrl":"http://other.example","summaryApiKeySecret":"SUMMARY_KEY"`,
+		`"summaryUrl":"https://other.example","summaryApiKeySecret":"missing","summaryEnabled":true`,
+		`"summaryPostCompactionPercent":120`,
+		`"summaryEnabled":true,"llmApiKey":"private"`,
+	} {
+		send(`{"settingsRevision":0,`+edit+`}`, 400)
+	}
+	const edit = `{"settingsRevision":0,"summaryUrl":"https://other.example/v1","summaryModel":"compact","summaryApiKeySecret":"SUMMARY_KEY","summaryEnabled":true,"summaryMinKeepLastMessages":3}`
+	send(edit, 200)
+	require.Equal(t, "summary-key", a.cfg.Summary.LLMClient.ActiveAPIKey())
+	require.Empty(t, a.cfg.Summary.LLMClient.OpenAI.ExtraHeaders)
+	require.Equal(t, "primary-key", a.cfg.LLMClient.ActiveAPIKey())
+	send(`{"settingsRevision":0,"summaryEnabled":false}`, 409)
+	d := a.desktopSettings
+	raw, err := os.ReadFile(filepath.Join(d.dir, settingsName))
+	require.NoError(t, err)
+	for _, needle := range []string{"primary-key", "primary-header", "summary-key"} {
+		require.NotContains(t, string(raw), needle)
+	}
+	fresh := desktopSettings{dir: d.dir, keys: d.keys}
+	cfg := config.Config{LLMClient: primary}
+	require.NoError(t, fresh.restore(&cfg))
+	require.Equal(t, "https://other.example/v1", cfg.Summary.LLMClient.ActiveBaseURL())
+	require.Equal(t, "compact", cfg.Summary.LLMClient.ActiveModel())
+	require.Equal(t, "SUMMARY_KEY", cfg.Summary.APIKeySecret)
+	require.Empty(t, cfg.Summary.LLMClient.ActiveAPIKey())
+	require.Equal(t, 3, cfg.Summary.MinKeepLastMessages)
+	send(`{"settingsRevision":1,"summaryUrl":"https://third.example/v1"}`, 400)
+	send(`{"settingsRevision":1,"summaryUrl":"https://chat.example/v1","summaryModel":"primary","summaryApiKeySecret":""}`, 200)
+	require.Equal(t, "primary-key", a.cfg.Summary.LLMClient.ActiveAPIKey())
+	cfg.LLMClient.SetActiveModel("new-primary")
+	require.NoError(t, fresh.restore(&cfg))
+	require.Equal(t, "new-primary", cfg.Summary.LLMClient.ActiveModel())
+}
+
+func TestRejectUnreadablePreferenceBeforePublication(t *testing.T) {
+	a, _ := preferenceFixture(t)
+	d := a.desktopSettings
+	require.ErrorIs(t, d.commitPreferences(0, func(next *settingsDocument) { next.LogLevel = "not-valid" }), errSetupInvalid)
+	require.NoFileExists(t, filepath.Join(d.dir, settingsName))
+	require.NoFileExists(t, filepath.Join(d.dir, pendingSettingsName))
+	require.Zero(t, d.current.Revision)
 }

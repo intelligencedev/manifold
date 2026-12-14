@@ -60,11 +60,11 @@ func runtimeEdit(current config.RuntimePreferences, patch map[string]any) (confi
 	return current, validRuntime(current)
 }
 
-var imageCredentialName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.@-]{0,127}$`)
+var credentialNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.@-]{0,127}$`)
 
 func validRuntime(current config.RuntimePreferences) bool {
 	if v := current.ImageTool; v != nil {
-		if !validCredentialDestination(v.BaseURL, v.APIKeySecret) || v.APIKeySecret != "" && !imageCredentialName.MatchString(v.APIKeySecret) {
+		if !validCredentialDestination(v.BaseURL, v.APIKeySecret) || v.APIKeySecret != "" && !credentialNamePattern.MatchString(v.APIKeySecret) {
 			return false
 		}
 	}

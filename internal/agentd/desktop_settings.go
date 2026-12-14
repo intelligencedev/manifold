@@ -46,6 +46,7 @@ type desktopSettings struct {
 }
 
 type settingsDocument struct {
+	Summary        *summaryPreferences       `json:"summary,omitempty"`
 	Runtime        config.RuntimePreferences `json:"runtime,omitzero"`
 	Prompts        *promptPreferences        `json:"prompts,omitempty"`
 	Decisions      *config.DecisionsConfig   `json:"decisions,omitempty"`
@@ -262,6 +263,9 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 			}
 			d.managed.Store(true)
 		}
+		if active.Summary != nil {
+			active.Summary.apply(cfg)
+		}
 		d.current = active
 		return nil
 	}
@@ -300,6 +304,9 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 	}
 	if cfg.Summary.APIKeySecret == "" && (cfg.Summary.LLMClient.Provider == "" || inherits) {
 		seedDependentLLMClients(cfg)
+	}
+	if active.Summary != nil {
+		active.Summary.apply(cfg)
 	}
 	d.current = active
 	d.managed.Store(true)

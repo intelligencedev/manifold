@@ -358,6 +358,7 @@
               <input
                 id="summary-url"
                 v-model="agentdSettings.summaryUrl"
+                @input="clearSummaryCredential"
                 type="url"
                 class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
               />
@@ -2288,7 +2289,7 @@ const summaryProviderOptions = computed(() => {
 
 const summarySecretOptions = computed(() => {
   const options = [
-    { id: "", label: "None (use primary provider key)", value: "" },
+    { id: "", label: "None (same provider and URL only)", value: "" },
     ...namedSecrets.value
       .filter((secret) => secret.name)
       .map((secret) => ({
@@ -2313,7 +2314,7 @@ const summarySecretOptions = computed(() => {
 
 const summaryCredentialStatus = computed(() => {
   const selected = (agentdSettings.value.summaryApiKeySecret || "").trim();
-  if (!selected) return "Inherits the primary provider's key";
+  if (!selected) return "Uses chat credentials only for the same provider and URL";
   return namedSecrets.value.some((secret) => secret.name === selected)
     ? `Using secret “${selected}”`
     : `Missing secret “${selected}”`;
@@ -2322,9 +2323,14 @@ const summaryCredentialStatus = computed(() => {
 // onSummaryProviderChange fills the endpoint with the new provider's default,
 // as the specialist editor does, so switching providers does not keep sending
 // requests to the previous provider's URL.
+function clearSummaryCredential() {
+  if (appHost === "desktop") agentdSettings.value.summaryApiKeySecret = "";
+}
+
 function onSummaryProviderChange(provider: string) {
+  clearSummaryCredential();
   const baseURL = providerDefaults.value?.[provider]?.baseURL;
-  if (baseURL) agentdSettings.value.summaryUrl = baseURL;
+  if (baseURL || appHost === "desktop") agentdSettings.value.summaryUrl = baseURL ?? "";
 }
 
 async function loadProviderDefaults() {

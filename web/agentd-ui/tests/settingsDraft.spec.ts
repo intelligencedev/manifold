@@ -158,3 +158,25 @@ it.each(["models", "archaeology", "harness", "skillState"])(
     scope.stop();
   },
 );
+
+it("isolates summary changes and binds the credential to the provider", async () => {
+  const { scope, model } = await fixture();
+  model.agentdSettings.value.summaryUrl = "https://summary.example/v1";
+  model.agentdSettings.value.summaryModel = "compact";
+  model.agentdSettings.value.lexMinifyEnabled = true;
+  api.updateAgentdSettings.mockResolvedValueOnce({
+    settingsRevision: 5,
+    summaryUrl: "https://summary.example/v1",
+    summaryModel: "compact",
+  });
+  await model.saveAgentdSettings();
+  expect(api.updateAgentdSettings).toHaveBeenLastCalledWith({
+    settingsRevision: 4,
+    summaryModel: "compact",
+    summaryUrl: "https://summary.example/v1",
+    summaryApiKeySecret: "",
+  });
+  expect(model.agentdSettings.value.lexMinifyEnabled).toBe(true);
+  expect(model.agentdSuccess.value).toContain("unsaved");
+  scope.stop();
+});

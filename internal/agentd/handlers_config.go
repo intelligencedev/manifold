@@ -313,6 +313,10 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			a.saveDesktopPrompts(w, r, rawPayload, payload.SettingsRevision)
 			return
 		}
+		if summaryEdit(rawPayload) {
+			a.saveDesktopSummary(w, r, rawPayload, payload.SettingsRevision)
+			return
+		}
 		if patchContains(payload.ConfigPatch, "models", "harness", "skillstate", "archaeology", "imagetool", "tooldefaults", "codeqa") {
 			if desktopEditAllowed(w, r, a.singleUser, rawPayload, "configPatch") {
 				a.saveRuntimePanel(w, payload.ConfigPatch, payload.SettingsRevision)

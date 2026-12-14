@@ -193,6 +193,26 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
           { ...saved, ...prompts },
         );
       }
+      const summaryKeys = Object.keys(edited).filter(
+        (key) => key.startsWith("summary") && key !== "summaryTokenBudget",
+      ) as (keyof AgentdSettings)[];
+      if (summaryKeys.length) {
+        const summary: Partial<AgentdSettings> = Object.fromEntries(
+          summaryKeys.map((key) => [key, edited[key]]),
+        );
+        if ("summaryUrl" in summary || "summaryProvider" in summary) {
+          summary.summaryApiKeySecret = payload.summaryApiKeySecret || "";
+        }
+        const pending = Object.keys(edited).some(
+          (key) => !key.startsWith("summary"),
+        );
+        return persist(
+          { ...summary, settingsRevision: saved.settingsRevision },
+          "Summarization saved and active." +
+            (pending ? " Other edits are still unsaved." : ""),
+          { ...saved, ...summary },
+        );
+      }
     }
     const changes: Partial<AgentdSettings> =
       Object.keys(edited).length === 1 && "summaryInstructions" in edited
@@ -210,6 +230,10 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
       delete changes.otelExporterOtlpEndpoint;
       delete changes.otelServiceName;
       delete changes.environment;
+      for (const key of Object.keys(changes) as (keyof AgentdSettings)[]) {
+        if (key.startsWith("summary") || key.startsWith("openaiSummary"))
+          delete changes[key];
+      }
       delete changes.serviceVersion;
     }
     delete changes.serverConfig;

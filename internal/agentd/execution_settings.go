@@ -55,6 +55,9 @@ func (doc settingsDocument) validExecution() bool {
 	if doc.LogLevel != "" && !validLogLevel(doc.LogLevel) {
 		return false
 	}
+	if doc.Summary != nil && !doc.Summary.valid() {
+		return false
+	}
 	if !validRuntime(doc.Runtime) {
 		return false
 	}
@@ -79,7 +82,7 @@ func (doc settingsDocument) validExecution() bool {
 	// A pre-onboarding revision must have a reason to exist.
 	return doc.Primary == (verifiedProvider{}) && (doc.Disconnected ||
 		doc.LogLevel != "" || doc.Execution.valid() || doc.Embedding.Endpoint != "" ||
-		doc.Runtime != (config.RuntimePreferences{}) || doc.Prompts != nil || doc.Decisions != nil || doc.Memory != nil || doc.Prices != nil || doc.Speech != nil || doc.Transcription != nil || doc.Chrome != nil)
+		doc.Summary != nil || doc.Runtime != (config.RuntimePreferences{}) || doc.Prompts != nil || doc.Decisions != nil || doc.Memory != nil || doc.Prices != nil || doc.Speech != nil || doc.Transcription != nil || doc.Chrome != nil)
 }
 
 func (d *desktopSettings) commitExecution(expected uint64, prefs executionPreferences) error {
@@ -113,6 +116,10 @@ func (d *desktopSettings) commitPreferences(expected uint64, edit func(*settings
 	next.Revision++
 
 	next.BeforeSetup = next.Primary.Provider == ""
+	// Apply the same invariants as startup before touching the rollback journal.
+	if !next.validExecution() || !next.validImport() {
+		return errSetupInvalid
+	}
 	// Only a displaced rollback revision can own credentials we may retire.
 	if previous.Primary.Provider != "" {
 		// After disconnect there is no staged key. The displaced rollback

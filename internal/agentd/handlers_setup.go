@@ -13,6 +13,7 @@ import (
 	"manifold/internal/agentd/onboarding"
 	"manifold/internal/config"
 	"manifold/internal/credentials"
+	"manifold/internal/llm"
 	"manifold/internal/providerauth"
 	"manifold/internal/signals"
 )
@@ -204,6 +205,16 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 	}
 	applyProviderDefaultExtraParams(&draft, provider)
 	seedDependentLLMClients(&draft)
+	if a.desktopSettings != nil {
+		if selected := a.desktopSettings.current.Summary; selected != nil {
+			selected.apply(&draft)
+			if !a.resolveSummarySelection(ctx, &draft) && draft.Summary.Enabled {
+				return errSetupInvalid
+			}
+		} else if a.cfg.Summary.APIKeySecret != "" {
+			draft.Summary.LLMClient = a.cfg.Summary.LLMClient
+		}
+	}
 
 	if req.MemoryEnabled != nil {
 		draft.Memory.Enabled = *req.MemoryEnabled
@@ -246,6 +257,15 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 			return errors.New("could not prepare the selected provider")
 		}
 		next, connection = built, health
+	}
+	var summary llm.Provider
+	var summaryModel string
+	if a.desktopSettings != nil && draft.Summary.Enabled {
+		var buildErr error
+		summary, summaryModel, buildErr = buildSummaryLLMWithAuth(&draft, a.httpClient, a.providerAuth)
+		if buildErr != nil {
+			return errSetupInvalid
+		}
 	}
 	trace := signals.Correlation{Operation: signals.OperationSetup}.ChildSpan()
 	if a.singleUser {
@@ -291,6 +311,11 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 		if a.engine != nil {
 			a.engine.LLM = next
 			a.engine.Model = resolveLLMClientModel(draft.LLMClient)
+		}
+	}
+	if a.desktopSettings != nil && draft.Summary.Enabled {
+		if err := a.refreshSummaryRuntime(summary, summaryModel); err != nil {
+			return errSetupSave
 		}
 	}
 	a.recordSetupStep(ctx, trace, signals.StepActivation, start, nil)

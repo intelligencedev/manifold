@@ -45,6 +45,13 @@ type CompleteRequest struct {
 	OAuth            bool   `json:"oauth,omitempty"`
 }
 
+// Snapshot is the committed configuration and its last observed availability.
+type Snapshot struct {
+	Config                    *config.Config
+	Ready, Verified, Degraded bool
+	Revision                  uint64
+}
+
 // Deps contains the narrow composition-root callbacks needed by the setup
 // handlers. Config mutation and prompt seeding remain outside this package.
 type Deps struct {
@@ -58,7 +65,8 @@ type Deps struct {
 	RequireUserID func(*http.Request) (int64, error)
 	ApplyComplete func(context.Context, CompleteRequest) error
 	SeedPrompt    func(context.Context, int64) error
-	Snapshot      func() (*config.Config, bool, uint64, bool)
+	Verifying     func() bool
+	Snapshot      func() Snapshot
 }
 
 // StatusHandler returns the GET-only setup status handler.
@@ -129,10 +137,14 @@ func CompleteHandler(deps Deps) http.HandlerFunc {
 }
 
 func setupStatus(deps Deps) StatusResponse {
-	var ready, verified bool
+	if deps.Verifying != nil && deps.Verifying() {
+		return StatusResponse{State: "verifying"}
+	}
+	var ready, verified, degraded bool
 	var revision uint64
 	if deps.Snapshot != nil {
-		deps.Config, ready, revision, verified = deps.Snapshot()
+		s := deps.Snapshot()
+		deps.Config, ready, revision, verified, degraded = s.Config, s.Ready, s.Revision, s.Verified, s.Degraded
 	} else {
 		ready = config.HasPrimaryLLMCredentials(deps.Config)
 	}
@@ -149,6 +161,9 @@ func setupStatus(deps Deps) StatusResponse {
 	state := "needs_setup"
 	if ready {
 		state = "ready"
+		if degraded {
+			state = "degraded"
+		}
 	} else if verified {
 		state = "repair_required"
 	}

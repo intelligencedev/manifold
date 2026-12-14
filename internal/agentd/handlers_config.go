@@ -421,8 +421,9 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := a.llm
+	connection := a.primaryConnection
 	if a.httpClient != nil {
-		next, err = a.buildProvider(draft.LLMClient)
+		next, connection, err = buildPrimary(draft.LLMClient, a.httpClient, a.providerAuth)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("could not prepare the selected provider"))
 			return
@@ -488,7 +489,7 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 	a.refreshLexMinifyRuntime()
 	a.refreshToolOutputRuntime()
 	if a.httpClient != nil {
-		a.llm = next
+		a.llm, a.primaryConnection = next, connection
 		if a.engine != nil {
 			a.engine.LLM = next
 			a.engine.Model = resolveLLMClientModel(draft.LLMClient)

@@ -22,7 +22,6 @@ import (
 	"manifold/internal/fleet"
 	"manifold/internal/httpapi"
 	llmpkg "manifold/internal/llm"
-	llmproviders "manifold/internal/llm/providers"
 	"manifold/internal/observability"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/playground"
@@ -45,6 +44,7 @@ import (
 )
 
 type appStartupDeps struct {
+	connection      *primaryConnection
 	httpClient      *http.Client
 	llm             llmpkg.Provider
 	summaryLLM      llmpkg.Provider
@@ -59,7 +59,7 @@ type appStartupDeps struct {
 func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *providerauth.Manager, accessToken string) (appStartupDeps, error) {
 	httpClient := observability.NewHTTPClient(nil)
 	llmpkg.ConfigureLocalBuffers(cfg.Obs.Local.MaxTraces, cfg.Obs.Local.MaxSpansPerTrace)
-	llm, err := llmproviders.BuildWithAuth(cfg.LLMClient, httpClient, providerAuth)
+	llm, connection, err := buildPrimary(cfg.LLMClient, httpClient, providerAuth)
 	if err != nil {
 		return appStartupDeps{}, fmt.Errorf("build llm provider: %w", err)
 	}
@@ -72,6 +72,7 @@ func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *prov
 		mgr.Close()
 		return appStartupDeps{}, err
 	}
+	deps.connection = connection
 	return deps, nil
 }
 

@@ -399,7 +399,7 @@ func (a *app) configureOrchestrator(ctx context.Context, sp persist.Specialist, 
 	// change what the running engine uses.
 	draft := *a.cfg
 	provider := specialists.ApplyOrchestratorConfig(&draft, resolved)
-	llm, err := a.buildProvider(draft.LLMClient)
+	llm, connection, err := buildPrimary(draft.LLMClient, a.httpClient, a.providerAuth)
 	if err != nil {
 		return err
 	}
@@ -429,7 +429,7 @@ func (a *app) configureOrchestrator(ctx context.Context, sp persist.Specialist, 
 		}
 	}
 	specialists.ApplyOrchestratorConfig(a.cfg, resolved)
-	a.llm = llm
+	a.llm, a.primaryConnection = llm, connection
 	a.engine.LLM = llm
 	a.engine.Model = a.orchestratorModel(provider, sp.Model)
 	a.engine.HarnessEnabled = a.cfg.Harness.Enabled

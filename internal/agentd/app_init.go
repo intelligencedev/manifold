@@ -21,6 +21,7 @@ func newApp(ctx context.Context, cfg *config.Config, providerAuth *providerauth.
 	}
 	app := newAppShell(startup.shellDeps(cfg))
 	app.desktopSettings = profile
+	app.primaryConnection = startup.connection
 	startup.tooling.speech.app.Store(app)
 	app.stopRuntime = cancel
 	app.recorder = signals.RecorderFrom(ctx)

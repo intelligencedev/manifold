@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/agent"
+	"manifold/internal/llm"
 	"manifold/internal/signals"
 	"manifold/internal/signals/signalstest"
 )
@@ -292,4 +294,112 @@ func TestDesktopVerifiedRevisionAndRelaunch(t *testing.T) {
 	require.NotContains(t, string(raw), "fixture-secret")
 	require.Equal(t, "second", fresh.cfg.LLMClient.ActiveModel())
 	require.Equal(t, "fixture-secret", fresh.cfg.LLMClient.ActiveAPIKey())
+}
+
+func TestSetupStatusTracksOnlyThePublishedConnection(t *testing.T) {
+	t.Parallel()
+	a, _, mux := newSetupApp(t)
+	a.singleUser = true
+	a.desktopSettings, a.primaryCredentialStore = profileFixture(t)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(started)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost {
+			fmt.Fprint(w, `{"id":"local","model":"primary","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+			return
+		}
+		if r.URL.Path == "/offline" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"id":"primary"},{"id":"replacement"}]}`)
+	}))
+	defer server.Close()
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	defer unblock()
+	a.httpClient = server.Client()
+	handler := a.setupStatusHandler()
+	check := func(want string, ready bool) {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		handler(rr, httptest.NewRequest(http.MethodGet, "/api/setup/status", nil))
+		var status setupStatusResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &status))
+		require.Equal(t, want, status.State)
+		require.Equal(t, ready, status.Ready)
+		require.Equal(t, ready, status.Verified)
+	}
+	submit := func(model string, rev int) *httptest.ResponseRecorder {
+		return postSetup(t, mux, fmt.Sprintf(`{"provider":"local","baseUrl":%q,"model":%q,"expectedRevision":%d}`, server.URL, model, rev))
+	}
+	check("needs_setup", false)
+	require.Zero(t, calls.Load())
+	result := make(chan *httptest.ResponseRecorder, 1)
+	go func() { result <- submit("primary", 0) }()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("verification did not start")
+	}
+	check("verifying", false)
+	unblock()
+	rr := <-result
+	require.Equal(t, 200, rr.Code, rr.Body.String())
+	check("ready", true)
+	require.Equal(t, int32(1), calls.Load())
+	old := a.primaryConnection
+	fail := func() {
+		resp, err := (&http.Client{Transport: old}).Get(server.URL + "/offline")
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+	}
+	fail()
+	check("degraded", true)
+	reply, err := a.llm.Chat(t.Context(), []llm.Message{{Role: "user", Content: "local fixture"}}, nil, "primary")
+	require.NoError(t, err)
+	require.Equal(t, "ok", reply.Content)
+	check("ready", true)
+	require.Equal(t, 200, submit("replacement", 1).Code)
+	fail()
+	check("ready", true)
+	require.NotSame(t, old, a.primaryConnection)
+}
+
+func TestConnectionIgnoresCancellation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		code     int
+		err      error
+		degraded bool
+	}{
+		{0, context.Canceled, false}, {0, context.DeadlineExceeded, true}, {429, nil, true}, {408, nil, true}, {503, nil, true}, {400, nil, false}, {200, nil, false},
+	} {
+		c := &primaryConnection{base: connectionTestTransport{code: tc.code, err: tc.err}}
+		_, err := c.RoundTrip(httptest.NewRequest(http.MethodPost, "/", nil))
+		require.ErrorIs(t, err, tc.err)
+		require.Equal(t, tc.degraded, c.degraded.Load())
+	}
+}
+
+type connectionTestTransport struct {
+	code int
+	err  error
+}
+
+func (t connectionTestTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	if t.err != nil {
+		return nil, t.err
+	}
+	return &http.Response{StatusCode: t.code, Body: http.NoBody}, nil
 }

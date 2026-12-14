@@ -136,7 +136,7 @@ func (a *app) saveProviderOptions(w http.ResponseWriter, revision uint64, patch 
 		writeError(w, 400, err)
 		return
 	}
-	next, err := a.buildProvider(candidate)
+	next, connection, err := buildPrimary(candidate, a.httpClient, a.providerAuth)
 	if err != nil {
 		writeError(w, 400, errors.New("Could not prepare this provider."))
 		return
@@ -146,7 +146,7 @@ func (a *app) saveProviderOptions(w http.ResponseWriter, revision uint64, patch 
 		return
 	}
 	a.cfg.LLMClient = candidate
-	a.llm = next
+	a.llm, a.primaryConnection = next, connection
 	if a.engine != nil {
 		a.engine.LLM = next
 	}

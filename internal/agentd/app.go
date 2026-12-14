@@ -63,6 +63,8 @@ type app struct {
 	chatTerminals           *ChatTerminals
 	chatProjectMu           sync.Mutex
 	settingsMu              sync.Mutex
+	primaryConnection       *primaryConnection
+	verifyingSetup          atomic.Bool
 	desktopSettings         *desktopSettings
 	summaryInstructions     atomic.Pointer[string]
 	ttsOverride             atomic.Pointer[config.TTSConfig]

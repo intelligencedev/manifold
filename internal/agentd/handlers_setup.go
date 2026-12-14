@@ -43,7 +43,8 @@ func (a *app) setupHandlerDeps() onboarding.Deps {
 		Desktop:     a.singleUser,
 		ListenAddr:  a.listenAddr,
 		PublicURL:   a.publicURL,
-		Snapshot: func() (*config.Config, bool, uint64, bool) {
+		Verifying:   a.verifyingSetup.Load,
+		Snapshot: func() onboarding.Snapshot {
 			a.settingsMu.Lock()
 			defer a.settingsMu.Unlock()
 			snapshot := *a.cfg
@@ -52,7 +53,7 @@ func (a *app) setupHandlerDeps() onboarding.Deps {
 			}
 			ready := a.hasPrimaryCredential()
 			if a.desktopSettings == nil {
-				return &snapshot, ready, 0, false
+				return onboarding.Snapshot{Config: &snapshot, Ready: ready}
 			}
 			doc := a.desktopSettings.current
 			verified := doc.Revision != 0 && !doc.BeforeSetup
@@ -63,7 +64,7 @@ func (a *app) setupHandlerDeps() onboarding.Deps {
 				snapshot.LLMClient.SetActiveBaseURL(doc.Primary.Endpoint)
 				snapshot.LLMClient.SetActiveModel(doc.Primary.Model)
 			}
-			return &snapshot, ready, doc.Revision, verified
+			return onboarding.Snapshot{Config: &snapshot, Ready: ready, Revision: doc.Revision, Verified: verified, Degraded: a.primaryConnection != nil && a.primaryConnection.degraded.Load()}
 		},
 		ResolveModel:  resolveLLMClientModel,
 		RequireUserID: a.requireUserID,
@@ -231,15 +232,18 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 		return errStaleRevision
 	}
 	next := a.llm
+	connection := a.primaryConnection
 	if a.httpClient != nil {
-		built, err := a.buildProvider(draft.LLMClient)
+		built, health, err := buildPrimary(draft.LLMClient, a.httpClient, a.providerAuth)
 		if err != nil {
 			return errors.New("could not prepare the selected provider")
 		}
-		next = built
+		next, connection = built, health
 	}
 	trace := signals.Correlation{Operation: signals.OperationSetup}.ChildSpan()
 	if a.singleUser {
+		a.verifyingSetup.Store(true)
+		defer a.verifyingSetup.Store(false)
 		if err := a.verifySetup(ctx, trace, draft.LLMClient, req.AllowInference); err != nil {
 			return err
 		}
@@ -276,7 +280,7 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 		a.cfg.Magma.Enabled = draft.Magma.Enabled
 	}
 	if a.httpClient != nil {
-		a.llm = next
+		a.llm, a.primaryConnection = next, connection
 		if a.engine != nil {
 			a.engine.LLM = next
 			a.engine.Model = resolveLLMClientModel(draft.LLMClient)

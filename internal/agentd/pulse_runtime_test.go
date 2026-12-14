@@ -427,7 +427,8 @@ func TestPulseOccurrenceIdentity(t *testing.T) {
 		if got := key(now.AddDate(0, 0, 1)); (got == first) != (task.ID == "once") {
 			t.Errorf("wrong next occurrence for %s", task.ID)
 		}
-		if pulseRunIdempotencyKey(pulseRunReasonManual, "one", "target", task, now) == pulseRunIdempotencyKey(pulseRunReasonManual, "one", "target", task, now) {
+		manual := pulseRunIdempotencyKey(pulseRunReasonManual, "one", "target", task, now)
+		if manual == pulseRunIdempotencyKey(pulseRunReasonManual, "one", "target", task, now) {
 			t.Fatal("different manual requests collapsed")
 		}
 	}

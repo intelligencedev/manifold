@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/vue";
 import { flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SettingsView from "@/views/SettingsView.vue";
-import { resetNative, StorageCheck } from "../support/native";
+import { resetNative, StorageCheck, Backups } from "../support/native";
 
 vi.mock("@/stores/theme", () => ({
   useThemeStore: () => ({ options: [], selection: "system" }),
@@ -146,4 +146,53 @@ it("omits the native action in the web fixture", async () => {
   render(SettingsView);
   await flushPromises();
   expect(screen.queryByRole("button", { name: "Workspace & data" })).toBeNull();
+});
+
+const profile = {
+  database: "/data/example.db",
+  workdir: "/projects",
+  freeBytes: 12345,
+  lowSpace: false,
+  pending: false,
+  canRollback: false,
+};
+it("picks folders and previews recovery without sending any paths to the bridge", async () => {
+  Backups.Status.mockResolvedValue(profile);
+  await openPanel();
+  await flushPromises();
+  expect(screen.getByText(profile.database)).toBeVisible();
+  Backups.Backup.mockResolvedValue(true);
+  await activate("Back Up Database…");
+  expect(Backups.Backup).toHaveBeenCalledWith();
+  expect(document.body).toHaveTextContent("Backup saved");
+  Backups.Restore.mockRejectedValueOnce(new Error("private-marker"))
+    .mockResolvedValueOnce(false)
+    .mockResolvedValue(true);
+  await activate("Preview Restore…");
+  expect(screen.getByRole("alert")).toHaveTextContent("original profile key");
+  expect(document.body).not.toHaveTextContent("private-marker");
+  await activate("Preview Restore…");
+  expect(screen.queryByRole("alert")).toBeNull();
+  Backups.Status.mockResolvedValue({
+    ...profile,
+    pending: true,
+    canRollback: true,
+  });
+  await activate("Preview Restore…");
+  expect(Backups.Restore).toHaveBeenCalledWith();
+  expect(document.body).toHaveTextContent("Quit and reopen");
+  Backups.Rollback.mockResolvedValue(true);
+  await activate("Use Previous Database…");
+  expect(Backups.Rollback).toHaveBeenCalledWith();
+  Backups.ChooseWorkspace.mockResolvedValue(true);
+  await activate("Choose Working Folder…");
+  expect(Backups.ChooseWorkspace).toHaveBeenCalledWith();
+});
+it("warns when a backup would exhaust the profile drive", async () => {
+  Backups.Status.mockResolvedValue({ ...profile, lowSpace: true });
+  await openPanel();
+  await flushPromises();
+  expect(button("Back Up Database…")).toBeDisabled();
+  expect(document.body).toHaveTextContent("Free up space");
+  expect(button("Check Storage")).toBeEnabled();
 });

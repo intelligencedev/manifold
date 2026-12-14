@@ -113,7 +113,10 @@
       </div>
 
       <DiagnosticsPanel v-if="activeSection === 'diagnostics'" />
-      <StorageCheckPanel v-if="activeSection === 'workspace'" />
+      <template v-if="activeSection === 'workspace'">
+ <BackupPanel />
+ <StorageCheckPanel />
+ </template>
 
       <!-- General (Application + high-level) -->
       <template v-if="activeSection === 'general'">
@@ -1927,6 +1930,7 @@ import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
 import ExecutionSettings from "@/components/settings/ExecutionSettings.vue";
 import DiagnosticsPanel from "@/components/settings/DiagnosticsPanel.vue";
+import BackupPanel from "@/components/settings/BackupPanel.vue";
 import StorageCheckPanel from "@/components/settings/StorageCheckPanel.vue";
 import TtsSettingsPanel from "@/components/settings/TtsSettingsPanel.vue";
 import { useTtsStore } from "@/stores/tts";

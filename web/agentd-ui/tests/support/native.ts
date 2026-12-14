@@ -54,6 +54,13 @@ export const Diagnostics = {
   Preview: vi.fn(),
   Save: vi.fn(),
 };
+export const Backups = {
+  Status: vi.fn(),
+  Backup: vi.fn(),
+  Restore: vi.fn(),
+  Rollback: vi.fn(),
+  ChooseWorkspace: vi.fn(),
+};
 export const StorageCheck = {
   CheckProfile: vi.fn(),
   CheckCopy: vi.fn(),
@@ -85,6 +92,7 @@ export function resetNative(host: "web" | "desktop") {
     MicrophonePermissions,
     ProjectMounts,
     Diagnostics,
+    Backups,
     StorageCheck,
     Streams,
   ];

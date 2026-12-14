@@ -197,3 +197,19 @@ func stringsOf[T ~string](values []T) []string {
 	}
 	return out
 }
+
+// ToolClass is a fixed family. Configured names never enter telemetry.
+type ToolClass string
+
+const (
+	ToolBrowser    ToolClass = "browser"
+	ToolFiles      ToolClass = "files"
+	ToolTerminal   ToolClass = "terminal"
+	ToolRetrieval  ToolClass = "retrieval"
+	ToolDelegation ToolClass = "delegation"
+	ToolOther      ToolClass = "other"
+)
+
+var toolClasses = []ToolClass{ToolBrowser, ToolFiles, ToolTerminal, ToolRetrieval, ToolDelegation, ToolOther}
+
+func (c ToolClass) Valid() bool { return slices.Contains(toolClasses, c) }

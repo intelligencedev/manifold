@@ -27,6 +27,9 @@ func Call(ctx context.Context, t Tool, raw json.RawMessage) (val any, err error)
 	if c := signals.CorrelationFrom(ctx); c.RunID != "" {
 		ctx = signals.WithCorrelation(ctx, c.ChildSpan())
 	}
+	if finish := observeDispatch(ctx, t); finish != nil {
+		defer func() { finish(err) }()
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			observability.LoggerWithTrace(ctx).Error().Str("tool", t.Name()).Interface("panic", r).Str("stack", string(debug.Stack())).Msg("tool_panic")

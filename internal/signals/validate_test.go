@@ -176,3 +176,10 @@ func TestValidateRequiresCatalogValues(t *testing.T) {
 		assert.Error(t, Validate(entry(Correlation{}, event)))
 	}
 }
+
+func TestToolClassAndDuration(t *testing.T) {
+	t.Parallel()
+	assert.NoError(t, Validate(entry(chatRun, ToolEnded{Class: ToolBrowser, Outcome: OutcomeSuccess})))
+	assert.Error(t, Validate(entry(chatRun, ToolEnded{Class: "custom-sensitive-name", Outcome: OutcomeSuccess})))
+	assert.Error(t, Validate(entry(chatRun, ToolEnded{Class: ToolFiles, Duration: -time.Second, Outcome: OutcomeSuccess})))
+}

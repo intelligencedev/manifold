@@ -63,7 +63,7 @@ func TestChatStreamSelfHostedRecoversFromTransientDialFailure(t *testing.T) {
 
 	handler := &testStreamHandler{}
 	rec := signalstest.New(t, nil)
-	err := client.ChatStream(llm.WithAttemptRecorder(t.Context(), rec), []llm.Message{{Role: "user", Content: "hi"}}, nil, "tess-4", handler)
+	err := client.ChatStream(signals.WithRecorder(t.Context(), rec), []llm.Message{{Role: "user", Content: "hi"}}, nil, "tess-4", handler)
 	if err != nil {
 		t.Fatalf("ChatStream() error = %v, want the transient dial failure to be retried transparently", err)
 	}

@@ -19,6 +19,7 @@ const maxLogInput = 64 << 10
 // Only values in this struct can cross the diagnostics boundary. In particular,
 // model names, exception text, raw data, browser state and HTTP fields never do.
 type logRecord struct {
+	Tool      signals.ToolClass      `json:"tool_class,omitempty"`
 	Usage     signals.UsageState     `json:"usage_state,omitempty"`
 	Input     int64                  `json:"input_tokens,omitempty"`
 	Output    int64                  `json:"output_tokens,omitempty"`
@@ -91,6 +92,7 @@ func logCorrelation(ctx context.Context) signals.Correlation {
 type description struct{ component, message string }
 
 var descriptions = map[signals.Name]description{
+	signals.NameToolEnded:           {"tools", "Tool dispatch ended."},
 	"mcp.auth.required":             {"mcp", "Sign in to connect the MCP server."},
 	"mcp.refresh.failed":            {"mcp", "MCP credential refresh failed."},
 	"mcp.register.failed":           {"mcp", "MCP server registration failed."},
@@ -188,6 +190,9 @@ func signalRecord(ctx context.Context, e signals.Event) (logRecord, bool) {
 		r.elapsed(event.Duration)
 	case signals.RunEnded:
 		r.finish(event.Outcome, event.Error, false, event.Wall)
+	case signals.ToolEnded:
+		r.Tool = event.Class
+		r.finish(event.Outcome, event.Error, false, event.Duration)
 	case signals.AttemptStarted:
 		r.provider(event.Attempt)
 	case signals.AttemptFirstContent:
@@ -261,6 +266,9 @@ func SanitizeLogLine(line []byte) []byte {
 	}
 	if !r.State.Valid() {
 		r.State = ""
+	}
+	if !r.Tool.Valid() {
+		r.Tool = ""
 	}
 	if !r.Provider.Valid() {
 		r.Provider = ""

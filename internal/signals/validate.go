@@ -20,7 +20,7 @@ func Validate(e Entry) error {
 	switch e.Event.(type) {
 	case LaunchStarted, LaunchPhaseEnded, LaunchEnded, SetupStepEnded,
 		RunStarted, RunStateChanged, RunFirstVisible, RunEnded,
-		AttemptStarted, AttemptFirstContent, AttemptEnded:
+		AttemptStarted, AttemptFirstContent, AttemptEnded, ToolEnded:
 	default:
 		return errors.New("signals: expected a catalog event value")
 	}
@@ -228,4 +228,11 @@ func checkEnd(outcome Outcome, code ErrorCode, retryable bool, d time.Duration) 
 		return errSuccessError
 	}
 	return nil
+}
+
+func (e ToolEnded) check(Correlation) error {
+	if !e.Class.Valid() {
+		return errors.New("unknown tool class")
+	}
+	return checkEnd(e.Outcome, e.Error, false, e.Duration)
 }

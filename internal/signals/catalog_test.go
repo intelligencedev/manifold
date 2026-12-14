@@ -14,7 +14,7 @@ import (
 var allEvents = []Event{
 	LaunchStarted{}, LaunchPhaseEnded{}, LaunchEnded{}, SetupStepEnded{},
 	RunStarted{}, RunStateChanged{}, RunFirstVisible{}, RunEnded{},
-	AttemptStarted{}, AttemptFirstContent{}, AttemptEnded{},
+	AttemptStarted{}, AttemptFirstContent{}, AttemptEnded{}, ToolEnded{},
 }
 
 func TestNamesListsEveryEventOnce(t *testing.T) {

@@ -591,7 +591,7 @@ func chatRunContext(ctx context.Context, id string) context.Context {
 }
 
 func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec chatExecutionRequest, opts chatStreamOptions) {
-	runCtx := llm.WithAttemptRecorder(chatRunContext(exec.RunContext, exec.RunID), a.recorder)
+	runCtx := signals.WithRecorder(chatRunContext(exec.RunContext, exec.RunID), a.recorder)
 	eng := exec.Engine
 	req := exec.RunRequest
 	history := exec.History
@@ -701,7 +701,7 @@ func (a *app) executeJSONChat(w http.ResponseWriter, r *http.Request, exec chatE
 }
 
 func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecutionRequest, opts chatJSONOptions) (map[string]any, error) {
-	runCtx := llm.WithAttemptRecorder(chatRunContext(exec.RunContext, exec.RunID), a.recorder)
+	runCtx := signals.WithRecorder(chatRunContext(exec.RunContext, exec.RunID), a.recorder)
 	storeCtx = signals.WithCorrelation(storeCtx, signals.CorrelationFrom(runCtx))
 	eng := exec.Engine
 	req := exec.RunRequest

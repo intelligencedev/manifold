@@ -14,16 +14,7 @@ import (
 	"manifold/internal/signals"
 )
 
-type recorderKey struct{}
 type callKey struct{}
-
-// WithAttemptRecorder enables provider observations for this run only.
-func WithAttemptRecorder(ctx context.Context, r signals.Recorder) context.Context {
-	if r == nil {
-		return ctx
-	}
-	return context.WithValue(ctx, recorderKey{}, r)
-}
 
 // ObserveClient returns a copy so that a shared client cannot misattribute
 // requests to the last provider constructed with it.
@@ -92,7 +83,7 @@ type attemptSpan struct {
 }
 
 func observeCall(ctx context.Context, span trace.Span, operation, model string) (context.Context, trace.Span) {
-	recorder, _ := ctx.Value(recorderKey{}).(signals.Recorder)
+	recorder := signals.RecorderFrom(ctx)
 	if recorder == nil {
 		return ctx, span
 	}

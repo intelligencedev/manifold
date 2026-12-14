@@ -10,6 +10,7 @@ import (
 type Name string
 
 const (
+	NameToolEnded           Name = "tool.ended"
 	NameLaunchStarted       Name = "app.launch.started"
 	NameLaunchPhaseEnded    Name = "app.launch.phase.ended"
 	NameLaunchEnded         Name = "app.launch.ended"
@@ -181,3 +182,14 @@ func (RunEnded) Name() Name            { return NameRunEnded }
 func (AttemptStarted) Name() Name      { return NameAttemptStarted }
 func (AttemptFirstContent) Name() Name { return NameAttemptFirstContent }
 func (AttemptEnded) Name() Name        { return NameAttemptEnded }
+
+// ToolEnded measures one actual dispatch. A checkpoint replay, policy
+// refusal or composite wrapper does not invoke the underlying tool.
+type ToolEnded struct {
+	Class    ToolClass
+	Duration time.Duration
+	Outcome  Outcome
+	Error    ErrorCode
+}
+
+func (ToolEnded) Name() Name { return NameToolEnded }

@@ -59,7 +59,7 @@ func TestChatSuccess(t *testing.T) {
 	}
 
 	rec := signalstest.New(t, nil)
-	msg, err := client.Chat(llm.WithAttemptRecorder(t.Context(), rec), []llm.Message{
+	msg, err := client.Chat(signals.WithRecorder(t.Context(), rec), []llm.Message{
 		{Role: "system", Content: "do"},
 		{Role: "user", Content: "hi"},
 	}, nil, "")

@@ -29,3 +29,19 @@ func OrDiscard(r Recorder) Recorder {
 	}
 	return r
 }
+
+type recorderKey struct{}
+
+// WithRecorder passes one runtime's recorder to nested run producers.
+func WithRecorder(ctx context.Context, r Recorder) context.Context {
+	if r == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, recorderKey{}, r)
+}
+
+// RecorderFrom returns nil when this work is outside an observed run.
+func RecorderFrom(ctx context.Context) Recorder {
+	recorder, _ := ctx.Value(recorderKey{}).(Recorder)
+	return recorder
+}

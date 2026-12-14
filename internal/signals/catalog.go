@@ -69,6 +69,7 @@ const (
 	DimStep         Dimension = "step"
 	DimRunState     Dimension = "state"
 	DimResponseMode Dimension = "response_mode"
+	DimToolClass    Dimension = "tool_class"
 	DimProvider     Dimension = "provider"
 	DimModelSlot    Dimension = "model_slot"
 	DimUsageState   Dimension = "usage_state"
@@ -107,6 +108,8 @@ func (d Dimension) Values() []string {
 		return stringsOf(runStates)
 	case DimResponseMode:
 		return stringsOf(responseModes)
+	case DimToolClass:
+		return stringsOf(toolClasses)
 	case DimProvider:
 		return stringsOf(providerFamilies)
 	case DimModelSlot:
@@ -163,7 +166,7 @@ func DurationBuckets() []float64 { return slices.Clone(durationBuckets) }
 var names = []Name{
 	NameLaunchStarted, NameLaunchPhaseEnded, NameLaunchEnded, NameSetupStepEnded,
 	NameRunStarted, NameRunStateChanged, NameRunFirstVisible, NameRunEnded,
-	NameAttemptStarted, NameAttemptFirstContent, NameAttemptEnded,
+	NameAttemptStarted, NameAttemptFirstContent, NameAttemptEnded, NameToolEnded,
 }
 
 // Names returns the name of every event, in lifecycle order.
@@ -341,6 +344,18 @@ var catalog = []Signal{
 		Rule:     "Submit to first rendered text, both on the WebView clock, once per run. Streamed and nonstream are separate series; a tool-only run has none.",
 	},
 	{
+		Name: "tool_dispatches_total", Event: NameToolEnded,
+		Producer: "tool registry", Point: "after tool invocation",
+		Unit: UnitCount, Aggregation: AggCounter, Dimensions: []Dimension{DimToolClass, DimOutcome},
+		Retention: RetainRollup, Privacy: PrivacyAggregate, Consumer: "Overview > Tool reliability",
+		Rule: "Count each dispatched tool once. Exclude wrapper fan-out, policy refusals and checkpoint replay.",
+	}, {
+		Name: "tool_dispatch_seconds", Event: NameToolEnded,
+		Producer: "tool registry", Point: "after tool invocation",
+		Unit: UnitSeconds, Aggregation: AggHistogram, Dimensions: []Dimension{DimToolClass},
+		Retention: RetainRollup, Privacy: PrivacyAggregate, Consumer: "Overview > Tool reliability",
+		Rule: "Measure dispatch through return or panic with a monotonic clock.",
+	}, {
 		Name: "provider_attempts_total", Event: NameAttemptEnded,
 		Producer: producerProvider, Point: "a provider request ends, on every return path",
 		Unit: UnitCount, Aggregation: AggCounter,

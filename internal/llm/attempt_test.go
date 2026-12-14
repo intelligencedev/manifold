@@ -26,7 +26,7 @@ func TestProviderWireAttempts(t *testing.T) {
 	defer server.Close()
 	rec := signalstest.New(t, nil)
 	root := signals.Correlation{RunID: "root", Operation: signals.OperationChat}.ChildSpan()
-	ctx := WithAttemptRecorder(signals.WithCorrelation(t.Context(), root), rec)
+	ctx := signals.WithRecorder(signals.WithCorrelation(t.Context(), root), rec)
 	ctx, span := StartRequestSpan(ctx, "OpenAI ChatStream", "model", 0, 1)
 	base := server.Client()
 	client := ObserveClient(base, signals.ProviderOpenAI)
@@ -72,7 +72,7 @@ func TestAttemptCancelledOrRejected(t *testing.T) {
 	} {
 		t.Run(string(tc.want), func(t *testing.T) {
 			rec := signalstest.New(t, nil)
-			ctx, span := StartRequestSpan(WithAttemptRecorder(t.Context(), rec), "Anthropic Chat", "model", 0, 1)
+			ctx, span := StartRequestSpan(signals.WithRecorder(t.Context(), rec), "Anthropic Chat", "model", 0, 1)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 			defer server.Close()
 			client := ObserveClient(server.Client(), signals.ProviderAnthropic)

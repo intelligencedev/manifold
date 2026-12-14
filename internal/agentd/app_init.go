@@ -45,9 +45,6 @@ func (a *app) init(ctx context.Context, cfg *config.Config, startup appStartupDe
 	if a.providerAuth != nil {
 		a.specRegistry.SetAuthResolver(a.providerAuth)
 	}
-	if err := a.initPersistentServices(ctx); err != nil {
-		return err
-	}
 	// Specialists must load before memory LLM binding so memory jobs can resolve
 	// assigned specialists for provider/model/system instructions.
 	if err := a.initSpecialists(ctx); err != nil {

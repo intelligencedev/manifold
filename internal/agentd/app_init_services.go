@@ -185,6 +185,8 @@ type appShellDeps struct {
 
 func newAppShell(deps appShellDeps) *app {
 	a := &app{
+		trustService:       trust.NewService(),
+		constitutionSvc:    constitution.NewService(),
 		cfg:                deps.cfg,
 		httpClient:         deps.httpClient,
 		mgr:                &deps.mgr,
@@ -243,20 +245,6 @@ func newAppShell(deps appShellDeps) *app {
 		},
 	})
 	return a
-}
-
-func (a *app) initPersistentServices(ctx context.Context) error {
-	trustStore := trust.NewStore(nil)
-	a.trustService = trust.NewService(trustStore)
-	if err := a.trustService.Init(ctx); err != nil {
-		return fmt.Errorf("init trust service: %w", err)
-	}
-	constitutionStore := constitution.NewStore(nil)
-	a.constitutionSvc = constitution.NewService(constitutionStore)
-	if err := a.constitutionSvc.Init(ctx); err != nil {
-		return fmt.Errorf("init constitution service: %w", err)
-	}
-	return nil
 }
 
 func (a *app) initEvolvingSessionJanitor(ctx context.Context, cfg *config.Config) {

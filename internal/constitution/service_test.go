@@ -9,8 +9,7 @@ import (
 func TestActivateOnlyExistingVersion(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	svc := NewService(NewStore(nil))
-	require.NoError(t, svc.Init(ctx))
+	svc := NewService()
 	_, ok, err := svc.GetActive(ctx)
 	require.NoError(t, err)
 	require.False(t, ok)

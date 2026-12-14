@@ -7,22 +7,18 @@ import (
 	"testing"
 
 	"manifold/internal/config"
-	"manifold/internal/constitution"
 	"manifold/internal/fleet"
 	"manifold/internal/persistence/databases"
-	"manifold/internal/trust"
 )
 
 func TestFleetStateHandlerReturnsSnapshot(t *testing.T) {
 	a := &app{
-		cfg:             &config.Config{},
-		runs:            newRunStore(),
-		inputRequests:   newInputRequestBroker(),
-		fleetBus:        fleet.NewBus(16),
-		specStore:       databases.NewSpecialistsStore(nil),
-		teamStore:       databases.NewSpecialistTeamsStore(nil),
-		trustService:    trust.NewService(trust.NewStore(nil)),
-		constitutionSvc: constitution.NewService(constitution.NewStore(nil)),
+		cfg:           &config.Config{},
+		runs:          newRunStore(),
+		inputRequests: newInputRequestBroker(),
+		fleetBus:      fleet.NewBus(16),
+		specStore:     databases.NewSpecialistsStore(nil),
+		teamStore:     databases.NewSpecialistTeamsStore(nil),
 	}
 	a.runs.create("hello")
 	a.fleetBus.Publish(fleet.Event{Kind: fleet.EventDelegation, CallID: "child", ParentCallID: "parent", Agent: "builder", UserID: 0})

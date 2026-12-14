@@ -13,7 +13,7 @@ import (
 
 func TestConstitutionMissingVersion(t *testing.T) {
 	t.Parallel()
-	a := &app{cfg: &config.Config{}, constitutionSvc: constitution.NewService(constitution.NewStore(nil))}
+	a := &app{cfg: &config.Config{}, constitutionSvc: constitution.NewService()}
 	w := httptest.NewRecorder()
 	a.constitutionVersionActionHandler()(w, httptest.NewRequest(http.MethodPost, "/api/constitution/versions/missing/activate", nil))
 	require.Equal(t, http.StatusNotFound, w.Code)

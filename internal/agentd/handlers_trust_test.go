@@ -12,8 +12,7 @@ import (
 )
 
 func TestTrustBudgetRefillHandler(t *testing.T) {
-	a := &app{cfg: &config.Config{}, trustService: trust.NewService(trust.NewStore(nil))}
-	_ = a.trustService.Init(t.Context())
+	a := &app{cfg: &config.Config{}, trustService: trust.NewService()}
 	body, _ := json.Marshal(map[string]any{"quota": 5})
 	req := httptest.NewRequest(http.MethodPost, "/api/trust/budgets/orchestrator/refill", bytes.NewReader(body))
 	rr := httptest.NewRecorder()

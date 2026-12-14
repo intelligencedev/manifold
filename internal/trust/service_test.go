@@ -10,13 +10,11 @@ import (
 func TestBudgetIsolationAndRefill(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	store := NewStore(nil)
-	svc := NewService(store)
-	require.NoError(t, svc.Init(ctx))
+	svc := NewService()
 	_, found, err := svc.Get(ctx, "research")
 	require.NoError(t, err)
 	require.False(t, found)
-	saved, err := store.Upsert(ctx, Budget{Name: "research", Quota: 20})
+	saved, err := svc.Refill(ctx, "research", 20)
 	require.NoError(t, err)
 	require.False(t, saved.UpdatedAt.IsZero())
 	var wg sync.WaitGroup

@@ -125,6 +125,9 @@ var descriptions = map[signals.Name]description{
 	"runtime.export.failed":         {"diagnostics", "Telemetry export is unavailable. Local diagnostics remain available."},
 	"runtime.summary.failed":        {"agent", "Conversation summary failed."},
 	"runtime.request":               {"llm", "Model request recorded."},
+	"media.save.failed":             {"storage", "Generated media could not be saved. Check the workspace folder and available space."},
+	"runtime.capture.failed":        {"llm", "The request inspector could not save a snapshot. The model request can continue."},
+	"runtime.codeqa.failed":         {"runtime", "Code review stopped unexpectedly. Check the run in Code QA."},
 	"runtime.evaluation":            {"memory", "Memory evaluation recorded."},
 }
 
@@ -132,9 +135,13 @@ var descriptions = map[signals.Name]description{
 var legacyEvents = map[string]signals.Name{
 	"agentd listening": "runtime.listening",
 	"otel init failed, continuing without observability": "runtime.export.failed",
-	"summary_failed": "runtime.summary.failed",
-	"llm_request":    "runtime.request",
-	"jev_evaluation": "runtime.evaluation",
+	"summary_failed":              "runtime.summary.failed",
+	"llm_request":                 "runtime.request",
+	"build_llm_request_payload":   "runtime.capture.failed",
+	"store_llm_request":           "runtime.capture.failed",
+	"save_generated_media_failed": "media.save.failed",
+	"codeqa_run_failed":           "runtime.codeqa.failed",
+	"jev_evaluation":              "runtime.evaluation",
 }
 
 func (r *logRecord) classify() {

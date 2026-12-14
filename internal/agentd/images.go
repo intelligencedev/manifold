@@ -2,14 +2,15 @@ package agentd
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"mime"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
+	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
 	"manifold/internal/llm"
@@ -51,31 +52,14 @@ func saveGeneratedImages(baseDir string, imgs []llm.GeneratedImage, projectID st
 			DataURL: dataURL,
 		}
 
-		if baseDir != "" {
-			ext := ".png"
-			if exts, err := mime.ExtensionsByType(mimeType); err == nil && len(exts) > 0 {
-				ext = exts[0]
-			}
-			filename := fmt.Sprintf("generated_image_%d%s", time.Now().UnixNano()+int64(idx), ext)
-			relCandidate := filepath.Join("images", filename)
-			rel, err := sandbox.SanitizeArg(baseDir, relCandidate)
-			if err != nil {
-				log.Error().Err(err).Str("candidate", relCandidate).Msg("save_generated_image_sanitize")
-			} else {
-				full := filepath.Join(baseDir, rel)
-				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-					log.Error().Err(err).Str("path", full).Msg("save_generated_image_mkdir")
-				} else if err := os.WriteFile(full, img.Data, 0o644); err != nil {
-					log.Error().Err(err).Str("path", full).Msg("save_generated_image_write")
-				} else {
-					entry.RelPath = rel
-					entry.FullPath = full
-					entry.Name = filepath.Base(rel)
-					entry.URL = projectFileURL(projectID, rel)
-				}
-			}
+		rel, err := writeGeneratedMedia(baseDir, "image", mimeType, img.Data)
+		if err != nil {
+			log.Error().Msg("save_generated_media_failed")
 		} else {
-			log.Warn().Msg("no base directory provided; skipping image file save")
+			entry.RelPath = rel
+			entry.FullPath = filepath.Join(baseDir, rel)
+			entry.Name = filepath.Base(rel)
+			entry.URL = projectFileURL(projectID, rel)
 		}
 
 		if entry.Name == "" {
@@ -100,31 +84,14 @@ func saveGeneratedVideos(baseDir string, videos []llm.GeneratedVideo, projectID 
 		entry := savedVideo{MIME: mimeType, URL: strings.TrimSpace(video.URL)}
 		if len(video.Data) > 0 {
 			entry.DataURL = fmt.Sprintf("data:%s;base64,%s", mimeType, base64.StdEncoding.EncodeToString(video.Data))
-			if baseDir != "" {
-				ext := ".mp4"
-				if exts, err := mime.ExtensionsByType(mimeType); err == nil && len(exts) > 0 {
-					ext = exts[0]
-				}
-				filename := fmt.Sprintf("generated_video_%d%s", time.Now().UnixNano()+int64(idx), ext)
-				relCandidate := filepath.Join("videos", filename)
-				rel, err := sandbox.SanitizeArg(baseDir, relCandidate)
-				if err != nil {
-					log.Error().Err(err).Str("candidate", relCandidate).Msg("save_generated_video_sanitize")
-				} else {
-					full := filepath.Join(baseDir, rel)
-					if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-						log.Error().Err(err).Str("path", full).Msg("save_generated_video_mkdir")
-					} else if err := os.WriteFile(full, video.Data, 0o644); err != nil {
-						log.Error().Err(err).Str("path", full).Msg("save_generated_video_write")
-					} else {
-						entry.RelPath = rel
-						entry.FullPath = full
-						entry.Name = filepath.Base(rel)
-						entry.URL = projectFileURL(projectID, rel)
-					}
-				}
+			rel, err := writeGeneratedMedia(baseDir, "video", mimeType, video.Data)
+			if err != nil {
+				log.Error().Msg("save_generated_media_failed")
 			} else {
-				log.Warn().Msg("no base directory provided; skipping video file save")
+				entry.RelPath = rel
+				entry.FullPath = filepath.Join(baseDir, rel)
+				entry.Name = filepath.Base(rel)
+				entry.URL = projectFileURL(projectID, rel)
 			}
 		}
 		if entry.Name == "" {
@@ -133,6 +100,40 @@ func saveGeneratedVideos(baseDir string, videos []llm.GeneratedVideo, projectID 
 		out = append(out, entry)
 	}
 	return out
+}
+
+// writeGeneratedMedia creates a new file below the authorized project
+// root. On failure the caller retains the inline response for the view.
+func writeGeneratedMedia(baseDir, kind, mimeType string, data []byte) (string, error) {
+	ext := ".png"
+	if kind == "video" {
+		ext = ".mp4"
+	}
+	if exts, err := mime.ExtensionsByType(mimeType); err == nil && len(exts) > 0 {
+		ext = exts[0]
+	}
+	file := "generated_" + kind + "_" + uuid.NewString() + ext
+	rel, err := sandbox.SanitizeArg(baseDir, filepath.Join(kind+"s", file))
+	if err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(baseDir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	if err := root.MkdirAll(filepath.Dir(rel), 0700); err != nil {
+		return "", err
+	}
+	f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return "", err
+	}
+	_, writeErr := f.Write(data)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return "", errors.Join(err, root.Remove(rel))
+	}
+	return rel, nil
 }
 
 func projectFileURL(projectID, relPath string) string {

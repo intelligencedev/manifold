@@ -25,6 +25,7 @@ type LLMRequestSnapshot struct {
 	CreatedAt        time.Time
 }
 
+// MaxRequestCaptureBytes limits one private inspector record.
 const MaxRequestCaptureBytes = 4 << 20
 
 // CanCaptureRequest checks both engine snapshots and provider calls before

@@ -17,6 +17,7 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/durable"
 	"manifold/internal/llm"
+	"manifold/internal/observability"
 	persist "manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 )
@@ -347,6 +348,7 @@ func TestCaptureFailureDoesNotDiscloseOrBlockRetry(t *testing.T) {
 	require.Equal(t, 2, store.attempts)
 	require.NotContains(t, logs.String(), "marker-")
 	require.Contains(t, logs.String(), "store_llm_request")
+	require.Contains(t, string(observability.SanitizeLogLine(logs.Bytes())), "runtime.capture.failed")
 	require.True(t, store.bounded)
 }
 

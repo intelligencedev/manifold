@@ -17,7 +17,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"manifold/internal/config"
-	"manifold/internal/desktop"
+	"manifold/internal/desktop/ui"
 )
 
 func TestFileLogsThroughDesktopProxy(t *testing.T) {
@@ -42,7 +42,7 @@ func TestFileLogsThroughDesktopProxy(t *testing.T) {
 	mux.HandleFunc("/api/metrics/logs/detail", app.metricsLogDetailHandler())
 	backend := httptest.NewServer(desktopAccessHandler("test-token", false, mux))
 	t.Cleanup(backend.Close)
-	proxy, err := desktop.NewHandler(desktop.Options{BackendURL: backend.URL, AccessToken: "test-token"})
+	proxy, err := ui.NewHandler(ui.Options{BackendURL: backend.URL, AccessToken: "test-token"})
 	if err != nil {
 		t.Fatal(err)
 	}

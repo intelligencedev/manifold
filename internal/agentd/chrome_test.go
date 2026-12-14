@@ -23,7 +23,7 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/browser"
 	"manifold/internal/config"
-	"manifold/internal/desktop"
+	"manifold/internal/desktop/ui"
 	"manifold/internal/desktopauth"
 	"manifold/internal/llm"
 	"manifold/internal/persistence/databases"
@@ -191,7 +191,7 @@ func connectedLive(t *testing.T, wide bool) {
 	})
 	backend := httptest.NewServer(desktopAccessHandler(token, false, routes))
 	defer backend.Close()
-	proxy, e := desktop.NewHandler(desktop.Options{BackendURL: backend.URL, AccessToken: token})
+	proxy, e := ui.NewHandler(ui.Options{BackendURL: backend.URL, AccessToken: token})
 	require.NoError(t, e)
 	ui := httptest.NewServer(proxy)
 	defer ui.Close()

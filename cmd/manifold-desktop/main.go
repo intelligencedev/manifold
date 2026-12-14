@@ -20,6 +20,7 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/credentials"
 	"manifold/internal/desktop"
+	"manifold/internal/desktop/ui"
 	"manifold/internal/desktopauth"
 	"manifold/internal/desktopdiscovery"
 	"manifold/internal/profile"
@@ -140,7 +141,7 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 		}()
 	}
 
-	handler, err := desktop.NewHandler(desktop.Options{
+	handler, err := ui.NewHandler(ui.Options{
 		BackendURL:  backendURL,
 		AccessToken: accessToken,
 	})

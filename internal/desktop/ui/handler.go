@@ -1,4 +1,6 @@
-package desktop
+// Package ui serves the embedded UI to the webview and forwards its backend
+// requests. It has no native dependencies.
+package ui
 
 import (
 	"encoding/json"

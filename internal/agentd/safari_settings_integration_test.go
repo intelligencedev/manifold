@@ -15,7 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"manifold/internal/config"
-	"manifold/internal/desktop"
+	"manifold/internal/desktop/ui"
 	"manifold/internal/desktopauth"
 )
 
@@ -55,15 +55,15 @@ func TestSignedSafariSettings(t *testing.T) {
 	})
 	backend := httptest.NewServer(desktopAccessHandler(token, false, routes))
 	defer backend.Close()
-	proxy, err := desktop.NewHandler(desktop.Options{BackendURL: backend.URL, AccessToken: token})
+	proxy, err := ui.NewHandler(ui.Options{BackendURL: backend.URL, AccessToken: token})
 	require.NoError(t, err)
-	ui := httptest.NewServer(proxy)
-	defer ui.Close()
+	page := httptest.NewServer(proxy)
+	defer page.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	cmd = exec.CommandContext(ctx, "node_modules/.bin/vitest", "run", "tests/safari-settings-integration.spec.ts")
 	cmd.Dir = filepath.Join(root, "web/agentd-ui")
-	cmd.Env = append(os.Environ(), "MANIFOLD_TEST_SETTINGS_URL="+ui.URL, "VITE_AGENT_API_BASE_URL=/api")
+	cmd.Env = append(os.Environ(), "MANIFOLD_TEST_SETTINGS_URL="+page.URL, "VITE_AGENT_API_BASE_URL=/api")
 	log, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", log)
 	require.EqualValues(t, 2, checks.Load())

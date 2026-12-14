@@ -72,6 +72,9 @@ func NormalizeTaskSchedule(task persistence.PulseTask) (persistence.PulseTask, e
 		if task.IntervalSeconds <= 0 {
 			task.IntervalSeconds = 300
 		}
+		if int64(task.IntervalSeconds) > (1<<63-1)/int64(time.Second) {
+			return task, fmt.Errorf("%w: interval too long", ErrInvalidSchedule)
+		}
 	case ScheduleDailyTime:
 		if task.SpecificTime == "" {
 			return task, fmt.Errorf("%w: daily_time tasks require specific_time in HH:MM format", ErrInvalidSchedule)
@@ -194,10 +197,7 @@ func (s *Service) BuildPrompt(now time.Time, plan Plan, pollInterval time.Durati
 func buildTaskStatus(now time.Time, roomEnabled bool, task persistence.PulseTask) TaskStatus {
 	task, err := NormalizeTaskSchedule(task)
 	if err != nil {
-		task.ScheduleType = ScheduleInterval
-		if task.IntervalSeconds <= 0 {
-			task.IntervalSeconds = 300
-		}
+		return TaskStatus{Task: task, ScheduleType: task.ScheduleType, ScheduleLabel: "Invalid schedule", RemainingHuman: "check schedule"}
 	}
 	status := TaskStatus{Task: task, ScheduleType: task.ScheduleType}
 	switch task.ScheduleType {
@@ -244,62 +244,64 @@ func buildIntervalStatus(now time.Time, roomEnabled bool, task persistence.Pulse
 }
 
 func buildDailyTimeStatus(now time.Time, roomEnabled bool, task persistence.PulseTask, status TaskStatus) TaskStatus {
-	hour, minute, err := parseSpecificTime(task.SpecificTime)
-	if err != nil {
-		hour = 9
-		minute = 0
-	}
-	localNow := now.Local()
-	scheduledToday := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), hour, minute, 0, 0, time.Local)
-	next := scheduledToday
-	if localNow.After(scheduledToday) || localNow.Equal(scheduledToday) {
-		next = scheduledToday.AddDate(0, 0, 1)
+	hour, minute, _ := parseSpecificTime(task.SpecificTime) // validated by NormalizeTaskSchedule
+	local := now.Local()
+	slot := dailySlot(local, hour, minute)
+	if !task.LastRunAt.Before(slot) {
+		slot = dailySlot(local.AddDate(0, 0, 1), hour, minute)
 	}
 	status.ScheduleLabel = fmt.Sprintf("daily at %s local time", task.SpecificTime)
-	if task.LastRunAt.IsZero() {
-		status.Due = roomEnabled && task.Enabled
-		status.LastRunHuman = "never"
-		status.RemainingHuman = "now"
-		if roomEnabled && task.Enabled {
-			status.NextRunAt = now.UTC()
-		}
-		return status
+	return specificStatus(now, slot, roomEnabled, task, status)
+}
+
+// dailySlot chooses the first occurrence during a fold and the first valid
+// instant after a gap. time.Date alone can choose either side of a transition.
+func dailySlot(day time.Time, hour, minute int) time.Time {
+	zone := day.Location()
+	year, month, date := day.Date()
+	wall := time.Date(year, month, date, hour, minute, 0, 0, time.UTC)
+	_, before := wall.Add(-24 * time.Hour).In(zone).Zone()
+	first := wall.Add(-time.Duration(before) * time.Second).In(zone)
+	_, actual := first.Zone()
+	if before == actual {
+		return first
 	}
-	status.LastRunKnown = true
-	status.Elapsed = max(now.Sub(task.LastRunAt.UTC()), 0)
-	status.LastRunHuman = humanDuration(status.Elapsed) + " ago"
-	if !roomEnabled || !task.Enabled {
-		status.Remaining = next.Sub(localNow)
-		status.RemainingHuman = humanDuration(status.Remaining)
-		return status
+	second := wall.Add(-time.Duration(actual) * time.Second).In(zone)
+	if _, offset := second.Zone(); offset == actual {
+		return second
 	}
-	if (localNow.After(scheduledToday) || localNow.Equal(scheduledToday)) && task.LastRunAt.Before(scheduledToday) {
-		status.Due = true
-		status.RemainingHuman = "now"
-		status.NextRunAt = now.UTC()
-		return status
-	}
-	status.Remaining = next.Sub(localNow)
-	status.RemainingHuman = humanDuration(status.Remaining)
-	status.NextRunAt = next.UTC()
-	return status
+	start, _ := first.ZoneBounds()
+	return start
 }
 
 func buildOnceAtStatus(now time.Time, roomEnabled bool, task persistence.PulseTask, status TaskStatus) TaskStatus {
 	status.ScheduleLabel = "once at " + task.SpecificAt.Local().Format(time.RFC3339)
-	if task.LastRunAt.IsZero() {
-		status.Due = roomEnabled && task.Enabled
-		status.LastRunHuman = "never"
-		status.RemainingHuman = "now"
-		if roomEnabled && task.Enabled {
-			status.NextRunAt = now.UTC()
+	return specificStatus(now, task.SpecificAt, roomEnabled, task, status)
+}
+
+func specificStatus(now, slot time.Time, roomEnabled bool, task persistence.PulseTask, status TaskStatus) TaskStatus {
+	status.LastRunHuman = "never"
+	if !task.LastRunAt.IsZero() {
+		status.LastRunKnown = true
+		status.Elapsed = max(now.Sub(task.LastRunAt), 0)
+		status.LastRunHuman = humanDuration(status.Elapsed) + " ago"
+		if task.ScheduleType == ScheduleOnceAt {
+			status.RemainingHuman = "done"
+			return status
 		}
+	}
+	if !roomEnabled || !task.Enabled {
+		status.RemainingHuman = "paused"
 		return status
 	}
-	status.LastRunKnown = true
-	status.Elapsed = max(now.Sub(task.LastRunAt.UTC()), 0)
-	status.LastRunHuman = humanDuration(status.Elapsed) + " ago"
-	status.RemainingHuman = "done"
+	status.NextRunAt = slot.UTC()
+	status.Remaining = max(slot.Sub(now), 0)
+	status.Due = status.Remaining == 0
+	if status.Due {
+		status.RemainingHuman = "now"
+	} else {
+		status.RemainingHuman = humanDuration(status.Remaining)
+	}
 	return status
 }
 

@@ -141,7 +141,7 @@ func TestEvaluateRoomDailyTimeDueOncePerDay(t *testing.T) {
 	}
 }
 
-func TestEvaluateRoomSpecificSchedulesAreDueImmediatelyWhenNeverRun(t *testing.T) {
+func TestEvaluateRoomWaitsForFirstSpecificSlot(t *testing.T) {
 	t.Parallel()
 
 	svc := NewService()
@@ -153,8 +153,16 @@ func TestEvaluateRoomSpecificSchedulesAreDueImmediatelyWhenNeverRun(t *testing.T
 	}
 
 	plan := svc.EvaluateRoom(now, room, tasks, room.RouteTarget)
-	if len(plan.DueTasks) != 2 {
-		t.Fatalf("expected never-run specific schedules to be due immediately, got %#v", plan.DueTasks)
+	if len(plan.DueTasks) != 0 || !plan.Tasks[0].NextRunAt.Equal(now.Add(9*time.Hour)) || !plan.Tasks[1].NextRunAt.Equal(now.Add(24*time.Hour)) {
+		t.Fatalf("future slots must wait for the configured time: %#v", plan.Tasks)
+	}
+	overdue := svc.EvaluateRoom(now.Add(34*time.Hour), room, tasks, room.RouteTarget)
+	if len(overdue.DueTasks) != 2 {
+		t.Fatalf("missed slots must run once: %+v", overdue)
+	}
+	room.Enabled = false
+	if got := svc.EvaluateRoom(now.Add(34*time.Hour), room, tasks, room.RouteTarget); len(got.DueTasks) != 0 || !got.Tasks[0].NextRunAt.IsZero() || !got.Tasks[1].NextRunAt.IsZero() {
+		t.Fatalf("paused: %+v", got)
 	}
 }
 
@@ -179,5 +187,47 @@ func TestEvaluateRoomOnceAtDoesNotRepeat(t *testing.T) {
 	plan := svc.EvaluateRoom(now, room, tasks, room.RouteTarget)
 	if len(plan.DueTasks) != 0 || plan.Tasks[0].Due {
 		t.Fatalf("expected one-off task not to repeat, got %#v", plan.Tasks)
+	}
+}
+
+func TestInvalidScheduleCannotTriggerActions(t *testing.T) {
+	t.Parallel()
+	for _, task := range []persistence.PulseTask{
+		{Enabled: true, ScheduleType: "unsupported"},
+		{Enabled: true, ScheduleType: ScheduleOnceAt},
+		{Enabled: true, ScheduleType: ScheduleDailyTime, SpecificTime: "25:01"},
+		{Enabled: true, IntervalSeconds: 1 << 62},
+	} {
+		got := buildTaskStatus(time.Now(), true, task)
+		if got.Due || !got.NextRunAt.IsZero() {
+			t.Errorf("unsafe fallback: %+v", got)
+		}
+	}
+}
+
+func TestDailySlotClockTransitions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		location, day string
+		hour, minute  int
+		want          string
+	}{
+		{"America/Chicago", "2026-03-08", 2, 30, "2026-03-08T03:00:00-05:00"},
+		{"America/Chicago", "2026-11-01", 1, 30, "2026-11-01T01:30:00-05:00"},
+		{"America/Chicago", "2026-11-01", 3, 0, "2026-11-01T03:00:00-06:00"},
+		{"Europe/Berlin", "2026-10-25", 2, 30, "2026-10-25T02:30:00+02:00"},
+		{"Australia/Lord_Howe", "2026-10-04", 2, 15, "2026-10-04T02:30:00+11:00"},
+	} {
+		zone, err := time.LoadLocation(tc.location)
+		if err != nil {
+			t.Fatal(err)
+		}
+		day, err := time.ParseInLocation(time.DateOnly, tc.day, zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := dailySlot(day, tc.hour, tc.minute).Format(time.RFC3339); got != tc.want {
+			t.Errorf("%s got %s want %s", tc.location, got, tc.want)
+		}
 	}
 }

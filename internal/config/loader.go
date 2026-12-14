@@ -24,6 +24,19 @@ func Load() (Config, error) {
 // Applying the flag before validation preserves flag > env > YAML precedence,
 // including when a lower-priority mode value is invalid.
 func LoadWithSandboxMode(launchMode string) (Config, error) {
+	return loadWithLocations(launchMode, profile.ActiveLocations())
+}
+
+// ConfiguredDatabase returns the legacy location before a restore override.
+// The user may still have a custom path during migration.
+func ConfiguredDatabase() (string, error) {
+	loc := profile.ActiveLocations()
+	loc.Database = ""
+	cfg, err := loadWithLocations("", loc)
+	return cfg.Databases.SQLite.Path, err
+}
+
+func loadWithLocations(launchMode string, loc profile.Locations) (Config, error) {
 	_ = LoadEnv()
 
 	cfg := Config{}
@@ -52,7 +65,6 @@ func LoadWithSandboxMode(launchMode string) (Config, error) {
 
 	applyDefaults(&cfg)
 	applyDerivedConfig(&cfg)
-	loc := profile.ActiveLocations()
 	if loc.Database != "" {
 		dir, err := profile.Directory()
 		if err != nil {

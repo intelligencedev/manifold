@@ -131,3 +131,13 @@ func ensureLocalKey(path string) (bool, error) {
 	}
 	return true, nil
 }
+
+// ProfileCodec reads the existing key without creating or publishing it.
+// Recovery must also work before environment provisioning at startup.
+func ProfileCodec() (Codec, error) {
+	root, err := profile.Directory()
+	if err != nil {
+		return nil, err
+	}
+	return localCodec(filepath.Join(root, "secret.key"))
+}

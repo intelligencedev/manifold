@@ -29,7 +29,7 @@ func generation(name string) bool {
 }
 
 func (l Locations) valid() bool {
-	return generation(l.Database) && generation(l.Previous) && (l.Workdir == "" || filepath.IsAbs(l.Workdir) && filepath.Clean(l.Workdir) == l.Workdir)
+	return generation(l.Database) && (generation(l.Previous) || l.Previous == "configured") && (l.Workdir == "" || filepath.IsAbs(l.Workdir) && filepath.Clean(l.Workdir) == l.Workdir)
 }
 
 func readLocations(dir string) (Locations, error) {

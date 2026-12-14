@@ -91,3 +91,21 @@ func TestEnsurePersistentKeyRespectsExistingEnv(t *testing.T) {
 		t.Fatalf("expected no key file to be written when env var is set, stat err=%v", err)
 	}
 }
+
+func TestProfileCodecRequiresExistingKey(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("HOME", root)
+	t.Setenv("USERPROFILE", root)
+	t.Setenv(EnvKeyName, "")
+	if _, err := ProfileCodec(); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	_, err := EnsurePersistentKey(filepath.Join(root, ".manifold", "secret.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvKeyName, "wrong")
+	if _, err := ProfileCodec(); err != nil {
+		t.Fatal(err)
+	}
+}

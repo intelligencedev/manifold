@@ -18,6 +18,8 @@ export const onNativeEvent = vi.fn((name: string, handler: Handler) => {
   };
 });
 
+export const confirmWindowHide = vi.fn().mockResolvedValue(false);
+export const quitManifold = vi.fn();
 export const openURL = vi.fn();
 export const setClipboardText = vi.fn();
 

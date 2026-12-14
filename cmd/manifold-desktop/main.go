@@ -123,7 +123,11 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 		return err
 	}
 
-	h.app.Menu.SetApplicationMenu(applicationMenu(h.emit))
+	h.shell.installTray(h.app, runtime.GOOS)
+	h.app.Menu.SetApplicationMenu(applicationMenu(h.emit, h.shell.activate, h.app.Quit))
+	if runtime.GOOS == "darwin" {
+		h.app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { h.shell.activate() })
+	}
 	h.app.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(event *application.ApplicationEvent) {
 		if h.navigation.OpenURL(event.Context().URL()) {
 			h.shell.activate()
@@ -216,7 +220,7 @@ func (h *host) options() application.Options {
 			}),
 			Middleware: ui.RequireOrigin(ui.AppOrigin(runtime.GOOS)),
 		},
-		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: instanceID,
 			OnSecondInstanceLaunch: func(launch application.SecondInstanceData) {
@@ -228,10 +232,11 @@ func (h *host) options() application.Options {
 				h.shell.activate()
 			},
 		},
+		ShouldQuit: func() bool { h.shell.quitting.Store(true); return true },
 		OnShutdown: h.stop,
 		// Release builds of Wails drop these unless the app handles them.
-		ErrorHandler:   func(err error) { log.Printf("desktop host: %v", err) },
-		WarningHandler: func(message string) { log.Printf("desktop host: %s", message) },
+		ErrorHandler:   func(err error) { h.shell.hostWarning(err.Error()) },
+		WarningHandler: h.shell.hostWarning,
 		PanicHandler: func(*application.PanicDetails) {
 			zlog.Error().Str("event", "app.host.panic").Msg("Desktop host stopped unexpectedly")
 			os.Exit(1)

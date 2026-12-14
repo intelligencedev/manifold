@@ -1,3 +1,5 @@
+import { connectDesktopCommands } from "@/lib/desktopCommands";
+import { confirmWindowHide } from "./support/native";
 import { effectScope, ref } from "vue";
 import { afterEach, expect, it, vi } from "vitest";
 import { useChatVoiceRecording } from "@/composables/chat/chatVoiceRecording";
@@ -100,4 +102,22 @@ it("explains native denial without requesting a device", async () => {
   expect(voice.lastError.value).toMatch(/permission denied/);
   expect(getUserMedia).not.toHaveBeenCalled();
   owner.stop();
+});
+
+it("acknowledges native hide only after active tracks have stopped", async () => {
+  const { voice, owner, stop } = scope();
+  const disconnect = connectDesktopCommands({
+    navigate: vi.fn(),
+    toggleSidebar: vi.fn(),
+    openCommandPalette: vi.fn(),
+  });
+  await voice.startRecording();
+  confirmWindowHide.mockResolvedValue(false);
+  emitNative(visibility, "hide-1");
+  await Promise.resolve();
+  expect(confirmWindowHide).toHaveBeenCalledWith("hide-1");
+  expect(stop).toHaveBeenCalledBefore(confirmWindowHide);
+  disconnect();
+  owner.stop();
+  expect(nativeListeners(visibility)).toBe(0);
 });

@@ -23,13 +23,15 @@ var createApp = sync.OnceFunc(func() { application.New(application.Options{Name:
 func TestApplicationMenuContainsNativeCommands(t *testing.T) {
 	t.Parallel()
 	createApp()
-	menu := applicationMenu(func(string, ...any) bool { return false })
+	menu := applicationMenu(func(string, ...any) bool { return false }, func() {}, func() {})
 
 	tests := []struct {
 		menu        string
 		label       string
 		accelerator string
 	}{
+		{menu: "File", label: "Show Manifold", accelerator: "CmdOrCtrl+Shift+M"},
+		{menu: "File", label: "Quit Manifold", accelerator: "CmdOrCtrl+Q"},
 		{menu: "View", label: "Command Palette…", accelerator: "CmdOrCtrl+K"},
 		{menu: "View", label: "Toggle Sidebar", accelerator: "CmdOrCtrl+OptionOrAlt+S"},
 		{menu: "Go", label: "Chat", accelerator: "CmdOrCtrl+1"},
@@ -121,4 +123,49 @@ func TestHostServesOnlyTheAppOrigin(t *testing.T) {
 		handler.ServeHTTP(response, request)
 		assert.Equal(t, want, response.Code, origin)
 	}
+}
+
+type testHideEvents struct {
+	listener func(*application.CustomEvent)
+	accept   bool
+}
+
+func (e *testHideEvents) On(_ string, listener func(*application.CustomEvent)) func() {
+	e.listener = listener
+	return func() { e.listener = nil }
+}
+func (e *testHideEvents) Emit(_ string, data ...any) bool {
+	e.listener(&application.CustomEvent{Sender: "other", Data: data[0]})
+	e.listener(&application.CustomEvent{Sender: desktop.MainWindow, Data: "stale"})
+	if e.accept {
+		for range 2 {
+			e.listener(&application.CustomEvent{Sender: desktop.MainWindow, Data: data[0]})
+		}
+	}
+	return false
+}
+
+func TestHideRequiresCurrentWindowAcknowledgement(t *testing.T) {
+	t.Parallel()
+	for _, accept := range []bool{true, false} {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		events := &testHideEvents{accept: accept}
+		assert.Equal(t, accept, prepareHide(ctx, events))
+		assert.Nil(t, events.listener)
+		cancel()
+	}
+}
+func TestTrayFailureAndQuitKeepWindowOutOfHidePath(t *testing.T) {
+	t.Parallel()
+	s := newNativeShell(nil, desktop.DefaultWindowState())
+	assert.False(t, s.canHide(nil, "darwin"))
+	s.tray = &application.SystemTray{}
+	assert.False(t, s.canHide(nil, "windows"))
+	assert.True(t, s.canHide(nil, "darwin"))
+	s.hostWarning("initial systray add failed")
+	assert.False(t, s.canHide(nil, "darwin"))
+	s.trayFailed.Store(false)
+	h := &host{shell: s}
+	require.True(t, h.options().ShouldQuit())
+	assert.False(t, s.canHide(nil, "darwin"))
 }

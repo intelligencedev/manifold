@@ -87,7 +87,9 @@ switch ($request.action) {
     'quit' {
         $windows = Get-Windows
         if ($windows.Count -eq 0) { exit $notFound }
-        $windows[0].GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+        $windows[0].SetFocus()
+        if ($automation::FocusedElement.Current.ProcessId -ne [int]$request.pid) { throw 'test window did not take focus' }
+        [System.Windows.Forms.SendKeys]::SendWait('^q')
     }
     'screenshot' {
         $windows = Get-Windows

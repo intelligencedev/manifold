@@ -1,6 +1,7 @@
-import { isDesktop, onNativeEvent } from "@/lib/native";
+import { confirmWindowHide, isDesktop, onNativeEvent } from "@/lib/native";
 
 export const desktopCommandEvents = {
+  visibility: "manifold:window-visible",
   navigate: "manifold:navigate",
   toggleSidebar: "manifold:toggle-sidebar",
   commandPalette: "manifold:command-palette",
@@ -18,6 +19,14 @@ export function connectDesktopCommands(
   if (!isDesktop()) return () => {};
 
   const disconnectors = [
+    onNativeEvent(desktopCommandEvents.visibility, (ticket) => {
+      if (typeof ticket !== "string" || !ticket) return;
+      // Capture owners stop their tracks synchronously in this dispatch.
+      // A failed reply leaves the window visible and the host reports it.
+      queueMicrotask(
+        () => void confirmWindowHide(ticket).catch(() => undefined),
+      );
+    }),
     onNativeEvent(desktopCommandEvents.navigate, (path) => {
       if (typeof path === "string" && path.startsWith("/")) {
         options.navigate(path);

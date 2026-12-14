@@ -39,7 +39,7 @@ type driver interface {
 	press(pid int, role, name string) error
 	// write focuses a text control, replaces its contents and types text.
 	write(pid int, role, name, text string) error
-	// quit uses the control a person would: Quit on macOS, Close on Windows.
+	// quit uses the control a person would: Quit on macOS and Windows.
 	quit(pid int) error
 	// screenshot captures only windows that belong to pid.
 	screenshot(pid int, path string) error

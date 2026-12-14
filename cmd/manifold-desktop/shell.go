@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"sync"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -20,8 +21,14 @@ const (
 
 // nativeShell owns the main window, its saved geometry and the menu.
 type nativeShell struct {
-	store *desktop.WindowStateStore // nil when the geometry cannot be saved
-	state desktop.WindowState       // geometry at launch
+	activation atomic.Uint64
+	quitting   atomic.Bool
+	trayFailed atomic.Bool
+	closing    atomic.Bool
+	explained  bool // accessed by the one close request in progress
+	tray       *application.SystemTray
+	store      *desktop.WindowStateStore // nil when the geometry cannot be saved
+	state      desktop.WindowState       // geometry at launch
 
 	mu     sync.Mutex
 	app    *application.App // set together with window
@@ -47,7 +54,19 @@ func (s *nativeShell) open(app *application.App, goos string) *application.Webvi
 	if state.Maximised {
 		window.Maximise()
 	}
-	window.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { s.close() })
+	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if s.quitting.Load() {
+			s.close()
+			return
+		}
+		event.Cancel()
+		if s.closing.CompareAndSwap(false, true) {
+			go func() {
+				defer s.closing.Store(false)
+				s.requestHide(app, window, goos)
+			}()
+		}
+	})
 
 	s.mu.Lock()
 	s.app, s.window = app, window
@@ -86,10 +105,15 @@ func windowOptions(goos string, state desktop.WindowState) application.WebviewWi
 // close saves the geometry while the window still exists. Closing the window
 // and quitting the app both reach it, in either order.
 func (s *nativeShell) close() {
+	s.quitting.Store(true)
 	s.mu.Lock()
 	window := s.window
 	s.window = nil
 	s.mu.Unlock()
+	s.save(window)
+}
+
+func (s *nativeShell) save(window *application.WebviewWindow) {
 	if window == nil || s.store == nil {
 		return
 	}
@@ -111,6 +135,7 @@ func (s *nativeShell) close() {
 // activate brings the window to the front. It may be called from any goroutine
 // and does nothing until the window exists.
 func (s *nativeShell) activate() {
+	s.activation.Add(1)
 	s.mu.Lock()
 	app, window := s.app, s.window
 	s.mu.Unlock()
@@ -118,17 +143,23 @@ func (s *nativeShell) activate() {
 		return
 	}
 	application.InvokeAsync(func() {
+		if s.quitting.Load() {
+			return
+		}
 		app.Show()
 		window.UnMinimise()
 		window.Show()
 		window.Focus()
+		app.Event.Emit(visibilityEvent, true)
 	})
 }
 
 // applicationMenu builds the menu. Its commands reach the UI through emit.
-func applicationMenu(emit desktop.EventEmitter) *application.Menu {
+func applicationMenu(emit desktop.EventEmitter, show, quit func()) *application.Menu {
 	menu := application.NewMenu()
 	menu.AddRole(application.AppMenu)
+	file := menu.AddSubmenu("File")
+	addLifecycleMenu(file, show, quit, true)
 	menu.AddRole(application.EditMenu)
 	add := func(menu *application.Menu, label, accelerator, event string, data ...any) {
 		menu.Add(label).SetAccelerator(accelerator).OnClick(func(*application.Context) {

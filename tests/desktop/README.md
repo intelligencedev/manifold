@@ -83,7 +83,7 @@ driver.
 | --- | --- |
 | Setup | heading `Welcome`, select `Provider`, textboxes `API key`, `Model`, `Base URL`, button `Continue` |
 | Chat | textbox `Message`, button `Send message` or `Stop generating` |
-| Quit | macOS: application menu, `Quit Manifold Test`. Windows: the window's Close button |
+| Quit | macOS: application menu, `Quit Manifold Test`. Windows: Ctrl+Q on the focused test window. Close keeps Pulse alive |
 
 Password fields never report their value.
 

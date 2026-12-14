@@ -1,7 +1,12 @@
 // The desktop window's native side. Nothing else in the UI may import the
 // Wails runtime or the generated bindings, so this is also the only module the
 // tests replace (see tests/support/native.ts).
-import { Browser as SystemBrowser, Clipboard, Events } from "@wailsio/runtime";
+import {
+  Application,
+  Browser as SystemBrowser,
+  Clipboard,
+  Events,
+} from "@wailsio/runtime";
 
 export { ChatTerminals } from "@/bindings/manifold/internal/agentd";
 export type { Info as TerminalInfo } from "@/bindings/manifold/internal/chatterminal";
@@ -42,4 +47,12 @@ export function openURL(url: string): Promise<void> {
 
 export function setClipboardText(text: string): Promise<void> {
   return Clipboard.SetText(text);
+}
+
+export function confirmWindowHide(ticket: string) {
+  return Events.Emit("manifold:hide-ready", ticket);
+}
+
+export function quitManifold() {
+  return Application.Quit();
 }

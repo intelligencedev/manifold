@@ -25,6 +25,15 @@
         <template #actions>
           <DesktopServerPort v-if="appHost === 'desktop'" />
           <Scratchpad />
+          <button
+            v-if="appHost === 'desktop'"
+            type="button"
+            class="rounded-md px-2 py-1 text-xs text-subtle-foreground hover:bg-muted hover:text-foreground"
+            title="Stop scheduled work and quit Manifold"
+            @click="quitManifold"
+          >
+            Quit Manifold
+          </button>
           <AccountButton
             v-if="appHost !== 'desktop'"
             :username="user?.name || user?.email"
@@ -55,7 +64,7 @@ import { connectDesktopCommands } from "@/lib/desktopCommands";
 import { connectDesktopExternalLinks } from "@/lib/desktopExternalLinks";
 import { connectDesktopProjectCatalog } from "@/lib/desktopProjectCatalog";
 import { connectDesktopDeepLinks } from "@/lib/desktopDeepLinks";
-import { isDesktop } from "@/lib/native";
+import { isDesktop, quitManifold } from "@/lib/native";
 import { useProjectsStore } from "@/stores/projects";
 
 const route = useRoute();

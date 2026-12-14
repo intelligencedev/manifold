@@ -15,11 +15,7 @@ import sql from "highlight.js/lib/languages/sql";
 import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
-import DOMPurify from "dompurify";
-
-const SANITIZE_OPTIONS = {
-  ALLOW_DATA_ATTR: true,
-};
+import { sanitizeProse } from "./sanitize";
 
 hljs.registerLanguage("bash", bash);
 hljs.registerLanguage("css", css);
@@ -300,5 +296,5 @@ export function renderMarkdown(
           pendingTableRow || pendingTail,
         )}</div>`
       : rendered;
-  return DOMPurify.sanitize(pending, SANITIZE_OPTIONS);
+  return sanitizeProse(pending);
 }

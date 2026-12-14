@@ -1,4 +1,5 @@
 import { computed } from "vue";
+import { sanitizeProse } from "@/utils/sanitize";
 import type { Ref } from "vue";
 import type { AgentdSettings } from "@/api/client";
 import type {
@@ -149,7 +150,7 @@ export function useChatTranscript({
     renderMarkdownFn: (content: string) => string,
   ) {
     if (renderMode === "html") {
-      return content || "";
+      return sanitizeProse(content || "");
     }
     return renderMarkdownFn(content);
   }

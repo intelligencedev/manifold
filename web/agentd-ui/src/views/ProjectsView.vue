@@ -7,7 +7,7 @@ import {
   ref,
   watch,
 } from "vue";
-import DOMPurify from "dompurify";
+import { sanitizeDiagram } from "@/utils/sanitize";
 
 import { useProjectsStore } from "@/stores/projects";
 import { projectFileUrl } from "@/api/client";
@@ -222,11 +222,8 @@ async function renderMermaidDiagrams() {
       if (run !== mermaidRenderRun || !root.contains(container)) return;
       container.classList.remove("md-mermaid-loading");
       container.classList.add("md-mermaid-rendered");
-      container.innerHTML = DOMPurify.sanitize(svg, {
-        USE_PROFILES: { svg: true, svgFilters: true },
-      });
-    } catch (error) {
-      console.warn("mermaid render failed", error);
+      container.innerHTML = sanitizeDiagram(svg);
+    } catch {
       if (run !== mermaidRenderRun || !root.contains(container)) return;
       renderMermaidError(container, source);
     }

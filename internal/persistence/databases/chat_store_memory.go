@@ -442,20 +442,24 @@ func (s *memChatStore) appendMessages(req chatAppendMessagesRequest) error {
 		}
 	}
 	out := make([]persistence.ChatMessage, 0, len(req.messages))
-	for i := range req.messages {
-		if req.messages[i].ID == "" {
-			req.messages[i].ID = uuid.NewString()
+	for _, message := range req.messages {
+		if req.skipExisting {
+			message.ID = strings.TrimSpace(message.ID)
 		}
-		if _, ok := existing[req.messages[i].ID]; ok {
-			continue
+		if message.ID == "" {
+			message.ID = uuid.NewString()
 		}
-		if req.messages[i].SessionID == "" {
-			req.messages[i].SessionID = req.sessionID
+		if req.skipExisting {
+			if _, ok := existing[message.ID]; ok {
+				continue
+			}
+			existing[message.ID] = struct{}{}
 		}
-		if req.messages[i].CreatedAt.IsZero() {
-			req.messages[i].CreatedAt = time.Now().UTC()
+		message.SessionID = req.sessionID
+		if message.CreatedAt.IsZero() {
+			message.CreatedAt = time.Now().UTC()
 		}
-		out = append(out, req.messages[i])
+		out = append(out, message)
 	}
 	if len(out) == 0 && req.skipExisting {
 		return nil

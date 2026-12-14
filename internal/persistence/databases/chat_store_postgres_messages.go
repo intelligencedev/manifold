@@ -221,6 +221,7 @@ func (s *pgChatStore) appendMessages(req chatAppendMessagesRequest) error {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	inserted := false
 	for _, message := range req.messages {
 		id := message.ID
 		if id == "" {
@@ -237,9 +238,14 @@ func (s *pgChatStore) appendMessages(req chatAppendMessagesRequest) error {
 			query += `
 	ON CONFLICT (id) DO NOTHING`
 		}
-		if _, err := tx.Exec(ctx, query, id, req.sessionID, message.ProjectID, message.Role, message.Content, createdAt, nullableInt64Value(message.DurationMs)); err != nil {
+		tag, err := tx.Exec(ctx, query, id, req.sessionID, message.ProjectID, message.Role, message.Content, createdAt, nullableInt64Value(message.DurationMs))
+		if err != nil {
 			return err
 		}
+		inserted = inserted || tag.RowsAffected() > 0
+	}
+	if !inserted {
+		return tx.Commit(ctx)
 	}
 
 	modelUpdate := strings.TrimSpace(req.model)

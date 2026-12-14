@@ -428,6 +428,7 @@ func (s *sqliteChatStore) appendMessages(ctx context.Context, req sqliteChatAppe
 		return err
 	}
 	defer rollbackQuietly(tx)
+	inserted := false
 	for _, message := range req.Messages {
 		id := strings.TrimSpace(message.ID)
 		if id == "" {
@@ -439,15 +440,21 @@ func (s *sqliteChatStore) appendMessages(ctx context.Context, req sqliteChatAppe
 		}
 		stmt := `INSERT INTO chat_messages(id, session_id, project_id, role, content, created_at, duration_ms) VALUES(?, ?, ?, ?, ?, ?, ?)`
 		if req.SkipExisting {
-			stmt = `INSERT OR IGNORE INTO chat_messages(id, session_id, project_id, role, content, created_at, duration_ms) VALUES(?, ?, ?, ?, ?, ?, ?)`
+			stmt += " ON CONFLICT(id) DO NOTHING"
 		}
 		res, err := tx.ExecContext(ctx, stmt, id, req.SessionID, message.ProjectID, message.Role, message.Content, sqliteTime{Time: createdAt}, nullableInt64Value(message.DurationMs))
 		if err != nil {
 			return err
 		}
-		if n, err := res.RowsAffected(); err != nil {
+		n, err := res.RowsAffected()
+		if err != nil {
 			return err
-		} else if n == 1 && message.Role == "assistant" && message.ProjectEvidence != nil {
+		}
+		if n == 0 {
+			continue
+		}
+		inserted = true
+		if message.Role == "assistant" && message.ProjectEvidence != nil {
 			// Empty marker distinguishes an observed empty request from pre-inspector history.
 			if _, err := tx.ExecContext(ctx, "INSERT INTO inspector_prompt_versions VALUES(?,?,?,?)", id, "", "", ""); err != nil {
 				return err
@@ -457,7 +464,7 @@ func (s *sqliteChatStore) appendMessages(ctx context.Context, req sqliteChatAppe
 					return err
 				}
 			}
-		} else if n == 1 && message.Role == "user" && message.ProjectID != "" {
+		} else if message.Role == "user" && message.ProjectID != "" {
 			if err := recordProjectMemory(ctx, tx, id, req.SessionID, message.ProjectID, message.Content, createdAt); err != nil {
 				return err
 			}
@@ -467,6 +474,9 @@ func (s *sqliteChatStore) appendMessages(ctx context.Context, req sqliteChatAppe
 				}
 			}
 		}
+	}
+	if !inserted {
+		return tx.Commit()
 	}
 	model := strings.TrimSpace(req.Model)
 	if _, err := tx.ExecContext(ctx, `

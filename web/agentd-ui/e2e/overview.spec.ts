@@ -280,3 +280,70 @@ for (const { width, height, theme, scale } of reviewSizes) {
     },
   );
 }
+
+test("inspecting a retry keeps the run filter and never replays work", async ({
+  page,
+  context,
+}) => {
+  const visited: string[] = [];
+  await context.route("**/api/diagnostics/overview**", (route) =>
+    route.fulfill({ json: snapshotFixture() }),
+  );
+  await context.route("**/api/diagnostics/events**", (route) => {
+    const req = route.request();
+    const params = new URL(req.url()).searchParams;
+    if (!params.has("run")) return route.fulfill({ json: pageFixture() });
+    const prior = params.get("cursor");
+    visited.push([req.method(), params.get("run"), prior].join("/"));
+    const sample = pageFixture().events[0]!;
+    return route.fulfill({
+      json: {
+        events: prior
+          ? [{ ...sample, message: "Run accepted.", event: "run.started" }]
+          : [
+              {
+                ...sample,
+                event: "provider.attempt.ended",
+                message: "Provider attempt ended.",
+                provider_try: 2,
+                usage_state: "unavailable",
+                span_id: "child",
+                parent_span_id: "root",
+                level: "warn",
+                component: "llm",
+                recovery_action: "open_model_settings",
+              },
+              {
+                ...sample,
+                event_id: "ev_parent",
+                event: "run.started",
+                message: "Run accepted.",
+                span_id: "root",
+              },
+            ],
+        partial: false,
+        next: prior ? undefined : "page-2",
+      },
+    });
+  });
+  await page.goto("/overview");
+  const row = page.locator("[data-panel=runs] tbody button").first();
+  await row.focus();
+  await row.press("Enter");
+  const inspector = page.getByRole("dialog", { name: "Run details" });
+  await inspector.getByLabel("Inspect span").selectOption({ label: "Span 2" });
+  await expect(inspector.getByRole("listitem")).toHaveCount(1);
+  await expect(inspector).toContainText("Usage unavailable");
+  await expect(inspector).toContainText("Try 2");
+  await inspector.getByText("Log entry", { exact: true }).press("Enter");
+  await expect(
+    inspector.getByText(/warn llm provider\.attempt\.ended/),
+  ).toBeVisible();
+  await expect(inspector).not.toContainText("private prompt marker");
+  await inspector.getByRole("button", { name: "Older events" }).press("Enter");
+  await expect(inspector).toContainText("Run accepted.");
+  await expect(inspector).not.toContainText("Try 2");
+  expect(visited).toEqual(["GET/run_0/", "GET/run_0/page-2"]);
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+});

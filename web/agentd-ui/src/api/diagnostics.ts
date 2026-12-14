@@ -76,6 +76,16 @@ export interface Snapshot {
 }
 
 export interface DiagnosticEvent {
+  state?: string;
+  attempt?: number;
+  level?: string;
+  component?: string;
+  resumed?: boolean;
+  active_ms?: number;
+  queue_wait_ms?: number;
+  human_wait_ms?: number;
+  cached_tokens?: number;
+  reasoning_tokens?: number;
   time: string;
   event_id: string;
   event: string;

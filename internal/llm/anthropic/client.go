@@ -311,6 +311,9 @@ func accumulateImageChatEvent(
 	usage *anthropic.MessageDeltaUsage,
 ) {
 	switch ev := event.AsAny().(type) {
+	case anthropic.MessageStartEvent:
+		first := ev.Message.Usage
+		accumulateUsage(usage, anthropic.MessageDeltaUsage{InputTokens: first.InputTokens, OutputTokens: first.OutputTokens, CacheCreationInputTokens: first.CacheCreationInputTokens, CacheReadInputTokens: first.CacheReadInputTokens})
 	case anthropic.ContentBlockStartEvent:
 		if block, ok := ev.ContentBlock.AsAny().(anthropic.ToolUseBlock); ok {
 			id := strings.TrimSpace(block.ID)
@@ -324,7 +327,7 @@ func accumulateImageChatEvent(
 	case anthropic.ContentBlockDeltaEvent:
 		accumulateImageChatDelta(ev, toolBuffers, textBuf)
 	case anthropic.MessageDeltaEvent:
-		*usage = ev.Usage
+		accumulateUsage(usage, ev.Usage)
 	}
 }
 
@@ -379,6 +382,15 @@ func hasStreamedToolDeltas(toolBuffers map[int]*toolBuffer) bool {
 		}
 	}
 	return false
+}
+
+// Stream counters are cumulative. Some deltas report only output tokens.
+// Preserve input and cache reads from message_start without adding repeated totals.
+func accumulateUsage(total *anthropic.MessageDeltaUsage, next anthropic.MessageDeltaUsage) {
+	total.InputTokens = max(total.InputTokens, next.InputTokens)
+	total.OutputTokens = max(total.OutputTokens, next.OutputTokens)
+	total.CacheCreationInputTokens = max(total.CacheCreationInputTokens, next.CacheCreationInputTokens)
+	total.CacheReadInputTokens = max(total.CacheReadInputTokens, next.CacheReadInputTokens)
 }
 
 func recordAnthropicUsage(ctx context.Context, span trace.Span, model string, usage anthropic.MessageDeltaUsage) {
@@ -470,12 +482,15 @@ func (c *Client) runChatStream(ctx context.Context, params anthropic.MessageNewP
 
 func accumulateChatStreamEvent(event anthropic.MessageStreamEventUnion, h llm.StreamHandler, result *chatStreamResult, logger *zerolog.Logger) {
 	switch ev := event.AsAny().(type) {
+	case anthropic.MessageStartEvent:
+		first := ev.Message.Usage
+		accumulateUsage(&result.usage, anthropic.MessageDeltaUsage{InputTokens: first.InputTokens, OutputTokens: first.OutputTokens, CacheCreationInputTokens: first.CacheCreationInputTokens, CacheReadInputTokens: first.CacheReadInputTokens})
 	case anthropic.ContentBlockStartEvent:
 		accumulateChatStreamBlockStart(ev, h, result, logger)
 	case anthropic.ContentBlockDeltaEvent:
 		accumulateChatStreamBlockDelta(ev, h, result, logger)
 	case anthropic.MessageDeltaEvent:
-		result.usage = ev.Usage
+		accumulateUsage(&result.usage, ev.Usage)
 	}
 }
 

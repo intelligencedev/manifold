@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import vueJsx from "@vitejs/plugin-vue-jsx";
 import path from "node:path";
@@ -20,8 +20,6 @@ try {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "");
-  const proxyTarget = env.VITE_DEV_SERVER_PROXY;
   const isTest =
     mode === "test" ||
     process.env.VITEST === "true" ||
@@ -58,34 +56,8 @@ export default defineConfig(({ mode }) => {
     worker: {
       format: "es",
     },
-    // Preview is an offline test fixture even if the developer set a dev proxy.
+    // Playwright serves the built assets only on loopback.
     preview: { proxy: {} },
-    server: proxyTarget
-      ? {
-          proxy: {
-            "/api": {
-              target: proxyTarget,
-              changeOrigin: true,
-              secure: false,
-            },
-            "/stt": {
-              target: proxyTarget,
-              changeOrigin: true,
-              secure: false,
-            },
-            "/audio": {
-              target: proxyTarget,
-              changeOrigin: true,
-              secure: false,
-            },
-            "/auth": {
-              target: proxyTarget,
-              changeOrigin: true,
-              secure: false,
-            },
-          },
-        }
-      : undefined,
     test: {
       environment: "jsdom",
       ...(fixtureURL && {

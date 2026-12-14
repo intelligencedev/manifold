@@ -42,7 +42,7 @@ endif
 
 .PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-adapters test-forge-harness test-extension test-mass modernize modernize-diff ci build tools clean frontend openapi
 .PHONY: sonar sonar-up sonar-down sonar-scan
-.PHONY: dev dev-backend dev-frontend dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
+.PHONY: dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
 
 # The product is one desktop app, so that is what a bare `make` builds.
 all: build
@@ -80,14 +80,9 @@ help:
 	@echo "  make check-desktop-package # inspect the packaged app; DESKTOP_PACKAGE_START=1 also starts it"
 	@echo "  make release-desktop-macos # Developer ID sign, notarize, and package a DMG"
 	@echo "  make frontend           # install frontend deps, lint, then build Vue.js assets"
-	@echo "  make openapi            # generate docs/openapi/openapi.json"
 	@echo "  make ci                 # run the Go, native binding and extension checks that CI runs"
 	@echo "  make clean              # clean $(DIST) and coverage.out"
 	@echo ""
-	@echo "Dev mode (hot-reload frontend + live backend):"
-	@echo "  make dev                # start backend + Vite dev server together (HMR, proxied API)"
-	@echo "  make dev-backend        # start backend only (dev build, proxies frontend to Vite)"
-	@echo "  make dev-frontend       # start Vite dev server only (proxies API to backend)"
 	@echo "  make dev-desktop        # run the desktop app with its in-process backend"
 	@echo ""
 	@echo "Note: Go caches use system defaults (GOCACHE=$(GOCACHE), GOMODCACHE=$(GOMODCACHE))"
@@ -316,83 +311,6 @@ frontend:
 .PHONY: openapi
 openapi:
 	go run ./cmd/openapi -out docs/openapi/openapi.json -server http://localhost:32180
-
-# ─── Dev mode ────────────────────────────────────────────────────────────────
-# The dev targets run the Go backend and the Vite dev server separately so you
-# get full HMR (Hot Module Replacement) while the frontend stays connected to
-# the real backend API.
-#
-# Architecture:
-#   • Backend is built with -tags dev which compiles assets_dev.go instead of
-#     assets_embed.go.  This avoids needing a pre-built internal/webui/dist —
-#     the backend reads frontend files directly from the filesystem.
-#   • When FRONTEND_DEV_PROXY is set, the backend reverse-proxies all non-API
-#     requests to the Vite dev server (default http://127.0.0.1:5177).
-#   • When VITE_DEV_SERVER_PROXY is set, Vite proxies /api, /stt, /audio, /auth
-#     requests to the backend (default http://127.0.0.1:32180).
-#
-# Usage:
-#   make dev             # starts both backend and frontend in one shell
-#   make dev-backend     # backend only (use if you already have Vite running)
-#   make dev-frontend    # frontend only (use if you already have backend running)
-
-VITE_PORT ?= 5177
-BACKEND_PORT ?= 32180
-VITE_HOST ?= 127.0.0.1
-FRONTEND_DEV_PROXY ?= http://$(VITE_HOST):$(VITE_PORT)
-VITE_DEV_SERVER_PROXY ?= http://127.0.0.1:$(BACKEND_PORT)
-
-# Start both backend and Vite dev server. Vite is launched first in the
-# background, then the backend runs in the foreground. Ctrl-C kills both.
-dev:
-	@set -e; \
-	frontend_pid=""; \
-	cleanup() { \
-		status=$$?; \
-		if [ -n "$$frontend_pid" ]; then \
-			kill "$$frontend_pid" 2>/dev/null || true; \
-			wait "$$frontend_pid" 2>/dev/null || true; \
-		fi; \
-		exit "$$status"; \
-	}; \
-	trap cleanup EXIT INT TERM; \
-	$(MAKE) --no-print-directory dev-frontend & \
-	frontend_pid=$$!; \
-	echo "Waiting for Vite dev server on $(VITE_HOST):$(VITE_PORT)..."; \
-	for _ in $$(seq 1 120); do \
-		if (echo > /dev/tcp/$(VITE_HOST)/$(VITE_PORT)) >/dev/null 2>&1; then \
-			break; \
-		fi; \
-		if ! kill -0 "$$frontend_pid" 2>/dev/null; then \
-			wait "$$frontend_pid"; \
-			exit $$?; \
-		fi; \
-		sleep 0.5; \
-	done; \
-	if ! (echo > /dev/tcp/$(VITE_HOST)/$(VITE_PORT)) >/dev/null 2>&1; then \
-		echo "Vite dev server did not become ready on $(VITE_HOST):$(VITE_PORT)"; \
-		exit 1; \
-	fi; \
-	$(MAKE) --no-print-directory dev-backend
-
-# Backend: dev build + run with frontend dev proxy enabled.
-dev-backend: | $(DIST)
-	@echo "Building Manifold backend (dev tags) -> $(DIST)/manifold"
-	@rm -f $(DIST)/agentd
-	go build -tags "dev" -o $(DIST)/manifold ./cmd/agentd
-	@echo "Starting backend on :$(BACKEND_PORT) (frontend proxy -> $(FRONTEND_DEV_PROXY))"
-	FRONTEND_DEV_PROXY=$(FRONTEND_DEV_PROXY) $(DIST)/manifold
-
-# Frontend: run Vite dev server with API proxy pointing to backend.
-dev-frontend:
-	@if ! command -v $(PNPM) > /dev/null 2>&1; then \
-		echo "pnpm not found; install it from https://pnpm.io/"; \
-		exit 1; \
-	fi
-	@echo "Installing frontend dependencies (if needed)..."
-	@cd $(FRONTEND_DIR) && $(PNPM) install --frozen-lockfile 2>/dev/null || $(PNPM) install
-	@echo "Starting Vite dev server on :$(VITE_PORT) (API proxy -> $(VITE_DEV_SERVER_PROXY))"
-	cd $(FRONTEND_DIR) && VITE_DEV_SERVER_PROXY=$(VITE_DEV_SERVER_PROXY) $(PNPM) run dev --host $(VITE_HOST) --port $(VITE_PORT) --strictPort
 
 dev-desktop: frontend
 	@echo "Starting the desktop app with its in-process Manifold backend"

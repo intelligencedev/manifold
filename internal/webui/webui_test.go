@@ -27,13 +27,6 @@ func TestRegisterFrontend(t *testing.T) {
 	}
 }
 
-func TestRegisterFrontendInvalidProxy(t *testing.T) {
-	mux := http.NewServeMux()
-	if err := RegisterFrontend(mux, Options{DevProxy: "://invalid::"}); err == nil {
-		t.Fatal("expected error for invalid proxy url")
-	}
-}
-
 func TestRegisterFrontendSetsDocumentHost(t *testing.T) {
 	mux := http.NewServeMux()
 	err := RegisterFrontend(mux, Options{DocumentHost: "desktop"})

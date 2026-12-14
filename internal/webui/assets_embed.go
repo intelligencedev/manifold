@@ -1,4 +1,4 @@
-//go:build !dev && (forge || production)
+//go:build forge || production
 
 package webui
 

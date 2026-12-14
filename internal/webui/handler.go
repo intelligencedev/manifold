@@ -9,8 +9,6 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -20,7 +18,7 @@ import (
 )
 
 type Options struct {
-	DevProxy string
+
 	// DocumentHost identifies the application host to the frontend. When set,
 	// it is written to the root HTML element as data-host.
 	DocumentHost string
@@ -34,19 +32,6 @@ type Options struct {
 func RegisterFrontend(mux *http.ServeMux, opts Options) error {
 	if mux == nil {
 		return fmt.Errorf("webui: mux is nil")
-	}
-
-	if opts.DevProxy != "" {
-		target, err := url.Parse(opts.DevProxy)
-		if err != nil {
-			return fmt.Errorf("webui: parse dev proxy url: %w", err)
-		}
-		h := newDevProxy(target)
-		if opts.AuthGate != nil {
-			h = authWrapper(h, opts)
-		}
-		mux.Handle("/", h)
-		return nil
 	}
 
 	fsys, err := DistFS()
@@ -210,13 +195,4 @@ func (h *spaHandler) loadAsset(name string) (*cachedAsset, error) {
 	asset := &cachedAsset{data: data, mime: mimeType}
 	h.assetCache.Store(name, asset)
 	return asset, nil
-}
-
-func newDevProxy(target *url.URL) http.Handler {
-	proxy := httputil.NewSingleHostReverseProxy(target)
-	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		http.Error(w, fmt.Sprintf("frontend proxy error: %v", err), http.StatusBadGateway)
-	}
-	proxy.FlushInterval = 100 * time.Millisecond
-	return proxy
 }

@@ -3,7 +3,6 @@ package agentd
 import (
 	"fmt"
 	"net/http"
-	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -13,7 +12,6 @@ import (
 
 	"manifold/internal/auth"
 	"manifold/internal/httpapi"
-	"manifold/internal/profile"
 )
 
 func (a *app) close() {
@@ -138,11 +136,7 @@ func (a *app) wrapWithMiddleware(handler http.Handler) http.Handler {
 }
 
 func (a *app) registerFrontend(mux *http.ServeMux) error {
-	var frontendProxy string
-	if !profile.DesktopActive() {
-		frontendProxy = os.Getenv("FRONTEND_DEV_PROXY")
-	}
-	opts := frontendOptions{DevProxy: frontendProxy}
+	var opts frontendOptions
 	if a.cfg.Auth.Enabled {
 		opts.AuthGate = func(r *http.Request) bool {
 			_, ok := auth.CurrentUser(r.Context())
@@ -150,11 +144,5 @@ func (a *app) registerFrontend(mux *http.ServeMux) error {
 		}
 		opts.UnauthedRedirect = "/auth/login"
 	}
-	if err := registerFrontendUI(mux, opts); err != nil {
-		return err
-	}
-	if frontendProxy != "" {
-		log.Info().Str("url", frontendProxy).Msg("frontend dev proxy enabled")
-	}
-	return nil
+	return registerFrontendUI(mux, opts)
 }

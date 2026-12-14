@@ -8,10 +8,8 @@
   },
   "packageManager": "pnpm@9.15.9",
   "scripts": {
-    "dev": "vite",
     "build": "vite build",
     "typecheck": "vue-tsc --noEmit -p tsconfig.app.json --tsBuildInfoFile node_modules/.cache/manifold-app.tsbuildinfo",
-    "preview": "vite preview",
     "lint": "eslint \"src/**/*.{ts,tsx,vue}\"",
     "format": "prettier --write .",
     "test:unit": "vitest",

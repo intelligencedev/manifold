@@ -42,7 +42,7 @@ func TestPackagedBuildNeedsTheBuiltFrontend(t *testing.T) {
 
 	output, err := build("")
 	require.NoError(t, err, output)
-	for _, tags := range []string{"production", "forge", "forge,production"} {
+	for _, tags := range []string{"production", "forge", "forge,production", "dev,production"} {
 		output, err = build(tags)
 		require.Error(t, err, tags)
 		assert.Contains(t, output, "dist/*", tags)

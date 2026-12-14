@@ -43,7 +43,7 @@ export default defineConfig({
     // Bound explicitly: `vite preview` defaults to localhost, which resolves
     // to ::1 only, and the 127.0.0.1 base URL would never connect. A port
     // already in use is an error, never a server to borrow.
-    command: `pnpm build && pnpm preview --host 127.0.0.1 --port ${previewPort} --strictPort`,
+    command: `pnpm build && pnpm exec vite preview --host 127.0.0.1 --port ${previewPort} --strictPort`,
     url: previewURL,
     reuseExistingServer: false,
     timeout: 180_000,

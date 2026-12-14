@@ -18,6 +18,7 @@ import (
 )
 
 type runEpisodeRecord struct {
+	outcomeOnly     bool
 	checks          []memory.CheckEvidence
 	startedAt       time.Time
 	userInput       string
@@ -29,6 +30,16 @@ type runEpisodeRecord struct {
 
 func (e *Engine) recordMemoryEpisode(ctx context.Context, record runEpisodeRecord) string {
 	if e == nil {
+		return ""
+	}
+	if ctx.Err() != nil {
+		if e.Memory != nil && !e.DisableMemory && !e.Memory.Enabled() {
+			return ""
+		}
+		// Persist only the outcome. Do not restart inference or artifact work.
+		final, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		e.recordRunEpisode(final, runEpisodeRecord{startedAt: record.startedAt, runErr: record.runErr, outcomeOnly: true})
 		return ""
 	}
 	record.checks = runChecks(ctx)
@@ -89,7 +100,12 @@ func (e *Engine) recordRunEpisode(ctx context.Context, record runEpisodeRecord) 
 	if record.runErr != nil {
 		outcome = "error"
 		outcomeSignal = "runtime_error"
-		metadata["error"] = record.runErr.Error()
+		metadata["error"] = "runtime_error"
+		if errors.Is(record.runErr, context.Canceled) {
+			metadata["error"] = "canceled"
+		} else if errors.Is(record.runErr, context.DeadlineExceeded) {
+			metadata["error"] = "timeout"
+		}
 	}
 	agentRole := strings.TrimSpace(e.AgentRole)
 	if agentRole == "" {
@@ -123,6 +139,9 @@ func (e *Engine) recordRunEpisode(ctx context.Context, record runEpisodeRecord) 
 	})
 	if err != nil {
 		observability.LoggerWithTrace(ctx).Warn().Err(err).Msg("belief_episode_store_failed")
+		return
+	}
+	if record.outcomeOnly {
 		return
 	}
 	captured := e.captureArtifacts(ctx, episode)

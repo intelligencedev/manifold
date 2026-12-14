@@ -58,7 +58,7 @@ func (template *Engine) invoke(ctx context.Context, userInput string, history []
 	var err error
 	var reasoningTrace []string
 	defer func() {
-		if !CanCaptureRequest(ctx, history) {
+		if !safeHistory(ctx, history) {
 			return
 		}
 		e.recordMemoryEpisode(ctx, runEpisodeRecord{

@@ -21,6 +21,9 @@ type episodeCounter struct {
 }
 
 func (s *episodeCounter) UpsertEpisode(ctx context.Context, episode belief.Episode) (belief.Episode, error) {
+	if err := ctx.Err(); err != nil {
+		return belief.Episode{}, err
+	}
 	s.writes++
 	return s.recordingBeliefStore.UpsertEpisode(ctx, episode)
 }
@@ -121,6 +124,7 @@ func TestInvocationOutcomeMatchesEpisode(t *testing.T) {
 						require.Empty(t, result)
 						require.Equal(t, "error", store.episode.Outcome)
 						require.Equal(t, "runtime_error", store.episode.OutcomeSignal)
+						require.NotContains(t, fmt.Sprint(store.episode.Metadata), cp.err.Error())
 					} else {
 						require.Equal(t, "done", result)
 						require.Equal(t, "completed", store.episode.Outcome)

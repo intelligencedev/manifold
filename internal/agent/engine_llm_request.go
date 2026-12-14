@@ -31,7 +31,13 @@ const MaxRequestCaptureBytes = 4 << 20
 // CanCaptureRequest checks both engine snapshots and provider calls before
 // any application copy or fingerprint is made, including resumed history.
 func CanCaptureRequest(ctx context.Context, msgs []llm.Message) bool {
-	if ctx.Err() != nil || browser.Used(ctx) || len(msgs) > 4096 {
+	return ctx.Err() == nil && safeHistory(ctx, msgs)
+}
+
+// A canceled request must skip inspection. Its terminal outcome can still
+// be recorded, subject to exactly the same content restrictions.
+func safeHistory(ctx context.Context, msgs []llm.Message) bool {
+	if browser.Used(ctx) || len(msgs) > 4096 {
 		return false
 	}
 	remaining := MaxRequestCaptureBytes

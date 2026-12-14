@@ -52,8 +52,8 @@ func (s *fakeMCPStore) Delete(_ context.Context, _ int64, name string) error {
 
 func testDeps(store persistence.MCPStore) ServerHandlerDeps {
 	return ServerHandlerDeps{
-		Store:         store,
-		RequireUserID: func(*http.Request) (int64, error) { return 1, nil },
+		Store:     store,
+		Authorize: func(http.ResponseWriter, *http.Request) (int64, bool) { return 1, true },
 	}
 }
 
@@ -193,4 +193,21 @@ func TestDeleteServerReturns204WhenRemovePanics(t *testing.T) {
 	_, found, err := store.GetByName(context.Background(), 1, "demo")
 	require.NoError(t, err)
 	require.False(t, found)
+}
+
+func TestCreateServerPreservesStoredTokenOnRedactedUpsert(t *testing.T) {
+	t.Parallel()
+	store := newFakeMCPStore()
+	_, err := store.Upsert(t.Context(), 1, persistence.MCPServer{Name: "remote", BearerToken: "stored-marker"})
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp/servers", strings.NewReader(`{"name":" remote ","disabled":true}`))
+	got := httptest.NewRecorder()
+	ServersHandler(testDeps(store))(got, req)
+	require.Equal(t, http.StatusCreated, got.Code)
+	require.NotContains(t, got.Body.String(), "stored-marker")
+	saved, found, err := store.GetByName(t.Context(), 1, "remote")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.True(t, saved.Disabled)
+	require.Equal(t, "stored-marker", saved.BearerToken)
 }

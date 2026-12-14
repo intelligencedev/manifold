@@ -258,6 +258,10 @@ func (s *Server) handleDeleteExperiment(w http.ResponseWriter, r *http.Request) 
 	ctx := r.Context()
 	experimentID := r.PathValue("experimentID")
 	if err := s.service.DeleteExperiment(ctx, experimentID); err != nil {
+		if errors.Is(err, playground.ErrActiveRun) {
+			respondError(w, http.StatusConflict, err)
+			return
+		}
 		respondError(w, http.StatusInternalServerError, err)
 		return
 	}

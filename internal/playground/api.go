@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"sync"
 	"time"
 
 	"manifold/internal/auth"
@@ -32,14 +33,14 @@ var (
 // interface for orchestration layers and HTTP handlers. The service is
 // intentionally thin; business logic lives inside the dedicated packages.
 type Service struct {
-	cfg         Config
-	registry    *registry.Registry
-	datasets    *dataset.Service
-	experiments *experiment.Repository
-	planner     *experiment.Planner
-	workers     worker.Executor
-	evals       *eval.Runner
-	store       RunStore
+	cfg      Config
+	registry *registry.Registry
+	datasets *dataset.Service
+	active   sync.Map // experiment ID -> admitted run or deletion
+	planner  *experiment.Planner
+	workers  worker.Executor
+	evals    *eval.Runner
+	store    RunStore
 }
 
 // RunStore captures the persistence requirements the service expects.
@@ -67,26 +68,26 @@ type Config struct {
 }
 
 type Dependencies struct {
-	Registry    *registry.Registry
-	Datasets    *dataset.Service
-	Experiments *experiment.Repository
-	Planner     *experiment.Planner
-	Workers     worker.Executor
-	Evals       *eval.Runner
-	Store       RunStore
+	Registry *registry.Registry
+	Datasets *dataset.Service
+
+	Planner *experiment.Planner
+	Workers worker.Executor
+	Evals   *eval.Runner
+	Store   RunStore
 }
 
 // NewService assembles the playground service.
 func NewService(cfg Config, deps Dependencies) *Service {
 	return &Service{
-		cfg:         cfg,
-		registry:    deps.Registry,
-		datasets:    deps.Datasets,
-		experiments: deps.Experiments,
-		planner:     deps.Planner,
-		workers:     deps.Workers,
-		evals:       deps.Evals,
-		store:       deps.Store,
+		cfg:      cfg,
+		registry: deps.Registry,
+		datasets: deps.Datasets,
+
+		planner: deps.Planner,
+		workers: deps.Workers,
+		evals:   deps.Evals,
+		store:   deps.Store,
 	}
 }
 
@@ -167,12 +168,7 @@ func (s *Service) CreateExperiment(ctx context.Context, spec experiment.Experime
 	if err := s.validateExecution(ctx, spec.OwnerID, spec.Execution); err != nil {
 		return experiment.ExperimentSpec{}, err
 	}
-	saved, err := s.store.CreateExperiment(ctx, spec)
-	if err != nil {
-		return experiment.ExperimentSpec{}, err
-	}
-	s.experiments.Save(saved)
-	return saved, nil
+	return s.store.CreateExperiment(ctx, spec)
 }
 
 // ListExperiments returns all experiment specifications persisted in the store.
@@ -182,28 +178,26 @@ func (s *Service) ListExperiments(ctx context.Context) ([]experiment.ExperimentS
 
 // GetExperiment fetches a stored experiment specification.
 func (s *Service) GetExperiment(ctx context.Context, id string) (experiment.ExperimentSpec, bool, error) {
-	if spec, ok := s.experiments.Get(id); ok {
-		return spec, true, nil
-	}
-	spec, ok, err := s.store.GetExperiment(ctx, id)
-	if err != nil {
-		return experiment.ExperimentSpec{}, false, err
-	}
-	if ok {
-		s.experiments.Save(spec)
-	}
-	return spec, ok, nil
+	return s.store.GetExperiment(ctx, id)
 }
 
 // DeleteExperiment removes an experiment spec and associated runs/results.
 func (s *Service) DeleteExperiment(ctx context.Context, id string) error {
-	s.experiments.Delete(id)
+	if _, loaded := s.active.LoadOrStore(id, struct{}{}); loaded {
+		return ErrActiveRun
+	}
+	defer s.active.Delete(id)
 	return s.store.DeleteExperiment(ctx, id)
 }
 
 // StartRun plans and executes a run for an experiment. The execution happens
 // synchronously for now; orchestration integration can expand this later.
 func (s *Service) StartRun(ctx context.Context, experimentID string) (Run, error) {
+	// Keep admission atomic without holding a lock over model calls.
+	if _, loaded := s.active.LoadOrStore(experimentID, struct{}{}); loaded {
+		return Run{}, ErrActiveRun
+	}
+	defer s.active.Delete(experimentID)
 	spec, run, err := s.prepareRun(ctx, experimentID)
 	if err != nil {
 		return Run{}, err
@@ -232,7 +226,6 @@ func (s *Service) prepareRun(ctx context.Context, experimentID string) (experime
 		return experiment.ExperimentSpec{}, Run{}, err
 	}
 	spec.OwnerID = ownerID
-	s.experiments.Save(spec)
 
 	runs, err := s.store.ListRuns(ctx, experimentID)
 	if err != nil {
@@ -251,14 +244,16 @@ func (s *Service) prepareRun(ctx context.Context, experimentID string) (experime
 	}
 	spec = enrichedSpec
 
+	now := time.Now().UTC()
 	run := Run{
 		ID:           runID,
 		ExperimentID: experimentID,
 		OwnerID:      ownerID,
 		Plan:         plan,
 		Execution:    experiment.CloneExecution(spec.Execution),
-		Status:       RunStatusPending,
-		CreatedAt:    time.Now().UTC(),
+		Status:       RunStatusRunning,
+		CreatedAt:    now,
+		StartedAt:    now,
 	}
 
 	run, err = s.store.CreateRun(ctx, run)
@@ -266,11 +261,6 @@ func (s *Service) prepareRun(ctx context.Context, experimentID string) (experime
 		return experiment.ExperimentSpec{}, Run{}, err
 	}
 
-	run.Status = RunStatusRunning
-	run.StartedAt = time.Now().UTC()
-	if err := s.store.UpdateRunStatus(ctx, run.ID, RunStatusRunning, time.Time{}, "", nil); err != nil {
-		return experiment.ExperimentSpec{}, Run{}, err
-	}
 	return spec, run, nil
 }
 
@@ -282,6 +272,9 @@ func (s *Service) executeRunPlan(ctx context.Context, spec experiment.Experiment
 		}
 		tasks := worker.TasksFromShard(run.ID, spec, shard)
 		for _, task := range tasks {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			res, execErr := s.workers.ExecuteTask(ctx, task)
 			if execErr != nil {
 				return nil, execErr
@@ -289,7 +282,7 @@ func (s *Service) executeRunPlan(ctx context.Context, spec experiment.Experiment
 			workerResults = append(workerResults, res)
 		}
 	}
-	return workerResults, nil
+	return workerResults, ctx.Err()
 }
 
 func (s *Service) completeRun(ctx context.Context, spec experiment.ExperimentSpec, run Run, workerResults []worker.Result) (Run, error) {
@@ -306,10 +299,10 @@ func (s *Service) completeRun(ctx context.Context, spec experiment.ExperimentSpe
 	run.EndedAt = time.Now().UTC()
 	run.Metrics = metrics
 	if err := s.store.AppendResults(ctx, run.ID, results); err != nil {
-		return Run{}, err
+		return s.failRun(ctx, run, err)
 	}
 	if err := s.store.UpdateRunStatus(ctx, run.ID, run.Status, run.EndedAt, "", run.Metrics); err != nil {
-		return Run{}, err
+		return s.failRun(ctx, run, err)
 	}
 	return run, nil
 }
@@ -370,9 +363,18 @@ func (s *Service) enrichVariants(ctx context.Context, spec experiment.Experiment
 
 func (s *Service) failRun(ctx context.Context, run Run, err error) (Run, error) {
 	run.Status = RunStatusFailed
+	if errors.Is(err, context.Canceled) {
+		run.Status = RunStatusCancelled
+	}
 	run.EndedAt = time.Now().UTC()
 	run.Error = err.Error()
-	_ = s.store.UpdateRunStatus(ctx, run.ID, run.Status, run.EndedAt, run.Error, nil)
+	run.Metrics = nil
+	// Keep owner values for the status update even after the client disconnects.
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if saveErr := s.store.UpdateRunStatus(save, run.ID, run.Status, run.EndedAt, run.Error, nil); saveErr != nil {
+		return run, errors.Join(err, fmt.Errorf("persist terminal experiment status: %w", saveErr))
+	}
 	return run, err
 }
 

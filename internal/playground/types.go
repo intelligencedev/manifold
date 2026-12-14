@@ -12,6 +12,7 @@ type RunStatus string
 const (
 	RunStatusPending   RunStatus = "pending"
 	RunStatusRunning   RunStatus = "running"
+	RunStatusCancelled RunStatus = "cancelled"
 	RunStatusFailed    RunStatus = "failed"
 	RunStatusCompleted RunStatus = "completed"
 )

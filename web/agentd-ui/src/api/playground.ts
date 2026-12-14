@@ -95,7 +95,7 @@ export interface ExperimentSpec {
   createdBy?: string;
 }
 
-export type RunStatus = "pending" | "running" | "failed" | "completed";
+export type RunStatus = "pending" | "running" | "cancelled" | "failed" | "completed";
 
 export interface RunPlanShard {
   id: string;

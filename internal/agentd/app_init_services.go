@@ -555,20 +555,20 @@ func (a *app) initPlaygroundServices(cfg *config.Config, mgr databases.Manager, 
 	artifactStore := artifacts.NewFilesystemStore(artifactDir)
 	playgroundRegistry := playgroundregistry.New(mgr.Playground)
 	playgroundDataset := dataset.NewService(mgr.Playground)
-	playgroundRepo := experiment.NewRepository()
+
 	playgroundPlanner := experiment.NewPlanner(experiment.PlannerConfig{MaxRowsPerShard: 32, MaxVariantsPerShard: 4})
 	playgroundProvider := provider.NewLLMAdapter(llm, cfg.LLMClient.OpenAI.Model)
 	playgroundRunner := newPlaygroundSpecialistRunner(a, worker.NewProviderRunner(playgroundProvider))
 	playgroundWorker := worker.NewWorkerWithRunner(playgroundRunner, artifactStore)
 	playgroundEvals := eval.NewRunner(eval.NewRegistry(), playgroundProvider)
 	playgroundService := playground.NewService(playground.Config{MaxConcurrentShards: 4, SpecialistValidator: playgroundRunner}, playground.Dependencies{
-		Registry:    playgroundRegistry,
-		Datasets:    playgroundDataset,
-		Experiments: playgroundRepo,
-		Planner:     playgroundPlanner,
-		Workers:     playgroundWorker,
-		Evals:       playgroundEvals,
-		Store:       mgr.Playground,
+		Registry: playgroundRegistry,
+		Datasets: playgroundDataset,
+
+		Planner: playgroundPlanner,
+		Workers: playgroundWorker,
+		Evals:   playgroundEvals,
+		Store:   mgr.Playground,
 	})
 	a.playgroundHandler = httpapi.NewServer(playgroundService)
 	a.playgroundService = playgroundService

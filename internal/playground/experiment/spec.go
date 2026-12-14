@@ -166,26 +166,3 @@ func cloneVariants(in []Variant) []Variant {
 	copy(out, in)
 	return out
 }
-
-// Repository stores experiment specs for quick lookup.
-type Repository struct {
-	experiments map[string]ExperimentSpec
-}
-
-// NewRepository initializes an empty repository.
-func NewRepository() *Repository {
-	return &Repository{experiments: make(map[string]ExperimentSpec)}
-}
-
-func (r *Repository) Save(spec ExperimentSpec) {
-	r.experiments[spec.ID] = spec
-}
-
-func (r *Repository) Get(id string) (ExperimentSpec, bool) {
-	spec, ok := r.experiments[id]
-	return spec, ok
-}
-
-func (r *Repository) Delete(id string) {
-	delete(r.experiments, id)
-}

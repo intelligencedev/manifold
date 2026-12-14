@@ -13,7 +13,6 @@ import (
 	"manifold/internal/persistence/sqlite"
 	"manifold/internal/playground"
 	"manifold/internal/playground/dataset"
-	"manifold/internal/playground/experiment"
 	"manifold/internal/playground/registry"
 )
 
@@ -25,7 +24,7 @@ func TestPlaygroundRoutes(t *testing.T) {
 	defer db.Close()
 	store, err := databases.NewSQLitePlaygroundStore(ctx, db)
 	require.NoError(t, err)
-	svc := playground.NewService(playground.Config{}, playground.Dependencies{Registry: registry.New(store), Datasets: dataset.NewService(store), Experiments: experiment.NewRepository(), Store: store})
+	svc := playground.NewService(playground.Config{}, playground.Dependencies{Registry: registry.New(store), Datasets: dataset.NewService(store), Store: store})
 	handler := Tracing(NewServer(svc))
 	check := func(method, path, body string, status int, contains string) {
 		t.Helper()

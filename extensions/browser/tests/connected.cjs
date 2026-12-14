@@ -108,6 +108,16 @@ async function run(invitation) {
     ).targetInfos.find((t) => t.url === page.url());
     assert.ok(tab);
     const id = new URL(worker.url()).hostname;
+    // The toolbar command uses a separate pipe from Playwright. Check its
+    // response so a rejected action isn't misreported as a missing popup.
+    let reply = "";
+    let action;
+    proc.stdio[4].on("data", (chunk) => {
+      if (action) return;
+      reply += chunk.toString();
+      const end = reply.indexOf("\0");
+      if (end !== -1) action = JSON.parse(reply.slice(0, end));
+    });
     proc.stdio[3].write(
       JSON.stringify({
         id: 1,
@@ -116,12 +126,14 @@ async function run(invitation) {
       }) + "\0",
     );
     let target;
-    for (let i = 0; !target && i < 80; i++) {
+    for (let i = 0; (!target || !action) && i < 80; i++) {
       await wait(50);
+      assert.ok(!action?.error, "Chrome rejected the toolbar action");
       target = (await session.send("Target.getTargets")).targetInfos.find(
         (t) => t.url === "chrome-extension://" + id + "/popup.html",
       );
     }
+    assert.ok(action, "Chrome did not acknowledge the toolbar action");
     assert.ok(target, "expected a Chrome toolbar popup");
     const popup = new WebSocket(
       "ws://127.0.0.1:" + port + "/devtools/page/" + target.targetId,

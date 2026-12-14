@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	"math"
 	"strings"
 	"unicode/utf8"
 
@@ -17,11 +18,18 @@ func (r evolvingMemoryRAGReranker) RerankEvolvingMemory(ctx context.Context, que
 	if r.reranker == nil || len(items) <= 1 {
 		return items, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return items, err
+	}
 	retrieved := make([]retrieve.RetrievedItem, 0, len(items))
 	byID := make(map[string]memory.ScoredMemoryEntry, len(items))
 	for _, item := range items {
 		if item.Entry == nil {
 			continue
+		}
+		// Do not attribute a score to an ambiguous memory.
+		if _, exists := byID[item.Entry.ID]; exists || item.Entry.ID == "" {
+			return items, nil
 		}
 		text := memoryRerankText(item.Entry)
 		retrieved = append(retrieved, retrieve.RetrievedItem{
@@ -43,24 +51,27 @@ func (r evolvingMemoryRAGReranker) RerankEvolvingMemory(ctx context.Context, que
 	if err != nil {
 		return items, err
 	}
+	if err := ctx.Err(); err != nil {
+		return items, err
+	}
 	out := make([]memory.ScoredMemoryEntry, 0, len(items))
-	used := make(map[string]struct{}, len(reranked))
+
 	for _, item := range reranked {
 		original, ok := byID[item.ID]
-		if !ok {
+		if !ok || math.IsNaN(item.Score) || math.IsInf(item.Score, 0) {
 			continue
 		}
 		original.Rerank = item.Score
 		original.HasRerank = true
 		original.Score = item.Score
 		out = append(out, original)
-		used[item.ID] = struct{}{}
+		delete(byID, item.ID)
 	}
 	for _, item := range items {
 		if item.Entry == nil {
 			continue
 		}
-		if _, ok := used[item.Entry.ID]; ok {
+		if _, ok := byID[item.Entry.ID]; !ok {
 			continue
 		}
 		out = append(out, item)

@@ -99,7 +99,8 @@ func TestBackupAndRecover(t *testing.T) {
 	ok, err = b.Rollback(t.Context())
 	require.NoError(t, err)
 	require.True(t, ok)
-	folder := t.TempDir()
+	folder, err := filepath.EvalSymlinks(t.TempDir()) // macOS links its temp directory.
+	require.NoError(t, err)
 	b.folder = func() (string, error) { return folder, nil }
 	ok, err = b.ChooseWorkspace(t.Context())
 	require.NoError(t, err)

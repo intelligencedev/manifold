@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"manifold/internal/config"
 	openaillm "manifold/internal/llm/openai"
 )
@@ -95,4 +97,15 @@ func TestBuildWithAuthEnablesCodexAccountProtocol(t *testing.T) {
 	if client.SupportsTokenization() {
 		t.Fatal("Codex account client should not probe unsupported tokenization endpoints")
 	}
+}
+
+func TestDisconnectedProviderSkipsAccountResolution(t *testing.T) {
+	t.Parallel()
+	resolver := &testAuthResolver{}
+	p, err := BuildWithAuth(config.LLMClientConfig{Disconnected: true, Provider: "openai-account"}, nil, resolver)
+	require.NoError(t, err)
+	_, err = p.Chat(t.Context(), nil, nil, "")
+	require.ErrorIs(t, err, errDisconnected)
+	require.ErrorIs(t, p.ChatStream(t.Context(), nil, nil, "", nil), errDisconnected)
+	require.Empty(t, resolver.calls)
 }

@@ -55,6 +55,7 @@ func TestTracePrivacyAtBatchBoundary(t *testing.T) {
 		got := records[0]
 		assert.Equal(t, name, got.Name())
 		assert.Equal(t, "manifold", got.InstrumentationScope().Name)
+		assert.Equal(t, got.InstrumentationScope(), got.(privateSpan).InstrumentationLibrary())
 		assert.Empty(t, got.Attributes())
 		assert.Empty(t, got.Links())
 		assert.Empty(t, got.Events())

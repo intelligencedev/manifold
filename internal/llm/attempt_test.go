@@ -47,6 +47,8 @@ func TestProviderWireAttempts(t *testing.T) {
 	}
 	require.Equal(t, []string{"", "a", "b"}, target.deltas)
 	RecordTokenAttributes(span, 3, 2, 5)
+	RecordUsageDetails(span, 2, 1)
+	RecordUsageDetails(span, 4, -1)
 	span.End()
 	span.End()
 	require.Equal(t, []signals.Name{signals.NameAttemptStarted, signals.NameAttemptEnded, signals.NameAttemptStarted, signals.NameAttemptFirstContent, signals.NameAttemptEnded}, rec.Names())
@@ -57,7 +59,7 @@ func TestProviderWireAttempts(t *testing.T) {
 	require.Equal(t, signals.UsageUnavailable, ends[0].Usage.Kind())
 	require.Equal(t, ends[0].Attempt.Call, ends[1].Attempt.Call)
 	require.Equal(t, 2, ends[1].Attempt.Try)
-	require.Equal(t, signals.Usage{State: signals.UsageMeasured, Input: 3, Output: 2}, ends[1].Usage)
+	require.Equal(t, signals.Usage{State: signals.UsageMeasured, Input: 3, Output: 2, Cached: 2, Reasoning: 1}, ends[1].Usage)
 	require.Equal(t, root.SpanID, rec.Entries()[0].Correlation.ParentSpanID)
 	require.NotEqual(t, rec.Entries()[0].Correlation.SpanID, rec.Entries()[2].Correlation.SpanID)
 }
@@ -84,12 +86,15 @@ func TestAttemptCancelledOrRejected(t *testing.T) {
 			res.Body.Close()
 			MarkUsageEstimated(span)
 			RecordTokenAttributes(span, 1, 2, 3)
+			RecordUsageDetails(span, 1, 2)
 			span.RecordError(tc.err)
 			span.End()
 			end := signalstest.Of[signals.AttemptEnded](rec)
 			require.Len(t, end, 1)
 			require.Equal(t, tc.want, end[0].Outcome)
 			require.Equal(t, signals.UsageEstimated, end[0].Usage.Kind())
+			require.Zero(t, end[0].Usage.Cached)
+			require.Zero(t, end[0].Usage.Reasoning)
 		})
 	}
 }

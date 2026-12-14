@@ -32,7 +32,7 @@ func TestFileLogsThroughDesktopProxy(t *testing.T) {
 	// This retained logger bypasses the later process buffer, like stdlog and
 	// subsystem loggers created before initMetrics in production.
 	standard := stdlog.New(logger, "", 0)
-	logger.Info().Msg("startup_before_dashboard")
+	logger.Info().Msg("agentd listening")
 	process := newProcessLogMetrics(5000)
 	app := &app{cfg: &config.Config{}, logMetrics: []logMetricsProvider{
 		testLogMetricsProvider{source: "clickhouse"}, process, newFileLogMetrics(path, 5000),
@@ -59,7 +59,7 @@ func TestFileLogsThroughDesktopProxy(t *testing.T) {
 	}
 	var first logMetricsResponse
 	read("/api/metrics/logs?window=1h", &first)
-	if first.Source != "file" || len(first.Logs) != 1 || first.Logs[0].Message != "startup_before_dashboard" {
+	if first.Source != "file" || len(first.Logs) != 1 || first.Logs[0].Attributes["event"] != "runtime.listening" {
 		t.Fatalf("startup logs missing: %+v", first)
 	}
 	standard.Print("standard_logger_after_first_poll")
@@ -67,7 +67,7 @@ func TestFileLogsThroughDesktopProxy(t *testing.T) {
 	logger.Info().Str("decision", "discard").Msg("jev_evaluation")
 	var next logMetricsResponse
 	read("/api/metrics/logs?window=1h", &next)
-	if next.Source != "file" || len(next.Logs) != 4 || next.Logs[2].Message != "standard_logger_after_first_poll" {
+	if next.Source != "file" || len(next.Logs) != 4 || next.Logs[2].Attributes["event"] != "diagnostics.legacy" {
 		t.Fatalf("appended logs missing: %+v", next)
 	}
 	if next.Logs[0].ID == next.Logs[1].ID || next.Logs[3].ID != first.Logs[0].ID {
@@ -90,22 +90,22 @@ func TestFileLogsFollowPartialWritesAndRotation(t *testing.T) {
 		}
 	}
 	provider := newFileLogMetrics(path, 2)
-	write("{\"message\":\"complete\"}\n{\"message\":\"partial")
+	write("{\"message\":\"llm_request\"}\n{\"message\":\"summary")
 	logs, _, err := provider.Logs(t.Context(), time.Hour, 200)
-	if err != nil || len(logs) != 1 || logs[0].Message != "complete" {
+	if err != nil || len(logs) != 1 || logs[0].Attributes["event"] != "runtime.request" {
 		t.Fatalf("partial record included: %+v, %v", logs, err)
 	}
-	write("{\"message\":\"complete\"}\n{\"message\":\"partial completed\"}\n")
+	write("{\"message\":\"llm_request\"}\n{\"message\":\"summary_failed\"}\n")
 	logs, _, err = provider.Logs(t.Context(), time.Hour, 1)
-	if err != nil || len(logs) != 1 || logs[0].Message != "partial completed" {
+	if err != nil || len(logs) != 1 || logs[0].Attributes["event"] != "runtime.summary.failed" {
 		t.Fatalf("completed append missing: %+v, %v", logs, err)
 	}
 	if err := os.Rename(path, path+".old"); err != nil {
 		t.Fatal(err)
 	}
-	write("{\"message\":\"rotated\"}\n")
+	write("{\"message\":\"agentd listening\"}\n")
 	logs, _, err = provider.Logs(t.Context(), time.Hour, 200)
-	if err != nil || len(logs) != 1 || logs[0].Message != "rotated" {
+	if err != nil || len(logs) != 1 || logs[0].Attributes["event"] != "runtime.listening" {
 		t.Fatalf("rotation not followed: %+v, %v", logs, err)
 	}
 	write("")
@@ -126,11 +126,11 @@ func TestFileLogsBoundedTailAndWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = file.WriteString("\n{\"time\":\"2000-01-01T00:00:00Z\",\"message\":\"expired\"}\n{\"message\":\"fresh\"}\n")
+	_, _ = file.WriteString("\n{\"time\":\"2000-01-01T00:00:00Z\",\"message\":\"expired\"}\n{\"message\":\"jev_evaluation\"}\n")
 	_ = file.Close()
 	provider := newFileLogMetrics(path, 2)
 	logs, _, err := provider.Logs(t.Context(), time.Hour, 200)
-	if err != nil || len(logs) != 1 || logs[0].Message != "fresh" {
+	if err != nil || len(logs) != 1 || logs[0].Attributes["event"] != "runtime.evaluation" {
 		t.Fatalf("tail/window filtering failed: %+v, %v", logs, err)
 	}
 	entry, _, err := provider.LogDetail(t.Context(), time.Hour, "missing")
@@ -157,7 +157,7 @@ func TestFileLogsMissingFileFallsBackToProcess(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if response.Source != "process" || len(response.Logs) != 1 || response.Logs[0].Message != "fallback" {
+	if response.Source != "process" || len(response.Logs) != 1 || response.Logs[0].Attributes["event"] != "diagnostics.legacy" {
 		t.Fatalf("fallback failed: %+v", response)
 	}
 }

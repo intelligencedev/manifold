@@ -4,11 +4,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
 
-func TestParseProcessLogEntryPreservesAttributesAndTags(t *testing.T) {
+func TestParseProcessLogEntryPreservesOnlySafeAttributesAndTags(t *testing.T) {
 	t.Parallel()
 
 	entry := parseProcessLogEntry([]byte(`{"time":"2026-05-01T12:00:00Z","level":"debug","message":"llm_request","service":"manifold","trace_id":"trace-1","span_id":"span-1","prompt":"[{\"role\":\"system\",\"content\":\"sys\"}]","model":"gpt-5","component":"planner"}`))
@@ -16,11 +17,11 @@ func TestParseProcessLogEntryPreservesAttributesAndTags(t *testing.T) {
 	if entry.ID == "" {
 		t.Fatal("expected stable log id")
 	}
-	if entry.Attributes["prompt"] == "" {
-		t.Fatalf("expected prompt attribute to be preserved, got %+v", entry.Attributes)
+	if entry.Attributes["prompt"] != "" {
+		t.Fatalf("expected prompt attribute to be discarded, got %+v", entry.Attributes)
 	}
-	if entry.Attributes["model"] != "gpt-5" {
-		t.Fatalf("expected model attribute, got %+v", entry.Attributes)
+	if entry.Attributes["model"] != "" {
+		t.Fatalf("unexpected model attribute, got %+v", entry.Attributes)
 	}
 	if containsString(entry.Tags, "prompt:[{\"role\":\"system\",\"content\":\"sys\"}]") {
 		t.Fatalf("prompt payload should not be promoted to tags: %+v", entry.Tags)
@@ -28,7 +29,7 @@ func TestParseProcessLogEntryPreservesAttributesAndTags(t *testing.T) {
 	if !containsString(entry.Tags, "service:manifold") {
 		t.Fatalf("expected service tag, got %+v", entry.Tags)
 	}
-	if !containsString(entry.Tags, "model:gpt-5") {
+	if !containsString(entry.Tags, "event:runtime.request") {
 		t.Fatalf("expected compact attribute tag, got %+v", entry.Tags)
 	}
 }
@@ -65,4 +66,14 @@ func TestProcessLogDetailFindsEntryByID(t *testing.T) {
 
 func containsString(values []string, want string) bool {
 	return slices.Contains(values, want)
+}
+
+func TestLogReaderDropsLegacySecrets(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{"fixture-secret", `{"message":"fixture-secret","error":"fixture-secret","prompt":"fixture-secret","metadata":{"title":"fixture-secret"},"trace_id":"fixture-secret","component":"fixture-secret"}`} {
+		entry := parseProcessLogEntry([]byte(line))
+		if strings.Contains(fmt.Sprint(entry), "fixture-secret") {
+			t.Error("legacy log contents reached the viewer")
+		}
+	}
 }

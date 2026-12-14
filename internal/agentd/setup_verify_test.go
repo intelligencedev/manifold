@@ -37,6 +37,9 @@ func TestDesktopVerifyProviderBeforeCommit(t *testing.T) {
 		t.Run(fmt.Sprint(tc.status, tc.reason), func(t *testing.T) {
 			a, path, mux := newSetupApp(t)
 			a.singleUser = true
+			d, keys := profileFixture(t)
+			a.desktopSettings = d
+			a.primaryCredentialStore = keys
 			a.engine = &agent.Engine{Model: "active"}
 			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +95,9 @@ func TestDesktopRejectInvalidProviderDraft(t *testing.T) {
 	} {
 		a, path, mux := newSetupApp(t)
 		a.singleUser = true
+		d, keys := profileFixture(t)
+		a.desktopSettings = d
+		a.primaryCredentialStore = keys
 		a.httpClient = &http.Client{Transport: rejectSetupRequest{t}}
 		rr := postSetup(t, mux, body)
 		require.GreaterOrEqual(t, rr.Code, 400)
@@ -111,6 +117,9 @@ func TestDesktopProbeCancelled(t *testing.T) {
 	t.Parallel()
 	a, path, mux := newSetupApp(t)
 	a.singleUser = true
+	d, keys := profileFixture(t)
+	a.desktopSettings = d
+	a.primaryCredentialStore = keys
 	started := make(chan struct{})
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)
@@ -178,6 +187,9 @@ func TestDesktopProbeRedirectAndInferenceConsent(t *testing.T) {
 	defer s.Close()
 	a, path, mux := newSetupApp(t)
 	a.singleUser = true
+	d, keys := profileFixture(t)
+	a.desktopSettings = d
+	a.primaryCredentialStore = keys
 	a.httpClient = s.Client()
 	post := func(base string, consent bool) *httptest.ResponseRecorder {
 		return postSetup(t, mux, fmt.Sprintf(`{"provider":"local","model":"fixture","baseUrl":%q,"allowInference":%t}`, s.URL+base, consent))
@@ -221,4 +233,63 @@ func TestDesktopProbeModelDiscovery(t *testing.T) {
 			require.NoFileExists(t, path)
 		})
 	}
+}
+
+func TestDesktopVerifiedRevisionAndRelaunch(t *testing.T) {
+	t.Parallel()
+	a, path, mux := newSetupApp(t)
+	a.singleUser = true
+	d, keys := profileFixture(t)
+	a.desktopSettings = d
+	a.primaryCredentialStore = keys
+	var probes atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		probes.Add(1)
+		fmt.Fprint(w, `{"data":[{"id":"primary"},{"id":"second"}]}`)
+	}))
+	defer s.Close()
+	a.httpClient = s.Client()
+	a.engine = &agent.Engine{}
+	post := func(model string, revision uint64) *httptest.ResponseRecorder {
+		return postSetup(t, mux, fmt.Sprintf(`{"provider":"local","baseUrl":%q,"model":%q,"expectedRevision":%d,"apiKey":"fixture-secret"}`, s.URL, model, revision))
+	}
+	for range 2 {
+		rr := post("primary", 0)
+		require.Equal(t, 200, rr.Code, rr.Body.String())
+		require.NotContains(t, rr.Body.String(), "fixture-secret")
+		require.NotContains(t, rr.Body.String(), "keyId")
+		require.Contains(t, rr.Body.String(), `"verified":true`)
+		require.Contains(t, rr.Body.String(), `"revision":1`)
+	}
+	require.Equal(t, int32(1), probes.Load())
+	require.GreaterOrEqual(t, post("second", 0).Code, 400)
+	require.Equal(t, "primary", a.cloneEngine().Model)
+	require.Equal(t, 200, post("second", 1).Code)
+	require.Equal(t, "second", a.cloneEngine().Model)
+	require.NoFileExists(t, path)
+	s.Close()
+	fresh, _, _ := newSetupApp(t)
+	fresh.desktopSettings = &desktopSettings{dir: d.dir, keys: keys, write: writeSettingsFile}
+	fresh.primaryCredentialStore = keys
+	fresh.singleUser = true
+	require.NoError(t, fresh.desktopSettings.restore(fresh.cfg))
+	rr := httptest.NewRecorder()
+	fresh.setupStatusHandler()(rr, httptest.NewRequest(http.MethodGet, "/api/setup/status", nil))
+	require.Contains(t, rr.Body.String(), `"revision":2`)
+	require.Contains(t, rr.Body.String(), `"ready":true`)
+	require.Equal(t, "second", fresh.cfg.LLMClient.ActiveModel())
+	require.Equal(t, int32(2), probes.Load())
+	for _, body := range []string{`{"llmProvider":"openai","llmModel":"bypass"}`, `{"configPatch":{"llmClient":{"provider":"openai"}}}`, `{"configPatch":{"__root":{"llm_client":{"provider":"openai"}}}}`} {
+		rr = httptest.NewRecorder()
+		fresh.agentdConfigHandler()(rr, httptest.NewRequest(http.MethodPut, "/api/config/agentd", strings.NewReader(body)))
+		require.Equal(t, http.StatusConflict, rr.Code)
+	}
+	rr = httptest.NewRecorder()
+	fresh.agentdConfigHandler()(rr, httptest.NewRequest(http.MethodPut, "/api/config/agentd", strings.NewReader(`{"memoryEnabled":false}`)))
+	require.Equal(t, http.StatusOK, rr.Code)
+	raw, err := os.ReadFile(fresh.cfg.ConfigPath)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "fixture-secret")
+	require.Equal(t, "second", fresh.cfg.LLMClient.ActiveModel())
+	require.Equal(t, "fixture-secret", fresh.cfg.LLMClient.ActiveAPIKey())
 }

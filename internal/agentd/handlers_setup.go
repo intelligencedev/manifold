@@ -42,12 +42,16 @@ func (a *app) setupHandlerDeps() onboarding.Deps {
 		AuthEnabled: a.cfg.Auth.Enabled,
 		ListenAddr:  a.listenAddr,
 		PublicURL:   a.publicURL,
-		Snapshot: func() (*config.Config, bool) {
+		Snapshot: func() (*config.Config, bool, uint64) {
 			a.settingsMu.Lock()
 			defer a.settingsMu.Unlock()
 			snapshot := *a.cfg
 			snapshot.ConfigPath = firstNonEmptyTrimmed(snapshot.ConfigPath, findConfigYAMLPath())
-			return &snapshot, a.hasPrimaryCredential()
+			var revision uint64
+			if a.desktopSettings != nil {
+				revision = a.desktopSettings.current.Revision
+			}
+			return &snapshot, a.hasPrimaryCredential(), revision
 		},
 		ResolveModel:  resolveLLMClientModel,
 		RequireUserID: a.requireUserID,
@@ -95,6 +99,13 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 	draft.LLMClient.Provider = provider
 	pd, _ := config.ProviderDefaults(provider)
 	if a.singleUser {
+		if a.desktopSettings != nil {
+			// Start fresh so the verified configuration matches what is reloaded.
+			draft.LLMClient = config.LLMClientConfig{Provider: provider}
+			if req.MemoryEnabled != nil || req.EmbedBaseURL != "" || req.EmbedModel != "" || req.EmbedAPIKey != "" {
+				return errors.New("Configure optional memory and embeddings in Settings.")
+			}
+		}
 		model = firstNonEmptyTrimmed(model, pd.Model)
 		baseURL = firstNonEmptyTrimmed(baseURL, pd.BaseURL)
 		if model == "" || len(model) > 256 || strings.ContainsAny(model, "\r\n\x00") {
@@ -203,6 +214,15 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 		draft.Embedding.Model = strings.TrimSpace(req.EmbedModel)
 	}
 
+	if d := a.desktopSettings; d != nil && d.current.Revision != req.ExpectedRevision {
+		// A retried submit may follow a lost response or interrupted prompt seed.
+		active := a.cfg.LLMClient
+		if d.current.Revision == req.ExpectedRevision+1 && sameProviderEndpoint(active, draft.LLMClient) &&
+			active.ActiveModel() == draft.LLMClient.ActiveModel() && active.ActiveAPIKey() == draft.LLMClient.ActiveAPIKey() {
+			return nil
+		}
+		return errStaleRevision
+	}
 	next := a.llm
 	if a.httpClient != nil {
 		built, err := a.buildProvider(draft.LLMClient)
@@ -221,10 +241,15 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 		return errors.New("Setup cancelled.")
 	}
 	start := time.Now()
-	err := a.persistSetup(&draft)
+	var err error
+	if a.desktopSettings != nil {
+		err = a.desktopSettings.commit(req.ExpectedRevision, draft.LLMClient)
+	} else {
+		err = a.persistSetup(&draft)
+	}
 	a.recordSetupStep(ctx, trace, signals.StepCommit, start, err)
 	if err != nil {
-		if errors.Is(err, errSetupRestore) || errors.Is(err, errSetupInvalid) {
+		if errors.Is(err, errStaleRevision) || errors.Is(err, errSetupRestore) || errors.Is(err, errSetupInvalid) {
 			return err
 		}
 		return errors.New("could not save setup. Check storage and credentials before retrying")
@@ -288,6 +313,9 @@ func (a *app) hasPrimaryCredential() bool {
 	}
 	provider := config.NormalizeProvider(a.cfg.LLMClient.Provider)
 	if !providerauth.IsOAuthProvider(provider) {
+		if a.singleUser && (a.cfg.LLMClient.ActiveModel() == "" || a.cfg.LLMClient.ActiveBaseURL() == "") {
+			return false
+		}
 		return config.HasPrimaryLLMCredentials(a.cfg)
 	}
 	if a.primaryCredentialStore == nil {

@@ -1,0 +1,234 @@
+package agentd
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"manifold/internal/config"
+)
+
+const (
+	settingsName         = "settings.json"
+	previousSettingsName = "settings.previous.json"
+	pendingSettingsName  = "settings.pending.json"
+)
+
+var errStaleRevision = errors.New("Settings changed. Reload before saving again.")
+
+// Access is serialized by app.settingsMu. The active file is the sole commit
+// point. The pending record owns staged and retired keys until reconciliation.
+type desktopSettings struct {
+	dir     string
+	keys    PrimaryCredentialStore
+	write   func(string, []byte) error
+	current settingsDocument
+}
+
+type settingsDocument struct {
+	Version  int              `json:"schemaVersion"`
+	Revision uint64           `json:"revision"`
+	Imported bool             `json:"imported"`
+	Primary  verifiedProvider `json:"primary"`
+}
+
+type verifiedProvider struct {
+	Provider   string    `json:"provider"`
+	Endpoint   string    `json:"endpoint"`
+	Model      string    `json:"model"`
+	VerifiedAt time.Time `json:"verifiedAt"`
+	KeyID      string    `json:"keyId,omitempty"`
+}
+
+// An edited endpoint must never silently inherit the old key. The credential
+// store authenticates the reference as associated data.
+func (p verifiedProvider) reference() string {
+	if p.KeyID == "" {
+		return ""
+	}
+	return fmt.Sprintf("provider-v1-%x", sha256.Sum256([]byte(p.Provider+"\x00"+p.Endpoint+"\x00"+p.KeyID)))
+}
+
+func (p verifiedProvider) valid() bool {
+	pd, ok := config.ProviderDefaults(p.Provider)
+	if !ok || pd.Value != p.Provider || p.VerifiedAt.IsZero() || strings.TrimSpace(p.Model) == "" || len(p.Model) > 256 || strings.ContainsAny(p.Model, "\r\n\x00") {
+		return false
+	}
+	if p.KeyID != "" && uuid.Validate(p.KeyID) != nil {
+		return false
+	}
+	return validateSetupEndpoint(pd, p.Endpoint, p.KeyID) == nil
+}
+
+type settingsIntent struct {
+	Staged  verifiedProvider  `json:"staged"`
+	Retired *verifiedProvider `json:"retired,omitempty"`
+}
+
+func (d *desktopSettings) read(name string, out any) (bool, error) {
+	path := filepath.Join(d.dir, name)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
+		return false, errSetupInvalid
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false, errSetupRead
+	}
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(out) != nil || decoder.Decode(new(any)) != io.EOF {
+		return false, errSetupInvalid
+	}
+	return true, nil
+}
+
+func (d *desktopSettings) document(name string) (settingsDocument, error) {
+	var doc settingsDocument
+	found, err := d.read(name, &doc)
+	if err != nil || !found {
+		return settingsDocument{}, err
+	}
+	if doc.Version != 1 || doc.Revision == 0 || !doc.Primary.valid() {
+		return settingsDocument{}, errSetupInvalid
+	}
+	return doc, nil
+}
+
+func (d *desktopSettings) save(name string, value any) error {
+	b, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	return d.write(filepath.Join(d.dir, name), append(b, '\n'))
+}
+
+func (d *desktopSettings) reconcile(current, previous settingsDocument) error {
+	var intent settingsIntent
+	found, err := d.read(pendingSettingsName, &intent)
+	if err != nil || !found {
+		return err
+	}
+	for _, p := range []*verifiedProvider{&intent.Staged, intent.Retired} {
+		if p == nil {
+			continue
+		}
+		if !p.valid() {
+			return errSetupInvalid
+		}
+		ref := p.reference()
+		if ref != "" && ref != current.Primary.reference() && ref != previous.Primary.reference() {
+			if err := d.keys.DeleteCredential(ref); err != nil {
+				return errSetupRestore
+			}
+		}
+	}
+	return os.Remove(filepath.Join(d.dir, pendingSettingsName))
+}
+
+func (d *desktopSettings) load() (settingsDocument, settingsDocument, error) {
+	active, err := d.document(settingsName)
+	if err != nil {
+		return settingsDocument{}, settingsDocument{}, err
+	}
+	prior, err := d.document(previousSettingsName)
+	if err != nil || prior.Revision > active.Revision {
+		return settingsDocument{}, settingsDocument{}, errSetupInvalid
+	}
+	return active, prior, d.reconcile(active, prior)
+}
+
+func (d *desktopSettings) restore(cfg *config.Config) error {
+	active, _, err := d.load()
+	if err != nil {
+		return err
+	}
+	if active.Revision == 0 {
+		return nil
+	}
+	p := active.Primary
+	key := ""
+	if ref := p.reference(); ref != "" {
+		var found bool
+		key, found, err = d.keys.Load(ref)
+		if err != nil || !found {
+			return errSetupRead
+		}
+	}
+	client := config.LLMClientConfig{Provider: p.Provider}
+	client.SetActiveBaseURL(p.Endpoint)
+	client.SetActiveModel(p.Model)
+	client.SetActiveAPIKey(key)
+	pd, _ := config.ProviderDefaults(p.Provider)
+	if pd.Backend == "openai" {
+		client.OpenAI.API = pd.API
+	}
+	inherits := sameProviderEndpoint(cfg.Summary.LLMClient, cfg.LLMClient) && cfg.Summary.LLMClient.ActiveModel() == cfg.LLMClient.ActiveModel()
+	cfg.LLMClient = client
+	applyProviderDefaultExtraParams(cfg, p.Provider)
+	if cfg.Summary.APIKeySecret == "" && (cfg.Summary.LLMClient.Provider == "" || inherits) {
+		seedDependentLLMClients(cfg)
+	}
+	d.current = active
+	return nil
+}
+
+func (d *desktopSettings) commit(expected uint64, client config.LLMClientConfig) error {
+	active, previous, err := d.load()
+	if err != nil {
+		return err
+	}
+	if active != d.current || active.Revision != expected || expected == ^uint64(0) {
+		return errStaleRevision
+	}
+	p := verifiedProvider{Provider: client.Provider, Model: client.ActiveModel(), Endpoint: client.ActiveBaseURL(), VerifiedAt: time.Now().UTC()}
+	if client.ActiveAPIKey() != "" {
+		p.KeyID = uuid.NewString()
+	}
+	if !p.valid() {
+		return errSetupInvalid
+	}
+	next := settingsDocument{Version: 1, Revision: expected + 1, Imported: active.Imported, Primary: p}
+	intent := settingsIntent{Staged: p}
+	if previous.Revision != 0 {
+		intent.Retired = &previous.Primary
+	}
+	if err := d.save(pendingSettingsName, intent); err != nil {
+		return err
+	}
+	if p.KeyID != "" {
+		if err := d.keys.Save(p.reference(), client.ActiveAPIKey()); err != nil {
+			return errSetupSave
+		}
+	}
+	if active.Revision != 0 {
+		if err := d.save(previousSettingsName, active); err != nil {
+			return err
+		}
+	}
+	if err := d.save(settingsName, next); err != nil {
+		// A sync failure can arrive after the replacement. Verify which revision
+		// is visible before deciding whether the staged credential may be retired.
+		visible, readErr := d.document(settingsName)
+		if readErr != nil || visible != next {
+			return err
+		}
+	}
+	d.current = next
+	// A failed cleanup keeps its journal. The next load retries it before any
+	// further publication, without invalidating the just-committed revision.
+	_ = d.reconcile(next, active)
+	return nil
+}

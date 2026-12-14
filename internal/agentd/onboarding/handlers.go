@@ -13,6 +13,10 @@ import (
 // StatusResponse is the public setup status payload returned by the onboarding
 // endpoints.
 type StatusResponse struct {
+	Revision          uint64 `json:"revision"`
+	State             string `json:"state"`
+	Verified          bool   `json:"verified"`
+	Endpoint          string `json:"endpoint,omitempty"`
 	Ready             bool   `json:"ready"`
 	NeedsSetup        bool   `json:"needsSetup"`
 	Provider          string `json:"provider"`
@@ -28,16 +32,17 @@ type StatusResponse struct {
 // CompleteRequest contains the provider and optional memory settings submitted
 // by the setup form.
 type CompleteRequest struct {
-	AllowInference bool   `json:"allowInference,omitempty"`
-	Provider       string `json:"provider"`
-	APIKey         string `json:"apiKey"`
-	Model          string `json:"model"`
-	BaseURL        string `json:"baseUrl"`
-	MemoryEnabled  *bool  `json:"memoryEnabled,omitempty"`
-	EmbedAPIKey    string `json:"embedApiKey,omitempty"`
-	EmbedBaseURL   string `json:"embedBaseUrl,omitempty"`
-	EmbedModel     string `json:"embedModel,omitempty"`
-	OAuth          bool   `json:"oauth,omitempty"`
+	ExpectedRevision uint64 `json:"expectedRevision"`
+	AllowInference   bool   `json:"allowInference,omitempty"`
+	Provider         string `json:"provider"`
+	APIKey           string `json:"apiKey"`
+	Model            string `json:"model"`
+	BaseURL          string `json:"baseUrl"`
+	MemoryEnabled    *bool  `json:"memoryEnabled,omitempty"`
+	EmbedAPIKey      string `json:"embedApiKey,omitempty"`
+	EmbedBaseURL     string `json:"embedBaseUrl,omitempty"`
+	EmbedModel       string `json:"embedModel,omitempty"`
+	OAuth            bool   `json:"oauth,omitempty"`
 }
 
 // Deps contains the narrow composition-root callbacks needed by the setup
@@ -52,7 +57,7 @@ type Deps struct {
 	RequireUserID func(*http.Request) (int64, error)
 	ApplyComplete func(context.Context, CompleteRequest) error
 	SeedPrompt    func(context.Context, int64) error
-	Snapshot      func() (*config.Config, bool)
+	Snapshot      func() (*config.Config, bool, uint64)
 }
 
 // StatusHandler returns the GET-only setup status handler.
@@ -124,8 +129,9 @@ func CompleteHandler(deps Deps) http.HandlerFunc {
 
 func setupStatus(deps Deps) StatusResponse {
 	var ready bool
+	var revision uint64
 	if deps.Snapshot != nil {
-		deps.Config, ready = deps.Snapshot()
+		deps.Config, ready, revision = deps.Snapshot()
 	} else {
 		ready = config.HasPrimaryLLMCredentials(deps.Config)
 	}
@@ -137,7 +143,18 @@ func setupStatus(deps Deps) StatusResponse {
 	if deps.ConfigPath != nil {
 		configPath = deps.ConfigPath()
 	}
+	state := "needs_setup"
+	if ready {
+		state = "ready"
+	} else if revision != 0 {
+		state = "repair_required"
+	}
+	endpoint := ""
+	if revision != 0 {
+		endpoint = deps.Config.LLMClient.ActiveBaseURL()
+	}
 	return StatusResponse{
+		State: state, Revision: revision, Verified: revision != 0, Endpoint: endpoint,
 		Ready:             ready,
 		NeedsSetup:        !ready,
 		Provider:          strings.ToLower(strings.TrimSpace(deps.Config.LLMClient.Provider)),
@@ -153,6 +170,7 @@ func setupStatus(deps Deps) StatusResponse {
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }

@@ -62,6 +62,7 @@ type app struct {
 	chatTerminals           *ChatTerminals
 	chatProjectMu           sync.Mutex
 	settingsMu              sync.Mutex
+	desktopSettings         *desktopSettings
 	summaryInstructions     atomic.Pointer[string]
 	ttsOverride             atomic.Pointer[config.TTSConfig]
 	decisionsOverride       atomic.Pointer[config.DecisionsConfig]

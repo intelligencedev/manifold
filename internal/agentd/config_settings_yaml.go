@@ -78,6 +78,11 @@ func applyAgentdSettingsYAML(root map[string]any, settings agentdSettings) {
 	settings = normalizeAgentdSettings(settings)
 
 	applyPrimaryLLMSettingsYAML(root, settings)
+	applyOtherSettingsYAML(root, settings)
+}
+
+func applyOtherSettingsYAML(root map[string]any, settings agentdSettings) {
+	setNestedMapValue(root, []string{"memory", "enabled"}, settings.MemoryEnabled)
 	applySummarySettingsYAML(root, settings)
 	// Always written true: the global gate is retired and request_info is opted
 	// out per specialist. Writing the constant also heals a stale false left in
@@ -112,7 +117,6 @@ func applyPrimaryLLMSettingsYAML(root map[string]any, settings agentdSettings) {
 	if settings.LLMBaseURL != "" {
 		setNestedMapValue(root, []string{"llm_client", block, "baseURL"}, settings.LLMBaseURL)
 	}
-	setNestedMapValue(root, []string{"memory", "enabled"}, settings.MemoryEnabled)
 }
 
 // applyPromptOverrideSettingsYAML persists only genuine overrides. A block left

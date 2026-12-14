@@ -43,6 +43,7 @@ type memoryPromptDefaults struct {
 }
 
 type agentdSettings struct {
+	ProviderRevision    uint64 `json:"providerRevision,omitempty"`
 	SummaryInstructions string `json:"summaryInstructions"`
 	// ServerConfig exposes the complete effective configuration for inspection.
 	// It is intentionally read-only here; the focused settings above remain the
@@ -273,6 +274,15 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if a.desktopSettings != nil {
+		// Changes to the primary selection go through the same verification command
+		// as onboarding. Other settings saves must not rewrite a legacy provider.
+		primary := a.cfg.LLMClient
+		if changesProvider(payload.ConfigPatch) || payload.LLMAPIKey != "" || config.NormalizeProvider(payload.LLMProvider) != config.NormalizeProvider(primary.Provider) || payload.LLMModel != primary.ActiveModel() || payload.LLMBaseURL != primary.ActiveBaseURL() {
+			writeError(w, http.StatusConflict, fmt.Errorf("Use Change provider to verify this selection before saving."))
+			return
+		}
+	}
 	if _, ok := rawPayload["summaryInstructions"]; ok && len(rawPayload) == 1 {
 		value := normalizedSummaryInstructions(payload.SummaryInstructions)
 		if err := editSettingsYAML(a.cfg, func(root map[string]any) {
@@ -396,8 +406,12 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	persisted := payload
-	if err := commitSetup(a.primaryCredentialStore, draft.LLMClient, func() error {
+	publish := func() error {
 		return editSettingsYAML(&draft, func(root map[string]any) {
+			if a.desktopSettings != nil {
+				applyOtherSettingsYAML(root, persisted)
+				return
+			}
 			if !sameProviderEndpoint(a.cfg.LLMClient, draft.LLMClient) {
 				block := draft.LLMClient.Backend()
 				deleteNestedMapValue(root, []string{"llm_client", block, "extraHeaders"})
@@ -409,7 +423,13 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			}
 			applyAgentdSettingsYAML(root, persisted)
 		})
-	}); err != nil {
+	}
+	if a.desktopSettings != nil {
+		err = publish()
+	} else {
+		err = commitSetup(a.primaryCredentialStore, draft.LLMClient, publish)
+	}
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("could not save settings. Check storage and retry"))
 		return
 	}
@@ -515,6 +535,21 @@ func decodeSettingsUpdate(current agentdSettings, raw map[string]json.RawMessage
 	return payload, nil
 }
 
+func changesProvider(patch map[string]any) bool {
+	for group, next := range patch {
+		if group == "__root" {
+			values, _ := next.(map[string]any)
+			if changesProvider(values) {
+				return true
+			}
+		}
+		if normalizedConfigKey(group) == "llmclient" {
+			return true
+		}
+	}
+	return false
+}
+
 func hasFocusedSettingsIntent(body []byte) bool {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil {
@@ -559,6 +594,9 @@ func shadowSettingsPatched(patch map[string]any) bool {
 
 func (a *app) currentAgentdSettings() agentdSettings {
 	settings := currentAgentdSettings(a.cfg)
+	if a.desktopSettings != nil {
+		settings.ProviderRevision = a.desktopSettings.current.Revision
+	}
 	cfg := *a.cfg
 	cfg.Decisions = a.decisionDefaults()
 	cfg.TTS = a.speechConfig()
@@ -595,7 +633,13 @@ func (a *app) persistedAgentdSettings() agentdSettings {
 	// they can take effect immediately rather than waiting for a restart.
 	llm.SetContextWindowOverrides(cfg.Models.ContextWindows, cfg.Models.DefaultContextWindowTokens)
 
+	if a.desktopSettings != nil {
+		cfg.LLMClient = a.cfg.LLMClient
+	}
 	settings := currentAgentdSettings(&cfg)
+	if a.desktopSettings != nil {
+		settings.ProviderRevision = a.desktopSettings.current.Revision
+	}
 	projectPromptAgentdSettings(&settings, &cfg, a.cfg.Exec.Sandbox.EffectiveMode())
 	settings.ServerConfig = &cfg
 	settings.ConfigSource = currentConfigSource()

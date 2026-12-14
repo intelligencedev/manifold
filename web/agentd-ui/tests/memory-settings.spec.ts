@@ -34,13 +34,17 @@ describe("memory limits", () => {
       expect(save.attributes("disabled")).toBeDefined();
     }
     await view.get("#memory-token-limit").setValue("10");
+    await view.get("#memory-retrieval-timeout").setValue("");
+    expect(save.attributes("disabled")).toBeDefined();
+    await view.get("#memory-retrieval-timeout").setValue("250");
+    expect(view.text()).toContain("250 ms per retrieval");
     await save.trigger("click");
     const event = view.emitted("save")?.[0]?.[0];
     expect(event).toMatchObject({
       configPatch: {
         memory: {
           enabled: true,
-          retrieval: { maxTokensPerPrompt: 10, includeRecent: false },
+          retrieval: { maxTokensPerPrompt: 10, timeoutMs: 250, includeRecent: false },
         },
       },
     });

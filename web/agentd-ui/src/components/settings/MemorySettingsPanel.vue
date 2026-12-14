@@ -34,60 +34,13 @@
       </button>
     </section>
 
-    <!-- Shared retrieval budget -->
-    <section
-      class="rounded-lg border border-border/60 bg-surface-muted/20 px-4 py-4"
-    >
-      <header class="mb-3">
-        <h3 class="text-sm font-semibold text-foreground">Retrieval budget</h3>
-        <p class="mt-1 text-xs text-subtle-foreground">
-          The shared limit applies to the combined memory added to a turn.
-          Zero-Mem has a separate timeout.
-        </p>
-        <p v-if="!validBudget" role="alert" class="mt-2 text-sm text-danger-foreground">
-          Enter positive whole numbers for the token limit and timeout.
-        </p>
-        <p v-else role="status" class="mt-2 text-sm">
-          Up to {{ draft.retrieval.maxTokensPerPrompt }} estimated tokens per prompt
-          · {{ draft.retrieval.timeoutMs }} ms per retrieval
-          · {{ draft.retrieval.includeRecent ? "Includes recent activity" : "Excludes recent activity" }}
-        </p>
-      </header>
-      <div class="grid gap-3 sm:grid-cols-3">
-        <label class="space-y-1">
-          <span class="field-label">Max tokens / prompt</span>
-          <input
-            id="memory-token-limit"
-            v-model.number="draft.retrieval.maxTokensPerPrompt"
-            type="number"
-            min="1"
-            class="field-input"
-          />
-        </label>
-        <label class="space-y-1">
-          <span class="field-label">Timeout (ms)</span>
-          <input
-            id="memory-retrieval-timeout"
-            v-model.number="draft.retrieval.timeoutMs"
-            type="number"
-            min="1"
-            class="field-input"
-          />
-        </label>
-        <label class="flex items-end gap-2 pb-2">
-          <input
-            v-model="draft.retrieval.includeRecent"
-            type="checkbox"
-            class="h-4 w-4"
-          />
-          <span class="text-sm text-foreground">Include recent window</span>
-        </label>
-        <label class="flex items-end gap-2 pb-2">
-          <input v-model="draft.retrieval.excludeUserGraph" type="checkbox" class="h-4 w-4" />
-          <span class="text-sm text-foreground">Exclude project graph memory from chat</span>
-        </label>
-      </div>
-    </section>
+    <RetrievalBudget
+      v-model:max-tokens-per-prompt="draft.retrieval.maxTokensPerPrompt"
+      v-model:timeout-ms="draft.retrieval.timeoutMs"
+      v-model:include-recent="draft.retrieval.includeRecent"
+      v-model:exclude-user-graph="draft.retrieval.excludeUserGraph"
+      :valid-budget="validBudget"
+    />
 
     <!-- Jev-assisted Zero-Mem -->
     <section
@@ -603,6 +556,7 @@
 </template>
 
 <script setup lang="ts">
+import RetrievalBudget from "./RetrievalBudget.vue";
 import { computed, reactive, ref, watch } from "vue";
 import {
   listSpecialists,

@@ -81,7 +81,10 @@ describe("chat durable resume", () => {
     );
     await actions.resumeDurableRun("session-1", "assistant-1", "run-1");
 
-    expect(chatApiMocks.resumeChatRun).toHaveBeenCalledWith("run-1");
+    expect(chatApiMocks.resumeChatRun).toHaveBeenCalledWith(
+      "run-1",
+      expect.any(AbortSignal),
+    );
     expect(chatApiMocks.streamChatRunEvents).toHaveBeenCalledWith(
       expect.objectContaining({ runId: "run-1", after: 8 }),
     );
@@ -151,7 +154,10 @@ describe("chat durable resume", () => {
     await new Promise((resolve) => window.setTimeout(resolve, 550));
     await started;
 
-    expect(chatApiMocks.resumeChatRun).toHaveBeenCalledWith("run-1");
+    expect(chatApiMocks.resumeChatRun).toHaveBeenCalledWith(
+      "run-1",
+      expect.any(AbortSignal),
+    );
     expect(chatApiMocks.streamChatRunEvents).toHaveBeenCalledTimes(2);
     const assistant = state.messagesBySession.value["session-1"].find(
       (message) => message.role === "assistant",
@@ -275,7 +281,6 @@ describe("chat durable resume", () => {
     expect(state.sessions.value[0].messageCount).toBe(2);
     expect(warned).toHaveBeenCalledExactlyOnceWith(
       "chat message refresh returned stale completed turn",
-      expect.objectContaining({ sessionId: "session-1" }),
     );
   });
 
@@ -321,9 +326,6 @@ describe("chat durable resume", () => {
         error: undefined,
       }),
     );
-    expect(warned).toHaveBeenCalledExactlyOnceWith(
-      "chat stopStreaming called",
-      { sessionId: "session-1" },
-    );
+    expect(warned).not.toHaveBeenCalled();
   });
 });

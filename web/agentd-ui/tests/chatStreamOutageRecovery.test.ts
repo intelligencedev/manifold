@@ -105,6 +105,73 @@ describe("chat stream outage recovery", () => {
     expect(assistant?.inputRequests?.map((r) => r.id)).toEqual(["req-1"]);
   });
 
+  it("does not attach a stale run if ownership changes during backoff", async () => {
+    const state = newState();
+    const actions = createChatStreamActions(
+      state,
+      { invalidateQueries: () => undefined },
+      sessionActionsStub,
+    );
+    chatApiMocks.streamChatRunEvents.mockRejectedValue(new Error("offline"));
+    const pending = actions.sendPrompt("first");
+    await vi.advanceTimersByTimeAsync(10);
+    state.clearStreamingState("session-1");
+    await vi.runAllTimersAsync();
+    await pending;
+    expect(chatApiMocks.resumeChatRun).not.toHaveBeenCalled();
+    expect(chatApiMocks.streamChatRunEvents).toHaveBeenCalledOnce();
+  });
+
+  it("stopping while resume is pending aborts the request and ignores late success", async () => {
+    const state = newState();
+    const actions = createChatStreamActions(
+      state,
+      { invalidateQueries: () => undefined },
+      sessionActionsStub,
+    );
+    chatApiMocks.streamChatRunEvents.mockRejectedValue(new Error("offline"));
+    let finish!: (result: { retried: boolean }) => void;
+    chatApiMocks.resumeChatRun.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const pending = actions.sendPrompt("first");
+    await vi.advanceTimersByTimeAsync(520);
+    const signal = state.streamingStateFor("session-1")!.abortController.signal;
+    actions.stopStreaming();
+    finish({ retried: false });
+    await pending;
+    expect(signal.aborted).toBe(true);
+    expect(chatApiMocks.resumeChatRun).toHaveBeenCalledWith("run-1", signal);
+    expect(chatApiMocks.streamChatRunEvents).toHaveBeenCalledOnce();
+    expect(state.messagesBySession.value["session-1"]?.at(-1)?.streaming).toBe(
+      false,
+    );
+  });
+
+  it("preserves the abort reason and removes backoff listeners", async () => {
+    const { reconnectRun } = await import("@/api/chatReconnect");
+    const controller = new AbortController();
+    chatApiMocks.streamChatRunEvents.mockRejectedValue(new Error("offline"));
+    const pending = reconnectRun({
+      runId: "run",
+      signal: controller.signal,
+      current: () => true,
+      message: () => ({ streaming: true }),
+      onRetry: vi.fn(),
+      onEvent: vi.fn(),
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    const reason = new DOMException("Interrupted in realtime", "AbortError");
+    controller.abort(reason);
+    await expect(pending).rejects.toBe(reason);
+    window.dispatchEvent(new Event("online"));
+    await vi.runAllTimersAsync();
+    expect(chatApiMocks.resumeChatRun).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   // Auth and routing failures are not worth retrying.
   it("gives up immediately on a fatal stream error", async () => {
     const state = newState();
@@ -127,10 +194,7 @@ describe("chat stream outage recovery", () => {
     await pending;
 
     expect(attempts).toBe(1);
-    expect(warned).toHaveBeenCalledExactlyOnceWith(
-      "chat stream error",
-      failure,
-    );
+    expect(warned).toHaveBeenCalledExactlyOnceWith("chat stream error");
     const assistant = (state.messagesBySession.value["session-1"] || []).find(
       (message) => message.role === "assistant",
     );

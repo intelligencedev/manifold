@@ -158,3 +158,23 @@ it("rechecks readiness after saving settings and retries unavailable probes", as
   expect(router.currentRoute.value.name).toBe("chat");
   expect(probe).toHaveBeenCalledTimes(3);
 });
+
+it.each([
+  { state: "starting", ready: false },
+  { state: "verifying", ready: true },
+  { state: "repair_required", ready: true },
+  { state: "needs_setup", ready: true },
+  { state: "ready", ready: true, needsSetup: true },
+  { state: "unknown", ready: true },
+])("keeps chat closed for $state and rechecks on recovery", async (status) => {
+  const { router, probe } = await loadRouter(ready(false));
+  probe.mockResolvedValueOnce({ data: status });
+  await router.push("/chat");
+  expect(router.currentRoute.value.name).toBe("setup");
+  probe.mockResolvedValueOnce({
+    data: { state: "degraded", ready: true, needsSetup: false },
+  });
+  await router.push("/chat");
+  expect(router.currentRoute.value.name).toBe("chat");
+  expect(probe).toHaveBeenCalledTimes(2);
+});

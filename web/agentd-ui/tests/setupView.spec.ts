@@ -160,3 +160,33 @@ it("replaces an existing provider only at its displayed revision", async () => {
   delete currentRoute.value.query.change;
   w.unmount();
 });
+
+it("keeps the verified destination for repair and rejects inconsistent success", async () => {
+  vi.clearAllMocks();
+  vi.mocked(fetchSetupStatus).mockResolvedValueOnce({
+    ready: false,
+    state: "repair_required",
+    verified: true,
+    revision: 9,
+    provider: "openai",
+    model: "saved",
+  } as Awaited<ReturnType<typeof fetchSetupStatus>>);
+  const w = mount(SetupView);
+  await flushPromises();
+  expect(w.get("h1").text()).toBe("Reconnect provider");
+  expect((w.get("#api-key").element as HTMLInputElement).value).toBe("");
+  vi.mocked(completeSetup).mockResolvedValueOnce({
+    ready: true,
+    state: "repair_required",
+  } as Awaited<ReturnType<typeof completeSetup>>);
+  await w.get("#api-key").setValue("fixture");
+  await w.get("form").trigger("submit");
+  await flushPromises();
+  expect(completeSetup).toHaveBeenCalledWith(
+    expect.objectContaining({ model: "saved", expectedRevision: 9 }),
+    expect.anything(),
+  );
+  expect(markSetupComplete).not.toHaveBeenCalled();
+  expect(w.text()).toContain("Setup did not complete");
+  w.unmount();
+});

@@ -489,7 +489,7 @@ export interface SetupStatus {
   hasCredentials: boolean;
   memoryEnabled: boolean;
   embeddingRequired: boolean;
-  configPath: string;
+  configPath?: string;
   baseUrl?: string;
   listenAddr?: string;
 }

@@ -4,9 +4,20 @@
   >
     <div v-if="!loading && !loadError && !connected" class="space-y-2">
       <h1 class="text-3xl font-semibold text-foreground">
-        {{ changing ? "Change provider" : "Welcome" }}
+        {{
+          repairing
+            ? "Reconnect provider"
+            : changing
+              ? "Change provider"
+              : "Welcome"
+        }}
       </h1>
-      <p class="text-sm text-subtle-foreground">
+      <p v-if="repairing" role="status" class="text-sm text-subtle-foreground">
+        Manifold could not load your saved connection. Check the endpoint and
+        reconnect or choose another provider. Your saved settings stay in place
+        until the new connection passes verification.
+      </p>
+      <p v-else class="text-sm text-subtle-foreground">
         Choose the model Manifold will use for chat. You can change it later in
         Settings.
       </p>
@@ -284,6 +295,7 @@ import {
   watch,
 } from "vue";
 import { useRouter } from "vue-router";
+import { setupPhase } from "@/api/setupReadiness";
 import { markSetupComplete } from "@/router/index";
 import {
   completeSetup,
@@ -305,13 +317,17 @@ const models = ref<string[]>([]);
 const inferenceRequired = ref(false);
 const allowInference = ref(false);
 let request: AbortController | undefined;
+const repairing = ref(false);
 const loadError = ref("");
 const loading = ref(true);
 let disposed = false;
 const saveError = ref("");
 const {
-  pending: oauthPending, error: oauthError, identity: oauthIdentity,
-  start: beginSignIn, cancel: cancelSignIn,
+  pending: oauthPending,
+  error: oauthError,
+  identity: oauthIdentity,
+  start: beginSignIn,
+  cancel: cancelSignIn,
 } = useProviderSignIn();
 
 const form = reactive({
@@ -377,10 +393,11 @@ async function loadStatus() {
   try {
     const status = await fetchSetupStatus();
     if (disposed) return;
-    if (typeof status?.ready !== "boolean")
-      throw new Error("Invalid readiness response");
+    const phase = setupPhase(status);
+    if (phase === "unavailable") throw new Error("Invalid readiness response");
     revision.value = status.revision ?? 0;
-    if (status.ready && !changing) {
+    repairing.value = phase === "repair_required";
+    if (phase === "ready" && !changing) {
       markSetupComplete();
       await router.replace({ name: "chat" });
       return;
@@ -466,7 +483,7 @@ async function submit() {
       check.signal,
     );
     if (disposed || check.signal.aborted) return;
-    if (result.ready !== true) {
+    if (setupPhase(result) !== "ready") {
       saveError.value =
         "Setup did not complete. Verify the model and try again.";
       return;

@@ -10,13 +10,7 @@ import (
 	"manifold/internal/auth"
 	persist "manifold/internal/persistence"
 	"manifold/internal/pulse"
-	"manifold/internal/specialists"
-	"manifold/internal/tools"
 )
-
-// ChatDeps remains an agentd alias for compatibility while ownership lives in
-// the package that builds chat engines.
-type ChatDeps = chatpkg.Deps
 
 func (a *app) chatDeps() chatpkg.Deps {
 	if a == nil {
@@ -33,16 +27,7 @@ func (a *app) chatDeps() chatpkg.Deps {
 		TeamStore:                              a.teamStore,
 		ResolveSpecialistAPIKey:                a.resolveSpecialistAPIKey,
 		MCPPool:                                a.mcpPool,
-		ChatStore:                              a.chatStore,
-		ActivityStore:                          a.activityStore,
-		LLMRequestStore:                        a.llmRequestStore,
-		DurableClient:                          a.durableClient,
-		DurableStore:                           a.durableStore,
-		DurableRegistry:                        a.durableRegistry,
-		FleetBus:                               a.fleetBus,
 		WorkspaceManager:                       a.workspaceManager,
-		Projects:                               a.projectsService,
-		ToolRegistry:                           a.baseToolRegistry,
 		CloneEngineForUser:                     adaptCloneEngineForChat(a.cloneEngineForUser),
 		SpecialistsRegistryForUser:             a.specialistsRegistryForUser,
 		ComposeSystemPromptForUserWithOverride: a.composeSystemPromptForUserWithOverride,
@@ -53,22 +38,12 @@ func (a *app) chatDeps() chatpkg.Deps {
 		TeamDelegator:                          a,
 		EvolvingConfig:                         a.evolvingCfg,
 		ReMemMaxInnerSteps:                     a.rememMaxInnerSteps,
-		NewSkillReadTool: func(projectDir string) tools.Tool {
-			return newSkillReadTool(projectDir)
-		},
-		NewSkillSearchTool: func(projectDir string) tools.Tool {
-			return newSkillSearchTool(projectDir)
-		},
-		HarnessRunConfig:      harnessRunConfig,
-		HarnessOverrideConfig: harnessOverrideConfig,
-		SkillStateRunConfig:   skillStateRunConfig,
-		SummaryCallTimeout:    summaryCallTimeout,
-		SpecRegistry: func(owner int64) *specialists.Registry {
-			if owner == systemUserID {
-				return a.specRegistry
-			}
-			return nil
-		},
+		NewSkillReadTool:                       newSkillReadTool,
+		NewSkillSearchTool:                     newSkillSearchTool,
+		HarnessRunConfig:                       harnessRunConfig,
+		HarnessOverrideConfig:                  harnessOverrideConfig,
+		SkillStateRunConfig:                    skillStateRunConfig,
+		SummaryCallTimeout:                     summaryCallTimeout,
 	}
 }
 

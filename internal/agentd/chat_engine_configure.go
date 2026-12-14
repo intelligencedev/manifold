@@ -9,10 +9,10 @@ import (
 
 type chatEngineAttachConfig = chatpkg.EngineAttachConfig
 
-func attachChatEngineRuntime(deps ChatDeps, cfg chatEngineAttachConfig) {
+func (a *app) attachChatEngineRuntime(cfg chatEngineAttachConfig) {
 	chatpkg.AttachEngineRuntime(chatpkg.RuntimeDeps{
-		FleetBus:        deps.FleetBus,
-		LLMRequestStore: deps.LLMRequestStore,
+		FleetBus:        a.fleetBus,
+		LLMRequestStore: a.llmRequestStore,
 		ConfigureStreamCallbacks: func(eng *agent.Engine, writer chatpkg.StreamWriter, thoughtSummary, summaryEvents bool) {
 			stream, ok := writer.(chatEventWriter)
 			if !ok {
@@ -29,8 +29,6 @@ func attachChatEngineRuntime(deps ChatDeps, cfg chatEngineAttachConfig) {
 			streamTracer.onTrace = onTrace
 			return streamTracer
 		},
-		AttachCapture: func(eng *agent.Engine, capture chatpkg.CaptureConfig) {
-			attachLLMRequestCapture(eng, capture)
-		},
+		AttachCapture: attachLLMRequestCapture,
 	}, cfg)
 }

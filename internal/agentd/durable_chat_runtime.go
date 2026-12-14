@@ -134,7 +134,7 @@ func (a *app) configureDurableChatEngine(task durable.Task, prepared durableChat
 	if activityCollector != nil {
 		onTrace = activityCollector.Handle
 	}
-	attachChatEngineRuntime(a.chatDeps(), chatEngineAttachConfig{
+	a.attachChatEngineRuntime(chatEngineAttachConfig{
 		Engine:             prepared.exec.Engine,
 		StreamWriter:       writer,
 		EmitThoughtSummary: prepared.streamOpts.EmitThoughtSummary,

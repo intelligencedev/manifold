@@ -12,11 +12,8 @@ import (
 	"manifold/internal/agent/skillstate"
 	"manifold/internal/browser"
 	"manifold/internal/config"
-	"manifold/internal/durable"
-	"manifold/internal/fleet"
 	"manifold/internal/mcpclient"
 	persist "manifold/internal/persistence"
-	"manifold/internal/projects"
 	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	tooldiscovery "manifold/internal/tools/discovery"
@@ -64,9 +61,8 @@ type BuildResult struct {
 	Err             error
 }
 
-// Deps is the chat dependency slice supplied by the composition root. It is
-// deliberately free of agentd types so the chat package can be moved again
-// without importing the HTTP server package.
+// Deps supplies engine construction only. Store access for chat sessions,
+// durable scheduling and event capture stays with their own callers.
 type Deps struct {
 	SummaryInstructions prompts.SummaryInstructions
 	Cfg                 *config.Config
@@ -79,17 +75,7 @@ type Deps struct {
 	// ResolveSpecialistAPIKey fills APIKey from a named secret when configured.
 	ResolveSpecialistAPIKey func(context.Context, int64, persist.Specialist) persist.Specialist
 	MCPPool                 *mcpclient.MCPServerPool
-	ChatStore               persist.ChatStore
-	ActivityStore           persist.SpecialistActivityStore
-	LLMRequestStore         persist.LLMRequestStore
-	DurableClient           *durable.Client
-	DurableStore            durable.Store
-	DurableRegistry         *durable.Registry
-	FleetBus                *fleet.Bus
 	WorkspaceManager        workspaces.WorkspaceManager
-	Projects                projects.ProjectService
-	ToolRegistry            tools.Registry
-	SpecRegistry            func(owner int64) *specialists.Registry
 
 	CloneEngineForUser                     func(context.Context, int64, string, string, string, ...MemoryRunSettings) *agent.Engine
 	SpecialistsRegistryForUser             func(context.Context, int64) (*specialists.Registry, error)

@@ -26,10 +26,8 @@ func TestAttachChatEngineRuntimeInstallsCaptureAndFleetCallbacks(t *testing.T) {
 		AgentRole: "orchestrator",
 	}
 
-	attachChatEngineRuntime(ChatDeps{
-		LLMRequestStore: requestStore,
-		FleetBus:        bus,
-	}, chatEngineAttachConfig{
+	a := app{llmRequestStore: requestStore, fleetBus: bus}
+	a.attachChatEngineRuntime(chatEngineAttachConfig{
 		Engine: eng,
 		Fleet: fleetCallbackRequest{
 			RunID:     "run-1",

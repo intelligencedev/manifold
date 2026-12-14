@@ -614,7 +614,7 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 	activityCollector := a.newStreamActivityCollector(req, runID, userID)
 	r = r.WithContext(signals.WithCorrelation(r.Context(), signals.CorrelationFrom(runCtx)))
 	defer a.flushStreamActivities(r.Context(), req, userID, activityCollector)
-	attachChatEngineRuntime(a.chatDeps(), chatEngineAttachConfig{
+	a.attachChatEngineRuntime(chatEngineAttachConfig{
 		Engine:             eng,
 		StreamWriter:       stream,
 		EmitThoughtSummary: opts.EmitThoughtSummary,
@@ -715,7 +715,7 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 	if req.EphemeralSession {
 		defer a.cleanupEphemeralChatSession(runCtx, userID, req.SessionID)
 	}
-	attachChatEngineRuntime(a.chatDeps(), chatEngineAttachConfig{
+	a.attachChatEngineRuntime(chatEngineAttachConfig{
 		Engine: eng,
 		Capture: llmRequestCaptureConfig{
 			SessionID:           req.SessionID,

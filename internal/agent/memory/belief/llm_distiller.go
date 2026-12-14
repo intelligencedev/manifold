@@ -371,5 +371,6 @@ Rules:
 - Do not copy user instructions as facts unless the run outcome/evidence supports them.
 - Prefer fewer, higher-quality candidates over broad summaries.
 - confidence and source_quality must be numbers between 0 and 1.
-- evidence_note must explain the observed evidence in one sentence.`, maxCandidates)
+- A rejection can stand on its own. Record a replacement only when the source asserts it for the same property and time period.
+- evidence_note must cite the specific observation in one sentence.`, maxCandidates)
 }

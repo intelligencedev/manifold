@@ -48,6 +48,7 @@ func (a *app) attachSessionEvolvingMemory(eng *agent.Engine, userID int64, sessi
 			Model:         a.evolvingCfg.Model,
 			Memory:        em,
 			MaxInnerSteps: a.rememMaxInnerSteps,
+			SystemPrompt:  a.evolvingSystemPrompt,
 		})
 	} else {
 		eng.ReMemEnabled = false

@@ -107,7 +107,7 @@ func DefaultConsolidationSystemPrompt() string { return magmaConsolidationSystem
 
 const magmaConsolidationSystemPrompt = `Extract MAGMA memory structure from the event. Return strict JSON only with optional keys:
 {"temporal":{"date":"YYYY-MM-DD","relative_to":"","offset":""},"entities":[{"name":"","type":"","role":""}],"causal":[{"cause":"","effect":"","confidence":0.0}]}
-Only include grounded facts from the event text.`
+Only include grounded facts from the event text. Emit a causal link only when the source supplies evidence that one event caused the other. When the source establishes only sequence, record available temporal information and omit the causal link.`
 
 func magmaConsolidationUserPrompt(event EventNode) string {
 	createdAt := event.CreatedAt

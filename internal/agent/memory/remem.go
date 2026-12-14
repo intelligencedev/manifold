@@ -305,7 +305,7 @@ You MUST respond with valid JSON in this format:
 - Use REFINE_MEMORY only for IDs that appear in the retrieved memories.
 - Never prune successful or protected-looking memories unless they are clearly obsolete, misleading, or unsafe.
 - Prefer UPDATE_TAG over PRUNE when uncertain.
-- Merge only memories that share the same reusable lesson; preserve the strongest success/failure signal in the new summary.
+- Preserve each observed outcome and the conditions under which it occurred. Merge only when both conditions and outcomes agree.
 - Include a short reason for every memory edit.
 - Use ACT when memory preparation is complete; summarize what the main agent should consider, but do not draft the final user-facing answer.
 - You have a limited number of inner steps, so be efficient.

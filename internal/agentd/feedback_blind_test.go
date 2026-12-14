@@ -24,7 +24,7 @@ func TestBlindedFeedbackSQLite(t *testing.T) {
 	if packet == "" {
 		t.Skip("requires a blinded packet and live Decisions endpoint")
 	}
-	runFeedbackPacket(t, packet, nil)
+	runFeedbackPacket(t, packet, nil, &judgment.Service{})
 }
 
 // Both independent reviewers agreed on all 32 labels. Check the stored shadow
@@ -39,10 +39,10 @@ func TestReviewedFeedbackRegression(t *testing.T) {
 	var agreed map[string][2]string
 	require.NoError(t, json.Unmarshal(raw, &agreed))
 	require.Len(t, agreed, 32)
-	runFeedbackPacket(t, dir+"cases.json", agreed)
+	runFeedbackPacket(t, dir+"cases.json", agreed, &judgment.Service{})
 }
 
-func runFeedbackPacket(t *testing.T, packet string, agreed map[string][2]string) {
+func runFeedbackPacket(t *testing.T, packet string, agreed map[string][2]string, service shadowEvaluator) {
 	t.Helper()
 	dest := judgment.Destination{Endpoint: os.Getenv("MANIFOLD_PILOT_DECISIONS_ENDPOINT"), Model: os.Getenv("MANIFOLD_PILOT_DECISIONS_MODEL"), Timeout: shadowWriteTimeout}
 	require.NotEmpty(t, dest.Endpoint)
@@ -57,7 +57,6 @@ func runFeedbackPacket(t *testing.T, packet string, agreed map[string][2]string)
 	if agreed != nil {
 		require.Len(t, cases, len(agreed))
 	}
-	var service judgment.Service
 	for _, c := range cases {
 		t.Run(c.ID, func(t *testing.T) {
 			ctx := t.Context()
@@ -93,7 +92,7 @@ func runFeedbackPacket(t *testing.T, packet string, agreed map[string][2]string)
 				}
 				row["candidates"] = candidates
 				start := time.Now()
-				result, callErr := classifyFeedback(ctx, job, dest, &service)
+				result, callErr := classifyFeedback(ctx, job, dest, service)
 				row["ms"] = time.Since(start).Milliseconds()
 				if callErr != nil {
 					row["status"] = "error"

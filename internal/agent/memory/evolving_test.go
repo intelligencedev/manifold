@@ -224,12 +224,17 @@ func TestGenerateSummaryPromptRequestsReusableMemory(t *testing.T) {
 		Model:   "test-model",
 	})
 
-	summary, err := em.generateSummary(context.Background(), "task", "output", "success")
+	summary, err := em.generateSummary(context.Background(), "task", "output", "success", &StructuredFeedback{Checks: []CheckEvidence{{Tool: "code_qa_run", Target: "alpha"}, {Tool: "code_qa_run", Target: "beta", Passed: true}}})
 	if err != nil {
 		t.Fatalf("generateSummary failed: %v", err)
 	}
 	if summary != "summary" {
 		t.Fatalf("expected provider response, got %q", summary)
+	}
+	for _, evidence := range []string{`Assistant report: "output"`, `target="alpha" revision="" passed=false`, `target="beta" revision="" passed=true`} {
+		if !strings.Contains(provider.lastUserMessage(), evidence) {
+			t.Fatalf("missing check evidence %q", evidence)
+		}
 	}
 	systemPrompt := provider.lastSystemMessage()
 	for _, want := range []string{

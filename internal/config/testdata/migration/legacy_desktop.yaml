@@ -1,0 +1,90 @@
+# Synthetic config.yaml in the shape older desktop builds wrote. Every host,
+# key and name is invented; nothing here reaches a network.
+workdir: ${FIXTURE_WORKDIR}
+systemPrompt: You are the fixture agent.
+outputTruncateByte: 4096
+toolOutputTokenLimit: 0
+requestInfoEnabled: false
+maxSteps: 0
+summaryEnabled: true
+summaryContextWindowTokens: 64000
+summaryReserveBufferTokens: 8000
+summaryMinKeepLastMessages: 2
+summaryMaxKeepLastMessages: 6
+llm_client:
+  provider: openrouter
+  openrouter:
+    apiKey: "${FIXTURE_PROVIDER_KEY}"
+    baseURL: https://openrouter.ai/api
+    model: fixture/model-a
+    summaryModel: fixture/summary-model
+evolvingMemory:
+  enabled: true
+  topK: 7
+beliefMemory:
+  enabled: false
+magma:
+  enabled: true
+  consolidation:
+    prompts:
+      consolidationExtraction: Fixture extraction prompt.
+exec:
+  sandbox:
+    enabled: false
+  blockBinaries: [fixture-blocked]
+  maxCommandSeconds: 45
+embedding:
+  apiKey: fixture-embed-key
+  baseURL: https://embed.invalid
+  model: fixture-embed
+databases:
+  defaultDSN: postgres://fixture:fixture-db-password@db.invalid:5432/manifold
+mcp:
+  servers:
+    - name: fixture-stdio
+      command: fixture-mcp
+      args: [--stdio]
+      env:
+        FIXTURE_TOKEN: fixture-mcp-env-value
+    - name: fixture-http
+      url: https://mcp.invalid/mcp
+      bearerToken: fixture-mcp-bearer
+      headers:
+        X-Fixture: fixture-mcp-header-value
+tts:
+  engine: openai
+  baseURL: https://speech.invalid/v1
+  model: fixture-tts
+  voice: fixture-voice
+  apiKeySecret: fixture-tts-secret
+stt:
+  baseURL: https://speech.invalid/v1
+  model: fixture-stt
+decisions:
+  endpoint: https://decisions.invalid/v1/decisions
+  model: fixture-judge
+browser:
+  enabled: false
+auth:
+  enabled: true
+  clientSecret: fixture-auth-secret
+specialists:
+  - name: fixture-helper
+    description: Synthetic specialist
+    model: fixture/model-b
+    apiKey: fixture-specialist-key
+routes:
+  - name: fixture-helper
+    contains: [fixture]
+summary:
+  apiKeySecret: fixture-summary-secret
+reranking:
+  enabled: true
+  model: fixture-rerank
+  apiKey: fixture-rerank-key
+  baseURL: https://rerank.invalid
+agentRunTimeoutSeconds: 123
+logPayloads: false
+logRawPrompts: false
+transit:
+  enabled: false

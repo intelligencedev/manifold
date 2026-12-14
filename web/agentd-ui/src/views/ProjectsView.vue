@@ -526,6 +526,13 @@ function startPaneResize(event: PointerEvent) {
           >{{ projectError }}</span
         >
 
+        <span v-if="store.preferenceError" role="alert" class="text-xs text-danger">
+          {{ store.preferenceError }}
+          <button type="button" class="underline" @click="store.setCurrent(store.currentProjectId)">
+            Save current selection
+          </button>
+        </span>
+
         <!-- Project meta (far right) -->
         <div
           v-if="current"

@@ -1,3 +1,4 @@
+import { isDesktop } from "@/lib/native";
 import { apiClient } from "./clientCore";
 
 export interface CurrentUser {
@@ -7,6 +8,7 @@ export interface CurrentUser {
 }
 
 export async function fetchCurrentUser(): Promise<CurrentUser | null> {
+  if (isDesktop()) return null;
   try {
     const { data } = await apiClient.get<CurrentUser>("/me");
     return data;

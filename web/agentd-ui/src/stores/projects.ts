@@ -101,39 +101,42 @@ export const useProjectsStore = defineStore("projects", () => {
     return refresh({ includeUsage: false });
   }
 
-  async function setCurrent(id: string) {
-    if (disposed) return;
-    selection++;
+  const preferenceError = ref("");
+  let pendingSave = Promise.resolve();
+  function setCurrent(id: string) {
+    if (disposed) return Promise.resolve();
+    const version = ++selection;
     currentProjectId.value = id;
-    // Persist to backend (triggers MCP session setup when auth is enabled)
-    try {
-      await setActiveProject(id);
-    } catch (e) {
-      // Non-fatal - local state is still updated
-      console.warn("Failed to persist active project preference:", e);
-      return;
-    }
+    preferenceError.value = "";
+    // Keep the UI responsive but commit in order. A slow write for the
+    // previous project must not become the next launch's selection.
+    pendingSave = pendingSave.then(async () => {
+      if (disposed) return;
+      try {
+        await setActiveProject(id);
+      } catch {
+        if (version === selection)
+          preferenceError.value = "Could not save this project selection.";
+      }
+    });
+    return pendingSave;
   }
 
-  // Initialize from user preferences (called on app mount)
   async function initFromPreferences() {
+    if (disposed || selection !== 0) return;
     try {
-      const previous = selection;
       const prefs = await getUserPreferences();
-      if (previous !== selection) return;
-      if (prefs?.activeProjectId) {
-        // Only set if the project exists in our list
-        const exists = projects.value.find(
-          (p) => p.id === prefs.activeProjectId,
-        );
-        if (exists) {
-          currentProjectId.value = prefs.activeProjectId;
-        }
+      if (selection !== 0 || disposed) return;
+      if (
+        prefs?.activeProjectId &&
+        projects.value.some((p) => p.id === prefs.activeProjectId)
+      ) {
+        currentProjectId.value = prefs.activeProjectId;
       }
-    } catch (e) {
-      // Non-fatal - will use default project selection
-      console.warn("Failed to load user preferences:", e);
-      return;
+      preferenceError.value = "";
+    } catch {
+      if (selection === 0 && !disposed)
+        preferenceError.value = "Could not load the last project.";
     }
   }
 
@@ -314,6 +317,7 @@ export const useProjectsStore = defineStore("projects", () => {
     loading,
     error,
     currentProjectId,
+    preferenceError,
     treeByPath,
     // actions
     refresh,

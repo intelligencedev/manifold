@@ -268,6 +268,31 @@ describe("projects store registration", () => {
     expect(apiMocks.listProjectTree).toHaveBeenCalledTimes(1);
     expect(store.treeByPath["first:."]).toBeUndefined();
   });
+  it("orders overlapping preference saves without delaying the active UI selection", async () => {
+    const store = useProjectsStore();
+    const pending = deferred<void>();
+    apiMocks.setActiveProject.mockImplementationOnce(() => pending.promise);
+    const first = store.setCurrent("first");
+    await Promise.resolve();
+    const second = store.setCurrent("second");
+    await Promise.resolve();
+    expect(store.currentProjectId).toBe("second");
+    expect(apiMocks.setActiveProject).toHaveBeenCalledTimes(1);
+    pending.resolve();
+    await Promise.all([first, second]);
+    expect(apiMocks.setActiveProject).toHaveBeenLastCalledWith("second");
+  });
+
+  it("allows retry without disclosing a storage error", async () => {
+    const store = useProjectsStore();
+    apiMocks.setActiveProject.mockRejectedValueOnce(new Error("sensitive path"));
+    await store.setCurrent("first");
+    expect(store.preferenceError).toContain("save");
+    expect(store.preferenceError).not.toContain("sensitive");
+    await store.setCurrent("first");
+    expect(store.preferenceError).toBe("");
+  });
+
   it("preserves a manual selection over a delayed preference", async () => {
     const store = useProjectsStore();
     store.registerProject(project("first"));

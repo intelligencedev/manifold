@@ -1,3 +1,4 @@
+import { isDesktop } from "@/lib/native";
 import { invalidateSetup } from "./setupReadiness";
 export { apiClient, baseURL } from "./clientCore";
 import { apiClient } from "./clientCore";
@@ -39,12 +40,14 @@ export async function fetchAgentRuns(
 }
 
 export interface UserPreferences {
-  userId: number;
   activeProjectId?: string;
-  updatedAt: string;
 }
 
 export async function getUserPreferences(): Promise<UserPreferences | null> {
+  if (isDesktop()) {
+    const { data } = await apiClient.get<UserPreferences>("/settings/active-project");
+    return data;
+  }
   try {
     const { data } = await apiClient.get<UserPreferences>("/me/preferences");
     return data;
@@ -55,6 +58,10 @@ export async function getUserPreferences(): Promise<UserPreferences | null> {
 }
 
 export async function setActiveProject(projectId: string): Promise<void> {
+  if (isDesktop()) {
+    await apiClient.put("/settings/active-project", { activeProjectId: projectId });
+    return;
+  }
   await apiClient.post("/me/preferences/project", { projectId });
 }
 

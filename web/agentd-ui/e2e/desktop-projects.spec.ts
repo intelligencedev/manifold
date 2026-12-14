@@ -49,7 +49,7 @@ test("unmount removes a project immediately without touching the host folder", a
       await route.fulfill({ json: { entries: [] } });
       return;
     }
-    if (request.method() === "GET" && pathname === "/api/me/preferences") {
+    if (request.method() === "GET" && pathname === "/api/settings/active-project") {
       await route.fulfill({
         json: { activeProjectId: mounted ? project.id : "" },
       });
@@ -65,11 +65,11 @@ test("unmount removes a project immediately without touching the host folder", a
       return;
     }
     if (
-      request.method() === "POST" &&
-      pathname === "/api/me/preferences/project"
+      request.method() === "PUT" &&
+      pathname === "/api/settings/active-project"
     ) {
-      const body = request.postDataJSON() as { projectId?: string };
-      activeProjectUpdates.push(body.projectId ?? "");
+      const body = request.postDataJSON() as { activeProjectId?: string };
+      activeProjectUpdates.push(body.activeProjectId ?? "");
       await route.fulfill({ json: { status: "ok" } });
       return;
     }
@@ -122,7 +122,7 @@ test("dropping a host folder mounts and selects it immediately", async ({
       await route.fulfill({ json: { projects: [] } });
       return;
     }
-    if (request.method() === "GET" && pathname === "/api/me/preferences") {
+    if (request.method() === "GET" && pathname === "/api/settings/active-project") {
       await route.fulfill({ json: { activeProjectId: "" } });
       return;
     }
@@ -134,11 +134,11 @@ test("dropping a host folder mounts and selects it immediately", async ({
       return;
     }
     if (
-      request.method() === "POST" &&
-      pathname === "/api/me/preferences/project"
+      request.method() === "PUT" &&
+      pathname === "/api/settings/active-project"
     ) {
-      const body = request.postDataJSON() as { projectId?: string };
-      activeProjectUpdates.push(body.projectId ?? "");
+      const body = request.postDataJSON() as { activeProjectId?: string };
+      activeProjectUpdates.push(body.activeProjectId ?? "");
       await route.fulfill({ json: { status: "ok" } });
       return;
     }

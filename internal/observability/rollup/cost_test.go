@@ -1,6 +1,7 @@
 package rollup
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -171,4 +172,17 @@ func TestEstimateCostIgnoresRatesThatAreNotExplicit(t *testing.T) {
 
 	assert.False(t, got.Available)
 	assert.Equal(t, uint64(1), got.Unpriced[UnpricedNoRate])
+}
+
+func TestEstimateCostRequiresFinitePrices(t *testing.T) {
+	t.Parallel()
+	for _, value := range []float64{math.Inf(1), math.NaN(), math.MaxFloat64} {
+		rate := rateA
+		rate.InputPerMillion = value
+		attempt := costAttempt(july, func(e *signals.AttemptEnded) { e.Usage.Input = 2_000_000 })
+		got := EstimateCost([]Attempt{attempt}, []Rate{rate})
+		assert.False(t, got.Available)
+		assert.Zero(t, got.Priced)
+		assert.Empty(t, got.ByCurrency)
+	}
 }

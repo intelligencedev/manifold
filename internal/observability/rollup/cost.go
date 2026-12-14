@@ -1,6 +1,7 @@
 package rollup
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -109,8 +110,15 @@ func EstimateCost(attempts []Attempt, rates []Rate) Cost {
 			cost.Unpriced[UnpricedNoRate]++
 			continue
 		}
+		amount := cost.ByCurrency[rate.Currency] + price(usage, rate)
+		// A malformed or overflowing rate must not poison the entire JSON
+		// snapshot. Treat this attempt as unpriced and keep prior coverage.
+		if math.IsInf(amount, 0) || math.IsNaN(amount) {
+			cost.Unpriced[UnpricedNoRate]++
+			continue
+		}
 		cost.Priced++
-		cost.ByCurrency[rate.Currency] += price(usage, rate)
+		cost.ByCurrency[rate.Currency] = amount
 		if !slices.Contains(cost.Sources, rate.Source) {
 			cost.Sources = append(cost.Sources, rate.Source)
 		}

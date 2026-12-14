@@ -74,7 +74,7 @@ func NewHandler(opts Options) (http.Handler, error) {
 			}
 		},
 		ErrorHandler: func(response http.ResponseWriter, _ *http.Request, _ error) {
-			http.Error(response, "Manifold backend is unavailable at "+target.String(), http.StatusBadGateway)
+			http.Error(response, "Manifold backend is unavailable", http.StatusBadGateway)
 		},
 	}
 

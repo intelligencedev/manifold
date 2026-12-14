@@ -24,7 +24,9 @@ import (
 // TestMain doubles as the app under test: the harness launches this binary
 // with a fixture environment, so its own behavior is tested on every platform.
 func TestMain(m *testing.M) {
-	if os.Getenv(desktoptest.ScenarioEnv) == "" {
+	// A selected test in a fixture subprocess runs the real private
+	// backend. The harness fake app is launched without test arguments.
+	if scenario := os.Getenv(desktoptest.ScenarioEnv); scenario == "" || scenario == desktoptest.Delegation {
 		if len(os.Args) == 2 && os.Args[1] == "child" {
 			time.Sleep(time.Hour)
 		}

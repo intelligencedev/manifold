@@ -115,3 +115,13 @@ func TestVisionClientSelectionSupportsCompaction(t *testing.T) {
 		})
 	}
 }
+
+func TestDesktopDoesNotSimulateVisionWhenKeyMissing(t *testing.T) {
+	t.Parallel()
+	a := app{cfg: &config.Config{}, singleUser: true}
+	var req visionRequest
+	req.Client.Provider = "openai"
+	if a.isMockVisionRequest(req) {
+		t.Fatal("simulated vision response on desktop")
+	}
+}

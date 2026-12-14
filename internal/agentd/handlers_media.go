@@ -359,7 +359,7 @@ func visionImageFromBytes(w http.ResponseWriter, data []byte) (visionImageAttach
 }
 
 func (a *app) isMockVisionRequest(req visionRequest) bool {
-	return req.Specialist == "" && req.Team == "" && strings.EqualFold(req.Client.Provider, "openai") && a.cfg.LLMClient.OpenAI.APIKey == ""
+	return !a.singleUser && req.Specialist == "" && req.Team == "" && strings.EqualFold(req.Client.Provider, "openai") && a.cfg.LLMClient.OpenAI.APIKey == ""
 }
 
 func (a *app) writeMockVisionResponseIfNeeded(w http.ResponseWriter, r *http.Request, req visionRequest) bool {

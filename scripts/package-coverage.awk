@@ -11,6 +11,7 @@ BEGIN {
     floorFor["internal/agentd/specialistsapi"] = target
     floorFor["internal/agentd/teamsapi"] = target
     floorFor["internal/browser"] = target
+    floorFor["internal/constitution"] = target
     floorFor["internal/credentials"] = target
     floorFor["internal/desktop"] = target
     floorFor["internal/desktopauth"] = target
@@ -26,14 +27,12 @@ BEGIN {
     floorFor["internal/textsplitters"] = target
     floorFor["internal/tools/imagetool"] = target
     floorFor["internal/tools/textsplitter"] = target
+    floorFor["internal/trust"] = target
     floorFor["internal/warpp"] = target
     floorFor["internal/warpp/runtime"] = target
     floorFor["internal/warpp/service"] = target
-    # Legacy floors rounded down to the last whole percent. Raise as owners
-    # add meaningful failure and cancellation cases.
+    # Browser integration also runs separately against an isolated shell.
     floorFor["internal/browser/chromium"] = 15
-    floorFor["internal/constitution"] = 50
-    floorFor["internal/trust"] = 60
 }
 NR == 1 {
     if ($0 !~ /^mode: (atomic|count|set)$/) failed = 1

@@ -60,10 +60,21 @@ func isDialogCancelled(err error) bool {
 // confirm asks the user to approve action. Cancel is the default, and an
 // abandoned call counts as Cancel.
 func confirm(ctx context.Context, app *application.App, title, message, action string) bool {
-	approved := make(chan bool, 1)
+	return Ask(ctx, app, title, message, action, "Cancel") == action
+}
+
+// Ask shows a question with one button per label and returns the label of the
+// button pressed. The last label is the default and the one Escape presses. It
+// returns "" when the dialog closes without a button or ctx ends first.
+func Ask(ctx context.Context, app *application.App, title, message string, labels ...string) string {
+	pressed := make(chan string, 1)
 	dialog := app.Dialog.Question().SetTitle(title).SetMessage(message)
-	dialog.AddButton(action).OnClick(func() { approved <- true })
-	dialog.AddButton("Cancel").SetAsDefault().SetAsCancel().OnClick(func() { approved <- false })
+	for i, label := range labels {
+		button := dialog.AddButton(label).OnClick(func() { pressed <- label })
+		if i == len(labels)-1 {
+			button.SetAsDefault().SetAsCancel()
+		}
+	}
 	if window, ok := app.Window.GetByName(MainWindow); ok {
 		dialog.AttachToWindow(window)
 	}
@@ -72,16 +83,16 @@ func confirm(ctx context.Context, app *application.App, title, message, action s
 		// Show returns after the dialog closes. Closing it without a button
 		// press runs no callback.
 		select {
-		case ok := <-approved:
-			return ok
+		case label := <-pressed:
+			return label
 		default:
-			return false
+			return ""
 		}
 	}
 	select {
-	case ok := <-approved:
-		return ok
+	case label := <-pressed:
+		return label
 	case <-ctx.Done():
-		return false
+		return ""
 	}
 }

@@ -246,6 +246,7 @@ func (h *host) connect(backendURL, accessToken string) error {
 		application.NewService(desktop.NewMicrophonePermissions()),
 		application.NewService(desktop.NewDesktopNotifications(h.navigation, h.shell.activate)),
 		application.NewService(desktop.NewBrowser(h.app)),
+		application.NewService(desktop.NewStorageCheck(h.app, agentd.DatabasePath)),
 	} {
 		h.app.RegisterService(service)
 	}

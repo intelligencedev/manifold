@@ -7,6 +7,7 @@ import * as DesktopNavigation from "./desktopnavigation.js";
 import * as DesktopNotifications from "./desktopnotifications.js";
 import * as MicrophonePermissions from "./microphonepermissions.js";
 import * as ProjectMounts from "./projectmounts.js";
+import * as StorageCheck from "./storagecheck.js";
 import * as Streams from "./streams.js";
 export {
     Browser,
@@ -15,6 +16,7 @@ export {
     DesktopNotifications,
     MicrophonePermissions,
     ProjectMounts,
+    StorageCheck,
     Streams
 };
 

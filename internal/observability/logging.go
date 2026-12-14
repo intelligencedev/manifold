@@ -23,7 +23,20 @@ var outputs = &logOutputs{fallback: os.Stderr, console: os.Stdout}
 func init() {
 	log.Logger = zerolog.New(outputs)
 	stdlog.SetFlags(0)
-	stdlog.SetOutput(outputs)
+	stdlog.SetOutput(&libraryLog{})
+}
+
+// The standard logger carries arbitrary library text, even JSON-looking text.
+// It has no authority to emit application events. Sample bursts (for example
+// during model initialization) without inspecting or storing the payload.
+type libraryLog struct{ last atomic.Int64 }
+
+func (l *libraryLog) Write(p []byte) (int, error) {
+	now := time.Now().Unix()
+	if prev := l.last.Load(); prev != now && l.last.CompareAndSwap(prev, now) {
+		outputs.send(SanitizeLogLine([]byte(`{"level":"debug","event":"diagnostics.library"}`)))
+	}
+	return len(p), nil
 }
 
 type logOutputs struct {

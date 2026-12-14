@@ -119,6 +119,7 @@ var descriptions = map[signals.Name]description{
 	"app.host.panic":                {"desktop", "The desktop host stopped unexpectedly. Restart Manifold and review diagnostics."},
 	"app.start.failed":              {"desktop", "Manifold could not start. Open recovery to check storage and settings."},
 	"diagnostics.legacy":            {"runtime", "Runtime activity recorded."},
+	"diagnostics.library":           {"runtime", "Library activity sampled. Message content omitted."},
 	"diagnostics.invalid":           {"runtime", "Discarded an unreadable diagnostic record."},
 	"diagnostics.file.failed":       {"diagnostics", "The log file is unavailable. Using fallback logging."},
 	"runtime.listening":             {"runtime", "Private runtime started."},

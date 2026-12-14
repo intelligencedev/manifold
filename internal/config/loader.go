@@ -41,6 +41,8 @@ func loadWithLocations(launchMode string, loc profile.Locations) (Config, error)
 
 	cfg := Config{}
 	cfg.Tokenization.FallbackToHeuristic = true
+	// Set before decoding so an explicit false survives restart.
+	cfg.Memory.Retrieval.IncludeRecent = true
 
 	configPath, found, err := ResolveConfigPath()
 	if err != nil {

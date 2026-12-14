@@ -230,7 +230,6 @@ func applyUnifiedMemoryRetrievalDefaults(cfg *Config) {
 	if cfg.Memory.Retrieval.TimeoutMs <= 0 {
 		cfg.Memory.Retrieval.TimeoutMs = 700
 	}
-	cfg.Memory.Retrieval.IncludeRecent = true
 }
 
 func applyLLMDefaults(cfg *Config) {

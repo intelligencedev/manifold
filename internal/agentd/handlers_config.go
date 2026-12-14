@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -739,9 +740,43 @@ func persistConfigSource(source string) error {
 	return writeConfigMap(next)
 }
 
+func validateRetrievalPatch(patch map[string]any) error {
+	raw, ok := patch["memory"]
+	if !ok {
+		return nil
+	}
+	group, ok := raw.(map[string]any)
+	if !ok {
+		return errors.New("memory settings must be an object")
+	}
+	raw, ok = group["retrieval"]
+	if !ok {
+		return nil
+	}
+	values, ok := raw.(map[string]any)
+	if !ok {
+		return errors.New("retrieval settings must be an object")
+	}
+	for _, field := range []string{"maxTokensPerPrompt", "timeoutMs"} {
+		v, present := values[field]
+		if !present {
+			continue
+		}
+		b, err := json.Marshal(v)
+		var n int32
+		if err != nil || json.Unmarshal(b, &n) != nil || n < 1 {
+			return fmt.Errorf("memory retrieval %s must be a positive whole number", field)
+		}
+	}
+	return nil
+}
+
 func persistConfigPatch(patch map[string]any) (*config.DecisionsConfig, error) {
 	if len(patch) == 0 {
 		return nil, fmt.Errorf("configuration patch is required")
+	}
+	if err := validateRetrievalPatch(patch); err != nil {
+		return nil, err
 	}
 	root, err := readSettingsYAML(findConfigYAMLPath())
 	if err != nil {

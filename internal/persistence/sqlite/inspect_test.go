@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// snapshot returns the size and digest of every file in dir.
+// snapshot returns the size and digest of every file in dir. Windows locks
+// part of the shared-memory index while a connection holds it open, so there
+// an unreadable index is recorded by size alone.
 func snapshot(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -21,6 +25,12 @@ func snapshot(t *testing.T, dir string) map[string]string {
 	files := map[string]string{}
 	for _, entry := range entries {
 		content, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil && runtime.GOOS == "windows" && strings.HasSuffix(entry.Name(), "-shm") {
+			info, statErr := entry.Info()
+			require.NoError(t, statErr)
+			files[entry.Name()] = fmt.Sprintf("%d bytes, held open", info.Size())
+			continue
+		}
 		require.NoError(t, err)
 		files[entry.Name()] = fmt.Sprintf("%d bytes, sha256 %x", len(content), sha256.Sum256(content))
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -55,7 +56,12 @@ func TestLocalOwners(t *testing.T) {
 
 func TestLocalOwnersRejectUnreadableFiles(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "other?#.db")
+	// Characters that mean something in a database URI; Windows forbids "?" in names.
+	name := "other?#.db"
+	if runtime.GOOS == "windows" {
+		name = "other#%.db"
+	}
+	path := filepath.Join(t.TempDir(), name)
 	require.NoError(t, CheckLocalOwners(t.Context(), path))
 	require.NoFileExists(t, path)
 	require.NoError(t, CheckLocalOwners(t.Context(), ":memory:"))

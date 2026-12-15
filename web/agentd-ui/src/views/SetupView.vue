@@ -217,12 +217,24 @@
             <button
               type="button"
               data-testid="list-models"
-              class="text-xs font-medium text-accent disabled:opacity-60"
+              class="text-xs font-medium text-accent disabled:cursor-not-allowed disabled:text-subtle-foreground disabled:opacity-60"
               :disabled="!canCheck || useLegacyKey"
+              :aria-describedby="
+                needsKeyToList ? 'list-models-hint' : undefined
+              "
               @click="listModels"
             >
               Find models
             </button>
+            <p
+              v-if="needsKeyToList"
+              id="list-models-hint"
+              data-testid="list-models-hint"
+              class="text-xs text-subtle-foreground"
+            >
+              Enter the API key to look up models. For a local server without a
+              key, choose llama.cpp or Local as the provider.
+            </p>
             <p v-if="models.length" class="text-xs" role="status">
               {{ models.length }} models available
             </p>
@@ -386,6 +398,12 @@ watch(
     if (!eligible) useLegacyKey.value = false;
   },
   { flush: "sync" },
+);
+// The lookup is disabled until a key provider has its key. Say so, since a
+// disabled text button otherwise looks like a link that does nothing.
+const needsKeyToList = computed(
+  () =>
+    selected.value.auth === "key" && !useLegacyKey.value && !form.apiKey.trim(),
 );
 const canCheck = computed(
   () =>

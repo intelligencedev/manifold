@@ -234,3 +234,18 @@ it("keeps the previous key out of the page and revokes consent on edits", async 
   );
   w.unmount();
 });
+
+it("explains why model lookup is unavailable before a key is entered", async () => {
+  const w = mount(SetupView);
+  await flushPromises();
+  const button = () => w.get('[data-testid="list-models"]');
+  expect(button().attributes("disabled")).toBeDefined();
+  expect(w.get('[data-testid="list-models-hint"]').text()).toContain(
+    "Enter the API key",
+  );
+  expect(button().attributes("aria-describedby")).toBe("list-models-hint");
+  await w.get("#api-key").setValue("sk-test-123");
+  expect(button().attributes("disabled")).toBeUndefined();
+  expect(w.find('[data-testid="list-models-hint"]').exists()).toBe(false);
+  w.unmount();
+});

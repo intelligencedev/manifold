@@ -177,6 +177,8 @@ test.describe("native-quality shell", () => {
       await expect(page).toHaveScreenshot(`${fixture.name}.png`, {
         animations: "disabled",
         fullPage: true,
+        // Antialiasing can differ by a pixel or two between macOS releases.
+        maxDiffPixels: 8,
       });
     });
   }

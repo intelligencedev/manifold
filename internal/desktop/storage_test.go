@@ -86,7 +86,8 @@ func TestStorageCheckStopsAtItsTimeLimit(t *testing.T) {
 	t.Parallel()
 	f := newStorageFixture(t)
 	createDatabase(t, filepath.Join(f.home, ".manifold", "manifold.db"))
-	f.timeout = time.Nanosecond
+	// Already expired, so the result does not depend on timer resolution.
+	f.timeout = -time.Second
 
 	result, err := f.CheckProfile(context.Background())
 	require.NoError(t, err)

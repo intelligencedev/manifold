@@ -16,23 +16,6 @@ func TestFirstNonEmpty(t *testing.T) {
 	}
 }
 
-func TestParseInt(t *testing.T) {
-	t.Run("valid", func(t *testing.T) {
-		n, err := parseInt("42")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if n != 42 {
-			t.Fatalf("expected 42, got %d", n)
-		}
-	})
-	t.Run("invalid", func(t *testing.T) {
-		if _, err := parseInt("notanint"); err == nil {
-			t.Fatalf("expected error for invalid int")
-		}
-	})
-}
-
 func TestApplyRuntimeDefaultsLeavesLogPathEmpty(t *testing.T) {
 	cfg := Config{}
 

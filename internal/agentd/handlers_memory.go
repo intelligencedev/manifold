@@ -387,11 +387,6 @@ func (a *app) debugMemoryTargetProvider(ctx context.Context, owner int64, sessio
 	return build.Engine.LLM, build.Engine.Model, build.Engine.ContextWindowTokens, 0, nil
 }
 
-func (a *app) debugMemoryTargetSupportsCompaction(ctx context.Context, owner int64, sessionID string, target chatDispatchTarget) (bool, int, error) {
-	provider, _, _, statusCode, err := a.debugMemoryTargetProvider(ctx, owner, sessionID, target)
-	return providerSupportsCompaction(provider), statusCode, err
-}
-
 func (a *app) deriveMemoryPlan(_ any, msgs []llm.Message, policy memory.SummaryPolicy) memoryPlanResponse {
 	// We approximate the tail as everything except the first summary/system message
 	total := len(msgs)

@@ -225,37 +225,3 @@ func ApplySandboxModeOverride(execCfg *ExecConfig, raw string, source SandboxMod
 	execCfg.Sandbox.Resolution = res
 	return res, nil
 }
-
-// ResolveSandboxLaunch resolves and canonicalizes the process's sandbox mode
-// once at startup from the already-loaded config and any explicit launch flag.
-// The flag wins over MANIFOLD_SANDBOX_MODE (also applied centrally by Load),
-// which wins over the YAML/legacy pair. The result is immutable for the process
-// lifetime; callers must attach it to the root context and treat
-// cfg.Exec.Sandbox as read-only afterwards.
-func ResolveSandboxLaunch(cfg *Config, flagValue string) (SandboxResolution, error) {
-	if cfg == nil {
-		return SandboxResolution{}, fmt.Errorf("config is nil")
-	}
-	if raw := strings.TrimSpace(flagValue); raw != "" {
-		return ApplySandboxModeOverride(&cfg.Exec, raw, SandboxSourceFlag)
-	}
-	if raw := strings.TrimSpace(settingFromEnv(SandboxModeEnvVar)); raw != "" {
-		return ApplySandboxModeOverride(&cfg.Exec, raw, SandboxSourceEnv)
-	}
-	if res := cfg.Exec.Sandbox.Resolution; res.Mode.Valid() {
-		// Load already resolved the YAML/legacy layer.
-		NormalizeSandboxMode(&cfg.Exec.Sandbox)
-		return res, nil
-	}
-	if err := ValidateSandboxModePair(cfg.Exec.Sandbox); err != nil {
-		return SandboxResolution{}, err
-	}
-	explicit := strings.TrimSpace(string(cfg.Exec.Sandbox.Mode)) != "" || cfg.Exec.Sandbox.Enabled != nil
-	NormalizeSandboxMode(&cfg.Exec.Sandbox)
-	res := SandboxResolution{Mode: cfg.Exec.Sandbox.EffectiveMode(), Source: SandboxSourceDefault}
-	if explicit {
-		res.Source = SandboxSourceConfig
-	}
-	cfg.Exec.Sandbox.Resolution = res
-	return res, nil
-}

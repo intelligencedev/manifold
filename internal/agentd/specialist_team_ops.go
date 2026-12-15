@@ -291,19 +291,6 @@ func teamHasMember(members []string, name string) bool {
 	return false
 }
 
-func parseTeamMemberPath(path string) (teamName, specialistName string, ok bool) {
-	parts := strings.SplitN(path, "/members/", 2)
-	if len(parts) != 2 {
-		return "", "", false
-	}
-	teamName = strings.TrimSpace(parts[0])
-	specialistName = strings.TrimSpace(parts[1])
-	if teamName == "" || specialistName == "" {
-		return "", "", false
-	}
-	return teamName, specialistName, true
-}
-
 const httpStatusCreated = 201
 const httpStatusBadRequest = 400
 const httpStatusInternalServerError = 500

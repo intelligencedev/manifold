@@ -296,20 +296,6 @@ func TestCannotRemoveOrDeleteTeamOrchestrator(t *testing.T) {
 	}
 }
 
-func TestParseTeamMemberPath(t *testing.T) {
-	t.Parallel()
-
-	team, specialist, ok := parseTeamMemberPath("ops/members/alpha")
-	if !ok || team != "ops" || specialist != "alpha" {
-		t.Fatalf("unexpected parse result: ok=%v team=%q specialist=%q", ok, team, specialist)
-	}
-
-	_, _, ok = parseTeamMemberPath("ops/members/")
-	if ok {
-		t.Fatal("expected invalid member path to fail")
-	}
-}
-
 func newSpecialistTeamTestApp() *app {
 	return &app{
 		cfg: &config.Config{

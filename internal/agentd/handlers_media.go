@@ -36,10 +36,6 @@ type visionClientSelection struct {
 	Google    *googlellm.Client
 }
 
-func (v visionClientSelection) supportsCompaction() bool {
-	return providerSupportsCompaction(v.provider())
-}
-
 func (v visionClientSelection) provider() llmpkg.Provider {
 	switch {
 	case v.OpenAI != nil:

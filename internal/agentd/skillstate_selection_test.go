@@ -72,6 +72,44 @@ func TestBuildOrchestratorEnablesStateModeForStateSkill(t *testing.T) {
 	require.Equal(t, 150, eng.SkillStateConfig.MaxSteps, "the skill's horizon overrides the config default")
 }
 
+// Bounds the skill leaves out come from config, and a skill may turn strict
+// validation on but never off.
+func TestBuildOrchestratorStateModeBoundsFallBackToConfig(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		skill      string
+		configured bool
+		wantStrict bool
+	}{
+		{name: "skill leaves bounds and strict unset", skill: "", configured: false, wantStrict: false},
+		{name: "skill tightens validation", skill: "  strict: true\n", configured: false, wantStrict: true},
+		{name: "skill cannot loosen config", skill: "", configured: true, wantStrict: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			app := newChatEngineBuilderTestApp(t)
+			app.cfg.SkillState.Enabled = true
+			app.cfg.SkillState.MaxSteps = 25
+			app.cfg.SkillState.MaxRetriesPerStep = 2
+			app.cfg.SkillState.Strict = tt.configured
+			projectDir := stateSkillProjectDir(t, "ledger", "---\nname: ledger\ndescription: Keep a running ledger.\nexecution:\n  mode: state\n"+tt.skill+"  state_schema:\n    total: integer\n---\n# ledger\n\nRecord each entry.\n")
+
+			req := buildOrchestratorTestRequest("sess-bounds", "", 7, &workspaces.Workspace{BaseDir: projectDir})
+			req.SkillID = "project:ledger"
+
+			result := app.chatDeps().BuildOrchestrator(context.Background(), req)
+			require.NoError(t, result.Err)
+			require.True(t, result.Engine.SkillStateEnabled)
+			require.Equal(t, 25, result.Engine.SkillStateConfig.MaxSteps)
+			require.Equal(t, 2, result.Engine.SkillStateConfig.MaxRetriesPerStep)
+			require.Equal(t, tt.wantStrict, result.Engine.SkillStateConfig.Strict)
+		})
+	}
+}
+
 func TestBuildOrchestratorLeavesStateModeOffWhenNotSelected(t *testing.T) {
 	t.Parallel()
 

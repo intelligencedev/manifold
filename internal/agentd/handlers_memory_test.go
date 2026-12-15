@@ -10,6 +10,7 @@ import (
 
 	"manifold/internal/agent/memory"
 	"manifold/internal/config"
+	"manifold/internal/llm"
 	openaillm "manifold/internal/llm/openai"
 	"manifold/internal/persistence"
 )
@@ -217,7 +218,7 @@ func TestDebugMemoryTargetSupportsCompactionDefaultOrchestrator(t *testing.T) {
 	t.Parallel()
 
 	app := newDebugMemoryTestApp(t)
-	got, status, err := app.debugMemoryTargetSupportsCompaction(context.Background(), 7, "sess-1", chatDispatchTarget{})
+	got, status, err := debugMemoryTargetSupportsCompaction(app, context.Background(), 7, "sess-1", chatDispatchTarget{})
 	if err != nil {
 		t.Fatalf("debugMemoryTargetSupportsCompaction: %v", err)
 	}
@@ -240,7 +241,7 @@ func TestDebugMemoryTargetSupportsCompactionSpecialistOverride(t *testing.T) {
 	}
 	app.invalidateSpecialistsCache(ctx, 7)
 
-	got, status, err := app.debugMemoryTargetSupportsCompaction(ctx, 7, "sess-1", chatDispatchTarget{SpecialistName: "alpha"})
+	got, status, err := debugMemoryTargetSupportsCompaction(app, ctx, 7, "sess-1", chatDispatchTarget{SpecialistName: "alpha"})
 	if err != nil {
 		t.Fatalf("debugMemoryTargetSupportsCompaction: %v", err)
 	}
@@ -274,7 +275,7 @@ func TestDebugMemoryTargetSupportsCompactionTeamOverride(t *testing.T) {
 		t.Fatalf("upsert team: %v", err)
 	}
 
-	got, status, err := app.debugMemoryTargetSupportsCompaction(ctx, 7, "sess-1", chatDispatchTarget{TeamName: "ops"})
+	got, status, err := debugMemoryTargetSupportsCompaction(app, ctx, 7, "sess-1", chatDispatchTarget{TeamName: "ops"})
 	if err != nil {
 		t.Fatalf("debugMemoryTargetSupportsCompaction: %v", err)
 	}
@@ -284,6 +285,13 @@ func TestDebugMemoryTargetSupportsCompactionTeamOverride(t *testing.T) {
 	if got {
 		t.Fatal("expected anthropic team orchestrator to skip compaction")
 	}
+}
+
+// debugMemoryTargetSupportsCompaction reports whether the provider chosen for
+// the target can compact, which shows that routing picked the right one.
+func debugMemoryTargetSupportsCompaction(a *app, ctx context.Context, owner int64, sessionID string, target chatDispatchTarget) (bool, int, error) {
+	provider, _, _, statusCode, err := a.debugMemoryTargetProvider(ctx, owner, sessionID, target)
+	return llm.ProviderSupportsCompaction(provider), statusCode, err
 }
 
 func newDebugMemoryTestApp(t *testing.T) *app {

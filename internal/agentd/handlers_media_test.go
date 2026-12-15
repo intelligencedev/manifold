@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"manifold/internal/config"
+	"manifold/internal/llm"
 	anthropicllm "manifold/internal/llm/anthropic"
 	googlellm "manifold/internal/llm/google"
 	openaillm "manifold/internal/llm/openai"
@@ -109,8 +110,8 @@ func TestVisionClientSelectionSupportsCompaction(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.sel.supportsCompaction(); got != tc.want {
-				t.Fatalf("supportsCompaction() = %v, want %v", got, tc.want)
+			if got := llm.ProviderSupportsCompaction(tc.sel.provider()); got != tc.want {
+				t.Fatalf("ProviderSupportsCompaction(provider()) = %v, want %v", got, tc.want)
 			}
 		})
 	}

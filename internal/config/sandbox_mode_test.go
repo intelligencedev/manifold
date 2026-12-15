@@ -139,74 +139,6 @@ func TestApplySandboxModeOverride(t *testing.T) {
 	}
 }
 
-func TestResolveSandboxLaunchPrecedence(t *testing.T) {
-	t.Setenv(SandboxModeEnvVar, "")
-	cfg := &Config{}
-	cfg.Exec.Sandbox.Mode = "off"
-	cfg.Exec.Sandbox.Enabled = boolVal(false)
-
-	// Env beats YAML.
-	t.Setenv(SandboxModeEnvVar, "permissive")
-	res, err := ResolveSandboxLaunch(cfg, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Mode != SandboxModePermissive || res.Source != SandboxSourceEnv {
-		t.Fatalf("env resolution = %+v, want permissive/env", res)
-	}
-
-	// Flag beats env.
-	res, err = ResolveSandboxLaunch(cfg, "enforced")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Mode != SandboxModeEnforced || res.Source != SandboxSourceFlag {
-		t.Fatalf("flag resolution = %+v, want enforced/flag", res)
-	}
-
-	// Invalid flag value fails startup; no warning-and-continue.
-	if _, err := ResolveSandboxLaunch(cfg, "bogus"); err == nil {
-		t.Fatal("expected error for invalid flag value")
-	}
-
-	// With no env/flag, the YAML/legacy pair is used.
-	t.Setenv(SandboxModeEnvVar, "  ")
-	cfg = &Config{}
-	cfg.Exec.Sandbox.Mode = "off"
-	res, err = ResolveSandboxLaunch(cfg, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Mode != SandboxModeOff || res.Source != SandboxSourceConfig {
-		t.Fatalf("yaml resolution = %+v, want off/config", res)
-	}
-
-	// Nothing set: enforced from default.
-	cfg = &Config{}
-	res, err = ResolveSandboxLaunch(cfg, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Mode != SandboxModeEnforced || res.Source != SandboxSourceDefault {
-		t.Fatalf("default resolution = %+v, want enforced/default", res)
-	}
-}
-
-func TestResolveSandboxLaunchEnvWinsOverContradictoryFilePair(t *testing.T) {
-	t.Setenv(SandboxModeEnvVar, "enforced")
-	cfg := &Config{}
-	// Contradictory pair that validation would reject without an override.
-	cfg.Exec.Sandbox.Mode = "permissive"
-	cfg.Exec.Sandbox.Enabled = boolVal(true)
-	res, err := ResolveSandboxLaunch(cfg, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Mode != SandboxModeEnforced {
-		t.Fatalf("override resolution = %+v, want enforced", res)
-	}
-}
-
 func TestApplyExecDefaultsNormalizesSandbox(t *testing.T) {
 	execCfg := ExecConfig{}
 	ApplyExecDefaults(&execCfg)
@@ -241,6 +173,7 @@ func TestLoadSandboxLaunchPrecedence(t *testing.T) {
 		{name: "explicit off", yaml: "mode: off\n    enabled: true", want: SandboxModeOff, source: SandboxSourceConfig},
 		{name: "env", yaml: "mode: enforced", env: "off", want: SandboxModeOff, source: SandboxSourceEnv},
 		{name: "flag", yaml: "mode: enforced", env: "permissive", flag: "off", want: SandboxModeOff, source: SandboxSourceFlag},
+		{name: "env beats contradictory file pair", yaml: "mode: permissive\n    enabled: true", env: "enforced", want: SandboxModeEnforced, source: SandboxSourceEnv},
 		{name: "flag beats invalid env", env: "invalid", flag: "off", want: SandboxModeOff, source: SandboxSourceFlag},
 		{name: "flag beats invalid yaml", yaml: "mode: invalid", flag: "permissive", want: SandboxModePermissive, source: SandboxSourceFlag},
 		{name: "invalid yaml", yaml: "mode: invalid", invalid: true},

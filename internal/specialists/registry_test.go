@@ -8,14 +8,6 @@ import (
 	"testing"
 )
 
-func TestNamesSorted(t *testing.T) {
-	r := &Registry{agents: map[string]*Agent{"z": {}, "a": {}, "m": {}}}
-	n := r.Names()
-	if len(n) != 3 || n[0] != "a" || n[1] != "m" || n[2] != "z" {
-		t.Fatalf("unexpected order: %#v", n)
-	}
-}
-
 // fakeRoundTripper records headers passed in requests and returns a fixed response.
 type fakeRoundTripper struct{ last http.Header }
 

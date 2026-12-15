@@ -88,8 +88,7 @@ type Config struct {
 	// Each specialist may have its own base URL, API key, model, optional
 	// reasoning effort, and dedicated system instructions. Tools can be
 	// disabled per specialist so the request contains no tool schema at all.
-	Specialists      []SpecialistConfig `yaml:"specialists" json:"specialists"`
-	SpecialistRoutes []SpecialistRoute  `yaml:"routes" json:"routes"`
+	Specialists []SpecialistConfig `yaml:"specialists" json:"specialists"`
 	// Databases describes pluggable backends for search, vector embeddings,
 	// and graph operations. Each backend can be configured independently via
 	// YAML or environment variables.
@@ -786,14 +785,6 @@ type SpecialistConfig struct {
 	Harness *HarnessConfig `yaml:"harness,omitempty" json:"harness,omitempty"`
 	// SkillState optionally overrides the top-level SKILL.state settings for this specialist.
 	SkillState *SkillStateConfig `yaml:"skillState,omitempty" json:"skillState,omitempty"`
-}
-
-// SpecialistRoute defines simple pre-dispatch rules. If the user's prompt
-// matches any of the contains substrings or regex patterns, the router will
-type SpecialistRoute struct {
-	Name     string   `yaml:"name" json:"name"`
-	Contains []string `yaml:"contains" json:"contains"`
-	Regex    []string `yaml:"regex" json:"regex"`
 }
 
 func RequestInfoEnabled(enabled *bool) bool {

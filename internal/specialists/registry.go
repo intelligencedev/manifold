@@ -442,23 +442,6 @@ func copyStringMap(in map[string]string) map[string]string {
 	return out
 }
 
-// Names returns sorted agent names.
-func (r *Registry) Names() []string {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	out := make([]string, 0, len(r.agents))
-	for k := range r.agents {
-		out = append(out, k)
-	}
-	// no dependency on slices package to keep compat; simple insertion sort
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && out[j] < out[j-1]; j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
-	return out
-}
-
 // ActiveSpecialists returns the registry's non-paused specialists sorted by
 // name. It backs the list_active_specialists tool, which is how agents discover
 // their delegation targets; the catalog is no longer injected into prompts.

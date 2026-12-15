@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestFirstNonEmpty(t *testing.T) {
@@ -523,9 +526,29 @@ routes:
 	if !cfg.Specialists[0].ImageGeneration {
 		t.Fatalf("expected specialist imageGeneration to be true: %+v", cfg.Specialists[0])
 	}
-	if len(cfg.SpecialistRoutes) != 1 || cfg.SpecialistRoutes[0].Name != "coder" {
-		t.Fatalf("unexpected routes: %+v", cfg.SpecialistRoutes)
-	}
+}
+
+// Keyword routes belonged to the retired agent command. A specialists file
+// that lists only routes still loads, and the routes are ignored.
+func TestLoad_SpecialistsFileWithOnlyLegacyRoutes(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Chdir(tmpDir)
+	t.Setenv("OPENAI_API_KEY", "dummy")
+
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(`workdir: .
+llm_client:
+  provider: openai
+  openai:
+    apiKey: "${OPENAI_API_KEY}"
+`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "specialists.yaml"), []byte(`routes:
+  - name: coder
+    contains: [code]
+`), 0o644))
+
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Specialists)
 }
 
 func TestLoad_Defaults(t *testing.T) {

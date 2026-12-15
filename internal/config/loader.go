@@ -272,16 +272,15 @@ func loadSpecialistsFile(cfg *Config) error {
 
 	type specialistFile struct {
 		Specialists []SpecialistConfig `yaml:"specialists"`
-		Routes      []SpecialistRoute  `yaml:"routes"`
+		// Routes belonged to the retired agent command. A file that still
+		// lists them loads, and they are ignored.
+		Routes yaml.Node `yaml:"routes"`
 	}
 
 	var wrapped specialistFile
-	if err := yaml.Unmarshal(data, &wrapped); err == nil && (len(wrapped.Specialists) > 0 || len(wrapped.Routes) > 0) {
+	if err := yaml.Unmarshal(data, &wrapped); err == nil && (len(wrapped.Specialists) > 0 || !wrapped.Routes.IsZero()) {
 		if len(wrapped.Specialists) > 0 {
 			cfg.Specialists = wrapped.Specialists
-		}
-		if len(wrapped.Routes) > 0 {
-			cfg.SpecialistRoutes = wrapped.Routes
 		}
 		return nil
 	}

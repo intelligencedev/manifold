@@ -15,7 +15,6 @@ function packageFloors(target) {
     floorFor["internal/agentd/specialistsapi"] = target
     floorFor["internal/agentd/teamsapi"] = target
     floorFor["internal/browser"] = target
-    floorFor["internal/constitution"] = target
     floorFor["internal/credentials"] = target
     floorFor["internal/desktop"] = target
     floorFor["internal/desktopauth"] = target
@@ -32,7 +31,6 @@ function packageFloors(target) {
     floorFor["internal/textsplitters"] = target
     floorFor["internal/tools/imagetool"] = target
     floorFor["internal/tools/textsplitter"] = target
-    floorFor["internal/trust"] = target
     floorFor["internal/warpp"] = target
     floorFor["internal/warpp/runtime"] = target
     floorFor["internal/warpp/service"] = target

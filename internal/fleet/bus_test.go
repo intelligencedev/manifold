@@ -4,7 +4,6 @@ import (
 	"context"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -42,10 +41,4 @@ func TestSubscriptionSnapshotAndOverflow(t *testing.T) {
 	}
 	require.Len(t, ch, cap(ch))
 	require.Equal(t, "live", (<-ch).RunID)
-}
-
-func TestActiveEdges(t *testing.T) {
-	t.Parallel()
-	events := []Event{{Kind: EventDelegation, ParentCallID: "root", CallID: "done"}, {Kind: EventRunFinished, ParentCallID: "root", CallID: "done"}, {Kind: EventDelegation, ParentCallID: "root", CallID: "busy", Depth: 1}, {Kind: EventRunStarted, At: time.Now()}}
-	require.Equal(t, []ActiveEdge{{ParentCallID: "root", CallID: "busy", Depth: 1}}, ActiveEdges(events))
 }

@@ -2,7 +2,6 @@ package mcpapi
 
 import (
 	"crypto/tls"
-	"errors"
 	"net/http"
 	"testing"
 
@@ -29,9 +28,6 @@ func TestMCPConversionAndOAuthHelpers(t *testing.T) {
 	}
 	if got := OAuthScopes(nil, server); len(got) != 2 || got[0] != "openid" {
 		t.Fatalf("default scopes = %#v", got)
-	}
-	if !RequiresOAuthPrompt(errors.New("unauthorized")) || RequiresOAuthPrompt(nil) {
-		t.Fatal("OAuth prompt classification is incorrect")
 	}
 }
 

@@ -16,7 +16,6 @@ import (
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/magma"
 	"manifold/internal/config"
-	"manifold/internal/constitution"
 	"manifold/internal/durable"
 	"manifold/internal/embedding"
 	"manifold/internal/fleet"
@@ -40,7 +39,6 @@ import (
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
 	tooldiscovery "manifold/internal/tools/discovery"
-	"manifold/internal/trust"
 	"manifold/internal/workspaces"
 )
 
@@ -185,8 +183,6 @@ type appShellDeps struct {
 
 func newAppShell(deps appShellDeps) *app {
 	a := &app{
-		trustService:       trust.NewService(),
-		constitutionSvc:    constitution.NewService(),
 		cfg:                deps.cfg,
 		httpClient:         deps.httpClient,
 		mgr:                &deps.mgr,

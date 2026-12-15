@@ -106,16 +106,6 @@ func OAuthScopes(scopes []string, server *persistence.MCPServer) []string {
 	return []string{"openid", "profile"}
 }
 
-// RequiresOAuthPrompt identifies MCP authorization failures that should send
-// the caller through the browser OAuth flow.
-func RequiresOAuthPrompt(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unauthorized") || strings.Contains(msg, "401") || strings.Contains(msg, "forbidden")
-}
-
 // ConvertToConfig maps a persisted MCP server into runtime configuration.
 func ConvertToConfig(server persistence.MCPServer) config.MCPServerConfig {
 	token := server.BearerToken

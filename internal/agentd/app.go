@@ -16,7 +16,6 @@ import (
 	"manifold/internal/browser"
 	codeqaservice "manifold/internal/codeqa/service"
 	"manifold/internal/config"
-	"manifold/internal/constitution"
 	"manifold/internal/durable"
 	"manifold/internal/fleet"
 	"manifold/internal/judgment"
@@ -36,7 +35,6 @@ import (
 	tooldiscovery "manifold/internal/tools/discovery"
 	terminaltool "manifold/internal/tools/terminal"
 	transitdomain "manifold/internal/transit"
-	"manifold/internal/trust"
 	warppservice "manifold/internal/warpp/service"
 	"manifold/internal/workspaces"
 )
@@ -160,8 +158,6 @@ type app struct {
 	ragService           *ragservice.Service
 	pulseRuntime         *pulseRuntime
 	fleetBus             *fleet.Bus
-	trustService         *trust.Service
-	constitutionSvc      *constitution.Service
 	zeroMemSvc           *zeroMemService
 	authPool             *pgxpool.Pool
 }

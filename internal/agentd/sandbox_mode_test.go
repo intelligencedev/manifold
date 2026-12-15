@@ -249,22 +249,6 @@ func TestCodeQAHTTPRepositoryPathHonorsLaunchMode(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestSandboxLaunchOptions(t *testing.T) {
-	t.Parallel()
-	for _, raw := range []string{"enforced", "permissive", "off"} {
-		opts, err := parseLaunchOptions([]string{"--sandbox=" + raw})
-		require.NoError(t, err)
-		require.Equal(t, raw, opts.SandboxMode)
-	}
-	opts, err := parseLaunchOptions(nil)
-	require.NoError(t, err)
-	require.Empty(t, opts.SandboxMode)
-	_, err = parseLaunchOptions([]string{"--sandbox=invalid"})
-	require.Error(t, err)
-	_, err = parseLaunchOptions([]string{"unexpected"})
-	require.Error(t, err)
-}
-
 func TestPromptEditorUsesRunningModeAcrossSaves(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	t.Setenv(config.EnvConfigPath, path)

@@ -29,7 +29,6 @@ import (
 type ServerOptions struct {
 	LaunchStartedAt        time.Time
 	PreferredPort          int
-	OpenBrowser            bool
 	LoopbackOnly           bool
 	RandomPort             bool
 	AccessToken            string
@@ -151,9 +150,6 @@ func startServer(ctx context.Context, opts ServerOptions, listen func(ServerOpti
 			oauthBase = baseURL
 		}
 		go a.launchStartupMCPOAuthPrompts(oauthBase)
-	}
-	if opts.OpenBrowser {
-		go a.openOnboardingBrowser(baseURL)
 	}
 
 	return server, nil

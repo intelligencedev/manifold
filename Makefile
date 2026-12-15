@@ -40,7 +40,7 @@ export GOFLAGS := $(strip $(shell go env GOFLAGS) -tags=purego)
 TEST_PACKAGES := $$(go list ./... | grep -v '/cmd/manifold-desktop$$')
 endif
 
-.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-adapters test-forge-harness test-extension test-managed-browser test-mass modernize modernize-diff ci build tools clean frontend openapi
+.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-adapters test-forge-harness test-extension test-managed-browser test-mass modernize modernize-diff ci build tools clean frontend
 .PHONY: sonar sonar-up sonar-down sonar-scan
 .PHONY: dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
 
@@ -313,10 +313,6 @@ frontend:
 	mkdir -p $(FRONTEND_EMBED_DIR)
 	cp -R $(FRONTEND_SRC_DIST)/. $(FRONTEND_EMBED_DIR)/
 	@echo "Frontend assets copied into $(FRONTEND_EMBED_DIR)"
-
-.PHONY: openapi
-openapi:
-	go run ./cmd/openapi -out docs/openapi/openapi.json -server http://localhost:32180
 
 dev-desktop: frontend
 	@echo "Starting the desktop app with its in-process Manifold backend"

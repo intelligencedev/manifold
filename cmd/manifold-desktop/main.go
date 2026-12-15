@@ -24,6 +24,7 @@ import (
 	"manifold/internal/desktop/ui"
 	"manifold/internal/desktopauth"
 	"manifold/internal/desktopdiscovery"
+	"manifold/internal/egress"
 	"manifold/internal/profile"
 	"manifold/internal/signals"
 )
@@ -34,6 +35,11 @@ const (
 )
 
 func main() {
+	// On Linux the command sandbox re-executes this binary as its egress
+	// supervisor. That child never starts the app.
+	if handled, code := egress.RunSupervisorCommand(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {
+		os.Exit(code)
+	}
 	if err := run(); err != nil {
 		zlog.Error().Str("event", startupFailureEvent(err)).Msg("Desktop startup failed")
 		os.Exit(1)

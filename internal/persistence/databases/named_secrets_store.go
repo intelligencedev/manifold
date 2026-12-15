@@ -162,8 +162,7 @@ func (s *memNamedSecretsStore) Delete(ctx context.Context, userID int64, name st
 type sqliteNamedSecretsStore struct {
 	db *sql.DB
 	sqliteSecretCodec
-	initOnce sync.Once
-	initErr  error
+	schema schemaOnce
 }
 
 func (s *sqliteNamedSecretsStore) Init(ctx context.Context) error {
@@ -173,8 +172,8 @@ func (s *sqliteNamedSecretsStore) Init(ctx context.Context) error {
 	if _, err := s.ensureCodec(); err != nil {
 		return err
 	}
-	s.initOnce.Do(func() {
-		_, s.initErr = s.db.ExecContext(ctx, `
+	return s.schema.Do(func() error {
+		_, err := s.db.ExecContext(ctx, `
 CREATE TABLE IF NOT EXISTS named_secrets (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	user_id INTEGER NOT NULL DEFAULT 0,
@@ -187,8 +186,8 @@ CREATE TABLE IF NOT EXISTS named_secrets (
 );
 CREATE INDEX IF NOT EXISTS named_secrets_user_name_idx ON named_secrets(user_id, name);
 `)
+		return err
 	})
-	return s.initErr
 }
 
 func (s *sqliteNamedSecretsStore) List(ctx context.Context, userID int64) ([]persistence.NamedSecret, error) {

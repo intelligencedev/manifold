@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"sync"
 
 	"manifold/internal/persistence"
 	"manifold/internal/secrets"
@@ -15,8 +14,7 @@ import (
 type sqliteSpecStore struct {
 	db *sql.DB
 	sqliteSecretCodec
-	initOnce sync.Once
-	initErr  error
+	schema schemaOnce
 }
 
 func NewSQLiteSpecialistsStore(db *sql.DB) persistence.SpecialistsStore {
@@ -35,7 +33,7 @@ func (s *sqliteSpecStore) Init(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.initOnce.Do(func() {
+	return s.schema.Do(func() error {
 		if _, err := s.db.ExecContext(ctx, `
 	CREATE TABLE IF NOT EXISTS specialists (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -64,20 +62,16 @@ func (s *sqliteSpecStore) Init(ctx context.Context) error {
 	);
 	CREATE INDEX IF NOT EXISTS specialists_user_name_idx ON specialists(user_id, name);
 	`); err != nil {
-			s.initErr = err
-			return
+			return err
 		}
 		if err := ensureSQLiteColumn(ctx, s.db, "specialists", "video_generation", "INTEGER NOT NULL DEFAULT 0"); err != nil {
-			s.initErr = err
-			return
+			return err
 		}
 		if err := ensureSQLiteColumn(ctx, s.db, "specialists", "api_key_secret", "TEXT NOT NULL DEFAULT ''"); err != nil {
-			s.initErr = err
-			return
+			return err
 		}
-		s.initErr = backfillSQLiteSpecialistSecrets(ctx, s.db, codec)
+		return backfillSQLiteSpecialistSecrets(ctx, s.db, codec)
 	})
-	return s.initErr
 }
 
 func (s *sqliteSpecStore) List(ctx context.Context, userID int64) ([]persistence.Specialist, error) {

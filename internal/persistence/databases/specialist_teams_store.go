@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"sync"
 	"time"
 
 	"manifold/internal/persistence"
@@ -24,9 +23,8 @@ func NewSpecialistTeamsStore(pool *pgxpool.Pool) persistence.SpecialistTeamsStor
 }
 
 type sqliteTeamStore struct {
-	db       *sql.DB
-	initOnce sync.Once
-	initErr  error
+	db     *sql.DB
+	schema schemaOnce
 }
 
 func NewSQLiteSpecialistTeamsStore(db *sql.DB) persistence.SpecialistTeamsStore {
@@ -37,8 +35,8 @@ func (s *sqliteTeamStore) Init(ctx context.Context) error {
 	if s.db == nil {
 		return errors.New("sqlite specialist teams store requires db")
 	}
-	s.initOnce.Do(func() {
-		_, s.initErr = s.db.ExecContext(ctx, `
+	return s.schema.Do(func() error {
+		_, err := s.db.ExecContext(ctx, `
 CREATE TABLE IF NOT EXISTS specialist_groups (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	user_id INTEGER NOT NULL DEFAULT 0,
@@ -58,8 +56,8 @@ CREATE TABLE IF NOT EXISTS specialist_group_memberships (
 );
 CREATE INDEX IF NOT EXISTS specialist_groups_user_name_idx ON specialist_groups(user_id, name);
 `)
+		return err
 	})
-	return s.initErr
 }
 
 func (s *sqliteTeamStore) List(ctx context.Context, userID int64) ([]persistence.SpecialistTeam, error) {

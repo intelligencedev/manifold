@@ -3,8 +3,6 @@ package mcpapi
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
-	"strings"
 )
 
 // OAuthStartRequest is the public API payload used to begin MCP OAuth.
@@ -49,34 +47,5 @@ func OAuthStartHandler(deps OAuthHandlerDeps) http.HandlerFunc {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"redirectUrl": authURL})
-	}
-}
-
-// OAuthBootstrapHandler starts OAuth during unauthenticated setup.
-func OAuthBootstrapHandler(deps OAuthHandlerDeps) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		if deps.AuthEnabled != nil && deps.AuthEnabled() {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		if deps.PrepareRedirect == nil {
-			http.Error(w, "oauth unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		serverID, err := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("serverId")), 10, 64)
-		if err != nil || serverID <= 0 {
-			http.Error(w, "serverId required", http.StatusBadRequest)
-			return
-		}
-		authURL, status, err := deps.PrepareRedirect(w, r, deps.SystemUserID, OAuthStartRequest{ServerID: serverID})
-		if err != nil {
-			http.Error(w, "could not start authorization", status)
-			return
-		}
-		http.Redirect(w, r, authURL, http.StatusFound)
 	}
 }

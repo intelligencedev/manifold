@@ -6,55 +6,14 @@ import (
 	"strings"
 
 	fleetapi "manifold/internal/agentd/fleetapi"
-	"manifold/internal/fleet"
-	persist "manifold/internal/persistence"
 )
 
-type fleetStateResponse struct {
-	Runs                  []AgentRun                    `json:"runs"`
-	Specialists           []persist.Specialist          `json:"specialists"`
-	Teams                 []persist.SpecialistTeam      `json:"teams"`
-	OpenInputRequests     []pendingInputRequestSnapshot `json:"open_input_requests"`
-	ActiveDelegationEdges []fleet.ActiveEdge            `json:"active_delegation_edges"`
-	RecentEvents          []fleet.Event                 `json:"recent_events,omitempty"`
-}
-
-func (a *app) fleetAPIDeps() fleetapi.Deps {
-	return fleetapi.Deps{
+func (a *app) runTimelineHandler() http.HandlerFunc {
+	return fleetapi.TimelineHandler(fleetapi.Deps{
 		RequireUserID: a.requireUserID,
-		Subscribe:     a.fleetBus.Subscribe,
-		BuildState:    a.buildFleetState,
 		BuildTimeline: a.buildRunTimeline,
 		WriteJSON:     writeJSON,
-	}
-}
-
-func (a *app) fleetStateHandler() http.HandlerFunc {
-	return fleetapi.StateHandler(a.fleetAPIDeps())
-}
-
-func (a *app) fleetEventsHandler() http.HandlerFunc {
-	return fleetapi.EventsHandler(a.fleetAPIDeps())
-}
-
-func (a *app) runTimelineHandler() http.HandlerFunc {
-	return fleetapi.TimelineHandler(a.fleetAPIDeps())
-}
-
-func (a *app) buildFleetState(ctx context.Context, userID int64) any {
-	uidPtr := &userID
-	runs := a.runs.list()
-	specialists, _ := a.listSpecialistsForUser(ctx, userID)
-	teams, _ := a.listTeamsForUser(ctx, userID)
-	recent := a.fleetBus.Recent(userID)
-	return fleetStateResponse{
-		Runs:                  runs,
-		Specialists:           specialists,
-		Teams:                 teams,
-		OpenInputRequests:     a.activeInputRequestBroker().list(uidPtr),
-		ActiveDelegationEdges: fleet.ActiveEdges(recent),
-		RecentEvents:          recent,
-	}
+	})
 }
 
 func (a *app) buildRunTimeline(ctx context.Context, userID int64, runID string) (fleetapi.Timeline, bool) {

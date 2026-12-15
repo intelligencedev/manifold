@@ -99,7 +99,6 @@ func (a *app) massStoreFor(userID int64) *mass.FileStore {
 // so the UI can pre-fill its configuration form.
 func (a *app) massDefaultsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		setChatCORSHeaders(w, r, "GET, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -146,7 +145,6 @@ type massCreateStudyRequest struct {
 // binding names an existing specialist to reuse, or an explicit model.
 func (a *app) massStudiesHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		setChatCORSHeaders(w, r, "GET, POST, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -262,7 +260,6 @@ func (a *app) massStudiesHandler() http.HandlerFunc {
 //	GET  /api/mass/studies/{id}/events     feedback + judgments
 func (a *app) massStudyDetailHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		setChatCORSHeaders(w, r, "GET, POST, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

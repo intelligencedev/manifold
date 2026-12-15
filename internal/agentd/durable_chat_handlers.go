@@ -21,7 +21,6 @@ var chatRunEventsKeepalive = 15 * time.Second
 
 func (a *app) chatRunsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		setChatCORSHeaders(w, r, "POST, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -57,7 +56,6 @@ func (a *app) chatRunsHandler() http.HandlerFunc {
 
 func (a *app) chatRunDetailHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		setChatCORSHeaders(w, r, "GET, POST, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

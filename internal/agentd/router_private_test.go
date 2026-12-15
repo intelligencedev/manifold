@@ -24,12 +24,11 @@ const (
 )
 
 // desktopRouter builds the handler chain the desktop app serves: the private
-// token check, the shared middleware, the route table and the UI fallback.
+// token check, the shared middleware and the route table.
 // Start composes the same pieces in server.go; keep the two in step.
 func desktopRouter(t *testing.T, a *app) http.Handler {
 	t.Helper()
 	mux := newRouter(a)
-	require.NoError(t, registerFrontendUI(mux, frontendOptions{}))
 	return desktopAccessHandler(routerTestToken, false, a.wrapWithMiddleware(mux))
 }
 
@@ -95,7 +94,7 @@ func TestDesktopRouterAccess(t *testing.T) {
 		t.Parallel()
 		response := routeCall(router, http.MethodGet, route, "")
 		assertRoute(t, response, routeWant{status: http.StatusOK, contentType: jsonType})
-		assert.Equal(t, "*", response.Header().Get("Access-Control-Allow-Origin"))
+		assert.Empty(t, response.Header().Get("Access-Control-Allow-Origin"))
 	})
 
 	t.Run("another site cannot preflight", func(t *testing.T) {
@@ -126,23 +125,23 @@ func TestDesktopRouterAccess(t *testing.T) {
 		assert.Empty(t, response.Header().Get("Access-Control-Allow-Origin"))
 	})
 
-	// The shared middleware still answers every origin once the token is
-	// present. P01 retires this; until then an adapter move must not change it.
-	t.Run("a token holder gets the shared CORS headers", func(t *testing.T) {
+	// Only the token middleware negotiates an origin, and only the packaged
+	// Windows one. Another site holding the token still gets no CORS grant.
+	t.Run("a token holder from another site gets no CORS headers", func(t *testing.T) {
 		t.Parallel()
 		response := routeCall(router, http.MethodGet, route, "", withHeader("Origin", "https://other.example"))
 		assert.Equal(t, http.StatusOK, response.Code)
-		assert.Equal(t, "https://other.example", response.Header().Get("Access-Control-Allow-Origin"))
-		assert.Equal(t, "true", response.Header().Get("Access-Control-Allow-Credentials"))
-		assert.Equal(t, "GET, POST, PUT, PATCH, DELETE, OPTIONS", response.Header().Get("Access-Control-Allow-Methods"))
+		assert.Empty(t, response.Header().Get("Access-Control-Allow-Origin"))
+		assert.Empty(t, response.Header().Get("Access-Control-Allow-Credentials"))
+		assert.Empty(t, response.Header().Get("Access-Control-Allow-Methods"))
 	})
 
-	t.Run("OPTIONS with the token never reaches a route", func(t *testing.T) {
+	t.Run("OPTIONS with the token reaches the route", func(t *testing.T) {
 		t.Parallel()
 		response := routeCall(router, http.MethodOptions, route, "")
-		assert.Equal(t, http.StatusNoContent, response.Code)
+		assert.Equal(t, http.StatusMethodNotAllowed, response.Code)
 		assert.Empty(t, response.Header().Get("Allow"))
-		assert.Empty(t, response.Body.String())
+		assert.Empty(t, response.Header().Get("Access-Control-Allow-Origin"))
 	})
 
 	t.Run("only the tool-server sign-in return path skips the token", func(t *testing.T) {
@@ -150,7 +149,7 @@ func TestDesktopRouterAccess(t *testing.T) {
 		response := routeCall(router, http.MethodGet, "/api/mcp/oauth/callback", "", withoutToken)
 		assertRoute(t, response, routeWant{http.StatusBadRequest, plainText, "state missing\n"})
 
-		for _, path := range []string{"/auth/callback", "/api/mcp/oauth/callback/", "/api/mcp/oauth/start", "/api/mcp/oauth/bootstrap"} {
+		for _, path := range []string{"/auth/callback", "/api/mcp/oauth/callback/", "/api/mcp/oauth/start"} {
 			response := routeCall(router, http.MethodGet, path, "", withoutToken)
 			assert.Equal(t, http.StatusUnauthorized, response.Code, path)
 		}

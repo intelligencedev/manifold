@@ -266,43 +266,6 @@ func TestMCPOAuthStartReregistersConfigDynamicClient(t *testing.T) {
 	}
 }
 
-func TestMCPOAuthBootstrapRedirectsForStartup(t *testing.T) {
-	store := databases.NewMCPStore(nil)
-	srv, err := store.Upsert(context.Background(), 0, persist.MCPServer{Name: "boot", URL: "https://resource.example/data", OAuthClientID: "cid123"})
-	if err != nil {
-		t.Fatalf("upsert: %v", err)
-	}
-
-	transport := func(r *http.Request) *http.Response {
-		switch {
-		case strings.Contains(r.URL.Path, "/.well-known/oauth-protected-resource"):
-			meta := oauthex.ProtectedResourceMetadata{Resource: "https://resource.example/data", AuthorizationServers: []string{"https://auth.example"}, ScopesSupported: []string{"openid"}}
-			b, _ := json.Marshal(meta)
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(b)))}
-		case strings.Contains(r.URL.Host, "auth.example") && strings.Contains(r.URL.Path, "/.well-known/oauth-authorization-server"):
-			b := `{"issuer":"https://auth.example","authorization_endpoint":"https://auth.example/authorize","token_endpoint":"https://auth.example/token","token_endpoint_auth_methods_supported":["none"]}`
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(b))}
-		default:
-			return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader(""))}
-		}
-	}
-
-	a := buildTestApp(t, newTestHTTPClient(transport), store)
-	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/mcp/oauth/bootstrap?serverId=%d", srv.ID), nil)
-	rec := httptest.NewRecorder()
-	a.mcpOAuthBootstrapHandler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusFound {
-		t.Fatalf("expected 302 bootstrap redirect, got %d", rec.Code)
-	}
-	location := rec.Header().Get("Location")
-	if !strings.Contains(location, "https://auth.example/authorize") {
-		t.Fatalf("unexpected bootstrap redirect location: %s", location)
-	}
-	if len(cookiesByName(rec)) == 0 {
-		t.Fatal("expected bootstrap flow to set oauth cookies")
-	}
-}
-
 func TestMCPOAuthStartIgnoresResourceServerIdentifierAudience(t *testing.T) {
 	store := databases.NewMCPStore(nil)
 	srv, err := store.Upsert(context.Background(), 0, persist.MCPServer{Name: "auth0", URL: "https://resource.example/data/", OAuthClientID: "cid123"})

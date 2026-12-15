@@ -12,7 +12,6 @@ import (
 // reaches into the agentd composition root.
 type DetailHandlerDeps struct {
 	Access      func(http.ResponseWriter, *http.Request) (*int64, *auth.User, bool)
-	SetCORS     func(http.ResponseWriter, *http.Request, string)
 	Activities  func(http.ResponseWriter, *http.Request, *int64, string)
 	Messages    func(http.ResponseWriter, *http.Request, *int64, string, string)
 	LLMRequests func(http.ResponseWriter, *http.Request, *int64, string, string)
@@ -38,9 +37,6 @@ func DetailHandler(deps DetailHandlerDeps) http.HandlerFunc {
 		if !ok {
 			http.NotFound(w, r)
 			return
-		}
-		if deps.SetCORS != nil {
-			deps.SetCORS(w, r, subresource)
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

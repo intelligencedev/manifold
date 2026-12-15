@@ -6,16 +6,14 @@ import (
 	"testing"
 )
 
-func TestSessionsHandlerOptionsDoesNotRequireStore(t *testing.T) {
-	called := false
-	handler := SessionsHandler(SessionHandlerDeps{
-		SetCORS: func(http.ResponseWriter, *http.Request, string) { called = true },
-	})
+func TestSessionsHandlerOptionsSendsNoCORSHeaders(t *testing.T) {
+	handler := SessionsHandler(SessionHandlerDeps{})
 	req := httptest.NewRequest(http.MethodOptions, "/api/chat/sessions", nil)
+	req.Header.Set("Origin", "https://example.invalid")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNoContent || !called {
-		t.Fatalf("OPTIONS status=%d corsCalled=%v", rec.Code, called)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("Access-Control-Allow-Origin=%q, want none", got)
 	}
 }
 

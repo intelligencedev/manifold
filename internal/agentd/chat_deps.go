@@ -62,7 +62,6 @@ func (a *app) chatSessionHandlerDeps() chatpkg.SessionHandlerDeps {
 			}
 			return chatpkg.SessionAccess{UserID: userID, CurrentUser: u, IsAdmin: isAdmin}, nil
 		},
-		SetCORS: setChatCORSHeaders,
 		ReservedSessions: func(ctx context.Context, userID *int64) ([]persist.ChatSession, error) {
 			sess, err := ensurePulseChatSession(ctx, a.chatStore, pulse.LocalRoomID, pulseAgentSessionID())
 			if err != nil {

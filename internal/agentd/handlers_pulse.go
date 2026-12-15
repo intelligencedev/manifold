@@ -68,7 +68,6 @@ type pulseTaskPatchRequest struct {
 func (a *app) pulseTasksHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		setChatCORSHeaders(w, r, "GET, POST, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -108,7 +107,6 @@ func (a *app) pulseTasksHandler() http.HandlerFunc {
 
 func (a *app) pulseTaskDetailHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		setChatCORSHeaders(w, r, "GET, POST, PATCH, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

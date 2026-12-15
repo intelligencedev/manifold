@@ -85,19 +85,12 @@ func (a *app) debugMemoryHandler() http.HandlerFunc {
 			}
 		}
 
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Vary", "Origin")
 		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept")
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 
-		basePath := "/debug/memory"
-		if strings.HasPrefix(r.URL.Path, "/api/debug/memory") {
-			basePath = "/api/debug/memory"
-		}
+		basePath := "/api/debug/memory"
 
 		path := strings.TrimPrefix(r.URL.Path, basePath)
 		path = strings.Trim(path, "/")

@@ -99,9 +99,6 @@ func startServer(ctx context.Context, opts ServerOptions, listen func(ServerOpti
 		a.expectFrame(launch)
 	}
 	mux := newRouter(a)
-	if err := a.registerFrontend(mux); err != nil {
-		log.Error().Err(err).Msg("frontend registration failed")
-	}
 
 	listener, bindAddr, err := listen(opts)
 	// The socket is still ours until serve starts. A canceled launch must not
@@ -138,17 +135,6 @@ func startServer(ctx context.Context, opts ServerOptions, listen func(ServerOpti
 		stopDiagnostics: stopDiagnostics,
 	}
 	server.serve(serverCtx)
-
-	// A protected desktop server cannot safely place its process token in a
-	// browser URL. Pending MCP OAuth flows remain available from the desktop UI,
-	// where the private proxy adds the token before starting the redirect.
-	if len(a.startupMCPOAuthIDs) > 0 && opts.AccessToken == "" {
-		oauthBase := computeBaseOrigin(a.cfg.Auth.RedirectURL)
-		if oauthBase == "" || oauthBase == a.cfg.Auth.RedirectURL {
-			oauthBase = baseURL
-		}
-		go a.launchStartupMCPOAuthPrompts(oauthBase)
-	}
 
 	return server, nil
 }

@@ -72,7 +72,7 @@ func TestNewHandlerReportsUnavailableBackend(t *testing.T) {
 		t.Fatalf("NewHandler() error = %v", err)
 	}
 	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/status", nil))
 
 	if response.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadGateway)

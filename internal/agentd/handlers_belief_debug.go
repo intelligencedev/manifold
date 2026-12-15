@@ -2,12 +2,14 @@ package agentd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"manifold/internal/agent/memory/belief"
 	"manifold/internal/auth"
+	"manifold/internal/persistence"
 	"manifold/internal/policy"
 	transitdomain "manifold/internal/transit"
 )
@@ -25,21 +27,12 @@ func (a *app) debugBeliefsHandler() http.HandlerFunc {
 				return
 			}
 		}
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Vary", "Origin")
 		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept")
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 
-		basePath := "/debug/beliefs"
-		if strings.HasPrefix(r.URL.Path, "/api/beliefs") {
-			basePath = "/api/beliefs"
-		} else if strings.HasPrefix(r.URL.Path, "/api/debug/beliefs") {
-			basePath = "/api/debug/beliefs"
-		}
+		basePath := "/api/beliefs"
 		path := strings.Trim(strings.TrimPrefix(r.URL.Path, basePath), "/")
 		if path == "" {
 			writeJSON(w, http.StatusOK, map[string]string{
@@ -458,4 +451,27 @@ func splitQueryCSV(r *http.Request, key string) []string {
 		}
 	}
 	return out
+}
+
+// parseIntQuery reads an optional integer query parameter. A missing or
+// malformed value reads as zero.
+func parseIntQuery(r *http.Request, key string) int {
+	value := strings.TrimSpace(r.URL.Query().Get(key))
+	if value == "" {
+		return 0
+	}
+	var parsed int
+	_, _ = fmt.Sscanf(value, "%d", &parsed)
+	return parsed
+}
+
+func writeTransitError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, persistence.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, persistence.ErrRevisionConflict):
+		writeError(w, http.StatusConflict, err)
+	default:
+		writeError(w, http.StatusBadRequest, err)
+	}
 }

@@ -47,7 +47,7 @@ func TestDebugBeliefsHandlerSearchAndHistoryAreTenantScoped(t *testing.T) {
 	app := &app{cfg: &config.Config{}, mgr: &databases.Manager{Belief: store, Graph: databases.NewMemoryGraph()}}
 	router := newRouter(app)
 
-	searchReq := httptest.NewRequest(http.MethodGet, "/api/debug/beliefs/search?user_id=1&q=shared", nil)
+	searchReq := httptest.NewRequest(http.MethodGet, "/api/beliefs/search?user_id=1&q=shared", nil)
 	searchRec := httptest.NewRecorder()
 	router.ServeHTTP(searchRec, searchReq)
 	if searchRec.Code != http.StatusOK {
@@ -61,7 +61,7 @@ func TestDebugBeliefsHandlerSearchAndHistoryAreTenantScoped(t *testing.T) {
 		t.Fatalf("expected only tenant one belief, got %#v", results)
 	}
 
-	evidenceReq := httptest.NewRequest(http.MethodGet, "/api/debug/beliefs/evidence?user_id=2&belief_id="+tenantOneBelief.ID, nil)
+	evidenceReq := httptest.NewRequest(http.MethodGet, "/api/beliefs/evidence?user_id=2&belief_id="+tenantOneBelief.ID, nil)
 	evidenceRec := httptest.NewRecorder()
 	router.ServeHTTP(evidenceRec, evidenceReq)
 	if evidenceRec.Code != http.StatusOK {
@@ -75,7 +75,7 @@ func TestDebugBeliefsHandlerSearchAndHistoryAreTenantScoped(t *testing.T) {
 		t.Fatalf("expected no cross-tenant evidence, got %#v", evidenceItems)
 	}
 
-	promotionReq := httptest.NewRequest(http.MethodGet, "/api/debug/beliefs/promotions?user_id=1&belief_id="+tenantOneBelief.ID, nil)
+	promotionReq := httptest.NewRequest(http.MethodGet, "/api/beliefs/promotions?user_id=1&belief_id="+tenantOneBelief.ID, nil)
 	promotionRec := httptest.NewRecorder()
 	router.ServeHTTP(promotionRec, promotionReq)
 	if promotionRec.Code != http.StatusOK {
@@ -158,7 +158,7 @@ func TestDebugBeliefsHandlerRequiresAuthWhenEnabled(t *testing.T) {
 
 	app := &app{cfg: &config.Config{Auth: config.AuthConfig{Enabled: true}}, mgr: &databases.Manager{Belief: databases.NewBeliefStore(nil)}}
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/debug/beliefs/search", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/beliefs/search", nil)
 	newRouter(app).ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
@@ -181,7 +181,7 @@ func TestDebugBeliefsHandlerRetractUsesAuthenticatedTenant(t *testing.T) {
 	app := &app{cfg: &config.Config{Auth: config.AuthConfig{Enabled: true}}, mgr: &databases.Manager{Belief: store, Graph: databases.NewMemoryGraph()}}
 
 	body := bytes.NewBufferString(`{"reason":"operator cleanup"}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/debug/beliefs/"+item.ID+"/retract", body)
+	req := httptest.NewRequest(http.MethodPost, "/api/beliefs/"+item.ID+"/retract", body)
 	req = req.WithContext(auth.WithUser(req.Context(), &auth.User{ID: 42}))
 	rec := httptest.NewRecorder()
 	newRouter(app).ServeHTTP(rec, req)

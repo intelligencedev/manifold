@@ -75,11 +75,9 @@ func (a *app) init(ctx context.Context, cfg *config.Config, startup appStartupDe
 
 	if startup.mgr.MCP != nil {
 		ctxRefresh, cancelRefresh := context.WithTimeout(ctx, 30*time.Second)
-		pendingAuthIDs, err := a.RefreshMCPServersOnStartup(ctxRefresh, systemUserID)
-		if err != nil {
+		// Servers that still need sign-in show it in Settings.
+		if _, err := a.RefreshMCPServersOnStartup(ctxRefresh, systemUserID); err != nil {
 			log.Warn().Err(err).Msg("mcp_oauth_refresh_on_startup_failed")
-		} else if !cfg.Auth.Enabled {
-			a.startupMCPOAuthIDs = pendingAuthIDs
 		}
 		cancelRefresh()
 	}

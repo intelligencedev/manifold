@@ -13,7 +13,6 @@ func (a *app) llmRequestHandlerDeps() observabilityapi.LLMRequestDeps {
 			userID, _, ok := a.chatDetailAccess(w, r)
 			return userID, ok
 		},
-		SetCORS: setChatCORSHeaders,
 		WriteJSON: func(w http.ResponseWriter, value any) {
 			writeChatJSON(w, value, "encode_llm_request")
 		},

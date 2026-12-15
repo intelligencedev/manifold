@@ -47,7 +47,7 @@ func TestHandleDebugMemoryExplainReturnsScoreComponents(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/debug/memory/explain?query=explain+query", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/debug/memory/explain?query=explain+query", nil)
 	a.handleDebugMemoryExplain(rec, req)
 
 	if rec.Code != http.StatusOK {
@@ -92,7 +92,7 @@ func TestHandleDebugMemorySessionsIncludesEvolvingOnlySessions(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/debug/memory/sessions", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/debug/memory/sessions", nil)
 
 	a.handleDebugMemorySessions(rec, req)
 
@@ -146,7 +146,7 @@ func TestDebugMemoryHandlerDeletesEvolvingMemory(t *testing.T) {
 	}
 
 	getRec := httptest.NewRecorder()
-	getReq := httptest.NewRequest(http.MethodGet, "/debug/memory/evolving/"+entryID+"?session_id=sess-delete", nil)
+	getReq := httptest.NewRequest(http.MethodGet, "/api/debug/memory/evolving/"+entryID+"?session_id=sess-delete", nil)
 	a.debugMemoryHandler().ServeHTTP(getRec, getReq)
 	if getRec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("expected GET detail route to return 405, got %d body=%s", getRec.Code, getRec.Body.String())
@@ -156,7 +156,7 @@ func TestDebugMemoryHandlerDeletesEvolvingMemory(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodDelete, "/debug/memory/evolving/"+entryID+"?session_id=sess-delete", nil)
+	req := httptest.NewRequest(http.MethodDelete, "/api/debug/memory/evolving/"+entryID+"?session_id=sess-delete", nil)
 	a.debugMemoryHandler().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
@@ -196,7 +196,7 @@ func TestHandleDebugMemorySessionDetailReturnsPlainSummary(t *testing.T) {
 	app.chatMemory = memory.NewManager(chatStore, nil, memory.Config{Enabled: false, ContextWindowTokens: 1024, ReserveBufferTokens: 64})
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/debug/memory/sessions/sess-plain", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/debug/memory/sessions/sess-plain", nil)
 
 	app.handleDebugMemorySessionDetail(rec, req, "sess-plain")
 

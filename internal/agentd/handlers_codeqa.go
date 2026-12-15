@@ -22,7 +22,6 @@ const codeQARunTimeout = 30 * time.Minute
 
 func (a *app) codeQARunsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		setChatCORSHeaders(w, r, "GET, POST, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -96,7 +95,6 @@ func (a *app) codeQARunsHandler() http.HandlerFunc {
 
 func (a *app) codeQARunDetailHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		setChatCORSHeaders(w, r, "GET, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

@@ -22,20 +22,13 @@ type Options struct {
 var backendPathPrefixes = []string{
 	"/agent/",
 	"/api/",
-	"/api-docs/",
 	"/audio/",
 	"/auth/",
-	"/debug/",
-	"/v1/",
 }
 
 var backendPaths = map[string]struct{}{
-	"/api-docs":     {},
-	"/healthz":      {},
-	"/openapi.json": {},
-	"/readyz":       {},
-	"/stt":          {},
-	"/tts":          {},
+	"/stt": {},
+	"/tts": {},
 }
 
 // NewHandler serves the shared frontend and forwards backend requests to an

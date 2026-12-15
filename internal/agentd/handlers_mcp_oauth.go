@@ -41,10 +41,6 @@ func (a *app) mcpOAuthStartHandler() http.HandlerFunc {
 	return mcpapi.OAuthStartHandler(a.mcpOAuthHandlerDeps())
 }
 
-func (a *app) mcpOAuthBootstrapHandler() http.HandlerFunc {
-	return mcpapi.OAuthBootstrapHandler(a.mcpOAuthHandlerDeps())
-}
-
 func (a *app) mcpOAuthHandlerDeps() mcpapi.OAuthHandlerDeps {
 	return mcpapi.OAuthHandlerDeps{
 		RequireUserID: a.requireUserID,

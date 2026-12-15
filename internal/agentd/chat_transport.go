@@ -8,23 +8,11 @@ import (
 )
 
 type chatTransportOptions struct {
-	EnablePromptCORS bool
 	MaxBodyBytes     int64
 	DecodeErrorLabel string
 }
 
 func prepareChatTransport(w http.ResponseWriter, r *http.Request, opts chatTransportOptions) (chatRunRequest, bool) {
-	if opts.EnablePromptCORS {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Vary", "Origin")
-		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept")
-			w.WriteHeader(http.StatusNoContent)
-			return chatRunRequest{}, false
-		}
-	}
-
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return chatRunRequest{}, false

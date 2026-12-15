@@ -53,24 +53,18 @@ func TestOAuthStateBinding(t *testing.T) {
 	}
 }
 
-func TestOAuthRedirectDispatch(t *testing.T) {
+func TestOAuthStartDispatch(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name               string
-		bootstrap          bool
 		method, path, body string
 		code               int
 		owner              int64
 	}{
-		{"user", false, "POST", "/", `{"serverId":7}`, 200, 18},
-		{"setup", true, "GET", "/?serverId=7", "", 302, 0},
-		{"unknown owner", false, "POST", "/", `{"serverId":7}`, 401, 0},
-		{"forbidden", true, "GET", "/?serverId=7", "", 403, 0},
-		{"invalid input", false, "POST", "/", "{", 400, 0},
-		{"no server", true, "GET", "/", "", 400, 0},
-		{"wrong method", true, "POST", "/", "", 405, 0},
-		{"provider refused", false, "POST", "/", `{"serverId":7}`, 502, 18},
-		{"setup refused", true, "GET", "/?serverId=7", "", 502, 0},
+		{"user", "POST", "/", `{"serverId":7}`, 200, 18},
+		{"unknown owner", "POST", "/", `{"serverId":7}`, 401, 0},
+		{"invalid input", "POST", "/", "{", 400, 0},
+		{"provider refused", "POST", "/", `{"serverId":7}`, 502, 18},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const fixture = "https://fixture.invalid/authorize"
@@ -94,9 +88,6 @@ func TestOAuthRedirectDispatch(t *testing.T) {
 				},
 			}
 			handler := OAuthStartHandler(deps)
-			if tc.bootstrap {
-				handler = OAuthBootstrapHandler(deps)
-			}
 			rec := httptest.NewRecorder()
 			handler(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, strings.NewReader(tc.body)))
 			require.Equal(t, tc.code, rec.Code)

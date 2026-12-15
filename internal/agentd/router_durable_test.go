@@ -135,10 +135,10 @@ func TestDurableRoutesStatusAndErrorBodies(t *testing.T) {
 		{"emit GET", http.MethodGet, "/api/durable/events", "", routeWant{http.StatusMethodNotAllowed, plainText, "method not allowed\n"}},
 		{"emit bad JSON", http.MethodPost, "/api/durable/events", "{", routeWant{http.StatusBadRequest, plainText, "bad request\n"}},
 		{"emit", http.MethodPost, "/api/durable/events", `{"queue":"ops","name":"released","payload":{"ok":true}}`, routeWant{status: http.StatusAccepted, contentType: jsonType}},
-		// An exact route has no trailing-slash twin: the request falls through to
-		// the UI, which serves the app shell to GET and refuses other methods.
-		{"emit with a trailing slash", http.MethodPost, "/api/durable/events/", "{}", routeWant{http.StatusMethodNotAllowed, plainText, "method not allowed\n"}},
-		{"queues with a trailing slash", http.MethodGet, "/api/durable/queues/", "", routeWant{status: http.StatusOK, contentType: "text/html; charset=utf-8"}},
+		// An exact route has no trailing-slash twin, and the server serves no UI
+		// to fall back on.
+		{"emit with a trailing slash", http.MethodPost, "/api/durable/events/", "{}", routeWant{http.StatusNotFound, plainText, notFoundPage}},
+		{"queues with a trailing slash", http.MethodGet, "/api/durable/queues/", "", routeWant{http.StatusNotFound, plainText, notFoundPage}},
 
 		{"queues", http.MethodGet, "/api/durable/queues", "", routeWant{status: http.StatusOK, contentType: jsonType}},
 		{"queues POST", http.MethodPost, "/api/durable/queues", "{}", routeWant{http.StatusMethodNotAllowed, plainText, "method not allowed\n"}},

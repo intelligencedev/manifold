@@ -28,7 +28,6 @@ func (a *app) runsHandler() http.HandlerFunc {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Content-Type", "application/json")
 
 		window, err := parseWindowParam(r)
@@ -153,7 +152,6 @@ func (a *app) commitWorkspace(ctx context.Context, ws *workspaces.Workspace) {
 func (a *app) promptHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		req, ok := prepareChatTransport(w, r, chatTransportOptions{
-			EnablePromptCORS: true,
 			MaxBodyBytes:     64 * 1024,
 			DecodeErrorLabel: "decode prompt",
 		})

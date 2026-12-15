@@ -146,7 +146,6 @@ type app struct {
 	commandPolicyStore   persist.CommandPolicyStore
 	mcpManager           *mcpclient.Manager
 	mcpPool              *mcpclient.MCPServerPool
-	startupMCPOAuthIDs   []int64
 	mcpOAuthStateMu      sync.Mutex
 	mcpOAuthStates       map[string]pendingMCPOAuthState
 	mcpOAuthCompleted    func(serverID int64)

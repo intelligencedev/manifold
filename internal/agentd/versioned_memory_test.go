@@ -122,7 +122,7 @@ func TestInspectorVersionActionsInFreshSessions(t *testing.T) {
 	handler := a.debugMemoryHandler()
 	inspect := func(id string) databases.ProjectInspection {
 		res := httptest.NewRecorder()
-		handler.ServeHTTP(res, httptest.NewRequest("GET", "/debug/memory/project?session_id="+id, nil))
+		handler.ServeHTTP(res, httptest.NewRequest("GET", "/api/debug/memory/project?session_id="+id, nil))
 		require.Equal(t, 200, res.Code, res.Body.String())
 		var view databases.ProjectInspection
 		require.NoError(t, json.Unmarshal(res.Body.Bytes(), &view))
@@ -132,7 +132,7 @@ func TestInspectorVersionActionsInFreshSessions(t *testing.T) {
 		data, err := json.Marshal(map[string]string{"action": action, "project": project, "version": version, "value": "cobalt-842"})
 		require.NoError(t, err)
 		res := httptest.NewRecorder()
-		req := httptest.NewRequest("POST", "/debug/memory/project?session_id=origin", bytes.NewReader(data))
+		req := httptest.NewRequest("POST", "/api/debug/memory/project?session_id=origin", bytes.NewReader(data))
 		req.Header.Set("Content-Type", "application/json")
 		handler.ServeHTTP(res, req)
 		require.Equal(t, status, res.Code, res.Body.String())

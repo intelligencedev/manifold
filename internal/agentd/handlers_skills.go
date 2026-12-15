@@ -32,7 +32,6 @@ type skillSummary struct {
 // model through the prompt catalog rather than by the UI.
 func (a *app) skillsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		a.projectsCORS(w, r, "GET, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

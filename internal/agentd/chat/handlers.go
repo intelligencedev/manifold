@@ -33,7 +33,6 @@ type SessionHandlerDeps struct {
 	Store       persist.ChatStore
 
 	ResolveAccess func(context.Context, *http.Request) (SessionAccess, error)
-	SetCORS       func(http.ResponseWriter, *http.Request, string)
 
 	OverlaySessions        func(context.Context, *int64, []persist.ChatSession) []persist.ChatSession
 	ReservedSessions       func(context.Context, *int64) ([]persist.ChatSession, error)
@@ -49,9 +48,6 @@ func SessionsHandler(deps SessionHandlerDeps) http.HandlerFunc {
 		access, ok := resolveSessionAccess(w, r, deps)
 		if !ok {
 			return
-		}
-		if deps.SetCORS != nil {
-			deps.SetCORS(w, r, "GET, POST, OPTIONS")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

@@ -49,7 +49,6 @@ func isAllowedTextFile(name string) bool {
 
 func (a *app) projectsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		a.projectsCORS(w, r, "GET, POST, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -106,7 +105,6 @@ func (a *app) projectsHandler() http.HandlerFunc {
 
 func (a *app) projectDetailHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		a.projectsCORS(w, r, "GET, POST, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -436,20 +434,6 @@ func (a *app) handleProjectMove(w http.ResponseWriter, r *http.Request, userID i
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (a *app) projectsCORS(w http.ResponseWriter, r *http.Request, methods string) {
-	if origin := r.Header.Get("Origin"); origin != "" {
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Vary", "Origin")
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
-	} else {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-	}
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Accept")
-	if methods != "" {
-		w.Header().Set("Access-Control-Allow-Methods", methods)
-	}
 }
 
 func (a *app) resolveProjectsUser(r *http.Request) (int64, bool, error) {

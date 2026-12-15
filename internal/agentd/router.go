@@ -1,16 +1,13 @@
 package agentd
 
-import (
-	"fmt"
-	"net/http"
-)
+import "net/http"
 
 func newRouter(a *app) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	a.registerLaunchRoutes(mux)
 	a.registerDiagnostics(mux)
-	registerDocsRoutes(mux, a)
+	registerPlaygroundRoutes(mux, a)
 	if !a.singleUser {
 		registerAuthRoutes(mux, a)
 	}
@@ -21,14 +18,7 @@ func newRouter(a *app) *http.ServeMux {
 	return mux
 }
 
-func registerDocsRoutes(mux *http.ServeMux, a *app) {
-	mux.HandleFunc("/openapi.json", a.openapiSpecHandler())
-	mux.HandleFunc("/api/openapi.json", a.openapiSpecHandler())
-	mux.HandleFunc("/api-docs", a.openapiDocsHandler())
-	mux.HandleFunc("/api-docs/", a.openapiDocsHandler())
-	mux.HandleFunc("/api/docs", a.openapiDocsHandler())
-	mux.HandleFunc("/api/docs/", a.openapiDocsHandler())
-
+func registerPlaygroundRoutes(mux *http.ServeMux, a *app) {
 	if a.playgroundHandler != nil {
 		mux.Handle("/api/v1/playground", a.playgroundHandler)
 		mux.Handle("/api/v1/playground/", a.playgroundHandler)
@@ -53,13 +43,6 @@ func registerAuthRoutes(mux *http.ServeMux, a *app) {
 }
 
 func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, "ok")
-	})
-	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, "ready")
-	})
-
 	mux.HandleFunc("/api/projects", a.projectsHandler())
 	mux.HandleFunc("/api/browser/chrome/connection", a.chromeConnection)
 	mux.HandleFunc("/api/browser/chrome/session", a.chromeSession)
@@ -100,20 +83,6 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/chat/runs", a.chatRunsHandler())
 	mux.HandleFunc("/api/chat/runs/", a.chatRunDetailHandler())
 	mux.HandleFunc("/api/chat/input-requests/", a.chatInputRequestHandler())
-	mux.HandleFunc("/api/fleet/state", a.fleetStateHandler())
-	mux.HandleFunc("/api/fleet/events", a.fleetEventsHandler())
-	mux.HandleFunc("/api/trust/budgets", a.trustBudgetsHandler())
-	mux.HandleFunc("/api/trust/budgets/", a.trustBudgetActionHandler())
-	mux.HandleFunc("/api/constitution/versions", a.constitutionVersionsHandler())
-	mux.HandleFunc("/api/constitution/versions/", a.constitutionVersionActionHandler())
-	if a.cfg.Transit.Enabled {
-		mux.HandleFunc("/api/transit/memories", a.transitMemoriesHandler())
-		mux.HandleFunc("/api/transit/memories/", a.transitMemoryDetailHandler())
-		mux.HandleFunc("/api/transit/keys", a.transitKeysHandler())
-		mux.HandleFunc("/api/transit/recent", a.transitRecentHandler())
-		mux.HandleFunc("/api/transit/search", a.transitSearchHandler())
-		mux.HandleFunc("/api/transit/discover", a.transitDiscoverHandler())
-	}
 
 	mux.HandleFunc("/api/status", a.statusHandler())
 	mux.HandleFunc("/api/specialists/defaults", a.specialistDefaultsHandler())
@@ -155,13 +124,12 @@ func registerAgentRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/agent/run", a.agentRunHandler())
 	mux.HandleFunc("/agent/vision", a.agentVisionHandler())
 	mux.HandleFunc("/api/prompt", a.promptHandler())
-	mux.HandleFunc("/v1/chat/completions", a.openAIChatCompletionsProxyHandler())
 
 	mux.HandleFunc("/audio/", a.audioServeHandler())
 	mux.HandleFunc("/stt", a.sttHandler())
 	mux.HandleFunc("/tts", a.ttsHandler())
-	// Under /api because the UI reads it through apiClient; /tts itself stays
-	// unprefixed for the external speech clients (the Reachy Mini bot).
+	// Under /api because the UI reads it through apiClient; the UI posts to
+	// /stt and /tts directly.
 	mux.HandleFunc("/api/tts/settings", a.ttsSettingsHandler())
 	mux.HandleFunc("/api/tts/born/prepare", a.bornPrepareHandler)
 	mux.HandleFunc("/api/tts/born", a.ttsBornHandler())
@@ -174,19 +142,12 @@ func registerMCPRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/mcp/servers/validate", a.mcpValidateHandler())
 	mux.HandleFunc("/api/mcp/servers/", a.mcpServerDetailHandler())
 	mux.HandleFunc("/api/mcp/oauth/start", a.mcpOAuthStartHandler())
-	mux.HandleFunc("/api/mcp/oauth/bootstrap", a.mcpOAuthBootstrapHandler())
 	mux.HandleFunc("/api/mcp/oauth/callback", a.mcpOAuthCallbackHandler())
 }
 
 func registerDebugRoutes(mux *http.ServeMux, a *app) {
-	mux.HandleFunc("/debug/memory", a.debugMemoryHandler())
-	mux.HandleFunc("/debug/memory/", a.debugMemoryHandler())
 	mux.HandleFunc("/api/debug/memory", a.debugMemoryHandler())
 	mux.HandleFunc("/api/debug/memory/", a.debugMemoryHandler())
-	mux.HandleFunc("/debug/beliefs", a.debugBeliefsHandler())
-	mux.HandleFunc("/debug/beliefs/", a.debugBeliefsHandler())
-	mux.HandleFunc("/api/debug/beliefs", a.debugBeliefsHandler())
-	mux.HandleFunc("/api/debug/beliefs/", a.debugBeliefsHandler())
 	mux.HandleFunc("/api/beliefs", a.debugBeliefsHandler())
 	mux.HandleFunc("/api/beliefs/", a.debugBeliefsHandler())
 }

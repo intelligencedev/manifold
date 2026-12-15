@@ -315,20 +315,6 @@ func resolveChatAccess(_ context.Context, authStore *auth.Store, user *auth.User
 	return &id, false, nil
 }
 
-func setChatCORSHeaders(w http.ResponseWriter, r *http.Request, methods string) {
-	if origin := r.Header.Get("Origin"); origin != "" {
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Vary", "Origin")
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
-	} else {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-	}
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept")
-	if methods != "" {
-		w.Header().Set("Access-Control-Allow-Methods", methods)
-	}
-}
-
 func (a *app) requireUserID(r *http.Request) (int64, error) {
 	if !a.cfg.Auth.Enabled {
 		return systemUserID, nil

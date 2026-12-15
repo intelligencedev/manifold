@@ -44,7 +44,7 @@ func TestMCPRoutesOwnerAndRedaction(t *testing.T) {
 		{http.MethodPut, servers + "/validate", "{}", routeWant{405, plainText, "method not allowed\n"}},
 		{http.MethodPost, servers + "/validate", "{}", routeWant{400, plainText, "name required\n"}},
 		{http.MethodPost, servers + "/validate", `{"name":"no-target"}`, routeWant{400, plainText, "command or url required\n"}},
-		{http.MethodGet, "/api/mcp/oauth/bootstrap", "", routeWant{400, plainText, "serverId required\n"}},
+		{http.MethodGet, "/api/mcp/oauth/bootstrap", "", routeWant{404, plainText, notFoundPage}},
 		{http.MethodPost, "/api/mcp/oauth/start", "{", routeWant{400, plainText, "bad request\n"}},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
@@ -69,6 +69,4 @@ func TestMCPRoutesChallenge(t *testing.T) {
 	start := routeCall(router, http.MethodPost, "/api/mcp/oauth/start", "{")
 	assertRoute(t, start, routeWant{401, plainText, "unauthorized\n"})
 	assert.Empty(t, start.Header().Get("WWW-Authenticate"))
-	bootstrap := routeCall(router, http.MethodGet, "/api/mcp/oauth/bootstrap", "")
-	assertRoute(t, bootstrap, routeWant{403, plainText, "forbidden\n"})
 }

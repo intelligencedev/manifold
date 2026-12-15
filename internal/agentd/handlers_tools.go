@@ -69,7 +69,6 @@ func (a *app) metricsTokensHandler() http.HandlerFunc {
 			}
 			uid = u.ID
 		}
-		w.Header().Set("Access-Control-Allow-Origin", "*")
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -139,7 +138,6 @@ func (a *app) metricsMemoryHandler() http.HandlerFunc {
 			}
 			uid = u.ID
 		}
-		w.Header().Set("Access-Control-Allow-Origin", "*")
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -202,7 +200,6 @@ func (a *app) metricsTracesHandler() http.HandlerFunc {
 			}
 			uid = u.ID
 		}
-		w.Header().Set("Access-Control-Allow-Origin", "*")
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -269,7 +266,6 @@ func (a *app) metricsLogsHandler() http.HandlerFunc {
 				return
 			}
 		}
-		w.Header().Set("Access-Control-Allow-Origin", "*")
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -332,7 +328,6 @@ func (a *app) metricsLogDetailHandler() http.HandlerFunc {
 				return
 			}
 		}
-		w.Header().Set("Access-Control-Allow-Origin", "*")
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return

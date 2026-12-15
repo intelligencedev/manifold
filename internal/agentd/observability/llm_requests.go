@@ -33,7 +33,6 @@ type LLMRequestContextResponse struct {
 type LLMRequestDeps struct {
 	Store      persist.LLMRequestStore
 	Access     func(http.ResponseWriter, *http.Request) (*int64, bool)
-	SetCORS    func(http.ResponseWriter, *http.Request, string)
 	WriteJSON  func(http.ResponseWriter, any)
 	StoreError func(http.ResponseWriter, *http.Request, error, string, string)
 }
@@ -78,9 +77,6 @@ func LLMRequestContextHandler(deps LLMRequestDeps) http.HandlerFunc {
 		userID, ok := deps.Access(w, r)
 		if !ok {
 			return
-		}
-		if deps.SetCORS != nil {
-			deps.SetCORS(w, r, "GET, OPTIONS")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

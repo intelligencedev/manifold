@@ -7,27 +7,22 @@ import (
 	"testing"
 )
 
-func TestPrepareChatTransportHandlesPromptPreflight(t *testing.T) {
+func TestPrepareChatTransportRefusesPreflight(t *testing.T) {
 	t.Parallel()
 
 	req := httptest.NewRequest(http.MethodOptions, "/api/prompt", nil)
+	req.Header.Set("Origin", "https://example.invalid")
 	rr := httptest.NewRecorder()
 
-	_, ok := prepareChatTransport(rr, req, chatTransportOptions{EnablePromptCORS: true})
+	_, ok := prepareChatTransport(rr, req, chatTransportOptions{})
 	if ok {
-		t.Fatal("expected preflight to be handled without decoding a request")
+		t.Fatal("expected a preflight not to decode a request")
 	}
-	if rr.Code != http.StatusNoContent {
-		t.Fatalf("expected status 204, got %d", rr.Code)
+	if rr.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected status 405, got %d", rr.Code)
 	}
-	if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "*" {
-		t.Fatalf("expected wildcard origin, got %q", got)
-	}
-	if got := rr.Header().Get("Access-Control-Allow-Methods"); got != "POST, OPTIONS" {
-		t.Fatalf("expected prompt methods header, got %q", got)
-	}
-	if got := rr.Header().Get("Access-Control-Allow-Headers"); got != "Content-Type, Accept" {
-		t.Fatalf("expected prompt allow headers, got %q", got)
+	if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("expected no CORS origin, got %q", got)
 	}
 }
 

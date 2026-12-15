@@ -213,7 +213,6 @@ func inputRequestEventPayload(req inputrequest.Request, sessionID, runID string)
 
 func (a *app) chatInputRequestHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		setChatCORSHeaders(w, r, "POST, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

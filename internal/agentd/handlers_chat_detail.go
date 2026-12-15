@@ -20,7 +20,6 @@ import (
 func (a *app) chatSessionDetailHandler() http.HandlerFunc {
 	return chatpkg.DetailHandler(chatpkg.DetailHandlerDeps{
 		Access:      a.chatDetailAccess,
-		SetCORS:     setChatDetailCORSHeaders,
 		Activities:  a.handleChatActivities,
 		Messages:    a.handleChatMessages,
 		LLMRequests: a.handleChatLLMRequests,
@@ -51,21 +50,6 @@ func (a *app) chatDetailAccess(w http.ResponseWriter, r *http.Request) (*int64, 
 		return nil, u, true
 	}
 	return userID, u, true
-}
-
-func setChatDetailCORSHeaders(w http.ResponseWriter, r *http.Request, subresource string) {
-	switch subresource {
-	case "messages":
-		setChatCORSHeaders(w, r, "GET, DELETE, OPTIONS")
-	case "activities", "llm-requests":
-		setChatCORSHeaders(w, r, "GET, OPTIONS")
-	case "title", "compact":
-		setChatCORSHeaders(w, r, "POST, OPTIONS")
-	case "runs":
-		setChatCORSHeaders(w, r, "GET, OPTIONS")
-	default:
-		setChatCORSHeaders(w, r, "GET, PATCH, DELETE, OPTIONS")
-	}
 }
 
 func (a *app) handleChatActivities(w http.ResponseWriter, r *http.Request, userID *int64, sessionID string) {

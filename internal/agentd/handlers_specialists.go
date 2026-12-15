@@ -29,7 +29,6 @@ func (a *app) statusHandler() http.HandlerFunc {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		w.Header().Set("Access-Control-Allow-Origin", "*")
 		type agentStatus struct {
 			ID        string `json:"id"`
 			Name      string `json:"name"`

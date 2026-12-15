@@ -29,11 +29,7 @@ func MemoryHandler(deps MemoryHandlerDeps) http.HandlerFunc {
 		if deps.Authorize == nil || !deps.Authorize(w, r) {
 			return
 		}
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Vary", "Origin")
 		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Accept")
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}

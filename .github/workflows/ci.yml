@@ -32,11 +32,34 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go-version }}
+          # Cached below so a failed run still saves what it built.
+          cache: false
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Locate Go and lint caches
+        id: cache-paths
+        run: |
+          {
+            echo "gocache=$(go env GOCACHE)"
+            echo "gomodcache=$(go env GOMODCACHE)"
+            echo "lintcache=$HOME/.cache/golangci-lint"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore Go and lint caches
+        id: go-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.cache-paths.outputs.gocache }}
+            ${{ steps.cache-paths.outputs.gomodcache }}
+            ${{ steps.cache-paths.outputs.lintcache }}
+          key: go-lint-${{ runner.os }}-${{ matrix.go-version }}-${{ hashFiles('go.sum', '.golangci.yml', 'Makefile') }}
+          restore-keys: |
+            go-lint-${{ runner.os }}-${{ matrix.go-version }}-
 
       - name: Ensure modules tidy
         run: make tidy-check
@@ -70,6 +93,16 @@ jobs:
 
       - name: Run Chrome extension tests
         run: make test-extension
+
+      - name: Save Go and lint caches
+        if: always() && steps.go-cache.outputs.cache-hit != 'true' && steps.cache-paths.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.cache-paths.outputs.gocache }}
+            ${{ steps.cache-paths.outputs.gomodcache }}
+            ${{ steps.cache-paths.outputs.lintcache }}
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
       - name: Upload coverage
         uses: actions/upload-artifact@v4

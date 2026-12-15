@@ -51,6 +51,31 @@ func TestSanitizeLogLine(t *testing.T) {
 	}
 }
 
+// The agent engine logs "step" as a number while setup steps are names. A field
+// whose type differs must not discard the rest of an otherwise readable record.
+func TestSanitizeLogLineKeepsRecordWithMismatchedField(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{
+		`{"level":"warn","step":3,"final_len":42,"time":"2026-12-15T19:23:57Z","message":"engine_stream_final"}`,
+		`{"level":"error","partial":"{\"path\":\"fixture-secret\"}","index":1,"time":"2026-12-15T19:23:57Z","message":"anthropic_tool_delta"}`,
+	} {
+		line := SanitizeLogLine([]byte(raw))
+		assert.NotContains(t, string(line), "fixture-secret")
+		var record logRecord
+		require.NoError(t, json.Unmarshal(line, &record))
+		assert.Equal(t, signals.Name("diagnostics.legacy"), record.Event, raw)
+		assert.NotEqual(t, "info", record.Level, "the original level survives")
+		assert.Equal(t, time.Date(2026, 12, 15, 19, 23, 57, 0, time.UTC), record.Time)
+		assert.Empty(t, record.Step)
+		assert.False(t, record.Partial)
+	}
+	for _, raw := range []string{`"fixture-secret"`, `42`, `["fixture-secret"]`} {
+		var record logRecord
+		require.NoError(t, json.Unmarshal(SanitizeLogLine([]byte(raw)), &record))
+		assert.Equal(t, signals.Name("diagnostics.invalid"), record.Event, raw)
+	}
+}
+
 func TestLogRecorderLifecycle(t *testing.T) {
 	resetLoggerGlobals(t, io.Discard)
 	var sink bytes.Buffer

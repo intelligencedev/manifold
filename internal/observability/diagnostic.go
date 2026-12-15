@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"runtime/debug"
 	"time"
@@ -270,12 +271,25 @@ func (r logRecord) line() []byte {
 	return append(raw, '\n')
 }
 
+// decodeLogRecord accepts a record in which some field has another type, such
+// as the agent engine's numeric "step". The decoder skips only that field and
+// the projection below discards anything it does not recognize anyway.
+func decodeLogRecord(line []byte, r *logRecord) bool {
+	err := json.Unmarshal(line, r)
+	var mismatch *json.UnmarshalTypeError
+	if err == nil {
+		return true
+	}
+	// A bare string or number is a type error too, but not a record.
+	return errors.As(err, &mismatch) && mismatch.Field != ""
+}
+
 // SanitizeLogLine decodes one untrusted legacy or current line. It returns one
 // bounded JSON line with a fixed description even for plain text and broken
 // JSON. The same projection protects the process viewer, files and OTLP.
 func SanitizeLogLine(line []byte) []byte {
 	var r logRecord
-	if len(line) > maxLogInput || json.Unmarshal(line, &r) != nil {
+	if len(line) > maxLogInput || !decodeLogRecord(line, &r) {
 		r = logRecord{Event: "diagnostics.invalid", Level: "warn"}
 	}
 	if r.Time.IsZero() || r.Time.UTC().Year() < 1 || r.Time.UTC().Year() > 9999 {

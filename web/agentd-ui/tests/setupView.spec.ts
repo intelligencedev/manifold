@@ -290,3 +290,17 @@ it("shows found models as choices and keeps a typed name that is listed", async 
   expect(choices[0].attributes("aria-pressed")).toBe("true");
   w.unmount();
 });
+
+// macOS capitalized a typed model ID ("qwen…" became "Qwen…"), which the
+// server then reported as an unknown model.
+it("leaves typed model IDs and addresses exactly as entered", async () => {
+  const w = mount(SetupView);
+  await flushPromises();
+  for (const id of ["#model", "#base-url"]) {
+    const input = w.get(id);
+    expect(input.attributes("autocapitalize")).toBe("off");
+    expect(input.attributes("autocorrect")).toBe("off");
+    expect(input.attributes("spellcheck")).toBe("false");
+  }
+  w.unmount();
+});

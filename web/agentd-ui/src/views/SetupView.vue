@@ -208,6 +208,9 @@
               required
               list="available-models"
               type="text"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
               :placeholder="selected.model || 'Enter the model ID'"
               class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
             />
@@ -274,6 +277,9 @@
               id="base-url"
               v-model="form.baseUrl"
               type="url"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
               :placeholder="selected.baseURL || 'http://localhost:8080/v1'"
               :required="!selected.baseURL"
               class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"

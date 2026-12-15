@@ -2,14 +2,10 @@ package databases
 
 import (
 	"context"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"manifold/internal/persistence"
 )
@@ -121,21 +117,6 @@ func TestSQLitePulseStoreRetargetsTask(t *testing.T) {
 	}
 }
 
-func TestPostgresPulseStoreTracksDurableTaskRunState(t *testing.T) {
-	t.Parallel()
-
-	dsn := strings.TrimSpace(os.Getenv("MANIFOLD_TEST_POSTGRES_DSN"))
-	if dsn == "" {
-		dsn = strings.TrimSpace(os.Getenv("POSTGRES_TEST_DSN"))
-	}
-	if dsn == "" {
-		t.Skip("set MANIFOLD_TEST_POSTGRES_DSN or POSTGRES_TEST_DSN to run Postgres Pulse store integration tests")
-	}
-
-	store := NewPulseStore(openTestPostgresSchema(t, dsn))
-	exercisePulseStoreDurableTaskRunState(t, store)
-}
-
 func exercisePulseStoreDurableTaskRunState(t *testing.T, store persistence.PulseStore) {
 	t.Helper()
 	ctx := context.Background()
@@ -198,42 +179,6 @@ func exercisePulseStoreDurableTaskRunState(t *testing.T, store persistence.Pulse
 	if claimedRoom.ActiveClaimToken != claimToken {
 		t.Fatalf("expected tokenless durable completion to preserve active claim %q, got %#v", claimToken, claimedRoom)
 	}
-}
-
-func openTestPostgresSchema(t *testing.T, dsn string) *pgxpool.Pool {
-	t.Helper()
-	ctx := context.Background()
-	adminPool, err := OpenPool(ctx, dsn)
-	if err != nil {
-		t.Fatalf("open postgres pool: %v", err)
-	}
-	schema := "pulse_test_" + strings.ReplaceAll(uuid.NewString(), "-", "_")
-	quotedSchema := pgx.Identifier{schema}.Sanitize()
-	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+quotedSchema); err != nil {
-		adminPool.Close()
-		t.Fatalf("create postgres test schema: %v", err)
-	}
-
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		adminPool.Close()
-		t.Fatalf("parse postgres dsn: %v", err)
-	}
-	if cfg.ConnConfig.RuntimeParams == nil {
-		cfg.ConnConfig.RuntimeParams = map[string]string{}
-	}
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		adminPool.Close()
-		t.Fatalf("open postgres schema pool: %v", err)
-	}
-	t.Cleanup(func() {
-		pool.Close()
-		_, _ = adminPool.Exec(context.Background(), "DROP SCHEMA IF EXISTS "+quotedSchema+" CASCADE")
-		adminPool.Close()
-	})
-	return pool
 }
 
 func TestMemPulseStoreClearRoomClaim(t *testing.T) {

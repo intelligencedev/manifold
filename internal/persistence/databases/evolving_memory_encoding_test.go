@@ -162,23 +162,6 @@ func TestPrepareStoredMemoryEntriesRejectsInvalidID(t *testing.T) {
 	}
 }
 
-func TestParseUUIDStringsSkipsEmptyAndRejectsInvalid(t *testing.T) {
-	t.Parallel()
-
-	id := uuid.New()
-	parsed, err := parseUUIDStrings([]string{"", "  ", id.String()})
-	if err != nil {
-		t.Fatalf("parseUUIDStrings failed: %v", err)
-	}
-	if len(parsed) != 1 || parsed[0] != id {
-		t.Fatalf("expected parsed ID %s, got %#v", id, parsed)
-	}
-
-	if _, err := parseUUIDStrings([]string{"not-a-uuid"}); err == nil {
-		t.Fatal("expected invalid UUID error")
-	}
-}
-
 func TestNormalizeMemorySessionID(t *testing.T) {
 	t.Parallel()
 

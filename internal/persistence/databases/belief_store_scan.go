@@ -178,10 +178,3 @@ func nilIfEmpty(value string) any {
 	}
 	return value
 }
-
-func vectorLiteralOrEmpty(vector []float32) string {
-	if len(vector) == 0 {
-		return ""
-	}
-	return toVectorLiteral(vector)
-}

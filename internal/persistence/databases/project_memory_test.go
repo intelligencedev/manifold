@@ -3,7 +3,6 @@ package databases
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,27 +14,15 @@ import (
 	sqlitep "manifold/internal/persistence/sqlite"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
 
-// The optional Postgres DSN must designate a disposable pgvector database.
 func TestProjectMemoryTransfer(t *testing.T) {
 	t.Run("sqlite", func(t *testing.T) {
 		db, err := sqlitep.Open(t.Context(), sqlitep.Config{Path: filepath.Join(t.TempDir(), "pilot.db"), MaxOpenConns: 1, WAL: true})
 		require.NoError(t, err)
 		defer db.Close()
 		exerciseProjectTransfer(t, NewSQLiteChatStore(db), NewSQLiteEvolvingMemoryStoreWithDimensions(db, 2))
-	})
-	t.Run("postgres", func(t *testing.T) {
-		dsn := os.Getenv("MANIFOLD_PROJECT_TEST_DSN")
-		if dsn == "" {
-			t.Skip("requires disposable pgvector database")
-		}
-		pool, err := pgxpool.New(t.Context(), dsn)
-		require.NoError(t, err)
-		defer pool.Close()
-		exerciseProjectTransfer(t, NewPostgresChatStore(pool), NewPostgresEvolvingMemoryStoreWithDimensions(pool, 2))
 	})
 }
 

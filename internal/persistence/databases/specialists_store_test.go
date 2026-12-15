@@ -182,7 +182,7 @@ func TestMemSpecStoreRoundTripsHarnessOverride(t *testing.T) {
 
 func TestPauseSpecialistPreservesConfiguration(t *testing.T) {
 	t.Parallel()
-	for _, driver := range []string{"memory", "sqlite", "postgres"} {
+	for _, driver := range []string{"memory", "sqlite"} {
 		t.Run(driver, func(t *testing.T) {
 			var store persistence.SpecialistsStore
 			db := openTestSQLite(t)
@@ -191,12 +191,6 @@ func TestPauseSpecialistPreservesConfiguration(t *testing.T) {
 				store = &memSpecStore{m: map[int64]map[string]persistence.Specialist{}}
 			case "sqlite":
 				store = NewSQLiteSpecialistsStoreWithCodec(db, testDatabaseSecretsCodec(t))
-			case "postgres":
-				dsn := testPostgresDSN()
-				if dsn == "" {
-					t.Skip("no test Postgres DSN")
-				}
-				store = NewSpecialistsStoreWithCodec(openTestPostgresSchema(t, dsn), testDatabaseSecretsCodec(t))
 			}
 			ctx := t.Context()
 			require.NoError(t, store.Init(ctx))

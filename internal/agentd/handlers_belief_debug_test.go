@@ -18,7 +18,7 @@ func TestDebugBeliefsHandlerSearchAndHistoryAreTenantScoped(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	store := databases.NewBeliefStore(nil)
+	store := databases.NewMemoryBeliefStore()
 	tenantOneScope, err := store.EnsureScope(ctx, belief.Scope{TenantID: 1, Kind: belief.ScopeKindObjective, Path: "objective-a"})
 	if err != nil {
 		t.Fatalf("ensure tenant one scope: %v", err)
@@ -94,7 +94,7 @@ func TestBeliefsStableRoutesListAndReviewCandidates(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	store := databases.NewBeliefStore(nil)
+	store := databases.NewMemoryBeliefStore()
 	scope, err := store.EnsureScope(ctx, belief.Scope{TenantID: 1, Kind: belief.ScopeKindObjective, Path: "project/objective"})
 	if err != nil {
 		t.Fatalf("ensure scope: %v", err)
@@ -156,7 +156,7 @@ func TestBeliefsStableRoutesListAndReviewCandidates(t *testing.T) {
 func TestDebugBeliefsHandlerRequiresAuthWhenEnabled(t *testing.T) {
 	t.Parallel()
 
-	app := &app{cfg: &config.Config{Auth: config.AuthConfig{Enabled: true}}, mgr: &databases.Manager{Belief: databases.NewBeliefStore(nil)}}
+	app := &app{cfg: &config.Config{Auth: config.AuthConfig{Enabled: true}}, mgr: &databases.Manager{Belief: databases.NewMemoryBeliefStore()}}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/beliefs/search", nil)
 	newRouter(app).ServeHTTP(rec, req)
@@ -169,7 +169,7 @@ func TestDebugBeliefsHandlerRetractUsesAuthenticatedTenant(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	store := databases.NewBeliefStore(nil)
+	store := databases.NewMemoryBeliefStore()
 	scope, err := store.EnsureScope(ctx, belief.Scope{TenantID: 42, Kind: belief.ScopeKindObjective, Path: "objective"})
 	if err != nil {
 		t.Fatalf("ensure scope: %v", err)

@@ -1,7 +1,6 @@
 package databases
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,46 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 )
-
-type txExecutor interface {
-	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
-}
-
-func upsertStoredMemoryRecord(ctx context.Context, tx txExecutor, userID int64, sessionID string, record storedMemoryEntry) error {
-	_, err := tx.Exec(ctx, `
-INSERT INTO evolving_memories (
-    id, user_id, session_id, input, output, feedback, summary, raw_trace,
-	embedding, embedding_vec, metadata, structured_feedback, memory_type, strategy_card,
-	scope, expires_at, access_count, last_accessed_at, relevance_score, created_at,project_id
-)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, '')::vector, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,$21)
-ON CONFLICT (id) DO UPDATE SET
-    user_id = EXCLUDED.user_id,
-    session_id = EXCLUDED.session_id,
-    input = EXCLUDED.input,
-    output = EXCLUDED.output,
-    feedback = EXCLUDED.feedback,
-    summary = EXCLUDED.summary,
-    raw_trace = EXCLUDED.raw_trace,
-    embedding = EXCLUDED.embedding,
-	    embedding_vec = EXCLUDED.embedding_vec,
-    metadata = EXCLUDED.metadata,
-    structured_feedback = EXCLUDED.structured_feedback,
-    memory_type = EXCLUDED.memory_type,
-    strategy_card = EXCLUDED.strategy_card,
-		scope = EXCLUDED.scope,
-		expires_at = EXCLUDED.expires_at,
-    access_count = EXCLUDED.access_count,
-    last_accessed_at = EXCLUDED.last_accessed_at,
-    relevance_score = EXCLUDED.relevance_score,
-    created_at = EXCLUDED.created_at WHERE evolving_memories.user_id=EXCLUDED.user_id AND evolving_memories.session_id=EXCLUDED.session_id AND evolving_memories.project_id=EXCLUDED.project_id`,
-		record.ID, userID, sessionID, record.Input, record.Output, record.Feedback, record.Summary, record.RawTrace,
-		record.Embedding, record.EmbeddingVector, record.Metadata, record.StructuredFeedback, record.MemoryType, record.StrategyCard,
-		record.Scope, record.ExpiresAt, record.AccessCount, record.LastAccessedAt, record.RelevanceScore, record.CreatedAt, record.ProjectID)
-	return err
-}
 
 func normalizeMemorySessionID(sessionID string) string {
 	sessionID = strings.TrimSpace(sessionID)
@@ -57,22 +17,6 @@ func normalizeMemorySessionID(sessionID string) string {
 		return "default"
 	}
 	return sessionID
-}
-
-func parseUUIDStrings(ids []string) ([]uuid.UUID, error) {
-	parsedIDs := make([]uuid.UUID, 0, len(ids))
-	for _, id := range ids {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			continue
-		}
-		parsedID, err := uuid.Parse(id)
-		if err != nil {
-			return nil, fmt.Errorf("parse memory id: %w", err)
-		}
-		parsedIDs = append(parsedIDs, parsedID)
-	}
-	return parsedIDs, nil
 }
 
 type storedMemoryEntry struct {

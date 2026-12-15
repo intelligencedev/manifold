@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,8 +14,6 @@ import (
 	"manifold/internal/observability"
 	"manifold/internal/persistence"
 	"manifold/internal/secrets"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func testDatabaseSecretsCodec(t *testing.T) secrets.Codec {
@@ -39,14 +36,6 @@ func testSecretsKey(t *testing.T) string {
 		key[i] = byte(i + 31)
 	}
 	return base64.StdEncoding.EncodeToString(key)
-}
-
-func testPostgresDSN() string {
-	dsn := strings.TrimSpace(os.Getenv("MANIFOLD_TEST_POSTGRES_DSN"))
-	if dsn == "" {
-		dsn = strings.TrimSpace(os.Getenv("POSTGRES_TEST_DSN"))
-	}
-	return dsn
 }
 
 func TestSQLiteSpecialistsStoreEncryptsAndBackfillsSecrets(t *testing.T) {
@@ -284,140 +273,6 @@ VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`, 7, "legacy", "https://legacy.example.test", 
 	}
 }
 
-func TestPostgresSpecialistsStoreEncryptsAndBackfillsSecrets(t *testing.T) {
-	t.Parallel()
-
-	dsn := testPostgresDSN()
-	if dsn == "" {
-		t.Skip("set MANIFOLD_TEST_POSTGRES_DSN or POSTGRES_TEST_DSN to run Postgres specialist encryption tests")
-	}
-	ctx := context.Background()
-	pool := openTestPostgresSchema(t, dsn)
-	codec := testDatabaseSecretsCodec(t)
-	store := NewSpecialistsStoreWithCodec(pool, codec)
-	if err := store.Init(ctx); err != nil {
-		t.Fatalf("init store: %v", err)
-	}
-
-	if _, err := store.Upsert(ctx, 7, persistence.Specialist{
-		Name:         "writer",
-		Provider:     "openai",
-		APIKey:       "sk-specialist",
-		ExtraHeaders: map[string]string{"Authorization": "Bearer specialist-header"},
-		Model:        "gpt-5-mini",
-	}); err != nil {
-		t.Fatalf("upsert specialist: %v", err)
-	}
-	rawAPIKey, rawHeaders := rawPostgresSpecialistSecrets(t, pool, 7, "writer")
-	assertSealedValue(t, codec, rawAPIKey, "sk-specialist")
-	assertSealedValue(t, codec, rawHeaders["Authorization"], "specialist-header")
-
-	got, ok, err := store.GetByName(ctx, 7, "writer")
-	if err != nil {
-		t.Fatalf("get specialist: %v", err)
-	}
-	if !ok || got.APIKey != "sk-specialist" || got.ExtraHeaders["Authorization"] != "Bearer specialist-header" {
-		t.Fatalf("unexpected decrypted specialist: ok=%v got=%+v", ok, got)
-	}
-
-	if err := store.Init(ctx); err != nil {
-		t.Fatalf("re-init store: %v", err)
-	}
-	afterAPIKey, afterHeaders := rawPostgresSpecialistSecrets(t, pool, 7, "writer")
-	if afterAPIKey != rawAPIKey || afterHeaders["Authorization"] != rawHeaders["Authorization"] {
-		t.Fatalf("already encrypted specialist row was modified by backfill")
-	}
-
-	if _, err := pool.Exec(ctx, `
-INSERT INTO specialists(user_id, name, api_key, extra_headers)
-VALUES($1, $2, $3, $4)`, 7, "legacy", "legacy-specialist-key", []byte(`{"Authorization":"Bearer legacy-header"}`)); err != nil {
-		t.Fatalf("insert legacy specialist row: %v", err)
-	}
-	legacyStore := NewSpecialistsStoreWithCodec(pool, codec)
-	if err := legacyStore.Init(ctx); err != nil {
-		t.Fatalf("backfill legacy specialist: %v", err)
-	}
-	legacyAPIKey, legacyHeaders := rawPostgresSpecialistSecrets(t, pool, 7, "legacy")
-	assertSealedValue(t, codec, legacyAPIKey, "legacy-specialist-key")
-	assertSealedValue(t, codec, legacyHeaders["Authorization"], "legacy-header")
-}
-
-func TestPostgresMCPStoreEncryptsAndBackfillsSecrets(t *testing.T) {
-	t.Parallel()
-
-	dsn := testPostgresDSN()
-	if dsn == "" {
-		t.Skip("set MANIFOLD_TEST_POSTGRES_DSN or POSTGRES_TEST_DSN to run Postgres MCP encryption tests")
-	}
-	ctx := context.Background()
-	pool := openTestPostgresSchema(t, dsn)
-	codec := testDatabaseSecretsCodec(t)
-	store := NewMCPStoreWithCodec(pool, codec)
-	if err := store.Init(ctx); err != nil {
-		t.Fatalf("init store: %v", err)
-	}
-
-	if _, err := store.Upsert(ctx, 7, persistence.MCPServer{
-		Name:              "remote",
-		URL:               "https://mcp.example.test",
-		Headers:           map[string]string{"Authorization": "Bearer mcp-header"},
-		BearerToken:       "bearer-secret",
-		OAuthProvider:     "custom",
-		OAuthClientID:     "public-client-id",
-		OAuthClientSecret: "client-secret",
-		OAuthAccessToken:  "access-token",
-		OAuthRefreshToken: "refresh-token",
-		OAuthExpiresAt:    time.Now().UTC().Add(time.Hour),
-		OAuthScopes:       []string{"tools.read"},
-		Env:               map[string]string{"OPENAI_API_KEY": "env-secret", "PATH": "/usr/bin"},
-	}); err != nil {
-		t.Fatalf("upsert mcp: %v", err)
-	}
-	raw := rawPostgresMCPSecrets(t, pool, 7, "remote")
-	assertSealedValue(t, codec, raw.bearerToken, "bearer-secret")
-	assertSealedValue(t, codec, raw.oauthClientSecret, "client-secret")
-	assertSealedValue(t, codec, raw.oauthAccessToken, "access-token")
-	assertSealedValue(t, codec, raw.oauthRefreshToken, "refresh-token")
-	assertSealedValue(t, codec, raw.headers["Authorization"], "mcp-header")
-	assertSealedValue(t, codec, raw.env["OPENAI_API_KEY"], "env-secret")
-	if raw.env["PATH"] != "/usr/bin" {
-		t.Fatalf("expected non-secret env key to remain plaintext, got %q", raw.env["PATH"])
-	}
-
-	got, ok, err := store.GetByName(ctx, 7, "remote")
-	if err != nil {
-		t.Fatalf("get mcp: %v", err)
-	}
-	if !ok || got.BearerToken != "bearer-secret" || got.OAuthClientSecret != "client-secret" || got.OAuthAccessToken != "access-token" || got.OAuthRefreshToken != "refresh-token" {
-		t.Fatalf("unexpected decrypted mcp server: ok=%v got=%+v", ok, got)
-	}
-
-	if err := store.Init(ctx); err != nil {
-		t.Fatalf("re-init store: %v", err)
-	}
-	after := rawPostgresMCPSecrets(t, pool, 7, "remote")
-	if after.bearerToken != raw.bearerToken || after.headers["Authorization"] != raw.headers["Authorization"] || after.env["OPENAI_API_KEY"] != raw.env["OPENAI_API_KEY"] {
-		t.Fatalf("already encrypted mcp row was modified by backfill")
-	}
-
-	if _, err := pool.Exec(ctx, `
-INSERT INTO mcp_servers(user_id, name, url, headers, env, bearer_token, oauth_client_secret, oauth_access_token, oauth_refresh_token)
-VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)`, 7, "legacy", "https://legacy.example.test", []byte(`{"Authorization":"Bearer legacy-header"}`), []byte(`{"OPENAI_API_KEY":"legacy-env","PATH":"/bin"}`), "legacy-bearer", "legacy-client", "legacy-access", "legacy-refresh"); err != nil {
-		t.Fatalf("insert legacy mcp row: %v", err)
-	}
-	legacyStore := NewMCPStoreWithCodec(pool, codec)
-	if err := legacyStore.Init(ctx); err != nil {
-		t.Fatalf("backfill legacy mcp: %v", err)
-	}
-	legacyRaw := rawPostgresMCPSecrets(t, pool, 7, "legacy")
-	assertSealedValue(t, codec, legacyRaw.bearerToken, "legacy-bearer")
-	assertSealedValue(t, codec, legacyRaw.oauthClientSecret, "legacy-client")
-	assertSealedValue(t, codec, legacyRaw.oauthAccessToken, "legacy-access")
-	assertSealedValue(t, codec, legacyRaw.oauthRefreshToken, "legacy-refresh")
-	assertSealedValue(t, codec, legacyRaw.headers["Authorization"], "legacy-header")
-	assertSealedValue(t, codec, legacyRaw.env["OPENAI_API_KEY"], "legacy-env")
-}
-
 func TestManagerSQLiteSecretsKeyRequired(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv(secrets.EnvKeyName, "")
@@ -469,16 +324,6 @@ func rawSQLiteSpecialistSecrets(t *testing.T, db *sql.DB, userID int64, name str
 	return rawAPIKey, decodeSecretStringMap(t, rawHeaders)
 }
 
-func rawPostgresSpecialistSecrets(t *testing.T, pool *pgxpool.Pool, userID int64, name string) (string, map[string]string) {
-	t.Helper()
-	var rawAPIKey string
-	var rawHeaders []byte
-	if err := pool.QueryRow(context.Background(), `SELECT api_key, extra_headers FROM specialists WHERE user_id = $1 AND name = $2`, userID, name).Scan(&rawAPIKey, &rawHeaders); err != nil {
-		t.Fatalf("query raw specialist row: %v", err)
-	}
-	return rawAPIKey, decodeSecretStringMap(t, rawHeaders)
-}
-
 type rawMCPSecrets struct {
 	env               map[string]string
 	headers           map[string]string
@@ -495,20 +340,6 @@ func rawSQLiteMCPSecrets(t *testing.T, db *sql.DB, userID int64, name string) ra
 	if err := db.QueryRow(`
 SELECT env, headers, bearer_token, oauth_client_secret, oauth_access_token, oauth_refresh_token
 FROM mcp_servers WHERE user_id = ? AND name = ?`, userID, name).Scan(&env, &headers, &raw.bearerToken, &raw.oauthClientSecret, &raw.oauthAccessToken, &raw.oauthRefreshToken); err != nil {
-		t.Fatalf("query raw mcp row: %v", err)
-	}
-	raw.env = decodeSecretStringMap(t, env)
-	raw.headers = decodeSecretStringMap(t, headers)
-	return raw
-}
-
-func rawPostgresMCPSecrets(t *testing.T, pool *pgxpool.Pool, userID int64, name string) rawMCPSecrets {
-	t.Helper()
-	var raw rawMCPSecrets
-	var env, headers []byte
-	if err := pool.QueryRow(context.Background(), `
-SELECT env, headers, bearer_token, oauth_client_secret, oauth_access_token, oauth_refresh_token
-FROM mcp_servers WHERE user_id = $1 AND name = $2`, userID, name).Scan(&env, &headers, &raw.bearerToken, &raw.oauthClientSecret, &raw.oauthAccessToken, &raw.oauthRefreshToken); err != nil {
 		t.Fatalf("query raw mcp row: %v", err)
 	}
 	raw.env = decodeSecretStringMap(t, env)

@@ -32,20 +32,6 @@ func NewSQLitePlaygroundStore(ctx context.Context, db *sql.DB) (*PlaygroundStore
 	return store, nil
 }
 
-// NewPlaygroundStoreFromDSN constructs a new store using its own connection pool.
-func NewPlaygroundStoreFromDSN(ctx context.Context, dsn string) (*PlaygroundStore, error) {
-	pool, err := newPgPool(ctx, dsn)
-	if err != nil {
-		return nil, err
-	}
-	store, err := NewPlaygroundStore(ctx, pool)
-	if err != nil {
-		pool.Close()
-		return nil, err
-	}
-	return store, nil
-}
-
 func (s *PlaygroundStore) initSchema(ctx context.Context) error {
 	if s.db != nil {
 		return s.initSQLiteSchema(ctx)

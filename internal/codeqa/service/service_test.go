@@ -140,7 +140,9 @@ func TestServiceRunOptimizeCreatesCandidateArtifacts(t *testing.T) {
 }
 
 func newTestService(repo string, artifactDir string, providerResponse string) *Service {
-	executor := cli.NewExecutor(testExecConfig(60), repo, 128*1024)
+	// Each gate builds Go's test packages into its own empty cache, which can
+	// take about a minute on a busy CI runner.
+	executor := cli.NewExecutor(testExecConfig(300), repo, 128*1024)
 	runner := codeqa.NewCLICommandRunner(executor, []string{"go", "gofmt"})
 	return New(codeqa.Options{
 		ArtifactDir:            artifactDir,

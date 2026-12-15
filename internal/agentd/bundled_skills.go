@@ -12,12 +12,8 @@ import (
 
 // Only a legacy host publishing discovery can support the old control
 // skill. Fresh private profiles must never advertise a shell entry point.
-func installBundledSkills(home string, legacy bool) {
-	bundle := assets.DesktopSkills
-	if legacy {
-		bundle = assets.Skills
-	}
-	sub, err := fs.Sub(bundle, "skills")
+func installBundledSkills(home string) {
+	sub, err := fs.Sub(assets.Skills, "skills")
 	if err != nil {
 		log.Warn().Err(err).Msg("bundled_skills_fs_unavailable")
 		return

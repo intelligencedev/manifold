@@ -3,7 +3,6 @@ package agentd
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"testing"
 	"time"
 
@@ -41,7 +40,7 @@ func TestLocalDelegationUsesOnlyCallerScope(t *testing.T) {
 	registry := tools.NewRegistry()
 	local := &localDelegation{}
 	recorder := &localCallRecorder{}
-	registerSpecialistTools(&config.Config{}, &http.Client{}, local, registry, nil, nil)
+	registerSpecialistTools(&config.Config{}, local, registry, nil, nil)
 	parent := sandbox.WithProjectID(t.Context(), "project")
 	parent = sandbox.WithObjectiveID(parent, "objective")
 	parent = sandbox.WithSessionID(parent, "session")

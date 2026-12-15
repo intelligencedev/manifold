@@ -19,7 +19,6 @@ import (
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/gym"
 	"manifold/internal/config"
-	"manifold/internal/desktopdiscovery"
 	"manifold/internal/llm"
 	openaillm "manifold/internal/llm/openai"
 	"manifold/internal/persistence"
@@ -35,16 +34,19 @@ type proceduralCase struct {
 	project, value, gate, other, negative, check string
 }
 
-// Live pilots use the running desktop orchestrator, including its selected
-// provider and credentials. Leaving the model empty selects the desktop default.
+// Live pilots call the model named by MANIFOLD_PILOT_DECISIONS_ENDPOINT and
+// MANIFOLD_PILOT_DECISIONS_MODEL, the same destination the other pilots use.
 func pilotOrchestrator() llm.Provider {
 	if os.Getenv("MANIFOLD_PILOT_ORCHESTRATOR") != "1" {
 		return nil
 	}
-	resolver := desktopdiscovery.NewResolver(&http.Client{Timeout: 90 * time.Second})
-	client := resolver.Client()
+	client := &http.Client{Timeout: 90 * time.Second}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return openaillm.New(config.OpenAIConfig{BaseURL: resolver.BaseURL() + "/v1", API: "completions"}, client)
+	return openaillm.New(config.OpenAIConfig{
+		BaseURL: os.Getenv("MANIFOLD_PILOT_DECISIONS_ENDPOINT"),
+		Model:   os.Getenv("MANIFOLD_PILOT_DECISIONS_MODEL"),
+		API:     "completions",
+	}, client)
 }
 
 // Offline runs exercise the writer, database and execution oracle.

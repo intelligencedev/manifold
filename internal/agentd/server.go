@@ -35,11 +35,9 @@ type ServerOptions struct {
 	PrimaryCredentialStore PrimaryCredentialStore
 	ChooseLegacySettings   func() (string, error)
 	SingleUser             bool
-	// LegacyDiscovery is set only by a host still publishing a compatibility record.
-	LegacyDiscovery      bool
-	DesktopChrome        bool
-	DefaultDesktopChrome bool
-	MCPOAuthCompleted    func(serverID int64)
+	DesktopChrome          bool
+	DefaultDesktopChrome   bool
+	MCPOAuthCompleted      func(serverID int64)
 	// SandboxMode is an explicit launch override for the execution sandbox
 	// mode (enforced | permissive | off). Empty means "not supplied": the
 	// process then uses MANIFOLD_SANDBOX_MODE or exec.sandbox.mode. Like every
@@ -354,7 +352,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 	if homeErr != nil {
 		log.Debug().Err(homeErr).Msg("unable to create ~/.manifold")
 	} else {
-		installBundledSkills(home, !opts.SingleUser || opts.LegacyDiscovery)
+		installBundledSkills(home)
 	}
 
 	if keyPath := config.DefaultSecretsKeyPath(); keyPath != "" {

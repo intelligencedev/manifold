@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"manifold/internal/desktopdiscovery"
 	"manifold/internal/profile"
 )
 
@@ -73,7 +72,8 @@ func launchHelper(mode string) error {
 			if mode == "fail" {
 				return errors.New("injected startup failure")
 			}
-			if err := desktopdiscovery.Write("http://127.0.0.1:1", "owner-token"); err != nil {
+			// Stands in for state only the serving owner may write.
+			if err := os.WriteFile(ownerRecordPath(home), fmt.Appendf(nil, "%d\n", os.Getpid()), 0o600); err != nil {
 				return err
 			}
 			fmt.Println("starting")
@@ -88,7 +88,7 @@ func launchHelper(mode string) error {
 						return err
 					}
 				case "exit":
-					return desktopdiscovery.Remove()
+					return os.Remove(ownerRecordPath(home))
 				}
 				fmt.Println("ok")
 			}
@@ -183,9 +183,11 @@ func journalOwners(t *testing.T, home string) map[string]int {
 	return owners
 }
 
-func discoveryRecord(t *testing.T, home string) string {
+func ownerRecordPath(home string) string { return filepath.Join(home, ".manifold", "owner-record") }
+
+func ownerRecord(t *testing.T, home string) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(home, ".manifold", desktopdiscovery.DiscoveryFileName))
+	data, err := os.ReadFile(ownerRecordPath(home))
 	require.NoError(t, err)
 	return string(data)
 }
@@ -195,14 +197,14 @@ func TestLaunchDuringOwnerStartupIsRejected(t *testing.T) {
 	home := t.TempDir()
 	owner := startLaunch(t, home, "normal")
 	owner.expect("starting")
-	record := discoveryRecord(t, home)
+	record := ownerRecord(t, home)
 
 	second := startLaunch(t, home, "impatient")
 	require.Error(t, second.wait())
 	assert.Contains(t, second.stderr.String(), profile.ErrBusy.Error())
 
 	assert.Len(t, journalOwners(t, home), 1)
-	assert.Equal(t, record, discoveryRecord(t, home))
+	assert.Equal(t, record, ownerRecord(t, home))
 	owner.do("ready")
 }
 
@@ -221,19 +223,19 @@ func TestLaunchWhileServingForwardsOnlyDeepLink(t *testing.T) {
 	owner := startLaunch(t, home, "normal")
 	owner.expect("starting")
 	owner.do("ready")
-	record := discoveryRecord(t, home)
+	record := ownerRecord(t, home)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			second := startLaunch(t, home, "normal", tt.args...)
 			second.expect(tt.want)
 			require.NoError(t, second.wait())
 			assert.Len(t, journalOwners(t, home), 1)
-			assert.Equal(t, record, discoveryRecord(t, home))
+			assert.Equal(t, record, ownerRecord(t, home))
 		})
 	}
 	owner.send("exit")
 	require.NoError(t, owner.wait())
-	assert.NoFileExists(t, filepath.Join(home, ".manifold", desktopdiscovery.DiscoveryFileName))
+	assert.NoFileExists(t, ownerRecordPath(home))
 }
 
 func TestConcurrentLaunchesStartOneBackend(t *testing.T) {

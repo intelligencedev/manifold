@@ -37,22 +37,7 @@ func (l *localDelegation) register(reg tools.Registry) {
 
 func (t localTool) Name() string { return t.schema.Name() }
 
-func (t localTool) JSONSchema() map[string]any {
-	schema := t.schema.JSONSchema()
-	if t.Name() == "ask_agent" {
-		schema["description"] = "Ask another specialist in the current scope. Use list_active_specialists to discover valid targets."
-	}
-	params := schema["parameters"].(map[string]any)
-	props := params["properties"].(map[string]any)
-	for _, key := range []string{"session_id", "project_id", "objective_id", "room_id"} {
-		delete(props, key)
-	}
-	if t.Name() == "ask_agent" {
-		props["to"].(map[string]any)["description"] = "Specialist name from list_active_specialists."
-	}
-	props["timeout_ms"].(map[string]any)["description"] = "Optional timeout in milliseconds."
-	return schema
-}
+func (t localTool) JSONSchema() map[string]any { return t.schema.JSONSchema() }
 
 func (t localTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	if err := ctx.Err(); err != nil {

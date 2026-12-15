@@ -196,23 +196,27 @@ func TestSkillManifestConfinement(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(outside, "SKILL.md"))
 }
 
+// Earlier versions bundled manifold-api, a shell client for the private port.
+// Upgrading removes an unmodified copy and leaves an edited one to the user.
 func TestRetireOnlyOriginalControlSkill(t *testing.T) {
 	t.Parallel()
+	current, err := fs.Sub(assets.Skills, "skills")
+	require.NoError(t, err)
+	earlier := fstest.MapFS{
+		"manifold-api/SKILL.md":             {Data: []byte("discover the desktop port")},
+		"warpp-workflow-authoring/SKILL.md": {Data: []byte("older workflow guide")},
+	}
 	for _, edit := range []bool{false, true} {
 		dir := t.TempDir()
-		all, err := fs.Sub(assets.Skills, "skills")
-		require.NoError(t, err)
-		_, err = InstallBundledSkills(all, dir)
+		_, err := InstallBundledSkills(earlier, dir)
 		require.NoError(t, err)
 		file := filepath.Join(dir, "manifold-api", "SKILL.md")
 		require.FileExists(t, file)
 		if edit {
 			require.NoError(t, os.WriteFile(file, []byte("my instructions"), 0600))
 		}
-		next, err := fs.Sub(assets.DesktopSkills, "skills")
-		require.NoError(t, err)
 		for range 2 {
-			names, err := InstallBundledSkills(next, dir)
+			names, err := InstallBundledSkills(current, dir)
 			require.NoError(t, err)
 			require.Contains(t, names, "warpp-workflow-authoring")
 			require.NotContains(t, names, "manifold-api")

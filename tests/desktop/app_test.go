@@ -114,7 +114,7 @@ func fakeRelease(mode string) error {
 		return errors.New("cannot start")
 	}
 	if mode != "no-skills" {
-		skill := filepath.Join(dir, "skills", "manifold-api", "SKILL.md")
+		skill := filepath.Join(dir, "skills", "warpp-workflow-authoring", "SKILL.md")
 		if err := os.MkdirAll(filepath.Dir(skill), 0o700); err != nil {
 			return err
 		}

@@ -23,7 +23,6 @@
         @toggle-sidebar="toggleSidebar"
       >
         <template #actions>
-          <DesktopServerPort v-if="appHost === 'desktop'" />
           <Scratchpad />
           <button
             v-if="appHost === 'desktop'"
@@ -54,7 +53,6 @@ import { countWindowError } from "@/lib/windowHealth";
 import { computed, onBeforeUnmount, onErrorCaptured, onMounted, ref } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import AccountButton from "@/components/AccountButton.vue";
-import DesktopServerPort from "@/components/DesktopServerPort.vue";
 import Scratchpad from "@/components/Scratchpad.vue";
 import AppShell from "@/components/ui/AppShell.vue";
 import AppSidebar from "@/components/ui/AppSidebar.vue";

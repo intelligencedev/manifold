@@ -23,7 +23,6 @@ import (
 	"manifold/internal/desktop"
 	"manifold/internal/desktop/ui"
 	"manifold/internal/desktopauth"
-	"manifold/internal/desktopdiscovery"
 	"manifold/internal/egress"
 	"manifold/internal/profile"
 	"manifold/internal/signals"
@@ -106,14 +105,6 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 	if err := configureDesktopRuntime(); err != nil {
 		return err
 	}
-	backendURL := ""
-	if legacyDiscovery && !profile.Isolated() {
-		backendURL = desktopdiscovery.EnvOverride()
-	}
-	if backendURL != "" && opts.sandboxMode != "" {
-		return errors.New("--sandbox cannot change the sandbox mode of a remote backend at MANIFOLD_DESKTOP_BACKEND_URL; launch that backend with --sandbox instead")
-	}
-
 	h := &host{lock: lock, shell: newNativeShell(loadWindowState())}
 	h.navigation = desktop.NewDesktopNavigation(h.emit)
 	defer h.stop()
@@ -121,15 +112,11 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 	// older Manifold without the profile lock is still running.
 	h.app = application.New(h.options())
 
-	accessToken := ""
-	if backendURL == "" {
-		var err error
-		if accessToken, err = h.startBackend(opts); err != nil {
-			return h.recoverFrom(err)
-		}
-		backendURL = h.backend.URL()
+	accessToken, err := h.startBackend(opts)
+	if err != nil {
+		return h.recoverFrom(err)
 	}
-	if err := h.connect(backendURL, accessToken); err != nil {
+	if err := h.connect(h.backend.URL(), accessToken); err != nil {
 		return err
 	}
 
@@ -278,7 +265,6 @@ func (h *host) startBackend(opts serveOptions) (string, error) {
 		PrimaryCredentialStore: credentialStore,
 		ChooseLegacySettings:   func() (string, error) { return desktop.ChooseLegacySettings(h.app) },
 		SingleUser:             true,
-		LegacyDiscovery:        legacyDiscovery && !profile.Isolated(),
 		DesktopChrome:          opts.chrome,
 		DefaultDesktopChrome:   opts.chromeDefault,
 		SandboxMode:            opts.sandboxMode,
@@ -289,13 +275,7 @@ func (h *host) startBackend(opts serveOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The desktop engine never consumes discovery. Retain publication only
-	// for legacy clients until the installed cutover has been exercised.
-	if legacyDiscovery && !profile.Isolated() {
-		if err := desktopdiscovery.Write(h.backend.URL(), accessToken); err != nil {
-			log.Printf("desktop discovery write failed: %v", err)
-		}
-	}
+	removeRetiredDiscovery()
 	return accessToken, nil
 }
 
@@ -357,15 +337,25 @@ func (h *host) stop() {
 		if h.backend == nil {
 			return
 		}
-		if legacyDiscovery && !profile.Isolated() {
-			if err := desktopdiscovery.Remove(); err != nil {
-				log.Printf("remove desktop discovery: %v", err)
-			}
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := h.backend.Shutdown(ctx); err != nil {
 			log.Printf("shutdown Manifold backend: %v", err)
 		}
 	})
+}
+
+// retiredDiscoveryFile is where earlier versions published the private port
+// and token for outside clients. This version publishes nothing. The profile
+// lock is held, so a record left there belongs to a stopped process.
+const retiredDiscoveryFile = "desktop-api.json"
+
+func removeRetiredDiscovery() {
+	dir, err := profile.Directory()
+	if err != nil {
+		return
+	}
+	if err := os.Remove(filepath.Join(dir, retiredDiscoveryFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("remove retired discovery record: %v", err)
+	}
 }

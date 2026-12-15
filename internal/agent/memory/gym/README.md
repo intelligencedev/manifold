@@ -108,7 +108,7 @@ invariant; it skips only when no deployment config exists (e.g. CI).
 
 Run `go test -tags memorypilot -count=1 ./internal/agentd -run '^TestProceduralTransfer$'` from the repository root for the offline writer, persistence, visibility and executable-fixture checks. The integration test lives in agentd so it can use the production Zero-Mem service, engine episode recorder and final provider messages together. It requires Git, Make and standard POSIX utilities.
 
-For live scoring, start Manifold Desktop and set `MANIFOLD_PILOT_ORCHESTRATOR=1` to use its configured default orchestrator. Set `MANIFOLD_PILOT_DECISIONS_ENDPOINT` and `MANIFOLD_PILOT_DECISIONS_MODEL` to the configured Decisions destination. Use synthetic fixture history only. From the repository root run:
+For live scoring, set `MANIFOLD_PILOT_DECISIONS_ENDPOINT` to an OpenAI-compatible base URL and `MANIFOLD_PILOT_DECISIONS_MODEL` to its model. `MANIFOLD_PILOT_ORCHESTRATOR=1` also sends the reader turns to that model. The app no longer publishes a port for outside clients. Use synthetic fixture history only. From the repository root run:
 
 ```sh
 go test -tags memorypilot -v -timeout=60m -count=1 ./internal/agentd -run '^TestProceduralTransfer$' > pilot.log

@@ -120,7 +120,7 @@ func buildDatabaseDeps(ctx context.Context, cfg *config.Config, httpClient *http
 	if err != nil {
 		return appStartupDeps{}, err
 	}
-	routing := initAppRouting(ctx, cfg, httpClient, accessToken, mgr, tooling)
+	routing := initAppRouting(ctx, cfg, httpClient, mgr, tooling)
 	return appStartupDeps{
 		httpClient:      httpClient,
 		llm:             llm,

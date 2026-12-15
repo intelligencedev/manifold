@@ -5,6 +5,7 @@ import (
 	"manifold/internal/desktopauth"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -104,85 +105,29 @@ func TestNewHandlerInjectsDesktopToken(t *testing.T) {
 	}
 }
 
-func TestNewHandlerReportsBackendPort(t *testing.T) {
+// The window has no reason to know where the private runtime listens, so the
+// handler no longer answers the old runtime-port route itself.
+func TestNewHandlerDoesNotDiscloseBackendPort(t *testing.T) {
 	t.Parallel()
 
-	handler, err := NewHandler(Options{BackendURL: "http://127.0.0.1:54321"})
+	backend := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(backend.Close)
+	handler, err := NewHandler(Options{BackendURL: backend.URL})
 	if err != nil {
 		t.Fatalf("NewHandler() error = %v", err)
 	}
 	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, runtimeInfoPath, nil))
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/desktop/runtime", nil))
 
-	if response.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusNotFound)
 	}
-	if got, want := response.Header().Get("Content-Type"), "application/json"; got != want {
-		t.Fatalf("Content-Type = %q, want %q", got, want)
-	}
-	if got, want := strings.TrimSpace(response.Body.String()), `{"host":"127.0.0.1","port":"54321"}`; got != want {
-		t.Fatalf("body = %q, want %q", got, want)
-	}
-}
-
-func TestNewHandlerReportsDefaultBackendPort(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		backendURL string
-		port       string
-	}{
-		{backendURL: "http://manifold.example", port: "80"},
-		{backendURL: "https://manifold.example", port: "443"},
-	}
-	for _, test := range tests {
-		test := test
-		t.Run(test.backendURL, func(t *testing.T) {
-			t.Parallel()
-			handler, err := NewHandler(Options{BackendURL: test.backendURL})
-			if err != nil {
-				t.Fatalf("NewHandler() error = %v", err)
-			}
-			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, runtimeInfoPath, nil))
-
-			if got, want := strings.TrimSpace(response.Body.String()), `{"host":"manifold.example","port":"`+test.port+`"}`; got != want {
-				t.Fatalf("body = %q, want %q", got, want)
-			}
-		})
-	}
-}
-
-func TestNewHandlerReportsIPv6BackendHost(t *testing.T) {
-	t.Parallel()
-
-	handler, err := NewHandler(Options{BackendURL: "http://[::1]:54321"})
+	target, err := url.Parse(backend.URL)
 	if err != nil {
-		t.Fatalf("NewHandler() error = %v", err)
+		t.Fatal(err)
 	}
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, runtimeInfoPath, nil))
-
-	if got, want := strings.TrimSpace(response.Body.String()), `{"host":"::1","port":"54321"}`; got != want {
-		t.Fatalf("body = %q, want %q", got, want)
-	}
-}
-
-func TestNewHandlerRejectsRuntimeInfoWrites(t *testing.T) {
-	t.Parallel()
-
-	handler, err := NewHandler(Options{BackendURL: "http://127.0.0.1:54321"})
-	if err != nil {
-		t.Fatalf("NewHandler() error = %v", err)
-	}
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, runtimeInfoPath, nil))
-
-	if response.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("status = %d, want %d", response.Code, http.StatusMethodNotAllowed)
-	}
-	if got, want := response.Header().Get("Allow"), http.MethodGet; got != want {
-		t.Fatalf("Allow = %q, want %q", got, want)
+	if strings.Contains(response.Body.String(), target.Port()) {
+		t.Fatalf("body %q discloses the backend port", response.Body.String())
 	}
 }
 

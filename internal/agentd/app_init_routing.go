@@ -31,7 +31,7 @@ type appRouting struct {
 	agentCallTool    *agenttools.AgentCallTool
 }
 
-func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Client, accessToken string, mgr databases.Manager, tooling appTooling) appRouting {
+func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Client, mgr databases.Manager, tooling appTooling) appRouting {
 	mcpPool := mcpclient.NewMCPServerPool(cfg)
 	wsMgr := workspaces.NewManager(cfg, workspaces.Callbacks{
 		Checkout: mcpPool.OnWorkspaceCheckout,
@@ -49,11 +49,8 @@ func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	specReg.SetPromptOverrides(promptInstructionOverrides(cfg))
 	specReg.SetRequestInfoEnabled(config.RequestInfoEnabled(cfg.RequestInfoEnabled))
 	specReg.SetSandboxMode(cfg.Exec.Sandbox.EffectiveMode())
-	var local *localDelegation
-	if accessToken != "" {
-		local = &localDelegation{}
-	}
-	agentCallTool := registerSpecialistTools(cfg, httpClient, local, tooling.registry, specReg, wsMgr)
+	local := &localDelegation{}
+	agentCallTool := registerSpecialistTools(cfg, local, tooling.registry, specReg, wsMgr)
 
 	mcpMgr := registerSharedMCPServers(ctx, cfg, mgr, tooling.baseRegistry)
 	initMCPPool(ctx, mcpPool, tooling.baseRegistry)
@@ -71,7 +68,7 @@ func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	}
 }
 
-func registerSpecialistTools(cfg *config.Config, httpClient *http.Client, local *localDelegation, toolRegistry tools.Registry, specReg *specialists.Registry, wsMgr workspaces.WorkspaceManager) *agenttools.AgentCallTool {
+func registerSpecialistTools(cfg *config.Config, local *localDelegation, toolRegistry tools.Registry, specReg *specialists.Registry, wsMgr workspaces.WorkspaceManager) *agenttools.AgentCallTool {
 	agentCallTool := agenttools.NewAgentCallTool(toolRegistry, specReg, wsMgr)
 	agentCallTool.SetDefaultMaxSteps(cfg.MaxSteps)
 	agentCallTool.SetDefaultTimeoutSeconds(cfg.AgentRunTimeoutSeconds)
@@ -80,12 +77,7 @@ func registerSpecialistTools(cfg *config.Config, httpClient *http.Client, local 
 	agentCallTool.SetToolOutputTokenLimit(cfg.ToolOutputTokenLimit)
 	toolRegistry.Register(agentCallTool)
 
-	if local != nil {
-		local.register(toolRegistry)
-	} else {
-		toolRegistry.Register(agenttools.NewAskAgentTool(httpClient, "", cfg.AgentRunTimeoutSeconds))
-		toolRegistry.Register(agenttools.NewDelegateToTeamTool(httpClient, "", 0))
-	}
+	local.register(toolRegistry)
 
 	// The server-wide registry is the fallback lister. Per-user and per-team
 	// runs overlay a scoped instance of the same tool, which wins on dispatch.

@@ -24,13 +24,6 @@ type inputRequestBroker struct {
 	pending map[string]*pendingInputRequest
 }
 
-type pendingInputRequestSnapshot struct {
-	Request inputrequest.Request `json:"request"`
-	Session string               `json:"session_id,omitempty"`
-	RunID   string               `json:"run_id,omitempty"`
-	UserID  *int64               `json:"-"`
-}
-
 type pendingInputRequest struct {
 	request  inputrequest.Request
 	session  string
@@ -172,22 +165,6 @@ func (b *inputRequestBroker) cancel(requestID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.pending, id)
-}
-
-func (b *inputRequestBroker) list(userID *int64) []pendingInputRequestSnapshot {
-	if b == nil {
-		return nil
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	out := make([]pendingInputRequestSnapshot, 0, len(b.pending))
-	for _, pending := range b.pending {
-		if !sameInputRequestUser(pending.userID, userID) {
-			continue
-		}
-		out = append(out, pendingInputRequestSnapshot{Request: pending.request, Session: pending.session, RunID: pending.runID, UserID: cloneInputRequestUserID(pending.userID)})
-	}
-	return out
 }
 
 func inputRequestEventPayload(req inputrequest.Request, sessionID, runID string) map[string]any {

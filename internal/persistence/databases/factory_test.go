@@ -148,9 +148,6 @@ func TestManagerOwnsDatabaseUntilClosed(t *testing.T) {
 	m, err := NewManager(t.Context(), config.DBConfig{SQLite: config.SQLiteConfig{Path: filepath.Join(t.TempDir(), "manifold.db")}})
 	require.NoError(t, err)
 
-	m.Playground.Close()
-	require.NoError(t, m.SQLite.Ping(), "a store must not close the database it shares")
-
 	m.Close()
 	assert.ErrorContains(t, m.SQLite.Ping(), "database is closed")
 	assert.NotPanics(t, m.Close)

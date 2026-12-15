@@ -8,7 +8,7 @@ import (
 
 func TestSpecialistCredentialScope(t *testing.T) {
 	for name, store := range map[string]persistence.SpecialistsStore{
-		"memory": NewSpecialistsStore(nil),
+		"memory": NewMemorySpecialistsStore(),
 		"sqlite": NewSQLiteSpecialistsStoreWithCodec(openTestSQLite(t), testDatabaseSecretsCodec(t)),
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -16,7 +16,7 @@ func (s *PlaygroundStore) CreatePrompt(ctx context.Context, prompt registry.Prom
 	uid := userIDFromContext(ctx)
 	_, err = s.exec(ctx, `INSERT INTO playground_prompts (id, user_id, payload) VALUES ($1, $2, $3)`, prompt.ID, uid, data)
 	if err != nil {
-		if isPGConstraint(err) {
+		if isConstraintViolation(err) {
 			return registry.Prompt{}, registry.ErrPromptExists
 		}
 		return registry.Prompt{}, err

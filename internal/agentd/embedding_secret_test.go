@@ -16,7 +16,7 @@ import (
 
 func newTestSecretsStore(t *testing.T, name, value string) persist.NamedSecretsStore {
 	t.Helper()
-	store := databases.NewNamedSecretsStore(nil)
+	store := databases.NewMemoryNamedSecretsStore()
 	ctx := context.Background()
 	if err := store.Init(ctx); err != nil {
 		t.Fatalf("init secrets store: %v", err)

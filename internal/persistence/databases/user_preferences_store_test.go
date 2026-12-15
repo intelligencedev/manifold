@@ -6,7 +6,7 @@ import (
 )
 
 func TestMemUserPreferencesStore_GetEmpty(t *testing.T) {
-	store := NewUserPreferencesStore(nil)
+	store := NewMemoryUserPreferencesStore()
 	ctx := context.Background()
 
 	prefs, err := store.Get(ctx, 123)
@@ -22,7 +22,7 @@ func TestMemUserPreferencesStore_GetEmpty(t *testing.T) {
 }
 
 func TestMemUserPreferencesStore_SetAndGet(t *testing.T) {
-	store := NewUserPreferencesStore(nil)
+	store := NewMemoryUserPreferencesStore()
 	ctx := context.Background()
 
 	err := store.SetActiveProject(ctx, 42, "project-abc")
@@ -46,7 +46,7 @@ func TestMemUserPreferencesStore_SetAndGet(t *testing.T) {
 }
 
 func TestMemUserPreferencesStore_UpdateProject(t *testing.T) {
-	store := NewUserPreferencesStore(nil)
+	store := NewMemoryUserPreferencesStore()
 	ctx := context.Background()
 
 	_ = store.SetActiveProject(ctx, 1, "proj-1")
@@ -59,7 +59,7 @@ func TestMemUserPreferencesStore_UpdateProject(t *testing.T) {
 }
 
 func TestMemUserPreferencesStore_ClearProject(t *testing.T) {
-	store := NewUserPreferencesStore(nil)
+	store := NewMemoryUserPreferencesStore()
 	ctx := context.Background()
 
 	_ = store.SetActiveProject(ctx, 1, "proj-1")
@@ -72,7 +72,7 @@ func TestMemUserPreferencesStore_ClearProject(t *testing.T) {
 }
 
 func TestMemUserPreferencesStore_MultiUser(t *testing.T) {
-	store := NewUserPreferencesStore(nil)
+	store := NewMemoryUserPreferencesStore()
 	ctx := context.Background()
 
 	_ = store.SetActiveProject(ctx, 1, "user1-proj")

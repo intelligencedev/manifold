@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"manifold/internal/playground/dataset"
 	"sort"
-
-	"github.com/jackc/pgx/v5"
 )
 
 func (s *PlaygroundStore) CreateDataset(ctx context.Context, ds dataset.Dataset) (dataset.Dataset, error) {
@@ -74,45 +72,7 @@ func (s *PlaygroundStore) ListDatasets(ctx context.Context) ([]dataset.Dataset, 
 
 // CreateSnapshot stores snapshot metadata and rows.
 func (s *PlaygroundStore) CreateSnapshot(ctx context.Context, snapshot dataset.Snapshot, rows []dataset.Row) (dataset.Snapshot, error) {
-	if s.db != nil {
-		return s.createSQLiteSnapshot(ctx, snapshot, rows)
-	}
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return dataset.Snapshot{}, err
-	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback(ctx)
-		}
-	}()
-
-	meta, err := json.Marshal(snapshot)
-	if err != nil {
-		return dataset.Snapshot{}, err
-	}
-	uid := userIDFromContext(ctx)
-	if _, err = tx.Exec(ctx, `INSERT INTO playground_snapshots (dataset_id,id,created_at,user_id,payload) VALUES ($1,$2,$3,$4,$5)
-		ON CONFLICT (dataset_id, id) DO UPDATE SET created_at=EXCLUDED.created_at, payload=EXCLUDED.payload`, snapshot.DatasetID, snapshot.ID, snapshot.CreatedAt.UTC(), uid, meta); err != nil {
-		return dataset.Snapshot{}, err
-	}
-	if _, err = tx.Exec(ctx, `DELETE FROM playground_rows WHERE dataset_id=$1 AND snapshot_id=$2 AND user_id=$3`, snapshot.DatasetID, snapshot.ID, uid); err != nil {
-		return dataset.Snapshot{}, err
-	}
-	for _, row := range rows {
-		payload, mErr := json.Marshal(row)
-		if mErr != nil {
-			err = mErr
-			return dataset.Snapshot{}, err
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO playground_rows (dataset_id,snapshot_id,row_id,user_id,payload) VALUES ($1,$2,$3,$4,$5)`, snapshot.DatasetID, snapshot.ID, row.ID, uid, payload); err != nil {
-			return dataset.Snapshot{}, err
-		}
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return dataset.Snapshot{}, err
-	}
-	return snapshot, nil
+	return s.createSQLiteSnapshot(ctx, snapshot, rows)
 }
 
 // ListSnapshotRows returns rows for a snapshot ordered by row_id.

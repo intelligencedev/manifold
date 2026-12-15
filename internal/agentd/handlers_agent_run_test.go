@@ -370,7 +370,7 @@ func TestAgentRunHandlerSSEPromptsForUnmatchedCommandApproval(t *testing.T) {
 	a.engine.MaxSteps = 2
 	a.cliExecutor = executor
 	a.inputRequests = newInputRequestBroker()
-	a.commandPolicyStore = databases.NewCommandPolicyStore(nil)
+	a.commandPolicyStore = databases.NewMemoryCommandPolicyStore()
 	if err := a.commandPolicyStore.Init(context.Background()); err != nil {
 		t.Fatalf("init command policy store: %v", err)
 	}

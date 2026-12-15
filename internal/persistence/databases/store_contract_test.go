@@ -25,7 +25,7 @@ func TestNamedSecretStoresAgree(t *testing.T) {
 	codec, err := secrets.NewCodec([]byte("contract-test-key-00000000000000"))
 	require.NoError(t, err)
 	for name, store := range map[string]persistence.NamedSecretsStore{
-		"memory": NewNamedSecretsStore(nil),
+		"memory": NewMemoryNamedSecretsStore(),
 		"sqlite": NewSQLiteNamedSecretsStoreWithCodec(openTestSQLite(t), codec),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -341,7 +341,7 @@ func TestLLMRequestAccessFollowsTheSession(t *testing.T) {
 func TestSpecialistTeamStoresAgree(t *testing.T) {
 	t.Parallel()
 	for name, store := range map[string]persistence.SpecialistTeamsStore{
-		"memory": NewSpecialistTeamsStore(nil), "sqlite": NewSQLiteSpecialistTeamsStore(openTestSQLite(t)),
+		"memory": NewMemorySpecialistTeamsStore(), "sqlite": NewSQLiteSpecialistTeamsStore(openTestSQLite(t)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
@@ -385,7 +385,7 @@ func TestSpecialistTeamStoresAgree(t *testing.T) {
 func TestPulseStoresAgree(t *testing.T) {
 	t.Parallel()
 	for name, store := range map[string]persistence.PulseStore{
-		"memory": NewPulseStore(nil), "sqlite": NewSQLitePulseStore(openTestSQLite(t)),
+		"memory": NewMemoryPulseStore(), "sqlite": NewSQLitePulseStore(openTestSQLite(t)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()

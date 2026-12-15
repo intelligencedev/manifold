@@ -87,7 +87,7 @@ func TestPlaygroundSpecialistRunnerUsesToolsAndIsolatedProjectContext(t *testing
 		EnableTools: true,
 		System:      "Use tools when useful.",
 	}}
-	specStore := databases.NewSpecialistsStore(nil)
+	specStore := databases.NewMemorySpecialistsStore()
 	_, err := specStore.Upsert(context.Background(), systemUserID, persistence.Specialist{
 		Name:        "runner",
 		Provider:    "openai",

@@ -53,7 +53,7 @@ func TestCleanupEphemeralChatSessionRemovesOnlyTemporaryProject(t *testing.T) {
 			require.NoError(t, err)
 			_, err = store.SetSessionProject(ctx, &owner, "session", project.ID)
 			require.NoError(t, err)
-			policyStore := databases.NewCommandPolicyStore(nil)
+			policyStore := databases.NewMemoryCommandPolicyStore()
 			require.NoError(t, policyStore.SetSessionAllowAll(ctx, owner, "session", true))
 			a := &app{chatStore: store, projectsService: service, commandPolicyStore: policyStore}
 			otherOwner := int64(43)

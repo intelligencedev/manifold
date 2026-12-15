@@ -49,7 +49,7 @@ func TestCommandPolicyApprovalPersistsToDBAndUpdatesLivePolicy(t *testing.T) {
 	t.Cleanup(func() {
 		_ = terminalManager.Close()
 	})
-	store := databases.NewCommandPolicyStore(nil)
+	store := databases.NewMemoryCommandPolicyStore()
 	if err := store.Init(context.Background()); err != nil {
 		t.Fatalf("init command policy store: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestCommandPolicyApprovalPersistsToDBAndUpdatesLivePolicy(t *testing.T) {
 }
 
 func TestInitializeCommandPolicySeedsDBOnce(t *testing.T) {
-	store := databases.NewCommandPolicyStore(nil)
+	store := databases.NewMemoryCommandPolicyStore()
 	if err := store.Init(context.Background()); err != nil {
 		t.Fatalf("init command policy store: %v", err)
 	}

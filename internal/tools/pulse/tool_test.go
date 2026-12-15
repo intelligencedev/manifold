@@ -15,7 +15,7 @@ import (
 func TestToolUpsertListAndDeleteTask(t *testing.T) {
 	t.Parallel()
 
-	store := databases.NewPulseStore(nil)
+	store := databases.NewMemoryPulseStore()
 	tool := &Tool{store: store, service: pulsecore.NewService()}
 	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "manibot")
 
@@ -77,7 +77,7 @@ func TestToolUpsertListAndDeleteTask(t *testing.T) {
 func TestToolEnableDisableAndSetInterval(t *testing.T) {
 	t.Parallel()
 
-	store := databases.NewPulseStore(nil)
+	store := databases.NewMemoryPulseStore()
 	tool := &Tool{store: store, service: pulsecore.NewService()}
 	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "manibot")
 
@@ -129,7 +129,7 @@ func TestToolEnableDisableAndSetInterval(t *testing.T) {
 func TestToolUpsertTaskWithDailyTimeSchedule(t *testing.T) {
 	t.Parallel()
 
-	store := databases.NewPulseStore(nil)
+	store := databases.NewMemoryPulseStore()
 	tool := &Tool{store: store, service: pulsecore.NewService()}
 	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "bot")
 
@@ -156,7 +156,7 @@ func TestToolUpsertTaskWithDailyTimeSchedule(t *testing.T) {
 func TestToolSetScheduleToOnceAt(t *testing.T) {
 	t.Parallel()
 
-	store := databases.NewPulseStore(nil)
+	store := databases.NewMemoryPulseStore()
 	tool := &Tool{store: store, service: pulsecore.NewService()}
 	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "bot")
 	created := createTestTask(t, tool, ctx)
@@ -183,7 +183,7 @@ func TestToolSetScheduleToOnceAt(t *testing.T) {
 func TestToolRejectsConflictingScheduleFields(t *testing.T) {
 	t.Parallel()
 
-	store := databases.NewPulseStore(nil)
+	store := databases.NewMemoryPulseStore()
 	tool := &Tool{store: store, service: pulsecore.NewService()}
 	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "bot")
 
@@ -211,7 +211,7 @@ func TestToolRejectsConflictingScheduleFields(t *testing.T) {
 func TestToolClearClaim(t *testing.T) {
 	t.Parallel()
 
-	store := databases.NewPulseStore(nil)
+	store := databases.NewMemoryPulseStore()
 	tool := &Tool{store: store, service: pulsecore.NewService()}
 	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "manibot")
 
@@ -251,7 +251,7 @@ func TestToolClearClaim(t *testing.T) {
 func TestToolConfigureRoomPreservesProjectWhenOmitted(t *testing.T) {
 	t.Parallel()
 
-	store := databases.NewPulseStore(nil)
+	store := databases.NewMemoryPulseStore()
 	tool := &Tool{store: store, service: pulsecore.NewService()}
 	ctx := sandbox.WithProjectID(sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "manibot"), "project-123")
 
@@ -287,7 +287,7 @@ func TestToolConfigureRoomPreservesProjectWhenOmitted(t *testing.T) {
 func TestToolConfigureRoomRejectsMismatchedProject(t *testing.T) {
 	t.Parallel()
 
-	store := databases.NewPulseStore(nil)
+	store := databases.NewMemoryPulseStore()
 	tool := &Tool{store: store, service: pulsecore.NewService()}
 	ctx := sandbox.WithProjectID(sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "manibot"), "project-123")
 
@@ -337,7 +337,7 @@ func createTestTask(t *testing.T, tool *Tool, ctx context.Context) persistence.P
 func TestToolCanAssignTaskToAnotherBot(t *testing.T) {
 	t.Parallel()
 
-	store := databases.NewPulseStore(nil)
+	store := databases.NewMemoryPulseStore()
 	tool := &Tool{store: store, service: pulsecore.NewService()}
 	ctx := sandbox.WithRouteTarget(sandbox.WithRoomID(context.Background(), "local"), "gpt-bot")
 

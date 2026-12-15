@@ -6,8 +6,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"manifold/internal/playground"
 	"manifold/internal/playground/experiment"
 )
@@ -99,27 +97,7 @@ func (s *PlaygroundStore) UpdateRunStatus(ctx context.Context, id string, status
 
 // AppendResults persists run results.
 func (s *PlaygroundStore) AppendResults(ctx context.Context, runID string, results []playground.RunResult) error {
-	if s.db != nil {
-		return s.appendSQLiteResults(ctx, runID, results)
-	}
-	batch := &pgx.Batch{}
-	uid := userIDFromContext(ctx)
-	for _, res := range results {
-		payload, err := json.Marshal(res)
-		if err != nil {
-			return err
-		}
-		batch.Queue(`INSERT INTO playground_run_results (id, run_id, user_id, payload) VALUES ($1,$2,$3,$4)
-			ON CONFLICT (id) DO UPDATE SET run_id=EXCLUDED.run_id, payload=EXCLUDED.payload`, res.ID, runID, uid, payload)
-	}
-	br := s.pool.SendBatch(ctx, batch)
-	for range results {
-		if _, err := br.Exec(); err != nil {
-			_ = br.Close()
-			return err
-		}
-	}
-	return br.Close()
+	return s.appendSQLiteResults(ctx, runID, results)
 }
 
 // ListRuns returns runs for an experiment ordered by creation time.

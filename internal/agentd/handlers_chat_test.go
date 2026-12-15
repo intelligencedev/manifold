@@ -281,7 +281,7 @@ func TestDeleteChatSessionDeletesCommandPolicyOverride(t *testing.T) {
 	if _, err := chatStore.EnsureSession(ctx, nil, "sess-policy-delete", "Chat"); err != nil {
 		t.Fatalf("EnsureSession: %v", err)
 	}
-	commandPolicyStore := databases.NewCommandPolicyStore(nil)
+	commandPolicyStore := databases.NewMemoryCommandPolicyStore()
 	if err := commandPolicyStore.Init(ctx); err != nil {
 		t.Fatalf("init command policy store: %v", err)
 	}
@@ -312,7 +312,7 @@ func TestPatchChatSessionCommandPolicyAllowAll(t *testing.T) {
 	if _, err := chatStore.EnsureSession(ctx, nil, "sess-policy-patch", "Chat"); err != nil {
 		t.Fatalf("EnsureSession: %v", err)
 	}
-	commandPolicyStore := databases.NewCommandPolicyStore(nil)
+	commandPolicyStore := databases.NewMemoryCommandPolicyStore()
 	if err := commandPolicyStore.Init(ctx); err != nil {
 		t.Fatalf("init command policy store: %v", err)
 	}

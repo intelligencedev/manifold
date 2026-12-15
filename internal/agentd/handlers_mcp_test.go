@@ -98,7 +98,7 @@ func jsonArrayContainsString(values []any, want string) bool {
 
 // TestMCPCreateAndList verifies basic create + list behaviour.
 func TestMCPCreateAndList(t *testing.T) {
-	store := databases.NewMCPStore(nil) // in-memory
+	store := databases.NewMemoryMCPStore() // in-memory
 	// Pre-init not required for mem store
 	client := newTestHTTPClient(func(r *http.Request) *http.Response {
 		return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader(""))}
@@ -143,7 +143,7 @@ func TestMCPCreateAndList(t *testing.T) {
 
 // TestMCPOAuthStartDynamicRegistration exercises the start handler performing dynamic registration.
 func TestMCPOAuthStartDynamicRegistration(t *testing.T) {
-	store := databases.NewMCPStore(nil)
+	store := databases.NewMemoryMCPStore()
 	// Insert server without client id
 	srv, err := store.Upsert(context.Background(), 0, persist.MCPServer{Name: "dyn", URL: "https://resource.example/data"})
 	if err != nil {
@@ -218,7 +218,7 @@ func TestMCPOAuthStartDynamicRegistration(t *testing.T) {
 }
 
 func TestMCPOAuthStartReregistersConfigDynamicClient(t *testing.T) {
-	store := databases.NewMCPStore(nil)
+	store := databases.NewMemoryMCPStore()
 	srv, err := store.Upsert(context.Background(), 0, persist.MCPServer{Name: "recfut", URL: "https://resource.example/data", OAuthClientID: "old-client"})
 	if err != nil {
 		t.Fatalf("upsert: %v", err)
@@ -267,7 +267,7 @@ func TestMCPOAuthStartReregistersConfigDynamicClient(t *testing.T) {
 }
 
 func TestMCPOAuthStartIgnoresResourceServerIdentifierAudience(t *testing.T) {
-	store := databases.NewMCPStore(nil)
+	store := databases.NewMemoryMCPStore()
 	srv, err := store.Upsert(context.Background(), 0, persist.MCPServer{Name: "auth0", URL: "https://resource.example/data/", OAuthClientID: "cid123"})
 	if err != nil {
 		t.Fatalf("upsert: %v", err)
@@ -311,7 +311,7 @@ func TestMCPOAuthStartIgnoresResourceServerIdentifierAudience(t *testing.T) {
 
 // TestMCPOAuthCallbackTokenExchange simulates completing OAuth code flow.
 func TestMCPOAuthCallbackTokenExchange(t *testing.T) {
-	store := databases.NewMCPStore(nil)
+	store := databases.NewMemoryMCPStore()
 	// Persist server with client id from prior registration
 	srv, _ := store.Upsert(context.Background(), 0, persist.MCPServer{Name: "cb", URL: "https://resource.example/data", OAuthClientID: "cid123"})
 
@@ -415,7 +415,7 @@ func TestMCPOAuthCallbackTokenExchange(t *testing.T) {
 }
 
 func TestMCPOAuthCallbackUsesResourceFromStateCookie(t *testing.T) {
-	store := databases.NewMCPStore(nil)
+	store := databases.NewMemoryMCPStore()
 	t.Setenv("MCP_OAUTH_CLIENT_ID", "cid123")
 
 	transport := func(r *http.Request) *http.Response {
@@ -464,7 +464,7 @@ func TestMCPOAuthCallbackUsesResourceFromStateCookie(t *testing.T) {
 }
 
 func TestMCPOAuthOverlappingStartsDoNotOverwriteState(t *testing.T) {
-	store := databases.NewMCPStore(nil)
+	store := databases.NewMemoryMCPStore()
 	srv, _ := store.Upsert(context.Background(), 0, persist.MCPServer{Name: "cb", URL: "https://resource.example/data", OAuthClientID: "cid123"})
 
 	transport := func(r *http.Request) *http.Response {
@@ -527,7 +527,7 @@ func TestMCPOAuthOverlappingStartsDoNotOverwriteState(t *testing.T) {
 
 // TestMCPOAuthTokenRefresh tests the token refresh functionality when tokens are expired.
 func TestMCPOAuthTokenRefresh(t *testing.T) {
-	store := databases.NewMCPStore(nil)
+	store := databases.NewMemoryMCPStore()
 	// Create server with expired token and refresh token
 	expiredTime := time.Now().Add(-1 * time.Hour) // Expired 1 hour ago
 	srv, _ := store.Upsert(context.Background(), 0, persist.MCPServer{
@@ -604,7 +604,7 @@ func TestMCPOAuthTokenRefresh(t *testing.T) {
 
 // TestMCPOAuthTokenRefreshNoRefreshToken tests that re-auth is required when no refresh token exists.
 func TestMCPOAuthTokenRefreshNoRefreshToken(t *testing.T) {
-	store := databases.NewMCPStore(nil)
+	store := databases.NewMemoryMCPStore()
 	// Create server with expired token but NO refresh token
 	expiredTime := time.Now().Add(-1 * time.Hour)
 	srv, _ := store.Upsert(context.Background(), 0, persist.MCPServer{
@@ -632,7 +632,7 @@ func TestMCPOAuthTokenRefreshNoRefreshToken(t *testing.T) {
 
 // TestMCPOAuthTokenValidNotExpired tests that valid tokens are not refreshed.
 func TestMCPOAuthTokenValidNotExpired(t *testing.T) {
-	store := databases.NewMCPStore(nil)
+	store := databases.NewMemoryMCPStore()
 	// Create server with valid token (expires in 1 hour)
 	validExpiry := time.Now().Add(1 * time.Hour)
 	srv, _ := store.Upsert(context.Background(), 0, persist.MCPServer{
@@ -669,7 +669,7 @@ func TestMCPOAuthTokenValidNotExpired(t *testing.T) {
 
 // TestMCPOAuthTokenRefreshFails tests behavior when refresh request fails.
 func TestMCPOAuthTokenRefreshFails(t *testing.T) {
-	store := databases.NewMCPStore(nil)
+	store := databases.NewMemoryMCPStore()
 	expiredTime := time.Now().Add(-1 * time.Hour)
 	srv, _ := store.Upsert(context.Background(), 0, persist.MCPServer{
 		Name:              "refresh-fail-test",

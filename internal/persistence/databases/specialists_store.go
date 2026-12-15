@@ -4,25 +4,7 @@ import (
 	"encoding/json"
 
 	"manifold/internal/persistence"
-	"manifold/internal/secrets"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-// NewSpecialistsStore returns a Postgres-backed store if a pool is provided, otherwise an in-memory store.
-func NewSpecialistsStore(pool *pgxpool.Pool) persistence.SpecialistsStore {
-	if pool == nil {
-		return &memSpecStore{m: map[int64]map[string]persistence.Specialist{}}
-	}
-	return &pgSpecStore{pool: pool}
-}
-
-func NewSpecialistsStoreWithCodec(pool *pgxpool.Pool, codec secrets.Codec) persistence.SpecialistsStore {
-	if pool == nil {
-		return &memSpecStore{m: map[int64]map[string]persistence.Specialist{}}
-	}
-	return &pgSpecStore{pool: pool, codec: codec}
-}
 
 func boolPtr(value bool) *bool {
 	return &value

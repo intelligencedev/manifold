@@ -21,7 +21,7 @@ import (
 
 func TestPulseImmediateClose(t *testing.T) {
 	a := &app{cfg: &config.Config{}}
-	runtime := newPulseRuntime(a, databases.NewPulseStore(nil))
+	runtime := newPulseRuntime(a, databases.NewMemoryPulseStore())
 	for range 10 {
 		require.NoError(t, runtime.Start(t.Context()))
 		require.NoError(t, runtime.Close())

@@ -65,7 +65,7 @@ func TestProjectUnmountEndpointPreservesHostFolder(t *testing.T) {
 	if err := os.WriteFile(hostFile, []byte("host data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	preferenceStore := databases.NewUserPreferencesStore(nil)
+	preferenceStore := databases.NewMemoryUserPreferencesStore()
 	app := &app{
 		cfg:             &config.Config{},
 		singleUser:      true,

@@ -13,7 +13,7 @@ func TestSpecialistReadIsolation(t *testing.T) {
 	ctx := t.Context()
 	db := openTestSQLite(t)
 	for name, store := range map[string]persistence.SpecialistsStore{
-		"memory": NewSpecialistsStore(nil),
+		"memory": NewMemorySpecialistsStore(),
 		"sqlite": NewSQLiteSpecialistsStoreWithCodec(db, testDatabaseSecretsCodec(t)),
 	} {
 		t.Run(name, func(t *testing.T) {

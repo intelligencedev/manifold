@@ -66,7 +66,7 @@ func TestSQLiteNamedSecretsStoreEncryptsAtRest(t *testing.T) {
 
 func TestMemNamedSecretsStoreRequiresValueOnCreate(t *testing.T) {
 	t.Parallel()
-	store := NewNamedSecretsStore(nil)
+	store := NewMemoryNamedSecretsStore()
 	_, err := store.Upsert(context.Background(), 1, persistence.NamedSecret{Name: "x"}, "")
 	if err == nil {
 		t.Fatal("expected value required error")

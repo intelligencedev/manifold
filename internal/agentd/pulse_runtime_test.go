@@ -34,7 +34,7 @@ func TestPulseRuntimePollOnceEnqueuesDurableTaskAndWorkerCompletesWithoutPosting
 		System:      "Respond as the weather specialist.",
 		Model:       "spec-model",
 	}})
-	store := databases.NewPulseStore(nil)
+	store := databases.NewMemoryPulseStore()
 	ctx := context.Background()
 	room, err := store.EnsureRoom(ctx, pulse.LocalRoomID, "weather")
 	if err != nil {
@@ -156,7 +156,7 @@ func TestPulseRuntimeRunsSameSpecialistTasksSeparatelyAndSequentially(t *testing
 		System:      "Respond as the weather specialist.",
 		Model:       "spec-model",
 	}})
-	store := databases.NewPulseStore(nil)
+	store := databases.NewMemoryPulseStore()
 	ctx := context.Background()
 	room, err := store.EnsureRoom(ctx, pulse.LocalRoomID, "weather")
 	if err != nil {
@@ -269,7 +269,7 @@ func TestPulseRuntimeEnqueuesDifferentSpecialistTasks(t *testing.T) {
 			Model:       "planner-model",
 		},
 	})
-	store := databases.NewPulseStore(nil)
+	store := databases.NewMemoryPulseStore()
 	ctx := context.Background()
 	weatherRoom, err := store.EnsureRoom(ctx, pulse.LocalRoomID, "weather")
 	if err != nil {

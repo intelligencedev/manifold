@@ -12,7 +12,7 @@ import (
 func (a *app) initSpecialists(ctx context.Context) error {
 	specStore := a.mgr.Specialists
 	if specStore == nil {
-		specStore = databases.NewSpecialistsStore(nil)
+		specStore = databases.NewMemorySpecialistsStore()
 	}
 	if err := specStore.Init(ctx); err != nil {
 		return err
@@ -20,7 +20,7 @@ func (a *app) initSpecialists(ctx context.Context) error {
 	a.specStore = specStore
 	teamStore := a.mgr.SpecialistTeams
 	if teamStore == nil {
-		teamStore = databases.NewSpecialistTeamsStore(nil)
+		teamStore = databases.NewMemorySpecialistTeamsStore()
 	}
 	if err := teamStore.Init(ctx); err != nil {
 		return err
@@ -28,7 +28,7 @@ func (a *app) initSpecialists(ctx context.Context) error {
 	a.teamStore = teamStore
 	namedSecrets := a.mgr.NamedSecrets
 	if namedSecrets == nil {
-		namedSecrets = databases.NewNamedSecretsStore(nil)
+		namedSecrets = databases.NewMemoryNamedSecretsStore()
 	}
 	if err := namedSecrets.Init(ctx); err != nil {
 		return err

@@ -13,7 +13,7 @@ import (
 func TestMemPulseStoreClaimAndComplete(t *testing.T) {
 	t.Parallel()
 
-	store := NewPulseStore(nil)
+	store := NewMemoryPulseStore()
 	ctx := context.Background()
 	room, err := store.EnsureRoom(ctx, "local", "manibot")
 	if err != nil {
@@ -79,7 +79,7 @@ func TestMemPulseStoreClaimAndComplete(t *testing.T) {
 func TestMemPulseStoreTracksDurableTaskRunState(t *testing.T) {
 	t.Parallel()
 
-	store := NewPulseStore(nil)
+	store := NewMemoryPulseStore()
 	exercisePulseStoreDurableTaskRunState(t, store)
 }
 
@@ -184,7 +184,7 @@ func exercisePulseStoreDurableTaskRunState(t *testing.T, store persistence.Pulse
 func TestMemPulseStoreClearRoomClaim(t *testing.T) {
 	t.Parallel()
 
-	store := NewPulseStore(nil)
+	store := NewMemoryPulseStore()
 	ctx := context.Background()
 	room, err := store.EnsureRoom(ctx, "local", "manibot")
 	if err != nil {
@@ -222,7 +222,7 @@ func TestMemPulseStoreClearRoomClaim(t *testing.T) {
 func TestMemPulseStoreSeparatesBotsInSameRoom(t *testing.T) {
 	t.Parallel()
 
-	store := NewPulseStore(nil)
+	store := NewMemoryPulseStore()
 	ctx := context.Background()
 	roomID := "local"
 	botA := "manibot"
@@ -260,7 +260,7 @@ func TestMemPulseStoreSeparatesBotsInSameRoom(t *testing.T) {
 func TestMemPulseStoreListRoomsReturnsAllScopesWhenBotFilterEmpty(t *testing.T) {
 	t.Parallel()
 
-	store := NewPulseStore(nil)
+	store := NewMemoryPulseStore()
 	ctx := context.Background()
 	if _, err := store.EnsureRoom(ctx, "local", "weather"); err != nil {
 		t.Fatalf("ensure weather room: %v", err)
@@ -281,7 +281,7 @@ func TestMemPulseStoreListRoomsReturnsAllScopesWhenBotFilterEmpty(t *testing.T) 
 func TestPulseClaimReleaseAfterWake(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	for _, store := range []persistence.PulseStore{NewPulseStore(nil), NewSQLitePulseStore(openTestSQLite(t))} {
+	for _, store := range []persistence.PulseStore{NewMemoryPulseStore(), NewSQLitePulseStore(openTestSQLite(t))} {
 		room, err := store.EnsureRoom(ctx, "local", "worker")
 		if err != nil {
 			t.Fatal(err)

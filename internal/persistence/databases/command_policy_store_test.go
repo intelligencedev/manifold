@@ -8,7 +8,7 @@ import (
 )
 
 func TestMemCommandPolicyStoreUpsertAndList(t *testing.T) {
-	store := NewCommandPolicyStore(nil)
+	store := NewMemoryCommandPolicyStore()
 	ctx := context.Background()
 	if err := store.Init(ctx); err != nil {
 		t.Fatalf("Init error: %v", err)
@@ -40,7 +40,7 @@ func TestMemCommandPolicyStoreUpsertAndList(t *testing.T) {
 }
 
 func TestMemCommandPolicyStoreDefensiveCopies(t *testing.T) {
-	store := NewCommandPolicyStore(nil)
+	store := NewMemoryCommandPolicyStore()
 	ctx := context.Background()
 	rule, err := store.UpsertRule(ctx, 0, config.ExecCommandRule{
 		ID:       "allow-echo",
@@ -69,7 +69,7 @@ func TestMemCommandPolicyStoreDefensiveCopies(t *testing.T) {
 }
 
 func TestMemCommandPolicyStoreSessionAllowAll(t *testing.T) {
-	store := NewCommandPolicyStore(nil)
+	store := NewMemoryCommandPolicyStore()
 	ctx := context.Background()
 
 	if override, ok, err := store.GetSessionOverride(ctx, 7, "session-a"); err != nil || ok || override.AllowAllCommands {
@@ -100,7 +100,7 @@ func TestMemCommandPolicyStoreSessionAllowAll(t *testing.T) {
 }
 
 func TestMemCommandPolicyStoreDeleteSessionOverride(t *testing.T) {
-	store := NewCommandPolicyStore(nil)
+	store := NewMemoryCommandPolicyStore()
 	ctx := context.Background()
 	if err := store.SetSessionAllowAll(ctx, 0, "session-a", true); err != nil {
 		t.Fatalf("SetSessionAllowAll error: %v", err)

@@ -960,8 +960,8 @@ func newChatEngineBuilderTestApp(t *testing.T) *app {
 		httpClient:       nil,
 		llm:              baseProvider,
 		baseToolRegistry: baseTools,
-		specStore:        databases.NewSpecialistsStore(nil),
-		teamStore:        databases.NewSpecialistTeamsStore(nil),
+		specStore:        databases.NewMemorySpecialistsStore(),
+		teamStore:        databases.NewMemorySpecialistTeamsStore(),
 		specRegistry:     specialists.NewRegistry(config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{Model: "gpt-4.1"}}, nil, nil, baseTools),
 		userSpecRegs:     map[int64]*specialists.Registry{},
 		engine: &agent.Engine{

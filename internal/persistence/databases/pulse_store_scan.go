@@ -1,28 +1,10 @@
 package databases
 
 import (
-	"context"
 	"manifold/internal/persistence"
 	pulsecore "manifold/internal/pulse"
-	"strings"
 	"time"
 )
-
-func (s *pgPulseStore) getTask(ctx context.Context, roomID, routeTarget, taskID string) (persistence.PulseTask, error) {
-	rows, err := s.pool.Query(ctx, `
-SELECT id, room_id, route_target, title, prompt, schedule_type, interval_seconds, specific_time, specific_at, enabled, last_run_at, last_result_summary, active_durable_task_id, last_durable_task_id, created_at, updated_at
-FROM pulse_tasks
-WHERE room_id = $1 AND route_target = $2 AND id = $3
-`, strings.TrimSpace(roomID), strings.TrimSpace(routeTarget), strings.TrimSpace(taskID))
-	if err != nil {
-		return persistence.PulseTask{}, err
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		return persistence.PulseTask{}, persistence.ErrNotFound
-	}
-	return scanPulseTask(rows)
-}
 
 func scanPulseRoom(rows interface{ Scan(...any) error }) (persistence.PulseRoom, error) {
 	var room persistence.PulseRoom
@@ -143,12 +125,4 @@ func nullTime(value time.Time) any {
 		return nil
 	}
 	return value.UTC()
-}
-
-func emptyToNil(value string) any {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return nil
-	}
-	return trimmed
 }

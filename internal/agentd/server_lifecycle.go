@@ -67,9 +67,6 @@ func (a *app) close() {
 	if a.mgr != nil {
 		a.mgr.Close()
 	}
-	if a.authPool != nil {
-		a.authPool.Close()
-	}
 }
 
 func (a *app) wrapWithMiddleware(handler http.Handler) http.Handler {

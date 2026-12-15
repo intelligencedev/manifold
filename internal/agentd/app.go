@@ -7,8 +7,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/belief"
@@ -154,7 +152,6 @@ type app struct {
 	pulseRuntime         *pulseRuntime
 	fleetBus             *fleet.Bus
 	zeroMemSvc           *zeroMemService
-	authPool             *pgxpool.Pool
 }
 
 type tokenMetricsProvider interface {

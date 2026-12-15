@@ -19,7 +19,7 @@ func newOrchestratorSecretTestApp(t *testing.T, secretName, secretValue string) 
 
 	baseTools := tools.NewRegistry()
 	baseProvider := &testhelpers.FakeProvider{Resp: llm.Message{Role: "assistant", Content: "ok"}}
-	specStore := databases.NewSpecialistsStore(nil)
+	specStore := databases.NewMemorySpecialistsStore()
 	if err := specStore.Init(context.Background()); err != nil {
 		t.Fatalf("init specialists store: %v", err)
 	}
@@ -36,7 +36,7 @@ func newOrchestratorSecretTestApp(t *testing.T, secretName, secretValue string) 
 		baseToolRegistry:  baseTools,
 		llm:               baseProvider,
 		specStore:         specStore,
-		teamStore:         databases.NewSpecialistTeamsStore(nil),
+		teamStore:         databases.NewMemorySpecialistTeamsStore(),
 		namedSecretsStore: newTestSecretsStore(t, secretName, secretValue),
 		specRegistry:      specialists.NewRegistry(config.LLMClientConfig{Provider: "openai"}, nil, nil, baseTools),
 		userSpecRegs:      map[int64]*specialists.Registry{},

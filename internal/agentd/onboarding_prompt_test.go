@@ -75,7 +75,7 @@ func TestSeedOnboardingPromptIsIdempotentAndAssignsOrchestrator(t *testing.T) {
 	a := &app{
 		cfg:               &config.Config{LLMClient: config.LLMClientConfig{Provider: "openai"}},
 		playgroundService: service,
-		specStore:         databases.NewSpecialistsStore(nil),
+		specStore:         databases.NewMemorySpecialistsStore(),
 	}
 
 	for range 2 {

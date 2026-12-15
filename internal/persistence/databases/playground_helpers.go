@@ -9,8 +9,6 @@ import (
 	"manifold/internal/playground"
 	"maps"
 	"strings"
-
-	"github.com/jackc/pgx/v5"
 )
 
 func cloneMetrics(in map[string]float64) map[string]float64 {
@@ -34,30 +32,10 @@ func (s *PlaygroundStore) getRun(ctx context.Context, id string, uid int64) (pla
 	return run, true, nil
 }
 
-func isPGConstraint(err error) bool {
-	// Any constraint violation surfaces via pgx's pgconn.PgError with Code starting with "23".
-	type causer interface{ SQLState() string }
-	var c causer
-	if errors.As(err, &c) {
-		if strings.HasPrefix(c.SQLState(), "23") {
-			return true
-		}
-	}
+// isConstraintViolation reports a SQLite UNIQUE, PRIMARY KEY or CHECK failure.
+func isConstraintViolation(err error) bool {
 	message := strings.ToLower(err.Error())
-	if strings.Contains(message, "constraint") || strings.Contains(message, "unique") {
-		return true
-	}
-	return false
-}
-
-// Close releases the connection pool of a store that opened its own.
-func (s *PlaygroundStore) Close() {
-	if s == nil {
-		return
-	}
-	if s.pool != nil {
-		s.pool.Close()
-	}
+	return strings.Contains(message, "constraint") || strings.Contains(message, "unique")
 }
 
 // userIDFromContext returns the authenticated user ID or 0 when not present.
@@ -69,56 +47,31 @@ func userIDFromContext(ctx context.Context) int64 {
 }
 
 func (s *PlaygroundStore) exec(ctx context.Context, query string, args ...any) (int64, error) {
-	if s.db != nil {
-		res, err := s.db.ExecContext(ctx, sqliteQuestionPlaceholders(query), args...)
-		if err != nil {
-			return 0, err
-		}
-		return res.RowsAffected()
-	}
-	tag, err := s.pool.Exec(ctx, query, args...)
+	res, err := s.db.ExecContext(ctx, sqliteQuestionPlaceholders(query), args...)
 	if err != nil {
 		return 0, err
 	}
-	return tag.RowsAffected(), nil
+	return res.RowsAffected()
 }
 
 func (s *PlaygroundStore) queryOnePayload(ctx context.Context, query string, args ...any) ([]byte, bool, error) {
 	var payload []byte
-	if s.db != nil {
-		err := s.db.QueryRowContext(ctx, sqliteQuestionPlaceholders(query), args...).Scan(&payload)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, false, nil
-		}
-		if err != nil {
-			return nil, false, err
-		}
-		return payload, true, nil
+	err := s.db.QueryRowContext(ctx, sqliteQuestionPlaceholders(query), args...).Scan(&payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
 	}
-	row := s.pool.QueryRow(ctx, query, args...)
-	if err := row.Scan(&payload); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, false, nil
-		}
+	if err != nil {
 		return nil, false, err
 	}
 	return payload, true, nil
 }
 
 func (s *PlaygroundStore) queryPayloads(ctx context.Context, query string, args ...any) ([][]byte, error) {
-	if s.db != nil {
-		rows, err := s.db.QueryContext(ctx, sqliteQuestionPlaceholders(query), args...)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = rows.Close() }()
-		return scanPlaygroundPayloadRows(rows)
-	}
-	rows, err := s.pool.Query(ctx, query, args...)
+	rows, err := s.db.QueryContext(ctx, sqliteQuestionPlaceholders(query), args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	return scanPlaygroundPayloadRows(rows)
 }
 

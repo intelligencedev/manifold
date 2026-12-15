@@ -15,7 +15,7 @@ import (
 )
 
 func TestMCPDeleteThroughRouter(t *testing.T) {
-	store := databases.NewMCPStore(nil)
+	store := databases.NewMemoryMCPStore()
 	client := newTestHTTPClient(func(r *http.Request) *http.Response {
 		return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader(""))}
 	})

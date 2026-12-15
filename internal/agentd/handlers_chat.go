@@ -149,54 +149,6 @@ func (a *app) commitWorkspace(ctx context.Context, ws *workspaces.Workspace) {
 	}
 }
 
-func (a *app) promptHandler() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		req, ok := prepareChatTransport(w, r, chatTransportOptions{
-			MaxBodyBytes:     64 * 1024,
-			DecodeErrorLabel: "decode prompt",
-		})
-		if !ok {
-			return
-		}
-		state, ok := a.prepareChatHandlerState(w, r, req)
-		if !ok {
-			return
-		}
-		r = state.Request
-		req = state.RunRequest
-		specOwner := state.Owner
-		req.ObjectiveID = a.resolveChatObjectiveID(r.Context(), specOwner, req)
-		r = r.WithContext(sandbox.WithObjectiveID(r.Context(), req.ObjectiveID))
-		memorySettings := chatMemorySettingsFromRunRequest(req)
-
-		target := resolveChatDispatchTarget(r.URL.Query())
-		_, hasCustomTarget := a.describeChatTarget(chatTargetDescribeRequest{
-			Target:               target,
-			SessionID:            req.SessionID,
-			ProjectID:            req.ProjectID,
-			ObjectiveID:          req.ObjectiveID,
-			SystemPromptOverride: req.SystemPrompt,
-			Owner:                specOwner,
-			MemorySettings:       memorySettings,
-		})
-
-		if !a.singleUser && a.cfg.LLMClient.OpenAI.APIKey == "" && !hasCustomTarget {
-			a.handleDevMockChat(w, r, req.Prompt)
-			return
-		}
-		if a.tryHandleDurableChatCompatibility(w, r, req, state, target, "/api/prompt") {
-			return
-		}
-		a.handleChatTarget(w, r, chatTargetHandleRequest{
-			Target:         target,
-			chatRunRequest: req,
-			UserID:         state.UserID,
-			Owner:          specOwner,
-			Fallback:       a.promptOrchestratorDescriptor(r.Context(), specOwner, req, state.CheckedOutWorkspace),
-		})
-	}
-}
-
 func logStreamContextDone(err error, r *http.Request, endpoint, sessionID, projectID, specialist string) {
 	if err == nil {
 		return

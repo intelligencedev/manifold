@@ -10,7 +10,7 @@ import (
 func TestPrepareChatTransportRefusesPreflight(t *testing.T) {
 	t.Parallel()
 
-	req := httptest.NewRequest(http.MethodOptions, "/api/prompt", nil)
+	req := httptest.NewRequest(http.MethodOptions, "/agent/run", nil)
 	req.Header.Set("Origin", "https://example.invalid")
 	rr := httptest.NewRecorder()
 

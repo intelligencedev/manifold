@@ -335,6 +335,8 @@ func (a *app) durableChatDescriptor(params durableChatTaskParams, prepared durab
 		}
 		return descriptor
 	}
+	// Tasks queued through the retired /api/prompt route before an update keep
+	// the system prompt their caller supplied when they replay.
 	if strings.TrimSpace(params.Endpoint) == "/api/prompt" {
 		descriptor = a.promptOrchestratorDescriptor(prepared.runCtx, prepared.owner, prepared.req, workspace)
 	} else {

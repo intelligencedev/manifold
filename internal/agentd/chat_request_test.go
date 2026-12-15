@@ -173,7 +173,7 @@ func TestPrepareChatRunRequestMapsWorkspaceErrors(t *testing.T) {
 		}},
 	}
 
-	httpReq := httptest.NewRequest(http.MethodPost, "/api/prompt", nil)
+	httpReq := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
 	_, _, statusCode, err := a.prepareChatRunRequest(httpReq, nil, chatRunRequest{SessionID: "default", ProjectID: "../bad"})
 	if !errors.Is(err, workspaces.ErrInvalidProjectID) {
 		t.Fatalf("expected invalid project error, got %v", err)

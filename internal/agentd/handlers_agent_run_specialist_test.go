@@ -229,7 +229,7 @@ func (s *promptHandlerChatStore) UpdateSummary(_ context.Context, _ *int64, sess
 	return nil
 }
 
-func TestPromptHandlerRoutesSpecialistBeforeDevMockFallback(t *testing.T) {
+func TestAgentRunHandlerRoutesSpecialistBeforeDevMockFallback(t *testing.T) {
 	t.Parallel()
 
 	specialistServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -276,11 +276,11 @@ func TestPromptHandlerRoutesSpecialistBeforeDevMockFallback(t *testing.T) {
 	}
 
 	body := bytes.NewBufferString(`{"prompt":"forecast please","session_id":"sess-1"}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/prompt?specialist=weather", body)
+	req := httptest.NewRequest(http.MethodPost, "/agent/run?specialist=weather", body)
 	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 
-	a.promptHandler().ServeHTTP(rr, req)
+	a.agentRunHandler().ServeHTTP(rr, req)
 
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected status 200, got %d: %s", rr.Code, rr.Body.String())
@@ -301,7 +301,7 @@ func TestPromptHandlerRoutesSpecialistBeforeDevMockFallback(t *testing.T) {
 	}
 }
 
-func TestPromptHandlerSystemPromptOverridesDirectSpecialistPrompt(t *testing.T) {
+func TestAgentRunHandlerSystemPromptOverridesDirectSpecialistPrompt(t *testing.T) {
 	t.Parallel()
 
 	requestBodies := make(chan string, 1)
@@ -354,11 +354,11 @@ func TestPromptHandlerSystemPromptOverridesDirectSpecialistPrompt(t *testing.T) 
 	}
 
 	body := bytes.NewBufferString(`{"prompt":"hello","session_id":"sess-2","system_prompt":"You are the GPT bot. Reply only as yourself."}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/prompt?specialist=gpt_bot", body)
+	req := httptest.NewRequest(http.MethodPost, "/agent/run?specialist=gpt_bot", body)
 	req.Header.Set("Content-Type", "application/json")
 	rr := httptest.NewRecorder()
 
-	a.promptHandler().ServeHTTP(rr, req)
+	a.agentRunHandler().ServeHTTP(rr, req)
 
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected status 200, got %d: %s", rr.Code, rr.Body.String())
@@ -374,45 +374,6 @@ func TestPromptHandlerSystemPromptOverridesDirectSpecialistPrompt(t *testing.T) 
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for specialist request")
-	}
-}
-
-func TestPromptHandlerUsesSharedDevMockFallback(t *testing.T) {
-	t.Parallel()
-
-	chatStore := newPromptHandlerChatStore()
-	baseProvider := &testhelpers.FakeProvider{Resp: llm.Message{Role: "assistant", Content: "orchestrator response"}}
-	a := &app{
-		cfg:              &config.Config{},
-		llm:              baseProvider,
-		baseToolRegistry: tools.NewRegistry(),
-		chatStore:        chatStore,
-		chatMemory:       memory.NewManager(chatStore, baseProvider, memory.Config{}),
-		runs:             newRunStore(),
-	}
-
-	body := bytes.NewBufferString(`{"prompt":"hello","session_id":"sess-dev"}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/prompt", body)
-	req.Header.Set("Content-Type", "application/json")
-	rr := httptest.NewRecorder()
-
-	a.promptHandler().ServeHTTP(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d: %s", rr.Code, rr.Body.String())
-	}
-	var resp map[string]string
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if got := resp["result"]; got != "(dev) mock response: hello" {
-		t.Fatalf("expected dev mock response, got %q", got)
-	}
-	if len(a.runs.list()) != 1 {
-		t.Fatalf("expected one recorded run, got %d", len(a.runs.list()))
-	}
-	if got := a.runs.list()[0].Status; got != "completed" {
-		t.Fatalf("expected completed run, got %q", got)
 	}
 }
 
@@ -451,7 +412,7 @@ func TestHandleChatTargetUsesImageAPIForImageGenerationSpecialist(t *testing.T) 
 		{Role: "user", Content: "previous prompt that must be ignored"},
 		{Role: "assistant", Content: "previous answer that must be ignored"},
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/prompt?specialist=image-maker", nil)
+	req := httptest.NewRequest(http.MethodPost, "/agent/run?specialist=image-maker", nil)
 	rr := httptest.NewRecorder()
 
 	handled := a.handleChatTarget(rr, req, chatTargetHandleRequest{

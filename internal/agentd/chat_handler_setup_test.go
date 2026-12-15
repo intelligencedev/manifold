@@ -71,7 +71,7 @@ func TestPrepareChatHandlerStateAppliesImagePrompt(t *testing.T) {
 	}
 
 	req := chatRunRequest{Prompt: "draw", SessionID: "sess-2", Image: true, ImageSize: "1024x1024"}
-	httpReq := httptest.NewRequest(http.MethodPost, "/api/prompt", nil)
+	httpReq := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
 	rr := httptest.NewRecorder()
 
 	state, ok := a.prepareChatHandlerState(rr, httpReq, req)
@@ -108,7 +108,7 @@ func TestPrepareChatHandlerStateUsesLockedSessionProject(t *testing.T) {
 	}
 
 	req := chatRunRequest{Prompt: "continue", SessionID: "sess-locked"}
-	httpReq := httptest.NewRequest(http.MethodPost, "/api/prompt", nil)
+	httpReq := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
 	rr := httptest.NewRecorder()
 
 	state, ok := a.prepareChatHandlerState(rr, httpReq, req)
@@ -144,7 +144,7 @@ func TestPrepareChatHandlerStateRejectsProjectMismatch(t *testing.T) {
 	}
 
 	req := chatRunRequest{Prompt: "continue", SessionID: "sess-locked", ProjectID: "project-other"}
-	httpReq := httptest.NewRequest(http.MethodPost, "/api/prompt", nil)
+	httpReq := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
 	rr := httptest.NewRecorder()
 
 	if _, ok := a.prepareChatHandlerState(rr, httpReq, req); ok {
@@ -171,7 +171,7 @@ func TestPrepareChatHandlerStateLocksFirstRunProject(t *testing.T) {
 	}
 
 	req := chatRunRequest{Prompt: "start", SessionID: "sess-new", ProjectID: "project-1"}
-	httpReq := httptest.NewRequest(http.MethodPost, "/api/prompt", nil)
+	httpReq := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
 	rr := httptest.NewRecorder()
 
 	state, ok := a.prepareChatHandlerState(rr, httpReq, req)
@@ -207,7 +207,7 @@ func TestPrepareChatHandlerStateCreatesTemporaryProjectForNewChat(t *testing.T) 
 	}
 
 	req := chatRunRequest{Prompt: "start", SessionID: "sess-temp"}
-	httpReq := httptest.NewRequest(http.MethodPost, "/api/prompt", nil)
+	httpReq := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
 	rr := httptest.NewRecorder()
 
 	state, ok := a.prepareChatHandlerState(rr, httpReq, req)

@@ -84,7 +84,7 @@ func TestChromeOnlyRejectsIncompatibleTargets(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ url, body string }{
 		{"/agent/run?team=other", `{"prompt":"test","chrome_only":true}`},
-		{"/api/prompt?group=other", `{"prompt":"[connected-chrome-only] test"}`},
+		{"/agent/run?group=other", `{"prompt":"[connected-chrome-only] test"}`},
 		{"/agent/run", `{"prompt":"test","chrome_only":true,"skill_id":"other"}`},
 		{"/agent/run", `{"prompt":"test","chrome_only":true,"image":true}`},
 	} {

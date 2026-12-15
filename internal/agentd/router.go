@@ -123,7 +123,6 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 func registerAgentRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/agent/run", a.agentRunHandler())
 	mux.HandleFunc("/agent/vision", a.agentVisionHandler())
-	mux.HandleFunc("/api/prompt", a.promptHandler())
 
 	mux.HandleFunc("/audio/", a.audioServeHandler())
 	mux.HandleFunc("/stt", a.sttHandler())

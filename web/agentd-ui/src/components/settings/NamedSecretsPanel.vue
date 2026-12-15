@@ -131,7 +131,7 @@ defineExpose({ refresh });
 
     <div
       v-if="error"
-      class="rounded border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
+      class="rounded border border-danger/60 bg-danger/10 p-3 text-sm text-danger"
     >
       {{ error }}
     </div>

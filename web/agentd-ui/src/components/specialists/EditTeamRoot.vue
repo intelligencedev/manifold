@@ -63,7 +63,7 @@
       <div
         v-if="actionError"
         role="alert"
-        class="mb-4 rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
+        class="mb-4 rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger"
       >
         {{ actionError }}
       </div>
@@ -132,7 +132,7 @@
           <div class="flex flex-col gap-3">
             <div
               v-if="!orchestratorName"
-              class="rounded border border-danger/60 bg-danger/10 px-3 py-2 text-sm text-danger-foreground"
+              class="rounded border border-danger/60 bg-danger/10 px-3 py-2 text-sm text-danger"
             >
               Orchestrator required.
             </div>

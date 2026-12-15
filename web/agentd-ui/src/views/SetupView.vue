@@ -235,9 +235,34 @@
               Enter the API key to look up models. For a local server without a
               key, choose llama.cpp or Local as the provider.
             </p>
-            <p v-if="models.length" class="text-xs" role="status">
-              {{ models.length }} models available
-            </p>
+            <div v-if="models.length" class="space-y-1">
+              <p class="text-xs" role="status">
+                {{
+                  models.length === 1 ? "1 model" : `${models.length} models`
+                }}
+                available. Choose one:
+              </p>
+              <ul
+                data-testid="found-models"
+                class="max-h-40 space-y-1 overflow-y-auto"
+              >
+                <li v-for="model in models" :key="model">
+                  <button
+                    type="button"
+                    class="w-full break-all rounded border px-2 py-1 text-left font-mono text-[11px]"
+                    :class="
+                      model === form.model.trim()
+                        ? 'border-accent text-foreground'
+                        : 'border-border/70 text-subtle-foreground hover:text-foreground'
+                    "
+                    :aria-pressed="model === form.model.trim()"
+                    @click="form.model = model"
+                  >
+                    {{ model }}
+                  </button>
+                </li>
+              </ul>
+            </div>
           </div>
           <div v-if="!isAccountProvider" class="space-y-1">
             <label v-if="canReuse" class="flex items-start gap-2 text-sm">
@@ -288,7 +313,7 @@
       <p
         v-if="saveError"
         role="alert"
-        class="rounded-md border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
+        class="rounded-md border border-danger/60 bg-danger/10 p-3 text-sm text-danger"
       >
         {{ saveError }}
       </p>
@@ -453,6 +478,7 @@ watch(
   () => form.model,
   () => {
     allowInference.value = false;
+    saveError.value = "";
   },
 );
 onMounted(loadStatus);
@@ -531,7 +557,10 @@ async function listModels() {
     if (check.signal.aborted) return;
     models.value = ids;
     inferenceRequired.value = false;
-    if (ids.length === 1 && !form.model) form.model = ids[0];
+    // A single-model server (llama.cpp loads one file) often lists it under a
+    // long path. Use it when the typed name is not on the list.
+    if (ids.length === 1 && !ids.includes(form.model.trim()))
+      form.model = ids[0];
   } catch (error) {
     if (!check.signal.aborted) reportCheckFailure(error);
   } finally {

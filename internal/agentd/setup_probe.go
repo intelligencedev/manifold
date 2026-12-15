@@ -41,7 +41,7 @@ func validateSetupEndpoint(p config.ProviderDefault, endpoint, key string) error
 	host := u.Hostname()
 	loopback := strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 	if u.Scheme != "https" && !(u.Scheme == "http" && (loopback || p.Auth == "optional" && key == "")) {
-		return errors.New("Use HTTPS for this endpoint or HTTP on this computer.")
+		return errors.New("Use HTTPS for this endpoint, or HTTP only for a server on this computer. For a server elsewhere on your network without a key, choose llama.cpp or Local.")
 	}
 	switch p.Auth {
 	case "oauth":
@@ -231,7 +231,7 @@ func (a *app) verifySetup(ctx context.Context, trace signals.Correlation, client
 	defer func() { a.recordSetupStep(ctx, trace, signals.StepModelValidation, start, err) }()
 	if err == nil {
 		if !slices.Contains(models, client.ActiveModel()) {
-			return &probeFailure{signals.ErrModelNotFound, "This model is unavailable. Select a model from the provider list."}
+			return &probeFailure{signals.ErrModelNotFound, "This server does not list that model. Click Find models and choose one of its models."}
 		}
 		return nil
 	}

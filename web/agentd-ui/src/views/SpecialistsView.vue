@@ -3,7 +3,7 @@
     <div
       v-if="actionError"
       role="alert"
-      class="rounded-lg border border-danger/60 bg-danger/10 p-3 text-danger-foreground text-sm"
+      class="rounded-lg border border-danger/60 bg-danger/10 p-3 text-danger text-sm"
     >
       {{ actionError }}
     </div>
@@ -164,7 +164,7 @@
           </div>
           <div
             v-else-if="teamsError"
-            class="rounded-lg border border-danger/60 bg-danger/10 p-4 text-sm text-danger-foreground"
+            class="rounded-lg border border-danger/60 bg-danger/10 p-4 text-sm text-danger"
           >
             Failed to load teams.
           </div>
@@ -247,7 +247,7 @@
           </div>
           <div
             v-else-if="error"
-            class="rounded-lg border border-danger/60 bg-danger/10 p-4 text-sm text-danger-foreground"
+            class="rounded-lg border border-danger/60 bg-danger/10 p-4 text-sm text-danger"
           >
             Failed to load specialists.
           </div>

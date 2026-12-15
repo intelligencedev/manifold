@@ -249,3 +249,43 @@ it("explains why model lookup is unavailable before a key is entered", async () 
   expect(w.find('[data-testid="list-models-hint"]').exists()).toBe(false);
   w.unmount();
 });
+
+// llama.cpp lists its one loaded file under a long path and answers to any
+// name, so a typed short name used to fail verification with no visible way
+// to pick the listed model.
+it("uses the only listed model of a keyless local server", async () => {
+  const listed = "F:\\models\\fixture-00001-of-00002.gguf";
+  vi.mocked(fetchSetupModels).mockResolvedValueOnce([listed]);
+  const w = mount(SetupView);
+  await flushPromises();
+  await w.get("#provider").setValue("llamacpp");
+  await w.get("#base-url").setValue("http://192.0.2.7:8080/v1");
+  await w.get("#model").setValue("fixture-short");
+  await w.get('[data-testid="list-models"]').trigger("click");
+  await flushPromises();
+  expect(fetchSetupModels).toHaveBeenCalledWith(
+    expect.objectContaining({ provider: "llamacpp", apiKey: "" }),
+    expect.anything(),
+  );
+  expect((w.get("#model").element as HTMLInputElement).value).toBe(listed);
+  const choice = w.get('[data-testid="found-models"] button');
+  expect(choice.text()).toBe(listed);
+  expect(choice.attributes("aria-pressed")).toBe("true");
+  w.unmount();
+});
+
+it("shows found models as choices and keeps a typed name that is listed", async () => {
+  const w = mount(SetupView);
+  await flushPromises();
+  await w.get("#api-key").setValue("sk-test-123");
+  await w.get("#model").setValue("beta");
+  await w.get('[data-testid="list-models"]').trigger("click");
+  await flushPromises();
+  const choices = w.findAll('[data-testid="found-models"] button');
+  expect(choices.map((c) => c.text())).toEqual(["alpha", "beta"]);
+  expect((w.get("#model").element as HTMLInputElement).value).toBe("beta");
+  await choices[0].trigger("click");
+  expect((w.get("#model").element as HTMLInputElement).value).toBe("alpha");
+  expect(choices[0].attributes("aria-pressed")).toBe("true");
+  w.unmount();
+});

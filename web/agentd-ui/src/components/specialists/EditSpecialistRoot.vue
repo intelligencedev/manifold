@@ -94,7 +94,7 @@
       <div class="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col">
         <div
           v-if="actionError"
-          class="mb-4 rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
+          class="mb-4 rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger"
         >
           {{ actionError }}
         </div>
@@ -116,7 +116,7 @@
         >
           <div
             v-if="submitAttempted && errorsByTab.basics.length"
-            class="rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
+            class="rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger"
           >
             <p class="font-semibold">Fix the following to continue:</p>
             <ul class="mt-2 list-disc pl-5">
@@ -441,7 +441,7 @@
         >
           <div
             v-if="submitAttempted && errorsByTab.prompt.length"
-            class="rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
+            class="rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger"
           >
             <p class="font-semibold">Fix the following to continue:</p>
             <ul class="mt-2 list-disc pl-5">
@@ -559,7 +559,7 @@
         >
           <div
             v-if="submitAttempted && errorsByTab.tools.length"
-            class="rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
+            class="rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger"
           >
             <p class="font-semibold">Fix the following to continue:</p>
             <ul class="mt-2 list-disc pl-5">
@@ -774,7 +774,7 @@
         >
           <div
             v-if="submitAttempted && errorsByTab.advanced.length"
-            class="rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
+            class="rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm text-danger"
           >
             <p class="font-semibold">Fix the following to continue:</p>
             <ul class="mt-2 list-disc pl-5">

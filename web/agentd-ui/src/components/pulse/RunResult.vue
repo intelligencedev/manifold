@@ -98,7 +98,7 @@ const selectedRunError = computed(() => {
 
       <p
         v-if="selectedRunError"
-        class="mb-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[11px] text-danger-foreground"
+        class="mb-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[11px] text-danger"
       >
         {{ selectedRunError }}
       </p>

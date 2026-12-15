@@ -470,7 +470,7 @@ async function doDelete(id: string) {
         <div
           v-if="mutErr"
           role="alert"
-          class="mb-4 rounded-md border border-danger/50 bg-danger/10 px-4 py-2 text-xs text-danger-foreground"
+          class="mb-4 rounded-md border border-danger/50 bg-danger/10 px-4 py-2 text-xs text-danger"
         >
           {{ mutErr }}
         </div>

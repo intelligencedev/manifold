@@ -30,7 +30,7 @@
       </div>
       <div
         v-else-if="tracesError"
-        class="rounded-lg border border-danger/60 bg-danger/10 p-4 text-sm text-danger-foreground"
+        class="rounded-lg border border-danger/60 bg-danger/10 p-4 text-sm text-danger"
       >
         Failed to load traces.
       </div>

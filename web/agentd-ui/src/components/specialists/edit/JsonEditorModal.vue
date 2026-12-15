@@ -31,7 +31,7 @@
       <div class="flex min-h-0 flex-1 flex-col gap-3 px-5 py-4">
         <div
           v-if="parseError"
-          class="rounded border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
+          class="rounded border border-danger/60 bg-danger/10 p-3 text-sm text-danger"
         >
           {{ parseError }}
         </div>

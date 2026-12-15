@@ -89,7 +89,7 @@
 
       <div
         v-if="readsSettings && agentdLoadError" role="alert"
-        class="flex items-center justify-between gap-3 rounded-md border border-danger/60 bg-danger/10 p-3 text-sm text-danger-foreground"
+        class="flex items-center justify-between gap-3 rounded-md border border-danger/60 bg-danger/10 p-3 text-sm text-danger"
       >
         <span>{{ agentdLoadError }}</span>
         <button

@@ -7,7 +7,7 @@
       <h2 class="text-lg font-semibold text-foreground">New MASS study</h2>
       <p class="mt-1 text-sm text-subtle-foreground">
         Bind each loop role to an existing specialist, the default model, or a
-        custom model name. Studies persist under your agentd workdir.
+        custom model name. Studies are saved in your working folder.
       </p>
     </div>
 

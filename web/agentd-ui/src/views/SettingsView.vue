@@ -1515,7 +1515,7 @@
                 id="log-path"
                 type="text"
                 v-model="agentdSettings.logPath"
-                placeholder="/var/log/agentd.log"
+                placeholder="~/.manifold/logs/manifold.log"
                 class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
               />
             </div>

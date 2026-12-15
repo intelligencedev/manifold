@@ -36,7 +36,7 @@
       @input="onModel"
     />
     <p v-else class="mt-2 text-xs text-subtle-foreground">
-      Uses the default agentd model.
+      Uses the primary model from Settings > Models.
     </p>
   </div>
 </template>

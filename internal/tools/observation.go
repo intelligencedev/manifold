@@ -16,7 +16,7 @@ func toolClass(name string) signals.ToolClass {
 		return signals.ToolTerminal
 	case strings.HasPrefix(name, "file_"):
 		return signals.ToolFiles
-	case strings.HasPrefix(name, "rag_") || strings.HasPrefix(name, "codeqa_"):
+	case strings.HasPrefix(name, "rag_"):
 		return signals.ToolRetrieval
 	case name == "ask_agent" || name == "agent_call" || name == "delegate_to_team":
 		return signals.ToolDelegation

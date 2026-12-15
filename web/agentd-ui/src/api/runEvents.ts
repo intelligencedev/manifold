@@ -4,10 +4,10 @@ import { readFrames } from "./eventFrames";
 type RunEvent = { run_id: string; sequence: number; type: string };
 const terminal = new Set(["run_completed", "run_failed", "run_cancelled"]);
 
-// Both services persist numbered events. The caller decides how to refresh
+// The service persists numbered events. The caller decides how to refresh
 // after a transport error, and disposal must never signal a failed run.
 export function subscribeRun<T extends RunEvent>(
-  service: "warpp" | "codeqa",
+  service: "warpp",
   id: string,
   onEvent: (value: T) => void,
   onEnd: (complete: boolean) => void,

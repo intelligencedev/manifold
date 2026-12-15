@@ -26,11 +26,9 @@ func applyDefaults(cfg *Config) {
 	applyUnifiedMemoryAliases(cfg)
 	applyObservabilityDefaults(cfg)
 	applyRuntimeDefaults(cfg)
-	applyCodeQADefaults(cfg)
 	applyBeliefDefaults(cfg)
 	applyArchaeologyDefaults(cfg)
 	applyLexMinifyDefaults(cfg)
-	applyCodeQAFallbackDefaults(cfg)
 	applyTimeoutAndTokenDefaults(cfg)
 	applyEmbeddingAndRerankingDefaults(cfg)
 	applyMCPAndDatabaseDefaults(cfg)
@@ -477,33 +475,6 @@ func boolPtr(v bool) *bool {
 	return &v
 }
 
-func applyCodeQADefaults(cfg *Config) {
-	if cfg.CodeQA.ArtifactDir == "" {
-		cfg.CodeQA.ArtifactDir = "codeqa-artifacts"
-	}
-	if cfg.CodeQA.MaxConcurrentRuns <= 0 {
-		cfg.CodeQA.MaxConcurrentRuns = 1
-	}
-	if cfg.CodeQA.MaxGateParallelism <= 0 {
-		cfg.CodeQA.MaxGateParallelism = 2
-	}
-	if cfg.CodeQA.MaxJudgeParallelism <= 0 {
-		cfg.CodeQA.MaxJudgeParallelism = 2
-	}
-	if cfg.CodeQA.DefaultMaxDiffBytes <= 0 {
-		cfg.CodeQA.DefaultMaxDiffBytes = 128 * 1024
-	}
-	if cfg.CodeQA.DefaultMaxChangedFiles <= 0 {
-		cfg.CodeQA.DefaultMaxChangedFiles = 12
-	}
-	if cfg.CodeQA.AcceptThreshold == 0 {
-		cfg.CodeQA.AcceptThreshold = 0.10
-	}
-	if cfg.CodeQA.MinConfidence == 0 {
-		cfg.CodeQA.MinConfidence = 0.70
-	}
-}
-
 func applyBeliefDefaults(cfg *Config) {
 	if cfg.BeliefMemory.MaxBeliefsPerPrompt <= 0 {
 		cfg.BeliefMemory.MaxBeliefsPerPrompt = 5
@@ -526,24 +497,6 @@ func applyBeliefDefaults(cfg *Config) {
 	}
 	if cfg.BeliefMemory.RAGMinScore < 0 {
 		cfg.BeliefMemory.RAGMinScore = 0
-	}
-}
-
-func applyCodeQAFallbackDefaults(cfg *Config) {
-	if strings.TrimSpace(cfg.CodeQA.JudgeModel) == "" {
-		cfg.CodeQA.JudgeModel = cfg.LLMClient.OpenAI.Model
-	}
-	if strings.TrimSpace(cfg.CodeQA.ProposerModel) == "" {
-		cfg.CodeQA.ProposerModel = cfg.CodeQA.JudgeModel
-	}
-	if len(cfg.CodeQA.AllowedCommands) == 0 {
-		cfg.CodeQA.AllowedCommands = []string{"go", "gofmt", "ruff", "pytest", "python", "prettier", "eslint", "tsc", "npm", "npx", "stylelint", "html-validate", "cargo", "rustfmt"}
-	}
-	if len(cfg.CodeQA.HighRiskGlobs) == 0 {
-		cfg.CodeQA.HighRiskGlobs = []string{"**/auth/**", "**/migrations/**", "**/*crypto*", "**/deploy/**", "**/.github/**"}
-	}
-	if len(cfg.CodeQA.ForbiddenGlobs) == 0 {
-		cfg.CodeQA.ForbiddenGlobs = []string{"**/*.pem", "**/*.key", "**/.env*", "**/node_modules/**", "**/dist/**"}
 	}
 }
 

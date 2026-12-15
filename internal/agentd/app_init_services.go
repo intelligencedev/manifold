@@ -199,8 +199,6 @@ func newAppShell(deps appShellDeps) *app {
 		runs:               newRunStore(),
 		inputRequests:      newInputRequestBroker(),
 		warpp:              newWarppService(deps.mgr.Warpp, deps.durableClient),
-		codeQARuntime:      newCodeQARuntime(),
-		codeQAService:      deps.tooling.codeQAService,
 		cliExecutor:        deps.tooling.cliExecutor,
 		chromeBrowser:      deps.tooling.chromeBrowser,
 		browserChat:        deps.tooling.browserChat,

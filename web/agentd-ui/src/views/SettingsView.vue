@@ -2557,18 +2557,6 @@ const runtimeConfigGroups: ConfigGroup[] = [
       "Enables SKILL.state mode, where skills that opt in run against an explicit execution state instead of a growing transcript. Bounds steps, retries, and state size.",
   },
   {
-    key: "codeQA",
-    title: "Code quality",
-    description:
-      "Set evaluation limits, models and policy rules. Use a project-relative artifact directory. Keep at least one entry per rule list.",
-    includeKeys: appHost === "desktop" ? [
-      "enabled", "artifactDir", "maxConcurrentRuns", "maxGateParallelism",
-      "maxJudgeParallelism", "defaultMaxDiffBytes", "defaultMaxChangedFiles",
-      "acceptThreshold", "minConfidence", "judgeModel", "proposerModel",
-      "allowedCommands", "highRiskGlobs", "forbiddenGlobs",
-    ] : undefined,
-  },
-  {
     key: "tokenization",
     title: "Tokenization",
     description: "Accurate-counting cache and heuristic-fallback controls.",

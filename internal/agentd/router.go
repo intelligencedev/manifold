@@ -43,8 +43,6 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/projects/", a.projectDetailHandler())
 	mux.HandleFunc("/api/pulse/tasks", a.pulseTasksHandler())
 	mux.HandleFunc("/api/pulse/tasks/", a.pulseTaskDetailHandler())
-	mux.HandleFunc("/api/codeqa/runs", a.codeQARunsHandler())
-	mux.HandleFunc("/api/codeqa/runs/", a.codeQARunDetailHandler())
 
 	mux.HandleFunc("/api/durable/tasks", a.durableTasksHandler())
 	mux.HandleFunc("/api/durable/tasks/", a.durableTaskDetailHandler())

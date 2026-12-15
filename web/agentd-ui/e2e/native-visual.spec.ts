@@ -14,7 +14,6 @@ const routedViews = [
   "/playground/experiments",
   "/flow",
   "/durable",
-  "/codeqa",
   "/beliefs",
   "/settings",
 ] as const;

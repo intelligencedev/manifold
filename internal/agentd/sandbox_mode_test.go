@@ -3,7 +3,6 @@ package agentd
 import (
 	"context"
 	"encoding/json"
-	appcodeqa "manifold/internal/codeqa"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -234,19 +233,6 @@ func TestSandboxSettingsKeepLaunchPrecedence(t *testing.T) {
 	saved, err := config.Load()
 	require.NoError(t, err)
 	require.Equal(t, config.SandboxModeEnforced, saved.Exec.Sandbox.EffectiveMode())
-}
-
-func TestCodeQAHTTPRepositoryPathHonorsLaunchMode(t *testing.T) {
-	t.Parallel()
-	base, outside := t.TempDir(), t.TempDir()
-	a := &app{cfg: &config.Config{Workdir: base}}
-	a.cfg.Exec.Sandbox.Mode = config.SandboxModeOff
-	path, err := a.resolveCodeQARepositoryPath(context.Background(), 0, &appcodeqa.RunRequest{RepositoryPath: outside})
-	require.NoError(t, err)
-	require.Equal(t, outside, path)
-	a.cfg.Exec.Sandbox.Mode = config.SandboxModePermissive
-	_, err = a.resolveCodeQARepositoryPath(context.Background(), 0, &appcodeqa.RunRequest{RepositoryPath: outside})
-	require.Error(t, err)
 }
 
 func TestPromptEditorUsesRunningModeAcrossSaves(t *testing.T) {

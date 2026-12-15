@@ -9,7 +9,6 @@ import {
   streamRunEvents,
   WarppValidationError,
 } from "@/api/warpp";
-import { streamCodeQARunEvents } from "@/api/codeqa";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -52,7 +51,7 @@ it("preserves workflow validation diagnostics only on a structured 400", async (
   put.mockRejectedValueOnce(timeout);
   await expect(saveWorkflow("a", payload)).rejects.toBe(timeout);
 });
-it.each(["warpp", "codeqa"])(
+it.each(["warpp"])(
   "closes %s once on terminal, error or disposal",
   async (kind) => {
     for (const reason of ["terminal", "cancel", "error", "dispose"]) {
@@ -89,10 +88,7 @@ it.each(["warpp", "codeqa"])(
       vi.stubGlobal("fetch", request);
       const event = vi.fn(),
         done = vi.fn();
-      const close =
-        kind === "warpp"
-          ? streamRunEvents("id", event, done)
-          : streamCodeQARunEvents("id", event, done);
+      const close = streamRunEvents("id", event, done);
       if (reason === "dispose") close();
       await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
       const [url, init] = request.mock.calls[0];

@@ -216,7 +216,7 @@ func (e *Engine) checkpointedToolResult(ctx context.Context, step int, tc llm.To
 		checkpoint.BrowserEvidence = true
 		return checkpoint, true
 	}
-	if found && e.Checkpointer != nil && (tc.Name == "run_cli" || tc.Name == "code_qa_run") {
+	if found && e.Checkpointer != nil && tc.Name == "run_cli" {
 		var checks []memory.CheckEvidence
 		if restored, err := e.loadCheckpoint(ctx, toolCheckpointKey(step, tc.ID)+"/checks", &checks); restored && err == nil {
 			if log, _ := ctx.Value(checkLogKey{}).(*runCheckLog); log != nil {
@@ -316,7 +316,7 @@ func (e *Engine) executeToolCallForStep(ctx context.Context, tc llm.ToolCall, st
 	}
 	toolMsg := e.toolResultMessage(ctx, tc, payload)
 	if step >= 0 {
-		if e.Checkpointer != nil && (tc.Name == "run_cli" || tc.Name == "code_qa_run") {
+		if e.Checkpointer != nil && tc.Name == "run_cli" {
 			var own []memory.CheckEvidence
 			for _, c := range runChecks(ctx) {
 				if c.CallID == tc.ID {

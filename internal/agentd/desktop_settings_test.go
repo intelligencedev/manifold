@@ -189,3 +189,30 @@ func TestStartupMissingProviderKeyAllowsRepairWithoutFallback(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(d.dir, settingsName), []byte("{"), 0600))
 	require.Error(t, fresh.restoreForStartup(cfg))
 }
+
+// A profile that saved the Code QA panel before the feature was removed must
+// still load. The panel is ignored and gone after the next save.
+func TestProfileWithRetiredCodeQAPanelStillLoads(t *testing.T) {
+	t.Parallel()
+	d, keys := profileFixture(t)
+	require.NoError(t, d.commit(0, testPrimary("key", "model")))
+	path := filepath.Join(d.dir, settingsName)
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	doc["runtime"] = map[string]any{"codeQA": map[string]any{"enabled": true, "artifactDir": "reviews"}}
+	raw, err = json.Marshal(doc)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, raw, 0600))
+
+	fresh := &desktopSettings{dir: d.dir, keys: keys, write: writeSettingsFile}
+	var cfg config.Config
+	require.NoError(t, fresh.restore(&cfg))
+	require.Equal(t, "key", cfg.LLMClient.ActiveAPIKey())
+	require.Nil(t, fresh.current.Runtime.RetiredCodeQA)
+	require.NoError(t, fresh.commit(fresh.current.Revision, testPrimary("key", "next")))
+	saved, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NotContains(t, string(saved), "codeQA")
+}

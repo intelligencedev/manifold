@@ -133,7 +133,7 @@ const sections = [
   },
   {
     label: "Operate",
-    names: ["overview", "pulse", "durable", "codeqa", "beliefs"],
+    names: ["overview", "pulse", "durable", "beliefs"],
   },
 ];
 const icons: Partial<Record<string, Component>> = {

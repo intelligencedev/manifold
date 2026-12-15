@@ -117,7 +117,6 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
         "skillState",
         "imageTool",
         "toolDefaults",
-        "codeQA",
       ].includes(group)
     )
       patch.settingsRevision = saved.settingsRevision;

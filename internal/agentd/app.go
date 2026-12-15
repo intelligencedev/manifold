@@ -14,7 +14,6 @@ import (
 	"manifold/internal/agent/memory/belief"
 	"manifold/internal/auth"
 	"manifold/internal/browser"
-	codeqaservice "manifold/internal/codeqa/service"
 	"manifold/internal/config"
 	"manifold/internal/durable"
 	"manifold/internal/fleet"
@@ -96,8 +95,6 @@ type app struct {
 	warpp                   *warppservice.Service
 	localWorkflows          localWorkflows
 	warppPublishedToolNames []string
-	codeQARuntime           *codeQARuntime
-	codeQAService           *codeqaservice.Service
 	cliExecutor             *clitool.ExecutorImpl
 	chromeBrowser           *browser.Chrome
 	browserChat             *browser.Chat

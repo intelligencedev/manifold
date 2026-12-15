@@ -37,9 +37,6 @@ func TestConfigYAMLExampleLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() config.yaml.example: %v", err)
 	}
-	if cfg.CodeQA.ArtifactDir == "" {
-		t.Fatal("expected codeQA artifactDir from example config")
-	}
 	if len(cfg.MCP.Servers) != 0 {
 		t.Fatalf("expected no inline mcp.servers in config example, got %+v", cfg.MCP.Servers)
 	}

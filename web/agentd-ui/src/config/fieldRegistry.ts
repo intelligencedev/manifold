@@ -583,12 +583,6 @@ const patchGroupKeys: SettingField[] = [
     section: "runtime",
   },
   {
-    key: "codeQA",
-    configPath: "agentdSettings.serverConfig.codeQA",
-    channel: "patch",
-    section: "runtime",
-  },
-  {
     key: "tokenization",
     configPath: "agentdSettings.serverConfig.tokenization",
     channel: "patch",

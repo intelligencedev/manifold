@@ -2,8 +2,6 @@ package config
 
 import (
 	"errors"
-	"io/fs"
-	"path/filepath"
 	"strings"
 	"unicode"
 )
@@ -26,32 +24,6 @@ func (d ToolDefaults) validate() error {
 			return errors.New("choose unique tool names")
 		}
 		seen[name] = true
-	}
-	return nil
-}
-
-func validateCodeQA(v CodeQAConfig) error {
-	// Accept the same portable project-relative path on both desktop hosts.
-	if dir := v.ArtifactDir; dir != "" && (dir == "." || strings.ContainsAny(dir, ":\\") || strings.TrimSpace(dir) != dir || !fs.ValidPath(dir) || !filepath.IsLocal(dir) || strings.IndexFunc(dir, unicode.IsControl) >= 0) {
-		return errors.New("use a project-relative artifact directory")
-	}
-	for _, n := range []int{v.MaxConcurrentRuns, v.MaxGateParallelism, v.MaxJudgeParallelism} {
-		if n < 0 || n > 1024 {
-			return errors.New("invalid code quality parallelism")
-		}
-	}
-	if v.DefaultMaxDiffBytes < 0 || v.DefaultMaxChangedFiles < 0 || !(v.AcceptThreshold >= 0 && v.AcceptThreshold <= 1 && v.MinConfidence >= 0 && v.MinConfidence <= 1) {
-		return errors.New("invalid code quality limits")
-	}
-	for _, list := range [][]string{v.AllowedCommands, v.HighRiskGlobs, v.ForbiddenGlobs} {
-		if list != nil && len(list) == 0 {
-			return errors.New("retain at least one code quality rule in each list")
-		}
-		for _, s := range list {
-			if strings.TrimSpace(s) == "" || strings.IndexFunc(s, unicode.IsControl) >= 0 {
-				return errors.New("invalid code quality rule")
-			}
-		}
 	}
 	return nil
 }

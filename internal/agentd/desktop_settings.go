@@ -149,6 +149,8 @@ func (d *desktopSettings) document(name string) (settingsDocument, error) {
 	if doc.Version != 1 || doc.Revision == 0 || !doc.validExecution() || !doc.validImport() {
 		return settingsDocument{}, errSetupInvalid
 	}
+	// Code QA was removed. Forget its saved panel; the next save drops it.
+	doc.Runtime.RetiredCodeQA = nil
 	return doc, nil
 }
 

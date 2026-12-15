@@ -30,7 +30,7 @@ The model scenario verifies the loopback fixture in Settings, sends one
 synthetic chat, reopens the profile, schedules a disconnect and checks that
 the next launch returns to setup. The navigation scenario checks storage,
 diagnostics, execution policy, browser restrictions, projects, specialists,
-Pulse, Flow, Code QA and Beliefs. It must generate no inference traffic. It does not pair a
+Pulse, Flow and Beliefs. It must generate no inference traffic. It does not pair a
 browser, authorize a site, mount a folder or execute a scheduled task.
 
 ## The test build

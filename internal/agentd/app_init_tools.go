@@ -12,9 +12,6 @@ import (
 
 	decisionmem "manifold/internal/agent/memory/decision"
 	"manifold/internal/browser"
-	appcodeqa "manifold/internal/codeqa"
-	codeqaservice "manifold/internal/codeqa/service"
-	codeqastore "manifold/internal/codeqa/store"
 	"manifold/internal/config"
 	llmpkg "manifold/internal/llm"
 	openaillm "manifold/internal/llm/openai"
@@ -25,7 +22,6 @@ import (
 	"manifold/internal/tools"
 	"manifold/internal/tools/cli"
 	codeevolvetool "manifold/internal/tools/codeevolve"
-	codeqatool "manifold/internal/tools/codeqa"
 	decisiontools "manifold/internal/tools/decision"
 	"manifold/internal/tools/filetool"
 	"manifold/internal/tools/imagetool"
@@ -51,7 +47,6 @@ type appTooling struct {
 	browserChat     *browser.Chat
 	safariSessions  *browser.SafariSessions
 	terminalManager *terminaltool.Manager
-	codeQAService   *codeqaservice.Service
 	transitService  *transitdomain.Service
 	ragService      *ragservice.Service
 }
@@ -96,7 +91,6 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	}
 	exec := cli.NewExecutor(cfg.Exec, cfg.Workdir, cfg.OutputTruncateByte)
 	terminalManager := terminaltool.NewManager(cfg.Exec, cfg.Workdir)
-	codeQAService := initCodeQAService(ctx, cfg, exec, llm, mgr)
 
 	registerBaseTools(baseToolOptions{
 		cfg:              cfg,
@@ -116,9 +110,6 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	}
 
 	toolRegistry.Register(codeevolvetool.New(cfg, llm))
-	toolRegistry.Register(codeqatool.NewJudge(cfg, codeQAService))
-	toolRegistry.Register(codeqatool.NewRun(cfg, codeQAService))
-	toolRegistry.Register(codeqatool.NewOptimize(cfg, codeQAService))
 	transitSvc := initTransitService(cfg, mgr, runtimeRAGService, toolRegistry)
 	registerDecisionTools(cfg, mgr, toolRegistry)
 	var imageKey string
@@ -141,25 +132,9 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 		baseRegistry:    baseToolRegistry,
 		cliExecutor:     exec,
 		terminalManager: terminalManager,
-		codeQAService:   codeQAService,
 		transitService:  transitSvc,
 		ragService:      runtimeRAGService,
 	}, nil
-}
-
-func initCodeQAService(ctx context.Context, cfg *config.Config, exec cli.Executor, llm llmpkg.Provider, mgr databases.Manager) *codeqaservice.Service {
-	codeQAOpts := appcodeqa.OptionsFromConfig(cfg.CodeQA, cfg.Workdir)
-	codeQAStore := codeqastore.CodeQAStore(codeqastore.NewMemoryStore())
-	if mgr.SQLite != nil {
-		sqliteStore := codeqastore.NewSQLiteStore(mgr.SQLite)
-		if initErr := sqliteStore.Init(ctx); initErr != nil {
-			log.Warn().Err(initErr).Msg("codeqa_sqlite_store_init_failed")
-		} else {
-			codeQAStore = sqliteStore
-		}
-	}
-	codeQARunner := appcodeqa.NewCLICommandRunner(exec, codeQAOpts.AllowedCommands).WithSandboxMode(cfg.Exec.Sandbox.EffectiveMode())
-	return codeqaservice.New(codeQAOpts, codeQARunner, llm, codeQAStore)
 }
 
 type baseToolOptions struct {

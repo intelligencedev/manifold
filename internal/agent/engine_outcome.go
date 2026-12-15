@@ -58,6 +58,8 @@ func recordToolChecks(ctx context.Context, project string, tc llm.ToolCall, payl
 			return
 		}
 		checks = append(checks, memory.CheckEvidence{Target: target, Passed: *result.OK && *result.ExitCode == 0})
+	// The Code QA tools were removed. This gate-result format is kept for
+	// memory evidence and any tool that reports it under the same name.
 	case "code_qa_run":
 		var result struct {
 			Status, Repository string

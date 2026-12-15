@@ -608,22 +608,6 @@ llm_client:
 	if cfg.Databases.SQLite.MaxOpenConns != 1 {
 		t.Fatalf("expected default sqlite max open conns 1, got %d", cfg.Databases.SQLite.MaxOpenConns)
 	}
-	if cfg.CodeQA.ArtifactDir != "codeqa-artifacts" {
-		t.Fatalf("expected default codeqa artifact dir, got %q", cfg.CodeQA.ArtifactDir)
-	}
-	if cfg.CodeQA.DefaultMaxDiffBytes != 128*1024 {
-		t.Fatalf("expected default codeqa max diff bytes, got %d", cfg.CodeQA.DefaultMaxDiffBytes)
-	}
-	if cfg.CodeQA.AcceptThreshold != 0.10 {
-		t.Fatalf("expected default codeqa accept threshold, got %v", cfg.CodeQA.AcceptThreshold)
-	}
-	if cfg.CodeQA.MinConfidence != 0.70 {
-		t.Fatalf("expected default codeqa min confidence, got %v", cfg.CodeQA.MinConfidence)
-	}
-	defaultCodeQACommands := []string{"go", "gofmt", "ruff", "pytest", "python", "prettier", "eslint", "tsc", "npm", "npx", "stylelint", "html-validate", "cargo", "rustfmt"}
-	if !reflect.DeepEqual(cfg.CodeQA.AllowedCommands, defaultCodeQACommands) {
-		t.Fatalf("unexpected default codeqa allowed commands: %v", cfg.CodeQA.AllowedCommands)
-	}
 	if !cfg.Tokenization.FallbackToHeuristic {
 		t.Fatalf("expected default tokenization fallback true")
 	}
@@ -1333,4 +1317,15 @@ specialists:
 	if len(cfg.Specialists) != 1 || cfg.Specialists[0].Name != "external" {
 		t.Fatalf("expected external specialists to override inline config, got %+v", cfg.Specialists)
 	}
+}
+
+// Code QA was removed. A config file that still has its block must load.
+func TestLoadIgnoresRetiredCodeQABlock(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("MANIFOLD_CONFIG_PATH", filepath.Join(dir, "config.yaml"))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("codeQA:\n  enabled: true\n  artifactDir: reviews\ndecisions:\n  model: kept\n"), 0o600))
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, "kept", cfg.Decisions.Model)
 }

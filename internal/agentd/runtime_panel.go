@@ -26,9 +26,6 @@ func runtimeEdit(current config.RuntimePreferences, patch map[string]any) (confi
 		case "toolDefaults":
 			current.Tools = new(config.ToolDefaults)
 			target = current.Tools
-		case "codeQA":
-			current.CodeQA = new(config.CodeQAConfig)
-			target = current.CodeQA
 		case "imageTool":
 			current.ImageTool = new(config.ImageToolConfig)
 			target = current.ImageTool

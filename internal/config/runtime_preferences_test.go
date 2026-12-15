@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -44,20 +45,16 @@ func TestRuntimeToolPolicy(t *testing.T) {
 		{Tools: &ToolDefaults{AllowTools: []string{"browser"}, MaxDiscoveredTools: 0}},
 		{Tools: &ToolDefaults{AllowTools: []string{" "}, MaxDiscoveredTools: 2}},
 		{Tools: &ToolDefaults{AllowTools: []string{"help", "help"}, MaxDiscoveredTools: 2}},
-		{CodeQA: &CodeQAConfig{ForbiddenGlobs: []string{}}},
-		{CodeQA: &CodeQAConfig{ArtifactDir: "../outside"}},
-		{CodeQA: &CodeQAConfig{AllowedCommands: []string{" "}}},
-		{CodeQA: &CodeQAConfig{DefaultMaxDiffBytes: -1}},
-		{CodeQA: &CodeQAConfig{MaxConcurrentRuns: -1}},
 	} {
 		require.Error(t, cfg.ApplyRuntime(policy))
 		require.True(t, cfg.EnableTools)
 		require.Equal(t, []string{"help"}, cfg.ToolAllowList)
 	}
 	tools := &ToolDefaults{AllowTools: []string{"search"}, MaxDiscoveredTools: 5}
-	require.NoError(t, cfg.ApplyRuntime(RuntimePreferences{Tools: tools, CodeQA: &CodeQAConfig{Enabled: true}}))
+	// A panel saved before Code QA was removed is ignored rather than rejected.
+	retired := json.RawMessage(`{"enabled":true,"artifactDir":"../outside"}`)
+	require.NoError(t, cfg.ApplyRuntime(RuntimePreferences{Tools: tools, RetiredCodeQA: &retired}))
 	tools.AllowTools[0] = "browser"
 	require.Equal(t, []string{"search"}, cfg.ToolAllowList)
 	require.False(t, cfg.EnableTools)
-	require.NotEmpty(t, cfg.CodeQA.ForbiddenGlobs)
 }

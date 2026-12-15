@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"slices"
@@ -11,13 +12,15 @@ import (
 // RuntimePreferences contains only the panels explicitly saved in this
 // desktop profile. Missing panels retain their launch values.
 type RuntimePreferences struct {
-	Tools       *ToolDefaults      `json:"toolDefaults,omitempty"`
-	CodeQA      *CodeQAConfig      `json:"codeQA,omitempty"`
-	ImageTool   *ImageToolConfig   `json:"imageTool,omitempty"`
-	Models      *ModelsConfig      `json:"models,omitempty"`
-	SkillState  *SkillStateConfig  `json:"skillState,omitempty"`
-	Harness     *HarnessConfig     `json:"harness,omitempty"`
-	Archaeology *ArchaeologyConfig `json:"archaeology,omitempty"`
+	Tools *ToolDefaults `json:"toolDefaults,omitempty"`
+	// RetiredCodeQA holds the panel a profile saved before Code QA was
+	// removed. It is read so the profile still loads, and then discarded.
+	RetiredCodeQA *json.RawMessage   `json:"codeQA,omitempty"`
+	ImageTool     *ImageToolConfig   `json:"imageTool,omitempty"`
+	Models        *ModelsConfig      `json:"models,omitempty"`
+	SkillState    *SkillStateConfig  `json:"skillState,omitempty"`
+	Harness       *HarnessConfig     `json:"harness,omitempty"`
+	Archaeology   *ArchaeologyConfig `json:"archaeology,omitempty"`
 }
 
 // ApplyRuntime validates the entire edit before installing any group. The
@@ -31,14 +34,6 @@ func (c *Config) ApplyRuntime(p RuntimePreferences) error {
 		next.EnableTools = v.EnableTools
 		next.ToolAllowList = slices.Clone(v.AllowTools)
 		next.MaxDiscoveredTools = v.MaxDiscoveredTools
-	}
-	if v := p.CodeQA; v != nil {
-		if err := validateCodeQA(*v); err != nil {
-			return err
-		}
-		next.CodeQA = *v
-		applyCodeQADefaults(&next)
-		applyCodeQAFallbackDefaults(&next)
 	}
 	if v := p.ImageTool; v != nil {
 		if v.BaseURL != "" && v.Model == "" || strings.TrimSpace(v.Model) != v.Model || len(v.Model) > 512 || strings.IndexFunc(v.Model, unicode.IsControl) >= 0 {

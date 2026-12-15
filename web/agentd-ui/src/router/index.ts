@@ -120,19 +120,6 @@ const router = createRouter({
       component: () => import("@/views/DurableTaskView.vue"),
     },
     {
-      path: "/codeqa/:runId?",
-      name: "codeqa",
-      meta: {
-        nav: true,
-        order: 10,
-        label: "Code QA",
-        glyph: "QA",
-        title: "Code QA",
-        purpose: "Inspect local runs and results",
-      },
-      component: () => import("@/views/CodeQaView.vue"),
-    },
-    {
       path: "/beliefs",
       name: "beliefs",
       meta: {

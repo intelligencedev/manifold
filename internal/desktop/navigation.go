@@ -14,7 +14,6 @@ const (
 var desktopDeepLinkRoutes = map[string]struct{}{
 	"/beliefs":                {},
 	chatRoute:                 {},
-	"/codeqa":                 {},
 	"/durable":                {},
 	"/flow":                   {},
 	"/overview":               {},

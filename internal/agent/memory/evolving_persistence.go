@@ -200,15 +200,35 @@ func (em *EvolvingMemory) persistDirtyEntriesAsync() {
 		if len(entries) > 0 {
 			if err := deltaStore.Upsert(bgctx, uid, sid, entries); err != nil {
 				observability.LoggerWithTrace(bgctx).Error().Err(err).Msg("evolving_memory_delta_upsert_failed")
+				em.requeueDelta(dirtyIDs, deletedIDs)
 				return
 			}
 		}
 		if len(idsToDelete) > 0 {
 			if err := deltaStore.Delete(bgctx, uid, sid, idsToDelete); err != nil {
 				observability.LoggerWithTrace(bgctx).Error().Err(err).Msg("evolving_memory_delta_delete_failed")
+				em.requeueDelta(nil, deletedIDs)
 			}
 		}
 	})
+}
+
+// requeueDelta returns IDs from a failed write to the pending sets so the next
+// persist retries them. A change recorded since the attempt wins: an ID deleted
+// meanwhile is not re-upserted, and one written again is not re-deleted.
+func (em *EvolvingMemory) requeueDelta(dirtyIDs, deletedIDs map[string]struct{}) {
+	em.mu.Lock()
+	defer em.mu.Unlock()
+	for id := range dirtyIDs {
+		if _, deleted := em.deletedIDs[id]; !deleted {
+			em.dirtyIDs[id] = struct{}{}
+		}
+	}
+	for id := range deletedIDs {
+		if _, dirty := em.dirtyIDs[id]; !dirty {
+			em.deletedIDs[id] = struct{}{}
+		}
+	}
 }
 
 func (em *EvolvingMemory) touchAccessAsync(deltaStore EvolvingMemoryDeltaStore, ids []string, at time.Time) {

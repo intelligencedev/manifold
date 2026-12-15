@@ -201,7 +201,6 @@ func newAppShell(deps appShellDeps) *app {
 		warpp:              newWarppService(deps.mgr.Warpp, deps.durableClient),
 		codeQARuntime:      newCodeQARuntime(),
 		codeQAService:      deps.tooling.codeQAService,
-		massRuntime:        newMassRuntime(),
 		cliExecutor:        deps.tooling.cliExecutor,
 		chromeBrowser:      deps.tooling.chromeBrowser,
 		browserChat:        deps.tooling.browserChat,

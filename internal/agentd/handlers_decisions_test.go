@@ -188,9 +188,8 @@ func TestDecisionConfiguredDefaults(t *testing.T) {
 			a := &app{cfg: &config.Config{Decisions: cfg}}
 			require.NoError(t, validateDecisionDefaults(cfg))
 			require.Equal(t, protocol, a.decisionPresets()[0].Protocol)
-			study := a.massPipelineDefaults().Decision
-			require.Equal(t, cfg.Endpoint, study.Endpoint)
-			require.Equal(t, cfg.Model, study.Model)
+			require.Equal(t, cfg.Endpoint, a.decisionPresets()[0].Endpoint)
+			require.Equal(t, cfg.Model, a.decisionPresets()[0].Model)
 			w := httptest.NewRecorder()
 			a.decisionRunHandler()(w, httptest.NewRequest(http.MethodPost, "/api/decisions/run", strings.NewReader(`{"payload":{"questions":{}}}`)))
 			require.Equal(t, 200, w.Code)
@@ -243,7 +242,7 @@ func TestDecisionSettingsApplyToRunningApp(t *testing.T) {
 	require.Empty(t, rec.Header().Get("X-Needs-Restart"))
 	require.Equal(t, 400, save("http://example.com/v1/systemone").Code)
 	require.Equal(t, endpoint, a.currentAgentdSettings().ServerConfig.Decisions.Endpoint)
-	require.Equal(t, endpoint, a.massPipelineDefaults().Decision.Endpoint)
+	require.Equal(t, endpoint, a.decisionPresets()[0].Endpoint)
 	rec = httptest.NewRecorder()
 	a.decisionRunHandler()(rec, httptest.NewRequest(http.MethodPost, "/api/decisions/run", strings.NewReader(`{"payload":{"questions":{"check":{"type":"noul"}}}}`)))
 	require.Contains(t, rec.Body.String(), `"status":200`)

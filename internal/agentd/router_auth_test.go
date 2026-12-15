@@ -18,3 +18,15 @@ func TestRouterHasNoAccountRoutes(t *testing.T) {
 		}
 	}
 }
+
+// MASS was removed. Its study routes must not come back with a stray handler.
+func TestRouterHasNoMassRoutes(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{}
+	router := desktopRouter(t, &app{cfg: &cfg, singleUser: true})
+	for _, path := range []string{"/api/mass/defaults", "/api/mass/studies", "/api/mass/studies/study-1", "/api/mass/studies/study-1/advance"} {
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			assertRoute(t, routeCall(router, method, path, ""), routeWant{http.StatusNotFound, plainText, notFoundPage})
+		}
+	}
+}

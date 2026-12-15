@@ -129,7 +129,7 @@ const sections = [
   { label: "Work", names: ["chat", "realtime", "projects"] },
   {
     label: "Build",
-    names: ["specialists", "playground", "mass", "decisions", "flow"],
+    names: ["specialists", "playground", "decisions", "flow"],
   },
   {
     label: "Operate",

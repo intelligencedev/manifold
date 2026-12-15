@@ -21,7 +21,6 @@ func (a *app) close() {
 	// Stop producers before the stores and tool clients they use.
 	a.codeQARuntime.close()
 	a.localWorkflows.close()
-	a.massRuntime.close()
 	a.janitors.Wait()
 	if a.pulseRuntime != nil {
 		if err := a.pulseRuntime.Close(); err != nil {

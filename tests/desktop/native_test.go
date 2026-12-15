@@ -134,7 +134,6 @@ func TestNative(t *testing.T) {
 			{"Projects", Button, "Mount folder"},
 			{"Specialists", Heading, "Specialists & Teams"},
 			{"Pulse", Heading, "Scheduled tasks"},
-			{"MASS", Heading, "MASS studies"},
 			{"Flow", Button, "Import template"},
 			{"Code QA", Button, "New run"},
 			{"Beliefs", Heading, "Belief operations"},

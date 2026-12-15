@@ -12,7 +12,6 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/judgment"
 	"manifold/internal/llm/budget"
-	"manifold/internal/mass"
 	persist "manifold/internal/persistence"
 	"manifold/internal/transit"
 
@@ -92,9 +91,8 @@ func (e liveDecisionEvaluator) Evaluate(ctx context.Context, state any, question
 		return e.fallback.Evaluate(ctx, state, questions)
 	}
 	if d.Endpoint == "" {
-		local := mass.DefaultDecisionConfig()
-		d.Endpoint = local.Endpoint
-		d.Model = local.Model
+		d.Endpoint = localDecisionEndpoint.Endpoint
+		d.Model = localDecisionEndpoint.Model
 	}
 	protocol := decisionProtocol(d.Endpoint)
 	if _, err := decisionURL(d.Endpoint, protocol); err != nil {

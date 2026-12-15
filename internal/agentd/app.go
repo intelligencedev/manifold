@@ -98,7 +98,6 @@ type app struct {
 	warppPublishedToolNames []string
 	codeQARuntime           *codeQARuntime
 	codeQAService           *codeqaservice.Service
-	massRuntime             *massRuntime
 	cliExecutor             *clitool.ExecutorImpl
 	chromeBrowser           *browser.Chrome
 	browserChat             *browser.Chat

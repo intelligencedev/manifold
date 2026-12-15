@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"manifold/internal/config"
-	"manifold/internal/mass"
 )
 
 type decisionEndpoint struct {
@@ -38,6 +37,14 @@ func (a *app) decisionDefaultsHandler() http.HandlerFunc {
 	}
 }
 
+// localDecisionEndpoint is the System One server a local d3 install exposes.
+var localDecisionEndpoint = decisionEndpoint{
+	Protocol: "systemone",
+	Label:    "Local d3 / System One",
+	Endpoint: "http://127.0.0.1:8899/v1/systemone",
+	Model:    "vllm-sr/d3-mini",
+}
+
 func (a *app) decisionDefaults() config.DecisionsConfig {
 	if d := a.decisionsOverride.Load(); d != nil {
 		return *d
@@ -47,9 +54,8 @@ func (a *app) decisionDefaults() config.DecisionsConfig {
 
 // The preferred endpoint comes first so existing clients can still select presets by protocol.
 func (a *app) decisionPresets() []decisionEndpoint {
-	local := mass.DefaultDecisionConfig()
 	presets := []decisionEndpoint{
-		{Protocol: local.Protocol, Label: "Local d3 / System One", Endpoint: local.Endpoint, Model: local.Model},
+		localDecisionEndpoint,
 		{Protocol: "openai", Label: "OpenAI Decisions", Endpoint: "https://api.openai.com/v1/decisions", Model: "gpt-6-luna"},
 	}
 	d := a.decisionDefaults()

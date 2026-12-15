@@ -40,7 +40,7 @@ export GOFLAGS := $(strip $(shell go env GOFLAGS) -tags=purego)
 TEST_PACKAGES := $$(go list ./... | grep -v '/cmd/manifold-desktop$$')
 endif
 
-.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-adapters test-forge-harness test-extension test-managed-browser test-mass modernize modernize-diff ci build tools clean frontend
+.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-adapters test-forge-harness test-extension test-managed-browser modernize modernize-diff ci build tools clean frontend
 .PHONY: sonar sonar-up sonar-down sonar-scan
 .PHONY: dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
 
@@ -61,7 +61,6 @@ help:
 	@echo "  make test-forge-harness # run deterministic Forge harness scenario tests"
 	@echo "  make test-managed-browser # exercise managed tabs with Playwright headless shell"
 	@echo "  make test-extension     # run the Chrome extension's offline tests"
-	@echo "  make test-mass          # run deterministic MASS loop tests (internal/mass)"
 	@echo "  make test-desktop-native # drive the compiled desktop app in this session"
 	@echo "  make modernize-diff     # preview Go modernizer changes"
 	@echo "  make modernize          # apply Go modernizer changes"
@@ -140,10 +139,6 @@ test-managed-browser:
 	@test -n "$$MANIFOLD_TEST_HEADLESS_SHELL" && test -x "$$MANIFOLD_TEST_HEADLESS_SHELL" || { echo "Set MANIFOLD_TEST_HEADLESS_SHELL to a trusted chrome-headless-shell executable" >&2; exit 1; }
 	go test -race -count=1 -coverprofile=coverage-managed.out ./internal/browser/chromium
 	LC_ALL=C awk -v managed=1 -f scripts/package-coverage.awk coverage-managed.out
-
-test-mass:
-	@echo "Running deterministic MASS loop tests"
-	go test ./internal/mass/...
 
 modernize-diff:
 	go fix -diff ./...

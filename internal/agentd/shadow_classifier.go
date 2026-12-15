@@ -13,7 +13,6 @@ import (
 	"manifold/internal/agent/memory"
 	"manifold/internal/config"
 	"manifold/internal/judgment"
-	"manifold/internal/mass"
 	"manifold/internal/persistence/databases"
 )
 
@@ -27,9 +26,8 @@ func (c shadowClassifier) classify(ctx context.Context, job *databases.ShadowWri
 	snapshot := c.defaults()
 	d := snapshot
 	if d.Endpoint == "" {
-		local := mass.DefaultDecisionConfig()
-		d.Endpoint = local.Endpoint
-		d.Model = local.Model
+		d.Endpoint = localDecisionEndpoint.Endpoint
+		d.Model = localDecisionEndpoint.Model
 	}
 	protocol := decisionProtocol(d.Endpoint)
 	u, err := decisionURL(d.Endpoint, protocol)

@@ -133,19 +133,6 @@ const router = createRouter({
       component: () => import("@/views/CodeQaView.vue"),
     },
     {
-      path: "/mass/:studyId?",
-      name: "mass",
-      meta: {
-        nav: true,
-        order: 12,
-        label: "MASS",
-        glyph: "MA",
-        title: "MASS",
-        purpose: "Multi-agent self-supervision studies",
-      },
-      component: () => import("@/views/MassView.vue"),
-    },
-    {
       path: "/beliefs",
       name: "beliefs",
       meta: {

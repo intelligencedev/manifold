@@ -2,24 +2,19 @@ package agentd
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"manifold/internal/config"
 )
 
-func TestMeRouteTerminatesWhenAuthDisabled(t *testing.T) {
-	app := &app{cfg: &config.Config{}}
-	mux := newRouter(app)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	app.wrapWithMiddleware(mux).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
-	}
-	if got := rec.Header().Get("Content-Type"); got != "application/json" {
-		t.Fatalf("content-type = %q, want application/json", got)
+// The desktop app has one local owner. No account, sign-in or preference
+// route exists, whatever the configuration says about authentication.
+func TestRouterHasNoAccountRoutes(t *testing.T) {
+	t.Parallel()
+	for _, cfg := range []config.Config{{}, {Auth: config.AuthConfig{Enabled: true}}} {
+		router := desktopRouter(t, &app{cfg: &cfg, singleUser: true})
+		for _, path := range []string{"/api/me", "/api/me/preferences", "/api/me/preferences/project", "/api/users", "/api/users/1", "/auth/login", "/auth/callback", "/auth/logout"} {
+			assertRoute(t, routeCall(router, http.MethodGet, path, ""), routeWant{http.StatusNotFound, plainText, notFoundPage})
+		}
 	}
 }

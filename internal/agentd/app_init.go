@@ -67,10 +67,6 @@ func (a *app) init(ctx context.Context, cfg *config.Config, startup appStartupDe
 	}
 	a.initProjectServices(cfg)
 
-	if err := a.initAuth(ctx); err != nil {
-		return err
-	}
-
 	a.initMetrics(ctx, cfg)
 
 	if startup.mgr.MCP != nil {

@@ -8,9 +8,6 @@ func newRouter(a *app) *http.ServeMux {
 	a.registerLaunchRoutes(mux)
 	a.registerDiagnostics(mux)
 	registerPlaygroundRoutes(mux, a)
-	if !a.singleUser {
-		registerAuthRoutes(mux, a)
-	}
 	registerCoreAPIRoutes(mux, a)
 	registerAgentRoutes(mux, a)
 	registerMCPRoutes(mux, a)
@@ -22,23 +19,6 @@ func registerPlaygroundRoutes(mux *http.ServeMux, a *app) {
 	if a.playgroundHandler != nil {
 		mux.Handle("/api/v1/playground", a.playgroundHandler)
 		mux.Handle("/api/v1/playground/", a.playgroundHandler)
-	}
-}
-
-func registerAuthRoutes(mux *http.ServeMux, a *app) {
-	mux.HandleFunc("/api/me", a.meHandler())
-	if a.cfg.Auth.Enabled && a.authProvider != nil {
-		mux.HandleFunc("/auth/login", a.authLoginHandler())
-		mux.HandleFunc("/auth/callback", a.authCallbackHandler())
-		mux.HandleFunc("/auth/logout", a.authLogoutHandler())
-	}
-
-	// User preferences endpoints (available with or without auth)
-	mux.HandleFunc("/api/me/preferences", a.userPreferencesHandler())
-	mux.HandleFunc("/api/me/preferences/project", a.setActiveProjectHandler())
-	if a.cfg.Auth.Enabled && a.authStore != nil {
-		mux.HandleFunc("/api/users", a.usersHandler())
-		mux.HandleFunc("/api/users/", a.userDetailHandler())
 	}
 }
 

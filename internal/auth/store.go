@@ -345,21 +345,3 @@ func randomID(n int) (string, error) {
 	}
 	return s, nil
 }
-
-// EmailAllowed checks if email domain is permitted by allowed list; empty list means allow all.
-func EmailAllowed(email string, allowed []string) bool {
-	if len(allowed) == 0 {
-		return true
-	}
-	at := strings.LastIndex(email, "@")
-	if at <= 0 || at == len(email)-1 {
-		return false
-	}
-	dom := strings.ToLower(email[at+1:])
-	for _, a := range allowed {
-		if strings.EqualFold(dom, strings.TrimSpace(a)) {
-			return true
-		}
-	}
-	return false
-}

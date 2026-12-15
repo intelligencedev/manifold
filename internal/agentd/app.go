@@ -134,7 +134,6 @@ type app struct {
 	workspaceManager     workspaces.WorkspaceManager
 	warppToolMu          sync.Mutex
 	authStore            *auth.Store
-	authProvider         auth.Provider
 	specStore            persist.SpecialistsStore
 	teamStore            persist.SpecialistTeamsStore
 	namedSecretsStore    persist.NamedSecretsStore

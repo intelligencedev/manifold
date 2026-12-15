@@ -29,10 +29,12 @@ func TestNewAppReleasesDatabaseOnFailure(t *testing.T) {
 		},
 		"while the app initializes": {
 			configure: func(cfg *config.Config) {
-				cfg.Auth.Enabled = true
-				cfg.Auth.Provider = "bogus"
+				cfg.BeliefMemory.Enabled = true
+				cfg.BeliefMemory.EnableDistillation = true
+				cfg.BeliefMemory.Distillation.Mode = "llm"
+				cfg.Memory.Specialists.BeliefDistillation = "missing-specialist"
 			},
-			want: "unsupported auth provider",
+			want: `memory specialist "missing-specialist" not found`,
 		},
 	}
 	for name, test := range tests {

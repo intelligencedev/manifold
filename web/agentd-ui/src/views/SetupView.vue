@@ -265,19 +265,6 @@
             </div>
           </div>
           <div v-if="!isAccountProvider" class="space-y-1">
-            <label v-if="canReuse" class="flex items-start gap-2 text-sm">
-              <input
-                id="reuse-previous-key"
-                v-model="useLegacyKey"
-                type="checkbox"
-                class="mt-1"
-              />
-              <span class="break-words"
-                >Verify and save my previous desktop key for {{ form.model }} at
-                {{ form.baseUrl }}. Changing the destination or model cancels
-                this choice.</span
-              >
-            </label>
             <label
               for="base-url"
               class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"

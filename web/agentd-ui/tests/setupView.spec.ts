@@ -206,6 +206,7 @@ it("keeps the previous key out of the page and revokes consent on edits", async 
   delete currentRoute.value.query.change;
   await flushPromises();
   const check = () => w.get("#reuse-previous-key");
+  expect(w.findAll("#reuse-previous-key")).toHaveLength(1);
   expect((check().element as HTMLInputElement).checked).toBe(false);
   await check().setValue(true);
   expect(w.get("#api-key").attributes("disabled")).toBeDefined();

@@ -1,0 +1,132 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatStreamEvent } from "@/api/chat";
+import { createChatSessionActions } from "@/stores/chatSessionActions";
+import { createChatStoreState } from "@/stores/chatStoreState";
+
+const chatApiMocks = vi.hoisted(() => ({
+  fetchChatActivities: vi.fn(async () => []),
+  fetchChatMessages: vi.fn(),
+  listActiveChatRuns: vi.fn(),
+  streamChatRunEvents: vi.fn(),
+}));
+
+vi.mock("@/api/chat", () => chatApiMocks);
+vi.mock("@/lib/desktopNotifications", () => ({
+  notifyDesktopApprovalRequested: vi.fn(async () => {}),
+}));
+
+const sessionId = "session-1";
+
+function newState() {
+  const state = createChatStoreState();
+  state.sessions.value = [
+    {
+      id: sessionId,
+      name: "Session",
+      createdAt: "2026-12-16T00:06:31.000Z",
+      updatedAt: "2026-12-16T00:06:31.000Z",
+    },
+  ];
+  state.activeSessionId.value = sessionId;
+  return state;
+}
+
+const approvalRequest: ChatStreamEvent = {
+  type: "input_request",
+  sequence: 46,
+  run_id: "run-1",
+  request_id: "request-1",
+  question: "Approve command execution: touch /tmp/probe",
+  choices: [
+    { id: "approve_once", label: "Approve once" },
+    { id: "deny", label: "Deny" },
+  ],
+};
+
+async function flush() {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
+describe("active chat run recovery", () => {
+  beforeEach(() => {
+    chatApiMocks.fetchChatMessages.mockReset();
+    chatApiMocks.listActiveChatRuns.mockReset();
+    chatApiMocks.streamChatRunEvents.mockReset();
+    chatApiMocks.fetchChatMessages.mockResolvedValue([
+      {
+        id: "user-1",
+        role: "user",
+        content: "touch /tmp/probe",
+        createdAt: "2026-12-16T00:06:31.000Z",
+      },
+    ]);
+  });
+
+  // After a restart the reply exists only as run events. Seeding the
+  // placeholder with the run's last sequence made every replayed event look
+  // already shown, so the approval prompt never came back and the reply sat
+  // empty and "streaming" for good.
+  it("replays a waiting run from the start and restores its approval prompt", async () => {
+    chatApiMocks.listActiveChatRuns.mockResolvedValue([
+      {
+        run_id: "run-1",
+        status: "waiting",
+        assistant_message_id: "assistant-1",
+        last_sequence: 46,
+        last_retry_sequence: 0,
+      },
+    ]);
+    let replayedAfter = -1;
+    chatApiMocks.streamChatRunEvents.mockImplementation(
+      async (options: {
+        after?: number;
+        onEvent: (event: ChatStreamEvent) => void;
+      }) => {
+        replayedAfter = options.after ?? 0;
+        options.onEvent({ type: "run_started", sequence: 1, run_id: "run-1" });
+        options.onEvent(approvalRequest);
+      },
+    );
+    const state = newState();
+    const actions = createChatSessionActions(state);
+
+    await actions.loadMessagesFromServer(sessionId, { force: true });
+    await flush();
+
+    expect(replayedAfter).toBe(0);
+    const reply = state.messagesBySession.value[sessionId].find(
+      (message) => message.id === "assistant-1",
+    );
+    expect(reply?.inputRequests?.map((request) => request.id)).toEqual([
+      "request-1",
+    ]);
+    expect(reply?.inputRequests?.[0].status).toBe("pending");
+    expect(reply?.lastRunSequence).toBe(46);
+  });
+
+  it("does not replay a failed run and records its last sequence for retry", async () => {
+    chatApiMocks.listActiveChatRuns.mockResolvedValue([
+      {
+        run_id: "run-1",
+        status: "failed",
+        assistant_message_id: "assistant-1",
+        error: "provider unavailable",
+        last_sequence: 12,
+        last_retry_sequence: 0,
+      },
+    ]);
+    const state = newState();
+    const actions = createChatSessionActions(state);
+
+    await actions.loadMessagesFromServer(sessionId, { force: true });
+    await flush();
+
+    expect(chatApiMocks.streamChatRunEvents).not.toHaveBeenCalled();
+    const reply = state.messagesBySession.value[sessionId].find(
+      (message) => message.id === "assistant-1",
+    );
+    expect(reply?.streaming).toBe(false);
+    expect(reply?.error).toBe("provider unavailable");
+    expect(reply?.lastRunSequence).toBe(12);
+  });
+});

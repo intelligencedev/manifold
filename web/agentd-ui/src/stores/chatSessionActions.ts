@@ -311,7 +311,17 @@ async function recoverActiveChatRun(state: ChatStoreState, sessionId: string) {
   const running = run.status !== "failed";
   const lastSequence = numericSequence(run.last_sequence);
   const lastRetrySequence = numericSequence(run.last_retry_sequence);
-  if (!messages.some((m) => m.id === assistantId)) {
+  // The server stores a reply only once its run ends, so an unfinished run's
+  // message is rebuilt from its events. Only a failed run, which is not
+  // replayed, may skip to the run's last sequence. A running one replays from
+  // what this message has already shown, or every event would be dropped as
+  // seen, including a pending approval prompt.
+  const existing = messages.find((m) => m.id === assistantId);
+  const shownSequence = numericSequence(existing?.lastRunSequence);
+  const recordedSequence = running
+    ? shownSequence
+    : Math.max(shownSequence, lastSequence);
+  if (!existing) {
     state.appendMessage(sessionId, {
       id: assistantId,
       role: "assistant",
@@ -320,7 +330,7 @@ async function recoverActiveChatRun(state: ChatStoreState, sessionId: string) {
       runId: run.run_id,
       streaming: running,
       error: running ? undefined : run.error || "Run failed",
-      lastRunSequence: lastSequence || undefined,
+      lastRunSequence: recordedSequence || undefined,
     });
   } else {
     state.updateMessage(sessionId, assistantId, (message) => ({
@@ -328,8 +338,7 @@ async function recoverActiveChatRun(state: ChatStoreState, sessionId: string) {
       runId: run.run_id,
       streaming: running,
       error: running ? undefined : run.error || message.error || "Run failed",
-      lastRunSequence:
-        Math.max(message.lastRunSequence || 0, lastSequence) || undefined,
+      lastRunSequence: recordedSequence || undefined,
     }));
   }
   if (!running) return;
@@ -346,6 +355,7 @@ async function recoverActiveChatRun(state: ChatStoreState, sessionId: string) {
   try {
     await streamChatRunEvents({
       runId: run.run_id,
+      after: shownSequence,
       signal: controller.signal,
       onEvent: (event) => {
         if (isStaleRetryError(event, lastRetrySequence)) return;

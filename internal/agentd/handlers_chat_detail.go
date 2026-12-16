@@ -360,7 +360,7 @@ func (a *app) handleChatSession(
 	case http.MethodPatch:
 		a.patchChatSession(w, r, currentUser, userID, sessionID)
 	case http.MethodDelete:
-		if err := a.deleteChatSession(r.Context(), userID, chatRequestOwner(currentUser, userID), sessionID); err != nil {
+		if err := a.deleteChatSessionAndRuns(r.Context(), userID, chatRequestOwner(currentUser, userID), sessionID); err != nil {
 			writeChatDetailStoreError(w, r, err, sessionID, "delete_chat_session")
 			return
 		}

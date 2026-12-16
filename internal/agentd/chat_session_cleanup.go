@@ -50,6 +50,22 @@ func (a *app) deleteChatSession(ctx context.Context, userID *int64, owner int64,
 	return a.chatStore.DeleteSession(ctx, userID, sessionID)
 }
 
+// deleteChatSessionAndRuns is the user's delete: it first cancels the
+// session's unfinished runs. Runs clean up their own ephemeral session through
+// deleteChatSession and must not cancel themselves.
+func (a *app) deleteChatSessionAndRuns(ctx context.Context, userID *int64, owner int64, sessionID string) error {
+	if sessionID == pulseAgentSessionID() {
+		return persist.ErrForbidden
+	}
+	if _, err := a.chatStore.GetSession(ctx, userID, sessionID); err != nil {
+		return err
+	}
+	if err := a.cancelSessionChatRuns(ctx, userID, sessionID); err != nil {
+		return fmt.Errorf("cancel session runs: %w", err)
+	}
+	return a.deleteChatSession(ctx, userID, owner, sessionID)
+}
+
 func (a *app) cleanupEphemeralChatSession(ctx context.Context, userID *int64, sessionID string) {
 	if a.chatStore == nil || strings.TrimSpace(sessionID) == "" {
 		return

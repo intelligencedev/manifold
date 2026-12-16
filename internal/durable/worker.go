@@ -21,6 +21,7 @@ type Worker struct {
 	lease            time.Duration
 	poll             time.Duration
 	queueConcurrency map[string]int
+	soleOwner        bool
 	activeMu         sync.Mutex
 	active           map[string]map[string]context.CancelFunc
 	cancel           context.CancelFunc
@@ -36,6 +37,10 @@ type WorkerOptions struct {
 	Lease            time.Duration
 	PollInterval     time.Duration
 	QueueConcurrency map[string]int
+	// SoleOwner promises that no other worker uses the store, as when a
+	// profile lock admits one process. Start then releases runs an earlier
+	// process left running instead of waiting out their leases.
+	SoleOwner bool
 }
 
 type workerQueueGroup struct {
@@ -61,6 +66,7 @@ func NewWorker(store Store, client *Client, registry *Registry, opts WorkerOptio
 		store: store, client: client, registry: registry,
 		workerID: workerID, lease: lease, poll: poll,
 		queueConcurrency: normalizeQueueConcurrency(opts.QueueConcurrency),
+		soleOwner:        opts.SoleOwner,
 		active:           map[string]map[string]context.CancelFunc{},
 	}
 }
@@ -71,6 +77,9 @@ func (w *Worker) Start(ctx context.Context) {
 	}
 	if w.cancel != nil {
 		return
+	}
+	if w.soleOwner {
+		w.releaseStaleRuns(ctx)
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	w.cancel = cancel
@@ -91,6 +100,24 @@ func (w *Worker) Start(ctx context.Context) {
 		wg.Wait()
 		close(w.done)
 	}()
+}
+
+// runReleasedError marks a run whose worker was gone when the store's sole
+// worker started.
+const runReleasedError = "worker stopped"
+
+// releaseStaleRuns requeues runs an earlier process left running. Their worker
+// is gone, so waiting out the lease would leave a reopened chat on an empty
+// streaming reply for minutes.
+func (w *Worker) releaseStaleRuns(ctx context.Context) {
+	released, err := w.store.ReleaseRunsNotHeldBy(ctx, w.workerID)
+	if err != nil {
+		log.Warn().Err(err).Msg("durable_release_stale_runs_failed")
+		return
+	}
+	if released > 0 {
+		log.Info().Int64("runs", released).Msg("durable_stale_runs_released")
+	}
 }
 
 func (w *Worker) Close() error {

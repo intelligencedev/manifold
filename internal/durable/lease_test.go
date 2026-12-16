@@ -209,3 +209,49 @@ func TestCheckAttempt(t *testing.T) {
 		require.ErrorIs(t, CheckAttempt(ctx), ErrStaleRun)
 	})
 }
+
+// A sole-owner worker restarting after a quit resumes the run the old process
+// left running right away; a shared worker still waits out the lease.
+func TestSoleOwnerWorkerResumesStaleRunsAtStart(t *testing.T) {
+	t.Parallel()
+	for _, soleOwner := range []bool{true, false} {
+		t.Run(map[bool]string{true: "sole", false: "shared"}[soleOwner], func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			store := NewMemoryStore()
+			client := NewClient(store)
+			registry := NewRegistry()
+			ran := make(chan int, 1)
+			registry.Register(DefaultQueue, "probe", func(ctx context.Context, _ map[string]any) (map[string]any, error) {
+				tc, _ := FromContext(ctx)
+				ran <- tc.Run.Attempt
+				return nil, nil
+			})
+			spawned, err := client.Spawn(ctx, SpawnRequest{Name: "probe"})
+			require.NoError(t, err)
+			_, _, ok, err := store.ClaimNext(ctx, []string{DefaultQueue}, "agentd-old", time.Hour)
+			require.NoError(t, err)
+			require.True(t, ok)
+
+			worker := NewWorker(store, client, registry, WorkerOptions{WorkerID: "agentd-new", Lease: time.Hour, PollInterval: 5 * time.Millisecond, SoleOwner: soleOwner})
+			worker.Start(ctx)
+			t.Cleanup(func() { require.NoError(t, worker.Close()) })
+
+			if !soleOwner {
+				select {
+				case <-ran:
+					t.Fatal("a shared worker took over a run whose lease is still valid")
+				case <-time.After(100 * time.Millisecond):
+				}
+				assert.Equal(t, TaskStatusRunning, mustGetTask(t, store, 0, spawned.TaskID).Status)
+				return
+			}
+			select {
+			case attempt := <-ran:
+				assert.Equal(t, 2, attempt)
+			case <-time.After(5 * time.Second):
+				t.Fatal("the stale run was not resumed")
+			}
+		})
+	}
+}

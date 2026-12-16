@@ -232,6 +232,8 @@ func newAppShell(deps appShellDeps) *app {
 		WorkerID:     fmt.Sprintf("agentd-%d", os.Getpid()),
 		Lease:        5 * time.Minute,
 		PollInterval: 500 * time.Millisecond,
+		// The desktop profile lock admits one process per profile.
+		SoleOwner: true,
 		QueueConcurrency: map[string]int{
 			durableChatQueue:  durableChatWorkerConcurrency,
 			durablePulseQueue: 1,

@@ -355,6 +355,49 @@ func TestStoreContractExpiredLeaseIsReclaimed(t *testing.T) {
 	})
 }
 
+// A sole worker starting after a quit releases what the old process still
+// held, long before the lease would end, and leaves its own runs alone.
+func TestStoreContractReleaseRunsNotHeldBy(t *testing.T) {
+	t.Parallel()
+	eachLocalStore(t, func(t *testing.T, store Store) {
+		ctx := t.Context()
+		stale := mustSpawn(t, store, SpawnRequest{Name: "stale", UserID: contractUser})
+		_, staleRun := claimDefault(t, store, "old-process")
+		mustSpawn(t, store, SpawnRequest{Name: "own", UserID: contractUser})
+		own, ownRun := claimDefault(t, store, "new-process")
+
+		released, err := store.ReleaseRunsNotHeldBy(ctx, "new-process")
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), released)
+
+		task, found, err := store.GetTask(ctx, contractUser, stale.ID)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, TaskStatusQueued, task.Status)
+		run, found := runRecord(t, store, staleRun.ID)
+		require.True(t, found)
+		assert.Equal(t, RunStatusFailed, run.Status)
+		assert.Equal(t, "worker stopped", run.Error)
+
+		task, found, err = store.GetTask(ctx, contractUser, own.ID)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, TaskStatusRunning, task.Status)
+		run, found = runRecord(t, store, ownRun.ID)
+		require.True(t, found)
+		assert.Equal(t, RunStatusRunning, run.Status)
+
+		// The released task is claimable at once and starts its next attempt.
+		reclaimed, _ := claimDefault(t, store, "new-process")
+		assert.Equal(t, stale.ID, reclaimed.ID)
+		assert.Equal(t, 2, reclaimed.Attempt)
+
+		released, err = store.ReleaseRunsNotHeldBy(ctx, "new-process")
+		require.NoError(t, err)
+		assert.Zero(t, released)
+	})
+}
+
 func TestStoreContractHeartbeatExtendsLease(t *testing.T) {
 	t.Parallel()
 	eachLocalStoreInBubble(t, func(t *testing.T, store Store) {

@@ -256,6 +256,31 @@ func (s *MemoryStore) EmitEvent(_ context.Context, userID int64, queue string, n
 	return cloneEvent(ev), nil
 }
 
+func (s *MemoryStore) ReleaseRunsNotHeldBy(_ context.Context, workerID string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	var released int64
+	for runID, run := range s.runs {
+		if run.Status != RunStatusRunning || run.WorkerID == workerID {
+			continue
+		}
+		task := s.tasks[run.TaskID]
+		if task.Status == TaskStatusRunning {
+			task.Status = TaskStatusQueued
+			task.UpdatedAt = now
+			s.tasks[task.ID] = task
+		}
+		run.Status = RunStatusFailed
+		run.Error = runReleasedError
+		completedAt := now
+		run.CompletedAt = &completedAt
+		s.runs[runID] = run
+		released++
+	}
+	return released, nil
+}
+
 func (s *MemoryStore) ClaimNext(_ context.Context, queues []string, workerID string, lease time.Duration) (Task, Run, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

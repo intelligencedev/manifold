@@ -18,6 +18,11 @@ type Store interface {
 	AppendTaskEventOnce(ctx context.Context, taskID string, eventKey string, name string, payload map[string]any) (Event, error)
 	EmitEvent(ctx context.Context, userID int64, queue string, name string, payload map[string]any) (Event, error)
 	ClaimNext(ctx context.Context, queues []string, workerID string, lease time.Duration) (Task, Run, bool, error)
+	// ReleaseRunsNotHeldBy treats every running run whose worker is not
+	// workerID as if its lease had expired: the run fails with "worker
+	// stopped" and its task is queued again. Only a worker that is the
+	// store's sole user may call it.
+	ReleaseRunsNotHeldBy(ctx context.Context, workerID string) (int64, error)
 	Heartbeat(ctx context.Context, taskID, runID, workerID string, leaseUntil time.Time) error
 	CompleteTask(ctx context.Context, taskID, runID string, result json.RawMessage) error
 	FailTask(ctx context.Context, taskID, runID string, failure json.RawMessage, errText string, nextAttemptAt time.Time) error

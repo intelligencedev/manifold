@@ -562,6 +562,37 @@ ON CONFLICT(task_id, step_key) DO NOTHING
 	return ev, tx.Commit()
 }
 
+func (s *SQLiteStore) ReleaseRunsNotHeldBy(ctx context.Context, workerID string) (int64, error) {
+	if err := s.Init(ctx); err != nil {
+		return 0, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := time.Now().UTC()
+	if _, err := tx.ExecContext(ctx, `
+UPDATE durable_tasks
+SET status = 'queued', updated_at = ?
+WHERE status = 'running'
+  AND EXISTS (
+	SELECT 1 FROM durable_runs r
+	WHERE r.task_id = durable_tasks.id AND r.status = 'running' AND r.worker_id <> ?
+  )`, now, workerID); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE durable_runs SET status = 'failed', error = ?, completed_at = ? WHERE status = 'running' AND worker_id <> ?`, runReleasedError, now, workerID)
+	if err != nil {
+		return 0, err
+	}
+	released, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return released, tx.Commit()
+}
+
 func (s *SQLiteStore) ClaimNext(ctx context.Context, queues []string, workerID string, lease time.Duration) (Task, Run, bool, error) {
 	if err := s.Init(ctx); err != nil {
 		return Task{}, Run{}, false, err

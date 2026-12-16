@@ -9,10 +9,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"manifold/internal/agent"
 	"manifold/internal/agent/inputrequest"
 	"manifold/internal/durable"
 	"manifold/internal/fleet"
@@ -30,16 +32,22 @@ type durableChatEventWriter struct {
 
 func newDurableChatEventWriter(ctx context.Context, taskID, sessionID string) *durableChatEventWriter {
 	writer := &durableChatEventWriter{ctx: ctx, taskID: strings.TrimSpace(taskID), sessionID: strings.TrimSpace(sessionID), prior: map[[sha256.Size]byte]struct{}{}}
-	if tc, ok := durable.FromContext(ctx); ok && tc.Store != nil {
+	tc, hasTask := durable.FromContext(ctx)
+	if hasTask && tc.Store != nil {
 		events, _, _, err := tc.Store.ListTaskEvents(ctx, tc.Task.UserID, tc.Task.ID, 0)
 		if err == nil {
 			requestFingerprints := map[string][sha256.Size]byte{}
+			var unfinished unfinishedChatText
 			for _, event := range events {
 				if event.Sequence > writer.nextKey {
 					writer.nextKey = event.Sequence
 				}
 				eventPayload, ok := durableChatEventPayload(event)
-				if !ok || eventPayload["type"] == "delta" {
+				if !ok {
+					continue
+				}
+				unfinished.observe(eventPayload)
+				if eventPayload["type"] == "delta" {
 					continue
 				}
 				fingerprint := durableChatEventFingerprint(eventPayload)
@@ -56,9 +64,43 @@ func newDurableChatEventWriter(ctx context.Context, taskID, sessionID string) *d
 					}
 				}
 			}
+			// An attempt that stopped mid-reply left text no checkpoint kept.
+			// This attempt writes that step again, so take it back first.
+			if unfinished.units > 0 {
+				writer.Write(map[string]any{"type": "delta_rollback", "count": unfinished.units, "attempt": tc.Run.Attempt})
+			}
 		}
 	}
 	return writer
+}
+
+// unfinishedChatText measures the reply text streamed since the last event
+// that closes a model step, in the UTF-16 code units the UI slices by. Only
+// events emitted while a model call is still streaming leave it open; anything
+// else (a tool call, a prompt, an added assistant message, a final) means the
+// step finished and its text is kept on resume.
+type unfinishedChatText struct {
+	units int
+}
+
+func (u *unfinishedChatText) observe(payload map[string]any) {
+	switch durableChatPayloadString(payload, "type") {
+	case "delta":
+		// Deltas keep their surrounding spaces; never trim them here.
+		data, _ := payload["data"].(string)
+		u.units += len(utf16.Encode([]rune(data)))
+	case "delta_rollback":
+		if count, ok := payload["count"].(float64); ok {
+			u.units = max(0, u.units-int(count))
+		}
+	case "thought_summary", "agent_thought_summary", "run_started", "memory_context":
+	case "context_metrics":
+		if durableChatPayloadString(payload, "phase") == agent.ContextMetricPhaseAssistantAdded {
+			u.units = 0
+		}
+	default:
+		u.units = 0
+	}
 }
 
 func (w *durableChatEventWriter) Write(payload any) {

@@ -104,6 +104,52 @@ describe("active chat run recovery", () => {
     expect(reply?.lastRunSequence).toBe(46);
   });
 
+  // A quit mid-reply leaves the first attempt's text in the log. The next
+  // attempt records a delta_rollback for it before writing the step again, so
+  // a replay shows only the new text, not the two stitched together.
+  it("drops an interrupted attempt's text when replaying its restart", async () => {
+    chatApiMocks.listActiveChatRuns.mockResolvedValue([
+      {
+        run_id: "run-1",
+        status: "running",
+        assistant_message_id: "assistant-1",
+        last_sequence: 6,
+        last_retry_sequence: 0,
+      },
+    ]);
+    chatApiMocks.streamChatRunEvents.mockImplementation(
+      async (options: { onEvent: (event: ChatStreamEvent) => void }) => {
+        options.onEvent({ type: "run_started", sequence: 1, run_id: "run-1" });
+        options.onEvent({ type: "delta", sequence: 2, data: "The keeper " });
+        options.onEvent({ type: "delta", sequence: 3, data: "climbed 🌊" });
+        options.onEvent({
+          type: "delta_rollback",
+          sequence: 4,
+          count: "The keeper climbed 🌊".length,
+          attempt: 2,
+        });
+        options.onEvent({ type: "delta", sequence: 5, data: "# Eleven " });
+        options.onEvent({ type: "delta", sequence: 6, data: "Minutes" });
+      },
+    );
+    const state = newState();
+    const actions = createChatSessionActions(state);
+
+    await actions.loadMessagesFromServer(sessionId, { force: true });
+    await flush();
+
+    const reply = state.messagesBySession.value[sessionId].find(
+      (message) => message.id === "assistant-1",
+    );
+    expect(reply?.content).toBe("# Eleven Minutes");
+    expect(
+      reply?.responseParts
+        ?.filter((part) => part.type === "text")
+        .map((part) => (part as { content: string }).content)
+        .join(""),
+    ).toBe("# Eleven Minutes");
+  });
+
   it("does not replay a failed run and records its last sequence for retry", async () => {
     chatApiMocks.listActiveChatRuns.mockResolvedValue([
       {

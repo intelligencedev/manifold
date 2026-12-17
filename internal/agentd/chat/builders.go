@@ -121,7 +121,7 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 	}
 	systemPrompt = ComposeSystemPrompt(d.Cfg, systemPrompt, layers)
 	toolReg, systemPrompt = applySkillsMode(d, toolReg, systemPrompt, d.projectDir(ctx, nil), sp.EnableTools, sp.AutoDiscover)
-	harnessCfg := harnessOverrideConfig(d, d.Cfg.Harness, sp.Harness)
+	harnessCfg := HarnessOverrideConfig(d.Cfg.Harness, sp.Harness)
 	eng := &agent.Engine{
 		LLM:                          prov,
 		Tools:                        toolReg,
@@ -142,9 +142,9 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 		SummaryMaxSummaryChunkTokens: d.Cfg.SummaryMaxSummaryChunkTokens,
 		SummaryInputTokenCeiling:     d.Cfg.Summary.InputTokenCeiling,
 		SummaryPostCompactionPercent: d.Cfg.Summary.PostCompactionPercent,
-		SummaryCallTimeout:           summaryCallTimeout(d),
+		SummaryCallTimeout:           SummaryCallTimeout(d.Cfg),
 		HarnessEnabled:               harnessCfg.Enabled,
-		HarnessConfig:                harnessRunConfig(d, harnessCfg),
+		HarnessConfig:                HarnessRunConfig(harnessCfg),
 	}
 	eng.AttachTokenizer(prov, nil)
 	if d.ConfigureBeliefRunState != nil {
@@ -228,7 +228,7 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 	// lists every specialist the user owns. A team run must see its members and
 	// nothing else, so re-scope the catalog to teamReg.
 	toolReg = withSpecialistCatalogTool(toolReg, teamReg, sp.EnableTools)
-	harnessCfg := harnessOverrideConfig(d, d.Cfg.Harness, sp.Harness)
+	harnessCfg := HarnessOverrideConfig(d.Cfg.Harness, sp.Harness)
 	eng := &agent.Engine{
 		LLM:                          userLLM,
 		Tools:                        toolReg,
@@ -249,9 +249,9 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 		SummaryMaxSummaryChunkTokens: d.Cfg.SummaryMaxSummaryChunkTokens,
 		SummaryInputTokenCeiling:     d.Cfg.Summary.InputTokenCeiling,
 		SummaryPostCompactionPercent: d.Cfg.Summary.PostCompactionPercent,
-		SummaryCallTimeout:           summaryCallTimeout(d),
+		SummaryCallTimeout:           SummaryCallTimeout(d.Cfg),
 		HarnessEnabled:               harnessCfg.Enabled,
-		HarnessConfig:                harnessRunConfig(d, harnessCfg),
+		HarnessConfig:                HarnessRunConfig(harnessCfg),
 	}
 	if d.ConfigureBeliefRunState != nil {
 		d.ConfigureBeliefRunState(eng, req.Owner, req.SessionID, req.ProjectID, req.ObjectiveID, orchestratorName)

@@ -3,12 +3,10 @@ package chat
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/rs/zerolog/log"
 
 	"manifold/internal/agent"
-	"manifold/internal/agent/harness"
 	"manifold/internal/agent/prompts"
 	"manifold/internal/agent/skillstate"
 	"manifold/internal/config"
@@ -192,7 +190,7 @@ func applySkillStateMode(deps Deps, eng *agent.Engine, projectDir, skillID strin
 		return
 	}
 
-	run := skillStateRunConfig(deps, deps.Cfg.SkillState)
+	run := SkillStateRunConfig(deps.Cfg.SkillState)
 	// The skill author knows its horizon, so per-skill bounds win; config still
 	// decides whether state mode runs at all.
 	if md.Execution.MaxSteps > 0 {
@@ -224,13 +222,6 @@ func findSkillByID(cached *skills.CachedSkills, skillID string) (skills.Metadata
 		}
 	}
 	return skills.Metadata{}, false
-}
-
-func skillStateRunConfig(deps Deps, cfg config.SkillStateConfig) skillstate.RunConfig {
-	if deps.SkillStateRunConfig != nil {
-		return deps.SkillStateRunConfig(cfg)
-	}
-	return skillstate.RunConfig{}
 }
 
 func combinePromptSections(parts ...string) string {
@@ -280,28 +271,4 @@ func summaryContextSize(deps Deps, configured int, model string) int {
 		configured = deps.Cfg.SummaryContextWindowTokens
 	}
 	return llm.ResolveContextWindow(model, configured)
-}
-
-func harnessRunConfig(deps Deps, cfg config.HarnessConfig) harness.RunConfig {
-	if deps.HarnessRunConfig != nil {
-		return deps.HarnessRunConfig(cfg)
-	}
-	return harness.RunConfig{}
-}
-
-func harnessOverrideConfig(deps Deps, base config.HarnessConfig, override *config.HarnessConfig) config.HarnessConfig {
-	if deps.HarnessOverrideConfig != nil {
-		return deps.HarnessOverrideConfig(base, override)
-	}
-	if override != nil {
-		return *override
-	}
-	return base
-}
-
-func summaryCallTimeout(deps Deps) time.Duration {
-	if deps.SummaryCallTimeout != nil {
-		return deps.SummaryCallTimeout(deps.Cfg)
-	}
-	return 0
 }

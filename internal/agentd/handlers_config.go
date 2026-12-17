@@ -14,6 +14,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"manifold/internal/agent/prompts"
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
@@ -1007,7 +1008,7 @@ func (a *app) refreshSummaryRuntime(summaryLLM llm.Provider, summaryModel string
 		a.engine.SummaryReserveBufferTokens = firstPositiveInt(a.cfg.Summary.ReserveBufferTokens, a.cfg.SummaryReserveBufferTokens)
 		a.engine.SummaryMinKeepLastMessages = firstPositiveInt(a.cfg.Summary.MinKeepLastMessages, a.cfg.SummaryMinKeepLastMessages)
 		a.engine.SummaryMaxSummaryChunkTokens = firstPositiveInt(a.cfg.Summary.MaxSummaryChunkTokens, a.cfg.SummaryMaxSummaryChunkTokens)
-		a.engine.SummaryCallTimeout = summaryCallTimeout(a.cfg)
+		a.engine.SummaryCallTimeout = chatpkg.SummaryCallTimeout(a.cfg)
 		a.engine.ContextWindowTokens = a.chatSummaryContextSize(0, a.engine.Model)
 		a.engine.SummaryInputTokenCeiling = a.cfg.Summary.InputTokenCeiling
 		a.engine.SummaryPostCompactionPercent = a.cfg.Summary.PostCompactionPercent

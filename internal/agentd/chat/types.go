@@ -3,13 +3,10 @@ package chat
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"manifold/internal/agent"
-	"manifold/internal/agent/harness"
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/prompts"
-	"manifold/internal/agent/skillstate"
 	"manifold/internal/browser"
 	"manifold/internal/config"
 	"manifold/internal/mcpclient"
@@ -88,10 +85,6 @@ type Deps struct {
 	EvolvingConfig                         memory.EvolvingMemoryConfig
 	ReMemMaxInnerSteps                     int
 
-	NewSkillReadTool      func(string) tools.Tool
-	NewSkillSearchTool    func(string) tools.Tool
-	SkillStateRunConfig   func(config.SkillStateConfig) skillstate.RunConfig
-	HarnessRunConfig      func(config.HarnessConfig) harness.RunConfig
-	HarnessOverrideConfig func(config.HarnessConfig, *config.HarnessConfig) config.HarnessConfig
-	SummaryCallTimeout    func(*config.Config) time.Duration
+	NewSkillReadTool   func(string) tools.Tool
+	NewSkillSearchTool func(string) tools.Tool
 }

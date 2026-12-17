@@ -38,10 +38,6 @@ func (a *app) chatDeps() chatpkg.Deps {
 		ReMemMaxInnerSteps:                     a.rememMaxInnerSteps,
 		NewSkillReadTool:                       newSkillReadTool,
 		NewSkillSearchTool:                     newSkillSearchTool,
-		HarnessRunConfig:                       harnessRunConfig,
-		HarnessOverrideConfig:                  harnessOverrideConfig,
-		SkillStateRunConfig:                    skillStateRunConfig,
-		SummaryCallTimeout:                     summaryCallTimeout,
 	}
 }
 

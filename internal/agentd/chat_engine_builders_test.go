@@ -345,7 +345,7 @@ func TestBuildChatEnginesCarryHarnessConfig(t *testing.T) {
 		},
 	}
 	app.engine.HarnessEnabled = app.cfg.Harness.Enabled
-	app.engine.HarnessConfig = harnessRunConfig(app.cfg.Harness)
+	app.engine.HarnessConfig = chatpkg.HarnessRunConfig(app.cfg.Harness)
 
 	ctx := context.Background()
 	_, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{
@@ -420,7 +420,7 @@ func TestBuildChatEnginesApplyPerTargetHarnessOverrides(t *testing.T) {
 		TerminalTools: []string{"agent_response"},
 	}
 	app.engine.HarnessEnabled = app.cfg.Harness.Enabled
-	app.engine.HarnessConfig = harnessRunConfig(app.cfg.Harness)
+	app.engine.HarnessConfig = chatpkg.HarnessRunConfig(app.cfg.Harness)
 
 	ctx := context.Background()
 	override := &persistence.SpecialistHarness{

@@ -17,6 +17,7 @@ import (
 
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/persistence/databases"
@@ -542,7 +543,7 @@ func newHarnessAgentRunTestApp(provider llm.Provider, baseTools tools.Registry, 
 			Model:          "orchestrator-model",
 			MaxSteps:       cfg.MaxSteps,
 			HarnessEnabled: cfg.Harness.Enabled,
-			HarnessConfig:  harnessRunConfig(cfg.Harness),
+			HarnessConfig:  chatpkg.HarnessRunConfig(cfg.Harness),
 		},
 	}
 }

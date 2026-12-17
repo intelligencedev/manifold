@@ -37,8 +37,11 @@ func (a *app) speechConfig() config.TTSConfig {
 }
 
 var (
-	errSpeechConfig   = errors.New("Check the endpoint and speech credential in Settings.")
-	errSpeechProvider = errors.New("Speech provider rejected the request.")
+	errSpeechConfig   = tts.UserError("Check the endpoint and speech credential in Settings.")
+	errSpeechProvider = tts.UserError("Speech provider rejected the request.")
+	// errSpeechUnreachable names the usual failure of a local speech service:
+	// it is not running.
+	errSpeechUnreachable = tts.UserError("The speech service is not reachable. Start it, or check the endpoint in Settings > Integrations > Text to speech.")
 )
 
 // The agent tool and desktop playback share one engine. Only the desktop
@@ -72,7 +75,7 @@ func (a *app) ttsHandler() http.HandlerFunc {
 		}}
 		err = a.renderSpeech(ctx, user, req, a.speechConfig(), stream.chunk)
 		switch err {
-		case errSpeechProvider:
+		case errSpeechProvider, errSpeechUnreachable:
 			http.Error(w, err.Error(), 502)
 		case errSpeechConfig:
 			http.Error(w, err.Error(), 503)
@@ -103,6 +106,15 @@ func (a *app) renderSpeech(ctx context.Context, user int64, req ttsRequest, spee
 	defer cancel()
 	body, rate, err := tts.OpenPCM(ctx, a.httpClient, backend.baseURL, backend.apiKey, payload, rate)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		host := speechHost(backend.baseURL)
+		if errors.Is(err, tts.ErrUnreachable) {
+			log.Warn().Str("host", host).Msg("speech service unreachable")
+			return errSpeechUnreachable
+		}
+		log.Warn().Str("host", host).Err(err).Msg("speech request failed")
 		return errSpeechProvider
 	}
 	defer body.Close()
@@ -333,4 +345,13 @@ func writeSpeechFrame(w http.ResponseWriter, flusher http.Flusher, value any) er
 	}
 	flusher.Flush()
 	return nil
+}
+
+// speechHost names the speech endpoint for logs without path or credentials.
+func speechHost(base string) string {
+	u, err := url.Parse(base)
+	if err != nil {
+		return ""
+	}
+	return u.Host
 }

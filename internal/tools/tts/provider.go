@@ -51,6 +51,17 @@ func New(cfg config.Config, client *http.Client) *Tool {
 
 // OpenPCM opens the selected speech provider and validates the advertised rate.
 // The caller owns the returned body. Never follow redirects with speech data.
+// ErrUnreachable reports that no response came back from the speech service:
+// it is not running, not reachable, or the connection was refused.
+var ErrUnreachable = errors.New("speech service unreachable")
+
+// UserError is a speech failure written for the user. The speech tool passes
+// its text to the agent; any other render error is reported generically so
+// provider text never reaches the chat.
+type UserError string
+
+func (e UserError) Error() string { return string(e) }
+
 func OpenPCM(ctx context.Context, client *http.Client, base, key string, payload map[string]any, rate int) (io.ReadCloser, int, error) {
 	data, err := json.Marshal(payload)
 	if err != nil {
@@ -71,7 +82,10 @@ func OpenPCM(ctx context.Context, client *http.Client, base, key string, payload
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	res, err := c.Do(req)
 	if err != nil {
-		return nil, 0, errors.New("speech request failed")
+		if ctx.Err() != nil {
+			return nil, 0, ctx.Err()
+		}
+		return nil, 0, ErrUnreachable
 	}
 	if res.StatusCode != http.StatusOK {
 		res.Body.Close()

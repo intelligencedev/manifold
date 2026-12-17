@@ -94,8 +94,15 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if err != nil || pcm.Len() == 0 {
+	var reason UserError
+	if errors.As(err, &reason) {
+		return nil, fmt.Errorf("speech generation failed: %w", reason)
+	}
+	if err != nil {
 		return nil, errors.New("speech generation failed, check the engine and voice in Settings")
+	}
+	if pcm.Len() == 0 {
+		return nil, errors.New("speech generation failed: the speech service returned no audio")
 	}
 	return save(ctx, dir, rate, pcm.Bytes())
 }

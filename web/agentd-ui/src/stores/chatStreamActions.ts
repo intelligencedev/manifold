@@ -18,6 +18,7 @@ import {
 import type { ChatSessionActions } from "@/stores/chatSessionActions";
 import { handleStreamEvent } from "@/stores/chatStreamEvents";
 import type { ChatStoreState } from "@/stores/chatStoreState";
+import type { StreamLease } from "@/stores/chatStreamState";
 import { stripLeadingChatMention } from "@/utils/chatMentions";
 import { createId } from "@/utils/uuid";
 import {
@@ -90,14 +91,6 @@ export function createChatStreamActions(
     }
 
     const assistantId = createId();
-    const streamId = createId();
-    const visible = responseTiming(assistantId, () => {
-      const active = state.streamingStateFor(sessionId);
-      return (
-        state.activeSessionId.value === sessionId &&
-        (!active || active.streamId === streamId)
-      );
-    });
     const localMetrics = localContextMetricsForMessages(
       state.messagesBySession.value[sessionId] || [],
     );
@@ -119,13 +112,11 @@ export function createChatStreamActions(
     );
     if (withUserMetrics) state.setMessages(sessionId, withUserMetrics);
 
-    const controller = new AbortController();
-    state.setStreamingState(sessionId, {
+    const lease = state.openStream(sessionId, { assistantId });
+    const visible = responseTiming(
       assistantId,
-      abortController: controller,
-      streamId,
-    });
-    state.toolIndexFor(sessionId, streamId);
+      () => state.activeSessionId.value === sessionId && lease.current(),
+    );
     emitAssistantStart(sessionId, assistantId);
     let completedNormally = false;
 
@@ -153,26 +144,24 @@ export function createChatStreamActions(
         if (f) imageFiles.push(f);
       }
 
-      const onEvent = (event: ChatStreamEvent) => {
-        if (!state.isStreamCurrent(sessionId, streamId)) return;
+      const onEvent = lease.guard((event: ChatStreamEvent) => {
         handleStreamEvent(
           state,
           queryClient,
           event,
           sessionId,
           assistantId,
-          streamId,
+          lease.streamId,
         );
         if (
           (event.type === "delta" || event.type === "final") &&
-          typeof event.data === "string" &&
           event.data.trim()
         ) {
           const run = state.streamingStateFor(sessionId)?.runId;
           if (run)
             visible(run, event.type === "delta" ? "streamed" : "nonstream");
         }
-      };
+      });
       if (imageFiles.length) {
         await streamAgentVisionRun({
           prompt: promptToSend,
@@ -180,7 +169,7 @@ export function createChatStreamActions(
           userMessageId,
           assistantMessageId: assistantId,
           files: imageFiles,
-          signal: controller.signal,
+          signal: lease.signal,
           onEvent,
           specialist: options.specialist,
           teamName: options.teamName,
@@ -197,7 +186,7 @@ export function createChatStreamActions(
           sessionId,
           userMessageId,
           assistantMessageId: assistantId,
-          signal: controller.signal,
+          signal: lease.signal,
           onEvent,
           specialist: options.specialist,
           teamName: options.teamName,
@@ -215,22 +204,15 @@ export function createChatStreamActions(
           run_id: run.run_id,
           session_id: run.session_id,
         });
-        await streamDurableRunEventsWithReconnect(state, {
-          sessionId,
-          assistantId,
-          streamId,
-          runId: run.run_id,
-          signal: controller.signal,
-          onEvent,
-        });
+        await followRun(state, lease, { runId: run.run_id, onEvent });
       }
       const assistant = assistantMessage(state, sessionId, assistantId);
       completedNormally = Boolean(
         assistant && !assistant.streaming && !assistant.error,
       );
     } catch (error) {
-      if (!state.isStreamCurrent(sessionId, streamId)) return;
-      if (!controller.signal.aborted) console.warn("chat stream error");
+      if (!lease.current()) return;
+      console.warn("chat stream error");
       const assistantUpdater = (m: ChatMessage) => {
         if (!m.streaming) return m;
         return {
@@ -246,12 +228,8 @@ export function createChatStreamActions(
       };
       state.updateMessage(sessionId, assistantId, assistantUpdater);
     } finally {
-      const shouldRefreshMessages =
-        completedNormally && state.isStreamCurrent(sessionId, streamId);
-      if (state.isStreamCurrent(sessionId, streamId)) {
-        state.clearStreamingState(sessionId);
-        state.clearToolIndex(sessionId, streamId);
-      }
+      const shouldRefreshMessages = completedNormally && lease.current();
+      lease.release();
       if (shouldRefreshMessages) {
         const completedAssistant = assistantMessage(
           state,
@@ -402,8 +380,6 @@ export function createChatStreamActions(
     );
     if (!message || message.role !== "assistant") return;
 
-    const streamId = createId();
-    const controller = new AbortController();
     let afterSequence = numericSequence(message.lastRunSequence);
     state.updateMessage(sessionId, assistantId, (current) => ({
       ...current,
@@ -411,30 +387,23 @@ export function createChatStreamActions(
       streaming: true,
       error: undefined,
     }));
-    state.setStreamingState(sessionId, {
+    const lease = state.openStream(sessionId, {
       assistantId,
-      abortController: controller,
-      streamId,
       runId: trimmedRunId,
     });
-    state.toolIndexFor(sessionId, streamId);
     emitAssistantStart(sessionId, assistantId);
 
     try {
-      const resumed = await resumeChatRun(trimmedRunId, controller.signal);
-      if (!state.isStreamCurrent(sessionId, streamId)) return;
+      const resumed = await resumeChatRun(trimmedRunId, lease.signal);
+      if (!lease.current()) return;
       if (resumed.retried) {
         afterSequence = Math.max(
           afterSequence,
           numericSequence(resumed.last_retry_sequence),
         );
       }
-      await streamDurableRunEventsWithReconnect(state, {
-        sessionId,
-        assistantId,
-        streamId,
+      await followRun(state, lease, {
         runId: trimmedRunId,
-        signal: controller.signal,
         initialAfterSequence: afterSequence,
         onEvent: (event) =>
           handleStreamEvent(
@@ -443,11 +412,11 @@ export function createChatStreamActions(
             event,
             sessionId,
             assistantId,
-            streamId,
+            lease.streamId,
           ),
       });
     } catch (error) {
-      if (!state.isStreamCurrent(sessionId, streamId)) return;
+      if (!lease.current()) return;
       if (!(error instanceof DOMException && error.name === "AbortError")) {
         state.updateMessage(sessionId, assistantId, (current) => ({
           ...current,
@@ -457,10 +426,7 @@ export function createChatStreamActions(
         }));
       }
     } finally {
-      if (state.isStreamCurrent(sessionId, streamId)) {
-        state.clearStreamingState(sessionId);
-        state.clearToolIndex(sessionId, streamId);
-      }
+      lease.release();
     }
   }
 
@@ -535,26 +501,27 @@ export function createChatStreamActions(
   return { sendPrompt, stopStreaming, regenerateAssistant, resumeDurableRun };
 }
 
-type ReconnectingRunOptions = {
-  sessionId: string;
-  assistantId: string;
-  streamId: string;
-  runId: string;
-  signal: AbortSignal;
-  initialAfterSequence?: number;
-  onEvent: (event: ChatStreamEvent) => void;
-};
-
-async function streamDurableRunEventsWithReconnect(
+// Connects the Pinia-free reconnect loop to one stream lease. The loop only
+// reads ownership; every store mutation it triggers goes through the lease, so
+// a loop left over from an older stream cannot touch the active assistant.
+function followRun(
   state: ChatStoreState,
-  options: ReconnectingRunOptions,
+  lease: StreamLease,
+  options: {
+    runId: string;
+    initialAfterSequence?: number;
+    onEvent: (event: ChatStreamEvent) => void;
+  },
 ) {
-  const { sessionId, assistantId, streamId } = options;
+  const { sessionId, assistantId } = lease;
   return reconnectRun({
     ...options,
-    current: () => state.isStreamCurrent(sessionId, streamId),
-    message: () => assistantMessage(state, sessionId, assistantId),
-    onRetry: (sequence) =>
+    signal: lease.signal,
+    current: () =>
+      lease.current() &&
+      Boolean(assistantMessage(state, sessionId, assistantId)),
+    onEvent: lease.guard(options.onEvent),
+    onRetry: lease.guard((sequence: number) =>
       state.updateMessage(sessionId, assistantId, (message) => ({
         ...message,
         streaming: true,
@@ -562,6 +529,7 @@ async function streamDurableRunEventsWithReconnect(
         lastRunSequence:
           Math.max(message.lastRunSequence || 0, sequence) || undefined,
       })),
+    ),
   });
 }
 

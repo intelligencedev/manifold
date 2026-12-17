@@ -175,4 +175,43 @@ describe("active chat run recovery", () => {
     expect(reply?.error).toBe("provider unavailable");
     expect(reply?.lastRunSequence).toBe(12);
   });
+
+  it("a superseded recovery stream does not mark the reply failed", async () => {
+    chatApiMocks.listActiveChatRuns.mockResolvedValue([
+      {
+        run_id: "run-1",
+        status: "running",
+        assistant_message_id: "assistant-1",
+        last_sequence: 2,
+        last_retry_sequence: 0,
+      },
+    ]);
+    let fail!: (error: Error) => void;
+    chatApiMocks.streamChatRunEvents.mockImplementation(
+      async (options: { onEvent: (event: ChatStreamEvent) => void }) => {
+        options.onEvent({ type: "delta", sequence: 1, data: "partial" });
+        return new Promise<void>((_resolve, reject) => {
+          fail = reject;
+        });
+      },
+    );
+    const state = newState();
+    const actions = createChatSessionActions(state);
+
+    await actions.loadMessagesFromServer(sessionId, { force: true });
+    await flush();
+    // Another stream takes the conversation over, then the old one breaks.
+    const replacement = state.openStream(sessionId, {
+      assistantId: "assistant-2",
+    });
+    fail(new TypeError("network error"));
+    await flush();
+
+    const reply = state.messagesBySession.value[sessionId].find(
+      (message) => message.id === "assistant-1",
+    );
+    expect(reply?.content).toBe("partial");
+    expect(reply?.error).toBeUndefined();
+    expect(replacement.current()).toBe(true);
+  });
 });

@@ -327,9 +327,18 @@
           !form.model.trim() ||
           (inferenceRequired && !allowInference)
         "
+        :aria-describedby="submitHint ? 'submit-hint' : undefined"
       >
         Verify and save
       </button>
+      <p
+        v-if="!busy && submitHint"
+        id="submit-hint"
+        data-testid="submit-hint"
+        class="text-xs text-subtle-foreground"
+      >
+        {{ submitHint }}
+      </p>
       <button
         type="button"
         v-if="changing && !busy"
@@ -423,6 +432,25 @@ const needsKeyToList = computed(
   () =>
     selected.value.auth === "key" && !useLegacyKey.value && !form.apiKey.trim(),
 );
+// Verify and save is disabled until the form can be checked. Say why, since a
+// disabled button otherwise looks like it does nothing when clicked.
+const submitHint = computed(() => {
+  if (busy.value || loading.value || loadError.value) return "";
+  if (!selected.value.baseURL && !form.baseUrl.trim())
+    return "Enter the server's base URL to verify and save.";
+  if (isAccountProvider.value && !oauthIdentity.value)
+    return "Sign in with your account to verify and save.";
+  if (
+    selected.value.auth === "key" &&
+    !useLegacyKey.value &&
+    !form.apiKey.trim()
+  )
+    return "Enter the API key to verify and save. For a local server without a key, choose llama.cpp or Local as the provider.";
+  if (!form.model.trim()) return "Enter a model ID to verify and save.";
+  if (inferenceRequired.value && !allowInference.value)
+    return "Allow the one test prompt above to verify this model.";
+  return "";
+});
 const canCheck = computed(
   () =>
     !busy.value &&

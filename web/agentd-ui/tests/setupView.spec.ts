@@ -304,3 +304,30 @@ it("leaves typed model IDs and addresses exactly as entered", async () => {
   }
   w.unmount();
 });
+
+// Verify and save used to stay disabled with no explanation when a key
+// provider had no key, so clicking it appeared to do nothing.
+it("explains why Verify and save is disabled", async () => {
+  const w = mount(SetupView);
+  await flushPromises();
+  const submit = () => w.get('button[type="submit"]');
+  const hint = () => w.find('[data-testid="submit-hint"]');
+  expect(submit().attributes("disabled")).toBeDefined();
+  expect(hint().text()).toContain("Enter the API key to verify and save");
+  expect(submit().attributes("aria-describedby")).toBe("submit-hint");
+
+  await w.get("#api-key").setValue("sk-test-123");
+  await w.get("#model").setValue("");
+  expect(hint().text()).toBe("Enter a model ID to verify and save.");
+
+  await w.get("#provider").setValue("local");
+  await w.get("#model").setValue("test-model");
+  expect(hint().text()).toBe(
+    "Enter the server's base URL to verify and save.",
+  );
+  await w.get("#base-url").setValue("http://localhost:8080/v1");
+  expect(submit().attributes("disabled")).toBeUndefined();
+  expect(hint().exists()).toBe(false);
+  expect(submit().attributes("aria-describedby")).toBeUndefined();
+  w.unmount();
+});

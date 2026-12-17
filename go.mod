@@ -12,7 +12,6 @@ require (
 	github.com/go-shiori/go-readability v0.0.0-20251205110129-5db1dc9836f0
 	github.com/google/uuid v1.6.0
 	github.com/intelligencedev/born v0.0.0-20260720011537-406a13a106cf
-	github.com/joho/godotenv v1.5.1
 	github.com/modelcontextprotocol/go-sdk v1.6.1
 	github.com/ncruces/go-sqlite3 v0.34.4
 	github.com/openai/openai-go/v3 v3.39.0

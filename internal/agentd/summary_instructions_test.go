@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -22,8 +21,7 @@ import (
 
 func TestSavedSummaryInstructionsReachNextCompaction(t *testing.T) {
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	t.Setenv(config.EnvConfigPath, path)
+	path := profileConfig(t)
 	require.NoError(t, os.WriteFile(path, []byte("summary:\n  enabled: true\n"), 0600))
 	cfg := &config.Config{ConfigPath: path, Summary: config.SummaryConfig{Enabled: true}}
 	a := &app{cfg: cfg}

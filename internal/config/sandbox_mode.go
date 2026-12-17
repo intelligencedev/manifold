@@ -6,9 +6,9 @@ import (
 )
 
 // SandboxMode selects how much of Manifold's execution sandbox is active for
-// the lifetime of the process. It is resolved once at launch (flag > env >
-// YAML) and cannot change afterwards; changing the persistent mode
-// requires a restart with different launch inputs.
+// the lifetime of the process. It is resolved once at launch from the saved
+// settings and cannot change afterwards; a saved change applies at the next
+// launch.
 type SandboxMode string
 
 const (
@@ -27,10 +27,6 @@ const (
 	SandboxModeOff SandboxMode = "off"
 )
 
-// SandboxModeEnvVar is the environment override applied centrally by Load.
-// An empty or whitespace-only value is treated as unset.
-const SandboxModeEnvVar = "MANIFOLD_SANDBOX_MODE"
-
 // SandboxModeSource identifies where the resolved launch mode came from.
 type SandboxModeSource string
 
@@ -42,7 +38,6 @@ func (m SandboxMode) String() string {
 const (
 	SandboxSourceDefault SandboxModeSource = "default"
 	SandboxSourceConfig  SandboxModeSource = "config"
-	SandboxSourceEnv     SandboxModeSource = "env"
 	SandboxSourceFlag    SandboxModeSource = "flag"
 	SandboxSourceDesktop SandboxModeSource = "desktop"
 )

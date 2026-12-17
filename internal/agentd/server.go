@@ -35,15 +35,10 @@ type ServerOptions struct {
 	PrimaryCredentialStore PrimaryCredentialStore
 	ChooseLegacySettings   func() (string, error)
 	SingleUser             bool
-	DesktopChrome          bool
-	DefaultDesktopChrome   bool
-	MCPOAuthCompleted      func(serverID int64)
-	// SandboxMode is an explicit launch override for the execution sandbox
-	// mode (enforced | permissive | off). Empty means "not supplied": the
-	// process then uses MANIFOLD_SANDBOX_MODE or exec.sandbox.mode. Like every
-	// other launch input it is resolved once at startup and cannot change for
-	// the process lifetime.
-	SandboxMode string
+	// DefaultDesktopChrome makes connected Chrome available unless a saved
+	// preference turns it off. Settings > Browser owns the choice.
+	DefaultDesktopChrome bool
+	MCPOAuthCompleted    func(serverID int64)
 }
 
 // PrimaryCredentialStore persists the active primary-provider credential for
@@ -278,7 +273,7 @@ func applyDesktopDefaults(cfg *config.Config, opts ServerOptions) {
 		// intact on disk while disabling account authentication in this process.
 		cfg.Auth.Enabled = false
 		b := &cfg.Browser
-		b.DesktopChrome = (opts.DesktopChrome || opts.DefaultDesktopChrome) && !b.ChromeExplicitlyDisabled && opts.LoopbackOnly && opts.AccessToken != ""
+		b.DesktopChrome = opts.DefaultDesktopChrome && !b.ChromeExplicitlyDisabled && opts.LoopbackOnly && opts.AccessToken != ""
 		// Do not fall back to the shared route when desktop pairing is off.
 		b.Chrome.Enabled = false
 	}
@@ -315,11 +310,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 		return nil, nil, nil, err
 	}
 	settings := signals.StartLaunchPhase(ctx, signals.PhaseSettings)
-	if err := loadEnv(); err != nil {
-		log.Debug().Err(err).Msg("no .env loaded")
-	}
-
-	cfg, err := config.LoadWithSandboxMode(opts.SandboxMode)
+	cfg, err := config.Load()
 	if err != nil {
 		settings(signals.ErrSettingsInvalid)
 		return failed(fmt.Errorf("agentd: load config: %w", err))

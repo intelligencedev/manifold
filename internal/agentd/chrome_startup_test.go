@@ -28,9 +28,9 @@ func TestDesktopChromeStartup(t *testing.T) {
 		noDB, available, drafts bool
 	}{
 		{name: "normal desktop", available: true},
-		{name: "explicit disable beats legacy flag", configure: func(c *config.Config, o *ServerOptions) {
+		{name: "explicit disable beats the default", configure: func(c *config.Config, o *ServerOptions) {
 			c.Browser.ChromeExplicitlyDisabled = true
-			o.DesktopChrome = true
+			o.DefaultDesktopChrome = true
 		}},
 		{name: "legacy enable requires token", configure: func(c *config.Config, o *ServerOptions) {
 			c.Browser.Enabled, c.Browser.Chrome.Enabled = true, true

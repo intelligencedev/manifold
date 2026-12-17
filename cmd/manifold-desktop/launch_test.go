@@ -328,3 +328,31 @@ func TestStartupFailureEvent(t *testing.T) {
 	require.Equal(t, "app.profile.busy", startupFailureEvent(fmt.Errorf("profile: %w", profile.ErrBusy)))
 	require.Equal(t, "app.start.failed", startupFailureEvent(errors.New("private startup details")))
 }
+
+func TestRetiredLaunchOptionsFailClosed(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		args []string
+		err  bool
+	}{
+		{"no arguments", nil, false},
+		{"link", []string{"manifold://chat"}, false},
+		{"unrelated option", []string{"-NSDocumentRevisionsDebugMode", "YES"}, false},
+		{"word that is not an option", []string{"sandbox"}, false},
+		{"sandbox", []string{"--sandbox=off"}, true},
+		{"single dash sandbox", []string{"-sandbox", "off"}, true},
+		{"chrome opt out", []string{"--connected-chrome=false"}, true},
+		{"chrome after a link", []string{"manifold://chat", "-connected-chrome"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := rejectRetiredOptions(tc.args)
+			if tc.err {
+				require.ErrorIs(t, err, errRetiredOption)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

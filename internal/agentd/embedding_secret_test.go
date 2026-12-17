@@ -74,8 +74,7 @@ func TestResolveZeroMemAPIKey_LoadsSelectedSecret(t *testing.T) {
 // Selecting a secret must persist the reference only. The resolved plaintext
 // lives in cfg.Embedding.APIKey at runtime and must never reach config.yaml.
 func TestPersistToConfigYAML_WritesSecretReferenceNotThePlaintextKey(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
+	tmpDir := filepath.Dir(profileConfig(t))
 	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("embedding:\n  apiKey: old-inline-key\n"), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}

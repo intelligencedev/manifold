@@ -299,9 +299,14 @@ describe("SettingsView", () => {
 
   it("does not advertise a server override or a reset that only disables notifications", async () => {
     resetNative("desktop");
+    window.localStorage.setItem(
+      "agentd.ui.settings",
+      JSON.stringify({ apiUrl: "https://example.invalid/api" }),
+    );
     const wrapper = mount(SettingsView);
     await flushPromises();
     expect(wrapper.find("#api-url").exists()).toBe(false);
+    expect(window.localStorage.getItem("agentd.ui.settings")).toBeNull();
     expect(wrapper.text()).not.toContain("Reset App");
     expect(wrapper.text()).not.toContain("Save App");
     wrapper.unmount();

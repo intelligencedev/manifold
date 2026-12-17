@@ -99,12 +99,15 @@ func registerAgentRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/agent/run", a.agentRunHandler())
 	mux.HandleFunc("/agent/vision", a.agentVisionHandler())
 
-	mux.HandleFunc("/audio/", a.audioServeHandler())
-	mux.HandleFunc("/stt", a.sttHandler())
-	mux.HandleFunc("/tts", a.ttsHandler())
+	// Speech is private to the desktop window; no other client may record,
+	// speak or fetch audio through the app.
+	mux.HandleFunc("/audio/", desktopSpeech(a.audioServeHandler()))
+	mux.HandleFunc("/stt", desktopSpeech(a.sttHandler()))
+	mux.HandleFunc("/tts", desktopSpeech(a.ttsHandler()))
 	// Under /api because the UI reads it through apiClient; the UI posts to
 	// /stt and /tts directly.
-	mux.HandleFunc("/api/tts/settings", a.ttsSettingsHandler())
+	mux.HandleFunc("/api/tts/settings", desktopSpeech(a.ttsSettingsHandler()))
+	mux.HandleFunc("/api/stt/models", a.speechModelsHandler)
 }
 
 func registerMCPRoutes(mux *http.ServeMux, a *app) {

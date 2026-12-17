@@ -1,6 +1,3 @@
-vi.mock("@/api/account", () => ({
-  fetchCurrentUser: async () => ({ name: "Test User" }),
-}));
 import { fireEvent, render, waitFor } from "@testing-library/vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChatView from "@/views/ChatView.vue";

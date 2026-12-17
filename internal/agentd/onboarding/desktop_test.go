@@ -73,9 +73,7 @@ func (consentError) InferenceRequired() bool { return true }
 func TestSetupBoundaries(t *testing.T) {
 	t.Parallel()
 	configOnly := Deps{Config: &config.Config{}}
-	authenticated := Deps{Config: &config.Config{}, AuthEnabled: true, ApplyComplete: func(context.Context, CompleteRequest) error { return nil }}
-	unauth := authenticated
-	unauth.RequireUserID = func(*http.Request) (int64, error) { return 0, errors.New("missing session") }
+	ready := Deps{Config: &config.Config{}, ApplyComplete: func(context.Context, CompleteRequest) error { return nil }}
 	for _, tc := range []struct {
 		handler http.HandlerFunc
 		method  string
@@ -84,14 +82,12 @@ func TestSetupBoundaries(t *testing.T) {
 	}{
 		{StatusHandler(Deps{}), "POST", 405, "GET"}, {CompleteHandler(Deps{}), "GET", 405, "POST"},
 		{StatusHandler(Deps{}), "GET", 500, ""}, {CompleteHandler(configOnly), "POST", 500, ""},
-		{CompleteHandler(authenticated), "POST", 401, ""}, {CompleteHandler(unauth), "POST", 401, ""},
 	} {
 		w := httptest.NewRecorder()
 		tc.handler(w, httptest.NewRequest(tc.method, "/", strings.NewReader("{}")))
 		require.Equal(t, tc.status, w.Code)
 		require.Equal(t, tc.allow, w.Header().Get("Allow"))
 	}
-	authenticated.RequireUserID = func(*http.Request) (int64, error) { return 13, nil }
 	for _, tc := range []struct {
 		apply, seed error
 		status      int
@@ -100,14 +96,14 @@ func TestSetupBoundaries(t *testing.T) {
 		{consentError{}, nil, 400, true}, {errors.New("invalid model"), nil, 400, false}, {nil, errors.New("unavailable"), 500, false}, {nil, nil, 200, false},
 	} {
 		seeded := false
-		authenticated.ApplyComplete = func(context.Context, CompleteRequest) error { return tc.apply }
-		authenticated.SeedPrompt = func(_ context.Context, id int64) error {
-			require.EqualValues(t, 13, id)
+		ready.ApplyComplete = func(context.Context, CompleteRequest) error { return tc.apply }
+		ready.SeedPrompt = func(_ context.Context, id int64) error {
+			require.Zero(t, id) // the local owner
 			seeded = true
 			return tc.seed
 		}
 		w := httptest.NewRecorder()
-		CompleteHandler(authenticated)(w, httptest.NewRequest("POST", "/", strings.NewReader("{}")))
+		CompleteHandler(ready)(w, httptest.NewRequest("POST", "/", strings.NewReader("{}")))
 		require.Equal(t, tc.status, w.Code)
 		require.Equal(t, tc.apply == nil, seeded)
 		require.Equal(t, tc.confirm, strings.Contains(w.Body.String(), "inferenceRequired"))

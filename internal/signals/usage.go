@@ -1,6 +1,9 @@
 package signals
 
-import "strings"
+import (
+	"context"
+	"strings"
+)
 
 // Usage is the token usage of one provider attempt.
 //
@@ -46,6 +49,21 @@ type Composition struct {
 	// SavedToolResults is the estimated number of tokens that compaction of
 	// tool results kept out of the request.
 	SavedToolResults int64
+}
+
+type compositionKey struct{}
+
+// WithComposition returns ctx carrying the estimated make-up of the provider
+// request about to be sent with it.
+func WithComposition(ctx context.Context, c Composition) context.Context {
+	return context.WithValue(ctx, compositionKey{}, c)
+}
+
+// CompositionFrom returns the estimate stored by WithComposition. Without
+// one it returns the zero Composition, which means "missing".
+func CompositionFrom(ctx context.Context) Composition {
+	c, _ := ctx.Value(compositionKey{}).(Composition)
+	return c
 }
 
 // maxModelLen bounds a model name.

@@ -7,32 +7,25 @@ import (
 	"testing"
 
 	"manifold/internal/agent/memory"
-	"manifold/internal/auth"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/projects"
 	"manifold/internal/testhelpers"
 	"manifold/internal/tools"
 	"manifold/internal/workspaces"
+
+	"github.com/stretchr/testify/require"
 )
 
-func TestChatRequestOwnerPrefersCurrentUser(t *testing.T) {
-	t.Parallel()
-
-	userID := int64(7)
-	owner := chatRequestOwner(&auth.User{ID: 42}, &userID)
-	if owner != 42 {
-		t.Fatalf("expected current user owner, got %d", owner)
-	}
-}
-
-func TestPrepareChatHandlerStateUsesCurrentUserWhenAccessResolutionReturnsNil(t *testing.T) {
+// The profile has one local owner: an Authorization header or cookie never
+// selects another owner or an owner filter.
+func TestPrepareChatHandlerStateUsesTheLocalOwner(t *testing.T) {
 	t.Parallel()
 
 	chatStore := newPromptHandlerChatStore()
 	baseProvider := &testhelpers.FakeProvider{Resp: llm.Message{Role: "assistant", Content: "ok"}}
 	a := &app{
-		cfg:              &config.Config{Auth: config.AuthConfig{Enabled: true}},
+		cfg:              &config.Config{},
 		llm:              baseProvider,
 		baseToolRegistry: tools.NewRegistry(),
 		chatStore:        chatStore,
@@ -40,20 +33,15 @@ func TestPrepareChatHandlerStateUsesCurrentUserWhenAccessResolutionReturnsNil(t 
 		workspaceManager: stubWorkspaceManager{},
 	}
 
-	req := chatRunRequest{Prompt: "hello", SessionID: "sess-1"}
-	httpReq := httptest.NewRequest(http.MethodPost, "/agent/run", nil).WithContext(auth.WithUser(httptest.NewRequest(http.MethodPost, "/agent/run", nil).Context(), &auth.User{ID: 42}))
+	httpReq := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
+	httpReq.Header.Set("Authorization", "Bearer someone-else")
+	httpReq.AddCookie(&http.Cookie{Name: "sio_session", Value: "someone-else"})
 	rr := httptest.NewRecorder()
 
-	state, ok := a.prepareChatHandlerState(rr, httpReq, req)
-	if !ok {
-		t.Fatalf("expected prepareChatHandlerState to succeed: %d %s", rr.Code, rr.Body.String())
-	}
-	if state.UserID != nil {
-		t.Fatalf("expected resolved chat access to remain nil when authStore is absent")
-	}
-	if state.Owner != 42 {
-		t.Fatalf("expected owner to fall back to current user, got %d", state.Owner)
-	}
+	state, ok := a.prepareChatHandlerState(rr, httpReq, chatRunRequest{Prompt: "hello", SessionID: "sess-1"})
+	require.True(t, ok, "%d %s", rr.Code, rr.Body.String())
+	require.Nil(t, state.UserID)
+	require.Equal(t, systemUserID, state.Owner)
 }
 
 func TestPrepareChatHandlerStateAppliesImagePrompt(t *testing.T) {

@@ -70,7 +70,6 @@ func TestOAuthStartDispatch(t *testing.T) {
 			const fixture = "https://fixture.invalid/authorize"
 			calls := 0
 			deps := OAuthHandlerDeps{
-				AuthEnabled: func() bool { return tc.name == "forbidden" },
 				RequireUserID: func(*http.Request) (int64, error) {
 					if tc.code == 401 {
 						return 0, errors.New("signed out")

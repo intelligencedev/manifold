@@ -309,9 +309,8 @@ func newSpecialistTeamTestApp() *app {
 				},
 			},
 		},
-		specStore:    databases.NewMemorySpecialistsStore(),
-		teamStore:    databases.NewMemorySpecialistTeamsStore(),
-		userSpecRegs: map[int64]*specialists.Registry{},
+		specStore: databases.NewMemorySpecialistsStore(),
+		teamStore: databases.NewMemorySpecialistTeamsStore(),
 	}
 }
 

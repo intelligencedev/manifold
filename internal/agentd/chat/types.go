@@ -9,7 +9,6 @@ import (
 	"manifold/internal/agent/prompts"
 	"manifold/internal/browser"
 	"manifold/internal/config"
-	"manifold/internal/mcpclient"
 	persist "manifold/internal/persistence"
 	"manifold/internal/specialists"
 	"manifold/internal/tools"
@@ -71,7 +70,6 @@ type Deps struct {
 	TeamStore           persist.SpecialistTeamsStore
 	// ResolveSpecialistAPIKey fills APIKey from a named secret when configured.
 	ResolveSpecialistAPIKey func(context.Context, int64, persist.Specialist) persist.Specialist
-	MCPPool                 *mcpclient.MCPServerPool
 	WorkspaceManager        workspaces.WorkspaceManager
 
 	CloneEngineForUser                     func(context.Context, int64, string, string, string, ...MemoryRunSettings) *agent.Engine

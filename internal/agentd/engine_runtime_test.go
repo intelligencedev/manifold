@@ -46,23 +46,18 @@ func TestRefreshToolOutputRuntimeUpdatesLiveComponents(t *testing.T) {
 
 	base := config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{APIKey: "k", Model: "m"}}
 	specReg := specialists.NewRegistry(base, []config.SpecialistConfig{{Name: "s1"}}, http.DefaultClient, nil)
-	userReg := specialists.NewRegistry(base, []config.SpecialistConfig{{Name: "u1"}}, http.DefaultClient, nil)
 	delegator := agenttools.NewDelegator(nil, specReg, nil, 5)
 	a := &app{
 		cfg:           &config.Config{ToolOutputTokenLimit: 40_000},
 		engine:        &agent.Engine{ToolOutputTokenLimit: 10_000, Delegator: delegator},
 		agentCallTool: agenttools.NewAgentCallTool(nil, specReg, nil),
 		specRegistry:  specReg,
-		userSpecRegs:  map[int64]*specialists.Registry{42: userReg},
 	}
 
 	a.refreshToolOutputRuntime()
 
 	assert.Equal(t, 40_000, a.engine.ToolOutputTokenLimit)
 	sp, ok := specReg.Get("s1")
-	require.True(t, ok)
-	assert.Equal(t, 40_000, sp.ToolOutputTokenLimit)
-	sp, ok = userReg.Get("u1")
 	require.True(t, ok)
 	assert.Equal(t, 40_000, sp.ToolOutputTokenLimit)
 }

@@ -9,7 +9,6 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
@@ -72,15 +71,6 @@ const (
 	llmTracerName         = "internal/llm"
 	tokenBucketResolution = time.Minute
 	tokenBucketRetention  = 45 * 24 * time.Hour
-	traceRetention        = 45 * 24 * time.Hour
-)
-
-// In-process trace buffer limits. The defaults preserve historical behavior;
-// ConfigureLocalBuffers wires the obs.local.maxTraces / maxSpansPerTrace config
-// knobs in at startup.
-var (
-	maxTraceEntries  = 2000
-	maxSpansPerTrace = 256
 )
 
 type tokenBucket struct {
@@ -90,28 +80,7 @@ type tokenBucket struct {
 
 var timeNow = time.Now
 
-// TraceSnapshot represents a completed LLM span for UI consumption.
-type TraceSnapshot struct {
-	TraceID          string `json:"traceId,omitempty"`
-	Name             string `json:"name"`
-	Model            string `json:"model,omitempty"`
-	Status           string `json:"status"`
-	DurationMillis   int64  `json:"durationMillis"`
-	Timestamp        int64  `json:"timestamp"`
-	PromptTokens     int64  `json:"promptTokens,omitempty"`
-	CompletionTokens int64  `json:"completionTokens,omitempty"`
-	TotalTokens      int64  `json:"totalTokens,omitempty"`
-}
-
-type traceRecord struct {
-	snapshot   TraceSnapshot
-	recordedAt time.Time
-}
-
 var (
-	tracesMu     sync.RWMutex
-	traceRecords []traceRecord
-
 	traceAttachMu         sync.Mutex
 	attachedTraceProvider *sdktrace.TracerProvider
 )
@@ -133,27 +102,16 @@ func ensureTokenInstruments() {
 	})
 }
 
-// ensureTraceProcessor attaches the in-memory trace recorder to the current
-// TracerProvider. It re-attaches whenever the current SDK provider differs from
-// the one it last attached to, so a provider installed after the first LLM call
-// (e.g. InitOTel running late) still receives the recorder. When no SDK
-// provider exists yet, a private one keeps local trace snapshots working.
-func ensureTraceProcessor() {
+// ensureTracerProvider installs a private SDK provider once when none exists,
+// so request spans carry valid trace and span IDs for log correlation.
+func ensureTracerProvider() {
 	traceAttachMu.Lock()
 	defer traceAttachMu.Unlock()
-	tp, ok := otel.GetTracerProvider().(*sdktrace.TracerProvider)
-	if !ok {
-		if attachedTraceProvider != nil {
-			return
-		}
-		tp = sdktrace.NewTracerProvider()
-		otel.SetTracerProvider(tp)
-	}
-	if tp == attachedTraceProvider {
+	if _, ok := otel.GetTracerProvider().(*sdktrace.TracerProvider); ok || attachedTraceProvider != nil {
 		return
 	}
-	tp.RegisterSpanProcessor(&llmTraceProcessor{})
-	attachedTraceProvider = tp
+	attachedTraceProvider = sdktrace.NewTracerProvider()
+	otel.SetTracerProvider(attachedTraceProvider)
 }
 
 // recordTokenMetrics updates in-process token totals and emits the OTel counter
@@ -297,24 +255,9 @@ func sortTokenTotals(totals []TokenTotal) {
 	})
 }
 
-// ConfigureLocalBuffers applies the obs.local buffer limits to the in-process
-// trace buffer: maxTraces caps retained trace snapshots and maxSpansPerTrace
-// caps how many spans are retained for a single trace. Non-positive values
-// leave the corresponding limit unchanged.
-func ConfigureLocalBuffers(maxTraces, maxSpans int) {
-	tracesMu.Lock()
-	defer tracesMu.Unlock()
-	if maxTraces > 0 {
-		maxTraceEntries = maxTraces
-	}
-	if maxSpans > 0 {
-		maxSpansPerTrace = maxSpans
-	}
-}
-
 // StartRequestSpan starts a tracer span for an LLM request and sets common attributes.
 func StartRequestSpan(ctx context.Context, operation string, model string, tools int, messages int) (context.Context, trace.Span) {
-	ensureTraceProcessor()
+	ensureTracerProvider()
 	ctx, span := otel.Tracer(llmTracerName).Start(ctx, operation)
 	attrs := []attribute.KeyValue{
 		attribute.String("llm.model", model),
@@ -338,140 +281,3 @@ func RecordTokenAttributes(span trace.Span, promptTokens, completionTokens, tota
 	}
 	span.SetAttributes(attribute.Int("llm.prompt_tokens", promptTokens), attribute.Int("llm.completion_tokens", completionTokens), attribute.Int("llm.total_tokens", totalTokens))
 }
-
-// TracesForWindow returns completed LLM traces limited to the requested window,
-// ordered from newest to oldest. A zero window returns all retained traces up
-// to the configured maximum.
-func TracesForWindow(window time.Duration, limit int) ([]TraceSnapshot, time.Duration) {
-	tracesMu.RLock()
-	defer tracesMu.RUnlock()
-
-	if limit <= 0 || limit > maxTraceEntries {
-		limit = maxTraceEntries
-	}
-
-	now := timeNow().UTC()
-	var cutoff time.Time
-	if window > 0 {
-		cutoff = now.Add(-window)
-	}
-
-	out := make([]TraceSnapshot, 0, min(limit, len(traceRecords)))
-	var earliest time.Time
-
-	for i := len(traceRecords) - 1; i >= 0; i-- {
-		rec := traceRecords[i]
-		if !cutoff.IsZero() && rec.recordedAt.Before(cutoff) {
-			break
-		}
-		out = append(out, rec.snapshot)
-		if earliest.IsZero() || rec.recordedAt.Before(earliest) {
-			earliest = rec.recordedAt
-		}
-		if len(out) >= limit {
-			break
-		}
-	}
-
-	var applied time.Duration
-	if window > 0 && !earliest.IsZero() {
-		available := now.Sub(earliest)
-		applied = min(available, window)
-	}
-
-	return out, applied
-}
-
-func recordTrace(rec traceRecord) {
-	tracesMu.Lock()
-	defer tracesMu.Unlock()
-
-	if rec.snapshot.TraceID != "" {
-		spans := 0
-		for _, existing := range traceRecords {
-			if existing.snapshot.TraceID == rec.snapshot.TraceID {
-				spans++
-			}
-		}
-		if spans >= maxSpansPerTrace {
-			return
-		}
-	}
-
-	traceRecords = append(traceRecords, rec)
-
-	cutoff := timeNow().Add(-traceRetention)
-	writeIdx := 0
-	for _, existing := range traceRecords {
-		if existing.recordedAt.After(cutoff) || existing.recordedAt.Equal(cutoff) {
-			traceRecords[writeIdx] = existing
-			writeIdx++
-		}
-	}
-	traceRecords = traceRecords[:writeIdx]
-
-	// Sort to maintain oldest-first order (required by TracesForWindow)
-	sort.Slice(traceRecords, func(i, j int) bool {
-		return traceRecords[i].recordedAt.Before(traceRecords[j].recordedAt)
-	})
-
-	if len(traceRecords) > maxTraceEntries {
-		traceRecords = traceRecords[:maxTraceEntries]
-	}
-}
-
-type llmTraceProcessor struct{}
-
-func (p *llmTraceProcessor) OnStart(context.Context, sdktrace.ReadWriteSpan) {}
-
-func (p *llmTraceProcessor) OnEnd(s sdktrace.ReadOnlySpan) {
-	scope := s.InstrumentationScope()
-	if scope.Name != llmTracerName {
-		return
-	}
-
-	traceID := s.SpanContext().TraceID()
-	attrs := s.Attributes()
-	var model string
-	var promptTokens, completionTokens, totalTokens int64
-	for _, attr := range attrs {
-		switch attr.Key {
-		case "llm.model":
-			model = attr.Value.AsString()
-		case "llm.prompt_tokens":
-			promptTokens = attr.Value.AsInt64()
-		case "llm.completion_tokens":
-			completionTokens = attr.Value.AsInt64()
-		case "llm.total_tokens":
-			totalTokens = attr.Value.AsInt64()
-		}
-	}
-	if totalTokens == 0 {
-		totalTokens = promptTokens + completionTokens
-	}
-
-	status := "ok"
-	if s.Status().Code == codes.Error {
-		status = "error"
-	}
-	duration := s.EndTime().Sub(s.StartTime())
-	rec := traceRecord{
-		snapshot: TraceSnapshot{
-			TraceID:          traceID.String(),
-			Name:             s.Name(),
-			Model:            model,
-			Status:           status,
-			DurationMillis:   duration.Milliseconds(),
-			Timestamp:        s.EndTime().Unix(),
-			PromptTokens:     promptTokens,
-			CompletionTokens: completionTokens,
-			TotalTokens:      totalTokens,
-		},
-		recordedAt: s.EndTime(),
-	}
-	recordTrace(rec)
-}
-
-func (p *llmTraceProcessor) Shutdown(context.Context) error { return nil }
-
-func (p *llmTraceProcessor) ForceFlush(context.Context) error { return nil }

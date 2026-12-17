@@ -8,7 +8,6 @@ describe("ChatTranscript response activity", () => {
     const wrapper = mount(ChatTranscript, {
       props: {
         model: {
-          displayUsername: "User",
           hasOlderMessages: false,
           olderMessagesLoading: false,
           olderMessagesError: "",
@@ -87,7 +86,6 @@ describe("ChatTranscript response activity", () => {
     const wrapper = mount(ChatTranscript, {
       props: {
         model: {
-          displayUsername: "User",
           hasOlderMessages: false,
           olderMessagesLoading: false,
           olderMessagesError: "",
@@ -179,7 +177,6 @@ describe("ChatTranscript response activity", () => {
     const wrapper = mount(ChatTranscript, {
       props: {
         model: {
-          displayUsername: "User",
           hasOlderMessages: false,
           olderMessagesLoading: false,
           olderMessagesError: "",
@@ -257,7 +254,6 @@ describe("ChatTranscript response activity", () => {
     const wrapper = mount(ChatTranscript, {
       props: {
         model: {
-          displayUsername: "User",
           hasOlderMessages: false,
           olderMessagesLoading: false,
           olderMessagesError: "",

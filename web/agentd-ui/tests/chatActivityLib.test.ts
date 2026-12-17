@@ -18,7 +18,6 @@ import {
   chatExportDocument,
   parseAgentModelLabel,
   projectDropdownOptions,
-  usernameFromUser,
 } from "@/lib/chat/chatView";
 import type {
   AgentThread,
@@ -253,13 +252,6 @@ describe("chat view helpers", () => {
     ["coder:org/model:tag", { agentName: "coder", model: "org/model:tag" }],
   ])("parses %j", (label, expected) => {
     expect(parseAgentModelLabel(label)).toEqual(expected);
-  });
-
-  it("greets by name, then by email local part", () => {
-    expect(usernameFromUser({ name: " Ada " })).toBe("Ada");
-    expect(usernameFromUser({ email: "ada@example.invalid" })).toBe("ada");
-    expect(usernameFromUser({ email: "@x" })).toBe("@x");
-    expect(usernameFromUser(null)).toBeNull();
   });
 
   it("locks a selected project that is no longer listed", () => {

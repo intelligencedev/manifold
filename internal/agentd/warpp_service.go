@@ -33,8 +33,8 @@ func (a *app) warppService() *warppservice.Service {
 }
 
 func (a *app) warppExecutionRegistry() tools.Registry {
-	if a.toolRegistry != nil {
-		return a.toolRegistry
+	if reg := a.currentTools().registry; reg != nil {
+		return reg
 	}
 	return a.baseToolRegistry
 }
@@ -47,7 +47,7 @@ func (a *app) warppCatalogRegistry() tools.Registry {
 	if a.baseToolRegistry != nil {
 		return a.baseToolRegistry
 	}
-	return a.toolRegistry
+	return a.currentTools().registry
 }
 
 func (a *app) warppChat(ctx context.Context, instruction, input, model string) (string, error) {

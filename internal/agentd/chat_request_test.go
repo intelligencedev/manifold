@@ -116,7 +116,7 @@ func TestPrepareChatRunRequestAttachesContextAndWorkspace(t *testing.T) {
 	var gotProjectID string
 	var gotSessionID string
 	a := &app{
-		cfg: &config.Config{Auth: config.AuthConfig{Enabled: true, CookieName: "auth_cookie"}},
+		cfg: &config.Config{},
 		workspaceManager: stubWorkspaceManager{checkout: func(ctx context.Context, userID int64, projectID, sessionID string) (workspaces.Workspace, error) {
 			gotUserID = userID
 			gotProjectID = projectID
@@ -127,7 +127,6 @@ func TestPrepareChatRunRequestAttachesContextAndWorkspace(t *testing.T) {
 
 	req := chatRunRequest{SessionID: "session-1", ProjectID: "project-1", RoomID: "room-1", RouteTarget: "@gpt_bot:example.com"}
 	httpReq := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
-	httpReq.AddCookie(&http.Cookie{Name: "auth_cookie", Value: "secret"})
 	userID := int64(42)
 
 	httpReq, ws, statusCode, err := a.prepareChatRunRequest(httpReq, &userID, req)
@@ -157,9 +156,6 @@ func TestPrepareChatRunRequestAttachesContextAndWorkspace(t *testing.T) {
 	}
 	if got, ok := sandbox.BaseDirFromContext(httpReq.Context()); !ok || got != "/tmp/project-1" {
 		t.Fatalf("expected base dir on context, got %q ok=%v", got, ok)
-	}
-	if got, ok := sandbox.AuthCookieFromContext(httpReq.Context()); !ok || got != "auth_cookie=secret" {
-		t.Fatalf("expected auth cookie on context, got %q ok=%v", got, ok)
 	}
 }
 

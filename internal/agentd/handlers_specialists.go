@@ -439,12 +439,12 @@ func (a *app) configureOrchestrator(ctx context.Context, sp persist.Specialist, 
 	a.engine.HarnessEnabled = a.cfg.Harness.Enabled
 	a.engine.HarnessConfig = chatpkg.HarnessRunConfig(a.cfg.Harness)
 
-	a.refreshOrchestratorToolRegistry()
-	a.engine.Tools = a.toolRegistry
+	views := a.publishToolViews(nil)
+	a.engine.Tools = views.registry
 	// Propagate updated tool registry to the delegator (if present)
 	if a.engine != nil && a.engine.Delegator != nil {
 		if d, ok := a.engine.Delegator.(*agenttools.Delegator); ok {
-			d.SetRegistry(a.toolRegistry)
+			d.SetRegistry(views.registry)
 		}
 	}
 
@@ -453,11 +453,12 @@ func (a *app) configureOrchestrator(ctx context.Context, sp persist.Specialist, 
 		a.specRegistry.ReplaceFromConfigs(a.cfg.LLMClient, specialists.ConfigsFromStore(list), a.httpClient, a.baseToolRegistry)
 		a.specRegistry.SetPromptOverrides(promptInstructionOverrides(a.cfg))
 		a.specRegistry.SetRequestInfoEnabled(config.RequestInfoEnabled(a.cfg.RequestInfoEnabled))
-		a.specRegistry.SetToolDiscovery(a.toolIndex, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
+		a.specRegistry.SetToolDiscovery(views.index, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
 	}
 	a.refreshEngineSystemPrompt()
-	names := make([]string, 0, len(a.toolRegistry.Schemas()))
-	for _, s := range a.toolRegistry.Schemas() {
+	schemas := views.registry.Schemas()
+	names := make([]string, 0, len(schemas))
+	for _, s := range schemas {
 		names = append(names, s.Name)
 	}
 	log.Info().
@@ -483,5 +484,5 @@ func (a *app) orchestratorModel(provider string, override string) string {
 }
 
 func (a *app) refreshOrchestratorToolRegistry() {
-	a.toolRegistry = agentToolRegistry(a.baseToolRegistry, a.toolIndex, a.cfg.EnableTools, a.cfg.ToolAllowList, a.cfg.MaxDiscoveredTools, config.RequestInfoEnabled(a.cfg.RequestInfoEnabled))
+	a.publishToolViews(nil)
 }

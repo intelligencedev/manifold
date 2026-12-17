@@ -33,7 +33,7 @@ type appRouting struct {
 
 func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Client, mgr databases.Manager, tooling appTooling) appRouting {
 	mcpPool := mcpclient.NewMCPServerPool(cfg)
-	wsMgr := newRuntimeWorkspaceManager(ctx, cfg, mcpPool, skills.InvalidateCacheForProject)
+	wsMgr := newRuntimeWorkspaceManager(ctx, cfg, skills.InvalidateCacheForProject)
 	log.Info().Str("mode", wsMgr.Mode()).Msg("workspace_manager_initialized")
 
 	specReg := specialists.NewRegistryWithWorkdir(cfg.LLMClient, cfg.Specialists, httpClient, tooling.registry, cfg.Workdir)
@@ -108,12 +108,10 @@ func registerPersistedMCPServers(ctx context.Context, mcpMgr *mcpclient.Manager,
 	}
 }
 
-// newRuntimeWorkspaceManager binds checkout and skill invalidation to one
-// runtime. Checkouts reach only this runtime's pool, which ignores them once
-// closed, and invalidation stops when the runtime context ends.
-func newRuntimeWorkspaceManager(ctx context.Context, cfg *config.Config, pool *mcpclient.MCPServerPool, invalidate workspaces.SkillsInvalidationFunc) workspaces.WorkspaceManager {
+// newRuntimeWorkspaceManager binds skill invalidation to one runtime:
+// invalidation stops when the runtime context ends.
+func newRuntimeWorkspaceManager(ctx context.Context, cfg *config.Config, invalidate workspaces.SkillsInvalidationFunc) workspaces.WorkspaceManager {
 	return workspaces.NewManager(cfg, workspaces.Callbacks{
-		Checkout: pool.OnWorkspaceCheckout,
 		InvalidateSkills: func(key string) {
 			if ctx.Err() == nil {
 				invalidate(key)
@@ -123,15 +121,10 @@ func newRuntimeWorkspaceManager(ctx context.Context, cfg *config.Config, pool *m
 }
 
 func initMCPPool(ctx context.Context, mcpPool *mcpclient.MCPServerPool, baseToolRegistry tools.Registry) {
-	mcpPool.SetToolRegistry(baseToolRegistry)
 	ctxPool, cancelPool := context.WithTimeout(ctx, 30*time.Second)
 	defer cancelPool()
 	if err := mcpPool.RegisterFromConfig(ctxPool, baseToolRegistry); err != nil {
 		log.Warn().Err(err).Msg("mcp_pool_registration_failed")
-	}
-	if mcpPool.RequiresPerUserMCP() {
-		mcpPool.RegisterPathDependentToolsForDiscovery(ctxPool, baseToolRegistry)
-		mcpPool.StartReaper(ctx, baseToolRegistry, 15*time.Minute, 1*time.Hour)
 	}
 }
 

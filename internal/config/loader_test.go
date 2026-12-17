@@ -31,17 +31,11 @@ func TestApplyRuntimeDefaultsLeavesLogPathEmpty(t *testing.T) {
 	}
 }
 
-func TestApplyAuthAndTransitDefaultsSetsLocalRedirectURL(t *testing.T) {
+func TestApplyTransitDefaultsEnablesTransit(t *testing.T) {
 	cfg := Config{}
 
-	applyAuthAndTransitDefaults(&cfg)
+	applyTransitDefaults(&cfg)
 
-	if cfg.Auth.RedirectURL != "http://localhost:32180/auth/callback" {
-		t.Fatalf("expected local auth redirect URL, got %q", cfg.Auth.RedirectURL)
-	}
-	if cfg.Auth.Enabled {
-		t.Fatal("expected auth to remain disabled by default")
-	}
 	if !cfg.Transit.Enabled {
 		t.Fatal("expected transit to be enabled by default")
 	}
@@ -330,15 +324,6 @@ tokenization:
 	}
 	if cfg.Summary.PlainTextContextWindowTokens != 8192 || cfg.SummaryPlainTextContextWindowTokens != 8192 {
 		t.Fatalf("unexpected plain text summary context config: nested=%d top=%d", cfg.Summary.PlainTextContextWindowTokens, cfg.SummaryPlainTextContextWindowTokens)
-	}
-	if cfg.Auth.ClientSecret != "test-auth-secret" {
-		t.Fatalf("expected expanded auth client secret, got %q", cfg.Auth.ClientSecret)
-	}
-	if cfg.Auth.OIDC.ResponseMode != "form_post" || cfg.Auth.OIDC.TokenAuthStyle != "params" {
-		t.Fatalf("unexpected oidc auth config: %+v", cfg.Auth.OIDC)
-	}
-	if cfg.Auth.OIDC.Apple.TeamID != "TEAM123456" || cfg.Auth.OIDC.Apple.ClientSecretTTLHours != 720 {
-		t.Fatalf("unexpected apple oidc config: %+v", cfg.Auth.OIDC.Apple)
 	}
 	if cfg.Databases.Search.Index != "docs" || cfg.Databases.Vector.Index != "vectors" {
 		t.Fatalf("unexpected database config: %+v %+v", cfg.Databases.Search, cfg.Databases.Vector)

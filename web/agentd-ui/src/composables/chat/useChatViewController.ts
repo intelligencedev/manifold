@@ -1,4 +1,3 @@
-import { fetchCurrentUser, type CurrentUser } from "@/api/account";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { ComponentPublicInstance } from "vue";
 import { useQuery } from "@tanstack/vue-query";
@@ -14,7 +13,6 @@ import {
   chatMessageRenderSignature,
   parseAgentModelLabel,
   projectDropdownOptions,
-  usernameFromUser,
 } from "@/lib/chat/chatView";
 import { useChatInputRequests } from "./chatInputRequests";
 import { useChatScroll } from "./chatScroll";
@@ -48,16 +46,6 @@ export function useChatViewController() {
     staleTime: 60_000,
     retry: false,
   });
-
-  // --- Current user ---
-  const currentUser = ref<CurrentUser | null>(null);
-  async function loadCurrentUser() {
-    currentUser.value = await fetchCurrentUser();
-  }
-
-  const displayUsername = computed(
-    () => usernameFromUser(currentUser.value) || "there",
-  );
 
   // --- Core store-derived state ---
   const projects = computed(() => proj.projects);
@@ -416,7 +404,6 @@ export function useChatViewController() {
 
   // --- Lifecycle ---
   onMounted(() => {
-    void loadCurrentUser();
     void proj.refresh({ includeUsage: false });
     void chat.init().then(async () => {
       if (route.query.session !== "pulse") return;
@@ -560,7 +547,6 @@ export function useChatViewController() {
   }));
 
   const transcript = computed(() => ({
-    displayUsername: displayUsername.value,
     hasOlderMessages: hasOlderMessages.value,
     olderMessagesLoading: olderMessagesLoading.value,
     olderMessagesError: olderMessagesError.value,

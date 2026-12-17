@@ -78,7 +78,10 @@ type Config struct {
 	Obs       ObsConfig       `yaml:"obs" json:"obs"`
 	Web       WebConfig       `yaml:"web" json:"web"`
 	// Auth configures optional user authentication (OIDC/OAuth2) and RBAC.
-	Auth AuthConfig
+	// SharedAccounts records that a legacy config.yaml enabled web accounts
+	// (auth.enabled). The desktop refuses such a profile; nothing else of the
+	// auth group is read.
+	SharedAccounts bool `yaml:"-" json:"-"`
 	// MCP defines Model Context Protocol client configuration. If configured,
 	// the application will connect to the listed servers and expose their tools
 	// in the agent tool registry.
@@ -804,73 +807,6 @@ func (c LocalObsConfig) IsEnabled() bool {
 
 type WebConfig struct {
 	SearXNGURL string `yaml:"searXNGURL" json:"searXNGURL"`
-}
-
-// AuthConfig holds OAuth2/OIDC and session cookie settings. If Enabled is true,
-// the HTTP server will require authentication for protected endpoints.
-type AuthConfig struct {
-	Enabled bool `yaml:"enabled" json:"enabled"`
-	// Provider supports "oidc" (default) and "oauth2".
-	Provider string `yaml:"provider" json:"provider"`
-	// IssuerURL is the OIDC issuer discovery URL, e.g. https://accounts.google.com
-	IssuerURL    string `yaml:"issuerURL" json:"issuerURL"`
-	ClientID     string `yaml:"clientID" json:"clientID"`
-	ClientSecret string `yaml:"clientSecret" json:"clientSecret"`
-	RedirectURL  string `yaml:"redirectURL" json:"redirectURL"`
-	// AllowedDomains restricts sign-in to specific email domains; empty allows any.
-	AllowedDomains []string `yaml:"allowedDomains" json:"allowedDomains"`
-	// CookieName is the name of the auth session cookie; default "sio_session".
-	CookieName string `yaml:"cookieName" json:"cookieName"`
-	// CookieSecure sets the Secure attribute on cookies. Set true in production (HTTPS).
-	CookieSecure bool `yaml:"cookieSecure" json:"cookieSecure"`
-	// CookieDomain optionally scopes the cookie domain; empty leaves default host-only.
-	CookieDomain string `yaml:"cookieDomain" json:"cookieDomain"`
-	// StateTTLSeconds bounds the lifetime of the OAuth state/PKCE cookies.
-	StateTTLSeconds int `yaml:"stateTTLSeconds" json:"stateTTLSeconds"`
-	// SessionTTLHours controls how long a server-side session remains valid.
-	SessionTTLHours int `yaml:"sessionTTLHours" json:"sessionTTLHours"`
-	// OAuth2 provides additional configuration when Provider=="oauth2".
-	OAuth2 OAuth2Config `yaml:"oauth2" json:"oauth2"`
-	// OIDC provides additional configuration when Provider=="oidc".
-	OIDC OIDCConfig `yaml:"oidc" json:"oidc"`
-}
-
-// OAuth2Config contains the endpoints and mapping hints required for plain OAuth2 providers.
-type OAuth2Config struct {
-	AuthURL             string   `yaml:"authURL" json:"authURL"`
-	TokenURL            string   `yaml:"tokenURL" json:"tokenURL"`
-	UserInfoURL         string   `yaml:"userInfoURL" json:"userInfoURL"`
-	LogoutURL           string   `yaml:"logoutURL" json:"logoutURL"`
-	LogoutRedirectParam string   `yaml:"logoutRedirectParam" json:"logoutRedirectParam"`
-	Scopes              []string `yaml:"scopes" json:"scopes"`
-	ProviderName        string   `yaml:"providerName" json:"providerName"`
-	DefaultRoles        []string `yaml:"defaultRoles" json:"defaultRoles"`
-	EmailField          string   `yaml:"emailField" json:"emailField"`
-	NameField           string   `yaml:"nameField" json:"nameField"`
-	PictureField        string   `yaml:"pictureField" json:"pictureField"`
-	SubjectField        string   `yaml:"subjectField" json:"subjectField"`
-	RolesField          string   `yaml:"rolesField" json:"rolesField"`
-	DisablePKCE         bool     `yaml:"disablePKCE" json:"disablePKCE"` // Disable PKCE for providers that don't support it well
-}
-
-// OIDCConfig contains optional provider-specific controls for OIDC providers.
-type OIDCConfig struct {
-	Scopes              []string        `yaml:"scopes" json:"scopes"`
-	ResponseMode        string          `yaml:"responseMode" json:"responseMode"`
-	TokenAuthStyle      string          `yaml:"tokenAuthStyle" json:"tokenAuthStyle"`
-	ProviderName        string          `yaml:"providerName" json:"providerName"`
-	LogoutURL           string          `yaml:"logoutURL" json:"logoutURL"`
-	LogoutRedirectParam string          `yaml:"logoutRedirectParam" json:"logoutRedirectParam"`
-	Apple               AppleOIDCConfig `yaml:"apple" json:"apple"`
-}
-
-// AppleOIDCConfig configures Sign in with Apple client-secret JWT generation.
-type AppleOIDCConfig struct {
-	TeamID               string `yaml:"teamID" json:"teamID"`
-	KeyID                string `yaml:"keyID" json:"keyID"`
-	PrivateKeyPath       string `yaml:"privateKeyPath" json:"privateKeyPath"`
-	PrivateKey           string `yaml:"privateKey" json:"privateKey"`
-	ClientSecretTTLHours int    `yaml:"clientSecretTTLHours" json:"clientSecretTTLHours"`
 }
 
 // DBConfig contains sub-config for each pluggable database backend.

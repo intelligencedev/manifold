@@ -223,7 +223,13 @@ func configureCommonStreamCallbacks(eng *agent.Engine, stream chatpkg.StreamWrit
 					for _, prefix := range []string{"./", "/"} {
 						trimmed = trimPrefixOnce(trimmed, prefix)
 					}
-					stream.Write(map[string]any{"type": "tts_audio", "file_path": fp, "url": "/audio/" + trimmed})
+					// The tool writes into the run's project, so the audio is
+					// served like generated images: through the project files API.
+					event := map[string]any{"type": "tts_audio", "file_path": fp}
+					if link := projectFileURL(eng.OutcomeSource.ProjectID, trimmed); link != "" {
+						event["url"] = link
+					}
+					stream.Write(event)
 				}
 			}
 		}

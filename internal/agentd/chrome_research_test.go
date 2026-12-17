@@ -37,7 +37,7 @@ func TestChromeOnlyTurn(t *testing.T) {
 			a.cfg.Workdir = t.TempDir()
 			a.cfg.Harness = config.HarnessConfig{}
 			a.engine.HarnessEnabled = false
-			a.toolRegistry = reg
+			a.setToolViews(nil, reg)
 			a.specRegistry = specialists.NewRegistry(config.LLMClientConfig{}, nil, nil, reg)
 			path := "/agent/run"
 			body := `{"prompt":"check this","session_id":"chrome","chrome_only":true}`

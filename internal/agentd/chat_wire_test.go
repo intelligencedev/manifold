@@ -131,7 +131,7 @@ func TestDurableRetryKeepsOneTranscript(t *testing.T) {
 	a.cfg.Workdir = t.TempDir()
 	a.cfg.Harness = config.HarnessConfig{}
 	a.engine.HarnessEnabled = false
-	a.toolRegistry = reg
+	a.setToolViews(nil, reg)
 	a.specRegistry = specialists.NewRegistry(config.LLMClientConfig{}, nil, nil, reg)
 	a.durableStore = store
 	a.durableClient = durable.NewClient(store)

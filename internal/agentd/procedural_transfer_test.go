@@ -294,7 +294,7 @@ func runProceduralProject(t *testing.T, index int, c proceduralCase, reader llm.
 				if arm == "retrieval" {
 					policy = "retrieval-only"
 				}
-				svc := a.newZeroMemService(chat, config.EmbeddingConfig{}, false, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: policy, TimeoutMs: 6000})
+				svc := a.newZeroMemService(chat, config.EmbeddingConfig{}, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: policy, TimeoutMs: 6000})
 				require.NoError(t, svc.syncUser(ctx, 0))
 				rt.ZeroMem = svc
 				if arm == "combined_previous" {

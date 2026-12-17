@@ -23,7 +23,7 @@ func applyDefaults(cfg *Config) {
 	applyTimeoutAndTokenDefaults(cfg)
 	applyEmbeddingAndRerankingDefaults(cfg)
 	applyMCPAndDatabaseDefaults(cfg)
-	applyAuthAndTransitDefaults(cfg)
+	applyTransitDefaults(cfg)
 	applyMemorySpecialistDefaults(cfg)
 	applyZeroMemDefaults(cfg)
 	syncUnifiedMemoryConfig(cfg)
@@ -566,13 +566,7 @@ func applyMCPAndDatabaseDefaults(cfg *Config) {
 	}
 }
 
-func applyAuthAndTransitDefaults(cfg *Config) {
-	if strings.TrimSpace(cfg.Auth.Provider) == "" {
-		cfg.Auth.Provider = "oidc"
-	}
-	if strings.TrimSpace(cfg.Auth.RedirectURL) == "" {
-		cfg.Auth.RedirectURL = "http://localhost:32180/auth/callback"
-	}
+func applyTransitDefaults(cfg *Config) {
 	// Transit is a core internal tool set, so it is available without an
 	// explicit config entry.
 	if !cfg.Transit.Enabled {

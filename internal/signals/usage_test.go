@@ -60,3 +60,13 @@ func TestCleanModelDropsURLs(t *testing.T) {
 		assert.Empty(t, CleanModel(raw))
 	}
 }
+
+func TestCompositionTravelsInContext(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, Composition{}, CompositionFrom(t.Context()), "no estimate is missing, not zero")
+	want := Composition{Estimated: true, ToolSchemas: 900, Images: 85}
+	ctx := WithComposition(t.Context(), want)
+	assert.Equal(t, want, CompositionFrom(ctx))
+	assert.Equal(t, Composition{Estimated: true}, CompositionFrom(WithComposition(ctx, Composition{Estimated: true})), "the latest request replaces the estimate")
+}

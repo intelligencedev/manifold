@@ -11,7 +11,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	chatpkg "manifold/internal/agentd/chat"
-	"manifold/internal/auth"
 	persist "manifold/internal/persistence"
 	"manifold/internal/projects"
 	"manifold/internal/workspaces"
@@ -19,7 +18,6 @@ import (
 
 func (a *app) chatSessionDetailHandler() http.HandlerFunc {
 	return chatpkg.DetailHandler(chatpkg.DetailHandlerDeps{
-		Access:      a.chatDetailAccess,
 		Activities:  a.handleChatActivities,
 		Messages:    a.handleChatMessages,
 		LLMRequests: a.handleChatLLMRequests,
@@ -28,28 +26,6 @@ func (a *app) chatSessionDetailHandler() http.HandlerFunc {
 		Compact:     a.handleChatCompact,
 		Session:     a.handleChatSession,
 	})
-}
-
-func (a *app) chatDetailAccess(w http.ResponseWriter, r *http.Request) (*int64, *auth.User, bool) {
-	if !a.cfg.Auth.Enabled {
-		return nil, nil, true
-	}
-	u, ok := auth.CurrentUser(r.Context())
-	if !ok {
-		w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return nil, nil, false
-	}
-	userID, _, err := resolveChatAccess(r.Context(), a.authStore, u)
-	if err != nil {
-		log.Error().Err(err).Msg("resolve_chat_access")
-		http.Error(w, "internal server error", http.StatusInternalServerError)
-		return nil, nil, false
-	}
-	if sessionID, _, _, ok := chatpkg.ParseDetailPath(r); ok && sessionID == pulseAgentSessionID() {
-		return nil, u, true
-	}
-	return userID, u, true
 }
 
 func (a *app) handleChatActivities(w http.ResponseWriter, r *http.Request, userID *int64, sessionID string) {
@@ -344,7 +320,6 @@ func (a *app) handleChatTitle(w http.ResponseWriter, r *http.Request, userID *in
 func (a *app) handleChatSession(
 	w http.ResponseWriter,
 	r *http.Request,
-	currentUser *auth.User,
 	userID *int64,
 	sessionID string,
 ) {
@@ -358,9 +333,9 @@ func (a *app) handleChatSession(
 		sess = a.overlayCommandPolicySessionState(r.Context(), userID, sess)
 		writeChatJSON(w, sess, "encode_chat_session")
 	case http.MethodPatch:
-		a.patchChatSession(w, r, currentUser, userID, sessionID)
+		a.patchChatSession(w, r, userID, sessionID)
 	case http.MethodDelete:
-		if err := a.deleteChatSessionAndRuns(r.Context(), userID, chatRequestOwner(currentUser, userID), sessionID); err != nil {
+		if err := a.deleteChatSessionAndRuns(r.Context(), userID, systemUserID, sessionID); err != nil {
 			writeChatDetailStoreError(w, r, err, sessionID, "delete_chat_session")
 			return
 		}
@@ -446,7 +421,6 @@ func (b patchChatSessionRequest) normalized() (*string, *bool, *bool, *bool, *bo
 func (a *app) patchChatSession(
 	w http.ResponseWriter,
 	r *http.Request,
-	currentUser *auth.User,
 	userID *int64,
 	sessionID string,
 ) {
@@ -465,7 +439,7 @@ func (a *app) patchChatSession(
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	sess, ok := a.applyChatSessionPatch(w, r, currentUser, userID, sessionID, body.Name, projectID)
+	sess, ok := a.applyChatSessionPatch(w, r, userID, sessionID, body.Name, projectID)
 	if !ok {
 		return
 	}
@@ -532,7 +506,6 @@ func (a *app) patchChatSession(
 func (a *app) applyChatSessionPatch(
 	w http.ResponseWriter,
 	r *http.Request,
-	currentUser *auth.User,
 	userID *int64,
 	sessionID string,
 	name *string,
@@ -558,7 +531,7 @@ func (a *app) applyChatSessionPatch(
 		return persist.ChatSession{}, false
 	}
 
-	cleanProjectID, err := a.validateChatSessionProject(r.Context(), chatRequestOwner(currentUser, userID), *projectID)
+	cleanProjectID, err := a.validateChatSessionProject(r.Context(), systemUserID, *projectID)
 	if err != nil {
 		writeChatProjectError(w, err, sessionID, *projectID)
 		return persist.ChatSession{}, false
@@ -567,7 +540,7 @@ func (a *app) applyChatSessionPatch(
 	if previousProjectID == cleanProjectID {
 		return currentSess, true
 	}
-	deletePreviousProject, err := a.shouldDeleteTemporaryChatProject(r.Context(), chatRequestOwner(currentUser, userID), currentSess)
+	deletePreviousProject, err := a.shouldDeleteTemporaryChatProject(r.Context(), systemUserID, currentSess)
 	if err != nil {
 		log.Error().Err(err).Str("session", sessionID).Str("project_id", previousProjectID).Msg("check_previous_temporary_chat_project")
 		http.Error(w, "internal server error", http.StatusInternalServerError)
@@ -579,11 +552,11 @@ func (a *app) applyChatSessionPatch(
 		return persist.ChatSession{}, false
 	}
 	if previousProjectID != sess.ProjectID {
-		a.stopChatBrowsers(chatRequestOwner(currentUser, userID), sessionID)
+		a.stopChatBrowsers(systemUserID, sessionID)
 	}
 	if deletePreviousProject {
 		a.chatTerminals.closeProject(sessionID, previousProjectID)
-		err = a.projectsService.DeleteTemporaryProject(r.Context(), chatRequestOwner(currentUser, userID), previousProjectID)
+		err = a.projectsService.DeleteTemporaryProject(r.Context(), systemUserID, previousProjectID)
 		if err != nil {
 			log.Error().Err(err).Str("session", sessionID).Str("project_id", previousProjectID).Msg("delete_previous_temporary_chat_project")
 			http.Error(w, "internal server error", http.StatusInternalServerError)

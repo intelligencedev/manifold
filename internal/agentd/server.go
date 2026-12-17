@@ -269,9 +269,6 @@ func localDiagnostics(cfg *config.Config) {
 func applyDesktopDefaults(cfg *config.Config, opts ServerOptions) {
 	if opts.SingleUser {
 		localDiagnostics(cfg)
-		// Desktop is local and single-user. Keep a shared/web configuration
-		// intact on disk while disabling account authentication in this process.
-		cfg.Auth.Enabled = false
 		b := &cfg.Browser
 		b.DesktopChrome = opts.DefaultDesktopChrome && !b.ChromeExplicitlyDisabled && opts.LoopbackOnly && opts.AccessToken != ""
 		// Do not fall back to the shared route when desktop pairing is off.

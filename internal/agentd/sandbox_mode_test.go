@@ -161,7 +161,7 @@ func TestSandboxSettingsPersistEveryModeWithoutChangingLaunchResolution(t *testi
 				a, path := newPartialSaveApp(t)
 				a.cfg.Exec.Sandbox.Mode = running
 				a.cfg.Exec.Sandbox.Enabled = running.LegacyEnabled()
-				a.cfg.Exec.Sandbox.Resolution = config.SandboxResolution{Mode: running, Source: config.SandboxSourceFlag}
+				a.cfg.Exec.Sandbox.Resolution = config.SandboxResolution{Mode: running, Source: config.SandboxSourceDesktop}
 				a.cfg.Exec.Sandbox.Network.AllowedDomains = []string{"example.com"}
 				// A contradictory deprecated alias is canonicalized on disk by
 				// the explicit next-launch choice; it never selects off itself.
@@ -174,7 +174,7 @@ func TestSandboxSettingsPersistEveryModeWithoutChangingLaunchResolution(t *testi
 				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 				require.Equal(t, "true", rec.Header().Get("X-Needs-Restart"))
 				require.Equal(t, running, a.cfg.Exec.Sandbox.EffectiveMode())
-				require.Equal(t, config.SandboxSourceFlag, a.cfg.Exec.Sandbox.Resolution.Source)
+				require.Equal(t, config.SandboxSourceDesktop, a.cfg.Exec.Sandbox.Resolution.Source)
 				data, err := os.ReadFile(path)
 				require.NoError(t, err)
 				var saved config.Config
@@ -213,16 +213,14 @@ func TestSandboxSettingsKeepLaunchPrecedence(t *testing.T) {
 	path := profileConfig(t)
 	t.Setenv("MANIFOLD_SANDBOX_MODE", "permissive")
 	require.NoError(t, os.WriteFile(path, []byte("workdir: .\nexec:\n  sandbox:\n    mode: enforced\n"), 0600))
-	cfg, err := config.LoadWithSandboxMode("off")
-	require.NoError(t, err)
+	cfg := loadWithDesktopSandbox(t, "off")
 	a := &app{cfg: &cfg}
 	putAgentdSettings(t, a, `{"sandboxModePending":"enforced"}`)
 	require.Equal(t, config.SandboxModeOff, cfg.Exec.Sandbox.EffectiveMode())
 	require.Equal(t, "enforced", a.currentAgentdSettings().SandboxModePending)
-	// A host override still wins for its launch. The environment never does.
-	flagged, err := config.LoadWithSandboxMode("off")
-	require.NoError(t, err)
-	require.Equal(t, config.SandboxModeOff, flagged.Exec.Sandbox.EffectiveMode())
+	// The desktop preference still wins for its launch. The environment never does.
+	launched := loadWithDesktopSandbox(t, "off")
+	require.Equal(t, config.SandboxModeOff, launched.Exec.Sandbox.EffectiveMode())
 	saved, err := config.Load()
 	require.NoError(t, err)
 	require.Equal(t, config.SandboxModeEnforced, saved.Exec.Sandbox.EffectiveMode())
@@ -231,8 +229,7 @@ func TestSandboxSettingsKeepLaunchPrecedence(t *testing.T) {
 func TestPromptEditorUsesRunningModeAcrossSaves(t *testing.T) {
 	path := profileConfig(t)
 	require.NoError(t, os.WriteFile(path, []byte("workdir: .\nexec:\n  sandbox:\n    mode: enforced\n"), 0600))
-	cfg, err := config.LoadWithSandboxMode("off")
-	require.NoError(t, err)
+	cfg := loadWithDesktopSandbox(t, "off")
 	a := &app{cfg: &cfg}
 	for _, view := range []agentdSettings{a.currentAgentdSettings(), a.persistedAgentdSettings()} {
 		require.Contains(t, view.PromptDefaults.BaseSystem, "path confinement is disabled")
@@ -243,8 +240,7 @@ func TestPromptEditorUsesRunningModeAcrossSaves(t *testing.T) {
 		body, err := json.Marshal(map[string]string{"promptBaseSystem": value})
 		require.NoError(t, err)
 		putAgentdSettings(t, a, string(body))
-		stored, err := config.LoadWithSandboxMode("enforced")
-		require.NoError(t, err)
+		stored := loadWithDesktopSandbox(t, "enforced")
 		require.Equal(t, cfg.PromptOverrides.BaseSystem, stored.PromptOverrides.BaseSystem)
 		if value == editor {
 			require.Empty(t, stored.PromptOverrides.BaseSystem)
@@ -256,4 +252,15 @@ func TestPromptEditorUsesRunningModeAcrossSaves(t *testing.T) {
 		require.Contains(t, next.PromptBaseSystem, "Keep release IDs.")
 		require.NotContains(t, next.PromptBaseSystem, "path confinement is disabled")
 	}
+}
+
+// loadWithDesktopSandbox loads the profile config and applies a desktop
+// sandbox preference for this launch, as server startup does.
+func loadWithDesktopSandbox(t *testing.T, mode string) config.Config {
+	t.Helper()
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	_, err = config.ApplySandboxModeOverride(&cfg.Exec, mode, config.SandboxSourceDesktop)
+	require.NoError(t, err)
+	return cfg
 }

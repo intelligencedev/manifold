@@ -122,11 +122,6 @@ func (a *app) mcpOAuthRedirectURL() string {
 	if a != nil && strings.TrimSpace(a.cfg.MCP.OAuthRedirectURL) != "" {
 		return strings.TrimSpace(a.cfg.MCP.OAuthRedirectURL)
 	}
-	if a != nil {
-		if base := computeBaseOrigin(a.cfg.Auth.RedirectURL); base != "" {
-			return strings.TrimRight(base, "/") + "/api/mcp/oauth/callback"
-		}
-	}
 	return "http://localhost:32180/api/mcp/oauth/callback"
 }
 

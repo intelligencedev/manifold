@@ -187,12 +187,9 @@ func (s *zeroMemService) syncUserWithReport(ctx context.Context, userID int64) (
 	if err := s.syncTransit(ctx, userID, ix, &report); err != nil {
 		return report, err
 	}
-	// Match the persistence scoping used at write time: rows carry a NULL
-	// user id when auth is disabled, so a scoped query would match nothing.
+	// The profile has one local owner; rows may carry NULL or 0, so reads
+	// pass no owner filter.
 	var scopedUser *int64
-	if s.authEnabled {
-		scopedUser = &userID
-	}
 	chatTurnIDs := map[string]bool{}
 	sessions, err := s.chat.ListSessionsByKind(ctx, scopedUser, persist.ChatSessionKindChat)
 	if err != nil {

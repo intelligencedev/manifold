@@ -10,7 +10,6 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/belief"
-	"manifold/internal/auth"
 	"manifold/internal/browser"
 	"manifold/internal/config"
 	"manifold/internal/durable"
@@ -29,7 +28,6 @@ import (
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
 	clitool "manifold/internal/tools/cli"
-	tooldiscovery "manifold/internal/tools/discovery"
 	terminaltool "manifold/internal/tools/terminal"
 	transitdomain "manifold/internal/transit"
 	warppservice "manifold/internal/warpp/service"
@@ -45,44 +43,44 @@ const (
 )
 
 type app struct {
-	power                   systemPower
-	liveChats               atomic.Int64
-	frame                   *frameObserver
-	stopRuntime             context.CancelFunc
-	janitors                sync.WaitGroup
-	runtimeStarted          time.Time
-	recorder                signals.Recorder
-	zeroMemPolicy           atomic.Pointer[string]
-	projectReuseOverride    atomic.Pointer[bool]
-	shadowConfig            *config.EvolvingMemoryConfig
-	runtimeCtx              context.Context
-	shadowWrites            *shadowWriteWorker
-	memoryJudgments         judgment.Service
-	chatTerminals           *ChatTerminals
-	chatProjectMu           sync.Mutex
-	settingsMu              sync.Mutex
-	primaryConnection       *primaryConnection
-	verifyingSetup          atomic.Bool
-	desktopSettings         *desktopSettings
-	summaryInstructions     atomic.Pointer[string]
-	ttsOverride             atomic.Pointer[config.TTSConfig]
-	sttOverride             atomic.Pointer[config.STTConfig]
-	decisionsOverride       atomic.Pointer[config.DecisionsConfig]
-	cfg                     *config.Config
-	primaryCredentialStore  PrimaryCredentialStore
-	providerAuth            *providerauth.Manager
-	singleUser              bool
-	accessToken             string
-	httpClient              *http.Client
-	moonshineSTT            moonshineHolder
-	mgr                     *databases.Manager
-	llm                     llmpkg.Provider
-	baseToolRegistry        tools.Registry
-	toolRegistry            tools.Registry
-	toolIndex               *tooldiscovery.ToolIndex
+	power                  systemPower
+	liveChats              atomic.Int64
+	frame                  *frameObserver
+	stopRuntime            context.CancelFunc
+	janitors               sync.WaitGroup
+	runtimeStarted         time.Time
+	recorder               signals.Recorder
+	zeroMemPolicy          atomic.Pointer[string]
+	projectReuseOverride   atomic.Pointer[bool]
+	shadowConfig           *config.EvolvingMemoryConfig
+	runtimeCtx             context.Context
+	shadowWrites           *shadowWriteWorker
+	memoryJudgments        judgment.Service
+	chatTerminals          *ChatTerminals
+	chatProjectMu          sync.Mutex
+	settingsMu             sync.Mutex
+	primaryConnection      *primaryConnection
+	verifyingSetup         atomic.Bool
+	desktopSettings        *desktopSettings
+	summaryInstructions    atomic.Pointer[string]
+	ttsOverride            atomic.Pointer[config.TTSConfig]
+	sttOverride            atomic.Pointer[config.STTConfig]
+	decisionsOverride      atomic.Pointer[config.DecisionsConfig]
+	cfg                    *config.Config
+	primaryCredentialStore PrimaryCredentialStore
+	providerAuth           *providerauth.Manager
+	singleUser             bool
+	accessToken            string
+	httpClient             *http.Client
+	moonshineSTT           moonshineHolder
+	mgr                    *databases.Manager
+	llm                    llmpkg.Provider
+	baseToolRegistry       tools.Registry
+	// views holds the published discovery index and orchestrator registry.
+	// viewsMu serializes publishers only; readers load views lock-free.
+	views                   atomic.Pointer[toolViews]
+	viewsMu                 sync.Mutex
 	specRegistry            *specialists.Registry
-	specRegMu               sync.RWMutex
-	userSpecRegs            map[int64]*specialists.Registry
 	summaryLLM              llmpkg.Provider
 	durableStore            durable.Store
 	durableClient           *durable.Client
@@ -125,7 +123,6 @@ type app struct {
 	projectsService      projects.ProjectService
 	workspaceManager     workspaces.WorkspaceManager
 	warppToolMu          sync.Mutex
-	authStore            *auth.Store
 	specStore            persist.SpecialistsStore
 	teamStore            persist.SpecialistTeamsStore
 	namedSecretsStore    persist.NamedSecretsStore
@@ -142,8 +139,6 @@ type app struct {
 	publicURL            string
 	tokenMetrics         []tokenMetricsProvider
 	memoryMetrics        []memoryMetricsProvider
-	traceMetrics         []traceMetricsProvider
-	logMetrics           []logMetricsProvider
 	transitService       *transitdomain.Service
 	ragService           *ragservice.Service
 	pulseRuntime         *pulseRuntime

@@ -3,36 +3,27 @@ package chat
 import (
 	"net/http"
 	"strings"
-
-	"manifold/internal/auth"
 )
 
 // DetailHandlerDeps is the explicit dependency slice for chat-session detail
 // routing. Concrete session operations remain injected so this package never
-// reaches into the agentd composition root.
+// reaches into the agentd composition root. The profile has one local
+// owner, so operations receive no owner filter.
 type DetailHandlerDeps struct {
-	Access      func(http.ResponseWriter, *http.Request) (*int64, *auth.User, bool)
 	Activities  func(http.ResponseWriter, *http.Request, *int64, string)
 	Messages    func(http.ResponseWriter, *http.Request, *int64, string, string)
 	LLMRequests func(http.ResponseWriter, *http.Request, *int64, string, string)
 	Runs        func(http.ResponseWriter, *http.Request, *int64, string)
 	Title       func(http.ResponseWriter, *http.Request, *int64, string)
 	Compact     func(http.ResponseWriter, *http.Request, *int64, string)
-	Session     func(http.ResponseWriter, *http.Request, *auth.User, *int64, string)
+	Session     func(http.ResponseWriter, *http.Request, *int64, string)
 }
 
 // DetailHandler returns the router for a chat session and its subresources.
 func DetailHandler(deps DetailHandlerDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if deps.Access == nil {
-			http.Error(w, "chat handler unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		userID, currentUser, ok := deps.Access(w, r)
-		if !ok {
-			return
-		}
+		var userID *int64
 		id, subresource, subresourceID, ok := ParseDetailPath(r)
 		if !ok {
 			http.NotFound(w, r)
@@ -60,7 +51,7 @@ func DetailHandler(deps DetailHandlerDeps) http.HandlerFunc {
 			}
 			deps.Compact(w, r, userID, id)
 		default:
-			deps.Session(w, r, currentUser, userID, id)
+			deps.Session(w, r, userID, id)
 		}
 	}
 }

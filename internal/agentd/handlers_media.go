@@ -478,7 +478,7 @@ func (a *app) resolveTeamVision(ctx context.Context, owner int64, teamName strin
 }
 
 func (a *app) resolveSpecialistVision(ctx context.Context, owner int64, specialistName string, unsupportedErr error) (visionClientSelection, int, error) {
-	reg, err := a.specialistsRegistryForUser(ctx, owner)
+	reg, err := a.specialistsRegistry(ctx, owner)
 	if err != nil {
 		return visionClientSelection{}, http.StatusInternalServerError, errors.New("specialist registry unavailable")
 	}

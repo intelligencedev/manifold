@@ -56,9 +56,6 @@ func (e *Engine) emitContextMetrics(ctx context.Context, msgs []llm.Message, pha
 	e.emitMetrics(ctx, msgs, phase, extraSegments, summarizedCount, nil)
 }
 func (e *Engine) emitProviderMetrics(ctx context.Context, msgs []llm.Message, est RequestTokenEstimates) {
-	for _, m := range msgs {
-		est.Images += llm.EstimateImageTokens(m.Images)
-	}
 	e.emitMetrics(ctx, msgs, ContextMetricPhasePreModel, nil, 0, &est)
 }
 func (e *Engine) emitMetrics(ctx context.Context, msgs []llm.Message, phase string, extraSegments []ContextMetricSegment, summarizedCount int, est *RequestTokenEstimates) {

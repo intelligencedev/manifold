@@ -70,7 +70,7 @@ func TestBuildSpecialistChatEngineUsesOverrideAndSkills(t *testing.T) {
 	app := newChatEngineBuilderTestApp(t)
 	ctx := sandbox.WithBaseDir(context.Background(), t.TempDir())
 
-	_, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{
 		Name:        "alpha",
 		Provider:    "openai",
 		Model:       "gpt-4.1-mini",
@@ -80,9 +80,9 @@ func TestBuildSpecialistChatEngineUsesOverrideAndSkills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	app.invalidateSpecialistsCache(ctx, 7)
+	app.invalidateSpecialistsCache(ctx)
 
-	req := buildSpecialistTestRequest("alpha", "override system", "sess-1", 7)
+	req := buildSpecialistTestRequest("alpha", "override system", "sess-1", systemUserID)
 	req.MemorySettings = enabledChatMemoryRunSettings()
 	result := app.chatDeps().BuildSpecialist(ctx, req)
 	if result.Err != nil {
@@ -138,7 +138,7 @@ func TestBuildTeamChatEngineBuildsDelegatorAndDefaultPrompt(t *testing.T) {
 	app := newChatEngineBuilderTestApp(t)
 	ctx := context.Background()
 
-	_, err := app.specStore.Upsert(ctx, 9, persistence.Specialist{
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{
 		Name:        "lead",
 		Provider:    "openai",
 		Model:       "gpt-4.1",
@@ -149,11 +149,11 @@ func TestBuildTeamChatEngineBuildsDelegatorAndDefaultPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upsert lead specialist: %v", err)
 	}
-	_, err = app.specStore.Upsert(ctx, 9, persistence.Specialist{Name: "member-a", Provider: "openai", Model: "gpt-4.1-mini", Description: "worker member"})
+	_, err = app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "member-a", Provider: "openai", Model: "gpt-4.1-mini", Description: "worker member"})
 	if err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	_, err = app.teamStore.Upsert(ctx, 9, persistence.SpecialistTeam{
+	_, err = app.teamStore.Upsert(ctx, systemUserID, persistence.SpecialistTeam{
 		Name:             "ops",
 		OrchestratorName: "lead",
 		Members:          []string{"lead", "member-a"},
@@ -162,7 +162,8 @@ func TestBuildTeamChatEngineBuildsDelegatorAndDefaultPrompt(t *testing.T) {
 		t.Fatalf("upsert team: %v", err)
 	}
 
-	result := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-team", 9))
+	app.invalidateSpecialistsCache(ctx)
+	result := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-team", systemUserID))
 	if result.Err != nil {
 		t.Fatalf("buildTeamChatEngine: %v", result.Err)
 	}
@@ -220,7 +221,7 @@ func TestBuildTeamChatEngineUsesSelectedOrchestratorSpecialistConfig(t *testing.
 	app := newChatEngineBuilderTestApp(t)
 	ctx := context.Background()
 
-	_, err := app.specStore.Upsert(ctx, 9, persistence.Specialist{
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{
 		Name:                       "lead",
 		Provider:                   "openai",
 		Model:                      "gpt-4.1-mini",
@@ -232,7 +233,7 @@ func TestBuildTeamChatEngineUsesSelectedOrchestratorSpecialistConfig(t *testing.
 	if err != nil {
 		t.Fatalf("upsert lead specialist: %v", err)
 	}
-	_, err = app.teamStore.Upsert(ctx, 9, persistence.SpecialistTeam{
+	_, err = app.teamStore.Upsert(ctx, systemUserID, persistence.SpecialistTeam{
 		Name:             "ops",
 		OrchestratorName: "lead",
 		Members:          []string{"lead"},
@@ -241,7 +242,8 @@ func TestBuildTeamChatEngineUsesSelectedOrchestratorSpecialistConfig(t *testing.
 		t.Fatalf("upsert team: %v", err)
 	}
 
-	result := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-team", 9))
+	app.invalidateSpecialistsCache(ctx)
+	result := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-team", systemUserID))
 	if result.Err != nil {
 		t.Fatalf("buildTeamChatEngine: %v", result.Err)
 	}
@@ -266,7 +268,7 @@ func TestBuildOrchestratorChatEngineUsesOverride(t *testing.T) {
 	t.Parallel()
 
 	app := newChatEngineBuilderTestApp(t)
-	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "override system", 7, nil))
+	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "override system", systemUserID, nil))
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
@@ -281,32 +283,29 @@ func TestBuildOrchestratorChatEngineUsesOverride(t *testing.T) {
 	}
 }
 
-// The orchestrator learns about specialists by calling the tool, and the tool it
-// gets must be bound to its own user's registry rather than the server-wide one.
-func TestBuildOrchestratorChatEngineScopesTheCatalogToTheCaller(t *testing.T) {
+// The orchestrator learns about specialists by calling the tool, which lists
+// the profile's specialists without putting them in the prompt.
+func TestBuildOrchestratorChatEngineListsSpecialistsThroughTheCatalog(t *testing.T) {
 	t.Parallel()
 
 	app := newChatEngineBuilderTestApp(t)
 	ctx := context.Background()
 
-	if _, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{Name: "mine", Provider: "openai", Model: "gpt-4.1-mini", Description: "owned by 7"}); err != nil {
+	if _, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "mine", Provider: "openai", Model: "gpt-4.1-mini", Description: "owned locally"}); err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	if _, err := app.specStore.Upsert(ctx, 8, persistence.Specialist{Name: "theirs", Provider: "openai", Model: "gpt-4.1-mini", Description: "owned by 8"}); err != nil {
-		t.Fatalf("upsert other specialist: %v", err)
-	}
-	app.invalidateSpecialistsCache(ctx, 7)
+	app.invalidateSpecialistsCache(ctx)
 
-	result := app.chatDeps().BuildOrchestrator(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
+	result := app.chatDeps().BuildOrchestrator(ctx, buildOrchestratorTestRequest("sess-1", "", systemUserID, nil))
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
 	if strings.Contains(result.Engine.System, "owned by") || strings.Contains(result.Engine.UserPromptContext, "owned by") {
 		t.Fatalf("specialist catalog leaked into the prompt: %q / %q", result.Engine.System, result.Engine.UserPromptContext)
 	}
-	want := []specialistcatalog.Specialist{{Name: "mine", Description: "owned by 7"}}
+	want := []specialistcatalog.Specialist{{Name: "mine", Description: "owned locally"}}
 	if got := dispatchSpecialistCatalog(t, ctx, result.Engine.Tools); !slices.Equal(got, want) {
-		t.Fatalf("expected only user 7's specialists, got %#v", got)
+		t.Fatalf("expected the local specialists, got %#v", got)
 	}
 }
 
@@ -317,7 +316,7 @@ func TestBuildOrchestratorChatEnginePreservesZeroMaxSteps(t *testing.T) {
 	app.cfg.MaxSteps = 0
 	app.engine.MaxSteps = 0
 
-	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, nil))
+	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", systemUserID, nil))
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
@@ -348,7 +347,7 @@ func TestBuildChatEnginesCarryHarnessConfig(t *testing.T) {
 	app.engine.HarnessConfig = chatpkg.HarnessRunConfig(app.cfg.Harness)
 
 	ctx := context.Background()
-	_, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{
 		Name:        "alpha",
 		Provider:    "openai",
 		Model:       "gpt-4.1-mini",
@@ -358,7 +357,7 @@ func TestBuildChatEnginesCarryHarnessConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	_, err = app.specStore.Upsert(ctx, 9, persistence.Specialist{
+	_, err = app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{
 		Name:        "lead",
 		Provider:    "openai",
 		Model:       "gpt-4.1-mini",
@@ -367,7 +366,7 @@ func TestBuildChatEnginesCarryHarnessConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upsert team orchestrator: %v", err)
 	}
-	_, err = app.teamStore.Upsert(ctx, 9, persistence.SpecialistTeam{
+	_, err = app.teamStore.Upsert(ctx, systemUserID, persistence.SpecialistTeam{
 		Name:             "ops",
 		OrchestratorName: "lead",
 		Members:          []string{"lead"},
@@ -377,9 +376,10 @@ func TestBuildChatEnginesCarryHarnessConfig(t *testing.T) {
 	}
 
 	app.cfg.MaxToolParallelism = 3
-	orchestrator := app.chatDeps().BuildOrchestrator(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
-	specialist := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", 7))
-	team := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-3", 9))
+	app.invalidateSpecialistsCache(ctx)
+	orchestrator := app.chatDeps().BuildOrchestrator(ctx, buildOrchestratorTestRequest("sess-1", "", systemUserID, nil))
+	specialist := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", systemUserID))
+	team := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-3", systemUserID))
 
 	for name, result := range map[string]chatpkg.BuildResult{
 		"orchestrator": orchestrator,
@@ -430,17 +430,10 @@ func TestBuildChatEnginesApplyPerTargetHarnessOverrides(t *testing.T) {
 		TerminalTools:     []string{"agent_response"},
 		RequiredSteps:     []string{"search"},
 	}
-	_, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{
-		Name:        specialists.OrchestratorName,
-		Provider:    "openai",
-		Model:       "gpt-4.1-mini",
-		EnableTools: true,
-		Harness:     override,
-	})
-	if err != nil {
-		t.Fatalf("upsert orchestrator: %v", err)
-	}
-	_, err = app.specStore.Upsert(ctx, 7, persistence.Specialist{
+	// The orchestrator's stored harness reaches the base engine when it is
+	// saved (applyOrchestratorUpdate); specialists and teams apply theirs
+	// per run.
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{
 		Name:        "alpha",
 		Provider:    "openai",
 		Model:       "gpt-4.1-mini",
@@ -450,16 +443,16 @@ func TestBuildChatEnginesApplyPerTargetHarnessOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	app.invalidateSpecialistsCache(ctx, 7)
-	_, err = app.specStore.Upsert(ctx, 9, persistence.Specialist{Name: "lead", Provider: "openai", Model: "gpt-4.1-mini", EnableTools: true, Harness: override})
+	app.invalidateSpecialistsCache(ctx)
+	_, err = app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "lead", Provider: "openai", Model: "gpt-4.1-mini", EnableTools: true, Harness: override})
 	if err != nil {
 		t.Fatalf("upsert team orchestrator: %v", err)
 	}
-	_, err = app.specStore.Upsert(ctx, 9, persistence.Specialist{Name: "member-a", Provider: "openai", Model: "gpt-4.1-mini"})
+	_, err = app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "member-a", Provider: "openai", Model: "gpt-4.1-mini"})
 	if err != nil {
 		t.Fatalf("upsert team member: %v", err)
 	}
-	_, err = app.teamStore.Upsert(ctx, 9, persistence.SpecialistTeam{
+	_, err = app.teamStore.Upsert(ctx, systemUserID, persistence.SpecialistTeam{
 		Name:             "ops",
 		OrchestratorName: "lead",
 		Members:          []string{"lead", "member-a"},
@@ -468,14 +461,13 @@ func TestBuildChatEnginesApplyPerTargetHarnessOverrides(t *testing.T) {
 		t.Fatalf("upsert team: %v", err)
 	}
 
-	orchestrator := app.chatDeps().BuildOrchestrator(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
-	specialist := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", 7))
-	team := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-3", 9))
+	app.invalidateSpecialistsCache(ctx)
+	specialist := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", systemUserID))
+	team := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-3", systemUserID))
 
 	for name, result := range map[string]chatpkg.BuildResult{
-		"orchestrator": orchestrator,
-		"specialist":   specialist,
-		"team":         team,
+		"specialist": specialist,
+		"team":       team,
 	} {
 		if result.Err != nil {
 			t.Fatalf("%s build error: %v", name, result.Err)
@@ -498,11 +490,11 @@ func TestBuildSpecialistChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *test
 	app := newChatEngineBuilderTestApp(t)
 	app.cfg.AutoDiscover = true
 	app.baseToolRegistry.Register(staticTool{name: "read_file", description: "Read files from disk"})
-	app.toolIndex = tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas())
+	app.setToolViews(tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas()), nil)
 	ctx := sandbox.WithBaseDir(context.Background(), skillProjectDir(t, "pdf-context-builder", "Extract text and structure from PDF files."))
 
 	autoDiscover := true
-	_, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{
 		Name:         "alpha",
 		Provider:     "openai",
 		Model:        "gpt-4.1-mini",
@@ -513,9 +505,9 @@ func TestBuildSpecialistChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *test
 	if err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	app.invalidateSpecialistsCache(ctx, 7)
+	app.invalidateSpecialistsCache(ctx)
 
-	result := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-1", 7))
+	result := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-1", systemUserID))
 	if result.Err != nil {
 		t.Fatalf("buildSpecialistChatEngine: %v", result.Err)
 	}
@@ -539,12 +531,12 @@ func TestRefreshToolDiscoveryIndexMakesDynamicMCPToolSearchable(t *testing.T) {
 	app := newChatEngineBuilderTestApp(t)
 	app.cfg.AutoDiscover = true
 	app.cfg.EnableTools = true
-	app.toolIndex = tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas())
+	app.setToolViews(tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas()), nil)
 	app.refreshOrchestratorToolRegistry()
 
 	ctx := context.Background()
 	autoDiscover := true
-	_, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{
 		Name:         "alpha",
 		Provider:     "openai",
 		Model:        "gpt-4.1-mini",
@@ -555,25 +547,23 @@ func TestRefreshToolDiscoveryIndexMakesDynamicMCPToolSearchable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	if _, err := app.specialistsRegistryForUser(ctx, 7); err != nil {
-		t.Fatalf("prime specialist registry: %v", err)
-	}
+	app.invalidateSpecialistsCache(ctx)
 
 	const dynamicTool = "oauth_mcp_lookup"
 	app.baseToolRegistry.Register(mcpStaticTool{staticTool: staticTool{name: dynamicTool, description: "Lookup remote OAuth MCP resources"}})
-	if _, ok := app.toolIndex.Lookup(dynamicTool); ok {
+	if _, ok := app.currentTools().index.Lookup(dynamicTool); ok {
 		t.Fatalf("expected initial tool index to be stale before refresh")
 	}
 
 	app.refreshToolDiscoveryIndex()
 
-	orchestrator := app.chatDeps().BuildOrchestrator(ctx, buildOrchestratorTestRequest("sess-1", "", 7, nil))
+	orchestrator := app.chatDeps().BuildOrchestrator(ctx, buildOrchestratorTestRequest("sess-1", "", systemUserID, nil))
 	if orchestrator.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", orchestrator.Err)
 	}
 	assertToolSearchPromotes(t, orchestrator.Engine.Tools, dynamicTool)
 
-	specialist := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", 7))
+	specialist := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", systemUserID))
 	if specialist.Err != nil {
 		t.Fatalf("buildSpecialistChatEngine: %v", specialist.Err)
 	}
@@ -587,7 +577,7 @@ func TestBuildOrchestratorChatEngineKeepsSkillMetadataAmbientWhenToolsDisabled(t
 	app.cfg.AutoDiscover = true
 	app.cfg.EnableTools = false
 	projectDir := skillProjectDir(t, "deploy-runbook", "Deploy the application safely.")
-	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, &workspaces.Workspace{BaseDir: projectDir}))
+	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", systemUserID, &workspaces.Workspace{BaseDir: projectDir}))
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
@@ -622,10 +612,10 @@ func TestBuildOrchestratorChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *te
 	app.cfg.AutoDiscover = true
 	app.cfg.EnableTools = true
 	app.baseToolRegistry.Register(staticTool{name: "read_file", description: "Read files from disk"})
-	app.toolIndex = tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas())
+	app.setToolViews(tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas()), nil)
 	projectDir := skillProjectDir(t, "incident-response", "Handle production incidents with a runbook.")
 
-	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, &workspaces.Workspace{BaseDir: projectDir}))
+	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", systemUserID, &workspaces.Workspace{BaseDir: projectDir}))
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
@@ -662,7 +652,7 @@ func TestBuildOrchestratorChatEngineUsesSkillSearchWhenLegacyAutoDiscoverIsDisab
 	app.cfg.EnableTools = true
 	projectDir := skillProjectDir(t, "release-checklist", "Coordinate a production release checklist.")
 
-	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, &workspaces.Workspace{BaseDir: projectDir}))
+	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", systemUserID, &workspaces.Workspace{BaseDir: projectDir}))
 	if result.Err != nil {
 		t.Fatalf("buildOrchestratorChatEngine: %v", result.Err)
 	}
@@ -683,11 +673,11 @@ func TestBuildTeamChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *testing.T)
 	app := newChatEngineBuilderTestApp(t)
 	app.cfg.AutoDiscover = true
 	app.baseToolRegistry.Register(staticTool{name: "read_file", description: "Read files from disk"})
-	app.toolIndex = tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas())
+	app.setToolViews(tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas()), nil)
 	ctx := sandbox.WithBaseDir(context.Background(), skillProjectDir(t, "release-checklist", "Coordinate a production release checklist."))
 
 	autoDiscover := true
-	_, err := app.specStore.Upsert(ctx, 9, persistence.Specialist{
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{
 		Name:         "lead",
 		Provider:     "openai",
 		Model:        "gpt-4.1-mini",
@@ -698,11 +688,11 @@ func TestBuildTeamChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *testing.T)
 	if err != nil {
 		t.Fatalf("upsert team orchestrator: %v", err)
 	}
-	_, err = app.specStore.Upsert(ctx, 9, persistence.Specialist{Name: "member-a", Provider: "openai", Model: "gpt-4.1-mini"})
+	_, err = app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "member-a", Provider: "openai", Model: "gpt-4.1-mini"})
 	if err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	_, err = app.teamStore.Upsert(ctx, 9, persistence.SpecialistTeam{
+	_, err = app.teamStore.Upsert(ctx, systemUserID, persistence.SpecialistTeam{
 		Name:             "ops",
 		OrchestratorName: "lead",
 		Members:          []string{"lead", "member-a"},
@@ -711,7 +701,8 @@ func TestBuildTeamChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *testing.T)
 		t.Fatalf("upsert team: %v", err)
 	}
 
-	result := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-team", 9))
+	app.invalidateSpecialistsCache(ctx)
+	result := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-team", systemUserID))
 	if result.Err != nil {
 		t.Fatalf("buildTeamChatEngine: %v", result.Err)
 	}
@@ -736,7 +727,7 @@ func TestBuildSpecialistChatEngineAttachesSessionEvolvingMemory(t *testing.T) {
 	app.evolvingCfg = memory.EvolvingMemoryConfig{LLM: app.llm}
 	ctx := sandbox.WithBaseDir(context.Background(), t.TempDir())
 
-	_, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{
 		Name:        "alpha",
 		Provider:    "openai",
 		Model:       "gpt-4.1-mini",
@@ -746,9 +737,9 @@ func TestBuildSpecialistChatEngineAttachesSessionEvolvingMemory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	app.invalidateSpecialistsCache(ctx, 7)
+	app.invalidateSpecialistsCache(ctx)
 
-	req := buildSpecialistTestRequest("alpha", "", "sess-42", 7)
+	req := buildSpecialistTestRequest("alpha", "", "sess-42", systemUserID)
 	req.MemorySettings = enabledChatMemoryRunSettings()
 	result := app.chatDeps().BuildSpecialist(ctx, req)
 	if result.Err != nil {
@@ -773,7 +764,7 @@ func TestBuildSpecialistChatEngineCanDisableSessionEvolvingMemory(t *testing.T) 
 	app.engine.ReMemEnabled = true
 	ctx := sandbox.WithBaseDir(context.Background(), t.TempDir())
 
-	_, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{
 		Name:        "alpha",
 		Provider:    "openai",
 		Model:       "gpt-4.1-mini",
@@ -783,12 +774,12 @@ func TestBuildSpecialistChatEngineCanDisableSessionEvolvingMemory(t *testing.T) 
 	if err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	app.invalidateSpecialistsCache(ctx, 7)
+	app.invalidateSpecialistsCache(ctx)
 
 	result := app.chatDeps().BuildSpecialist(ctx, chatpkg.BuildRequest{
 		Name:      "alpha",
 		SessionID: "sess-42",
-		Owner:     7,
+		Owner:     systemUserID,
 		MemorySettings: chatMemoryRunSettings{
 			EvolvingMemoryEnabled: false,
 			BeliefMemoryEnabled:   true,
@@ -836,15 +827,15 @@ func TestBuildTeamChatEngineAttachesSessionEvolvingMemory(t *testing.T) {
 	app.evolvingCfg = memory.EvolvingMemoryConfig{LLM: app.llm}
 	ctx := context.Background()
 
-	_, err := app.specStore.Upsert(ctx, 9, persistence.Specialist{Name: "lead", Provider: "openai", Model: "gpt-4.1-mini", EnableTools: true})
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "lead", Provider: "openai", Model: "gpt-4.1-mini", EnableTools: true})
 	if err != nil {
 		t.Fatalf("upsert team orchestrator: %v", err)
 	}
-	_, err = app.specStore.Upsert(ctx, 9, persistence.Specialist{Name: "member-a", Provider: "openai", Model: "gpt-4.1-mini"})
+	_, err = app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "member-a", Provider: "openai", Model: "gpt-4.1-mini"})
 	if err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	_, err = app.teamStore.Upsert(ctx, 9, persistence.SpecialistTeam{
+	_, err = app.teamStore.Upsert(ctx, systemUserID, persistence.SpecialistTeam{
 		Name:             "ops",
 		OrchestratorName: "lead",
 		Members:          []string{"lead", "member-a"},
@@ -853,8 +844,10 @@ func TestBuildTeamChatEngineAttachesSessionEvolvingMemory(t *testing.T) {
 		t.Fatalf("upsert team: %v", err)
 	}
 
-	req := buildTeamTestRequest("ops", "sess-team", 9)
+	app.invalidateSpecialistsCache(ctx)
+	req := buildTeamTestRequest("ops", "sess-team", systemUserID)
 	req.MemorySettings = enabledChatMemoryRunSettings()
+	app.invalidateSpecialistsCache(ctx)
 	result := app.chatDeps().BuildTeam(ctx, req)
 	if result.Err != nil {
 		t.Fatalf("buildTeamChatEngine: %v", result.Err)
@@ -956,7 +949,6 @@ func newChatEngineBuilderTestApp(t *testing.T) *app {
 			MaxSteps:       8,
 			LLMClient:      config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{Model: "gpt-4.1", BaseURL: "https://api.example.com", APIKey: "secret"}},
 			SummaryEnabled: true,
-			Auth:           config.AuthConfig{Enabled: true},
 		},
 		httpClient:       nil,
 		llm:              baseProvider,
@@ -964,7 +956,6 @@ func newChatEngineBuilderTestApp(t *testing.T) *app {
 		specStore:        databases.NewMemorySpecialistsStore(),
 		teamStore:        databases.NewMemorySpecialistTeamsStore(),
 		specRegistry:     specialists.NewRegistry(config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{Model: "gpt-4.1"}}, nil, nil, baseTools),
-		userSpecRegs:     map[int64]*specialists.Registry{},
 		engine: &agent.Engine{
 			LLM:    baseProvider,
 			Tools:  baseTools,
@@ -972,4 +963,8 @@ func newChatEngineBuilderTestApp(t *testing.T) *app {
 			System: "base orchestrator system",
 		},
 	}
+}
+
+func containsString(values []string, want string) bool {
+	return slices.Contains(values, want)
 }

@@ -33,16 +33,9 @@ func (a *app) composeSystemPrompt() string {
 	return systemPrompt
 }
 
-// composeSystemPromptForUser builds the stable base system prompt (including AGENTS.md)
-// for the provided user.
-//
-// IMPORTANT: specialists are scoped per user and are not named in any prompt.
-// Agents discover them through the list_active_specialists tool, which each
-// engine builder binds to the caller's own registry.
-func (a *app) composeSystemPromptForUser(ctx context.Context, userID int64) string {
-	return a.composeSystemPromptForUserWithOverride(ctx, userID, a.orchestratorSystemPrompt())
-}
-
+// composeSystemPromptForUserWithOverride builds the stable base system prompt
+// (including AGENTS.md) around systemPrompt. Specialists are not named in any
+// prompt; agents discover them through the list_active_specialists tool.
 func (a *app) composeSystemPromptForUserWithOverride(ctx context.Context, userID int64, systemPrompt string) string {
 	return prompts.DefaultSystemPromptForMode(a.cfg.Workdir, a.cfg.Exec.Sandbox.EffectiveMode(), systemPrompt, promptInstructionOverrides(a.cfg))
 }

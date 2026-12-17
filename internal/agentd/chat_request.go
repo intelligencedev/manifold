@@ -40,15 +40,6 @@ func (a *app) prepareChatRunRequest(r *http.Request, userID *int64, req chatRunR
 	if req.RouteTarget != "" {
 		ctx = sandbox.WithRouteTarget(ctx, req.RouteTarget)
 	}
-	if a.cfg.Auth.Enabled {
-		cookieName := a.cfg.Auth.CookieName
-		if cookieName == "" {
-			cookieName = "sio_session"
-		}
-		if c, err := r.Cookie(cookieName); err == nil && c != nil && c.Value != "" {
-			ctx = sandbox.WithAuthCookie(ctx, cookieName+"="+c.Value)
-		}
-	}
 	r = r.WithContext(ctx)
 	if req.ProjectID == "" {
 		return r, nil, 0, nil

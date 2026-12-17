@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"manifold/internal/auth"
 	"manifold/internal/llm"
 	persist "manifold/internal/persistence"
 	"manifold/internal/projects"
@@ -20,40 +19,19 @@ type preparedChatHandlerState struct {
 	Request             *http.Request
 	RunRequest          chatRunRequest
 	UserID              *int64
-	CurrentUser         *auth.User
 	Owner               int64
 	CheckedOutWorkspace *workspaces.Workspace
 }
 
-func chatRequestOwner(currentUser *auth.User, userID *int64) int64 {
-	if currentUser != nil {
-		return currentUser.ID
-	}
-	if userID != nil {
-		return *userID
-	}
-	return systemUserID
-}
-
-type chatAuthState struct {
-	UserID      *int64
-	CurrentUser *auth.User
-}
-
 func (a *app) prepareChatHandlerState(w http.ResponseWriter, r *http.Request, req chatRunRequest) (*preparedChatHandlerState, bool) {
-	authState, ok := a.prepareChatAuthState(w, r)
-	if !ok {
-		return nil, false
-	}
-	if req.SessionID == pulseAgentSessionID() {
-		authState.UserID = nil
-	}
+	// One local owner: writes use systemUserID and reads pass no filter.
+	var userID *int64
 
 	if !validateChatProjectID(w, req.ProjectID) {
 		return nil, false
 	}
 
-	sess, ok := a.prepareChatSession(w, r, req, authState.UserID, chatRequestOwner(authState.CurrentUser, authState.UserID))
+	sess, ok := a.prepareChatSession(w, r, req, userID, systemUserID)
 	if !ok {
 		return nil, false
 	}
@@ -63,17 +41,17 @@ func (a *app) prepareChatHandlerState(w http.ResponseWriter, r *http.Request, re
 		return nil, false
 	}
 
-	req, ok = a.prepareChatMemorySettings(w, r, req, sess, authState.UserID)
+	req, ok = a.prepareChatMemorySettings(w, r, req, sess, userID)
 	if !ok {
 		return nil, false
 	}
 
-	r, checkedOutWorkspace, ok := a.prepareCheckedOutChatRequest(w, r, req, authState.UserID)
+	r, checkedOutWorkspace, ok := a.prepareCheckedOutChatRequest(w, r, req, userID)
 	if !ok {
 		return nil, false
 	}
 
-	req, ok = a.lockChatSessionProject(w, r, req, sess.ProjectID, authState.UserID)
+	req, ok = a.lockChatSessionProject(w, r, req, sess.ProjectID, userID)
 	if !ok {
 		return nil, false
 	}
@@ -81,30 +59,10 @@ func (a *app) prepareChatHandlerState(w http.ResponseWriter, r *http.Request, re
 	return &preparedChatHandlerState{
 		Request:             withChatImagePrompt(r, req),
 		RunRequest:          req,
-		UserID:              authState.UserID,
-		CurrentUser:         authState.CurrentUser,
-		Owner:               chatRequestOwner(authState.CurrentUser, authState.UserID),
+		UserID:              userID,
+		Owner:               systemUserID,
 		CheckedOutWorkspace: checkedOutWorkspace,
 	}, true
-}
-
-func (a *app) prepareChatAuthState(w http.ResponseWriter, r *http.Request) (chatAuthState, bool) {
-	if !a.cfg.Auth.Enabled {
-		return chatAuthState{}, true
-	}
-	u, ok := auth.CurrentUser(r.Context())
-	if !ok {
-		w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return chatAuthState{}, false
-	}
-	id, _, err := resolveChatAccess(r.Context(), a.authStore, u)
-	if err != nil {
-		log.Error().Err(err).Msg("resolve_chat_access")
-		http.Error(w, "internal server error", http.StatusInternalServerError)
-		return chatAuthState{}, false
-	}
-	return chatAuthState{UserID: id, CurrentUser: u}, true
 }
 
 func validateChatProjectID(w http.ResponseWriter, projectID string) bool {

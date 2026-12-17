@@ -51,3 +51,35 @@ func TestDesktopStorageSelection(t *testing.T) {
 	require.Error(t, err)
 	require.NoFileExists(t, path)
 }
+
+func TestDesktopRefusesSharedAccountProfiles(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml string
+		refused    bool
+	}{
+		{name: "accounts on", yaml: "auth:\n  enabled: true\n  clientSecret: fixture-auth-secret\n", refused: true},
+		{name: "accounts off", yaml: "auth:\n  enabled: false\n"},
+		{name: "no auth group", yaml: "maxSteps: 3\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			t.Setenv("HOME", root)
+			t.Setenv("USERPROFILE", root)
+			l, err := profile.Claim(t.Context(), filepath.Join(root, "run"))
+			require.NoError(t, err)
+			require.NoError(t, l.ActivateDesktop())
+			t.Cleanup(func() { require.NoError(t, l.Release()) })
+			path := DefaultConfigPath()
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+			require.NoError(t, os.WriteFile(path, []byte(tc.yaml), 0o600))
+			cfg, err := Load()
+			if tc.refused {
+				require.ErrorContains(t, err, "shared accounts")
+				return
+			}
+			require.NoError(t, err)
+			require.False(t, cfg.SharedAccounts)
+		})
+	}
+}

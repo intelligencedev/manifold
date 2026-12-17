@@ -64,7 +64,7 @@ func TestVersionedMemoryFreshSessions(t *testing.T) {
 	require.NoError(t, err)
 	chat = databases.NewSQLiteChatStore(db)
 	a := &app{cfg: &config.Config{}}
-	svc := a.newZeroMemService(chat, config.EmbeddingConfig{}, false, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: "retrieval-only"})
+	svc := a.newZeroMemService(chat, config.EmbeddingConfig{}, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: "retrieval-only"})
 	require.NoError(t, svc.syncUser(ctx, 0))
 	reader := pilotOrchestrator()
 	i := 0
@@ -144,7 +144,7 @@ func TestInspectorVersionActionsInFreshSessions(t *testing.T) {
 	require.Equal(t, "seed", current.Supersedes)
 	require.True(t, current.Current)
 	change("correct", "seed", "birch", 409)
-	svc := a.newZeroMemService(chat, config.EmbeddingConfig{}, false, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: "retrieval-only"})
+	svc := a.newZeroMemService(chat, config.EmbeddingConfig{}, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: "retrieval-only"})
 	reader := pilotOrchestrator()
 	n := 0
 	ask := func(q, want, version, why string) string {
@@ -214,7 +214,7 @@ func TestConflictingGateQuestionsInFreshSessions(t *testing.T) {
 	modes := []string{"retrieval-only", "active"}
 	reader := pilotOrchestrator()
 	for _, mode := range modes {
-		svc := a.newZeroMemService(chat, config.EmbeddingConfig{}, false, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: mode, TimeoutMs: 8000})
+		svc := a.newZeroMemService(chat, config.EmbeddingConfig{}, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: mode, TimeoutMs: 8000})
 		if a.cfg.Decisions.Endpoint == "" {
 			svc.relevance = allowAllEvidence{}
 		}

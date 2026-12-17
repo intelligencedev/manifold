@@ -48,18 +48,6 @@ export function parseAgentModelLabel(label?: string) {
   return { agentName: "", model: raw };
 }
 
-/** A greeting name: the display name, else the local part of the email. */
-export function usernameFromUser(
-  user: { name?: string; email?: string } | null,
-): string | null {
-  const name = user?.name?.trim();
-  if (name) return name;
-  const email = user?.email?.trim();
-  if (!email) return null;
-  const at = email.indexOf("@");
-  return at > 0 ? email.slice(0, at) : email;
-}
-
 /**
  * Project choices for a conversation. A project that is selected but no
  * longer listed is shown as a locked temporary entry so it is not silently

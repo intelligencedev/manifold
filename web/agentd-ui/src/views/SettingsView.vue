@@ -2370,7 +2370,7 @@ const sectionDescriptions: Record<SectionKey, string> = {
   runtime: "Harness, tokenization, evaluation, and agent-runtime controls.",
   browser: "Manage Chrome, isolated browsing and Safari for your chats.",
   decisions: "Default endpoint and model for decision requests.",
-  integrations: "Authentication, messaging, and speech configuration.",
+  integrations: "Messaging and speech configuration.",
   mcp: "Manage Model Context Protocol servers and connections.",
 };
 
@@ -2504,11 +2504,6 @@ const decisionConfigGroups: ConfigGroup[] = [
   },
 ];
 const integrationConfigGroups: ConfigGroup[] = [
-  {
-    key: "auth",
-    title: "Authentication",
-    description: "OIDC, OAuth2, session, cookie, and domain-access settings.",
-  },
   {
     key: "stt",
     title: "Speech to text",

@@ -16,13 +16,3 @@ func TestSessionsHandlerOptionsSendsNoCORSHeaders(t *testing.T) {
 		t.Fatalf("Access-Control-Allow-Origin=%q, want none", got)
 	}
 }
-
-func TestSessionsHandlerReportsUnauthorizedAccess(t *testing.T) {
-	handler := SessionsHandler(SessionHandlerDeps{AuthEnabled: true})
-	req := httptest.NewRequest(http.MethodGet, "/api/chat/sessions", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status=%d, want %d", rec.Code, http.StatusUnauthorized)
-	}
-}

@@ -13,7 +13,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"manifold/internal/agent/memory"
-	"manifold/internal/auth"
 	"manifold/internal/llm"
 	persist "manifold/internal/persistence"
 )
@@ -303,14 +302,6 @@ func stableTurnMessageID(record chatTurnHistoryRecord, role string, index int) s
 	}
 	seed := fmt.Sprintf("chat:%s:%s:%s:%d", record.SessionID, base, role, index)
 	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(seed)).String()
-}
-
-func resolveChatAccess(_ context.Context, authStore *auth.Store, user *auth.User) (*int64, bool, error) {
-	if authStore == nil || user == nil {
-		return nil, true, nil
-	}
-	id := user.ID
-	return &id, false, nil
 }
 
 // requireUserID names the owner a private route acts for: always the single

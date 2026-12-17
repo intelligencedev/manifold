@@ -27,7 +27,8 @@ func TestProviderWireAttempts(t *testing.T) {
 	rec := signalstest.New(t, nil)
 	root := signals.Correlation{RunID: "root", Operation: signals.OperationChat}.ChildSpan()
 	ctx := signals.WithRecorder(signals.WithCorrelation(t.Context(), root), rec)
-	ctx, span := StartRequestSpan(ctx, "OpenAI ChatStream", "model", 0, 1)
+	estimate := signals.Composition{Estimated: true, ToolSchemas: 900, FreshToolResults: 12}
+	ctx, span := StartRequestSpan(signals.WithComposition(ctx, estimate), "OpenAI ChatStream", "model", 0, 1)
 	base := server.Client()
 	client := ObserveClient(base, signals.ProviderOpenAI)
 	require.NotSame(t, base, client)
@@ -59,6 +60,9 @@ func TestProviderWireAttempts(t *testing.T) {
 	require.Equal(t, signals.UsageUnavailable, ends[0].Usage.Kind())
 	require.Equal(t, ends[0].Attempt.Call, ends[1].Attempt.Call)
 	require.Equal(t, 2, ends[1].Attempt.Try)
+	for _, end := range ends {
+		require.Equal(t, estimate, end.Composition, "every try carries the call's request estimate")
+	}
 	require.Equal(t, signals.Usage{State: signals.UsageMeasured, Input: 3, Output: 2, Cached: 2, Reasoning: 1}, ends[1].Usage)
 	require.Equal(t, root.SpanID, rec.Entries()[0].Correlation.ParentSpanID)
 	require.NotEqual(t, rec.Entries()[0].Correlation.SpanID, rec.Entries()[2].Correlation.SpanID)

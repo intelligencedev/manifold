@@ -7,7 +7,6 @@ function transcriptModel(
   overrides: Partial<ChatTranscriptModel> = {},
 ): ChatTranscriptModel {
   return {
-    displayUsername: "there",
     hasOlderMessages: false,
     olderMessagesLoading: false,
     olderMessagesError: "",

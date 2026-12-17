@@ -58,7 +58,6 @@ type appStartupDeps struct {
 
 func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *providerauth.Manager, accessToken string) (appStartupDeps, error) {
 	httpClient := observability.NewHTTPClient(nil)
-	llmpkg.ConfigureLocalBuffers(cfg.Obs.Local.MaxTraces, cfg.Obs.Local.MaxSpansPerTrace)
 	llm, connection, err := buildPrimary(cfg.LLMClient, httpClient, providerAuth)
 	if err != nil {
 		return appStartupDeps{}, fmt.Errorf("build llm provider: %w", err)
@@ -193,10 +192,7 @@ func newAppShell(deps appShellDeps) *app {
 		durableClient:      deps.durableClient,
 		durableRegistry:    deps.durableRegistry,
 		baseToolRegistry:   deps.baseToolRegistry,
-		toolRegistry:       deps.toolRegistry,
-		toolIndex:          deps.toolIndex,
 		specRegistry:       deps.specReg,
-		userSpecRegs:       map[int64]*specialists.Registry{systemUserID: deps.specReg},
 		runs:               newRunStore(),
 		inputRequests:      newInputRequestBroker(),
 		warpp:              newWarppService(deps.mgr.Warpp, deps.durableClient),
@@ -218,13 +214,11 @@ func newAppShell(deps appShellDeps) *app {
 		ragService:         deps.tooling.ragService,
 		fleetBus:           fleet.NewBus(512),
 	}
+	a.setToolViews(deps.toolIndex, deps.toolRegistry)
 	// Discovery is indexed before the shell exists. Bind the run factory
 	// exactly once, before admitting any work.
 	if local := deps.routing.local; local != nil {
 		local.engine = a.cloneEngine
-	}
-	if a.mcpPool != nil {
-		a.mcpPool.SetToolsChangedCallback(a.refreshToolDiscoveryIndex)
 	}
 	a.registerDurableHandlers()
 	a.durableWorker = durable.NewWorker(deps.mgr.Durable, deps.durableClient, deps.durableRegistry, durable.WorkerOptions{
@@ -527,7 +521,7 @@ func (a *app) initChatMemory(cfg *config.Config, mgr databases.Manager, summaryL
 	if a.llmRequestStore == nil {
 		return fmt.Errorf("llm request store not initialized")
 	}
-	a.zeroMemSvc = a.newZeroMemService(a.chatStore, cfg.Embedding, cfg.Auth.Enabled, cfg.Memory.ZeroMem)
+	a.zeroMemSvc = a.newZeroMemService(a.chatStore, cfg.Embedding, cfg.Memory.ZeroMem)
 	if a.zeroMemSvc != nil {
 		a.zeroMemSvc.setTransitStore(mgr.Transit)
 		if dir, err := config.DefaultConfigDir(); err == nil {
@@ -599,11 +593,6 @@ func (a *app) initProjectServices(cfg *config.Config) {
 }
 
 func (a *app) initMetrics(cfg *config.Config) {
-	// The desktop log viewer follows the actual persistent logger sink,
-	// including startup and standard-library logs, independently of telemetry.
-	if path := strings.TrimSpace(cfg.LogPath); path != "" {
-		a.logMetrics = append(a.logMetrics, newFileLogMetrics(path, cfg.Obs.Local.MaxLogs))
-	}
 	if cfg.Obs.Local.IsEnabled() {
 		metricsWindow := time.Duration(cfg.Obs.Local.MetricsWindowMinutes) * time.Minute
 		memory.ConfigureLocalTelemetry(memory.LocalTelemetryConfig{
@@ -611,12 +600,8 @@ func (a *app) initMetrics(cfg *config.Config) {
 			MaxEvents: cfg.Obs.Local.MaxLogs,
 			Retention: metricsWindow,
 		})
-		processLogs := newProcessLogMetrics(cfg.Obs.Local.MaxLogs)
-		observability.AddLogWriter(processLogs)
 		a.tokenMetrics = append(a.tokenMetrics, processTokenMetrics{})
 		a.memoryMetrics = append(a.memoryMetrics, processMemoryMetrics{})
-		a.traceMetrics = append(a.traceMetrics, processTraceMetrics{})
-		a.logMetrics = append(a.logMetrics, processLogs)
 	} else {
 		memory.ConfigureLocalTelemetry(memory.LocalTelemetryConfig{Enabled: false})
 	}

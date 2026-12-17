@@ -53,7 +53,7 @@ func (a *app) secretsHandler() http.HandlerFunc {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			a.invalidateSpecialistsCache(r.Context(), userID)
+			a.invalidateSpecialistsCache(r.Context())
 			writeJSON(w, http.StatusCreated, saved)
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -107,14 +107,14 @@ func (a *app) secretDetailHandler() http.HandlerFunc {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-			a.invalidateSpecialistsCache(r.Context(), userID)
+			a.invalidateSpecialistsCache(r.Context())
 			writeJSON(w, http.StatusOK, saved)
 		case http.MethodDelete:
 			if err := a.namedSecretsStore.Delete(r.Context(), userID, name); err != nil {
 				http.Error(w, "internal server error", http.StatusInternalServerError)
 				return
 			}
-			a.invalidateSpecialistsCache(r.Context(), userID)
+			a.invalidateSpecialistsCache(r.Context())
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

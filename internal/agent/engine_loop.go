@@ -40,14 +40,14 @@ func (e *Engine) runLoop(ctx context.Context, msgs []llm.Message) (string, error
 		} else if found {
 			log.Info().Int("step", step).Msg("engine_step_replay_assistant_checkpoint")
 		} else {
-			providerMsgs := e.providerToolView(ctx, msgs, schemas)
+			providerMsgs, est := e.providerToolView(ctx, msgs, schemas)
 			requestID := e.emitLLMRequest(ctx, providerMsgs, schemas, e.model())
-			msg, err = e.LLM.Chat(ctx, providerMsgs, schemas, e.model())
+			msg, err = e.LLM.Chat(withComposition(ctx, est), providerMsgs, schemas, e.model())
 			if next, ok := e.recoverOverflow(ctx, msgs, err); ok {
 				msgs = next
-				providerMsgs = e.providerToolView(ctx, msgs, schemas)
+				providerMsgs, est = e.providerToolView(ctx, msgs, schemas)
 				requestID = e.emitLLMRequest(ctx, providerMsgs, schemas, e.model())
-				msg, err = e.LLM.Chat(ctx, providerMsgs, schemas, e.model())
+				msg, err = e.LLM.Chat(withComposition(ctx, est), providerMsgs, schemas, e.model())
 			}
 			if err != nil {
 				log.Error().Err(err).Int("step", step).Msg("engine_step_error")
@@ -141,15 +141,15 @@ func (e *Engine) runStreamStep(ctx context.Context, msgs []llm.Message, step int
 	} else if found {
 		log.Info().Int("step", step).Msg("engine_stream_step_replay_assistant_checkpoint")
 	} else {
-		providerMsgs := e.providerToolView(ctx, msgs, schemas)
+		providerMsgs, est := e.providerToolView(ctx, msgs, schemas)
 		requestID := e.emitLLMRequest(ctx, providerMsgs, schemas, e.model())
-		err := e.LLM.ChatStream(ctx, providerMsgs, schemas, e.model(), acc.handler())
+		err := e.LLM.ChatStream(withComposition(ctx, est), providerMsgs, schemas, e.model(), acc.handler())
 		if !acc.started {
 			if next, ok := e.recoverOverflow(ctx, msgs, err); ok {
 				msgs = next
-				providerMsgs = e.providerToolView(ctx, msgs, schemas)
+				providerMsgs, est = e.providerToolView(ctx, msgs, schemas)
 				requestID = e.emitLLMRequest(ctx, providerMsgs, schemas, e.model())
-				err = e.LLM.ChatStream(ctx, providerMsgs, schemas, e.model(), acc.handler())
+				err = e.LLM.ChatStream(withComposition(ctx, est), providerMsgs, schemas, e.model(), acc.handler())
 			}
 		}
 		if err != nil {

@@ -125,7 +125,7 @@ func TestFeedbackShadowPromptParity(t *testing.T) {
 		_, err := store.EnsureSession(ctx, nil, id, id)
 		require.NoError(t, err)
 		a := &app{cfg: &config.Config{}}
-		svc := a.newZeroMemService(store, config.EmbeddingConfig{}, false, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: "retrieval-only"})
+		svc := a.newZeroMemService(store, config.EmbeddingConfig{}, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: "retrieval-only"})
 		require.NoError(t, svc.syncUser(ctx, 0))
 		env, err := gym.NewEnv(ctx, gym.Scenario{Seed: gym.Seed{ZeroMem: svc}}, gym.DefaultKnobs())
 		require.NoError(t, err)

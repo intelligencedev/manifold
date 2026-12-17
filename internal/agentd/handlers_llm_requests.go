@@ -9,9 +9,9 @@ import (
 func (a *app) llmRequestHandlerDeps() observabilityapi.LLMRequestDeps {
 	return observabilityapi.LLMRequestDeps{
 		Store: a.llmRequestStore,
-		Access: func(w http.ResponseWriter, r *http.Request) (*int64, bool) {
-			userID, _, ok := a.chatDetailAccess(w, r)
-			return userID, ok
+		// One local owner: requests read without an owner filter.
+		Access: func(http.ResponseWriter, *http.Request) (*int64, bool) {
+			return nil, true
 		},
 		WriteJSON: func(w http.ResponseWriter, value any) {
 			writeChatJSON(w, value, "encode_llm_request")

@@ -15,6 +15,8 @@ import (
 	"manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 	sqlitep "manifold/internal/persistence/sqlite"
+
+	"github.com/stretchr/testify/require"
 )
 
 type recordingChatEventWriter struct {
@@ -240,4 +242,30 @@ func contains(haystack, needle string) bool {
 		}
 		return false
 	})())
+}
+
+func TestSpeechAudioLinksThroughTheProjectFilesAPI(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, project, path string
+		want                any
+	}{
+		{"project", "proj 1", "tmp/tts_a.wav", "/api/projects/proj%201/files?path=tmp%2Ftts_a.wav"},
+		{"leading dot", "p", "./tmp/tts_b.wav", "/api/projects/p/files?path=tmp%2Ftts_b.wav"},
+		{"no project", "", "tmp/tts_c.wav", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			eng := &agent.Engine{}
+			eng.OutcomeSource.ProjectID = tc.project
+			writer := &recordingChatEventWriter{}
+			configureCommonStreamCallbacks(eng, writer, false, false)
+			eng.OnToolWithTitle("text_to_speech", "", nil, []byte(`{"ok":true,"file_path":"`+tc.path+`"}`), "call-1")
+			require.Len(t, writer.payloads, 2)
+			event := writer.payloads[1].(map[string]any)
+			require.Equal(t, "tts_audio", event["type"])
+			require.Equal(t, tc.path, event["file_path"])
+			require.Equal(t, tc.want, event["url"])
+		})
+	}
 }

@@ -5,60 +5,22 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/rs/zerolog/log"
-
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	"manifold/internal/config"
 	persist "manifold/internal/persistence"
-	"manifold/internal/sandbox"
 	"manifold/internal/specialists"
 	agenttools "manifold/internal/tools/agents"
 	"manifold/internal/tools/specialistcatalog"
-	"manifold/internal/workspaces"
 )
 
-func (d Deps) ensureMCPWorkspaceSession(ctx context.Context, owner int64, projectID string, workspace *workspaces.Workspace) {
-	if d.MCPPool == nil || d.BaseToolRegistry == nil || !d.MCPPool.RequiresPerUserMCP() || owner == 0 {
-		return
-	}
-	workspacePath := d.projectDir(ctx, workspace)
-	if strings.TrimSpace(workspacePath) == "" {
-		return
-	}
-	projectID = strings.TrimSpace(projectID)
-	if projectID == "" {
-		if id, ok := sandbox.ProjectIDFromContext(ctx); ok {
-			projectID = strings.TrimSpace(id)
-		}
-	}
-	if projectID == "" {
-		return
-	}
-	if err := d.MCPPool.EnsureUserSession(ctx, d.BaseToolRegistry, owner, projectID, workspacePath); err != nil {
-		log.Warn().Err(err).Int64("userID", owner).Str("projectID", projectID).Str("workspacePath", workspacePath).Msg("chat_mcp_session_ensure_failed")
-	}
-}
-
-func (d Deps) orchestratorToolConfig(ctx context.Context, owner int64) (bool, []string, bool, bool) {
+func (d Deps) orchestratorToolConfig() (bool, []string, bool, bool) {
 	if d.Cfg == nil {
 		return false, nil, false, false
 	}
 	enableTools := d.Cfg.EnableTools
 	allowTools := append([]string(nil), d.Cfg.ToolAllowList...)
 	requestInfo := config.RequestInfoEnabled(d.Cfg.RequestInfoEnabled)
-	if !d.Cfg.Auth.Enabled || owner == 0 || d.SpecStore == nil {
-		return enableTools, allowTools, enableTools, requestInfo
-	}
-	sp, ok, err := d.SpecStore.GetByName(ctx, owner, specialists.OrchestratorName)
-	if err != nil || !ok {
-		return enableTools, allowTools, enableTools, requestInfo
-	}
-	enableTools = sp.EnableTools
-	allowTools = append([]string(nil), sp.AllowTools...)
-	if sp.RequestInfoEnabled != nil {
-		requestInfo = *sp.RequestInfoEnabled
-	}
 	return enableTools, allowTools, enableTools, requestInfo
 }
 

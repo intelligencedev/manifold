@@ -121,13 +121,13 @@ func (e *Engine) runHarnessStep(ctx context.Context, state *harnessLoopState, st
 	priorHistory := state.history
 	// Permanent harness history stays uncompressed. Inference / emitLLMRequest
 	// see a provider-visible minified content view only.
-	providerSerial := e.providerToolView(ctx, harness.SerializeMessages(priorHistory), schemas)
+	providerSerial, est := e.providerToolView(ctx, harness.SerializeMessages(priorHistory), schemas)
 	minifiedHistory := applyProviderContentToHarness(priorHistory, providerSerial)
 
 	requestID := e.emitLLMRequest(ctx, providerSerial, schemas, e.model())
 	minifiedState := *state
 	minifiedState.history = minifiedHistory
-	result, err := e.runHarnessInference(ctx, &minifiedState, schemas, stream)
+	result, err := e.runHarnessInference(withComposition(ctx, est), &minifiedState, schemas, stream)
 	if requestID != "" && e.AgentTracer != nil {
 		e.AgentTracer.Trace(AgentTrace{Type: "llm_request", Agent: e.AgentRole, Model: e.model(), Depth: e.AgentDepth, LLMRequestID: requestID})
 	}

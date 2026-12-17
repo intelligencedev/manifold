@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"manifold/internal/agent"
+	chatpkg "manifold/internal/agentd/chat"
 
 	"manifold/internal/agent/memory"
 	"manifold/internal/llm"
@@ -14,7 +15,7 @@ import (
 // prepareChatHistoryForBuild is the shared history/summary phase for live and
 // durable chat runs. Both paths use the same provider-aware context policy;
 // durable execution only adds its resume-specific final-message trim.
-func (a *app) prepareChatHistoryForBuild(ctx context.Context, userID *int64, sessionID string, build *chatEngineBuildResult, prompt string, currentUserPersisted bool) ([]llm.Message, *memory.SummaryResult, error) {
+func (a *app) prepareChatHistoryForBuild(ctx context.Context, userID *int64, sessionID string, build *chatpkg.BuildResult, prompt string, currentUserPersisted bool) ([]llm.Message, *memory.SummaryResult, error) {
 	if build.ImageGeneration || build.VideoGeneration {
 		return nil, nil, nil
 	}

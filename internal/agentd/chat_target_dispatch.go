@@ -32,7 +32,7 @@ type chatTargetDispatchOptions struct {
 }
 
 type chatTargetDescriptor struct {
-	Build                func(context.Context) chatEngineBuildResult
+	Build                func(context.Context) chatpkg.BuildResult
 	NotFoundMessage      string
 	InternalErrorMessage string
 	IncludeSummary       bool
@@ -56,8 +56,8 @@ func (a *app) describeChatTarget(req chatTargetDescribeRequest) (chatTargetDescr
 	if req.Target.TeamName != "" {
 		teamTimeout := workflowLikeTimeout(a.cfg.WorkflowTimeoutSeconds, a.cfg.AgentRunTimeoutSeconds)
 		return chatTargetDescriptor{
-			Build: func(ctx context.Context) chatEngineBuildResult {
-				return a.chatDeps().BuildTeam(ctx, chatEngineBuildRequest{
+			Build: func(ctx context.Context) chatpkg.BuildResult {
+				return a.chatDeps().BuildTeam(ctx, chatpkg.BuildRequest{
 					Name:           req.Target.TeamName,
 					SessionID:      req.SessionID,
 					ProjectID:      req.ProjectID,
@@ -87,8 +87,8 @@ func (a *app) describeChatTarget(req chatTargetDescribeRequest) (chatTargetDescr
 
 	if req.Target.SpecialistName != "" && !strings.EqualFold(req.Target.SpecialistName, specialists.OrchestratorName) {
 		return chatTargetDescriptor{
-			Build: func(ctx context.Context) chatEngineBuildResult {
-				return a.chatDeps().BuildSpecialist(ctx, chatEngineBuildRequest{
+			Build: func(ctx context.Context) chatpkg.BuildResult {
+				return a.chatDeps().BuildSpecialist(ctx, chatpkg.BuildRequest{
 					Name:                 req.Target.SpecialistName,
 					ChatChrome:           a.chromeBrowser,
 					SystemPromptOverride: req.SystemPromptOverride,
@@ -119,7 +119,7 @@ func (a *app) describeChatTarget(req chatTargetDescribeRequest) (chatTargetDescr
 	return chatTargetDescriptor{}, false
 }
 
-func writeChatTargetBuildError(w http.ResponseWriter, build chatEngineBuildResult, notFoundMessage, internalMessage string) {
+func writeChatTargetBuildError(w http.ResponseWriter, build chatpkg.BuildResult, notFoundMessage, internalMessage string) {
 	switch build.StatusCode {
 	case http.StatusNotFound:
 		http.Error(w, notFoundMessage, http.StatusNotFound)
@@ -144,8 +144,8 @@ func (d chatTargetDescriptor) dispatch(req chatRunRequest, userID *int64) chatTa
 
 func (a *app) agentRunOrchestratorDescriptor(baseCtx context.Context, owner int64, req chatRunRequest, checkedOutWorkspace *workspaces.Workspace) chatTargetDescriptor {
 	return chatTargetDescriptor{
-		Build: func(ctx context.Context) chatEngineBuildResult {
-			return a.chatDeps().BuildOrchestrator(ctx, chatEngineBuildRequest{
+		Build: func(ctx context.Context) chatpkg.BuildResult {
+			return a.chatDeps().BuildOrchestrator(ctx, chatpkg.BuildRequest{
 				SessionID:           req.SessionID,
 				ProjectID:           req.ProjectID,
 				ObjectiveID:         req.ObjectiveID,
@@ -172,8 +172,8 @@ func (a *app) agentRunOrchestratorDescriptor(baseCtx context.Context, owner int6
 
 func (a *app) promptOrchestratorDescriptor(baseCtx context.Context, owner int64, req chatRunRequest, checkedOutWorkspace *workspaces.Workspace) chatTargetDescriptor {
 	return chatTargetDescriptor{
-		Build: func(ctx context.Context) chatEngineBuildResult {
-			return a.chatDeps().BuildOrchestrator(ctx, chatEngineBuildRequest{
+		Build: func(ctx context.Context) chatpkg.BuildResult {
+			return a.chatDeps().BuildOrchestrator(ctx, chatpkg.BuildRequest{
 				SystemPromptOverride: req.SystemPrompt,
 				SessionID:            req.SessionID,
 				ProjectID:            req.ProjectID,
@@ -215,17 +215,17 @@ func (a *app) dispatchBuiltChatTarget(w http.ResponseWriter, r *http.Request, op
 
 type builtChatTargetRun struct {
 	opts    chatTargetDispatchOptions
-	build   chatEngineBuildResult
+	build   chatpkg.BuildResult
 	history []llm.Message
 	summary *memory.SummaryResult
 	runCtx  context.Context
 }
 
-func (a *app) loadBuiltChatTarget(w http.ResponseWriter, r *http.Request, opts chatTargetDispatchOptions) (chatEngineBuildResult, []llm.Message, *memory.SummaryResult, bool) {
+func (a *app) loadBuiltChatTarget(w http.ResponseWriter, r *http.Request, opts chatTargetDispatchOptions) (chatpkg.BuildResult, []llm.Message, *memory.SummaryResult, bool) {
 	build := opts.Build(r.Context())
 	if build.Err != nil {
 		writeChatTargetBuildError(w, build, opts.NotFoundMessage, opts.InternalErrorMessage)
-		return chatEngineBuildResult{}, nil, nil, false
+		return chatpkg.BuildResult{}, nil, nil, false
 	}
 	build = chatpkg.SanitizeImageGenerationBuild(build)
 
@@ -233,16 +233,16 @@ func (a *app) loadBuiltChatTarget(w http.ResponseWriter, r *http.Request, opts c
 	if err != nil {
 		if err == persist.ErrForbidden {
 			http.Error(w, "forbidden", http.StatusForbidden)
-			return chatEngineBuildResult{}, nil, nil, false
+			return chatpkg.BuildResult{}, nil, nil, false
 		}
 		log.Error().Err(err).Str("session", opts.SessionID).Msg("load_chat_history")
 		http.Error(w, "internal server error", http.StatusInternalServerError)
-		return chatEngineBuildResult{}, nil, nil, false
+		return chatpkg.BuildResult{}, nil, nil, false
 	}
 	return build, history, summary, true
 }
 
-func chatTargetRunContext(runCtx, fallback context.Context, objectiveID string, build chatEngineBuildResult) context.Context {
+func chatTargetRunContext(runCtx, fallback context.Context, objectiveID string, build chatpkg.BuildResult) context.Context {
 	if runCtx == nil {
 		runCtx = fallback
 	}

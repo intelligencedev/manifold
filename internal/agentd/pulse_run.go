@@ -139,14 +139,14 @@ func (a *app) describePulseChatTarget(ctx context.Context, request chatRunReques
 	return descriptor
 }
 
-func pulseRunContext(runCtx context.Context, request chatRunRequest, build chatEngineBuildResult) context.Context {
+func pulseRunContext(runCtx context.Context, request chatRunRequest, build chatpkg.BuildResult) context.Context {
 	if request.ObjectiveID != "" {
 		runCtx = sandbox.WithObjectiveID(runCtx, request.ObjectiveID)
 	}
 	return applyBuildImagePrompt(runCtx, build)
 }
 
-func pulseJSONOptions(jsonOpts chatJSONOptions, build chatEngineBuildResult) chatJSONOptions {
+func pulseJSONOptions(jsonOpts chatJSONOptions, build chatpkg.BuildResult) chatJSONOptions {
 	if jsonOpts.StoreModel == "" {
 		jsonOpts.StoreModel = build.ModelLabel
 	}

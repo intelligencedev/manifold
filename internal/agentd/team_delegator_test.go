@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/agent"
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/config"
 	"manifold/internal/persistence"
 	"manifold/internal/specialists"
@@ -39,8 +40,8 @@ func TestDelegationNeedsLiveRegistry(t *testing.T) {
 	a := teamForRun(t)
 	a.specRegistry = nil
 	ctx := t.Context()
-	for _, build := range []func(context.Context, chatEngineBuildRequest) chatEngineBuildResult{a.chatDeps().BuildTeam, a.chatDeps().BuildSpecialist} {
-		result := build(ctx, chatEngineBuildRequest{Name: "ops", Owner: systemUserID})
+	for _, build := range []func(context.Context, chatpkg.BuildRequest) chatpkg.BuildResult{a.chatDeps().BuildTeam, a.chatDeps().BuildSpecialist} {
+		result := build(ctx, chatpkg.BuildRequest{Name: "ops", Owner: systemUserID})
 		require.ErrorContains(t, result.Err, "registry unavailable")
 		require.Equal(t, http.StatusInternalServerError, result.StatusCode)
 		require.Nil(t, result.Engine)
@@ -74,7 +75,7 @@ func TestRunTeamUsesOnlyConfiguredMembers(t *testing.T) {
 		require.Error(t, err)
 	}
 	require.Zero(t, requests)
-	build := a.chatDeps().BuildTeam(t.Context(), chatEngineBuildRequest{Name: "ops", Owner: systemUserID})
+	build := a.chatDeps().BuildTeam(t.Context(), chatpkg.BuildRequest{Name: "ops", Owner: systemUserID})
 	require.NoError(t, build.Err)
 	require.NotNil(t, build.Engine.Delegator)
 	for _, agentName := range []string{"outside_fixture_z49", "lead"} {

@@ -4,9 +4,7 @@ import (
 	chatpkg "manifold/internal/agentd/chat"
 )
 
-type chatEngineAttachConfig = chatpkg.EngineAttachConfig
-
-func (a *app) attachChatEngineRuntime(cfg chatEngineAttachConfig) {
+func (a *app) attachChatEngineRuntime(cfg chatpkg.EngineAttachConfig) {
 	chatpkg.AttachEngineRuntime(chatpkg.RuntimeDeps{
 		FleetBus:                 a.fleetBus,
 		LLMRequestStore:          a.llmRequestStore,

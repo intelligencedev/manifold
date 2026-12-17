@@ -1,17 +1,12 @@
 package agentd
 
 import (
-	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/tools"
 	tooldiscovery "manifold/internal/tools/discovery"
 	inputrequesttool "manifold/internal/tools/inputrequest"
 )
-
-type chatEngineBuildResult = chatpkg.BuildResult
-
-type chatEngineBuildRequest = chatpkg.BuildRequest
 
 func (a *app) resolveRequestInfoEnabled(requestInfoEnabled *bool) bool {
 	if requestInfoEnabled != nil {

@@ -52,7 +52,6 @@ func newAgentRouteFixture(t *testing.T) agentRouteFixture {
 		specStore:        databases.NewSQLiteSpecialistsStoreWithCodec(db, codec),
 		teamStore:        databases.NewSQLiteSpecialistTeamsStore(db),
 		specRegistry:     specialists.NewRegistry(cfg.LLMClient, nil, nil, baseTools),
-		userSpecRegs:     map[int64]*specialists.Registry{},
 		baseToolRegistry: baseTools,
 	}
 	for _, specialist := range []persistence.Specialist{

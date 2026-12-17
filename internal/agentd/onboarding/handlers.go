@@ -60,12 +60,10 @@ type Snapshot struct {
 type Deps struct {
 	Desktop       bool
 	Config        *config.Config
-	AuthEnabled   bool
 	ListenAddr    string
 	PublicURL     string
 	ConfigPath    func() string
 	ResolveModel  func(config.LLMClientConfig) string
-	RequireUserID func(*http.Request) (int64, error)
 	ApplyComplete func(context.Context, CompleteRequest) error
 	SeedPrompt    func(context.Context, int64) error
 	Verifying     func() bool
@@ -88,6 +86,9 @@ func StatusHandler(deps Deps) http.HandlerFunc {
 	}
 }
 
+// localOwner is the profile's single owner (systemUserID in agentd).
+const localOwner int64 = 0
+
 // CompleteHandler returns the POST-only setup completion handler.
 func CompleteHandler(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -99,21 +100,6 @@ func CompleteHandler(deps Deps) http.HandlerFunc {
 		if deps.Config == nil || deps.ApplyComplete == nil {
 			writeError(w, http.StatusInternalServerError, fmt.Errorf("setup unavailable"))
 			return
-		}
-
-		userID := int64(0)
-		if deps.AuthEnabled {
-			if deps.RequireUserID == nil {
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-			var err error
-			userID, err = deps.RequireUserID(r)
-			if err != nil {
-				w.Header().Set("WWW-Authenticate", `Bearer realm="sio"`)
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
 		}
 
 		// Read the entire bounded request before a connection check or a
@@ -136,7 +122,7 @@ func CompleteHandler(deps Deps) http.HandlerFunc {
 			return
 		}
 		if deps.SeedPrompt != nil {
-			if err := deps.SeedPrompt(r.Context(), userID); err != nil {
+			if err := deps.SeedPrompt(r.Context(), localOwner); err != nil {
 				writeError(w, http.StatusInternalServerError, err)
 				return
 			}

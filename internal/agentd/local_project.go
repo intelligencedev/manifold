@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/rs/zerolog/log"
-
 	"manifold/internal/desktopauth"
 )
 
@@ -47,9 +45,6 @@ func (a *app) localProject(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(status), status)
 		return
 	}
-	if input.ID != nil {
-		a.prepareProjectSession(r, systemUserID, id)
-	}
 	writeJSON(w, 200, map[string]string{"activeProjectId": id})
 }
 
@@ -80,18 +75,4 @@ func (a *app) selectLocalProject(r *http.Request, selection *string) (string, in
 		return "", 500
 	}
 	return *selection, 200
-}
-
-func (a *app) prepareProjectSession(r *http.Request, userID int64, projectID string) {
-	// Set up per-user MCP sessions for the new project when required
-	if a.workspaceManager != nil && a.mcpPool != nil && a.mcpPool.RequiresPerUserMCP() && projectID != "" {
-		ws, err := a.workspaceManager.Checkout(r.Context(), userID, projectID, "")
-		if err != nil {
-			log.Warn().Err(err).Int64("userId", userID).Str(workspaceRefFieldCamel(), projectID).Msg("workspace_checkout_for_mcp_failed")
-		} else if ws.BaseDir != "" {
-			if err := a.mcpPool.EnsureUserSession(r.Context(), a.baseToolRegistry, userID, projectID, ws.BaseDir); err != nil {
-				log.Warn().Err(err).Int64("userId", userID).Str(workspaceRefFieldCamel(), projectID).Msg("mcp_session_setup_failed")
-			}
-		}
-	}
 }

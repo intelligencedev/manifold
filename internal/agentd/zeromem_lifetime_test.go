@@ -37,7 +37,7 @@ func TestZeroMemAppCloseJoinsSync(t *testing.T) {
 	t.Parallel()
 	chat := &pausedIndexChat{ChatStore: newPromptHandlerChatStore(), started: make(chan struct{}), stopped: make(chan struct{}), release: make(chan struct{})}
 	defer close(chat.release)
-	svc := newZeroMemService(chat, config.EmbeddingConfig{}, false)
+	svc := newZeroMemService(chat, config.EmbeddingConfig{})
 	app := &app{zeroMemSvc: svc}
 	done := svc.syncAsync(5)
 	select {
@@ -79,7 +79,7 @@ func BenchmarkZeroMemRefresh(b *testing.B) {
 		row := persist.ChatMessage{ID: fmt.Sprint(i), Role: "user", Content: fmt.Sprintf("Project fact %d from marker group %d", i, i%3), ProjectID: "project", CreatedAt: time.Unix(int64(i+1), 0)}
 		require.NoError(b, chat.AppendMessages(ctx, nil, "demo", []persist.ChatMessage{row}, "", ""))
 	}
-	svc := newZeroMemService(chat, config.EmbeddingConfig{}, false)
+	svc := newZeroMemService(chat, config.EmbeddingConfig{})
 	svc.embedder = zeromem.NewHashEmbedder()
 	require.NoError(b, svc.syncUser(ctx, 0))
 	require.Equal(b, 64, svc.indexFor(0).Stats().Turns)
@@ -102,7 +102,7 @@ func (p pausedJudgment) Evaluate(ctx context.Context, _ any, _ map[string]judgme
 
 func TestZeroMemCloseJoinsShadow(t *testing.T) {
 	t.Parallel()
-	svc := newZeroMemService(newPromptHandlerChatStore(), config.EmbeddingConfig{}, false)
+	svc := newZeroMemService(newPromptHandlerChatStore(), config.EmbeddingConfig{})
 	pause := pausedJudgment{make(chan struct{}), make(chan struct{})}
 	svc.relevance = pause
 	req := memory.ZeroMemRequest{Query: "sample"}

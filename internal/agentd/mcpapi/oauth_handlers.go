@@ -16,8 +16,6 @@ type OAuthStartRequest struct {
 // the composition root.
 type OAuthHandlerDeps struct {
 	RequireUserID   func(*http.Request) (int64, error)
-	AuthEnabled     func() bool
-	SystemUserID    int64
 	PrepareRedirect func(http.ResponseWriter, *http.Request, int64, OAuthStartRequest) (string, int, error)
 }
 

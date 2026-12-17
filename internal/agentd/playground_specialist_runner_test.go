@@ -104,7 +104,6 @@ func TestPlaygroundSpecialistRunnerUsesToolsAndIsolatedProjectContext(t *testing
 		httpClient:       specialistServer.Client(),
 		baseToolRegistry: baseTools,
 		specRegistry:     specRegistry,
-		userSpecRegs:     map[int64]*specialists.Registry{systemUserID: specRegistry},
 		specStore:        specStore,
 		workspaceManager: workspaces.NewManager(cfg, workspaces.Callbacks{}),
 	}

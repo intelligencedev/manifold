@@ -52,7 +52,7 @@ type appTooling struct {
 }
 
 func newDesktopChrome(ctx context.Context, cfg *config.Config, db *sql.DB) *browser.Chrome {
-	if cfg.Auth.Enabled || !cfg.Browser.AllowsRoute("chrome") || db == nil {
+	if !cfg.Browser.AllowsRoute("chrome") || db == nil {
 		return nil
 	}
 	return browser.NewChrome(ctx, db, cfg.Browser.Chrome.Origins, cfg.Browser.ConnectedWrites && cfg.Browser.Chrome.Drafts)
@@ -81,7 +81,7 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	}
 	chromeBrowser := newDesktopChrome(ctx, cfg, mgr.SQLite)
 	var safariSessions *browser.SafariSessions
-	if runtime.GOOS == "darwin" && !cfg.Auth.Enabled && cfg.Browser.AllowsRoute("safari") {
+	if runtime.GOOS == "darwin" && cfg.Browser.AllowsRoute("safari") {
 		safariSessions = browser.NewSafariSessions()
 	}
 	if chromeBrowser != nil || safariSessions != nil {

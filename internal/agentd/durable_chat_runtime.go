@@ -386,10 +386,8 @@ func trimCurrentDurableUserMessage(history []llm.Message, prompt string) []llm.M
 	return out
 }
 
-func (a *app) chatUserIDPtr(userID int64) *int64 {
-	if a != nil && a.cfg != nil && a.cfg.Auth.Enabled {
-		out := userID
-		return &out
-	}
+// chatUserIDPtr returns the chat read filter for a stored owner. The profile
+// has one local owner, so reads pass no filter.
+func (a *app) chatUserIDPtr(int64) *int64 {
 	return nil
 }

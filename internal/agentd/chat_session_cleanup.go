@@ -9,7 +9,6 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"manifold/internal/auth"
 	persist "manifold/internal/persistence"
 )
 
@@ -73,8 +72,7 @@ func (a *app) cleanupEphemeralChatSession(ctx context.Context, userID *int64, se
 	// A cancelled run still owns its temporary files and must clean them up.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	currentUser, _ := auth.CurrentUser(ctx)
-	if err := a.deleteChatSession(ctx, userID, chatRequestOwner(currentUser, userID), sessionID); err != nil && !errors.Is(err, persist.ErrNotFound) {
+	if err := a.deleteChatSession(ctx, userID, systemUserID, sessionID); err != nil && !errors.Is(err, persist.ErrNotFound) {
 		log.Warn().Err(err).Str("session", sessionID).Msg("cleanup_ephemeral_chat_session_failed")
 	}
 }

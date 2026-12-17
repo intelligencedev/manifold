@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"manifold/internal/agent/inputrequest"
-	"manifold/internal/auth"
 	"manifold/internal/fleet"
 )
 
@@ -205,21 +204,7 @@ func (a *app) chatInputRequestHandler() http.HandlerFunc {
 			return
 		}
 
-		var userID *int64
-		if a.cfg != nil && a.cfg.Auth.Enabled {
-			u, ok := auth.CurrentUser(r.Context())
-			if !ok {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-			id, _, err := resolveChatAccess(r.Context(), a.authStore, u)
-			if err != nil {
-				http.Error(w, "internal server error", http.StatusInternalServerError)
-				return
-			}
-			userID = id
-		}
+		var userID *int64 // one local owner: no filter
 
 		defer r.Body.Close()
 		var body struct {

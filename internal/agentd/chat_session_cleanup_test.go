@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/agent"
-	"manifold/internal/auth"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	persist "manifold/internal/persistence"
@@ -33,7 +32,7 @@ func TestCleanupEphemeralChatSessionRemovesOnlyTemporaryProject(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
-			owner := int64(42)
+			owner := systemUserID
 			db, err := sqlitep.Open(ctx, sqlitep.Config{Path: filepath.Join(t.TempDir(), "chat.db"), MaxOpenConns: 1})
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = db.Close() })
@@ -80,17 +79,17 @@ func TestCleanupEphemeralChatSessionRemovesOnlyTemporaryProject(t *testing.T) {
 	}
 }
 
-func TestCleanupEphemeralChatSessionUsesAuthenticatedOwner(t *testing.T) {
+func TestCleanupEphemeralChatSessionUsesLocalOwner(t *testing.T) {
 	t.Parallel()
-	ctx := auth.WithUser(context.Background(), &auth.User{ID: 42})
+	ctx := context.Background()
 	service := projects.NewService(t.TempDir(), "")
 	store := newPromptHandlerChatStore()
 	sess, err := store.EnsureSession(ctx, nil, "session", "Chat")
 	require.NoError(t, err)
 	a := &app{projectsService: service, chatStore: store}
-	sess, err = a.ensureTemporaryChatProject(httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx), nil, 42, sess)
+	sess, err = a.ensureTemporaryChatProject(httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx), nil, systemUserID, sess)
 	require.NoError(t, err)
-	root, err := service.ContentRoot(ctx, 42, sess.ProjectID)
+	root, err := service.ContentRoot(ctx, systemUserID, sess.ProjectID)
 	require.NoError(t, err)
 
 	a.cleanupEphemeralChatSession(ctx, nil, sess.ID)

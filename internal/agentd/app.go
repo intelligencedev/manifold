@@ -10,7 +10,6 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/belief"
-	"manifold/internal/auth"
 	"manifold/internal/browser"
 	"manifold/internal/config"
 	"manifold/internal/durable"
@@ -82,8 +81,6 @@ type app struct {
 	views                   atomic.Pointer[toolViews]
 	viewsMu                 sync.Mutex
 	specRegistry            *specialists.Registry
-	specRegMu               sync.RWMutex
-	userSpecRegs            map[int64]*specialists.Registry
 	summaryLLM              llmpkg.Provider
 	durableStore            durable.Store
 	durableClient           *durable.Client
@@ -126,7 +123,6 @@ type app struct {
 	projectsService      projects.ProjectService
 	workspaceManager     workspaces.WorkspaceManager
 	warppToolMu          sync.Mutex
-	authStore            *auth.Store
 	specStore            persist.SpecialistsStore
 	teamStore            persist.SpecialistTeamsStore
 	namedSecretsStore    persist.NamedSecretsStore

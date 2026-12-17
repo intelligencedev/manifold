@@ -56,22 +56,17 @@ type zeroMemService struct {
 	semanticProvider string
 	selector         zeromem.SemanticSelector
 	relevance        zeromem.JudgmentEvaluator
-	// authEnabled controls history scoping. With auth off, chat rows are
-	// persisted with a NULL user id, so store queries must not filter by the
-	// engine's synthetic user id (see chatUserIDPtr for the same convention).
-	authEnabled bool
-
-	mu          sync.Mutex
-	lifetime    context.Context
-	cancel      context.CancelFunc
-	closed      bool
-	workers     sync.WaitGroup
-	indexes     map[int64]*zeromem.Index
-	syncDone    map[int64]chan struct{}
-	syncErr     map[int64]bool
-	syncSkipped map[int64]int
-	transitVers map[int64]map[string]string
-	snapshots   *zeroMemSnapshotStore
+	mu               sync.Mutex
+	lifetime         context.Context
+	cancel           context.CancelFunc
+	closed           bool
+	workers          sync.WaitGroup
+	indexes          map[int64]*zeromem.Index
+	syncDone         map[int64]chan struct{}
+	syncErr          map[int64]bool
+	syncSkipped      map[int64]int
+	transitVers      map[int64]map[string]string
+	snapshots        *zeroMemSnapshotStore
 }
 
 type liveDecisionEvaluator struct {
@@ -101,7 +96,7 @@ func (e liveDecisionEvaluator) Evaluate(ctx context.Context, state any, question
 	return e.judgments.Evaluate(ctx, judgment.Destination{Endpoint: d.Endpoint, Protocol: protocol, Model: d.Model, Timeout: time.Duration(e.cfg.TimeoutMs) * time.Millisecond, Retries: e.cfg.MaxRetries}, state, questions)
 }
 
-func (a *app) newZeroMemService(chat persist.ChatStore, embedCfg config.EmbeddingConfig, authEnabled bool, semanticCfg config.ZeroMemConfig) *zeroMemService {
+func (a *app) newZeroMemService(chat persist.ChatStore, embedCfg config.EmbeddingConfig, semanticCfg config.ZeroMemConfig) *zeroMemService {
 	if chat == nil {
 		return nil
 	}
@@ -162,7 +157,6 @@ func (a *app) newZeroMemService(chat persist.ChatStore, embedCfg config.Embeddin
 		semanticProvider: strings.TrimSpace(semanticCfg.Provider),
 		selector:         selector,
 		relevance:        liveDecisionEvaluator{defaults: a.decisionDefaults, judgments: &a.memoryJudgments, cfg: semanticCfg},
-		authEnabled:      authEnabled,
 		indexes:          map[int64]*zeromem.Index{},
 		syncDone:         map[int64]chan struct{}{},
 		syncErr:          map[int64]bool{},
@@ -288,11 +282,7 @@ func (s *zeroMemService) RetrieveZeroMemEvidence(ctx context.Context, req memory
 	if store, ok := s.chat.(interface {
 		ProjectMemoryVersions(context.Context, *int64, string, string, time.Time) ([]persist.ChatMessage, error)
 	}); ok && req.ProjectID != "" {
-		var owner *int64
-		if s.authEnabled {
-			owner = &req.UserID
-		}
-		facts, err := store.ProjectMemoryVersions(ctx, owner, req.ProjectID, req.Query, time.Now())
+		facts, err := store.ProjectMemoryVersions(ctx, nil, req.ProjectID, req.Query, time.Now())
 		if err != nil {
 			return memory.ZeroMemContext{}, err
 		}

@@ -3,7 +3,6 @@ package agentd
 import (
 	"github.com/rs/zerolog/log"
 
-	"manifold/internal/specialists"
 	agenttools "manifold/internal/tools/agents"
 	tooldiscovery "manifold/internal/tools/discovery"
 )
@@ -40,18 +39,5 @@ func (a *app) propagateToolDiscoveryIndexToSpecialists() {
 	index := a.currentTools().index
 	if a.specRegistry != nil {
 		a.specRegistry.SetToolDiscovery(index, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
-	}
-
-	a.specRegMu.RLock()
-	regs := make([]*specialists.Registry, 0, len(a.userSpecRegs))
-	for _, reg := range a.userSpecRegs {
-		if reg != nil {
-			regs = append(regs, reg)
-		}
-	}
-	a.specRegMu.RUnlock()
-
-	for _, reg := range regs {
-		reg.SetToolDiscovery(index, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
 	}
 }

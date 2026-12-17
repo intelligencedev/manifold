@@ -55,7 +55,7 @@ func usesZeroMem(e *agent.Engine) bool {
 }
 
 func (a *app) zeroMemAnswerVerification(ctx context.Context, enabled bool, userID *int64, query, answer string, rendered []agentmemory.RenderedPassage) (map[string]any, bool) {
-	if !enabled || a == nil || a.zeroMemSvc == nil || (userID == nil && (a.cfg == nil || a.cfg.Auth.Enabled)) {
+	if !enabled || a == nil || a.zeroMemSvc == nil || (userID == nil && a.cfg == nil) {
 		return nil, false
 	}
 	if len(rendered) == 0 {

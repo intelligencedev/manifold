@@ -54,7 +54,6 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 		return BuildResult{StatusCode: http.StatusServiceUnavailable, Err: fmt.Errorf("agent unavailable")}
 	}
 	req.MemorySettings = NormalizeMemoryRunSettings(req.MemorySettings)
-	d.ensureMCPWorkspaceSession(ctx, req.Owner, req.ProjectID, req.CheckedOutWorkspace)
 	eng := d.CloneEngineForUser(ctx, req.Owner, req.SessionID, req.ProjectID, req.ObjectiveID, req.MemorySettings)
 	if eng == nil {
 		return BuildResult{StatusCode: http.StatusServiceUnavailable, Err: fmt.Errorf("agent unavailable")}
@@ -64,7 +63,7 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 	if override := strings.TrimSpace(req.SystemPromptOverride); override != "" && d.ComposeSystemPromptForUserWithOverride != nil {
 		eng.System = d.ComposeSystemPromptForUserWithOverride(ctx, req.Owner, override)
 	}
-	enableTools, allowTools, autoDiscover, requestInfo := d.orchestratorToolConfig(ctx, req.Owner)
+	enableTools, allowTools, autoDiscover, requestInfo := d.orchestratorToolConfig()
 	layers := PromptLayers{
 		Memory:       req.MemorySettings.EvolvingMemoryEnabled,
 		EnableTools:  enableTools,
@@ -89,7 +88,6 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("specialist registry unavailable")}
 	}
 	req.MemorySettings = NormalizeMemoryRunSettings(req.MemorySettings)
-	d.ensureMCPWorkspaceSession(ctx, req.Owner, req.ProjectID, req.CheckedOutWorkspace)
 	reg, err := d.requiredRegistry(ctx, req.Owner)
 	if err != nil {
 		return BuildResult{StatusCode: http.StatusInternalServerError, Err: err}
@@ -180,7 +178,6 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("teams unavailable")}
 	}
 	req.MemorySettings = NormalizeMemoryRunSettings(req.MemorySettings)
-	d.ensureMCPWorkspaceSession(ctx, req.Owner, req.ProjectID, req.CheckedOutWorkspace)
 	team, ok, err := d.TeamStore.GetByName(ctx, req.Owner, req.Name)
 	if err != nil {
 		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("failed to load team: %w", err)}

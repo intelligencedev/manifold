@@ -194,7 +194,6 @@ func newAppShell(deps appShellDeps) *app {
 		durableRegistry:    deps.durableRegistry,
 		baseToolRegistry:   deps.baseToolRegistry,
 		specRegistry:       deps.specReg,
-		userSpecRegs:       map[int64]*specialists.Registry{systemUserID: deps.specReg},
 		runs:               newRunStore(),
 		inputRequests:      newInputRequestBroker(),
 		warpp:              newWarppService(deps.mgr.Warpp, deps.durableClient),
@@ -221,9 +220,6 @@ func newAppShell(deps appShellDeps) *app {
 	// exactly once, before admitting any work.
 	if local := deps.routing.local; local != nil {
 		local.engine = a.cloneEngine
-	}
-	if a.mcpPool != nil {
-		a.mcpPool.SetToolsChangedCallback(a.refreshToolDiscoveryIndex)
 	}
 	a.registerDurableHandlers()
 	a.durableWorker = durable.NewWorker(deps.mgr.Durable, deps.durableClient, deps.durableRegistry, durable.WorkerOptions{
@@ -526,7 +522,7 @@ func (a *app) initChatMemory(cfg *config.Config, mgr databases.Manager, summaryL
 	if a.llmRequestStore == nil {
 		return fmt.Errorf("llm request store not initialized")
 	}
-	a.zeroMemSvc = a.newZeroMemService(a.chatStore, cfg.Embedding, cfg.Auth.Enabled, cfg.Memory.ZeroMem)
+	a.zeroMemSvc = a.newZeroMemService(a.chatStore, cfg.Embedding, cfg.Memory.ZeroMem)
 	if a.zeroMemSvc != nil {
 		a.zeroMemSvc.setTransitStore(mgr.Transit)
 		if dir, err := config.DefaultConfigDir(); err == nil {

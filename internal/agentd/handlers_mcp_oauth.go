@@ -43,11 +43,7 @@ func (a *app) mcpOAuthStartHandler() http.HandlerFunc {
 
 func (a *app) mcpOAuthHandlerDeps() mcpapi.OAuthHandlerDeps {
 	return mcpapi.OAuthHandlerDeps{
-		RequireUserID: a.requireUserID,
-		AuthEnabled: func() bool {
-			return a.cfg != nil && a.cfg.Auth.Enabled
-		},
-		SystemUserID:    systemUserID,
+		RequireUserID:   a.requireUserID,
 		PrepareRedirect: a.prepareMCPOAuthRedirect,
 	}
 }

@@ -64,7 +64,7 @@ func TestZeroMemTransfer(t *testing.T) {
 				if arm == "baseline" {
 					policy = ""
 				}
-				svc := a.newZeroMemService(store, config.EmbeddingConfig{}, false, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: policy, TimeoutMs: 6000})
+				svc := a.newZeroMemService(store, config.EmbeddingConfig{}, config.ZeroMemConfig{Mode: "off", RetrievalPolicy: policy, TimeoutMs: 6000})
 				require.NoError(t, svc.syncUser(ctx, 0))
 				knobs := gym.DefaultKnobs()
 				knobs.MaxTokensPerPrompt = 1000

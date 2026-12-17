@@ -91,7 +91,7 @@ func TestBrowserGrantEndsWhenMovingBetweenSavedProjects(t *testing.T) {
 	}
 	patch := func(id string) bool {
 		request := httptest.NewRequestWithContext(ctx, "PATCH", "/", nil)
-		_, ok := a.applyChatSessionPatch(httptest.NewRecorder(), request, nil, nil, "move", nil, &id)
+		_, ok := a.applyChatSessionPatch(httptest.NewRecorder(), request, nil, "move", nil, &id)
 		return ok
 	}
 	require.True(t, patch(first.ID))

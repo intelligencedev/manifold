@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"manifold/internal/auth"
 	"manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/persistence/sqlite"
@@ -58,10 +57,7 @@ func TestDetailRoutesOnlyKnownResources(t *testing.T) {
 				}
 			}
 			handler := DetailHandler(DetailHandlerDeps{
-				Access: func(http.ResponseWriter, *http.Request) (*int64, *auth.User, bool) { return nil, nil, true },
-				Session: func(w http.ResponseWriter, r *http.Request, _ *auth.User, owner *int64, id string) {
-					record("session")(w, r, owner, id)
-				},
+				Session:    record("session"),
 				Activities: record("activities"), Messages: item("messages"), LLMRequests: item("requests"), Title: record("title"), Compact: record("compact"), Runs: record("runs"),
 			})
 			handler(w, req)

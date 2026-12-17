@@ -235,13 +235,13 @@ func TestDebugMemoryTargetSupportsCompactionSpecialistOverride(t *testing.T) {
 
 	app := newDebugMemoryTestApp(t)
 	ctx := context.Background()
-	_, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{Name: "alpha", Provider: "anthropic", Model: "claude-3-7-sonnet"})
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "alpha", Provider: "anthropic", Model: "claude-3-7-sonnet"})
 	if err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	app.invalidateSpecialistsCache(ctx, 7)
+	app.invalidateSpecialistsCache(ctx)
 
-	got, status, err := debugMemoryTargetSupportsCompaction(app, ctx, 7, "sess-1", chatDispatchTarget{SpecialistName: "alpha"})
+	got, status, err := debugMemoryTargetSupportsCompaction(app, ctx, systemUserID, "sess-1", chatDispatchTarget{SpecialistName: "alpha"})
 	if err != nil {
 		t.Fatalf("debugMemoryTargetSupportsCompaction: %v", err)
 	}
@@ -258,15 +258,15 @@ func TestDebugMemoryTargetSupportsCompactionTeamOverride(t *testing.T) {
 
 	app := newDebugMemoryTestApp(t)
 	ctx := context.Background()
-	_, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{Name: "lead", Provider: "anthropic", Model: "claude-3-7-sonnet"})
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "lead", Provider: "anthropic", Model: "claude-3-7-sonnet"})
 	if err != nil {
 		t.Fatalf("upsert lead: %v", err)
 	}
-	_, err = app.specStore.Upsert(ctx, 7, persistence.Specialist{Name: "member-a", Provider: "openai", Model: "gpt-4.1-mini"})
+	_, err = app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "member-a", Provider: "openai", Model: "gpt-4.1-mini"})
 	if err != nil {
 		t.Fatalf("upsert specialist: %v", err)
 	}
-	_, err = app.teamStore.Upsert(ctx, 7, persistence.SpecialistTeam{
+	_, err = app.teamStore.Upsert(ctx, systemUserID, persistence.SpecialistTeam{
 		Name:             "ops",
 		OrchestratorName: "lead",
 		Members:          []string{"lead", "member-a"},
@@ -275,7 +275,8 @@ func TestDebugMemoryTargetSupportsCompactionTeamOverride(t *testing.T) {
 		t.Fatalf("upsert team: %v", err)
 	}
 
-	got, status, err := debugMemoryTargetSupportsCompaction(app, ctx, 7, "sess-1", chatDispatchTarget{TeamName: "ops"})
+	app.invalidateSpecialistsCache(ctx)
+	got, status, err := debugMemoryTargetSupportsCompaction(app, ctx, systemUserID, "sess-1", chatDispatchTarget{TeamName: "ops"})
 	if err != nil {
 		t.Fatalf("debugMemoryTargetSupportsCompaction: %v", err)
 	}

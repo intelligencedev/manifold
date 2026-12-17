@@ -66,9 +66,6 @@ func (a *app) chatRunDetailHandler() http.HandlerFunc {
 		}
 		userID, err := a.requireUserID(r)
 		if err != nil {
-			if a.cfg.Auth.Enabled {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-			}
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}

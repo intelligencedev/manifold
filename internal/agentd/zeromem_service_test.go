@@ -25,8 +25,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func newZeroMemService(chat persist.ChatStore, embedCfg config.EmbeddingConfig, authEnabled bool) *zeroMemService {
-	s := (&app{}).newZeroMemService(chat, embedCfg, authEnabled, config.ZeroMemConfig{})
+func newZeroMemService(chat persist.ChatStore, embedCfg config.EmbeddingConfig) *zeroMemService {
+	s := (&app{}).newZeroMemService(chat, embedCfg, config.ZeroMemConfig{})
 	if s != nil {
 		s.relevance = allowAllEvidence{}
 	}
@@ -87,7 +87,7 @@ func TestZeroMemRelevanceBeforePrompt(t *testing.T) {
 	}))
 	defer server.Close()
 	store := newPromptHandlerChatStore()
-	userID := int64(1)
+	userID := systemUserID // the profile's single owner
 	ctx := t.Context()
 	_, err := store.EnsureSessionKind(ctx, &userID, "old", "old", persist.ChatSessionKindChat)
 	require.NoError(t, err)
@@ -95,7 +95,7 @@ func TestZeroMemRelevanceBeforePrompt(t *testing.T) {
 		require.NoError(t, store.AppendMessages(ctx, &userID, "old", []persist.ChatMessage{{ID: fmt.Sprint(i), SessionID: "old", ProjectID: "fixture-project", Role: "user", Content: txt, CreatedAt: time.Now()}}, "", ""))
 	}
 	a := &app{cfg: &config.Config{Decisions: config.DecisionsConfig{Endpoint: server.URL + "/v1/systemone", Model: "decision-test"}}}
-	svc := a.newZeroMemService(store, config.EmbeddingConfig{}, true, config.ZeroMemConfig{TimeoutMs: 2000})
+	svc := a.newZeroMemService(store, config.EmbeddingConfig{}, config.ZeroMemConfig{TimeoutMs: 2000})
 	require.NoError(t, svc.syncUser(ctx, userID))
 	req := memory.ZeroMemRequest{ProjectID: "fixture-project", UserID: userID, Query: turn, PriorUserTurn: "Jersey City for example@example.com"}
 	res, err := svc.RetrieveZeroMemEvidence(ctx, req)
@@ -110,7 +110,7 @@ func TestZeroMemRelevanceBeforePrompt(t *testing.T) {
 	assert.Contains(t, res.Text, positive)
 	assert.NotContains(t, res.Text, negative)
 	for _, policy := range []string{"retrieval-only", "shadow", "active"} {
-		pilot := a.newZeroMemService(store, config.EmbeddingConfig{}, true, config.ZeroMemConfig{TimeoutMs: 2000, Mode: "active", RetrievalPolicy: policy})
+		pilot := a.newZeroMemService(store, config.EmbeddingConfig{}, config.ZeroMemConfig{TimeoutMs: 2000, Mode: "active", RetrievalPolicy: policy})
 		require.Equal(t, policy, pilot.policy())
 		require.NoError(t, pilot.syncUser(ctx, userID))
 		rendered, err := pilot.RetrieveZeroMemEvidence(ctx, req)
@@ -176,7 +176,7 @@ func TestZeroMemServiceSyncsAndRetrieves(t *testing.T) {
 	t.Parallel()
 	store := newPromptHandlerChatStore()
 	ctx := context.Background()
-	userID := int64(7)
+	userID := systemUserID // the profile's single owner
 
 	_, err := store.EnsureSessionKind(ctx, &userID, "sess-1", "First", persist.ChatSessionKindChat)
 	require.NoError(t, err)
@@ -189,7 +189,7 @@ func TestZeroMemServiceSyncsAndRetrieves(t *testing.T) {
 
 	// No embedding service configured: hash embedder fallback keeps the test
 	// offline and deterministic.
-	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	svc := newZeroMemService(store, config.EmbeddingConfig{})
 	require.NotNil(t, svc)
 	require.NoError(t, svc.syncUser(ctx, userID))
 
@@ -217,7 +217,7 @@ func TestZeroMemServiceSkipsTurnsAlreadyInPrompt(t *testing.T) {
 	t.Parallel()
 	store := newPromptHandlerChatStore()
 	ctx := context.Background()
-	userID := int64(8)
+	userID := systemUserID // the profile's single owner
 	base := time.Date(2022, 2, 14, 12, 0, 0, 0, time.UTC)
 	toolCall := `{"content":"Checking the Jersey City lease.","tool_calls":[{"id":"c1","name":"lookup","args":{}}]}`
 	for _, sess := range []struct {
@@ -237,7 +237,7 @@ func TestZeroMemServiceSkipsTurnsAlreadyInPrompt(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, store.AppendMessages(ctx, &userID, sess.id, sess.msgs, "", ""))
 	}
-	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	svc := newZeroMemService(store, config.EmbeddingConfig{})
 	require.NoError(t, svc.syncUser(ctx, userID))
 
 	query := "When did I sign my Jersey City lease?"
@@ -287,13 +287,13 @@ func TestZeroMemServicePrunesDeletedChatSessions(t *testing.T) {
 	t.Parallel()
 	store := newPromptHandlerChatStore()
 	ctx := context.Background()
-	userID := int64(8)
+	userID := systemUserID // the profile's single owner
 	_, err := store.EnsureSessionKind(ctx, &userID, "deleted-session", "Deleted", persist.ChatSessionKindChat)
 	require.NoError(t, err)
 	require.NoError(t, store.AppendMessages(ctx, &userID, "deleted-session", []persist.ChatMessage{{
 		ID: "deleted-turn", SessionID: "deleted-session", ProjectID: "fixture-project", Role: "user", Content: "This should disappear.", CreatedAt: time.Now(),
 	}}, "", ""))
-	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	svc := newZeroMemService(store, config.EmbeddingConfig{})
 	require.NoError(t, svc.syncUser(ctx, userID))
 	assert.Equal(t, 1, svc.indexFor(userID).Stats().Turns)
 
@@ -316,7 +316,7 @@ func TestZeroMemServiceIndexesTransitMemory(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, created, 1)
 
-	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	svc := newZeroMemService(store, config.EmbeddingConfig{})
 	svc.setTransitStore(transitStore)
 	require.NoError(t, svc.syncUser(ctx, userID))
 	ix := svc.indexFor(userID)
@@ -356,7 +356,7 @@ func TestZeroMemServiceRestoresSnapshotBeforeSync(t *testing.T) {
 	t.Parallel()
 	store := newPromptHandlerChatStore()
 	ctx := context.Background()
-	userID := int64(32)
+	userID := systemUserID // the profile's single owner
 	_, err := store.EnsureSessionKind(ctx, &userID, "snapshot-session", "Snapshot", persist.ChatSessionKindChat)
 	require.NoError(t, err)
 	require.NoError(t, store.AppendMessages(ctx, &userID, "snapshot-session", []persist.ChatMessage{
@@ -364,13 +364,13 @@ func TestZeroMemServiceRestoresSnapshotBeforeSync(t *testing.T) {
 	}, "", ""))
 
 	dir := t.TempDir()
-	first := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	first := newZeroMemService(store, config.EmbeddingConfig{})
 	first.setSnapshotDir(dir)
 	require.NoError(t, first.syncUser(ctx, userID))
 	require.Equal(t, 1, first.indexFor(userID).Stats().Turns)
 	require.NoError(t, first.snapshotStore().Save(userID, first.indexFor(userID).Snapshot()))
 
-	second := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	second := newZeroMemService(store, config.EmbeddingConfig{})
 	second.setSnapshotDir(dir)
 	assert.Equal(t, 1, second.indexFor(userID).Stats().Turns)
 }
@@ -402,7 +402,7 @@ func TestZeroMemServiceNoAuthCrossSessionRecall(t *testing.T) {
 	}, "", ""))
 
 	// New conversation, engine running as the synthetic system user (0).
-	svc := newZeroMemService(store, config.EmbeddingConfig{}, false)
+	svc := newZeroMemService(store, config.EmbeddingConfig{})
 	require.NotNil(t, svc)
 	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{ProjectID: "fixture-project",
 		Query:     "When was Maribel born?",
@@ -413,17 +413,12 @@ func TestZeroMemServiceNoAuthCrossSessionRecall(t *testing.T) {
 	require.Greater(t, res.Items, 0, "no evidence retrieved: the no-auth scoping bug is back")
 	assert.Contains(t, res.Text, "February 14, 2015")
 
-	// The buggy configuration: auth-style scoping against NULL-user rows
-	// yields an empty index. Documents why authEnabled must follow cfg.
-	scoped := newZeroMemService(store, config.EmbeddingConfig{}, true)
-	require.NoError(t, scoped.syncUser(ctx, 0))
-	assert.Equal(t, 0, scoped.indexFor(0).Stats().Turns)
 }
 
 func TestZeroMemServiceKeepsPerUserIndexes(t *testing.T) {
 	t.Parallel()
 	store := newPromptHandlerChatStore()
-	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	svc := newZeroMemService(store, config.EmbeddingConfig{})
 	require.NotNil(t, svc)
 	assert.NotSame(t, svc.indexFor(1), svc.indexFor(2))
 	assert.Same(t, svc.indexFor(1), svc.indexFor(1))
@@ -433,7 +428,7 @@ func TestZeroMemSyncSkipsFailedTurnAndContinues(t *testing.T) {
 	t.Parallel()
 	store := newPromptHandlerChatStore()
 	ctx := context.Background()
-	userID := int64(11)
+	userID := systemUserID // the profile's single owner
 	_, err := store.EnsureSessionKind(ctx, &userID, "sync-partial", "Partial", persist.ChatSessionKindChat)
 	require.NoError(t, err)
 	require.NoError(t, store.AppendMessages(ctx, &userID, "sync-partial", []persist.ChatMessage{
@@ -441,7 +436,7 @@ func TestZeroMemSyncSkipsFailedTurnAndContinues(t *testing.T) {
 		{ID: "good", SessionID: "sync-partial", ProjectID: "fixture-project", Role: "user", Content: "Jax likes fetching sticks.", CreatedAt: time.Now().Add(time.Second)},
 	}, "", ""))
 
-	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	svc := newZeroMemService(store, config.EmbeddingConfig{})
 	svc.embedder = selectiveFailEmbedder{}
 	report, err := svc.syncUserWithReport(ctx, userID)
 	require.NoError(t, err)
@@ -455,7 +450,7 @@ func TestZeroMemAsyncSyncReportsPartialStatus(t *testing.T) {
 	t.Parallel()
 	store := newPromptHandlerChatStore()
 	ctx := context.Background()
-	userID := int64(12)
+	userID := systemUserID // the profile's single owner
 	_, err := store.EnsureSessionKind(ctx, &userID, "sync-status", "Partial", persist.ChatSessionKindChat)
 	require.NoError(t, err)
 	require.NoError(t, store.AppendMessages(ctx, &userID, "sync-status", []persist.ChatMessage{
@@ -463,7 +458,7 @@ func TestZeroMemAsyncSyncReportsPartialStatus(t *testing.T) {
 		{ID: "good", SessionID: "sync-status", ProjectID: "fixture-project", Role: "user", Content: "Jax likes fetching sticks.", CreatedAt: time.Now().Add(time.Second)},
 	}, "", ""))
 
-	svc := newZeroMemService(store, config.EmbeddingConfig{}, true)
+	svc := newZeroMemService(store, config.EmbeddingConfig{})
 	svc.embedder = selectiveFailEmbedder{}
 	<-svc.syncAsync(userID)
 	res, err := svc.RetrieveZeroMemEvidence(ctx, memory.ZeroMemRequest{ProjectID: "fixture-project", Query: "What does Jax like?", UserID: userID, SessionID: "new-session"})

@@ -9,14 +9,10 @@ import (
 	"manifold/internal/agent/memory/belief"
 	"manifold/internal/agent/memory/decision"
 	"manifold/internal/agent/memory/magma"
-	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/browser"
-	"manifold/internal/config"
 	"manifold/internal/embedding"
-	"manifold/internal/persistence"
 	"manifold/internal/policy"
 	"manifold/internal/rag/retrieve"
-	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
 	"strings"
@@ -92,18 +88,10 @@ func (a *app) refreshToolOutputRuntime() {
 	if a.specRegistry != nil {
 		a.specRegistry.SetToolOutputTokenLimit(limit)
 	}
-	a.specRegMu.RLock()
-	defer a.specRegMu.RUnlock()
-	for _, reg := range a.userSpecRegs {
-		if reg != nil {
-			reg.SetToolOutputTokenLimit(limit)
-		}
-	}
 }
 
-// cloneEngineForUser returns a shallow copy of the base engine with user-specific
-// orchestrator settings applied (particularly the tool allowlist). This enables
-// per-user orchestrator configurations.
+// cloneEngineForUser returns a per-run copy of the base engine with the run's
+// memory, browser grants and delegator attached.
 func (a *app) cloneEngineForUser(ctx context.Context, userID int64, sessionID, projectID, objectiveID string, settingsOpt ...chatMemoryRunSettings) *agent.Engine {
 	eng := a.cloneEngine()
 	if eng == nil {
@@ -112,14 +100,7 @@ func (a *app) cloneEngineForUser(ctx context.Context, userID int64, sessionID, p
 	settings := withChatMemorySettings(settingsOpt)
 	a.configureBeliefRunState(eng, userID, sessionID, projectID, objectiveID, "orchestrator")
 
-	if a.cfg.Auth.Enabled && userID != systemUserID {
-		eng.System = a.composeSystemPromptForUser(ctx, userID)
-	}
-
 	em := a.attachSessionEvolvingMemory(eng, userID, sessionID, settings.EvolvingMemoryEnabled)
-	if a.cfg.Auth.Enabled && userID != systemUserID {
-		a.applyUserOrchestratorOverlay(ctx, eng, userID)
-	}
 
 	eng.ChromeBrowser = a.chromeBrowser
 	if chrome := a.chromeBrowser.Chat(); chrome != nil {
@@ -148,65 +129,8 @@ func (a *app) cloneEngineForUser(ctx context.Context, userID int64, sessionID, p
 	return eng
 }
 
-func (a *app) applyUserOrchestratorOverlay(ctx context.Context, eng *agent.Engine, userID int64) {
-	sp, ok, err := a.specStore.GetByName(ctx, userID, specialists.OrchestratorName)
-	if err != nil || !ok {
-		return
-	}
-	sp = a.resolveSpecialistAPIKey(ctx, userID, sp)
-	a.applyUserOrchestratorLLM(eng, sp)
-	eng.Tools = a.chatToolRegistry(sp.EnableTools, sp.AllowTools, sp.RequestInfoEnabled)
-	if sp.Harness != nil {
-		harnessCfg := chatpkg.HarnessOverrideConfig(a.cfg.Harness, harnessConfigFromPersist(sp.Harness))
-		eng.HarnessEnabled = harnessCfg.Enabled
-		eng.HarnessConfig = chatpkg.HarnessRunConfig(harnessCfg)
-	}
-	eng.SkillStateConfig = chatpkg.SkillStateRunConfig(a.cfg.SkillState)
-	if sp.System != "" {
-		eng.System = a.composeSystemPromptForUserWithOverride(ctx, userID, sp.System)
-	}
-}
-
-func (a *app) applyUserOrchestratorLLM(eng *agent.Engine, sp persistence.Specialist) {
-	llmCfg, provider := specialists.ApplyLLMClientOverride(a.cfg.LLMClient, sp)
-	userCfg := *a.cfg
-	userCfg.LLMClient = llmCfg
-	if userLLM, err := a.buildProvider(userCfg.LLMClient); err != nil {
-		log.Warn().Err(err).Msg("failed to build per-user llm provider")
-	} else {
-		eng.LLM = userLLM
-	}
-	if currentModel := currentSpecialistModel(sp, llmCfg, provider); currentModel != "" {
-		eng.Model = currentModel
-	}
-	eng.ContextWindowTokens = a.chatSummaryContextSize(sp.SummaryContextWindowTokens, eng.Model)
-	eng.Tokenizer = nil
-	eng.AttachTokenizer(eng.LLM, nil)
-}
-
-func currentSpecialistModel(sp persistence.Specialist, llmCfg config.LLMClientConfig, provider string) string {
-	currentModel := strings.TrimSpace(sp.Model)
-	if currentModel != "" {
-		return currentModel
-	}
-	switch config.ProviderBackend(provider) {
-	case "anthropic":
-		return strings.TrimSpace(llmCfg.Anthropic.Model)
-	case "google":
-		return strings.TrimSpace(llmCfg.Google.Model)
-	default:
-		return strings.TrimSpace(llmCfg.OpenAI.Model)
-	}
-}
-
 func (a *app) newRunDelegator(ctx context.Context, eng *agent.Engine, userID int64, em *memory.EvolvingMemory, settings chatMemoryRunSettings) *agenttools.Delegator {
-	reg := a.specRegistry
-	if a.cfg.Auth.Enabled && userID != systemUserID {
-		if userReg, err := a.specialistsRegistryForUser(ctx, userID); err == nil && userReg != nil {
-			reg = userReg
-		}
-	}
-	delegator := agenttools.NewDelegator(eng.Tools, reg, a.workspaceManager, a.cfg.MaxSteps)
+	delegator := agenttools.NewDelegator(eng.Tools, a.specRegistry, a.workspaceManager, a.cfg.MaxSteps)
 	delegator.SetDefaultTimeout(a.cfg.AgentRunTimeoutSeconds)
 	level, zones, currentMax := a.cfg.LexMinify.EngineSettings()
 	delegator.SetLexMinify(level, zones, currentMax)

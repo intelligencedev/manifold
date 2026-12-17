@@ -2,10 +2,8 @@ package agentd
 
 import (
 	"context"
-	"net/http"
 
 	chatpkg "manifold/internal/agentd/chat"
-	"manifold/internal/auth"
 	persist "manifold/internal/persistence"
 	"manifold/internal/pulse"
 )
@@ -24,10 +22,9 @@ func (a *app) chatDeps() chatpkg.Deps {
 		SpecStore:                              a.specStore,
 		TeamStore:                              a.teamStore,
 		ResolveSpecialistAPIKey:                a.resolveSpecialistAPIKey,
-		MCPPool:                                a.mcpPool,
 		WorkspaceManager:                       a.workspaceManager,
 		CloneEngineForUser:                     a.cloneEngineForUser,
-		SpecialistsRegistryForUser:             a.specialistsRegistryForUser,
+		SpecialistsRegistryForUser:             a.specialistsRegistry,
 		ComposeSystemPromptForUserWithOverride: a.composeSystemPromptForUserWithOverride,
 		ConfigureBeliefRunState:                a.configureBeliefRunState,
 		AttachSessionEvolvingMemory:            a.attachSessionEvolvingMemory,
@@ -43,19 +40,7 @@ func (a *app) chatDeps() chatpkg.Deps {
 
 func (a *app) chatSessionHandlerDeps() chatpkg.SessionHandlerDeps {
 	return chatpkg.SessionHandlerDeps{
-		AuthEnabled: a.cfg != nil && a.cfg.Auth.Enabled,
-		Store:       a.chatStore,
-		ResolveAccess: func(ctx context.Context, r *http.Request) (chatpkg.SessionAccess, error) {
-			u, ok := auth.CurrentUser(ctx)
-			if !ok {
-				return chatpkg.SessionAccess{}, chatpkg.ErrUnauthorized
-			}
-			userID, isAdmin, err := resolveChatAccess(ctx, a.authStore, u)
-			if err != nil {
-				return chatpkg.SessionAccess{}, err
-			}
-			return chatpkg.SessionAccess{UserID: userID, CurrentUser: u, IsAdmin: isAdmin}, nil
-		},
+		Store: a.chatStore,
 		ReservedSessions: func(ctx context.Context, userID *int64) ([]persist.ChatSession, error) {
 			sess, err := ensurePulseChatSession(ctx, a.chatStore, pulse.LocalRoomID, pulseAgentSessionID())
 			if err != nil {
@@ -70,6 +55,5 @@ func (a *app) chatSessionHandlerDeps() chatpkg.SessionHandlerDeps {
 			return a.overlayCommandPolicySessionState(ctx, userID, session)
 		},
 		EnsureTemporaryProject: a.ensureTemporaryChatProject,
-		RequestOwner:           chatRequestOwner,
 	}
 }

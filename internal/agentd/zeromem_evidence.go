@@ -54,11 +54,8 @@ func (s *zeroMemService) directProjectEvidence(ctx context.Context, req memory.Z
 	if !ok {
 		return nil, false, nil
 	}
-	var owner *int64
-	if s.authEnabled {
-		owner = &req.UserID
-	}
-	return store.DirectProjectEvidence(ctx, owner, req.ProjectID, req.Query, req.PriorUserTurn, time.Now())
+	// The profile has one local owner; reads pass no owner filter.
+	return store.DirectProjectEvidence(ctx, nil, req.ProjectID, req.Query, req.PriorUserTurn, time.Now())
 }
 
 func projectEvidence(facts []persist.ChatMessage) []zeromem.Evidence {
@@ -94,10 +91,7 @@ func (s *zeroMemService) liveTurns(ctx context.Context, req memory.ZeroMemReques
 		ids = append(ids, t.ID)
 		sessions[t.SessionID] = true
 	}
-	var owner *int64
-	if s.authEnabled {
-		owner = &req.UserID
-	}
+	var owner *int64 // one local owner: no filter
 	verify := func(msgs []persist.ChatMessage) {
 		for _, msg := range msgs {
 			t, ok := byID[msg.ID]

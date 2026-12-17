@@ -39,7 +39,6 @@ func newOrchestratorSecretTestApp(t *testing.T, secretName, secretValue string) 
 		teamStore:         databases.NewMemorySpecialistTeamsStore(),
 		namedSecretsStore: newTestSecretsStore(t, secretName, secretValue),
 		specRegistry:      specialists.NewRegistry(config.LLMClientConfig{Provider: "openai"}, nil, nil, baseTools),
-		userSpecRegs:      map[int64]*specialists.Registry{},
 		engine: &agent.Engine{
 			LLM:   baseProvider,
 			Tools: baseTools,

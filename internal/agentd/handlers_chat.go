@@ -10,20 +10,12 @@ import (
 	"github.com/rs/zerolog/log"
 
 	chatpkg "manifold/internal/agentd/chat"
-	"manifold/internal/auth"
 	"manifold/internal/sandbox"
 	"manifold/internal/workspaces"
 )
 
 func (a *app) runsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if a.cfg.Auth.Enabled {
-			if _, ok := auth.CurrentUser(r.Context()); !ok {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-		}
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return

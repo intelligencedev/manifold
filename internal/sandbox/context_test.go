@@ -29,7 +29,6 @@ func TestStringScopeValues(t *testing.T) {
 		{"room", WithRoomID, RoomIDFromContext},
 		{"route", WithRouteTarget, RouteTargetFromContext},
 		{"base dir", WithBaseDir, BaseDirFromContext},
-		{"auth cookie", WithAuthCookie, AuthCookieFromContext},
 	}
 	for _, tc := range tests {
 		got, ok := tc.from(tc.with(t.Context(), "value-1"))

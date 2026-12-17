@@ -144,7 +144,7 @@ func (a *app) deleteSpecialistForUser(ctx context.Context, userID int64, name st
 	if err := a.removeSpecialistFromTeams(ctx, userID, name); err != nil {
 		return err
 	}
-	a.invalidateSpecialistsCache(ctx, userID)
+	a.invalidateSpecialistsCache(ctx)
 	return nil
 }
 
@@ -159,7 +159,7 @@ func (a *app) saveSpecialistForUser(ctx context.Context, userID int64, name stri
 		return persist.Specialist{}, err
 	}
 	saved.Teams = sp.Teams
-	a.invalidateSpecialistsCache(ctx, userID)
+	a.invalidateSpecialistsCache(ctx)
 	return specialistForResponse(saved), nil
 }
 
@@ -169,7 +169,7 @@ func (a *app) saveUserOrchestratorOverlay(ctx context.Context, userID int64, sp 
 	if _, err := a.specStore.Upsert(ctx, userID, sp); err != nil {
 		return persist.Specialist{}, err
 	}
-	a.invalidateSpecialistsCache(ctx, userID)
+	a.invalidateSpecialistsCache(ctx)
 	updated, _, _ := a.getSpecialistForUser(ctx, userID, specialists.OrchestratorName)
 	return updated, nil
 }
@@ -301,7 +301,7 @@ func (a *app) setSpecialistPaused(ctx context.Context, userID int64, name string
 	}
 	updated, err := a.specStore.SetPaused(ctx, userID, name, id, paused)
 	if err == nil && updated {
-		a.invalidateSpecialistsCache(ctx, userID)
+		a.invalidateSpecialistsCache(ctx)
 	}
 	return updated, err
 }

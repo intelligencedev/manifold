@@ -39,12 +39,11 @@ func (a *app) setupCompleteHandler() http.HandlerFunc {
 
 func (a *app) setupHandlerDeps() onboarding.Deps {
 	return onboarding.Deps{
-		Config:      a.cfg,
-		AuthEnabled: a.cfg.Auth.Enabled,
-		Desktop:     a.singleUser,
-		ListenAddr:  a.listenAddr,
-		PublicURL:   a.publicURL,
-		Verifying:   a.verifyingSetup.Load,
+		Config:     a.cfg,
+		Desktop:    a.singleUser,
+		ListenAddr: a.listenAddr,
+		PublicURL:  a.publicURL,
+		Verifying:  a.verifyingSetup.Load,
 		Snapshot: func() onboarding.Snapshot {
 			a.settingsMu.Lock()
 			defer a.settingsMu.Unlock()
@@ -68,7 +67,6 @@ func (a *app) setupHandlerDeps() onboarding.Deps {
 			return onboarding.Snapshot{Config: &snapshot, Ready: ready, LegacyKey: a.singleUser && a.desktopSettings.offersLegacyKey(snapshot.LLMClient), Revision: doc.Revision, Verified: verified, Degraded: a.primaryConnection != nil && a.primaryConnection.degraded.Load()}
 		},
 		ResolveModel:  resolveLLMClientModel,
-		RequireUserID: a.requireUserID,
 		ApplyComplete: a.applySetupComplete,
 		SeedPrompt:    a.seedOnboardingPrompt,
 	}

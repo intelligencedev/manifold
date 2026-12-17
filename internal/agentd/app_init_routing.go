@@ -33,14 +33,7 @@ type appRouting struct {
 
 func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Client, mgr databases.Manager, tooling appTooling) appRouting {
 	mcpPool := mcpclient.NewMCPServerPool(cfg)
-	wsMgr := workspaces.NewManager(cfg, workspaces.Callbacks{
-		Checkout: mcpPool.OnWorkspaceCheckout,
-		InvalidateSkills: func(key string) {
-			if ctx.Err() == nil {
-				skills.InvalidateCacheForProject(key)
-			}
-		},
-	})
+	wsMgr := newRuntimeWorkspaceManager(ctx, cfg, mcpPool, skills.InvalidateCacheForProject)
 	log.Info().Str("mode", wsMgr.Mode()).Msg("workspace_manager_initialized")
 
 	specReg := specialists.NewRegistryWithWorkdir(cfg.LLMClient, cfg.Specialists, httpClient, tooling.registry, cfg.Workdir)
@@ -111,6 +104,20 @@ func registerPersistedMCPServers(ctx context.Context, mcpMgr *mcpclient.Manager,
 		}
 		_ = mcpMgr.RegisterOne(ctx, baseToolRegistry, convertToConfig(s))
 	}
+}
+
+// newRuntimeWorkspaceManager binds checkout and skill invalidation to one
+// runtime. Checkouts reach only this runtime's pool, which ignores them once
+// closed, and invalidation stops when the runtime context ends.
+func newRuntimeWorkspaceManager(ctx context.Context, cfg *config.Config, pool *mcpclient.MCPServerPool, invalidate workspaces.SkillsInvalidationFunc) workspaces.WorkspaceManager {
+	return workspaces.NewManager(cfg, workspaces.Callbacks{
+		Checkout: pool.OnWorkspaceCheckout,
+		InvalidateSkills: func(key string) {
+			if ctx.Err() == nil {
+				invalidate(key)
+			}
+		},
+	})
 }
 
 func initMCPPool(ctx context.Context, mcpPool *mcpclient.MCPServerPool, baseToolRegistry tools.Registry) {

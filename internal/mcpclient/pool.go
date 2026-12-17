@@ -113,9 +113,12 @@ func (p *MCPServerPool) OnWorkspaceCheckout(ctx context.Context, userID int64, p
 	}
 
 	p.mu.RLock()
-	reg := p.toolRegistry
+	reg, closed := p.toolRegistry, p.closed
 	p.mu.RUnlock()
 
+	if closed {
+		return
+	}
 	if reg == nil {
 		log.Warn().Int64("userID", userID).Msg("mcp_pool_no_tool_registry_for_checkout_callback")
 		return

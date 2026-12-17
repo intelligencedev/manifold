@@ -12,18 +12,22 @@ func (a *app) refreshToolDiscoveryIndex() {
 	if a == nil || a.baseToolRegistry == nil {
 		return
 	}
-	a.toolIndex = tooldiscovery.NewToolIndex(a.baseToolRegistry.Schemas())
+	index := tooldiscovery.NewToolIndex(a.baseToolRegistry.Schemas())
 	if a.cfg == nil {
+		a.setToolViews(index, a.currentTools().registry)
 		return
 	}
 
-	a.refreshOrchestratorToolRegistry()
+	views := a.publishToolViews(index)
+	// cloneEngine copies the base engine under settingsMu.
+	a.settingsMu.Lock()
 	if a.engine != nil {
-		a.engine.Tools = a.toolRegistry
+		a.engine.Tools = views.registry
 		if d, ok := a.engine.Delegator.(*agenttools.Delegator); ok {
-			d.SetRegistry(a.toolRegistry)
+			d.SetRegistry(views.registry)
 		}
 	}
+	a.settingsMu.Unlock()
 
 	a.propagateToolDiscoveryIndexToSpecialists()
 	log.Info().Int("tools", len(a.baseToolRegistry.Schemas())).Msg("tool_discovery_index_refreshed")
@@ -33,8 +37,9 @@ func (a *app) propagateToolDiscoveryIndexToSpecialists() {
 	if a == nil || a.cfg == nil {
 		return
 	}
+	index := a.currentTools().index
 	if a.specRegistry != nil {
-		a.specRegistry.SetToolDiscovery(a.toolIndex, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
+		a.specRegistry.SetToolDiscovery(index, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
 	}
 
 	a.specRegMu.RLock()
@@ -47,6 +52,6 @@ func (a *app) propagateToolDiscoveryIndexToSpecialists() {
 	a.specRegMu.RUnlock()
 
 	for _, reg := range regs {
-		reg.SetToolDiscovery(a.toolIndex, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
+		reg.SetToolDiscovery(index, a.cfg.EnableTools, a.cfg.MaxDiscoveredTools)
 	}
 }

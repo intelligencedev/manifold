@@ -193,8 +193,6 @@ func newAppShell(deps appShellDeps) *app {
 		durableClient:      deps.durableClient,
 		durableRegistry:    deps.durableRegistry,
 		baseToolRegistry:   deps.baseToolRegistry,
-		toolRegistry:       deps.toolRegistry,
-		toolIndex:          deps.toolIndex,
 		specRegistry:       deps.specReg,
 		userSpecRegs:       map[int64]*specialists.Registry{systemUserID: deps.specReg},
 		runs:               newRunStore(),
@@ -218,6 +216,7 @@ func newAppShell(deps appShellDeps) *app {
 		ragService:         deps.tooling.ragService,
 		fleetBus:           fleet.NewBus(512),
 	}
+	a.setToolViews(deps.toolIndex, deps.toolRegistry)
 	// Discovery is indexed before the shell exists. Bind the run factory
 	// exactly once, before admitting any work.
 	if local := deps.routing.local; local != nil {

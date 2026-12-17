@@ -11,7 +11,7 @@ func (a *app) warppToolRegistry() tools.Registry {
 	if a.baseToolRegistry != nil {
 		return a.baseToolRegistry
 	}
-	return a.toolRegistry
+	return a.currentTools().registry
 }
 
 func (a *app) ExecuteWarppSync(ctx context.Context, userID int64, workflowID string, input map[string]any) (map[string]any, error) {

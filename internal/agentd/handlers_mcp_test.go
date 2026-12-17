@@ -52,12 +52,12 @@ func buildTestApp(t *testing.T, httpClient *http.Client, store persist.MCPStore)
 	cfg.Auth.RedirectURL = "http://localhost:32180/auth/callback" // simulate configured auth redirect path
 	// Auth.Enabled=false so requireUserID returns system user
 	a := &app{
-		cfg:          cfg,
-		httpClient:   httpClient,
-		mcpStore:     store,
-		toolRegistry: stubRegistry{},
-		mcpManager:   mcpclient.NewManager(),
+		cfg:        cfg,
+		httpClient: httpClient,
+		mcpStore:   store,
+		mcpManager: mcpclient.NewManager(),
 	}
+	a.setToolViews(nil, stubRegistry{})
 	return a
 }
 

@@ -20,7 +20,7 @@ func (a *app) chatSummaryContextSize(configured int, model string) int {
 }
 
 func (a *app) chatToolRegistry(enableTools bool, allowTools []string, requestInfoEnabled *bool) tools.Registry {
-	return agentToolRegistry(a.baseToolRegistry, a.toolIndex, enableTools, allowTools, a.cfg.MaxDiscoveredTools, a.resolveRequestInfoEnabled(requestInfoEnabled))
+	return agentToolRegistry(a.baseToolRegistry, a.currentTools().index, enableTools, allowTools, a.cfg.MaxDiscoveredTools, a.resolveRequestInfoEnabled(requestInfoEnabled))
 }
 
 // Startup, Settings reload and individual chats must enforce the same view.

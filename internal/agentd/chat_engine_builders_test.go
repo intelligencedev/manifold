@@ -498,7 +498,7 @@ func TestBuildSpecialistChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *test
 	app := newChatEngineBuilderTestApp(t)
 	app.cfg.AutoDiscover = true
 	app.baseToolRegistry.Register(staticTool{name: "read_file", description: "Read files from disk"})
-	app.toolIndex = tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas())
+	app.setToolViews(tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas()), nil)
 	ctx := sandbox.WithBaseDir(context.Background(), skillProjectDir(t, "pdf-context-builder", "Extract text and structure from PDF files."))
 
 	autoDiscover := true
@@ -539,7 +539,7 @@ func TestRefreshToolDiscoveryIndexMakesDynamicMCPToolSearchable(t *testing.T) {
 	app := newChatEngineBuilderTestApp(t)
 	app.cfg.AutoDiscover = true
 	app.cfg.EnableTools = true
-	app.toolIndex = tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas())
+	app.setToolViews(tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas()), nil)
 	app.refreshOrchestratorToolRegistry()
 
 	ctx := context.Background()
@@ -561,7 +561,7 @@ func TestRefreshToolDiscoveryIndexMakesDynamicMCPToolSearchable(t *testing.T) {
 
 	const dynamicTool = "oauth_mcp_lookup"
 	app.baseToolRegistry.Register(mcpStaticTool{staticTool: staticTool{name: dynamicTool, description: "Lookup remote OAuth MCP resources"}})
-	if _, ok := app.toolIndex.Lookup(dynamicTool); ok {
+	if _, ok := app.currentTools().index.Lookup(dynamicTool); ok {
 		t.Fatalf("expected initial tool index to be stale before refresh")
 	}
 
@@ -622,7 +622,7 @@ func TestBuildOrchestratorChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *te
 	app.cfg.AutoDiscover = true
 	app.cfg.EnableTools = true
 	app.baseToolRegistry.Register(staticTool{name: "read_file", description: "Read files from disk"})
-	app.toolIndex = tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas())
+	app.setToolViews(tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas()), nil)
 	projectDir := skillProjectDir(t, "incident-response", "Handle production incidents with a runbook.")
 
 	result := app.chatDeps().BuildOrchestrator(context.Background(), buildOrchestratorTestRequest("sess-1", "", 7, &workspaces.Workspace{BaseDir: projectDir}))
@@ -683,7 +683,7 @@ func TestBuildTeamChatEngineUsesSkillSearchWhenAutoDiscoverEnabled(t *testing.T)
 	app := newChatEngineBuilderTestApp(t)
 	app.cfg.AutoDiscover = true
 	app.baseToolRegistry.Register(staticTool{name: "read_file", description: "Read files from disk"})
-	app.toolIndex = tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas())
+	app.setToolViews(tooldiscovery.NewToolIndex(app.baseToolRegistry.Schemas()), nil)
 	ctx := sandbox.WithBaseDir(context.Background(), skillProjectDir(t, "release-checklist", "Coordinate a production release checklist."))
 
 	autoDiscover := true

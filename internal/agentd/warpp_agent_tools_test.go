@@ -151,14 +151,14 @@ func TestPublishedWorkflowToolsReachDiscovery(t *testing.T) {
 		baseToolRegistry: base,
 	}
 	a.refreshToolDiscoveryIndex()
-	_, found := a.toolIndex.Lookup("warpp_brief")
+	_, found := a.currentTools().index.Lookup("warpp_brief")
 	require.False(t, found)
 
 	saveDoc(t, a, linDoc("brief"))
 	a.syncPublishedWorkflowTools(t.Context())
-	_, found = a.toolIndex.Lookup("warpp_brief")
+	_, found = a.currentTools().index.Lookup("warpp_brief")
 	require.True(t, found, "a published workflow must be searchable without a restart")
-	payload, err := tools.ForRun(a.toolRegistry).Dispatch(t.Context(), "tool_search", json.RawMessage(`{"query":"brief"}`))
+	payload, err := tools.ForRun(a.currentTools().registry).Dispatch(t.Context(), "tool_search", json.RawMessage(`{"query":"brief"}`))
 	require.NoError(t, err)
 	require.Contains(t, string(payload), "warpp_brief")
 
@@ -166,6 +166,6 @@ func TestPublishedWorkflowToolsReachDiscovery(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, deleted)
 	a.syncPublishedWorkflowTools(t.Context())
-	_, found = a.toolIndex.Lookup("warpp_brief")
+	_, found = a.currentTools().index.Lookup("warpp_brief")
 	require.False(t, found, "a deleted workflow must leave search")
 }

@@ -20,7 +20,7 @@ func (a *app) chatDeps() chatpkg.Deps {
 		HTTPClient:                             a.httpClient,
 		AuthResolver:                           a.providerAuth,
 		BaseToolRegistry:                       a.baseToolRegistry,
-		ToolIndex:                              a.toolIndex,
+		ToolIndex:                              a.currentTools().index,
 		SpecStore:                              a.specStore,
 		TeamStore:                              a.teamStore,
 		ResolveSpecialistAPIKey:                a.resolveSpecialistAPIKey,

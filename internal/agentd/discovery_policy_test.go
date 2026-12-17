@@ -32,9 +32,10 @@ func TestAgentDiscoveryPolicy(t *testing.T) {
 			cfg := &config.Config{EnableTools: tc.enable, ToolAllowList: tc.allow}
 			spec := specialists.NewRegistry(config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{Model: "fixture", APIKey: "dummy"}}, []config.SpecialistConfig{{Name: "researcher", Model: "fixture", EnableTools: tc.enable, AllowTools: tc.allow}}, nil, base)
 			reg, index := applyToolDiscoveryPolicy(cfg, base, spec)
-			a := &app{cfg: cfg, baseToolRegistry: base, toolIndex: index}
+			a := &app{cfg: cfg, baseToolRegistry: base}
+			a.setToolViews(index, reg)
 			a.refreshOrchestratorToolRegistry()
-			views := map[string]tools.Registry{"startup": reg, "reload": a.toolRegistry, "chat": a.chatToolRegistry(tc.enable, tc.allow, nil)}
+			views := map[string]tools.Registry{"startup": reg, "reload": a.currentTools().registry, "chat": a.chatToolRegistry(tc.enable, tc.allow, nil)}
 			if tc.enable {
 				child, ok := spec.Get("researcher")
 				require.True(t, ok)

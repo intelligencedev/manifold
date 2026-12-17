@@ -210,7 +210,6 @@ func TestDurableChatRunCommandApprovalAnswerResumesRun(t *testing.T) {
 				},
 				llm:              provider,
 				baseToolRegistry: baseTools,
-				toolRegistry:     baseTools,
 				specRegistry:     specialists.NewRegistry(config.LLMClientConfig{}, nil, nil, baseTools),
 				engine: &agent.Engine{
 					LLM:      provider,

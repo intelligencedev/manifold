@@ -9,6 +9,7 @@ import (
 
 	"manifold/internal/llm"
 	"manifold/internal/llm/budget"
+	"manifold/internal/signals"
 	"manifold/internal/tools"
 )
 
@@ -138,8 +139,9 @@ func (e *Engine) resultRegistry(ctx context.Context) tools.Registry {
 }
 
 // Keep the latest tool batch intact. Older originals remain in the run archive
-// even if the harness has already shortened their history messages.
-func (e *Engine) providerToolView(ctx context.Context, msgs []llm.Message, schemas []llm.ToolSchema) []llm.Message {
+// even if the harness has already shortened their history messages. It also
+// returns the estimated make-up of the request it prepared.
+func (e *Engine) providerToolView(ctx context.Context, msgs []llm.Message, schemas []llm.ToolSchema) ([]llm.Message, RequestTokenEstimates) {
 	view := e.lexMinifyForProvider(ctx, msgs)
 	last := -1
 	for i := range msgs {
@@ -153,9 +155,7 @@ func (e *Engine) providerToolView(ctx context.Context, msgs []llm.Message, schem
 	readIDs := map[string]bool{}
 	for i, m := range msgs {
 		for _, tc := range m.ToolCalls {
-			if e.OnContextMetrics != nil {
-				args += llm.EstimateTokens(string(tc.Args))
-			}
+			args += llm.EstimateTokens(string(tc.Args))
 			if tc.Name == resultReadName {
 				readIDs[tc.ID] = true
 			}
@@ -170,13 +170,8 @@ func (e *Engine) providerToolView(ctx context.Context, msgs []llm.Message, schem
 			if r, ok := a.get(m.ToolID); ok {
 				before := view[i].Content
 				view[i].Content = r.Preview
-				if e.OnContextMetrics != nil {
-					saved += max(0, llm.EstimateTokens(before)-llm.EstimateTokens(r.Preview))
-				}
+				saved += max(0, llm.EstimateTokens(before)-llm.EstimateTokens(r.Preview))
 			}
-		}
-		if e.OnContextMetrics == nil {
-			continue
 		}
 		size := llm.EstimateTokens(view[i].Content)
 		if i > last {
@@ -185,8 +180,24 @@ func (e *Engine) providerToolView(ctx context.Context, msgs []llm.Message, schem
 			replayed += size
 		}
 	}
-	if e.OnContextMetrics != nil {
-		e.emitProviderMetrics(ctx, view, RequestTokenEstimates{Schemas: llm.EstimateToolSchemaTokens(schemas), Arguments: args, FreshResults: fresh, ReplayedResults: replayed, CompactionSavings: saved})
+	est := RequestTokenEstimates{Schemas: llm.EstimateToolSchemaTokens(schemas), Arguments: args, FreshResults: fresh, ReplayedResults: replayed, CompactionSavings: saved}
+	for _, m := range view {
+		est.Images += llm.EstimateImageTokens(m.Images)
 	}
-	return view
+	e.emitProviderMetrics(ctx, view, est)
+	return view, est
+}
+
+// withComposition attaches the request estimate to the context of the
+// provider call it describes, so the attempt record carries it.
+func withComposition(ctx context.Context, est RequestTokenEstimates) context.Context {
+	return signals.WithComposition(ctx, signals.Composition{
+		Estimated:           true,
+		Images:              int64(est.Images),
+		ToolSchemas:         int64(est.Schemas),
+		ToolArguments:       int64(est.Arguments),
+		FreshToolResults:    int64(est.FreshResults),
+		ReplayedToolResults: int64(est.ReplayedResults),
+		SavedToolResults:    int64(est.CompactionSavings),
+	})
 }

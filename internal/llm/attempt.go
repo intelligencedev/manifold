@@ -104,6 +104,9 @@ type attemptSpan struct {
 	exactModel bool
 	ended      bool
 	result     signals.AttemptEnded
+	// composition is the request estimate the caller attached to the
+	// call's context; every try of the call carries it.
+	composition signals.Composition
 }
 
 func observeCall(ctx context.Context, span trace.Span, operation, model string) (context.Context, trace.Span) {
@@ -112,7 +115,7 @@ func observeCall(ctx context.Context, span trace.Span, operation, model string) 
 		return ctx, span
 	}
 	clean := signals.CleanModel(model)
-	s := &attemptSpan{Span: span, exactModel: clean != "" && clean == model, recorder: recorder, root: ctx, ref: signals.AttemptRef{
+	s := &attemptSpan{Span: span, exactModel: clean != "" && clean == model, recorder: recorder, root: ctx, composition: signals.CompositionFrom(ctx), ref: signals.AttemptRef{
 		Call: signals.NewID("call"), Model: clean, Slot: signals.SlotOther, Billing: signals.BillingUnknown, Streamed: strings.Contains(operation, "Stream"),
 	}}
 	return context.WithValue(ctx, callKey{}, s), s
@@ -139,7 +142,7 @@ func (s *attemptSpan) begin(family signals.ProviderFamily, direct bool) int {
 	s.started = time.Now()
 	s.first = false
 	s.estimated = false
-	s.result = signals.AttemptEnded{Attempt: s.ref, Outcome: signals.OutcomeSuccess}
+	s.result = signals.AttemptEnded{Attempt: s.ref, Outcome: signals.OutcomeSuccess, Composition: s.composition}
 	s.recorder.Record(s.ctx, signals.AttemptStarted{Attempt: s.ref})
 	return s.ref.Try
 }

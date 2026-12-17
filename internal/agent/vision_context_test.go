@@ -41,7 +41,8 @@ func TestVisionBudgetAndScreenshotReplay(t *testing.T) {
 	e := &Engine{Tools: tools.NewRegistry()}
 	var metrics ContextMetrics
 	e.OnContextMetrics = func(m ContextMetrics) { metrics = m }
-	e.providerToolView(ctx, view, e.resultRegistry(ctx).Schemas())
+	_, est := e.providerToolView(ctx, view, e.resultRegistry(ctx).Schemas())
+	require.Equal(t, est.Images, metrics.RequestTokens.Images)
 	require.Equal(t, 3*llm.EstimateImageTokens([]llm.GeneratedImage{img}), metrics.RequestTokens.Images)
 	require.GreaterOrEqual(t, metrics.InputTokens, metrics.RequestTokens.Images)
 	read := llm.ToolCall{ID: "read", Name: resultReadName, Args: json.RawMessage(`{"call_id":"0","image_index":0}`)}

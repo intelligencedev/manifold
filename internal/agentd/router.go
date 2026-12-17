@@ -105,8 +105,6 @@ func registerAgentRoutes(mux *http.ServeMux, a *app) {
 	// Under /api because the UI reads it through apiClient; the UI posts to
 	// /stt and /tts directly.
 	mux.HandleFunc("/api/tts/settings", a.ttsSettingsHandler())
-	mux.HandleFunc("/api/tts/born/prepare", a.bornPrepareHandler)
-	mux.HandleFunc("/api/tts/born", a.ttsBornHandler())
 }
 
 func registerMCPRoutes(mux *http.ServeMux, a *app) {

@@ -501,12 +501,12 @@ type DecisionsConfig struct {
 
 // TTSConfig holds text-to-speech specific configuration.
 type TTSConfig struct {
-	// Engine selects the TTS backend for the /tts route: "openai" (default),
-	// "supertonic" (a host-side Supertonic sidecar that streams raw PCM16), or
-	// "born" (in-process pure-Go Supertonic inference; requires ModelDir).
+	// Engine selects the TTS backend for the /tts route. Only "openai"
+	// (an external OpenAI-compatible HTTP speech service) is active; legacy
+	// "born" and "supertonic" values are tolerated on load for config
+	// compatibility.
 	Engine string `yaml:"engine" json:"engine"`
-	// ModelDir is the local Supertonic model directory (onnx/ + voice_styles/)
-	// used by the "born" engine.
+	// ModelDir is a retired legacy field retained for config compatibility.
 	ModelDir string `yaml:"modelDir" json:"modelDir"`
 	// BaseURL is the HTTP base for TTS requests. Requests will be POSTed to
 	// ${BaseURL}/audio/speech if set, so it should include the provider's
@@ -514,24 +514,21 @@ type TTSConfig struct {
 	BaseURL string `yaml:"baseURL" json:"baseURL"`
 	// APIKeySecret names a NamedSecret holding the Bearer token for BaseURL.
 	// The credential is referenced, never inlined, so it stays encrypted at rest
-	// instead of sitting in config.yaml. Local sidecars need none; a hosted
-	// provider rejects the call without one, and when this is empty a BaseURL on
-	// the same host as the orchestrator's provider borrows that provider's key.
+	// instead of sitting in config.yaml. Local speech services need none; a
+	// hosted provider rejects the call without one, and when this is empty a
+	// BaseURL on the same host as the orchestrator's provider borrows that
+	// provider's key.
 	APIKeySecret string `yaml:"apiKeySecret" json:"apiKeySecret"`
 	// Model is the default TTS model to use when creating speech.
 	Model string `yaml:"model" json:"model"`
-	// Voice is the voice name requested from the TTS endpoint. Preset ids
-	// (M1-M5, F1-F5) for supertonic/born; whatever roster the backend exposes
-	// for openai (e.g. "alloy", or "serena" on a self-hosted server).
+	// Voice is the voice name requested from the TTS endpoint (whatever roster
+	// the backend exposes, e.g. "alloy" or a self-hosted voice id).
 	Voice string `yaml:"voice" json:"voice"`
 	// Lang is the language code sent with each request (e.g. "en", "ko").
 	Lang string `yaml:"lang" json:"lang"`
-	// TotalSteps is the diffusion step count, 1-20. Higher is slower and
-	// cleaner. Read only by the born engine; OpenAI-compatible backends have no
-	// equivalent parameter and ignore it.
+	// TotalSteps is a retired legacy field retained for config compatibility.
 	TotalSteps int `yaml:"totalSteps" json:"totalSteps"`
-	// Speed is the playback rate multiplier, 0.7-1.6. Born engine only, same as
-	// TotalSteps.
+	// Speed is a retired legacy field retained for config compatibility.
 	Speed float64 `yaml:"speed" json:"speed"`
 	// DefaultEnabled turns voice output on for new chat conversations. Clients
 	// read it from GET /tts/settings; each conversation can still be toggled

@@ -346,29 +346,6 @@ func TestTTSHandler_RequestVoiceOverridesConfig(t *testing.T) {
 	require.Equal(t, "en", got["lang"])
 }
 
-// The born engine takes each control from the request when usable, else from
-// config. An out-of-range request value must fall through to the operator's
-// setting rather than to the engine's own default.
-func TestBornTTSOptions_FallsBackToConfig(t *testing.T) {
-	t.Parallel()
-
-	cfg := config.TTSConfig{Lang: "ko", TotalSteps: 7, Speed: 1.3}
-
-	opts := bornTTSOptions(ttsRequest{}, cfg)
-	require.Equal(t, "ko", opts.Lang)
-	require.Equal(t, 7, opts.TotalSteps)
-	require.InDelta(t, 1.3, opts.Speed, 1e-9)
-
-	opts = bornTTSOptions(ttsRequest{Lang: "en", TotalSteps: 3, Speed: 0.9}, cfg)
-	require.Equal(t, "en", opts.Lang)
-	require.Equal(t, 3, opts.TotalSteps)
-	require.InDelta(t, 0.9, opts.Speed, 1e-9)
-
-	opts = bornTTSOptions(ttsRequest{TotalSteps: 99, Speed: 42}, cfg)
-	require.Equal(t, 7, opts.TotalSteps, "an out-of-range request must not discard the configured value")
-	require.InDelta(t, 1.3, opts.Speed, 1e-9)
-}
-
 // The browser cannot infer whether new conversations should speak; it is the
 // one TTS setting the client reads back from the server.
 func TestTTSSettingsHandler_PublishesDefaultEnabled(t *testing.T) {

@@ -41,15 +41,17 @@ func (doc settingsDocument) validSpeech() bool {
 		}
 	}
 	if s := doc.Speech; s != nil {
-		if s.Engine != "born" && s.Engine != "openai" && s.Engine != "supertonic" ||
-			!validSpeechDestination(s.BaseURL, s.APIKeySecret, s.ModelDir) || len(s.Voice)+len(s.Model)+len(s.Lang) > 1024 ||
+		if s.Engine != "openai" ||
+			!validSpeechDestination(s.BaseURL, s.APIKeySecret, "") || len(s.Voice)+len(s.Model)+len(s.Lang) > 1024 ||
 			s.StreamChunking != "" && s.StreamChunking != ttsChunkPerMessage && s.StreamChunking != ttsChunkPerSentence {
 			return false
 		}
-		plain, err := json.Marshal(s.ExtraParams)
-		redacted, _ := json.Marshal(observability.RedactValue(s.ExtraParams))
-		if err != nil || !bytes.Equal(plain, redacted) {
-			return false
+		if len(s.ExtraParams) > 0 {
+			plain, err := json.Marshal(s.ExtraParams)
+			redacted, _ := json.Marshal(observability.RedactValue(s.ExtraParams))
+			if err != nil || !bytes.Equal(plain, redacted) {
+				return false
+			}
 		}
 	}
 	return true
@@ -73,6 +75,9 @@ func (a *app) saveSpeech(w http.ResponseWriter, r *http.Request, group string, p
 	if group == "tts" {
 		next.Speech = new(config.TTSConfig)
 		err = dec.Decode(next.Speech)
+		if err == nil && strings.TrimSpace(next.Speech.Engine) == "" {
+			next.Speech.Engine = "openai"
+		}
 	} else {
 		next.Transcription = new(config.STTConfig)
 		err = dec.Decode(next.Transcription)

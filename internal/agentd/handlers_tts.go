@@ -37,8 +37,6 @@ func (a *app) speechConfig() config.TTSConfig {
 }
 
 var (
-	errVoiceAssets    = errors.New("Check voice assets in Settings.")
-	errUnknownVoice   = errors.New("Choose an installed voice.")
 	errSpeechConfig   = errors.New("Check the endpoint and speech credential in Settings.")
 	errSpeechProvider = errors.New("Speech provider rejected the request.")
 )
@@ -76,10 +74,8 @@ func (a *app) ttsHandler() http.HandlerFunc {
 		switch err {
 		case errSpeechProvider:
 			http.Error(w, err.Error(), 502)
-		case errSpeechConfig, errVoiceAssets:
+		case errSpeechConfig:
 			http.Error(w, err.Error(), 503)
-		case errUnknownVoice:
-			http.Error(w, err.Error(), 422)
 		default:
 			stream.finish(ctx, err)
 		}
@@ -87,9 +83,6 @@ func (a *app) ttsHandler() http.HandlerFunc {
 }
 
 func (a *app) renderSpeech(ctx context.Context, user int64, req ttsRequest, speech config.TTSConfig, emit func(int, []byte) error) error {
-	if strings.EqualFold(strings.TrimSpace(speech.Engine), "born") {
-		return a.renderBorn(ctx, req, speech, emit)
-	}
 	backend, problem := a.ttsEndpoint(ctx, user, speech)
 	if problem != "" {
 		return errSpeechConfig

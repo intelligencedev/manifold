@@ -33,9 +33,9 @@ func TestDesktopSpeechRevision(t *testing.T) {
 	send(`{"settingsRevision":0,"configPatch":{"stt":{"engine":"openai","baseURL":"https://user:private-token@fixture.invalid"}}}`, 400)
 	send(`{"settingsRevision":0,"configPatch":{"tts":{"engine":"openai","extraParams":{"nested":{"api_key":"private-token"}}}}}`, 400)
 	send(`{"settingsRevision":0,"configPatch":{"tts":{},"stt":{}}}`, 400)
-	send(`{"settingsRevision":0,"configPatch":{"tts":{"engine":"born","modelDir":"../relative"}}}`, 400)
+	send(`{"settingsRevision":0,"configPatch":{"tts":{"engine":"born"}}}`, 400)
 	require.Zero(t, d.current.Revision)
-	const speech = `{"settingsRevision":0,"configPatch":{"tts":{"engine":"born","voice":"M2","extraParams":{"seed":42}}}}`
+	const speech = `{"settingsRevision":0,"configPatch":{"tts":{"engine":"openai","voice":"M2","extraParams":{"seed":42}}}}`
 	require.Contains(t, send(speech, 200), `"settingsRevision":1`)
 	send(speech, 200)
 	require.Equal(t, "M2", a.speechConfig().Voice)
@@ -64,10 +64,35 @@ func TestSpeechPublicationSyncFailure(t *testing.T) {
 		return nil
 	}
 	err := d.commitPreferences(0, func(doc *settingsDocument) {
-		doc.Speech = &config.TTSConfig{Engine: "born", ExtraParams: map[string]any{"seed": float64(5)}}
+		doc.Speech = &config.TTSConfig{Engine: "openai", ExtraParams: map[string]any{"seed": float64(5)}}
 	})
 	require.NoError(t, err)
 	fresh := &desktopSettings{dir: d.dir, keys: keys}
 	require.NoError(t, fresh.restore(&config.Config{}))
 	require.Equal(t, d.current, fresh.current)
+}
+
+func TestLegacyBornSpeechSettingsNormalizeOnLoad(t *testing.T) {
+	d, keys := profileFixture(t)
+	legacy := settingsDocument{
+		Version:     1,
+		Revision:    1,
+		BeforeSetup: true,
+		Speech: &config.TTSConfig{
+			Engine:     "born",
+			ModelDir:   "/tmp/old-supertonic",
+			Voice:      "M1",
+			TotalSteps: 6,
+			Speed:      1.1,
+		},
+	}
+	require.NoError(t, d.save(settingsName, legacy))
+	fresh := &desktopSettings{dir: d.dir, keys: keys}
+	var cfg config.Config
+	require.NoError(t, fresh.restore(&cfg))
+	require.Equal(t, "openai", cfg.TTS.Engine)
+	require.Empty(t, cfg.TTS.ModelDir)
+	require.Zero(t, cfg.TTS.TotalSteps)
+	require.Zero(t, cfg.TTS.Speed)
+	require.Equal(t, "M1", cfg.TTS.Voice)
 }

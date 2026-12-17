@@ -47,8 +47,6 @@ func (a *app) close() {
 	a.safariSessions.Close()
 	a.browserChat.Close()
 	a.chatTerminals.shutdown()
-	a.bornInstaller.close()
-	a.bornTTS.close()
 	a.moonshineSTT.close()
 	if a.mcpPool != nil {
 		a.mcpPool.Close()

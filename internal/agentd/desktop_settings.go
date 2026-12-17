@@ -146,6 +146,15 @@ func (d *desktopSettings) document(name string) (settingsDocument, error) {
 	if err != nil || !found {
 		return settingsDocument{}, err
 	}
+	// Built-in Supertonic / born TTS was removed in favor of an external
+	// OpenAI-compatible speech service. Normalize legacy saved engine values
+	// before validation so existing profiles keep loading cleanly.
+	if doc.Speech != nil && (doc.Speech.Engine == "" || doc.Speech.Engine == "born" || doc.Speech.Engine == "supertonic") {
+		doc.Speech.Engine = "openai"
+		doc.Speech.ModelDir = ""
+		doc.Speech.TotalSteps = 0
+		doc.Speech.Speed = 0
+	}
 	if doc.Version != 1 || doc.Revision == 0 || !doc.validExecution() || !doc.validImport() {
 		return settingsDocument{}, errSetupInvalid
 	}

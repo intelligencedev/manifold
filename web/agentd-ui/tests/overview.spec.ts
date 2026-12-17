@@ -231,6 +231,25 @@ describe("Overview", () => {
     vi.mocked(fetchEvents).mockImplementation(async () => pageFixture());
   });
 
+  it("applies the dashboard layout to every panel", async () => {
+    const wrapper = mount(OverviewView);
+    await flushPromises();
+    const scopeOf = (el: Element) =>
+      el.getAttributeNames().find((name) => name.startsWith("data-v-"));
+    const scope = scopeOf(wrapper.get(".dashboard").element);
+    expect(scope).toBeTruthy();
+    // Scoped layout rules reach a child panel only through its single root.
+    // A panel without the scope falls into one of twelve grid tracks.
+    const panels = wrapper.findAll(".dashboard > [data-panel]");
+    expect(panels.length).toBe(8);
+    for (const panel of panels) {
+      expect(
+        panel.element.hasAttribute(scope!),
+        panel.attributes("data-panel"),
+      ).toBe(true);
+    }
+  });
+
   it("ranks advisory items and keeps current health apart from history", async () => {
     const snapshot = snapshotFixture();
     snapshot.dropped = 4;

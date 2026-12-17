@@ -37,40 +37,41 @@
         {{ item }}
       </button>
     </nav>
+    <!-- One root, so the Overview grid's layout rules reach this panel. -->
+    <div v-if="panel" class="min-w-0" style="height: 30rem">
+      <AppActivityPanel
+        v-if="panel === 'App activity'"
+        :range="range"
+        :activity="snapshot?.lifecycle"
+        :host="snapshot?.host"
+        :readings="windowHealth()"
+        :partial="snapshot?.partial"
+        :message="snapshot ? '' : message"
+      />
+      <DiagnosticEvents
+        v-else-if="panel === 'Logs' || panel === 'Traces'"
+        :key="panel"
+        :range="range"
+        :mode="panel === 'Logs' ? 'logs' : 'calls'"
+      />
+      <AgentsPanel
+        v-else-if="panel === 'Specialists'"
+        :agents="specialists ?? []"
+        :message="
+          pending
+            ? 'Loading specialists…'
+            : !specialists
+              ? 'Specialists unavailable'
+              : ''
+        "
+      />
+      <MemoryMetricsPanel
+        v-else-if="panel === 'Memory metrics'"
+        :time-range="range"
+      />
+      <MemoryPanel v-else />
+    </div>
   </section>
-  <div v-if="panel" class="col-span-full min-w-0" style="height: 30rem">
-    <AppActivityPanel
-      v-if="panel === 'App activity'"
-      :range="range"
-      :activity="snapshot?.lifecycle"
-      :host="snapshot?.host"
-      :readings="windowHealth()"
-      :partial="snapshot?.partial"
-      :message="snapshot ? '' : message"
-    />
-    <DiagnosticEvents
-      v-else-if="panel === 'Logs' || panel === 'Traces'"
-      :key="panel"
-      :range="range"
-      :mode="panel === 'Logs' ? 'logs' : 'calls'"
-    />
-    <AgentsPanel
-      v-else-if="panel === 'Specialists'"
-      :agents="specialists ?? []"
-      :message="
-        pending
-          ? 'Loading specialists…'
-          : !specialists
-            ? 'Specialists unavailable'
-            : ''
-      "
-    />
-    <MemoryMetricsPanel
-      v-else-if="panel === 'Memory metrics'"
-      :time-range="range"
-    />
-    <MemoryPanel v-else />
-  </div>
 </template>
 <script setup lang="ts">
 import { computed, ref } from "vue";

@@ -24,6 +24,9 @@ type ServerHandlerDeps struct {
 	Register          func(context.Context, config.MCPServerConfig) error
 	Remove            func(string)
 	RefreshTools      func()
+	// Failures reports servers whose most recent registration failed,
+	// keyed by name. Their status is "error" instead of "connected".
+	Failures func() map[string]string
 }
 
 // ServerResponse is the redacted API representation of a configured MCP
@@ -126,6 +129,7 @@ func listServers(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps,
 	for _, server := range dbServers {
 		dbNames[server.Name] = true
 	}
+	failures := registrationFailures(deps)
 	out := make([]ServerResponse, 0, len(configServers)+len(dbServers))
 	for _, server := range configServers {
 		if dbNames[server.Name] {
@@ -142,10 +146,10 @@ func listServers(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps,
 			Origin:           server.Origin,
 			ProtocolVersion:  server.ProtocolVersion,
 			KeepAliveSeconds: server.KeepAliveSeconds,
-		}, "config", "connected"))
+		}, "config", liveStatus(server.Name, failures)))
 	}
 	for _, server := range dbServers {
-		status := "connected"
+		status := liveStatus(server.Name, failures)
 		if server.Disabled {
 			status = "disabled"
 		} else if server.URL != "" && server.OAuthAccessToken != "" && !server.OAuthExpiresAt.IsZero() && server.OAuthExpiresAt.Before(time.Now()) && server.OAuthRefreshToken == "" {
@@ -189,7 +193,7 @@ func saveServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, 
 		return
 	}
 	registerServer(r, deps, saved)
-	writeJSON(w, status, redactServer(saved, "db", savedServerStatus(saved)))
+	writeJSON(w, status, redactServer(saved, "db", savedServerStatus(saved, registrationFailures(deps))))
 }
 
 func deleteServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, userID int64, name string) {
@@ -279,9 +283,23 @@ func AwaitsOAuth(server persistence.MCPServer) bool {
 // savedServerStatus reports how a just-written server should appear to the
 // client. Reporting the literal "connected" made a disabled server — one the
 // API had deliberately declined to connect — come back as connected.
-func savedServerStatus(server persistence.MCPServer) string {
+func savedServerStatus(server persistence.MCPServer, failures map[string]string) string {
 	if server.Disabled {
 		return "disabled"
+	}
+	return liveStatus(server.Name, failures)
+}
+
+func registrationFailures(deps ServerHandlerDeps) map[string]string {
+	if deps.Failures == nil {
+		return nil
+	}
+	return deps.Failures()
+}
+
+func liveStatus(name string, failures map[string]string) string {
+	if _, failed := failures[name]; failed {
+		return "error"
 	}
 	return "connected"
 }
@@ -310,8 +328,9 @@ func registerServer(r *http.Request, deps ServerHandlerDeps, server persistence.
 		return
 	}
 	if err := deps.Register(r.Context(), cfg); err != nil {
+		// Registration replaced the previous tools, so the index still
+		// needs refreshing.
 		log.Warn().Str("event", "mcp.register.failed").Msg("MCP server registration failed.")
-		return
 	}
 	if deps.RefreshTools != nil {
 		deps.RefreshTools()

@@ -13,6 +13,7 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/agent/harness"
 	"manifold/internal/agent/memory"
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/persistence"
@@ -26,8 +27,8 @@ import (
 	"manifold/internal/workspaces"
 )
 
-func buildSpecialistTestRequest(name, systemPromptOverride, sessionID string, owner int64) chatEngineBuildRequest {
-	return chatEngineBuildRequest{
+func buildSpecialistTestRequest(name, systemPromptOverride, sessionID string, owner int64) chatpkg.BuildRequest {
+	return chatpkg.BuildRequest{
 		Name:                 name,
 		SystemPromptOverride: systemPromptOverride,
 		SessionID:            sessionID,
@@ -36,8 +37,8 @@ func buildSpecialistTestRequest(name, systemPromptOverride, sessionID string, ow
 	}
 }
 
-func buildTeamTestRequest(name, sessionID string, owner int64) chatEngineBuildRequest {
-	return chatEngineBuildRequest{
+func buildTeamTestRequest(name, sessionID string, owner int64) chatpkg.BuildRequest {
+	return chatpkg.BuildRequest{
 		Name:           name,
 		SessionID:      sessionID,
 		Owner:          owner,
@@ -45,8 +46,8 @@ func buildTeamTestRequest(name, sessionID string, owner int64) chatEngineBuildRe
 	}
 }
 
-func buildOrchestratorTestRequest(sessionID, systemPromptOverride string, owner int64, workspace *workspaces.Workspace) chatEngineBuildRequest {
-	return chatEngineBuildRequest{
+func buildOrchestratorTestRequest(sessionID, systemPromptOverride string, owner int64, workspace *workspaces.Workspace) chatpkg.BuildRequest {
+	return chatpkg.BuildRequest{
 		SystemPromptOverride: systemPromptOverride,
 		SessionID:            sessionID,
 		Owner:                owner,
@@ -113,19 +114,19 @@ func TestChatToolRegistryExposesInputRequestWhenAllowListIsNarrow(t *testing.T) 
 		baseToolRegistry: base,
 	}
 
-	reg := app.chatToolRegistry(true, []string{"run_cli"}, nil, nil)
+	reg := app.chatToolRegistry(true, []string{"run_cli"}, nil)
 	names := tools.SchemaNames(reg)
 	if !containsString(names, "request_info") {
 		t.Fatalf("expected request_info to be exposed, got %v", names)
 	}
 
-	disabled := app.chatToolRegistry(false, []string{"request_info"}, nil, nil)
+	disabled := app.chatToolRegistry(false, []string{"request_info"}, nil)
 	if containsString(tools.SchemaNames(disabled), "request_info") {
 		t.Fatal("did not expect request_info when tools are disabled")
 	}
 
 	requestInfoOff := false
-	withoutRequestInfo := app.chatToolRegistry(true, []string{"run_cli"}, nil, &requestInfoOff)
+	withoutRequestInfo := app.chatToolRegistry(true, []string{"run_cli"}, &requestInfoOff)
 	if containsString(tools.SchemaNames(withoutRequestInfo), "request_info") {
 		t.Fatal("did not expect request_info when requestInfoEnabled is false")
 	}
@@ -344,7 +345,7 @@ func TestBuildChatEnginesCarryHarnessConfig(t *testing.T) {
 		},
 	}
 	app.engine.HarnessEnabled = app.cfg.Harness.Enabled
-	app.engine.HarnessConfig = harnessRunConfig(app.cfg.Harness)
+	app.engine.HarnessConfig = chatpkg.HarnessRunConfig(app.cfg.Harness)
 
 	ctx := context.Background()
 	_, err := app.specStore.Upsert(ctx, 7, persistence.Specialist{
@@ -380,7 +381,7 @@ func TestBuildChatEnginesCarryHarnessConfig(t *testing.T) {
 	specialist := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", 7))
 	team := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-3", 9))
 
-	for name, result := range map[string]chatEngineBuildResult{
+	for name, result := range map[string]chatpkg.BuildResult{
 		"orchestrator": orchestrator,
 		"specialist":   specialist,
 		"team":         team,
@@ -419,7 +420,7 @@ func TestBuildChatEnginesApplyPerTargetHarnessOverrides(t *testing.T) {
 		TerminalTools: []string{"agent_response"},
 	}
 	app.engine.HarnessEnabled = app.cfg.Harness.Enabled
-	app.engine.HarnessConfig = harnessRunConfig(app.cfg.Harness)
+	app.engine.HarnessConfig = chatpkg.HarnessRunConfig(app.cfg.Harness)
 
 	ctx := context.Background()
 	override := &persistence.SpecialistHarness{
@@ -471,7 +472,7 @@ func TestBuildChatEnginesApplyPerTargetHarnessOverrides(t *testing.T) {
 	specialist := app.chatDeps().BuildSpecialist(ctx, buildSpecialistTestRequest("alpha", "", "sess-2", 7))
 	team := app.chatDeps().BuildTeam(ctx, buildTeamTestRequest("ops", "sess-3", 9))
 
-	for name, result := range map[string]chatEngineBuildResult{
+	for name, result := range map[string]chatpkg.BuildResult{
 		"orchestrator": orchestrator,
 		"specialist":   specialist,
 		"team":         team,
@@ -784,7 +785,7 @@ func TestBuildSpecialistChatEngineCanDisableSessionEvolvingMemory(t *testing.T) 
 	}
 	app.invalidateSpecialistsCache(ctx, 7)
 
-	result := app.chatDeps().BuildSpecialist(ctx, chatEngineBuildRequest{
+	result := app.chatDeps().BuildSpecialist(ctx, chatpkg.BuildRequest{
 		Name:      "alpha",
 		SessionID: "sess-42",
 		Owner:     7,

@@ -499,7 +499,7 @@ func applyChatImagePrompt(ctx, runCtx context.Context, req chatRunRequest, inher
 	return ctx
 }
 
-func applyBuildImagePrompt(ctx context.Context, build chatEngineBuildResult) context.Context {
+func applyBuildImagePrompt(ctx context.Context, build chatpkg.BuildResult) context.Context {
 	if !build.ImageGeneration && !build.VideoGeneration {
 		return ctx
 	}
@@ -584,7 +584,7 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 	if activityCollector != nil {
 		onTrace = activityCollector.Handle
 	}
-	a.attachChatEngineRuntime(chatEngineAttachConfig{
+	a.attachChatEngineRuntime(chatpkg.EngineAttachConfig{
 		Engine:             eng,
 		StreamWriter:       stream,
 		EmitThoughtSummary: opts.EmitThoughtSummary,
@@ -669,7 +669,7 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 	if req.EphemeralSession {
 		defer a.cleanupEphemeralChatSession(runCtx, userID, req.SessionID)
 	}
-	a.attachChatEngineRuntime(chatEngineAttachConfig{
+	a.attachChatEngineRuntime(chatpkg.EngineAttachConfig{
 		Engine: eng,
 		Capture: llmRequestCaptureConfig{
 			SessionID:           req.SessionID,

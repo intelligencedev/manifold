@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"context"
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/llm/budget"
 	"net/http"
 	"strconv"
@@ -318,7 +319,7 @@ func (a *app) debugMemoryTargetProvider(ctx context.Context, owner int64, sessio
 		MemorySettings: defaultChatMemoryRunSettings(),
 	})
 	if !ok {
-		build := a.chatDeps().BuildOrchestrator(ctx, chatEngineBuildRequest{
+		build := a.chatDeps().BuildOrchestrator(ctx, chatpkg.BuildRequest{
 			SessionID:      sessionID,
 			Owner:          owner,
 			MemorySettings: defaultChatMemoryRunSettings(),

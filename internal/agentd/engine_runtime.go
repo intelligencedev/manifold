@@ -9,6 +9,7 @@ import (
 	"manifold/internal/agent/memory/belief"
 	"manifold/internal/agent/memory/decision"
 	"manifold/internal/agent/memory/magma"
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/browser"
 	"manifold/internal/config"
 	"manifold/internal/embedding"
@@ -154,13 +155,13 @@ func (a *app) applyUserOrchestratorOverlay(ctx context.Context, eng *agent.Engin
 	}
 	sp = a.resolveSpecialistAPIKey(ctx, userID, sp)
 	a.applyUserOrchestratorLLM(eng, sp)
-	eng.Tools = a.chatToolRegistry(sp.EnableTools, sp.AllowTools, sp.AutoDiscover, sp.RequestInfoEnabled)
+	eng.Tools = a.chatToolRegistry(sp.EnableTools, sp.AllowTools, sp.RequestInfoEnabled)
 	if sp.Harness != nil {
-		harnessCfg := harnessOverrideConfig(a.cfg.Harness, harnessConfigFromPersist(sp.Harness))
+		harnessCfg := chatpkg.HarnessOverrideConfig(a.cfg.Harness, harnessConfigFromPersist(sp.Harness))
 		eng.HarnessEnabled = harnessCfg.Enabled
-		eng.HarnessConfig = harnessRunConfig(harnessCfg)
+		eng.HarnessConfig = chatpkg.HarnessRunConfig(harnessCfg)
 	}
-	eng.SkillStateConfig = skillStateRunConfig(a.cfg.SkillState)
+	eng.SkillStateConfig = chatpkg.SkillStateRunConfig(a.cfg.SkillState)
 	if sp.System != "" {
 		eng.System = a.composeSystemPromptForUserWithOverride(ctx, userID, sp.System)
 	}

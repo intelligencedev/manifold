@@ -15,6 +15,7 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/magma"
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/config"
 	"manifold/internal/durable"
 	"manifold/internal/embedding"
@@ -304,10 +305,10 @@ func (a *app) initEngine(cfg *config.Config, llm llmpkg.Provider, toolRegistry t
 		SummaryMaxSummaryChunkTokens: cfg.SummaryMaxSummaryChunkTokens,
 		SummaryInputTokenCeiling:     cfg.Summary.InputTokenCeiling,
 		SummaryPostCompactionPercent: cfg.Summary.PostCompactionPercent,
-		SummaryCallTimeout:           summaryCallTimeout(cfg),
+		SummaryCallTimeout:           chatpkg.SummaryCallTimeout(cfg),
 		HarnessEnabled:               cfg.Harness.Enabled,
-		HarnessConfig:                harnessRunConfig(cfg.Harness),
-		SkillStateConfig:             skillStateRunConfig(cfg.SkillState),
+		HarnessConfig:                chatpkg.HarnessRunConfig(cfg.Harness),
+		SkillStateConfig:             chatpkg.SkillStateRunConfig(cfg.SkillState),
 	}
 	a.engine.AttachTokenizer(llm, nil)
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/llm"
 	persist "manifold/internal/persistence"
 	"manifold/internal/pulse"
@@ -59,7 +60,7 @@ func (a *app) executeScopedRun(ctx context.Context, req chatRunRequest, targetNa
 	if build.Err != nil {
 		return "", build.Err
 	}
-	build = sanitizeImageGenerationBuild(build)
+	build = chatpkg.SanitizeImageGenerationBuild(build)
 
 	runID := a.runs.create(request.Prompt).ID
 	payload, err := a.executeInternalJSONChat(httpReq.Context(), chatExecutionRequest{
@@ -138,14 +139,14 @@ func (a *app) describePulseChatTarget(ctx context.Context, request chatRunReques
 	return descriptor
 }
 
-func pulseRunContext(runCtx context.Context, request chatRunRequest, build chatEngineBuildResult) context.Context {
+func pulseRunContext(runCtx context.Context, request chatRunRequest, build chatpkg.BuildResult) context.Context {
 	if request.ObjectiveID != "" {
 		runCtx = sandbox.WithObjectiveID(runCtx, request.ObjectiveID)
 	}
 	return applyBuildImagePrompt(runCtx, build)
 }
 
-func pulseJSONOptions(jsonOpts chatJSONOptions, build chatEngineBuildResult) chatJSONOptions {
+func pulseJSONOptions(jsonOpts chatJSONOptions, build chatpkg.BuildResult) chatJSONOptions {
 	if jsonOpts.StoreModel == "" {
 		jsonOpts.StoreModel = build.ModelLabel
 	}

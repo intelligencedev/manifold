@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"manifold/internal/agent"
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/fleet"
 	"manifold/internal/llm"
 	"manifold/internal/persistence/databases"
@@ -27,7 +28,7 @@ func TestAttachChatEngineRuntimeInstallsCaptureAndFleetCallbacks(t *testing.T) {
 	}
 
 	a := app{llmRequestStore: requestStore, fleetBus: bus}
-	a.attachChatEngineRuntime(chatEngineAttachConfig{
+	a.attachChatEngineRuntime(chatpkg.EngineAttachConfig{
 		Engine: eng,
 		Fleet: fleetCallbackRequest{
 			RunID:     "run-1",

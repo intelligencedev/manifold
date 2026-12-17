@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/playground"
 	"manifold/internal/playground/experiment"
 	"manifold/internal/playground/provider"
@@ -71,7 +72,7 @@ func (r *playgroundSpecialistRunner) RunTask(ctx context.Context, task worker.Ta
 		defer r.app.commitWorkspace(runCtx, workspace)
 	}
 
-	build := r.app.chatDeps().BuildSpecialist(runCtx, chatEngineBuildRequest{
+	build := r.app.chatDeps().BuildSpecialist(runCtx, chatpkg.BuildRequest{
 		Name:           execution.SpecialistName,
 		SessionID:      sessionID,
 		ProjectID:      task.ProjectID,
@@ -81,7 +82,7 @@ func (r *playgroundSpecialistRunner) RunTask(ctx context.Context, task worker.Ta
 	if build.Err != nil {
 		return provider.Response{}, build.Err
 	}
-	build = sanitizeImageGenerationBuild(build)
+	build = chatpkg.SanitizeImageGenerationBuild(build)
 	if build.Engine == nil {
 		return provider.Response{}, fmt.Errorf("playground specialist %q did not produce an engine", execution.SpecialistName)
 	}

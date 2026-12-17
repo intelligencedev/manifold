@@ -113,9 +113,12 @@ func (p *MCPServerPool) OnWorkspaceCheckout(ctx context.Context, userID int64, p
 	}
 
 	p.mu.RLock()
-	reg := p.toolRegistry
+	reg, closed := p.toolRegistry, p.closed
 	p.mu.RUnlock()
 
+	if closed {
+		return
+	}
 	if reg == nil {
 		log.Warn().Int64("userID", userID).Msg("mcp_pool_no_tool_registry_for_checkout_callback")
 		return
@@ -165,7 +168,7 @@ func (p *MCPServerPool) RegisterFromConfig(ctx context.Context, reg tools.Regist
 
 		// Track tool names for this server
 		p.mu.Lock()
-		p.sharedToolNames[srv.Name] = p.shared.toolNames[srv.Name]
+		p.sharedToolNames[srv.Name] = p.shared.ToolNames(srv.Name)
 		p.mu.Unlock()
 	}
 	return nil
@@ -207,7 +210,7 @@ func (p *MCPServerPool) RegisterPathDependentToolsForDiscovery(ctx context.Conte
 
 		// Track discovered tools for this server
 		p.mu.Lock()
-		if names, ok := discoveryMgr.toolNames[srv.Name]; ok {
+		if names := discoveryMgr.ToolNames(srv.Name); len(names) > 0 {
 			log.Info().Str("server", srv.Name).Int("tools", len(names)).Strs("toolNames", names).Msg("mcp_tools_discovered")
 		}
 		p.mu.Unlock()
@@ -264,7 +267,7 @@ func (p *MCPServerPool) EnsureUserSession(
 			continue
 		}
 		// Track registered tools
-		registeredTools = append(registeredTools, mgr.toolNames[srv.Name]...)
+		registeredTools = append(registeredTools, mgr.ToolNames(srv.Name)...)
 	}
 
 	p.perUser[userID] = &userMCPState{
@@ -381,6 +384,13 @@ func (p *MCPServerPool) Close() {
 		defer p.sharedMu.Unlock()
 		p.shared.Close()
 	})
+}
+
+// Failures reports the shared servers whose most recent registration failed.
+func (p *MCPServerPool) Failures() map[string]string {
+	p.sharedMu.Lock()
+	defer p.sharedMu.Unlock()
+	return p.shared.Failures()
 }
 
 // reapIdleSessions removes user sessions that haven't been accessed within maxIdle.

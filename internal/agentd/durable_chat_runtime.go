@@ -134,7 +134,7 @@ func (a *app) configureDurableChatEngine(task durable.Task, prepared durableChat
 	if activityCollector != nil {
 		onTrace = activityCollector.Handle
 	}
-	a.attachChatEngineRuntime(chatEngineAttachConfig{
+	a.attachChatEngineRuntime(chatpkg.EngineAttachConfig{
 		Engine:             prepared.exec.Engine,
 		StreamWriter:       writer,
 		EmitThoughtSummary: prepared.streamOpts.EmitThoughtSummary,
@@ -348,20 +348,20 @@ func (a *app) durableChatDescriptor(params durableChatTaskParams, prepared durab
 	return descriptor
 }
 
-func durableChatBuild(prepared durableChatPreparedRequest, descriptor chatTargetDescriptor) (chatEngineBuildResult, context.Context, error) {
+func durableChatBuild(prepared durableChatPreparedRequest, descriptor chatTargetDescriptor) (chatpkg.BuildResult, context.Context, error) {
 	if descriptor.RunContext == nil {
 		descriptor.RunContext = prepared.runCtx
 	}
 	build := descriptor.Build(descriptor.RunContext)
 	if build.Err != nil {
-		return chatEngineBuildResult{}, nil, build.Err
+		return chatpkg.BuildResult{}, nil, build.Err
 	}
-	build = sanitizeImageGenerationBuild(build)
+	build = chatpkg.SanitizeImageGenerationBuild(build)
 	runCtx := chatTargetRunContext(descriptor.RunContext, prepared.runCtx, prepared.req.ObjectiveID, build)
 	return build, runCtx, nil
 }
 
-func (a *app) loadDurableChatHistory(ctx context.Context, prepared durableChatPreparedRequest, build *chatEngineBuildResult) ([]llm.Message, *memory.SummaryResult, error) {
+func (a *app) loadDurableChatHistory(ctx context.Context, prepared durableChatPreparedRequest, build *chatpkg.BuildResult) ([]llm.Message, *memory.SummaryResult, error) {
 	history, summary, err := a.prepareChatHistoryForBuild(ctx, prepared.userID, prepared.req.SessionID, build, prepared.req.Prompt, true)
 	if err != nil {
 		if err == persist.ErrForbidden {

@@ -8,6 +8,7 @@ import (
 
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/persistence"
@@ -23,8 +24,8 @@ func TestDispatchBuiltChatTargetMapsNotFoundBuildError(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
 	rec := httptest.NewRecorder()
 
-	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDescriptor{Build: func(context.Context) chatEngineBuildResult {
-		return chatEngineBuildResult{StatusCode: http.StatusNotFound, Err: context.Canceled}
+	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDescriptor{Build: func(context.Context) chatpkg.BuildResult {
+		return chatpkg.BuildResult{StatusCode: http.StatusNotFound, Err: context.Canceled}
 	},
 		NotFoundMessage:      "specialist not found",
 		InternalErrorMessage: "specialist registry unavailable",
@@ -57,8 +58,8 @@ func TestDispatchBuiltChatTargetMapsInternalBuildError(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
 	rec := httptest.NewRecorder()
 
-	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDescriptor{Build: func(context.Context) chatEngineBuildResult {
-		return chatEngineBuildResult{StatusCode: http.StatusInternalServerError, Err: context.Canceled}
+	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDescriptor{Build: func(context.Context) chatpkg.BuildResult {
+		return chatpkg.BuildResult{StatusCode: http.StatusInternalServerError, Err: context.Canceled}
 	},
 		NotFoundMessage:      "team not found",
 		InternalErrorMessage: "failed to load team",
@@ -178,8 +179,8 @@ func TestDispatchBuiltChatTargetUsesBuiltProviderForHistory(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/agent/run", nil)
 	rec := httptest.NewRecorder()
 
-	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDescriptor{Build: func(context.Context) chatEngineBuildResult {
-		return chatEngineBuildResult{
+	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDescriptor{Build: func(context.Context) chatpkg.BuildResult {
+		return chatpkg.BuildResult{
 			Engine:     &agent.Engine{LLM: provider, Tools: tools.NewRegistry(), MaxSteps: 1},
 			ModelLabel: "test-model",
 		}

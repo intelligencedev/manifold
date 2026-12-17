@@ -1,21 +1,12 @@
 package agentd
 
 import (
-	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/tools"
 	tooldiscovery "manifold/internal/tools/discovery"
 	inputrequesttool "manifold/internal/tools/inputrequest"
 )
-
-type chatEngineBuildResult = chatpkg.BuildResult
-
-type chatEngineBuildRequest = chatpkg.BuildRequest
-
-func sanitizeImageGenerationBuild(build chatEngineBuildResult) chatEngineBuildResult {
-	return chatpkg.SanitizeImageGenerationBuild(build)
-}
 
 func (a *app) resolveRequestInfoEnabled(requestInfoEnabled *bool) bool {
 	if requestInfoEnabled != nil {
@@ -28,7 +19,7 @@ func (a *app) chatSummaryContextSize(configured int, model string) int {
 	return llm.ResolveContextWindow(model, firstPositiveInt(configured, a.cfg.Summary.ContextWindowTokens, a.cfg.SummaryContextWindowTokens))
 }
 
-func (a *app) chatToolRegistry(enableTools bool, allowTools []string, _ *bool, requestInfoEnabled *bool) tools.Registry {
+func (a *app) chatToolRegistry(enableTools bool, allowTools []string, requestInfoEnabled *bool) tools.Registry {
 	return agentToolRegistry(a.baseToolRegistry, a.toolIndex, enableTools, allowTools, a.cfg.MaxDiscoveredTools, a.resolveRequestInfoEnabled(requestInfoEnabled))
 }
 

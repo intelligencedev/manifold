@@ -10,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	chatpkg "manifold/internal/agentd/chat"
 	specialistsapi "manifold/internal/agentd/specialistsapi"
 	"manifold/internal/config"
 	"manifold/internal/defaultprompt"
@@ -436,7 +437,7 @@ func (a *app) configureOrchestrator(ctx context.Context, sp persist.Specialist, 
 	a.engine.LLM = llm
 	a.engine.Model = a.orchestratorModel(provider, sp.Model)
 	a.engine.HarnessEnabled = a.cfg.Harness.Enabled
-	a.engine.HarnessConfig = harnessRunConfig(a.cfg.Harness)
+	a.engine.HarnessConfig = chatpkg.HarnessRunConfig(a.cfg.Harness)
 
 	a.refreshOrchestratorToolRegistry()
 	a.engine.Tools = a.toolRegistry

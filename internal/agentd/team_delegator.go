@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"manifold/internal/agent"
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/observability"
 )
 
@@ -42,7 +43,7 @@ func (a *app) RunTeam(ctx context.Context, req agent.TeamDelegateRequest, tracer
 		EvolvingMemoryEnabled: memoryEnabled,
 		BeliefMemoryEnabled:   memoryEnabled,
 	}
-	build := a.chatDeps().BuildTeam(ctx, chatEngineBuildRequest{
+	build := a.chatDeps().BuildTeam(ctx, chatpkg.BuildRequest{
 		Name:           teamName,
 		SessionID:      req.SessionID,
 		ProjectID:      req.ProjectID,

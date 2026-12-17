@@ -34,7 +34,7 @@ func TestAgentDiscoveryPolicy(t *testing.T) {
 			reg, index := applyToolDiscoveryPolicy(cfg, base, spec)
 			a := &app{cfg: cfg, baseToolRegistry: base, toolIndex: index}
 			a.refreshOrchestratorToolRegistry()
-			views := map[string]tools.Registry{"startup": reg, "reload": a.toolRegistry, "chat": a.chatToolRegistry(tc.enable, tc.allow, nil, nil)}
+			views := map[string]tools.Registry{"startup": reg, "reload": a.toolRegistry, "chat": a.chatToolRegistry(tc.enable, tc.allow, nil)}
 			if tc.enable {
 				child, ok := spec.Get("researcher")
 				require.True(t, ok)

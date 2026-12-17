@@ -30,12 +30,11 @@ type agentRouteFixture struct {
 
 const fixtureProviderKey = "sk-fixture-provider-key"
 
-func newAgentRouteFixture(t *testing.T, auth bool) agentRouteFixture {
+func newAgentRouteFixture(t *testing.T) agentRouteFixture {
 	t.Helper()
 	ctx := t.Context()
 	cfg := &config.Config{
 		EnableTools: true,
-		Auth:        config.AuthConfig{Enabled: auth},
 		LLMClient: config.LLMClientConfig{
 			Provider: "openai",
 			OpenAI:   config.OpenAIConfig{Model: "gpt-fixture", BaseURL: "https://llm.invalid/v1", APIKey: fixtureProviderKey},
@@ -77,7 +76,7 @@ func newAgentRouteFixture(t *testing.T, auth bool) agentRouteFixture {
 
 func TestSpecialistRoutesStatusAndErrorBodies(t *testing.T) {
 	t.Parallel()
-	f := newAgentRouteFixture(t, false)
+	f := newAgentRouteFixture(t)
 	const list = "/api/specialists"
 	big := `{"name":"` + strings.Repeat("x", 1<<20) + `"}`
 	methodNotAllowed := routeWant{http.StatusMethodNotAllowed, plainText, "method not allowed\n"}
@@ -140,7 +139,7 @@ func TestSpecialistRoutesStatusAndErrorBodies(t *testing.T) {
 
 func TestSpecialistRoutesBodies(t *testing.T) {
 	t.Parallel()
-	f := newAgentRouteFixture(t, false)
+	f := newAgentRouteFixture(t)
 
 	t.Run("the list starts with the orchestrator and holds only the owner's specialists", func(t *testing.T) {
 		response := routeCall(f.router, http.MethodGet, "/api/specialists", "")
@@ -195,7 +194,7 @@ func TestSpecialistRoutesWrites(t *testing.T) {
 
 	t.Run("create answers 201 with the saved specialist", func(t *testing.T) {
 		t.Parallel()
-		f := newAgentRouteFixture(t, false)
+		f := newAgentRouteFixture(t)
 		response := routeCall(f.router, http.MethodPost, "/api/specialists", `{"name":"gamma","model":"gpt-gamma","userId":7,"apiKey":"sk-gamma-key","teams":["ops"]}`)
 		assertRoute(t, response, routeWant{status: http.StatusCreated, contentType: jsonType})
 		got := decodeBody[persistence.Specialist](t, response.Body.String())
@@ -212,7 +211,7 @@ func TestSpecialistRoutesWrites(t *testing.T) {
 
 	t.Run("update names the specialist from the path", func(t *testing.T) {
 		t.Parallel()
-		f := newAgentRouteFixture(t, false)
+		f := newAgentRouteFixture(t)
 		response := routeCall(f.router, http.MethodPut, "/api/specialists/beta", `{"name":"renamed","model":"gpt-beta-2"}`)
 		assertRoute(t, response, routeWant{status: http.StatusOK, contentType: jsonType})
 		got := decodeBody[persistence.Specialist](t, response.Body.String())
@@ -222,7 +221,7 @@ func TestSpecialistRoutesWrites(t *testing.T) {
 
 	t.Run("delete answers 204 with no body, also for a name that does not exist", func(t *testing.T) {
 		t.Parallel()
-		f := newAgentRouteFixture(t, false)
+		f := newAgentRouteFixture(t)
 		for _, name := range []string{"beta", "missing", "foreign"} {
 			response := routeCall(f.router, http.MethodDelete, "/api/specialists/"+name, "")
 			assertRoute(t, response, routeWant{status: http.StatusNoContent})
@@ -238,18 +237,4 @@ func TestSpecialistRoutesWrites(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"alpha"}, team.Members, "a deleted specialist leaves its teams")
 	})
-}
-
-// With account sign-in configured (kept until P02) a request that carries no
-// account is challenged before the method or the path is looked at.
-func TestSpecialistRoutesChallengeWithoutAccount(t *testing.T) {
-	t.Parallel()
-	f := newAgentRouteFixture(t, true)
-	for _, path := range []string{"/api/specialists", "/api/specialists/", "/api/specialists/alpha", "/api/specialists/defaults", "/api/status"} {
-		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-			response := routeCall(f.router, method, path, "")
-			assertRoute(t, response, routeWant{http.StatusUnauthorized, plainText, "unauthorized\n"})
-			assert.Equal(t, `Bearer realm="sio"`, response.Header().Get("WWW-Authenticate"), "%s %s", method, path)
-		}
-	}
 }

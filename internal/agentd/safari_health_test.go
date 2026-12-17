@@ -41,6 +41,4 @@ func TestDesktopSafariHealth(t *testing.T) {
 	} else {
 		require.JSONEq(t, `{"status":"unsupported"}`, check())
 	}
-	a.cfg.Auth.Enabled = true
-	call("test", "POST", "1", "", "", 403)
 }

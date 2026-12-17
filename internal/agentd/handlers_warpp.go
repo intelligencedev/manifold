@@ -52,9 +52,6 @@ type warppCatalogResponse struct {
 func (a *app) requireWarppUser(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	userID, err := a.requireUserID(r)
 	if err != nil {
-		if a.cfg != nil && a.cfg.Auth.Enabled {
-			w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-		}
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return 0, false
 	}

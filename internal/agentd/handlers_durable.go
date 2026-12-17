@@ -10,17 +10,12 @@ import (
 	"manifold/internal/durable"
 )
 
-// authorizeOwner names the account a private route acts for. When it cannot,
-// it answers 401, with a sign-in challenge while account sign-in is still
-// configured, and reports false. Resource adapters receive it as Authorize so
-// that this policy has one owner.
+// authorizeOwner names the owner a private route acts for: the local owner.
+// Resource adapters receive it as Authorize so that this policy has one owner.
 func (a *app) authorizeOwner(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	userID, err := a.requireUserID(r)
 	if err == nil {
 		return userID, true
-	}
-	if a.cfg.Auth.Enabled {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="sio"`)
 	}
 	http.Error(w, "unauthorized", http.StatusUnauthorized)
 	return 0, false

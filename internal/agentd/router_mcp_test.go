@@ -57,16 +57,3 @@ func TestMCPRoutesOwnerAndRedaction(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, found)
 }
-
-func TestMCPRoutesChallenge(t *testing.T) {
-	t.Parallel()
-	router := desktopRouter(t, &app{cfg: &config.Config{Auth: config.AuthConfig{Enabled: true}}, singleUser: true})
-	for _, path := range []string{"/api/mcp/servers", "/api/mcp/servers/", "/api/mcp/servers/tools", "/api/mcp/servers/validate"} {
-		got := routeCall(router, http.MethodPost, path, "{")
-		assertRoute(t, got, routeWant{401, plainText, "unauthorized\n"})
-		assert.Equal(t, `Bearer realm="sio"`, got.Header().Get("WWW-Authenticate"), path)
-	}
-	start := routeCall(router, http.MethodPost, "/api/mcp/oauth/start", "{")
-	assertRoute(t, start, routeWant{401, plainText, "unauthorized\n"})
-	assert.Empty(t, start.Header().Get("WWW-Authenticate"))
-}

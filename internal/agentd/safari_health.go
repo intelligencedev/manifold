@@ -14,7 +14,7 @@ func (a *app) safariHealthCheck(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
-	if !desktopauth.Verified(r) || r.Header.Get("X-Manifold-Browser") != "1" || r.Header.Get("Sec-Fetch-Site") == "cross-site" || a.cfg.Auth.Enabled {
+	if !desktopauth.Verified(r) || r.Header.Get("X-Manifold-Browser") != "1" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		w.WriteHeader(403)
 		return
 	}

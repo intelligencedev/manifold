@@ -12,7 +12,6 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"manifold/internal/auth"
 	persist "manifold/internal/persistence"
 	"manifold/internal/projects"
 	"manifold/internal/workspaces"
@@ -436,15 +435,8 @@ func (a *app) handleProjectMove(w http.ResponseWriter, r *http.Request, userID i
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a *app) resolveProjectsUser(r *http.Request) (int64, bool, error) {
-	if !a.cfg.Auth.Enabled {
-		return 0, true, nil
-	}
-	u, ok := auth.CurrentUser(r.Context())
-	if !ok || u == nil {
-		return 0, false, errors.New("unauthorized")
-	}
-	// RBAC: Admins are treated like regular users for projects; no cross-user access.
-	// Always scope to the current user's own projects, ignoring any userId overrides.
-	return u.ID, true, nil
+// resolveProjectsUser scopes project routes to the local owner, ignoring any
+// userId override in the request.
+func (a *app) resolveProjectsUser(*http.Request) (int64, bool, error) {
+	return systemUserID, true, nil
 }

@@ -381,19 +381,3 @@ func TestDurableRoutesWithoutBackend(t *testing.T) {
 		}
 	}
 }
-
-// With account sign-in configured (kept until P02) a request that carries no
-// account is challenged before the method or the path is looked at.
-func TestDurableRoutesChallengeWithoutAccount(t *testing.T) {
-	t.Parallel()
-	f := newDurableRouteFixture(t)
-	f.app = &app{cfg: &config.Config{Auth: config.AuthConfig{Enabled: true}}, durableStore: f.store, durableClient: durable.NewClient(f.store)}
-	router := desktopRouter(t, f.app)
-	for _, path := range []string{"/api/durable/tasks", "/api/durable/tasks/", "/api/durable/tasks/" + f.queued, "/api/durable/tasks/" + f.queued + "/events", "/api/durable/tasks/" + f.queued + "/cancel", "/api/durable/events", "/api/durable/queues"} {
-		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-			response := routeCall(router, method, path, "")
-			assertRoute(t, response, routeWant{http.StatusUnauthorized, plainText, "unauthorized\n"})
-			assert.Equal(t, `Bearer realm="sio"`, response.Header().Get("WWW-Authenticate"), "%s %s", method, path)
-		}
-	}
-}

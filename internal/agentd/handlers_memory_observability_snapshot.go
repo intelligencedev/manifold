@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"manifold/internal/agent/memory/magma"
-	"manifold/internal/auth"
 )
 
 type memoryObservabilityFilter struct {
@@ -22,14 +21,8 @@ type memoryObservabilityFilter struct {
 }
 
 func (a *app) memoryObservabilityFilter(r *http.Request) memoryObservabilityFilter {
-	tenant := strings.TrimSpace(r.URL.Query().Get("tenant"))
-	if a == nil || a.cfg == nil || !a.cfg.Auth.Enabled {
-		tenant = fmt.Sprintf("user:%d", systemUserID)
-	} else if tenant == "" {
-		if uid, err := a.memoryObservabilityUserID(r); err == nil && uid > 0 {
-			tenant = fmt.Sprintf("user:%d", uid)
-		}
-	}
+	// The local owner's memory only; a requested tenant is ignored.
+	tenant := fmt.Sprintf("user:%d", systemUserID)
 	return memoryObservabilityFilter{
 		Tenant:    tenant,
 		SessionID: strings.TrimSpace(r.URL.Query().Get("sessionId")),
@@ -151,17 +144,8 @@ func (a *app) memoryObservabilityMetrics(r *http.Request, uid int64, window time
 	return memoryMetricsSnapshot{}, 0, "none"
 }
 
-func (a *app) memoryObservabilityUserID(r *http.Request) (int64, error) {
-	if a.cfg != nil && a.cfg.Auth.Enabled {
-		u, ok := auth.CurrentUser(r.Context())
-		if !ok {
-			return 0, fmt.Errorf("unauthorized")
-		}
-		return u.ID, nil
-	}
-	if value := parseIntQuery(r, "user_id"); !a.singleUser && value > 0 {
-		return int64(value), nil
-	}
+// memoryObservabilityUserID names the local owner; a user_id query is ignored.
+func (a *app) memoryObservabilityUserID(*http.Request) (int64, error) {
 	return systemUserID, nil
 }
 

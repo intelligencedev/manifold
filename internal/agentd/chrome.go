@@ -18,7 +18,7 @@ import (
 func (a *app) chromeAccess(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	if !desktopauth.Verified(r) || a.cfg.Auth.Enabled || r.Header.Get("Sec-Fetch-Site") == "cross-site" || r.Header.Get("X-Manifold-Browser") != "1" {
+	if !desktopauth.Verified(r) || r.Header.Get("Sec-Fetch-Site") == "cross-site" || r.Header.Get("X-Manifold-Browser") != "1" {
 		w.WriteHeader(403)
 		return false
 	}

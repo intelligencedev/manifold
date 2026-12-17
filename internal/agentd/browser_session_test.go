@@ -61,8 +61,6 @@ func TestBrowserSessionConsent(t *testing.T) {
 	require.Equal(t, 200, patch(prefs))
 	require.Equal(t, 409, patch(prefs))
 	require.Equal(t, 403, call("POST", grant, "1"))
-	a.cfg.Auth.Enabled = true
-	require.Equal(t, 401, call("POST", grant, "1"))
 }
 
 func TestBrowserGrantEndsWhenMovingBetweenSavedProjects(t *testing.T) {

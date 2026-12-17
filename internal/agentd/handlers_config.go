@@ -236,26 +236,10 @@ func (a *app) agentdConfigHandler() http.HandlerFunc {
 }
 
 func (a *app) handleGetAgentdConfig(w http.ResponseWriter, r *http.Request) {
-	// Auth gate if enabled
-	if a.cfg.Auth.Enabled {
-		if _, err := a.requireUserID(r); err != nil {
-			w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-	}
 	writeJSON(w, http.StatusOK, a.currentAgentdSettings())
 }
 
 func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
-	// Auth gate if enabled
-	if a.cfg.Auth.Enabled {
-		if _, err := a.requireUserID(r); err != nil {
-			w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)

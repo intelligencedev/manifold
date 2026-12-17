@@ -18,7 +18,7 @@ func TestDesktopOwnerIgnoresAccountOverrides(t *testing.T) {
 		desktop               bool
 		queryOwner, bodyOwner int64
 	}{
-		{"desktop", true, 0, 0}, {"legacy", false, 41, 72},
+		{"desktop", true, 0, 0}, {"without desktop flag", false, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := &app{cfg: &config.Config{}, singleUser: tc.desktop}

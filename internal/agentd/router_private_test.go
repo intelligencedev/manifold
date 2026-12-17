@@ -174,17 +174,12 @@ func TestDesktopRouterProjectScope(t *testing.T) {
 
 func TestDesktopRouterMemoryAccess(t *testing.T) {
 	t.Parallel()
-	for _, auth := range []bool{false, true} {
-		router := desktopRouter(t, &app{cfg: &config.Config{Auth: config.AuthConfig{Enabled: auth}}, singleUser: true})
-		for _, path := range []string{"/api/observability/memory", "/api/observability/memory/"} {
-			got := routeCall(router, http.MethodGet, path, "")
-			if auth {
-				assertRoute(t, got, routeWant{401, plainText, "unauthorized\n"})
-				assert.Equal(t, `Bearer realm="sio"`, got.Header().Get("WWW-Authenticate"))
-				continue
-			}
-			assertRoute(t, got, routeWant{status: 200, contentType: jsonType})
-			assert.Contains(t, got.Body.String(), "/api/observability/memory/graph")
-		}
+	router := desktopRouter(t, &app{cfg: &config.Config{}, singleUser: true})
+	for _, path := range []string{"/api/observability/memory", "/api/observability/memory/"} {
+		got := routeCall(router, http.MethodGet, path, "")
+		assertRoute(t, got, routeWant{status: 200, contentType: jsonType})
+		assert.Contains(t, got.Body.String(), "/api/observability/memory/graph")
+		assert.Empty(t, got.Header().Get("WWW-Authenticate"))
 	}
+	assert.Equal(t, http.StatusUnauthorized, routeCall(router, http.MethodGet, "/api/observability/memory", "", withoutToken).Code)
 }

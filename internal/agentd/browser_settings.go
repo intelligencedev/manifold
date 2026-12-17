@@ -30,7 +30,7 @@ func (a *app) browserSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	managed := a.cfg.Browser.AllowsRoute("headless")
 	chrome := a.cfg.Browser.AllowsRoute("chrome") && a.chromeBrowser != nil
-	if chrome && (!desktopauth.Verified(r) || a.cfg.Auth.Enabled || r.Header.Get("X-Manifold-Browser") != "1") {
+	if chrome && (!desktopauth.Verified(r) || r.Header.Get("X-Manifold-Browser") != "1") {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}

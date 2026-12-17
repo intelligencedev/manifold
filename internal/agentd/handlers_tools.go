@@ -11,7 +11,6 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"manifold/internal/auth"
 	llmpkg "manifold/internal/llm"
 	"manifold/internal/observability"
 )
@@ -59,16 +58,6 @@ type memoryMetricsResponse struct {
 
 func (a *app) metricsTokensHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var uid int64 = systemUserID
-		if a.cfg.Auth.Enabled {
-			u, ok := auth.CurrentUser(r.Context())
-			if !ok {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-			uid = u.ID
-		}
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -101,11 +90,7 @@ func (a *app) metricsTokensHandler() http.HandlerFunc {
 				chWindow time.Duration
 				err      error
 			)
-			if a.cfg.Auth.Enabled {
-				totals, chWindow, err = provider.TokenTotalsForUser(r.Context(), uid, window)
-			} else {
-				totals, chWindow, err = provider.TokenTotals(r.Context(), window)
-			}
+			totals, chWindow, err = provider.TokenTotals(r.Context(), window)
 			if err != nil {
 				log.Warn().Err(err).Msg("token metrics query failed")
 				continue
@@ -129,15 +114,6 @@ func (a *app) metricsTokensHandler() http.HandlerFunc {
 func (a *app) metricsMemoryHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var uid int64 = systemUserID
-		if a.cfg.Auth.Enabled {
-			u, ok := auth.CurrentUser(r.Context())
-			if !ok {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-			uid = u.ID
-		}
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -190,16 +166,6 @@ func (a *app) metricsMemoryHandler() http.HandlerFunc {
 
 func (a *app) metricsTracesHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var uid int64 = systemUserID
-		if a.cfg.Auth.Enabled {
-			u, ok := auth.CurrentUser(r.Context())
-			if !ok {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-			uid = u.ID
-		}
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -225,11 +191,7 @@ func (a *app) metricsTracesHandler() http.HandlerFunc {
 				chWindow time.Duration
 				err      error
 			)
-			if a.cfg.Auth.Enabled {
-				chTraces, chWindow, err = provider.TracesForUser(r.Context(), uid, window, limit)
-			} else {
-				chTraces, chWindow, err = provider.Traces(r.Context(), window, limit)
-			}
+			chTraces, chWindow, err = provider.Traces(r.Context(), window, limit)
 			if err != nil {
 				log.Warn().Err(err).Msg("trace metrics query failed")
 				continue
@@ -258,14 +220,6 @@ func (a *app) metricsTracesHandler() http.HandlerFunc {
 func (a *app) metricsLogsHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if a.cfg.Auth.Enabled {
-			_, ok := auth.CurrentUser(r.Context())
-			if !ok {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-		}
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -320,14 +274,6 @@ func (a *app) metricsLogsHandler() http.HandlerFunc {
 func (a *app) metricsLogDetailHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if a.cfg.Auth.Enabled {
-			_, ok := auth.CurrentUser(r.Context())
-			if !ok {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-		}
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -465,13 +411,6 @@ func parseLimitParam(r *http.Request, defaultValue int) int {
 
 func (a *app) toolsCatalogHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if a.cfg.Auth.Enabled {
-			if _, ok := auth.CurrentUser(r.Context()); !ok {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-		}
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return

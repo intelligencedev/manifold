@@ -7,6 +7,7 @@ import (
 	"manifold/internal/config"
 	"manifold/internal/desktopauth"
 	"manifold/internal/observability"
+	"manifold/internal/speechmodels"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -35,8 +36,13 @@ func validCredentialDestination(base, secret string) bool {
 
 func (doc settingsDocument) validSpeech() bool {
 	if s := doc.Transcription; s != nil {
-		if s.Engine != "moonshine" && s.Engine != "openai" || !validSpeechDestination(s.BaseURL, s.APIKeySecret, s.ModelDir) ||
-			s.Engine == "moonshine" && s.ModelDir == "" || len(s.Model) > 256 {
+		if s.Engine != "moonshine" && s.Engine != "openai" || !validSpeechDestination(s.BaseURL, s.APIKeySecret, s.ModelDir) || len(s.Model) > 256 {
+			return false
+		}
+		// Moonshine runs on the device: either an app-managed model, chosen
+		// by ID, or a folder saved before models were managed. Saved profiles
+		// are validated on load, so this rule may only ever be relaxed.
+		if _, managed := speechmodels.Lookup(s.Model); s.Engine == "moonshine" && s.ModelDir == "" && !managed {
 			return false
 		}
 	}

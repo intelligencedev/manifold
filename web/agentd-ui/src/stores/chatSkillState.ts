@@ -1,4 +1,4 @@
-import type { ChatStreamEvent } from "@/api/chatStream";
+import type { ChatSkillStateEvent } from "@/api/chatEvents";
 import type {
   ChatSkillStateDiagnostic,
   ChatSkillStateStep,
@@ -30,7 +30,7 @@ function diagnosticsFromEvent(value: unknown): ChatSkillStateDiagnostic[] {
 
 /** Decodes a `skill_state` stream event into one execution-state transition. */
 export function skillStateStepFromEvent(
-  event: ChatStreamEvent,
+  event: ChatSkillStateEvent,
 ): ChatSkillStateStep | null {
   if (typeof event.step !== "number") return null;
   return {

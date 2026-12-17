@@ -1,4 +1,4 @@
-import type { ChatStreamEvent } from "@/api/chat";
+import type { ChatAgentTraceEvent } from "@/api/chatEvents";
 import type { AgentThread, AgentTraceEntry } from "@/types/chat";
 import {
   agentToolEntry,
@@ -16,7 +16,7 @@ import { createId } from "@/utils/uuid";
 
 export function handleAgentTraceEvent(
   state: ChatStoreState,
-  event: ChatStreamEvent,
+  event: ChatAgentTraceEvent,
   sessionId: string,
   assistantId: string,
 ) {
@@ -185,7 +185,7 @@ export function handleAgentTraceEvent(
 
 function handleDirectAgentTraceEvent(
   state: ChatStoreState,
-  event: ChatStreamEvent,
+  event: ChatAgentTraceEvent,
   sessionId: string,
   assistantId: string,
   values: {
@@ -286,7 +286,7 @@ function handleDirectAgentTraceEvent(
   }
 }
 
-function directResponseToolID(event: ChatStreamEvent, callId: string) {
+function directResponseToolID(event: ChatAgentTraceEvent, callId: string) {
   if (typeof event.tool_id === "string" && event.tool_id.trim()) {
     return `tool-${event.tool_id.trim()}`;
   }

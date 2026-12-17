@@ -1,4 +1,4 @@
-import type { ChatStreamEvent } from "@/api/chat";
+import type { ChatToolFields } from "@/api/chatEvents";
 import type {
   AgentThread,
   AgentTraceEntry,
@@ -61,7 +61,7 @@ export function appendAgentEntry(
 }
 
 export function agentToolEntry(
-  event: ChatStreamEvent,
+  event: ChatToolFields,
   field: "args" | "data",
   value: string | undefined,
   createdAt: string,
@@ -83,7 +83,7 @@ export function agentToolEntry(
   };
 }
 
-export function toolDisplayTitle(event: ChatStreamEvent): string {
+export function toolDisplayTitle(event: ChatToolFields): string {
   if (typeof event.tool_title === "string" && event.tool_title.trim()) {
     return event.tool_title.trim();
   }
@@ -93,7 +93,7 @@ export function toolDisplayTitle(event: ChatStreamEvent): string {
   return "Tool";
 }
 
-export function toolInvocationName(event: ChatStreamEvent): string {
+export function toolInvocationName(event: ChatToolFields): string {
   if (typeof event.tool_name === "string" && event.tool_name.trim()) {
     return event.tool_name.trim();
   }

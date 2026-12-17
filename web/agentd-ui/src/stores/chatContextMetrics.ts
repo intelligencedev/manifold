@@ -1,4 +1,7 @@
-import type { ChatStreamEvent } from "@/api/chat";
+import type {
+  ChatContextMetricsEvent,
+  ChatMemoryContextEvent,
+} from "@/api/chatEvents";
 import type {
   ChatContextMetricSegment,
   ChatContextMetricSegmentKind,
@@ -50,7 +53,7 @@ function parseMemoryContextLanes(
 }
 
 export function memoryContextFromEvent(
-  event: ChatStreamEvent,
+  event: ChatMemoryContextEvent,
   text: string,
 ): ChatMemoryContext {
   return {
@@ -129,7 +132,7 @@ export function localContextMetricsForMessages(
 }
 
 export function contextMetricsFromEvent(
-  event: ChatStreamEvent,
+  event: ChatContextMetricsEvent,
 ): ChatContextMetrics | null {
   const inputTokens = numericEventValue(
     event.input_tokens ?? event.inputTokens,

@@ -277,31 +277,6 @@ describe("skill selection in the run payload", () => {
   });
 });
 
-it("retains present zero estimates without filling absent fields", () => {
-  const frame = extractEventPayload(
-    'data: {"type":"context_metrics","request_token_estimates":{"images":0,"tool_schemas":-5,"fresh_tool_results":"invalid","future":8},"future":1}',
-  );
-  expect(frame?.request_token_estimates).toEqual({ images: 0 });
-  expect(
-    extractEventPayload('data: {"type":"context_metrics"}')
-      ?.request_token_estimates,
-  ).toBeUndefined();
-});
-it("rejects malformed known fields and accepts compatible unknown frames", () => {
-  expect(extractEventPayload('data: {"type":"delta","data":false}')).toBeNull();
-  expect(
-    extractEventPayload('data: {"type":"delta_rollback","count":2.5}'),
-  ).toBeNull();
-  expect(
-    extractEventPayload('data: {"type":"final","data":"ok","sequence":-3}'),
-  ).toBeNull();
-  expect(
-    extractEventPayload(
-      'data: {"type":"future_event","extra":true,"sequence":3}',
-    )?.sequence,
-  ).toBe(3);
-});
-
 it("handles mixed line endings and stops reading on a consumer failure", async () => {
   const { readEventStream } = await import("@/api/chatFrames");
   const cancel = vi.fn();

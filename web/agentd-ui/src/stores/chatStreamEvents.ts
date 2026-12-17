@@ -1,4 +1,11 @@
-import type { ChatStreamEvent } from "@/api/chat";
+import {
+  chatEventSequence,
+  type ChatFinalEvent,
+  type ChatMediaEvent,
+  type ChatStreamEvent,
+  type ChatSummaryEvent,
+  type ChatToolEvent,
+} from "@/api/chatEvents";
 import type { SummaryEvent } from "@/types/chat";
 import {
   contextMetricsFromEvent,
@@ -49,7 +56,7 @@ export function handleStreamEvent(
   streamId: string,
 ) {
   if (!state.isStreamCurrent(sessionId, streamId)) return;
-  const sequence = eventSequence(event);
+  const sequence = chatEventSequence(event);
   if (sequence > 0) {
     const current = state.messagesBySession.value[sessionId]?.find(
       (message) => message.id === assistantId,
@@ -62,7 +69,7 @@ export function handleStreamEvent(
   }
   switch (event.type) {
     case "run_started": {
-      if (typeof event.run_id === "string" && event.run_id.trim()) {
+      {
         const runId = event.run_id.trim();
         const current = state.streamingStateFor(sessionId);
         if (current) {
@@ -79,17 +86,18 @@ export function handleStreamEvent(
       break;
     }
     case "thought_summary": {
-      if (typeof event.data === "string" && event.data.trim()) {
-        state.appendThoughtSummary(sessionId, event.data);
+      const summary = event.data;
+      if (summary?.trim()) {
+        state.appendThoughtSummary(sessionId, summary);
         state.updateMessage(sessionId, assistantId, (m) => ({
           ...m,
-          activityThoughtSummary: event.data,
+          activityThoughtSummary: summary,
         }));
       }
       break;
     }
     case "memory_context": {
-      const text = typeof event.data === "string" ? event.data.trim() : "";
+      const text = event.data?.trim() || "";
       if (text) {
         const incoming = memoryContextFromEvent(event, text);
         state.updateMessage(sessionId, assistantId, (m) => ({
@@ -127,7 +135,7 @@ export function handleStreamEvent(
     }
     case "delta": {
       const delta = event.data;
-      if (typeof delta === "string" && delta) {
+      if (delta) {
         state.updateMessage(sessionId, assistantId, (m) => ({
           ...m,
           content: m.content + delta,
@@ -142,10 +150,7 @@ export function handleStreamEvent(
       break;
     }
     case "delta_rollback": {
-      const count =
-        typeof event.count === "number" && event.count > 0
-          ? Math.floor(event.count)
-          : 0;
+      const count = event.count;
       if (count > 0) {
         state.updateMessage(sessionId, assistantId, (m) => {
           const nextContent = m.content.slice(
@@ -170,7 +175,7 @@ export function handleStreamEvent(
       break;
     }
     case "final": {
-      const text = typeof event.data === "string" ? event.data : "";
+      const text = event.data;
       const durationMs = eventDurationMs(event);
       state.updateMessage(sessionId, assistantId, (m) => ({
         ...m,
@@ -203,7 +208,7 @@ export function handleStreamEvent(
           type: "tool",
           title: toolDisplayTitle(event),
           status: "running",
-          args: typeof event.args === "string" ? event.args : undefined,
+          args: event.args,
         }),
       }));
       break;
@@ -218,8 +223,8 @@ export function handleStreamEvent(
           type: "tool",
           title: toolDisplayTitle(event),
           status: "done",
-          args: typeof event.args === "string" ? event.args : undefined,
-          result: typeof event.data === "string" ? event.data : undefined,
+          args: event.args,
+          result: event.data,
         }),
       }));
       break;
@@ -236,7 +241,7 @@ export function handleStreamEvent(
       break;
     case "tts_audio": {
       const now = new Date().toISOString();
-      if (typeof event.url === "string") {
+      if (event.url !== undefined) {
         state.appendMessage(
           sessionId,
           {
@@ -246,8 +251,7 @@ export function handleStreamEvent(
             content: "The agent produced an audio reply.",
             createdAt: now,
             audioUrl: event.url,
-            audioFilePath:
-              typeof event.file_path === "string" ? event.file_path : undefined,
+            audioFilePath: event.file_path,
           },
           false,
         );
@@ -267,8 +271,7 @@ export function handleStreamEvent(
       break;
     }
     case "error": {
-      const message =
-        typeof event.data === "string" ? event.data : "Agent error";
+      const message = event.data ?? "Agent error";
       state.updateMessage(sessionId, assistantId, (existing) => ({
         ...existing,
         streaming: false,
@@ -292,28 +295,25 @@ export function handleStreamEvent(
   }
 }
 
-function responseToolID(event: ChatStreamEvent) {
-  if (typeof event.tool_id === "string" && event.tool_id.trim()) {
+function responseToolID(event: ChatToolEvent) {
+  if (event.tool_id?.trim()) {
     return `tool-${event.tool_id.trim()}`;
   }
-  const sequence = eventSequence(event);
+  const sequence = chatEventSequence(event);
   return `tool-${toolInvocationName(event)}-${sequence || "current"}`;
 }
 
 function upsertToolMessage(
   state: ChatStoreState,
-  event: ChatStreamEvent,
+  event: ChatToolEvent,
   sessionId: string,
   streamId: string,
   phase: "start" | "result",
 ) {
   const title = toolInvocationName(event);
   const activityTitle = toolDisplayTitle(event);
-  const toolId =
-    typeof event.tool_id === "string" && event.tool_id.trim()
-      ? event.tool_id.trim()
-      : undefined;
-  const key = toolId || `${title}:${eventSequence(event) || Date.now()}`;
+  const toolId = event.tool_id?.trim() || undefined;
+  const key = toolId || `${title}:${chatEventSequence(event) || Date.now()}`;
   const toolIndex = state.toolIndexFor(sessionId, streamId);
   const existingId = toolIndex.get(key);
   const existing = existingId
@@ -322,8 +322,8 @@ function upsertToolMessage(
       )
     : undefined;
   const now = new Date().toISOString();
-  const args = typeof event.args === "string" ? event.args : undefined;
-  const data = typeof event.data === "string" ? event.data : undefined;
+  const args = event.args;
+  const data = event.data;
   if (!existingId || !existing) {
     const id = createId();
     toolIndex.set(key, id);
@@ -360,21 +360,14 @@ function upsertToolMessage(
   }));
 }
 
-function eventDurationMs(event: ChatStreamEvent) {
-  const raw = event.durationMs ?? event.duration_ms;
-  const duration = typeof raw === "number" ? raw : Number(raw);
-  return Number.isFinite(duration) && duration >= 0 ? duration : undefined;
-}
-
-function eventSequence(event: ChatStreamEvent) {
-  const raw = event.sequence;
-  const value = typeof raw === "number" ? raw : Number(raw);
-  return Number.isSafeInteger(value) && value > 0 ? value : 0;
+function eventDurationMs(event: ChatFinalEvent) {
+  const duration = event.durationMs ?? event.duration_ms;
+  return duration !== undefined && duration >= 0 ? duration : undefined;
 }
 
 function handleImageEvent(
   state: ChatStoreState,
-  event: ChatStreamEvent,
+  event: ChatMediaEvent,
   sessionId: string,
   assistantId: string,
 ) {
@@ -387,7 +380,7 @@ function handleImageEvent(
 
 function handleVideoEvent(
   state: ChatStoreState,
-  event: ChatStreamEvent,
+  event: ChatMediaEvent,
   sessionId: string,
   assistantId: string,
 ) {
@@ -401,7 +394,7 @@ function handleVideoEvent(
 
 function appendGeneratedMediaEvent(
   state: ChatStoreState,
-  event: ChatStreamEvent,
+  event: ChatMediaEvent,
   sessionId: string,
   assistantId: string,
   options: {
@@ -411,18 +404,12 @@ function appendGeneratedMediaEvent(
     includeVideoFields?: boolean;
   },
 ) {
-  const name =
-    typeof event.name === "string" && event.name.trim()
-      ? event.name.trim()
-      : options.fallbackName;
-  const mime = typeof event.mime === "string" ? event.mime : undefined;
-  const relPath =
-    typeof event.rel_path === "string" ? event.rel_path : undefined;
-  const filePath =
-    typeof event.file_path === "string" ? event.file_path : undefined;
-  const url = typeof event.url === "string" ? event.url : undefined;
-  const dataUrl =
-    typeof event.data_url === "string" ? event.data_url : undefined;
+  const name = event.name?.trim() || options.fallbackName;
+  const mime = event.mime;
+  const relPath = event.rel_path;
+  const filePath = event.file_path;
+  const url = event.url;
+  const dataUrl = event.data_url;
   const previewUrl = dataUrl || url || relPath || filePath;
   const savedPath = relPath || filePath || url;
   state.updateMessage(sessionId, assistantId, (m) => {
@@ -455,27 +442,17 @@ function appendGeneratedMediaEvent(
 
 function handleSummaryEvent(
   state: ChatStoreState,
-  event: ChatStreamEvent,
+  event: ChatSummaryEvent,
   sessionId: string,
   assistantId: string,
 ) {
   const summaryEvt: SummaryEvent = {
-    inputTokens:
-      typeof event.input_tokens === "number" ? event.input_tokens : 0,
-    tokenBudget:
-      typeof event.token_budget === "number" ? event.token_budget : 0,
-    contextWindow:
-      typeof event.context_window === "number"
-        ? event.context_window
-        : undefined,
-    reserveTokens:
-      typeof event.reserve_tokens === "number"
-        ? event.reserve_tokens
-        : undefined,
-    messageCount:
-      typeof event.message_count === "number" ? event.message_count : 0,
-    summarizedCount:
-      typeof event.summarized_count === "number" ? event.summarized_count : 0,
+    inputTokens: event.input_tokens ?? 0,
+    tokenBudget: event.token_budget ?? 0,
+    contextWindow: event.context_window,
+    reserveTokens: event.reserve_tokens,
+    messageCount: event.message_count ?? 0,
+    summarizedCount: event.summarized_count ?? 0,
     timestamp: new Date().toISOString(),
   };
   state.summaryEventBySession.value = {

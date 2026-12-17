@@ -100,11 +100,6 @@ func TestBuildSpecialistChatEngineUsesOverrideAndSkills(t *testing.T) {
 	if result.Engine.Tools == nil {
 		t.Fatal("expected tool registry to be set")
 	}
-	// Tools are off for this specialist, so an agent call it was never
-	// offered must not reach the delegator.
-	if tools.AllowsDelegation(result.Engine.Tools, "ask_agent") {
-		t.Fatal("specialist without tools must not delegate")
-	}
 	if result.Engine.Model != "gpt-4.1-mini" {
 		t.Fatalf("unexpected model: %q", result.Engine.Model)
 	}

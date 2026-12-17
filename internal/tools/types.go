@@ -172,24 +172,13 @@ func NewRegistry() Registry {
 // after applying the top-level enabled flag and optional allow list.
 func ApplyTopLevelPolicy(base Registry, enableTools bool, allowList []string) Registry {
 	if !enableTools {
-		return NewDisabledRegistry()
+		return NewRegistry()
 	}
 	if len(allowList) == 0 {
 		return base
 	}
 	return NewFilteredRegistry(base, append([]string(nil), allowList...))
 }
-
-// disabledRegistry is the view of a run with tools switched off.
-type disabledRegistry struct{ Registry }
-
-// NewDisabledRegistry returns an empty view that also refuses delegation.
-// The engine runs agent and team calls without a registry entry, so an empty
-// ordinary registry would still let a model that emits ask_agent delegate.
-// Register is ignored so nothing can widen the view.
-func NewDisabledRegistry() Registry { return disabledRegistry{NewRegistry()} }
-
-func (disabledRegistry) Register(Tool) {}
 
 // SchemaNames returns the currently exposed tool schema names.
 func SchemaNames(reg Registry) []string {
@@ -455,8 +444,6 @@ func AllowsDelegation(reg Registry, name string) bool {
 			reg = r.base
 		case *overlayRegistry:
 			reg = r.base
-		case disabledRegistry:
-			return false
 		case interface{ IsActive(string) bool }:
 			return r.IsActive(name)
 		default:

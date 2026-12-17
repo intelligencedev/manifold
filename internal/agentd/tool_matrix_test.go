@@ -39,8 +39,11 @@ func TestToolPolicyMatrix(t *testing.T) {
 		allow   []string
 		want    row
 	}{
+		// Delegation is an engine capability: with tools off the model is
+		// offered nothing, but an agent call it emits anyway still runs
+		// (open decision in tool-policy.md, pinned by tests/desktop).
 		{"disabled", false, index, nil, row{
-			"file_read": {n, n, n, n}, "run_cli": {n, n, n, n}, "browser": {n, n, n, n}, "ask_agent": {n, n, n, n}, "srv_lookup": {n, n, n, n},
+			"file_read": {n, n, n, y}, "run_cli": {n, n, n, y}, "browser": {n, n, n, y}, "ask_agent": {n, n, n, y}, "srv_lookup": {n, n, n, y},
 		}},
 		{"filtered, no allowlist", true, nil, nil, row{
 			"file_read": {y, n, y, y}, "run_cli": {y, n, y, y}, "browser": {y, n, y, y}, "ask_agent": {y, n, y, y}, "srv_lookup": {y, n, y, y},

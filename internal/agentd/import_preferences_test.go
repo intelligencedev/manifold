@@ -115,10 +115,7 @@ func TestImportDoesNotOverwriteDesktopChanges(t *testing.T) {
 	cfg := &config.Config{ConfigPath: filepath.Join(d.dir, "config.yml"), ConfigDigest: sha256.Sum256([]byte("maxSteps: 3"))}
 	require.NoError(t, os.WriteFile(cfg.ConfigPath, []byte("maxSteps: 3"), 0600))
 	cfg.Browser.DesktopChrome = true
-	cfg.Exec.Sandbox.Resolution = config.SandboxResolution{Mode: config.SandboxMode("off"), Source: config.SandboxSourceFlag}
-	d.prepareImport(cfg)
-	require.Nil(t, d.legacy)
-	cfg.Exec.Sandbox.Resolution.Source = config.SandboxSourceConfig
+	cfg.Exec.Sandbox.Resolution = config.SandboxResolution{Mode: config.SandboxMode("off"), Source: config.SandboxSourceConfig}
 	d.current.Chrome = &chromePreferences{Enabled: false}
 	d.current.Execution = executionPreferences{MaxSteps: 5, Sandbox: "enforced"}
 	d.prepareImport(cfg)

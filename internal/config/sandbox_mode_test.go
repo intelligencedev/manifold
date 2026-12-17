@@ -117,11 +117,11 @@ func TestMoreRestrictiveOrdering(t *testing.T) {
 
 func TestApplySandboxModeOverride(t *testing.T) {
 	execCfg := ExecConfig{Sandbox: ExecSandboxConfig{Mode: "off", Enabled: boolVal(false)}}
-	res, err := ApplySandboxModeOverride(&execCfg, "enforced", SandboxSourceFlag)
+	res, err := ApplySandboxModeOverride(&execCfg, "enforced", SandboxSourceDesktop)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Mode != SandboxModeEnforced || res.Source != SandboxSourceFlag {
+	if res.Mode != SandboxModeEnforced || res.Source != SandboxSourceDesktop {
 		t.Fatalf("resolution = %+v", res)
 	}
 	if execCfg.Sandbox.EffectiveMode() != SandboxModeEnforced {
@@ -160,20 +160,17 @@ func TestLoadSandboxLaunchPrecedence(t *testing.T) {
 	dir := profileDir(t)
 	path := filepath.Join(dir, "config.yaml")
 	cases := []struct {
-		name, yaml, env, flag string
-		want                  SandboxMode
-		source                SandboxModeSource
-		invalid               bool
+		name, yaml, env string
+		want            SandboxMode
+		source          SandboxModeSource
+		invalid         bool
 	}{
 		{name: "default", want: SandboxModeEnforced, source: SandboxSourceDefault},
 		{name: "legacy false", yaml: "enabled: false", want: SandboxModePermissive, source: SandboxSourceConfig},
 		{name: "explicit off", yaml: "mode: off\n    enabled: true", want: SandboxModeOff, source: SandboxSourceConfig},
 		{name: "environment is ignored", yaml: "mode: enforced", env: "off", want: SandboxModeEnforced, source: SandboxSourceConfig},
 		{name: "invalid environment is ignored", env: "invalid", want: SandboxModeEnforced, source: SandboxSourceDefault},
-		{name: "flag", yaml: "mode: enforced", env: "permissive", flag: "off", want: SandboxModeOff, source: SandboxSourceFlag},
-		{name: "flag beats invalid yaml", yaml: "mode: invalid", flag: "permissive", want: SandboxModePermissive, source: SandboxSourceFlag},
 		{name: "invalid yaml", yaml: "mode: invalid", invalid: true},
-		{name: "invalid flag", flag: "invalid", invalid: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -185,7 +182,7 @@ func TestLoadSandboxLaunchPrecedence(t *testing.T) {
 			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 				t.Fatal(err)
 			}
-			cfg, err := LoadWithSandboxMode(tc.flag)
+			cfg, err := Load()
 			if tc.invalid {
 				if err == nil {
 					t.Fatal("expected invalid mode rejection")

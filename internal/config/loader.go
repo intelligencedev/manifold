@@ -17,14 +17,7 @@ import (
 // Load reads the profile's legacy config.yaml. It never consults the
 // environment, a .env file or the working directory.
 func Load() (Config, error) {
-	return LoadWithSandboxMode("")
-}
-
-// LoadWithSandboxMode loads configuration with an optional launch flag override.
-// Applying the flag before validation preserves flag > env > YAML precedence,
-// including when a lower-priority mode value is invalid.
-func LoadWithSandboxMode(launchMode string) (Config, error) {
-	return loadWithLocations(launchMode, profile.ActiveLocations())
+	return loadWithLocations(profile.ActiveLocations())
 }
 
 // ConfiguredDatabase returns the legacy location before a restore override.
@@ -32,11 +25,11 @@ func LoadWithSandboxMode(launchMode string) (Config, error) {
 func ConfiguredDatabase() (string, error) {
 	loc := profile.ActiveLocations()
 	loc.Database = ""
-	cfg, err := loadWithLocations("", loc)
+	cfg, err := loadWithLocations(loc)
 	return cfg.Databases.SQLite.Path, err
 }
 
-func loadWithLocations(launchMode string, loc profile.Locations) (Config, error) {
+func loadWithLocations(loc profile.Locations) (Config, error) {
 	cfg := Config{}
 	cfg.Tokenization.FallbackToHeuristic = true
 	// Set before decoding so an explicit false survives restart.
@@ -59,7 +52,7 @@ func loadWithLocations(launchMode string, loc profile.Locations) (Config, error)
 		cfg.ConfigPath = DefaultConfigPath()
 	}
 
-	if err := resolveSandboxLaunchLayerWithOverride(&cfg, launchMode); err != nil {
+	if err := resolveSandboxLaunchLayer(&cfg); err != nil {
 		return Config{}, err
 	}
 
@@ -114,16 +107,11 @@ func loadWithLocations(launchMode string, loc profile.Locations) (Config, error)
 	return cfg, nil
 }
 
-// resolveSandboxLaunchLayerWithOverride canonicalizes the YAML/legacy pair and
-// applies an explicit launch override when the host supplies one. An explicit
+// resolveSandboxLaunchLayer canonicalizes the YAML/legacy pair. An explicit
 // mode always wins over the deprecated alias. The resulting resolution is
-// recorded on cfg.Exec.Sandbox.Resolution for launch/status reporting; the mode
-// itself is immutable for the process lifetime.
-func resolveSandboxLaunchLayerWithOverride(cfg *Config, launchMode string) error {
-	if strings.TrimSpace(launchMode) != "" {
-		_, err := ApplySandboxModeOverride(&cfg.Exec, launchMode, SandboxSourceFlag)
-		return err
-	}
+// recorded on cfg.Exec.Sandbox.Resolution for launch/status reporting; the
+// desktop sandbox preference is applied after loading.
+func resolveSandboxLaunchLayer(cfg *Config) error {
 	if err := ValidateSandboxModePair(cfg.Exec.Sandbox); err != nil {
 		return err
 	}

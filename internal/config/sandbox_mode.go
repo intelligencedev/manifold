@@ -38,7 +38,6 @@ func (m SandboxMode) String() string {
 const (
 	SandboxSourceDefault SandboxModeSource = "default"
 	SandboxSourceConfig  SandboxModeSource = "config"
-	SandboxSourceFlag    SandboxModeSource = "flag"
 	SandboxSourceDesktop SandboxModeSource = "desktop"
 )
 
@@ -202,8 +201,8 @@ func (s ExecSandboxConfig) EffectiveMode() SandboxMode {
 	return SandboxModeFromLegacyEnabled(s.Enabled).Effective()
 }
 
-// ApplySandboxModeOverride validates and applies an explicit launch override
-// (environment, flag, or desktop option), canonicalizing both the mode and the
+// ApplySandboxModeOverride validates and applies an explicit override (the
+// desktop sandbox preference), canonicalizing both the mode and the
 // deprecated alias so old readers observe a consistent pair. The override
 // supersedes any file pair, including a contradictory one.
 func ApplySandboxModeOverride(execCfg *ExecConfig, raw string, source SandboxModeSource) (SandboxResolution, error) {

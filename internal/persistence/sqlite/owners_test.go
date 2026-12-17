@@ -36,6 +36,9 @@ func TestLocalOwners(t *testing.T) {
  CREATE TABLE manifold_embeddings_meta(id TEXT,tenant TEXT); INSERT INTO manifold_embeddings_meta VALUES('a','chat:0:session:73'),('b',NULL)`, false},
 		{"graph tenant", `CREATE TABLE magma_events(id TEXT,tenant TEXT); INSERT INTO magma_events VALUES('a','chat:0:project:6c'),('b','chat:1001:project:6c')`, true},
 		{"entity tenant", `CREATE TABLE magma_entities(id TEXT,tenant TEXT); INSERT INTO magma_entities VALUES('a','chat:-1:session:73')`, true},
+		{"local evolving tenant", `CREATE TABLE magma_events(id TEXT,tenant TEXT); INSERT INTO magma_events VALUES('a','user:0'),('b','user:0:extra'),('c','username')`, false},
+		{"evolving tenant", `CREATE TABLE magma_events(id TEXT,tenant TEXT); INSERT INTO magma_events VALUES('a','user:0'),('b','user:1001')`, true},
+		{"evolving tenant with suffix", `CREATE TABLE magma_entities(id TEXT,tenant TEXT); INSERT INTO magma_entities VALUES('a','user:01')`, true},
 		{"vector tenant", `CREATE TABLE manifold_embeddings_meta(id TEXT,Tenant TEXT); INSERT INTO manifold_embeddings_meta VALUES('a','chat:12:project:6c')`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

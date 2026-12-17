@@ -111,9 +111,11 @@ func checkOwnershipColumns(ctx context.Context, tx *sql.Tx) error {
 		switch {
 		case strings.EqualFold(k.table, "users"):
 		case strings.EqualFold(k.column, "tenant"):
-			// Graph and vector memory name the chat owner inside a text
-			// namespace (graphscope.Tenant). Other tenants are not accounts.
-			query += " WHERE " + col + " GLOB 'chat:*' AND " + col + " NOT GLOB 'chat:0:*'"
+			// Graph and vector memory name the owner inside a text namespace:
+			// chat:<owner>:... (graphscope.Tenant) and user:<owner> (evolving
+			// memory and its snapshot). Other tenants are not accounts.
+			query += " WHERE (" + col + " GLOB 'chat:*' AND " + col + " NOT GLOB 'chat:0:*')" +
+				" OR (" + col + " GLOB 'user:*' AND " + col + " <> 'user:0' AND " + col + " NOT GLOB 'user:0:*')"
 		default:
 			query += " WHERE " + col + " IS NOT NULL AND (typeof(" + col + ") <> 'integer' OR " + col + " <> 0)"
 		}

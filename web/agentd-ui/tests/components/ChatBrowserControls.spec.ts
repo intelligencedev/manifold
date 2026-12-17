@@ -37,6 +37,15 @@ it("disposes all browser permissions on project changes and ignores late grants"
   expect(requests).toHaveBeenCalledTimes(9);
   await controls.setProps({ chat: "b" });
   expect(requests).toHaveBeenCalledTimes(12);
+  // Switching chats only reads the new chat's state. It must not revoke or
+  // grant anything for the chat the user left.
+  const calls = requests.mock.calls.map(([req]) => req);
+  expect(calls.every((req) => (req.method ?? "GET") === "GET")).toBe(true);
+  expect(
+    calls
+      .slice(9)
+      .map((req) => (req.params as { session_id?: string })?.session_id),
+  ).toEqual(["b", "b", "b"]);
   controls.unmount();
   expect(requests.mock.calls.every(([req]) => req.signal?.aborted)).toBe(true);
 });

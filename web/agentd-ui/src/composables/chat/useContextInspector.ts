@@ -1,4 +1,4 @@
-import { ref } from "vue";
+import { getCurrentScope, onScopeDispose, ref } from "vue";
 import { fetchChatLLMRequests, fetchLLMRequestContext } from "@/api/chat";
 import type {
   ChatLLMRequestContext,
@@ -85,6 +85,9 @@ export function useContextInspector() {
     selectedContext.value = null;
     contextLoading.value = loading.value = open.value = false;
   }
+
+  // Pending inspection requests end with the component that started them.
+  if (getCurrentScope()) onScopeDispose(close);
 
   return {
     open,

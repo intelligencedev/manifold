@@ -67,7 +67,7 @@ func (a *app) init(ctx context.Context, cfg *config.Config, startup appStartupDe
 	}
 	a.initProjectServices(cfg)
 
-	a.initMetrics(ctx, cfg)
+	a.initMetrics(cfg)
 
 	if startup.mgr.MCP != nil {
 		ctxRefresh, cancelRefresh := context.WithTimeout(ctx, 30*time.Second)

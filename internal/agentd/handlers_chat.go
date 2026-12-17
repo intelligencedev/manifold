@@ -37,27 +37,9 @@ func (a *app) runsHandler() http.HandlerFunc {
 		}
 		limit := parseLimitParam(r, 200)
 
-		// Prefer ClickHouse-backed runs when available so the UI persists across restarts.
-		if a.runMetrics != nil {
-			runs, err := a.runMetrics.RecentRuns(r.Context(), runsWindowOrDefault(window), limit)
-			if err != nil {
-				log.Warn().Err(err).Msg("clickhouse runs query failed")
-			} else if len(runs) > 0 {
-				_ = json.NewEncoder(w).Encode(runs)
-				return
-			}
-		}
-
 		runs := filterAgentRunsByWindow(a.runs.list(), time.Now(), window)
 		_ = json.NewEncoder(w).Encode(limitAgentRuns(runs, limit))
 	}
-}
-
-func runsWindowOrDefault(window time.Duration) time.Duration {
-	if window > 0 {
-		return window
-	}
-	return 24 * time.Hour
 }
 
 func filterAgentRunsByWindow(runs []AgentRun, now time.Time, window time.Duration) []AgentRun {

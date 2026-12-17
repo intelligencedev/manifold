@@ -16,6 +16,50 @@ import (
 	"manifold/internal/observability"
 )
 
+type memoryMetricsProvider interface {
+	MemoryMetrics(ctx context.Context, userID int64, window time.Duration) (memoryMetricsSnapshot, time.Duration, error)
+	Source() string
+}
+
+type memoryMetricTotals struct {
+	Searches         int64   `json:"searches"`
+	Hits             int64   `json:"hits"`
+	AvgHitsPerSearch float64 `json:"avgHitsPerSearch"`
+	Evolves          int64   `json:"evolves"`
+	EvolveErrors     int64   `json:"evolveErrors"`
+	SmartMerges      int64   `json:"smartMerges"`
+	Pruned           int64   `json:"pruned"`
+}
+
+type memoryLatencyMetrics struct {
+	AvgMs float64 `json:"avgMs,omitempty"`
+}
+
+type memorySizeMetric struct {
+	User    string `json:"user"`
+	Session string `json:"session"`
+	Size    int64  `json:"size"`
+}
+
+type memoryReasonMetric struct {
+	Reason string `json:"reason"`
+	Count  int64  `json:"count"`
+}
+
+type memoryResultMetric struct {
+	Result string `json:"result"`
+	Count  int64  `json:"count"`
+}
+
+type memoryMetricsSnapshot struct {
+	Totals          memoryMetricTotals   `json:"totals"`
+	Latency         memoryLatencyMetrics `json:"latency"`
+	Sizes           []memorySizeMetric   `json:"sizes"`
+	PrunedByReason  []memoryReasonMetric `json:"prunedByReason"`
+	EvolvesByResult []memoryResultMetric `json:"evolvesByResult"`
+	Warnings        []string             `json:"warnings,omitempty"`
+}
+
 type traceMetricsProvider interface {
 	Traces(ctx context.Context, window time.Duration, limit int) ([]llmpkg.TraceSnapshot, time.Duration, error)
 	TracesForUser(ctx context.Context, userID int64, window time.Duration, limit int) ([]llmpkg.TraceSnapshot, time.Duration, error)

@@ -107,23 +107,3 @@ func TestFailedLogWriterDoesNotHideBehindReadableFile(t *testing.T) {
 	require.Contains(t, w.Body.String(), "log_unavailable")
 	require.NotContains(t, w.Body.String(), "private.log")
 }
-
-func TestHistoricalExportUsesSafeProjection(t *testing.T) {
-	now := time.Now()
-	secret := "fixture-private.invalid"
-	entry := historicalLogEntry(now, secret, secret, secret, secret)
-	raw, err := json.Marshal(entry)
-	require.NoError(t, err)
-	require.NotContains(t, string(raw), secret)
-	require.Equal(t, "diagnostics.legacy", entry.Attributes["event"])
-	require.Equal(t, entry.ID, historicalLogEntry(now, secret, secret, secret, secret).ID)
-	require.NotEqual(t, entry.ID, historicalLogEntry(now.Add(time.Nanosecond), secret, secret, secret, secret).ID)
-	require.Equal(t, "mcp.refresh.failed", historicalLogEntry(now, "warn", "mcp.refresh.failed", "", "").Attributes["event"])
-}
-
-func TestRecentRunProjectionExcludesPayloads(t *testing.T) {
-	query := recentRunsQuery("traces")
-	require.NotContains(t, query, "prompt_preview")
-	require.NotContains(t, query, "prompt_raw")
-	require.Equal(t, "LLM run", agentRunFromClickHouseRow(recentRunRow{}).Prompt)
-}

@@ -201,7 +201,6 @@ function toDate(value: string | number) {
 }
 
 function formatSource(source?: string) {
-  if (source === "clickhouse") return "ClickHouse";
   if (source === "file" || source === "process") return "Live";
   return "Disabled";
 }
@@ -209,7 +208,6 @@ function formatSource(source?: string) {
 function sourceTooltip(source?: string) {
   if (source === "file")
     return "Following Manifold’s log file. Refreshes every second.";
-  if (source === "clickhouse") return "Persistent telemetry from ClickHouse.";
   if (source === "process")
     return "Logs captured directly from the running Manifold process.";
   return "No telemetry provider is enabled.";

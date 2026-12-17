@@ -214,13 +214,11 @@ const kpis = computed(() => [
 ]);
 
 function formatSource(source?: string) {
-  if (source === "clickhouse") return "ClickHouse";
   if (source === "process") return "Local";
   return "Disabled";
 }
 
 function sourceTooltip(source?: string) {
-  if (source === "clickhouse") return "Persistent telemetry from ClickHouse.";
   if (source === "process")
     return "Bounded process-local telemetry. Resets when Manifold restarts.";
   return "No telemetry provider is enabled.";

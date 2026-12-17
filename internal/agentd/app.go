@@ -145,7 +145,6 @@ type app struct {
 	tokenMetrics         []tokenMetricsProvider
 	memoryMetrics        []memoryMetricsProvider
 	traceMetrics         []traceMetricsProvider
-	runMetrics           *clickhouseRunMetrics
 	logMetrics           []logMetricsProvider
 	transitService       *transitdomain.Service
 	ragService           *ragservice.Service

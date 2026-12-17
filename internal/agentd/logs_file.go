@@ -11,6 +11,20 @@ import (
 	"time"
 )
 
+// LogEntry represents a single log entry returned to the UI.
+type LogEntry struct {
+	ID                 string            `json:"id"`
+	Timestamp          int64             `json:"timestamp"`
+	Level              string            `json:"level"`
+	Message            string            `json:"message"`
+	Service            string            `json:"service,omitempty"`
+	TraceID            string            `json:"traceId,omitempty"`
+	SpanID             string            `json:"spanId,omitempty"`
+	Tags               []string          `json:"tags,omitempty"`
+	Attributes         map[string]string `json:"attributes,omitempty"`
+	ResourceAttributes map[string]string `json:"resourceAttributes,omitempty"`
+}
+
 // Bound each read even when the persistent log has grown for months. Read the
 // file afresh so appends, truncation and rotation are visible on the next poll.
 const maxLogTailBytes int64 = 8 << 20

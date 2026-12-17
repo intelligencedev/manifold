@@ -597,7 +597,7 @@ func (a *app) initProjectServices(cfg *config.Config) {
 	log.Info().Str("workdir", cfg.Workdir).Msg("projects_filesystem_backend_initialized")
 }
 
-func (a *app) initMetrics(ctx context.Context, cfg *config.Config) {
+func (a *app) initMetrics(cfg *config.Config) {
 	// The desktop log viewer follows the actual persistent logger sink,
 	// including startup and standard-library logs, independently of telemetry.
 	if path := strings.TrimSpace(cfg.LogPath); path != "" {
@@ -618,40 +618,5 @@ func (a *app) initMetrics(ctx context.Context, cfg *config.Config) {
 		a.logMetrics = append(a.logMetrics, processLogs)
 	} else {
 		memory.ConfigureLocalTelemetry(memory.LocalTelemetryConfig{Enabled: false})
-	}
-
-	if strings.TrimSpace(cfg.Obs.ClickHouse.DSN) == "" {
-		return
-	}
-
-	if err := ensureClickHouseTables(ctx, cfg.Obs.ClickHouse); err != nil {
-		log.Warn().Err(err).Msg("failed to ensure clickhouse tables")
-	}
-
-	if tm, err := newClickHouseTokenMetrics(ctx, cfg.Obs.ClickHouse); err != nil {
-		log.Warn().Err(err).Msg("clickhouse metrics disabled")
-	} else if tm != nil {
-		a.tokenMetrics = append([]tokenMetricsProvider{tm}, a.tokenMetrics...)
-	}
-
-	if mm, err := newClickHouseMemoryMetrics(ctx, cfg.Obs.ClickHouse); err != nil {
-		log.Warn().Err(err).Msg("clickhouse memory metrics disabled")
-	} else if mm != nil {
-		a.memoryMetrics = append([]memoryMetricsProvider{mm}, a.memoryMetrics...)
-	}
-
-	if chTraces, err := newClickHouseTraceMetrics(ctx, cfg.Obs.ClickHouse, cfg.Obs.ServiceName); err != nil {
-		log.Warn().Err(err).Msg("clickhouse trace queries disabled")
-	} else if chTraces != nil {
-		a.traceMetrics = append([]traceMetricsProvider{chTraces}, a.traceMetrics...)
-		a.runMetrics = newClickHouseRunMetrics(chTraces)
-	}
-
-	if chLogs, err := newClickHouseLogMetrics(ctx, cfg.Obs.ClickHouse); err != nil {
-		log.Warn().Err(err).Msg("clickhouse log queries disabled")
-	} else if chLogs != nil {
-		// ClickHouse is a persistent fallback. The process-local provider is the
-		// live Manifold logger and must remain first for the Overview dashboard.
-		a.logMetrics = append(a.logMetrics, chLogs)
 	}
 }

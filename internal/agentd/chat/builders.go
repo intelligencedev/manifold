@@ -103,7 +103,9 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("specialist not configured: %s", req.Name)}
 	}
 	toolReg := tools.ForRun(sp.ToolsRegistry())
-	if toolReg == nil || !sp.EnableTools {
+	if !sp.EnableTools {
+		toolReg = tools.NewDisabledRegistry()
+	} else if toolReg == nil {
 		toolReg = tools.NewRegistry()
 	}
 	systemPrompt := sp.System
@@ -211,7 +213,9 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 	}
 	currentModel := strings.TrimSpace(sp.Model)
 	toolReg := tools.ForRun(sp.ToolsRegistry())
-	if toolReg == nil || !sp.EnableTools {
+	if !sp.EnableTools {
+		toolReg = tools.NewDisabledRegistry()
+	} else if toolReg == nil {
 		toolReg = tools.NewRegistry()
 	}
 	layers := PromptLayers{

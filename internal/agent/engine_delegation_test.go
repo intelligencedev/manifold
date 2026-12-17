@@ -431,3 +431,26 @@ func TestDelegateToolUsesCallerRegistry(t *testing.T) {
 		t.Fatal("ordinary tool admitted")
 	}
 }
+
+// A run with tools switched off must not delegate even when the model emits
+// an agent call it was never offered. Before the disabled view existed the
+// empty registry fell through to the engine-capability default.
+func TestDisabledToolsRefuseDelegation(t *testing.T) {
+	t.Parallel()
+	spy := &captureDelegator{out: "ran"}
+	team := &captureTeamDelegator{out: "ran"}
+	eng := &Engine{Delegator: spy, TeamDelegator: team, Tools: tools.ApplyTopLevelPolicy(tools.NewRegistry(), false, nil)}
+	for _, tc := range []llm.ToolCall{
+		{ID: "a", Name: "ask_agent", Args: json.RawMessage(`{"to":"writer","prompt":"go"}`)},
+		{ID: "b", Name: "agent_call", Args: json.RawMessage(`{"agent_name":"writer","prompt":"go"}`)},
+		{ID: "c", Name: "delegate_to_team", Args: json.RawMessage(`{"team":"t","prompt":"go"}`)},
+	} {
+		got, err := eng.DelegateTool(t.Context(), tc)
+		if err != nil || !strings.Contains(string(got), "tool not allowed") {
+			t.Fatalf("%s: %s %v", tc.Name, got, err)
+		}
+	}
+	if spy.req.Prompt != "" || team.req.Prompt != "" {
+		t.Fatalf("delegated with tools disabled: agent=%q team=%q", spy.req.Prompt, team.req.Prompt)
+	}
+}

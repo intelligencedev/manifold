@@ -1316,11 +1316,7 @@
                     {{ agentdSettings.sandboxModeEffective === 'enforced' ? 'required on supported platforms' : 'disabled' }}.
                 </template>
                 <template v-if="agentdSettings.sandboxModeSource"
-                  >Launch source: {{ agentdSettings.sandboxModeSource }}.
-                  <code class="font-mono text-[11px]">--sandbox=enforced|permissive|off</code>
-                  and
-                  <code class="font-mono text-[11px]">MANIFOLD_SANDBOX_MODE</code>
-                  override config.yaml.</template
+                  >Launch source: {{ agentdSettings.sandboxModeSource }}.</template
                 >
               </p>
               <p class="text-xs text-subtle-foreground md:col-span-3" role="status">
@@ -1328,8 +1324,7 @@
                   Unsaved mode: {{ sandboxModeSelection }}. Save Changes, then restart to apply.
                 </template>
                 <template v-else-if="sandboxModeSelection !== agentdSettings.sandboxModeEffective">
-                  Saved next-start configuration: {{ sandboxModeSelection }}. Restart required;
-                  launch flags and environment take precedence.
+                  Saved next-start configuration: {{ sandboxModeSelection }}. Restart required.
                 </template>
                 <template v-else>
                   Next-start configuration: {{ sandboxModeSelection }}. The running process already uses this mode.
@@ -2252,6 +2247,7 @@ const sections: { key: SectionKey; label: string }[] = [
   { key: "mcp", label: "MCP Servers" },
 ];
 /** Retired section keys, so existing deep links still land somewhere useful. */
+const RETIRED_UI_SETTINGS_KEY = "agentd.ui.settings";
 const SECTION_ALIASES: Record<string, SectionKey> = {
   archaeology: "memory",
   ...(appHost === "desktop"
@@ -2598,6 +2594,12 @@ const currentSectionLabel = computed(
 );
 
 onMounted(() => {
+  // Earlier releases stored an API URL override here. Nothing reads it now.
+  try {
+    window.localStorage.removeItem(RETIRED_UI_SETTINGS_KEY);
+  } catch {
+    // Storage can be unavailable; the stale entry is harmless.
+  }
   const requested = String(route.query.section || "").trim();
   const resolvedSection = SECTION_ALIASES[requested] ?? requested;
   if (resolvedSection && sections.some((s) => s.key === resolvedSection)) {

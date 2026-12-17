@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -45,7 +46,9 @@ var mcpDialer = &net.Dialer{
 }
 
 // Manager holds active MCP client sessions and generated tool wrappers.
+// mu guards the maps; it is never held while connecting or closing sessions.
 type Manager struct {
+	mu        sync.Mutex
 	sessions  map[string]*mcppkg.ClientSession
 	toolNames map[string][]string
 	failures  map[string]string
@@ -62,19 +65,32 @@ func NewManager() *Manager {
 
 // Close closes all active sessions.
 func (m *Manager) Close() {
-	for _, s := range m.sessions {
+	m.mu.Lock()
+	sessions := m.sessions
+	m.sessions = map[string]*mcppkg.ClientSession{}
+	m.mu.Unlock()
+	for _, s := range sessions {
 		_ = s.Close()
 	}
 }
 
 // Failures returns a copy of the most recent per-server registration failures
-// keyed by server name. Empty when all configured servers registered.
+// keyed by server name. A later successful registration or removal clears the
+// entry. Empty when every registered server connected.
 func (m *Manager) Failures() map[string]string {
-	out := make(map[string]string, len(m.failures))
-	for name, msg := range m.failures {
-		out[name] = msg
+	if m == nil {
+		return map[string]string{}
 	}
-	return out
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return maps.Clone(m.failures)
+}
+
+// ToolNames returns the tool names registered for one server.
+func (m *Manager) ToolNames(server string) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.toolNames[server])
 }
 
 // RegisterFromConfig connects to configured MCP servers, lists their tools, and
@@ -91,9 +107,9 @@ func (m *Manager) RegisterFromConfig(ctx context.Context, reg tools.Registry, mc
 			continue
 		}
 		if err := m.RegisterOne(ctx, reg, srv); err != nil {
-			// Don't fail entire setup; record and log so a missing binary or
-			// credential is observable instead of surfacing as an agent loop.
-			m.failures[srv.Name] = err.Error()
+			// Don't fail entire setup. RegisterOne records the failure so a
+			// missing binary or credential is observable instead of surfacing
+			// as an agent loop.
 			log.Warn().Str("server", srv.Name).Err(err).Msg("mcp_server_registration_failed")
 			continue
 		}
@@ -101,8 +117,20 @@ func (m *Manager) RegisterFromConfig(ctx context.Context, reg tools.Registry, mc
 	return nil
 }
 
-// RegisterOne connects to a single MCP server and registers its tools.
+// RegisterOne connects to a single MCP server and registers its tools. A
+// failure replaces the server's previous tools and stays visible through
+// Failures until the server registers or is removed.
 func (m *Manager) RegisterOne(ctx context.Context, reg tools.Registry, srv config.MCPServerConfig) error {
+	err := m.registerOne(ctx, reg, srv)
+	if err != nil && strings.TrimSpace(srv.Name) != "" {
+		m.mu.Lock()
+		m.failures[srv.Name] = err.Error()
+		m.mu.Unlock()
+	}
+	return err
+}
+
+func (m *Manager) registerOne(ctx context.Context, reg tools.Registry, srv config.MCPServerConfig) error {
 	if strings.TrimSpace(srv.Name) == "" {
 		return fmt.Errorf("server name required")
 	}
@@ -157,7 +185,6 @@ func (m *Manager) RegisterOne(ctx context.Context, reg tools.Registry, srv confi
 		return err
 	}
 	log.Debug().Str("server", srv.Name).Msg("mcp_connected_successfully")
-	m.sessions[srv.Name] = session
 
 	// List all tools and register wrappers
 	// Use iterator to fetch all pages.
@@ -179,7 +206,15 @@ func (m *Manager) RegisterOne(ctx context.Context, reg tools.Registry, srv confi
 		reg.Register(t)
 		tNames = append(tNames, t.Name())
 	}
+	m.mu.Lock()
+	previous := m.sessions[srv.Name]
+	m.sessions[srv.Name] = session
 	m.toolNames[srv.Name] = tNames
+	delete(m.failures, srv.Name)
+	m.mu.Unlock()
+	if previous != nil && previous != session {
+		_ = previous.Close()
+	}
 	return nil
 }
 
@@ -188,19 +223,21 @@ func (m *Manager) RemoveOne(name string, reg tools.Registry) {
 	if m == nil {
 		return
 	}
-	if s, ok := m.sessions[name]; ok {
-		_ = s.Close()
-		delete(m.sessions, name)
-	}
-	if names, ok := m.toolNames[name]; ok {
-		if reg != nil {
-			for _, tName := range names {
-				reg.Unregister(tName)
-			}
-		}
-		delete(m.toolNames, name)
-	}
+	m.mu.Lock()
+	s := m.sessions[name]
+	names := m.toolNames[name]
+	delete(m.sessions, name)
+	delete(m.toolNames, name)
 	delete(m.failures, name)
+	m.mu.Unlock()
+	if s != nil {
+		_ = s.Close()
+	}
+	if reg != nil {
+		for _, tName := range names {
+			reg.Unregister(tName)
+		}
+	}
 }
 
 // mcpTool adapts an MCP tool to the local tools.Tool interface.

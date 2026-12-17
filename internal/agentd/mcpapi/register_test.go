@@ -2,8 +2,12 @@ package mcpapi
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"manifold/internal/config"
@@ -198,10 +202,64 @@ func TestRegisterServerUnregistersOnDisable(t *testing.T) {
 // The response drove the row's label, so reporting "connected" for a server the
 // API had just declined to connect made the toggle look like it had failed.
 func TestSavedServerStatusReportsDisabled(t *testing.T) {
-	if got := savedServerStatus(persistence.MCPServer{Disabled: true}); got != "disabled" {
-		t.Fatalf("savedServerStatus() = %q, want \"disabled\"", got)
+	failures := map[string]string{"broken": "exec failed"}
+	for _, tc := range []struct {
+		server persistence.MCPServer
+		want   string
+	}{
+		{persistence.MCPServer{Name: "broken", Disabled: true}, "disabled"},
+		{persistence.MCPServer{Name: "ok"}, "connected"},
+		{persistence.MCPServer{Name: "broken"}, "error"},
+	} {
+		if got := savedServerStatus(tc.server, failures); got != tc.want {
+			t.Fatalf("savedServerStatus(%+v) = %q, want %q", tc.server, got, tc.want)
+		}
 	}
-	if got := savedServerStatus(persistence.MCPServer{}); got != "connected" {
-		t.Fatalf("savedServerStatus() = %q, want \"connected\"", got)
+}
+
+// A failed registration removed the server's previous tools, so the
+// discovery index must refresh even though the server did not connect.
+func TestRegisterServerRefreshesToolsAfterFailure(t *testing.T) {
+	capture := &registerCapture{}
+	deps := capture.deps()
+	deps.Register = func(context.Context, config.MCPServerConfig) error { return errors.New("exec failed") }
+	registerServer(httptest.NewRequest(http.MethodPost, "/api/mcp/servers", nil), deps, persistence.MCPServer{Name: "broken", Command: "missing"})
+	if capture.toolsRerun != 1 {
+		t.Fatalf("tool refresh ran %d times, want 1", capture.toolsRerun)
+	}
+}
+
+// Before the fix every enabled server was listed as connected, so a server
+// whose binary was missing looked healthy while contributing no tools.
+func TestListServersReportsRegistrationFailures(t *testing.T) {
+	store := newFakeMCPStore()
+	store.servers["broken"] = persistence.MCPServer{Name: "broken", Command: "missing"}
+	store.servers["fine"] = persistence.MCPServer{Name: "fine", Command: "present"}
+	deps := testDeps(store)
+	deps.ConfigServers = func() []config.MCPServerConfig {
+		return []config.MCPServerConfig{{Name: "configured", Command: "missing"}, {Name: "healthy", Command: "present"}}
+	}
+	deps.Failures = func() map[string]string {
+		return map[string]string{"broken": "exec failed", "configured": "exec failed"}
+	}
+	rec := httptest.NewRecorder()
+	ServersHandler(deps)(rec, httptest.NewRequest(http.MethodGet, "/api/mcp/servers", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	var got []ServerResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	status := map[string]string{}
+	for _, server := range got {
+		status[server.Name] = server.Status
+	}
+	want := map[string]string{"broken": "error", "fine": "connected", "configured": "error", "healthy": "connected"}
+	if !maps.Equal(status, want) {
+		t.Fatalf("statuses = %v, want %v", status, want)
+	}
+	if strings.Contains(rec.Body.String(), "exec failed") {
+		t.Fatal("failure text must stay in the log, not the response")
 	}
 }

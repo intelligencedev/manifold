@@ -102,7 +102,9 @@ func registerPersistedMCPServers(ctx context.Context, mcpMgr *mcpclient.Manager,
 			}
 			continue
 		}
-		_ = mcpMgr.RegisterOne(ctx, baseToolRegistry, convertToConfig(s))
+		if err := mcpMgr.RegisterOne(ctx, baseToolRegistry, convertToConfig(s)); err != nil {
+			log.Warn().Str("event", "mcp.register.failed").Msg("MCP server registration failed.")
+		}
 	}
 }
 

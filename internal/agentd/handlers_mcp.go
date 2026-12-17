@@ -307,7 +307,21 @@ func (a *app) mcpServerHandlerDeps() mcpapi.ServerHandlerDeps {
 			}
 		},
 		RefreshTools: a.refreshToolDiscoveryIndex,
+		Failures:     a.mcpRegistrationFailures,
 	}
+}
+
+// mcpRegistrationFailures merges stored and configured server failures.
+func (a *app) mcpRegistrationFailures() map[string]string {
+	out := a.mcpManager.Failures()
+	if a.mcpPool != nil {
+		for name, msg := range a.mcpPool.Failures() {
+			if _, ok := out[name]; !ok {
+				out[name] = msg
+			}
+		}
+	}
+	return out
 }
 
 func convertToConfig(s persistence.MCPServer) config.MCPServerConfig {

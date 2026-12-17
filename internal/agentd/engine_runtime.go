@@ -154,7 +154,7 @@ func (a *app) applyUserOrchestratorOverlay(ctx context.Context, eng *agent.Engin
 	}
 	sp = a.resolveSpecialistAPIKey(ctx, userID, sp)
 	a.applyUserOrchestratorLLM(eng, sp)
-	eng.Tools = a.chatToolRegistry(sp.EnableTools, sp.AllowTools, sp.AutoDiscover, sp.RequestInfoEnabled)
+	eng.Tools = a.chatToolRegistry(sp.EnableTools, sp.AllowTools, sp.RequestInfoEnabled)
 	if sp.Harness != nil {
 		harnessCfg := harnessOverrideConfig(a.cfg.Harness, harnessConfigFromPersist(sp.Harness))
 		eng.HarnessEnabled = harnessCfg.Enabled

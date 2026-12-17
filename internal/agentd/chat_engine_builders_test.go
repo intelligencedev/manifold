@@ -113,19 +113,19 @@ func TestChatToolRegistryExposesInputRequestWhenAllowListIsNarrow(t *testing.T) 
 		baseToolRegistry: base,
 	}
 
-	reg := app.chatToolRegistry(true, []string{"run_cli"}, nil, nil)
+	reg := app.chatToolRegistry(true, []string{"run_cli"}, nil)
 	names := tools.SchemaNames(reg)
 	if !containsString(names, "request_info") {
 		t.Fatalf("expected request_info to be exposed, got %v", names)
 	}
 
-	disabled := app.chatToolRegistry(false, []string{"request_info"}, nil, nil)
+	disabled := app.chatToolRegistry(false, []string{"request_info"}, nil)
 	if containsString(tools.SchemaNames(disabled), "request_info") {
 		t.Fatal("did not expect request_info when tools are disabled")
 	}
 
 	requestInfoOff := false
-	withoutRequestInfo := app.chatToolRegistry(true, []string{"run_cli"}, nil, &requestInfoOff)
+	withoutRequestInfo := app.chatToolRegistry(true, []string{"run_cli"}, &requestInfoOff)
 	if containsString(tools.SchemaNames(withoutRequestInfo), "request_info") {
 		t.Fatal("did not expect request_info when requestInfoEnabled is false")
 	}

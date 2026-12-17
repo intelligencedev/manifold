@@ -4,8 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"manifold/internal/agent"
-	"manifold/internal/agent/memory"
 	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/auth"
 	persist "manifold/internal/persistence"
@@ -28,12 +26,12 @@ func (a *app) chatDeps() chatpkg.Deps {
 		ResolveSpecialistAPIKey:                a.resolveSpecialistAPIKey,
 		MCPPool:                                a.mcpPool,
 		WorkspaceManager:                       a.workspaceManager,
-		CloneEngineForUser:                     adaptCloneEngineForChat(a.cloneEngineForUser),
+		CloneEngineForUser:                     a.cloneEngineForUser,
 		SpecialistsRegistryForUser:             a.specialistsRegistryForUser,
 		ComposeSystemPromptForUserWithOverride: a.composeSystemPromptForUserWithOverride,
 		ConfigureBeliefRunState:                a.configureBeliefRunState,
 		AttachSessionEvolvingMemory:            a.attachSessionEvolvingMemory,
-		ConfigureUnifiedMemoryRuntime:          adaptMemoryRuntimeForChat(a.configureUnifiedMemoryRuntime),
+		ConfigureUnifiedMemoryRuntime:          a.configureUnifiedMemoryRuntime,
 		ResolveTeamOrchestratorSpecialist:      a.resolveTeamOrchestratorSpecialist,
 		TeamDelegator:                          a,
 		EvolvingConfig:                         a.evolvingCfg,
@@ -77,27 +75,5 @@ func (a *app) chatSessionHandlerDeps() chatpkg.SessionHandlerDeps {
 		},
 		EnsureTemporaryProject: a.ensureTemporaryChatProject,
 		RequestOwner:           chatRequestOwner,
-	}
-}
-
-func adaptCloneEngineForChat(fn func(context.Context, int64, string, string, string, ...chatMemoryRunSettings) *agent.Engine) func(context.Context, int64, string, string, string, ...chatpkg.MemoryRunSettings) *agent.Engine {
-	if fn == nil {
-		return nil
-	}
-	return func(ctx context.Context, userID int64, sessionID, projectID, objectiveID string, settings ...chatpkg.MemoryRunSettings) *agent.Engine {
-		converted := make([]chatMemoryRunSettings, len(settings))
-		for i, setting := range settings {
-			converted[i] = chatMemoryRunSettings(setting)
-		}
-		return fn(ctx, userID, sessionID, projectID, objectiveID, converted...)
-	}
-}
-
-func adaptMemoryRuntimeForChat(fn func(*agent.Engine, *memory.EvolvingMemory, chatMemoryRunSettings)) func(*agent.Engine, *memory.EvolvingMemory, chatpkg.MemoryRunSettings) {
-	if fn == nil {
-		return nil
-	}
-	return func(eng *agent.Engine, em *memory.EvolvingMemory, settings chatpkg.MemoryRunSettings) {
-		fn(eng, em, chatMemoryRunSettings(settings))
 	}
 }

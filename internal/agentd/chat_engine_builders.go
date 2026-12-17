@@ -13,10 +13,6 @@ type chatEngineBuildResult = chatpkg.BuildResult
 
 type chatEngineBuildRequest = chatpkg.BuildRequest
 
-func sanitizeImageGenerationBuild(build chatEngineBuildResult) chatEngineBuildResult {
-	return chatpkg.SanitizeImageGenerationBuild(build)
-}
-
 func (a *app) resolveRequestInfoEnabled(requestInfoEnabled *bool) bool {
 	if requestInfoEnabled != nil {
 		return *requestInfoEnabled
@@ -28,7 +24,7 @@ func (a *app) chatSummaryContextSize(configured int, model string) int {
 	return llm.ResolveContextWindow(model, firstPositiveInt(configured, a.cfg.Summary.ContextWindowTokens, a.cfg.SummaryContextWindowTokens))
 }
 
-func (a *app) chatToolRegistry(enableTools bool, allowTools []string, _ *bool, requestInfoEnabled *bool) tools.Registry {
+func (a *app) chatToolRegistry(enableTools bool, allowTools []string, requestInfoEnabled *bool) tools.Registry {
 	return agentToolRegistry(a.baseToolRegistry, a.toolIndex, enableTools, allowTools, a.cfg.MaxDiscoveredTools, a.resolveRequestInfoEnabled(requestInfoEnabled))
 }
 

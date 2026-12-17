@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"manifold/internal/agent/memory"
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/llm"
 	persist "manifold/internal/persistence"
 	"manifold/internal/sandbox"
@@ -226,7 +227,7 @@ func (a *app) loadBuiltChatTarget(w http.ResponseWriter, r *http.Request, opts c
 		writeChatTargetBuildError(w, build, opts.NotFoundMessage, opts.InternalErrorMessage)
 		return chatEngineBuildResult{}, nil, nil, false
 	}
-	build = sanitizeImageGenerationBuild(build)
+	build = chatpkg.SanitizeImageGenerationBuild(build)
 
 	history, summary, err := a.prepareChatHistoryForBuild(r.Context(), opts.UserID, opts.SessionID, &build, opts.Prompt, false)
 	if err != nil {

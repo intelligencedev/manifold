@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/llm"
 	persist "manifold/internal/persistence"
 	"manifold/internal/pulse"
@@ -59,7 +60,7 @@ func (a *app) executeScopedRun(ctx context.Context, req chatRunRequest, targetNa
 	if build.Err != nil {
 		return "", build.Err
 	}
-	build = sanitizeImageGenerationBuild(build)
+	build = chatpkg.SanitizeImageGenerationBuild(build)
 
 	runID := a.runs.create(request.Prompt).ID
 	payload, err := a.executeInternalJSONChat(httpReq.Context(), chatExecutionRequest{

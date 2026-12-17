@@ -356,7 +356,7 @@ func durableChatBuild(prepared durableChatPreparedRequest, descriptor chatTarget
 	if build.Err != nil {
 		return chatEngineBuildResult{}, nil, build.Err
 	}
-	build = sanitizeImageGenerationBuild(build)
+	build = chatpkg.SanitizeImageGenerationBuild(build)
 	runCtx := chatTargetRunContext(descriptor.RunContext, prepared.runCtx, prepared.req.ObjectiveID, build)
 	return build, runCtx, nil
 }

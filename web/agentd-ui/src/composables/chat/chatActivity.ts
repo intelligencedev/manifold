@@ -1,70 +1,47 @@
-import { computed, nextTick, ref, watch } from "vue";
+import {
+  computed,
+  getCurrentScope,
+  nextTick,
+  onScopeDispose,
+  ref,
+  watch,
+} from "vue";
 import type { ComputedRef, Ref } from "vue";
 import type { SpecialistTeam } from "@/api/client";
-import type { AgentThread, ChatMessage } from "@/types/chat";
 import type {
-  ChatContextMetricSegmentKind,
+  AgentThread,
   ChatContextMetrics,
+  ChatMessage,
 } from "@/types/chat";
+import {
+  activityItemFromThread,
+  activityStateLabel,
+  cockpitTimeline,
+  contextGradient,
+  contextLabel,
+  contextLegend,
+  contextPercent,
+  contextTitle,
+  findLast,
+  memoryContextPillMeta,
+  orchestratorActivityItem as buildOrchestratorItem,
+  safeTimestampMs,
+  sortActivityItems,
+  timelineItems,
+  type ActivityStatus,
+  type SpecialistActivityItem,
+} from "@/lib/chat/activity";
 import type { Participant } from "./chatTargeting";
 
-export type ActivityStatus = "running" | "done" | "error" | "idle";
-export type SpecialistActivityItem = {
-  id: string;
-  assistantMessageId?: string;
-  callId?: string;
-  parentCallId?: string;
-  name: string;
-  team?: string;
-  model: string;
-  status: ActivityStatus;
-  statusLabel: string;
-  description: string;
-  initials: string;
-  thoughtSummaries: string[];
-  response: string;
-  toolEntries: AgentThread["entries"];
-  error: string;
-  startedAt: string;
-  finishedAt?: string;
-  updatedAt: number;
-  depth: number;
-  isOrchestrator: boolean;
-};
-export type CockpitTimelineTick = {
-  id: string;
-  label: string;
-  position: string;
-};
-export type CockpitTimelineSegment = {
-  id: string;
-  label: string;
-  status: ActivityStatus;
-  left: string;
-  width: string;
-  durationLabel: string;
-};
-export type CockpitTimelineLane = {
-  id: string;
-  name: string;
-  status: ActivityStatus;
-  statusLabel: string;
-  segments: CockpitTimelineSegment[];
-};
-export type CockpitContextSegmentKind =
-  | ChatContextMetricSegmentKind
-  | "other"
-  | "remaining";
-export type CockpitContextSegment = {
-  id: CockpitContextSegmentKind;
-  kind: CockpitContextSegmentKind;
-  label: string;
-  tokens: number;
-  tokenLabel: string;
-  percent: number;
-  percentLabel: string;
-  color: string;
-};
+export type {
+  ActivityStatus,
+  CockpitContextSegment,
+  CockpitContextSegmentKind,
+  CockpitTimelineLane,
+  CockpitTimelineSegment,
+  CockpitTimelineTick,
+  SpecialistActivityItem,
+} from "@/lib/chat/activity";
 
 export type ParticipantActivityGroup = {
   participant: Participant;
@@ -88,8 +65,11 @@ export type ParticipantToolCall = {
 type AgentContext = { agentName: string; agentModel: string };
 type TeamConfig = SpecialistTeam;
 
+const COCKPIT_TIMELINE_LIVE_UPDATE_MS = 100;
+
 export function useChatActivity(params: {
   isBrowser: boolean;
+  activeSessionId: Ref<string>;
   activeMessages: ComputedRef<ChatMessage[]>;
   agentThreads: ComputedRef<AgentThread[]>;
   isStreaming: ComputedRef<boolean>;
@@ -113,6 +93,7 @@ export function useChatActivity(params: {
 }) {
   const {
     isBrowser,
+    activeSessionId,
     activeMessages,
     agentThreads,
     isStreaming,
@@ -132,41 +113,6 @@ export function useChatActivity(params: {
     activityLastScrollTop,
   } = params;
 
-  const COCKPIT_TIMELINE_TICK_MS = 5_000;
-  const COCKPIT_TIMELINE_MIN_WINDOW_MS = 30_000;
-  const COCKPIT_TIMELINE_LIVE_UPDATE_MS = 100;
-  const CONTEXT_SEGMENT_ORDER: CockpitContextSegmentKind[] = [
-    "system",
-    "summary",
-    "history",
-    "user",
-    "memory",
-    "tools",
-    "assistant",
-    "other",
-  ];
-  const CONTEXT_SEGMENT_LABELS: Record<CockpitContextSegmentKind, string> = {
-    system: "System",
-    history: "History",
-    user: "User",
-    memory: "Memory",
-    tools: "Tools",
-    summary: "Summary",
-    assistant: "Response",
-    other: "Other",
-    remaining: "Remaining",
-  };
-  const CONTEXT_SEGMENT_COLORS: Record<CockpitContextSegmentKind, string> = {
-    system: "rgb(var(--color-subtle-foreground) / 0.72)",
-    history: "rgb(var(--color-accent) / 0.82)",
-    user: "rgb(var(--color-success) / 0.92)",
-    memory: "rgb(var(--color-warning) / 0.94)",
-    tools: "rgb(var(--color-info) / 0.92)",
-    summary: "rgb(176 185 202 / 0.92)",
-    assistant: "rgb(var(--color-live) / 0.9)",
-    other: "rgb(var(--color-accent) / 0.86)",
-    remaining: "rgb(var(--color-border) / 0.54)",
-  };
   const selectedActivityId = ref<string | null>(null);
   const selectedParticipantActivityName = ref<string | null>(null);
   const cockpitTimelineNowMs = ref(Date.now());
@@ -177,175 +123,18 @@ export function useChatActivity(params: {
   );
   const lastAssistantId = computed(() => lastAssistant.value?.id || "");
 
-  function activityStartMs(item: SpecialistActivityItem) {
-    return safeTimestampMs(item.startedAt) || item.updatedAt || Date.now();
-  }
-
-  function activityEndMs(item: SpecialistActivityItem, fallbackEndMs: number) {
-    const start = activityStartMs(item);
-    if (item.finishedAt) {
-      const finished = safeTimestampMs(item.finishedAt);
-      if (finished) return Math.max(start, finished);
-    }
-    if (item.status === "running") return Math.max(start, fallbackEndMs);
-    return Math.max(start, fallbackEndMs, item.updatedAt || 0);
-  }
-
-  function roundedTimelineStart(ms: number) {
-    return Math.floor(ms / COCKPIT_TIMELINE_TICK_MS) * COCKPIT_TIMELINE_TICK_MS;
-  }
-
-  function formatTimelineOffset(ms: number) {
-    const totalSeconds = Math.max(0, Math.round(ms / 1000));
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-  }
-
-  function percentBetween(value: number, start: number, span: number) {
-    if (span <= 0) return "0%";
-    const pct = Math.min(100, Math.max(0, ((value - start) / span) * 100));
-    return `${pct.toFixed(2)}%`;
-  }
-
-  function agentThreadTimestamp(thread: AgentThread) {
-    const lastEntry = thread.entries[thread.entries.length - 1];
-    const stamp = lastEntry?.createdAt || thread.finishedAt || thread.startedAt;
-    return safeTimestampMs(stamp);
-  }
-
-  function activityStateLabel(state: ActivityStatus) {
-    switch (state) {
-      case "running":
-        return "Live";
-      case "done":
-        return "Complete";
-      case "error":
-        return "Error";
-      default:
-        return "Ready";
-    }
-  }
-
-  function initialsForName(name: string) {
-    const parts = (name || "Agent").split(/[\s_-]+/).filter(Boolean);
-    if (!parts.length) return "?";
-    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  }
-
-  function latestThreadEntry(thread: AgentThread) {
-    return thread.entries[thread.entries.length - 1] || null;
-  }
-
-  function activityDescriptionForThread(thread: AgentThread) {
-    const latestEntry = latestThreadEntry(thread);
-    if (thread.error) return thread.error;
-    if (latestEntry?.type === "tool") {
-      return latestEntry.title ? `Tool: ${latestEntry.title}` : "Using a tool";
-    }
-    const latestThought =
-      thread.thoughtSummaries[thread.thoughtSummaries.length - 1];
-    if (latestThought) return snippet(latestThought, 96);
-    if (thread.content) return snippet(thread.content, 96);
-    if (thread.prompt) return snippet(thread.prompt, 96);
-    return thread.status === "running" ? "Working" : "No details yet";
-  }
-
-  function activityItemFromThread(thread: AgentThread): SpecialistActivityItem {
-    const name =
-      (thread.agent || "Delegated agent").trim() || "Delegated agent";
-    const status = thread.status as ActivityStatus;
-    const toolEntries = thread.entries.filter((entry) => entry.type === "tool");
-    const team = (thread.team || "").trim() || undefined;
-    return {
-      assistantMessageId: thread.assistantMessageId,
-      callId: thread.callId,
-      parentCallId: thread.parentCallId,
-      id: [thread.assistantMessageId, thread.callId].filter(Boolean).join(":"),
-      name,
-      team,
-      model: (thread.model || "").trim(),
-      status,
-      statusLabel: activityStateLabel(status),
-      description: activityDescriptionForThread(thread),
-      initials: initialsForName(name),
-      thoughtSummaries: thread.thoughtSummaries || [],
-      response: thread.content || "",
-      toolEntries,
-      error: thread.error || "",
-      startedAt: thread.startedAt,
-      finishedAt: thread.finishedAt,
-      updatedAt: agentThreadTimestamp(thread),
-      depth: thread.depth,
-      isOrchestrator: false,
-    };
-  }
-
   function orchestratorActivityItem(): SpecialistActivityItem {
     const { agentName, agentModel } = resolveAgentContext();
-    const teamName = selectedTeamConfig.value?.name?.trim() || undefined;
     const assistant = lastAssistant.value;
-    const status: ActivityStatus = assistant?.error
-      ? "error"
-      : isStreaming.value
-        ? "running"
-        : assistant?.content
-          ? "done"
-          : "idle";
-    const latestThought =
-      activeThoughtSummaries.value[activeThoughtSummaries.value.length - 1];
-    const now = cockpitTimelineNowMs.value;
-    const assistantStartMs = assistant
-      ? safeTimestampMs(assistant.createdAt) || now
-      : now;
-    const assistantElapsedMs = assistant ? responseElapsedMs(assistant) : 0;
-    const assistantEndMs =
-      assistant &&
-      status !== "running" &&
-      status !== "idle" &&
-      assistantElapsedMs > 0
-        ? assistantStartMs + assistantElapsedMs
-        : undefined;
-    const startedAt = new Date(assistantStartMs).toISOString();
-    const finishedAt = assistantEndMs
-      ? new Date(assistantEndMs).toISOString()
-      : undefined;
-    return {
-      id: "orchestrator",
-      name: agentName || "orchestrator",
-      team: teamName,
-      model: agentModel || "",
-      status,
-      statusLabel: activityStateLabel(status),
-      description: latestThought
-        ? snippet(latestThought, 96)
-        : assistant?.content
-          ? snippet(assistant.content, 96)
-          : status === "running"
-            ? "Coordinating response"
-            : "Ready",
-      initials: initialsForName(agentName || "orchestrator"),
+    return buildOrchestratorItem({
+      agentName,
+      agentModel,
+      teamName: selectedTeamConfig.value?.name?.trim() || undefined,
+      assistant,
+      streaming: isStreaming.value,
       thoughtSummaries: activeThoughtSummaries.value,
-      response: assistant?.content || "",
-      toolEntries: (assistant?.activityToolEntries || []).filter(
-        (entry) => entry.type === "tool",
-      ),
-      error: assistant?.error || "",
-      startedAt,
-      finishedAt,
-      updatedAt:
-        status === "running" ? now : (assistantEndMs ?? assistantStartMs),
-      depth: 0,
-      isOrchestrator: true,
-    };
-  }
-
-  function sortActivityItems(items: SpecialistActivityItem[]) {
-    return items.sort((a, b) => {
-      if (a.status === "running" && b.status !== "running") return -1;
-      if (a.status !== "running" && b.status === "running") return 1;
-      return b.updatedAt - a.updatedAt;
+      elapsedMs: assistant ? responseElapsedMs(assistant) : 0,
+      now: cockpitTimelineNowMs.value,
     });
   }
 
@@ -429,31 +218,6 @@ export function useChatActivity(params: {
 
   function hasMemoryContext(message: ChatMessage) {
     return Boolean(message.memoryContext?.text?.trim());
-  }
-
-  function returnedMemoryLaneCount(message: ChatMessage) {
-    const lanes = message.memoryContext?.lanes;
-    if (!lanes) return 0;
-    return Object.values(lanes).filter(
-      (lane) => lane.returned || (lane.items ?? 0) > 0,
-    ).length;
-  }
-
-  function memoryContextPillMeta(message: ChatMessage) {
-    const context = message.memoryContext;
-    if (!context) return "";
-    const parts: string[] = [];
-    const laneCount = returnedMemoryLaneCount(message);
-    if (laneCount > 0) {
-      parts.push(`${laneCount} ${laneCount === 1 ? "lane" : "lanes"}`);
-    }
-    if (context.tokenEstimate && context.tokenEstimate > 0) {
-      parts.push(`${context.tokenEstimate.toLocaleString()} tokens`);
-    }
-    if (context.truncated) {
-      parts.push("truncated");
-    }
-    return parts.join(" · ");
   }
 
   // --- Collapsible activity panel per message ---
@@ -921,217 +685,35 @@ export function useChatActivity(params: {
     };
   }
 
-  const cockpitAgentContext = computed(() => resolveAgentContext());
   const cockpitTimelineItems = computed(() =>
-    [...runActivityItems.value]
-      .sort((a, b) => activityStartMs(a) - activityStartMs(b))
-      .slice(0, 5),
+    timelineItems(runActivityItems.value, cockpitTimelineNowMs.value),
   );
   const hasLiveCockpitTimelineItems = computed(() =>
     cockpitTimelineItems.value.some((item) => item.status === "running"),
   );
-
-  function cockpitTimelineFallbackEndMs(
-    item: SpecialistActivityItem,
-    now: number,
-  ) {
-    if (item.status === "running") return now;
-    const latestEntry = Math.max(
-      0,
-      ...item.toolEntries.map((entry) => safeTimestampMs(entry.createdAt)),
-    );
-    return Math.max(latestEntry, item.updatedAt || 0);
-  }
-
-  const cockpitTimelineWindow = computed(() => {
-    const now = cockpitTimelineNowMs.value;
-    const items = cockpitTimelineItems.value;
-    if (!items.length) {
-      const startMs = roundedTimelineStart(now);
-      return {
-        startMs,
-        spanMs: COCKPIT_TIMELINE_MIN_WINDOW_MS,
-        stepMs: COCKPIT_TIMELINE_TICK_MS,
-      };
-    }
-
-    const starts = items.map(activityStartMs);
-    const earliest = Math.min(...starts);
-    const startMs = roundedTimelineStart(earliest);
-    const latest = Math.max(
-      ...items.map((item) =>
-        activityEndMs(item, cockpitTimelineFallbackEndMs(item, now)),
-      ),
-    );
-    const rawSpan = Math.max(
-      COCKPIT_TIMELINE_MIN_WINDOW_MS,
-      latest - startMs + COCKPIT_TIMELINE_TICK_MS,
-    );
-    const stepMs =
-      Math.ceil(rawSpan / 6 / COCKPIT_TIMELINE_TICK_MS) *
-      COCKPIT_TIMELINE_TICK_MS;
-    return {
-      startMs,
-      spanMs: stepMs * 6,
-      stepMs,
-    };
-  });
-  const cockpitTimelineTicks = computed<CockpitTimelineTick[]>(() => {
-    const window = cockpitTimelineWindow.value;
-    return Array.from({ length: 7 }, (_, index) => {
-      const offset = index * window.stepMs;
-      return {
-        id: String(index),
-        label: formatTimelineOffset(offset),
-        position: percentBetween(
-          window.startMs + offset,
-          window.startMs,
-          window.spanMs,
-        ),
-      };
-    });
-  });
-  const cockpitTimelineLanes = computed<CockpitTimelineLane[]>(() => {
-    const now = cockpitTimelineNowMs.value;
-    const window = cockpitTimelineWindow.value;
-    return cockpitTimelineItems.value.map((item) => {
-      const start = activityStartMs(item);
-      const end = activityEndMs(item, cockpitTimelineFallbackEndMs(item, now));
-      const left = percentBetween(start, window.startMs, window.spanMs);
-      const durationPercent = Math.max(
-        2.6,
-        ((Math.max(end, start + 800) - start) / window.spanMs) * 100,
-      );
-      return {
-        id: item.id,
-        name: item.name,
-        status: item.status,
-        statusLabel: item.statusLabel,
-        segments: [
-          {
-            id: `${item.id}:activity`,
-            label: `${item.name} ${item.statusLabel} ${formatDuration(end - start)}`,
-            status: item.status,
-            left,
-            width: `${Math.min(100, durationPercent).toFixed(2)}%`,
-            durationLabel: formatDuration(end - start),
-          },
-        ],
-      };
-    });
-  });
-  const cockpitContextPercent = computed(() => {
-    const metrics = sessionContextMetrics.value;
-    if (!metrics?.contextWindow) return 0;
-    return Math.min(
-      100,
-      Math.round((metrics.inputTokens / metrics.contextWindow) * 100),
-    );
-  });
+  const cockpitTimelineView = computed(() =>
+    cockpitTimeline(cockpitTimelineItems.value, cockpitTimelineNowMs.value),
+  );
+  const cockpitTimelineTicks = computed(() => cockpitTimelineView.value.ticks);
+  const cockpitTimelineLanes = computed(() => cockpitTimelineView.value.lanes);
+  const cockpitContextPercent = computed(() =>
+    contextPercent(sessionContextMetrics.value),
+  );
   const cockpitContextDegrees = computed(
     () => `${cockpitContextPercent.value * 3.6}deg`,
   );
-  const cockpitContextLabel = computed(() => {
-    const metrics = sessionContextMetrics.value;
-    if (!metrics?.contextWindow) return "Unknown";
-    return `${metrics.inputTokens.toLocaleString()} / ${metrics.contextWindow.toLocaleString()}`;
-  });
-  const cockpitContextLegend = computed<CockpitContextSegment[]>(() => {
-    const metrics = sessionContextMetrics.value;
-    if (!metrics?.contextWindow) return [];
-    const totals = new Map<CockpitContextSegmentKind, number>();
-    for (const segment of metrics.segments) {
-      if (segment.tokens <= 0) continue;
-      totals.set(
-        segment.kind,
-        (totals.get(segment.kind) ?? 0) + segment.tokens,
-      );
-    }
-    const segmentedTokens = Array.from(totals.values()).reduce(
-      (sum, tokens) => sum + tokens,
-      0,
-    );
-    const unsegmentedTokens = Math.max(
-      0,
-      metrics.inputTokens - segmentedTokens,
-    );
-    if (unsegmentedTokens > 0) totals.set("other", unsegmentedTokens);
-
-    const legend = CONTEXT_SEGMENT_ORDER.flatMap((kind) => {
-      const tokens = totals.get(kind) ?? 0;
-      if (tokens <= 0) return [];
-      return [contextLegendSegment(kind, tokens, metrics.contextWindow)];
-    });
-    const remainingTokens = Math.max(
-      0,
-      metrics.contextWindow - metrics.inputTokens,
-    );
-    if (remainingTokens > 0) {
-      legend.push(
-        contextLegendSegment(
-          "remaining",
-          remainingTokens,
-          metrics.contextWindow,
-        ),
-      );
-    }
-    return legend;
-  });
-  const cockpitContextGradient = computed(() => {
-    const metrics = sessionContextMetrics.value;
-    if (!metrics?.contextWindow) {
-      return "conic-gradient(rgb(var(--color-border) / 0.54) 0deg 360deg)";
-    }
-    let cursor = 0;
-    const stops: string[] = [];
-    for (const segment of cockpitContextLegend.value) {
-      const end = Math.min(
-        360,
-        cursor + (segment.tokens / metrics.contextWindow) * 360,
-      );
-      if (end <= cursor) continue;
-      stops.push(
-        `${segment.color} ${cursor.toFixed(2)}deg ${end.toFixed(2)}deg`,
-      );
-      cursor = end;
-      if (cursor >= 360) break;
-    }
-    if (!stops.length) {
-      return "conic-gradient(rgb(var(--color-border) / 0.54) 0deg 360deg)";
-    }
-    return `conic-gradient(${stops.join(", ")})`;
-  });
-  const cockpitContextTitle = computed(() => {
-    const metrics = sessionContextMetrics.value;
-    if (!metrics) return "No context metrics yet";
-    const lines = [
-      `Context: ${metrics.inputTokens.toLocaleString()} / ${metrics.contextWindow.toLocaleString()} tokens`,
-    ];
-    for (const segment of cockpitContextLegend.value) {
-      lines.push(
-        `${segment.label}: ${segment.tokenLabel} (${segment.percentLabel})`,
-      );
-    }
-    return lines.join("\n");
-  });
-
-  function contextLegendSegment(
-    kind: CockpitContextSegmentKind,
-    tokens: number,
-    contextWindow: number,
-  ): CockpitContextSegment {
-    const percent = contextWindow > 0 ? (tokens / contextWindow) * 100 : 0;
-    return {
-      id: kind,
-      kind,
-      label: CONTEXT_SEGMENT_LABELS[kind],
-      tokens,
-      tokenLabel: tokens.toLocaleString(),
-      percent,
-      percentLabel: `${percent >= 10 ? percent.toFixed(0) : percent.toFixed(1)}%`,
-      color: CONTEXT_SEGMENT_COLORS[kind],
-    };
-  }
+  const cockpitContextLabel = computed(() =>
+    contextLabel(sessionContextMetrics.value),
+  );
+  const cockpitContextLegend = computed(() =>
+    contextLegend(sessionContextMetrics.value),
+  );
+  const cockpitContextGradient = computed(() =>
+    contextGradient(sessionContextMetrics.value, cockpitContextLegend.value),
+  );
+  const cockpitContextTitle = computed(() =>
+    contextTitle(sessionContextMetrics.value, cockpitContextLegend.value),
+  );
 
   function stopCockpitTimelineLiveUpdates() {
     if (cockpitTimelineLiveInterval == null) return;
@@ -1159,6 +741,15 @@ export function useChatActivity(params: {
     },
     { immediate: true, flush: "post" },
   );
+
+  // The previous conversation's drawer and selection describe another run.
+  watch(activeSessionId, () => {
+    selectedParticipantActivityName.value = null;
+    selectedActivityId.value = null;
+  });
+
+  // This composable owns the live clock, so it stops it with its scope.
+  if (getCurrentScope()) onScopeDispose(stopCockpitTimelineLiveUpdates);
 
   return {
     cockpitContextDegrees,
@@ -1208,37 +799,4 @@ export function useChatActivity(params: {
     activityMonitorRowClasses,
     selectActivity,
   };
-}
-
-function safeTimestampMs(value?: string) {
-  if (!value) return 0;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) ? ms : 0;
-}
-
-export function formatDuration(ms: number) {
-  const clamped = Math.max(0, ms);
-  const seconds = clamped / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
-  const minutes = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${minutes}:${String(secs).padStart(2, "0")}`;
-}
-
-export function snippet(content: string, maxLength = 80) {
-  if (!content) return "";
-  const trimmed = content.replace(/\s+/g, " ").trim();
-  const safeLength = Math.max(4, maxLength);
-  return trimmed.length > safeLength
-    ? `${trimmed.slice(0, safeLength - 3)}...`
-    : trimmed;
-}
-
-function findLast<T>(items: T[], predicate: (item: T) => boolean): T | null {
-  for (let i = items.length - 1; i >= 0; i -= 1) {
-    if (predicate(items[i])) {
-      return items[i];
-    }
-  }
-  return null;
 }

@@ -2,104 +2,8 @@ import { readEventStream } from "./chatFrames";
 export { extractEventPayload } from "./chatFrames";
 import { apiClient } from "./clientCore";
 import { fetchDesktopStream } from "@/api/desktopStream";
-import type {
-  RequestTokenEstimates,
-  ChatContextMetricSegment,
-  ChatInputRequestChoice,
-  ChatMemoryContextLane,
-  ChatSkillStateDiagnostic,
-} from "@/types/chat";
-
-export type ChatStreamEventType =
-  | "thought_summary"
-  | "memory_context"
-  | "context_metrics"
-  | "skill_state"
-  | "delta"
-  | "delta_rollback"
-  | "final"
-  | "tool_start"
-  | "tool_result"
-  | "tts_chunk"
-  | "tts_audio"
-  | "image"
-  | "video"
-  | "error"
-  | "summary"
-  | "run_started"
-  | "input_request"
-  | "input_request_cancelled"
-  | "agent_start"
-  | "agent_delta"
-  | "agent_final"
-  | "agent_tool_start"
-  | "agent_tool_result"
-  | "agent_error"
-  | "agent_thought_summary";
-
-export interface ChatStreamEvent {
-  type: ChatStreamEventType;
-  data?: string;
-  title?: string;
-  tool_title?: string;
-  tool_name?: string;
-  tool_id?: string;
-  args?: string;
-  bytes?: number;
-  b64?: string;
-  url?: string;
-  file_path?: string;
-  data_url?: string;
-  rel_path?: string;
-  mime?: string;
-  name?: string;
-  agent?: string;
-  team?: string;
-  model?: string;
-  call_id?: string;
-  parent_call_id?: string;
-  depth?: number;
-  role?: string;
-  content?: string;
-  error?: string;
-  thought_summary?: string;
-  request_id?: string;
-  question?: string;
-  reason?: string;
-  choices?: ChatInputRequestChoice[];
-  allow_free_text?: boolean;
-  multiple?: boolean;
-  session_id?: string;
-  run_id?: string;
-  created_at?: string;
-  input_tokens?: number;
-  token_budget?: number;
-  message_count?: number;
-  summarized_count?: number;
-  token_estimate?: number;
-  truncated?: boolean;
-  duration_ms?: number;
-  durationMs?: number;
-  count?: number;
-  sequence?: number;
-  request_token_estimates?: RequestTokenEstimates;
-  lanes?: Record<string, ChatMemoryContextLane>;
-  phase?: string;
-  context_window?: number;
-  summary_threshold?: number;
-  reserve_tokens?: number;
-  will_summarize?: boolean;
-  segments?: ChatContextMetricSegment[];
-  step?: number;
-  version?: number;
-  state?: Record<string, unknown>;
-  patch?: Record<string, unknown>;
-  action?: string;
-  done?: boolean;
-  attempts?: number;
-  diagnostics?: ChatSkillStateDiagnostic[];
-  [key: string]: unknown;
-}
+import type { ChatFinalEvent, ChatStreamEvent } from "./chatEvents";
+export type * from "./chatEvents";
 
 export interface StreamAgentRunOptions {
   prompt: string;
@@ -192,7 +96,7 @@ export async function streamAgentRun(
 ): Promise<void> {
   const run = await startChatRun(options);
   options.onEvent({
-    type: "run_started" as ChatStreamEventType,
+    type: "run_started",
     run_id: run.run_id,
     session_id: run.session_id,
   });
@@ -508,7 +412,7 @@ async function emitJSONFinal(
       ? (numericDuration((body as Record<string, unknown>).durationMs) ??
         numericDuration((body as Record<string, unknown>).duration_ms))
       : undefined;
-  const event: ChatStreamEvent = { type: "final", data: result };
+  const event: ChatFinalEvent = { type: "final", data: result };
   if (durationMs !== undefined) event.durationMs = durationMs;
   onEvent(event);
 }

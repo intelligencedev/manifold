@@ -1,4 +1,4 @@
-import { ref } from "vue";
+import { getCurrentScope, onScopeDispose, ref } from "vue";
 import type { ChatMessage } from "@/types/chat";
 
 export function useChatResponseTimers(isBrowser: boolean) {
@@ -110,6 +110,8 @@ export function useChatResponseTimers(isBrowser: boolean) {
       suspendResponseTimer(id);
     }
   }
+
+  if (getCurrentScope()) onScopeDispose(stopAllResponseTimers);
 
   function shouldShowResponseTimer(message: ChatMessage) {
     if (message.role !== "assistant") return false;

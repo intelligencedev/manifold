@@ -1,14 +1,6 @@
 import { fetchCurrentUser, type CurrentUser } from "@/api/account";
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-} from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { ComponentPublicInstance } from "vue";
-import axios from "axios";
 import { useQuery } from "@tanstack/vue-query";
 import { useRoute } from "vue-router";
 import { fetchAgentdSettings, listTeams, listSpecialists } from "@/api/client";
@@ -17,6 +9,13 @@ import { renderMarkdown } from "@/utils/markdown";
 import { useChatStore } from "@/stores/chat";
 import { useProjectsStore } from "@/stores/projects";
 import type { DropdownOption } from "@/types/dropdown";
+import {
+  chatExportDocument,
+  chatMessageRenderSignature,
+  parseAgentModelLabel,
+  projectDropdownOptions,
+  usernameFromUser,
+} from "@/lib/chat/chatView";
 import { useChatInputRequests } from "./chatInputRequests";
 import { useChatScroll } from "./chatScroll";
 import { useChatVoiceRecording } from "./chatVoiceRecording";
@@ -29,48 +28,16 @@ import { useChatComposer } from "./useChatComposer";
 import { useChatSkillSelection } from "@/composables/chat/useChatSkillSelection";
 import { useChatTranscript } from "./useChatTranscript";
 import { useContextInspector } from "./useContextInspector";
-import { useTtsStore } from "@/stores/tts";
-import type { ChatMessage } from "@/types/chat";
+import { useChatSessionSettings } from "./useChatSessionSettings";
+import {
+  useBodyScrollLock,
+  usePulseSessionRefresh,
+  useTimedDismiss,
+} from "./useChatPageLifecycle";
 import { writeClipboardText } from "@/lib/desktopClipboard";
-
-export function chatMessageRenderSignature(message: ChatMessage) {
-  const responseParts = (message.responseParts || []).map((part) => {
-    if (part.type === "text") return `${part.id}:text:${part.content.length}`;
-    if (part.type === "tool") {
-      return `${part.id}:tool:${part.title}:${part.status}:${part.result?.length || 0}`;
-    }
-    return `${part.id}:input_request:${part.requestId}`;
-  });
-  const inputRequests = (message.inputRequests || []).map(
-    (request) =>
-      `${request.id}:${request.status}:${request.question}:${request.error || ""}:${request.answer || ""}:${(request.choiceIds || []).join(",")}`,
-  );
-  const attachments = (message.attachments || []).map(
-    (attachment) =>
-      `${attachment.id}:${attachment.kind}:${attachment.previewUrl || ""}`,
-  );
-  return [
-    message.id,
-    message.content.length,
-    message.streaming ? 1 : 0,
-    message.error || "",
-    message.title || "",
-    message.toolArgs?.length || 0,
-    message.activityThoughtSummary?.length || 0,
-    message.memoryContext?.text.length || 0,
-    message.audioUrl || "",
-    message.videoUrl || "",
-    responseParts.join("|"),
-    inputRequests.join("|"),
-    attachments.join("|"),
-  ].join(":");
-}
 
 export function useChatViewController() {
   const isBrowser = typeof window !== "undefined";
-  let previousBodyOverflow: string | null = null;
-  let pulseRefreshTimer: ReturnType<typeof setInterval> | null = null;
-  let pulseRefreshPending = false;
 
   const chat = useChatStore();
   const route = useRoute();
@@ -86,15 +53,6 @@ export function useChatViewController() {
   const currentUser = ref<CurrentUser | null>(null);
   async function loadCurrentUser() {
     currentUser.value = await fetchCurrentUser();
-  }
-
-  function usernameFromUser(user: CurrentUser | null): string | null {
-    const name = user?.name?.trim();
-    if (name) return name;
-    const email = user?.email?.trim();
-    if (!email) return null;
-    const at = email.indexOf("@");
-    return at > 0 ? email.slice(0, at) : email;
   }
 
   const displayUsername = computed(
@@ -207,30 +165,9 @@ export function useChatViewController() {
   const teamsReady = computed(() => Boolean(teamsData?.value));
 
   // --- Project / render mode dropdown options ---
-  const projectOptions = computed<DropdownOption[]>(() => {
-    const projectEntries: DropdownOption[] = projects.value.map((p) => ({
-      id: p.id,
-      label: p.name,
-      value: p.id,
-    }));
-    const lockedProjectID = selectedProjectId.value;
-    const temporarySelected = Boolean(lockedProjectID && !projectEntries.some((p) => p.value === lockedProjectID));
-    if (temporarySelected) {
-      projectEntries.unshift({
-        id: lockedProjectID,
-        label: "Temporary project",
-        value: lockedProjectID,
-        disabled: true,
-      });
-    }
-    if (!projectEntries.length) {
-      return [{ id: "", label: "Temporary project", value: "" }];
-    }
-    return [
-      { id: "", label: "Use temporary project", value: "", disabled: temporarySelected },
-      ...projectEntries,
-    ];
-  });
+  const projectOptions = computed<DropdownOption[]>(() =>
+    projectDropdownOptions(projects.value, selectedProjectId.value),
+  );
 
   const renderModeOptions = computed<DropdownOption[]>(() => [
     { id: "markdown", label: "markdown", value: "markdown" },
@@ -254,36 +191,14 @@ export function useChatViewController() {
   const activeSummaryEvent = computed(() => chat.activeSummaryEvent);
   const activeThoughtSummaries = computed(() => chat.activeThoughtSummaries);
 
-  // --- Memory / command policy state ---
-  const memorySettingsSavingBySession = ref<Record<string, boolean>>({});
-  const commandPolicyDisablePending = ref(false);
-  const commandPolicyDisableError = ref("");
-  const activeMemorySettingsSaving = computed(() => {
-    const sessionId = activeSessionId.value;
-    return Boolean(sessionId && memorySettingsSavingBySession.value[sessionId]);
+  // --- Per-conversation toggles ---
+  const settings = useChatSessionSettings({
+    chat,
+    activeSessionId,
+    activeSession,
+    isStreaming,
   });
-  const commandPolicyAllowAllActive = computed(() =>
-    Boolean(activeSession.value?.commandPolicyAllowAll),
-  );
-  const memoryEnabled = computed(
-    () =>
-      activeSession.value?.memoryEnabled ??
-      Boolean(
-        activeSession.value?.evolvingMemoryEnabled &&
-        activeSession.value?.beliefMemoryEnabled,
-      ),
-  );
-  const zeroMemEnabled = computed(() =>
-    Boolean(activeSession.value?.zeroMemEnabled),
-  );
-  const ttsStore = useTtsStore();
-  const ttsEnabled = computed(() =>
-    ttsStore.isEnabledForSession(activeSessionId.value),
-  );
-  const ttsNotice = computed(() =>
-    ttsStore.engineStatus === "error" ? ttsStore.statusLabel : "",
-  );
-  const ttsStatusTitle = "Speak assistant replies in this conversation";
+  const { memoryEnabled } = settings;
 
   // Every unanswered request across the conversation, oldest first. Parallel
   // tool calls can block on several at once, so the dock works through them as
@@ -318,16 +233,6 @@ export function useChatViewController() {
   const sessionAgentDefaults = computed(() =>
     parseAgentModelLabel(activeSession.value?.model || ""),
   );
-
-  function parseAgentModelLabel(label?: string) {
-    const raw = (label || "").trim();
-    if (!raw) return { agentName: "", model: "" };
-    const [maybeAgent, ...rest] = raw.split(":");
-    if (rest.length) {
-      return { agentName: maybeAgent, model: rest.join(":") };
-    }
-    return { agentName: "", model: raw };
-  }
 
   // --- Targeting ---
   const targeting = useChatTargeting({
@@ -433,8 +338,6 @@ export function useChatViewController() {
     expandMemoryContext,
     collapseMemoryContext,
     memoryContextPillMeta,
-    selectedActivityThoughtSummaries,
-    stopCockpitTimelineLiveUpdates,
     participantRowClasses,
     participantDotClasses,
     participantStatusLabel,
@@ -449,6 +352,7 @@ export function useChatViewController() {
     closeParticipantActivity,
   } = useChatActivity({
     isBrowser,
+    activeSessionId,
     activeMessages,
     agentThreads,
     isStreaming,
@@ -500,17 +404,10 @@ export function useChatViewController() {
     { flush: "post" },
   );
 
-  watch(activeSummaryEvent, (event) => {
-    if (event) {
-      setTimeout(() => {
-        chat.clearSummaryEvent();
-      }, 8000);
-    }
-  });
+  useTimedDismiss(activeSummaryEvent, () => chat.clearSummaryEvent(), 8000);
 
   watch(activeSessionId, (sessionId) => {
     contextInspector.close();
-    commandPolicyDisableError.value = "";
     if (sessionId) {
       void chat.loadMessagesFromServer(sessionId);
     }
@@ -527,166 +424,23 @@ export function useChatViewController() {
       const pulse = chat.sessions.find((session) => session.kind === "pulse");
       if (pulse) chat.selectSession(pulse.id);
     });
-    pulseRefreshTimer = setInterval(() => {
-      if (document.hidden || pulseRefreshPending) return;
-      pulseRefreshPending = true;
-      void chat.refreshPulseSession().catch(() => {}).finally(() => {
-        pulseRefreshPending = false;
-      });
-    }, 5_000);
-    if (isBrowser) {
-      previousBodyOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-    }
     nextTick(() => {
       composerActions.autoSizeComposer();
       scroll.scrollMessagesToBottom({ force: true, behavior: "auto" });
     });
   });
 
-  onBeforeUnmount(() => {
-    contextInspector.close();
-    if (pulseRefreshTimer) clearInterval(pulseRefreshTimer);
-    responseTimers.stopAllResponseTimers();
-    stopCockpitTimelineLiveUpdates();
-    voiceRecording.cleanupRecording();
-    if (isBrowser && previousBodyOverflow !== null) {
-      document.body.style.overflow = previousBodyOverflow;
-    }
-  });
+  // Each composable above disposes its own timers, requests and devices.
+  usePulseSessionRefresh(() => chat.refreshPulseSession());
+  useBodyScrollLock(isBrowser);
 
   // --- Remaining actions ---
-  function httpStatus(error: unknown): number | null {
-    if (axios.isAxiosError(error)) {
-      return error.response?.status ?? null;
-    }
-    return null;
-  }
-
-  async function setSessionMemorySetting(event: Event) {
-    const sessionId = activeSessionId.value;
-    const checked = Boolean((event.target as HTMLInputElement | null)?.checked);
-    if (!sessionId || isStreaming.value) return;
-    memorySettingsSavingBySession.value = {
-      ...memorySettingsSavingBySession.value,
-      [sessionId]: true,
-    };
-    try {
-      await chat.updateSessionMemorySettings(sessionId, {
-        memoryEnabled: checked,
-      });
-    } catch (error) {
-      console.warn("Failed to persist chat memory settings:", error);
-    } finally {
-      const { [sessionId]: _removed, ...rest } =
-        memorySettingsSavingBySession.value;
-      memorySettingsSavingBySession.value = rest;
-    }
-  }
-
-  async function setSessionZeroMemSetting(event: Event) {
-    const sessionId = activeSessionId.value;
-    const checked = Boolean((event.target as HTMLInputElement | null)?.checked);
-    if (!sessionId || isStreaming.value) return;
-    memorySettingsSavingBySession.value = {
-      ...memorySettingsSavingBySession.value,
-      [sessionId]: true,
-    };
-    try {
-      await chat.updateSessionMemorySettings(sessionId, {
-        zeroMemEnabled: checked,
-      });
-    } catch (error) {
-      console.warn("Failed to persist chat Zero-Mem settings:", error);
-    } finally {
-      const { [sessionId]: _removed, ...rest } =
-        memorySettingsSavingBySession.value;
-      memorySettingsSavingBySession.value = rest;
-    }
-  }
-
-  async function setSessionTtsSetting(event: Event) {
-    const sessionId = activeSessionId.value;
-    const checked = Boolean((event.target as HTMLInputElement | null)?.checked);
-    if (!sessionId) return;
-    try {
-      await ttsStore.setSessionEnabled(sessionId, checked);
-    } catch (error) {
-      console.warn("Failed to enable chat TTS:", error);
-    }
-  }
-
-  async function disableSessionCommandPolicyAllowAll() {
-    const sessionId = activeSessionId.value;
-    if (!sessionId || commandPolicyDisablePending.value) return;
-    commandPolicyDisablePending.value = true;
-    commandPolicyDisableError.value = "";
-    try {
-      await chat.updateSessionCommandPolicyAllowAll(sessionId, false);
-    } catch (error) {
-      console.warn("Failed to disable session command policy override:", error);
-      commandPolicyDisableError.value = "Could not disable command override.";
-    } finally {
-      commandPolicyDisablePending.value = false;
-    }
-  }
-
   async function exportSession(sessionId: string) {
     const session = sessions.value.find((s) => s.id === sessionId);
     if (!session) return;
 
     const messages = await fetchChatMessages(sessionId);
-
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      session: {
-        id: session.id,
-        name: session.name,
-        createdAt: session.createdAt,
-        updatedAt: session.updatedAt,
-        model: session.model,
-      },
-      messages: messages.map((msg) => ({
-        id: msg.id,
-        role: msg.role,
-        content: msg.content,
-        createdAt: msg.createdAt,
-        agent: msg.agent,
-        agentName: msg.agentName,
-        agentModel: msg.agentModel,
-        model: msg.model,
-        title: msg.title,
-        toolArgs: msg.toolArgs,
-        attachments: msg.attachments?.map((att) => ({
-          id: att.id,
-          name: att.name,
-          kind: att.kind,
-          path: att.path,
-        })),
-      })),
-    };
-
-    const seen = new WeakSet();
-    const json = JSON.stringify(
-      payload,
-      (_k, val) => {
-        if (typeof val === "function" || typeof val === "symbol")
-          return undefined;
-        if (val && typeof val === "object") {
-          if (seen.has(val)) return undefined;
-          seen.add(val);
-        }
-        return val;
-      },
-      2,
-    );
-
-    const safeName = (session.name || "chat")
-      .replace(/[^a-zA-Z0-9_-]/g, "_")
-      .slice(0, 50);
-    const ts = new Date().toISOString().replace(/[:]/g, "-").slice(0, 19);
-    const filename = `${safeName}-${ts}.json`;
-
+    const { json, filename } = chatExportDocument(session, messages);
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -781,21 +535,22 @@ export function useChatViewController() {
   const headerPanel = computed(() => ({
     activeSession: activeSession.value,
     projectSaving: Boolean(
-      activeSessionId.value && hasSelectedProjectOverride(activeSessionId.value),
+      activeSessionId.value &&
+      hasSelectedProjectOverride(activeSessionId.value),
     ),
     projectOptions: projectOptions.value,
     selectedProjectId: selectedProjectId.value,
     setSelectedProjectId,
     memoryEnabled: memoryEnabled.value,
-    zeroMemEnabled: zeroMemEnabled.value,
-    activeMemorySettingsSaving: activeMemorySettingsSaving.value,
+    zeroMemEnabled: settings.zeroMemEnabled.value,
+    activeMemorySettingsSaving: settings.activeMemorySettingsSaving.value,
     isStreaming: isStreaming.value,
-    setSessionMemorySetting,
-    setSessionZeroMemSetting,
-    ttsEnabled: ttsEnabled.value,
-    ttsNotice: ttsNotice.value,
-    ttsStatusTitle,
-    setSessionTtsSetting,
+    setSessionMemorySetting: settings.setSessionMemorySetting,
+    setSessionZeroMemSetting: settings.setSessionZeroMemSetting,
+    ttsEnabled: settings.ttsEnabled.value,
+    ttsNotice: settings.ttsNotice.value,
+    ttsStatusTitle: settings.ttsStatusTitle,
+    setSessionTtsSetting: settings.setSessionTtsSetting,
   }));
 
   const timelinePanel = computed(() => ({
@@ -916,11 +671,12 @@ export function useChatViewController() {
     stopRecording: voiceRecording.stopRecording,
     imagePrompt: imagePrompt.value,
     setImagePromptValue: composerActions.setImagePromptValue,
-    commandPolicyAllowAllActive: commandPolicyAllowAllActive.value,
-    commandPolicyDisablePending: commandPolicyDisablePending.value,
-    commandPolicyDisableError: commandPolicyDisableError.value,
+    commandPolicyAllowAllActive: settings.commandPolicyAllowAllActive.value,
+    commandPolicyDisablePending: settings.commandPolicyDisablePending.value,
+    commandPolicyDisableError: settings.commandPolicyDisableError.value,
     openCommandPolicyAllowAllDialog: modalsState.openAllowAllDialog,
-    disableSessionCommandPolicyAllowAll,
+    disableSessionCommandPolicyAllowAll:
+      settings.disableSessionCommandPolicyAllowAll,
     sendCurrentPrompt: composerActions.sendCurrentPrompt,
     stopStreaming: composerActions.stopStreaming,
     isStreaming: isStreaming.value,

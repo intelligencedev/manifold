@@ -3,6 +3,7 @@ import {
   streamChatRunEvents,
   type ChatStreamEvent,
 } from "./chat";
+import { chatEventSequence } from "./chatEvents";
 
 export function numericSequence(value: unknown) {
   const sequence = typeof value === "number" ? value : Number(value);
@@ -23,24 +24,41 @@ const streamReconnectWindowMs = 5 * 60 * 1000;
 type Connection = {
   runId: string;
   signal: AbortSignal;
+  /** Highest sequence the caller has already presented. */
   initialAfterSequence?: number;
+  /** False once another stream owns the conversation. Read-only. */
   current: () => boolean;
-  message: () =>
-    | { streaming?: boolean; error?: string; lastRunSequence?: number }
-    | undefined;
   onEvent: (event: ChatStreamEvent) => void;
+  /** Called before a reattach (with the server's retry boundary, or 0). */
   onRetry: (sequence: number) => void;
 };
 
-export async function reconnectRun(options: Connection) {
-  const { runId, signal, current, message, onRetry } = options;
-  const sequence = () => numericSequence(message()?.lastRunSequence);
+/** How the attachment ended. "detached" means it stopped being current. */
+export type RunOutcome = "done" | "failed" | "detached";
+
+/**
+ * Follows a durable run's events across dropped connections. The loop owns
+ * the sequence cursor and decides from the events it delivered whether the run
+ * reached a terminal outcome, so it never reads or writes presentation state.
+ * Frames at or below the cursor (replays and duplicates) are not delivered.
+ */
+export async function reconnectRun(options: Connection): Promise<RunOutcome> {
+  const { runId, signal, current, onRetry } = options;
+  let cursor = numericSequence(options.initialAfterSequence);
+  let outcome: Exclude<RunOutcome, "detached"> | undefined;
   const onEvent = (event: ChatStreamEvent) => {
-    if (!signal.aborted && current()) options.onEvent(event);
+    if (signal.aborted || !current()) return;
+    const sequence = chatEventSequence(event);
+    if (sequence > 0) {
+      if (sequence <= cursor) return;
+      cursor = sequence;
+    }
+    const terminal = terminalOutcome(event);
+    if (terminal) outcome = terminal;
+    options.onEvent(event);
   };
   let consecutiveFailures = 0;
   let offlineSince = 0;
-  let nextAfterSequence = numericSequence(options.initialAfterSequence);
   let needsAttach = false;
   let lastError: unknown;
 
@@ -61,20 +79,17 @@ export async function reconnectRun(options: Connection) {
     if (needsAttach) {
       const delay = reconnectDelay(consecutiveFailures);
       await sleep(delay, signal);
-      if (!current()) return;
+      if (!current()) return "detached";
       signal.throwIfAborted();
       try {
         const resumed = await resumeChatRun(runId, signal);
-        if (!current()) return;
+        if (!current()) return "detached";
         signal.throwIfAborted();
         const retrySequence = resumed.retried
           ? numericSequence(resumed.last_retry_sequence)
           : 0;
-        nextAfterSequence = Math.max(
-          nextAfterSequence,
-          sequence(),
-          retrySequence,
-        );
+        cursor = Math.max(cursor, retrySequence);
+        outcome = undefined;
         onRetry(retrySequence);
         needsAttach = false;
       } catch (error) {
@@ -88,8 +103,9 @@ export async function reconnectRun(options: Connection) {
       }
     }
 
-    const beforeSequence = Math.max(nextAfterSequence, sequence());
+    const beforeSequence = cursor;
     const connectedAt = Date.now();
+    let threw = false;
     try {
       await streamChatRunEvents({
         runId,
@@ -98,39 +114,47 @@ export async function reconnectRun(options: Connection) {
         onEvent,
       });
       signal.throwIfAborted();
-      if (!current() || !message()?.streaming) return;
+      if (!current()) return "detached";
+      if (outcome) return outcome;
       lastError = new Error("Stream closed before run completed");
     } catch (error) {
       signal.throwIfAborted();
       if (isAbortError(error)) throw error;
       lastError = error;
+      threw = true;
     }
 
-    if (!current()) return;
-    const currentMessage = message();
-    const afterSequence = sequence();
+    if (!current()) return "detached";
     // A run parked on an approval prompt emits no events for as long as the
     // user takes to answer, so new sequences alone cannot prove the connection
     // is healthy -- a connection that stayed open counts too. Without this the
     // retry budget only ever drains while a run waits for input, and the client
     // gives up exactly when the approval card is about to arrive.
     if (
-      afterSequence > beforeSequence ||
+      cursor > beforeSequence ||
       Date.now() - connectedAt >= healthyStreamMs
     ) {
       noteHealthy();
     }
-    const fatal = isFatalStreamError(lastError);
-    if (!currentMessage?.streaming && !(currentMessage?.error && !fatal))
-      return;
-
-    if (fatal) throw lastError;
+    // The answer arrived before the connection failed: nothing to recover.
+    if (threw && outcome === "done") return outcome;
+    if (isFatalStreamError(lastError)) throw lastError;
     noteFailure();
     if (recoveryWindowElapsed()) throw lastError;
-    nextAfterSequence = Math.max(nextAfterSequence, afterSequence);
     needsAttach = true;
     onRetry(0);
   }
+  return "detached";
+}
+
+// A run ends with its final answer or its error. A delegated agent's error
+// (with a parent call) only ends that agent's thread.
+function terminalOutcome(event: ChatStreamEvent) {
+  if (event.type === "final") return "done" as const;
+  if (event.type === "error") return "failed" as const;
+  if (event.type === "agent_error" && !event.parent_call_id?.trim())
+    return "failed" as const;
+  return undefined;
 }
 
 // Errors worth giving up on immediately. Everything else -- a dropped

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatMessageRenderSignature } from "@/composables/chat/useChatViewController";
+import { chatMessageRenderSignature } from "@/lib/chat/chatView";
 import type { ChatMessage } from "@/types/chat";
 
 describe("chatMessageRenderSignature", () => {

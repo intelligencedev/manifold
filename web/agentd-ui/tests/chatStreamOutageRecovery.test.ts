@@ -158,7 +158,6 @@ describe("chat stream outage recovery", () => {
       runId: "run",
       signal: controller.signal,
       current: () => true,
-      message: () => ({ streaming: true }),
       onRetry: vi.fn(),
       onEvent: vi.fn(),
     });

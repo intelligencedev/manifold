@@ -342,22 +342,17 @@ async function recoverActiveChatRun(state: ChatStoreState, sessionId: string) {
     }));
   }
   if (!running) return;
-  const streamId = createId();
-  const controller = new AbortController();
-  state.setStreamingState(sessionId, {
+  const lease = state.openStream(sessionId, {
     assistantId,
-    abortController: controller,
-    streamId,
     runId: run.run_id,
   });
-  state.toolIndexFor(sessionId, streamId);
   const queryClient = { invalidateQueries: () => undefined };
   try {
     await streamChatRunEvents({
       runId: run.run_id,
       after: shownSequence,
-      signal: controller.signal,
-      onEvent: (event) => {
+      signal: lease.signal,
+      onEvent: lease.guard((event) => {
         if (isStaleRetryError(event, lastRetrySequence)) return;
         handleStreamEvent(
           state,
@@ -365,11 +360,12 @@ async function recoverActiveChatRun(state: ChatStoreState, sessionId: string) {
           event,
           sessionId,
           assistantId,
-          streamId,
+          lease.streamId,
         );
-      },
+      }),
     });
   } catch (error) {
+    if (!lease.current()) return;
     if (!(error instanceof DOMException && error.name === "AbortError")) {
       state.updateMessage(sessionId, assistantId, (message) => ({
         ...message,
@@ -379,10 +375,7 @@ async function recoverActiveChatRun(state: ChatStoreState, sessionId: string) {
       }));
     }
   } finally {
-    if (state.isStreamCurrent(sessionId, streamId)) {
-      state.clearStreamingState(sessionId);
-      state.clearToolIndex(sessionId, streamId);
-    }
+    lease.release();
   }
 }
 

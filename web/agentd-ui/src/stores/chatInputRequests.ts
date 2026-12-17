@@ -1,8 +1,11 @@
 import {
   answerChatInputRequest as apiAnswerChatInputRequest,
   updateChatSessionCommandPolicyAllowAll as apiUpdateSessionCommandPolicyAllowAll,
-  type ChatStreamEvent,
 } from "@/api/chat";
+import type {
+  ChatInputRequestCancelledEvent,
+  ChatInputRequestEvent,
+} from "@/api/chatEvents";
 import {
   allowAllSessionChoiceID,
   type ChatInputRequest,
@@ -52,7 +55,7 @@ export function normalizeInputRequestChoices(
 
 export function handleInputRequestEvent(
   state: ChatStoreState,
-  event: ChatStreamEvent,
+  event: ChatInputRequestEvent,
   sessionId: string,
   assistantId: string,
 ) {
@@ -146,7 +149,7 @@ export function handleInputRequestEvent(
 
 export function handleInputRequestCancelledEvent(
   state: ChatStoreState,
-  event: ChatStreamEvent,
+  event: ChatInputRequestCancelledEvent,
   sessionId: string,
   assistantId: string,
 ) {

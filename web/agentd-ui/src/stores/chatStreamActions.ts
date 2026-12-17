@@ -113,10 +113,16 @@ export function createChatStreamActions(
     if (withUserMetrics) state.setMessages(sessionId, withUserMetrics);
 
     const lease = state.openStream(sessionId, { assistantId });
-    const visible = responseTiming(
-      assistantId,
-      () => state.activeSessionId.value === sessionId && lease.current(),
-    );
+    // Visible-response timing is measured a couple of frames after the text
+    // arrives, possibly after the stream ended, so a released lease still
+    // counts; only a newer stream in this conversation does not.
+    const visible = responseTiming(assistantId, () => {
+      const active = state.streamingStateFor(sessionId);
+      return (
+        state.activeSessionId.value === sessionId &&
+        (!active || active.streamId === lease.streamId)
+      );
+    });
     emitAssistantStart(sessionId, assistantId);
     let completedNormally = false;
 

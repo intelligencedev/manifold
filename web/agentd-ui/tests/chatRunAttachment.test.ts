@@ -14,6 +14,16 @@ const api = vi.hoisted(() => ({
   streamChatRunEvents: vi.fn(),
 }));
 
+const timing = vi.hoisted(() => ({
+  predicates: [] as Array<() => boolean>,
+}));
+vi.mock("@/composables/responseTiming", () => ({
+  responseTiming: (_assistantId: string, current: () => boolean) => {
+    timing.predicates.push(current);
+    return () => undefined;
+  },
+}));
+
 vi.mock("@/api/chat", () => ({
   cancelChatRun: api.cancelChatRun,
   generateChatSessionTitle: vi.fn(async () => ({ id: "s1", name: "Chat" })),
@@ -443,5 +453,19 @@ describe("store wiring", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("still measures a final-only reply after its stream is released", async () => {
+    const state = newState("s1");
+    const actions = newActions(state);
+    timing.predicates.length = 0;
+    script(({ onEvent }) => onEvent({ type: "final", data: "all at once" }));
+    await actions.sendPrompt("one shot");
+    const [visible] = timing.predicates;
+    // Timing is checked a few frames later, after the lease was released.
+    expect(state.isSessionStreaming("s1")).toBe(false);
+    expect(visible()).toBe(true);
+    state.openStream("s1", { assistantId: "newer" });
+    expect(visible()).toBe(false);
   });
 });

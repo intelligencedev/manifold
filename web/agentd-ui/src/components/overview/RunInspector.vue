@@ -7,9 +7,14 @@ import {
   type DiagnosticEvent,
   type HistoryWindow,
 } from "@/api/diagnostics";
-import { elapsed, reason } from "./runDisplay";
+import { cost, elapsed, estimateParts, reason } from "./runDisplay";
 
-const props = defineProps<{ run: DiagnosticEvent; range: HistoryWindow }>();
+const props = defineProps<{
+  run: DiagnosticEvent;
+  range: HistoryWindow;
+  /** Event ID of a provider call to show first, as opened from a list. */
+  focus?: string;
+}>();
 const router = useRouter();
 const cursors = ref<string[]>([]);
 const cursor = computed(() => cursors.value.at(-1));
@@ -43,6 +48,19 @@ watch(
   { flush: "sync" },
 );
 const timeline = computed(() => data.value?.events.toReversed() ?? []);
+// A run summary may be missing while the run is active or when it ended
+// outside the selected range. Never present such a run as ended.
+const ended = computed(() => props.run.event === "run.ended");
+const focused = computed(() =>
+  timeline.value.find((event) => event.event_id === props.focus),
+);
+watch(
+  focused,
+  (event) => {
+    if (event?.span_id) span.value = event.span_id;
+  },
+  { flush: "sync" },
+);
 const spans = computed(() => {
   const index = new Map<string, number>();
   for (const event of timeline.value)
@@ -120,12 +138,15 @@ function bar(event: DiagnosticEvent) {
 <template>
   <div class="space-y-4 text-sm">
     <div>
-      <p class="mt-3 font-medium">
+      <p v-if="!ended" class="mt-3 font-medium" role="status">
+        Still running, or ended outside the selected range.
+      </p>
+      <p v-else class="mt-3 font-medium">
         {{ new Date(run.time).toLocaleString() }} · {{ run.outcome }} ·
         {{ elapsed(run.duration_ms) }}
       </p>
       <p v-if="run.error_code" class="text-warning">{{ reason(run) }}</p>
-      <dl class="mt-3 grid grid-cols-3 gap-2 tabular-nums">
+      <dl v-if="ended" class="mt-3 grid grid-cols-3 gap-2 tabular-nums">
         <div>
           <dt>Queue wait</dt>
           <dd>{{ elapsed(run.queue_wait_ms) }}</dd>
@@ -222,7 +243,9 @@ function bar(event: DiagnosticEvent) {
         <li
           v-for="event in visible"
           :key="event.event_id"
-          class="border-l-2 border-border pl-3"
+          class="border-l-2 pl-3"
+          :class="event.event_id === focus ? 'border-accent' : 'border-border'"
+          :aria-current="event.event_id === focus ? 'true' : undefined"
         >
           <div class="flex justify-between gap-2">
             <strong>{{
@@ -282,10 +305,55 @@ function bar(event: DiagnosticEvent) {
               >
             </template>
           </p>
+          <p v-if="event.estimated_cost != null" class="text-xs">
+            {{ cost(event) }} at the rates then in effect
+          </p>
+          <details
+            v-if="event.event === 'provider.attempt.ended'"
+            class="mt-1 text-xs"
+            data-testid="request-estimate"
+            :open="event.event_id === focus"
+          >
+            <summary class="halo-focus cursor-pointer text-accent">
+              Estimated request make-up
+            </summary>
+            <p v-if="!event.request_estimates" class="mt-1">
+              No estimate was recorded for this request.
+            </p>
+            <template v-else>
+              <table class="mt-1 w-full text-left tabular-nums">
+                <caption class="sr-only">
+                  Estimated tokens by part of the request. Estimates are not
+                  part of measured usage.
+                </caption>
+                <tbody>
+                  <tr
+                    v-for="part in estimateParts(event.request_estimates)"
+                    :key="part.label"
+                  >
+                    <th scope="row" class="py-0.5 font-normal">
+                      {{ part.label }}
+                    </th>
+                    <td class="text-right">
+                      ~{{ part.tokens.toLocaleString() }} tokens
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <p class="mt-1 text-muted-foreground">
+                Compaction kept about
+                {{
+                  event.request_estimates.saved_tool_result_tokens.toLocaleString()
+                }}
+                tokens of tool results out of this request. Estimates are
+                separate from measured usage and cost.
+              </p>
+            </template>
+          </details>
           <p v-if="event.error_code" class="text-xs text-warning">
             {{ reason(event) }}
           </p>
-          <details class="mt-1 text-xs">
+          <details class="mt-1 text-xs" data-testid="log-entry">
             <summary class="halo-focus cursor-pointer text-accent">
               Log entry
             </summary>

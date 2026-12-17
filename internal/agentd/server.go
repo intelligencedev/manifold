@@ -268,7 +268,6 @@ func (s *Server) serve(ctx context.Context) {
 // Legacy collectors can carry credentials and are never desktop destinations.
 // Apply the policy to the runtime copy and every post-save disk projection.
 func localDiagnostics(cfg *config.Config) {
-	cfg.Obs.OTLP = ""
 	cfg.Obs.ClickHouse = config.ClickHouseConfig{}
 }
 
@@ -461,25 +460,12 @@ func hydratePrimaryCredential(cfg *config.Config, store PrimaryCredentialStore) 
 	return nil
 }
 
-// The runtime owns the file even when no exporter is configured. Keep it
-// open until exporter shutdown has finished, including on a failed start.
-func startDiagnostics(ctx context.Context, cfg *config.Config) func(context.Context) error {
+// The runtime owns the log file and closes it once on stop, including on a
+// failed start. Diagnostics are local only; there is no telemetry exporter.
+func startDiagnostics(_ context.Context, cfg *config.Config) func(context.Context) error {
 	observability.InitLogger(cfg.LogPath, cfg.LogLevel)
-	var shutdown func(context.Context) error
-	if cfg.Obs.OTLP != "" {
-		stop, err := observability.InitOTel(ctx, cfg.Obs)
-		if err != nil {
-			log.Warn().Str("event", "runtime.export.failed").Msg("Telemetry export is unavailable")
-		} else {
-			shutdown = stop
-			observability.EnableOTelLogging(cfg.Obs.ServiceName)
-		}
-	}
-	return func(ctx context.Context) error {
-		defer observability.CloseLogger()
-		if shutdown != nil {
-			return shutdown(ctx)
-		}
+	return func(context.Context) error {
+		observability.CloseLogger()
 		return nil
 	}
 }
@@ -489,6 +475,6 @@ func stopDiagnosticsOnError(shutdown func(context.Context) error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := shutdown(ctx); err != nil {
-		log.Warn().Err(err).Msg("otel shutdown failed")
+		log.Warn().Err(err).Msg("Diagnostics shutdown failed")
 	}
 }

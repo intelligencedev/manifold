@@ -17,8 +17,10 @@ import (
 type EventQuery struct {
 	Outcome             signals.Outcome
 	Window, Cursor, Run string
-	Kind                signals.Name
-	Limit               int
+	// Level selects records at or above one severity: warn or error.
+	Level string
+	Kind  signals.Name
+	Limit int
 }
 
 type EventPage struct {
@@ -26,6 +28,9 @@ type EventPage struct {
 	Next    string            `json:"next,omitempty"`
 	Partial bool              `json:"partial"`
 }
+
+// levels maps a minimum severity to the stored levels it includes.
+var levels = map[string][]string{"": nil, "warn": {"warn", "error"}, "error": {"error"}}
 
 type boundary struct {
 	asOf, at int64
@@ -41,6 +46,9 @@ func (q EventQuery) bounds() (boundary, error) {
 		return boundary{}, ErrQuery
 	}
 	if q.Outcome != "" && !q.Outcome.Valid() {
+		return boundary{}, ErrQuery
+	}
+	if _, ok := levels[q.Level]; !ok {
 		return boundary{}, ErrQuery
 	}
 	if q.Cursor == "" {
@@ -103,6 +111,12 @@ func (r *LogRecorder) Events(ctx context.Context, q EventQuery) (EventPage, erro
 			sql += " AND json_extract(CAST(d.line AS TEXT),'$.outcome')=?"
 			args = append(args, q.Outcome)
 		}
+		if q.Level != "" {
+			sql += " AND json_extract(CAST(d.line AS TEXT),'$.level') IN (" + strings.Repeat("?,", len(levels[q.Level])-1) + "?)"
+			for _, level := range levels[q.Level] {
+				args = append(args, level)
+			}
+		}
 		sql += " ORDER BY d.at DESC,d.id DESC LIMIT ?"
 		rows, err := h.db.QueryContext(ctx, sql, append(args, q.Limit+1)...)
 		if err != nil {
@@ -137,7 +151,8 @@ func (r *LogRecorder) Events(ctx context.Context, q EventQuery) (EventPage, erro
 			}
 			if (q.Run != "" && q.Run != item.Run) ||
 				(q.Kind != "" && q.Kind != item.Event) ||
-				(q.Outcome != "" && q.Outcome != item.Outcome) {
+				(q.Outcome != "" && q.Outcome != item.Outcome) ||
+				(q.Level != "" && !slices.Contains(levels[q.Level], item.Level)) {
 				continue
 			}
 			items = append(items, item)

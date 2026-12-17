@@ -37,24 +37,6 @@ export interface SettingField {
  */
 const focusedFields: SettingField[] = [
   // General / app
-  {
-    key: "environment",
-    configPath: "agentdSettings.environment",
-    channel: "focused",
-    section: "general",
-  },
-  {
-    key: "serviceVersion",
-    configPath: "agentdSettings.serviceVersion",
-    channel: "focused",
-    section: "general",
-  },
-  {
-    key: "otelServiceName",
-    configPath: "agentdSettings.otelServiceName",
-    channel: "focused",
-    section: "general",
-  },
   // requestInfoEnabled is intentionally unregistered: it is always on globally
   // and opted out per specialist, so no settings form edits it.
 
@@ -419,12 +401,6 @@ const focusedFields: SettingField[] = [
   },
 
   // Observability & logging
-  {
-    key: "otelExporterOtlpEndpoint",
-    configPath: "agentdSettings.otelExporterOtlpEndpoint",
-    channel: "focused",
-    section: "observability",
-  },
   {
     key: "logPath",
     configPath: "agentdSettings.logPath",

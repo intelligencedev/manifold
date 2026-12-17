@@ -32,6 +32,8 @@ func TestDiagnosticsRoutes(t *testing.T) {
 		{true, "events?window=24h&limit=6", 200},
 		{true, "events?window=24h&limit=900", 400},
 		{true, "events?window=7d&cursor=private", 400},
+		{true, "events?window=24h&limit=6&level=warn", 200},
+		{true, "events?window=24h&limit=6&level=private", 400},
 	} {
 		mux := http.NewServeMux()
 		a := &app{singleUser: tc.enabled, accessToken: "fixture", recorder: r}
@@ -121,4 +123,15 @@ func TestOverviewCountsOnlyActiveRoots(t *testing.T) {
 	end(signals.ModeStreamed, nil)
 	end(signals.ModeStreamed, nil)
 	check(1)
+}
+
+// Telemetry export was removed in P05. Diagnostics must stand alone, so the
+// runtime may not link a remote exporter again, directly or transitively.
+func TestRuntimeLinksNoTelemetryExporter(t *testing.T) {
+	t.Parallel()
+	for _, dep := range signalstest.Deps(t, ".") {
+		require.NotContains(t, dep, "go.opentelemetry.io/otel/exporters")
+		require.NotContains(t, dep, "go.opentelemetry.io/proto/otlp")
+		require.NotContains(t, dep, "go.opentelemetry.io/contrib/instrumentation/host")
+	}
 }

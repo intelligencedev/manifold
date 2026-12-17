@@ -347,12 +347,6 @@ func defaultLLMProvider(cfg LLMClientConfig) string {
 }
 
 func applyObservabilityDefaults(cfg *Config) {
-	if cfg.Obs.ServiceName == "" {
-		cfg.Obs.ServiceName = "manifold"
-	}
-	if cfg.Obs.Environment == "" {
-		cfg.Obs.Environment = "dev"
-	}
 	if cfg.Obs.Local.MetricsWindowMinutes <= 0 {
 		cfg.Obs.Local.MetricsWindowMinutes = 60
 	}

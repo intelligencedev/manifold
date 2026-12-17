@@ -96,7 +96,6 @@ func applyOtherSettingsYAML(root map[string]any, settings agentdSettings) {
 	applyRerankSettingsYAML(root, settings)
 	applyTimeoutSettingsYAML(root, settings)
 	applyExecSettingsYAML(root, settings)
-	applyObservabilitySettingsYAML(root, settings)
 	applyLogSettingsYAML(root, settings)
 	applyWebSettingsYAML(root, settings)
 	applyDatabaseSettingsYAML(root, settings)
@@ -299,21 +298,6 @@ func applyExecSettingsYAML(root map[string]any, settings agentdSettings) {
 	}
 	if settings.TerminalOutputBufferBytes != 0 {
 		setNestedMapValue(root, []string{"exec", "terminalOutputBufferBytes"}, settings.TerminalOutputBufferBytes)
-	}
-}
-
-func applyObservabilitySettingsYAML(root map[string]any, settings agentdSettings) {
-	if settings.OTELServiceName != "" {
-		setNestedMapValue(root, []string{"obs", "serviceName"}, settings.OTELServiceName)
-	}
-	if settings.ServiceVersion != "" {
-		setNestedMapValue(root, []string{"obs", "serviceVersion"}, settings.ServiceVersion)
-	}
-	if settings.Environment != "" {
-		setNestedMapValue(root, []string{"obs", "environment"}, settings.Environment)
-	}
-	if settings.OTLPEndpoint != "" {
-		setNestedMapValue(root, []string{"obs", "otlp"}, settings.OTLPEndpoint)
 	}
 }
 

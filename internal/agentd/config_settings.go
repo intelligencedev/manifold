@@ -145,10 +145,6 @@ func projectRuntimeAgentdSettings(settings *agentdSettings, cfg *config.Config) 
 	settings.TerminalOutputBufferBytes = cfg.Exec.TerminalOutputBufferBytes
 }
 func projectOpsAgentdSettings(settings *agentdSettings, cfg *config.Config) {
-	settings.OTELServiceName = cfg.Obs.ServiceName
-	settings.ServiceVersion = cfg.Obs.ServiceVersion
-	settings.Environment = cfg.Obs.Environment
-	settings.OTLPEndpoint = cfg.Obs.OTLP
 	settings.LogPath = cfg.LogPath
 	settings.LogLevel = cfg.LogLevel
 	settings.WebSearXNGURL = cfg.Web.SearXNGURL
@@ -247,7 +243,6 @@ func applyAgentdSettings(cfg *config.Config, settings agentdSettings) error {
 	if err := applyExecSettings(cfg, settings); err != nil {
 		return err
 	}
-	applyObservabilitySettings(cfg, settings)
 	applyLogSettings(cfg, settings)
 	applyWebSettings(cfg, settings)
 	applyDatabaseSettings(cfg, settings)
@@ -437,21 +432,6 @@ func applyExecSettings(cfg *config.Config, settings agentdSettings) error {
 		cfg.Exec.TerminalOutputBufferBytes = settings.TerminalOutputBufferBytes
 	}
 	return nil
-}
-
-func applyObservabilitySettings(cfg *config.Config, settings agentdSettings) {
-	if settings.OTELServiceName != "" {
-		cfg.Obs.ServiceName = settings.OTELServiceName
-	}
-	if settings.ServiceVersion != "" {
-		cfg.Obs.ServiceVersion = settings.ServiceVersion
-	}
-	if settings.Environment != "" {
-		cfg.Obs.Environment = settings.Environment
-	}
-	if settings.OTLPEndpoint != "" {
-		cfg.Obs.OTLP = settings.OTLPEndpoint
-	}
 }
 
 func applyLogSettings(cfg *config.Config, settings agentdSettings) {

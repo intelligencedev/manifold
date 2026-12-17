@@ -84,34 +84,12 @@
     <p v-if="runs?.partial" class="text-xs text-muted-foreground">
       Partial history · Detail is retained for up to seven days.
     </p>
-    <dialog
-      ref="dialog"
-      class="ml-auto mr-0 h-full max-h-full w-full max-w-[540px] overflow-y-auto bg-surface p-5 text-foreground shadow-xl backdrop:bg-black/40"
-      aria-labelledby="inspect-title"
-      @close="selected = null"
-    >
-      <header class="flex items-center justify-between">
-        <h2 id="inspect-title" class="text-lg font-semibold">Run details</h2>
-        <button
-          type="button"
-          class="halo-focus rounded border border-border px-3 py-1"
-          @click="dialog?.close()"
-        >
-          Close
-        </button>
-      </header>
-      <RunInspector
-        v-if="selected"
-        :key="selected.event_id"
-        :run="selected"
-        :range="range"
-      />
-    </dialog>
+    <RunDrawer ref="drawer" :range="range" @closed="selected = null" />
   </section>
 </template>
 
 <script setup lang="ts">
-import RunInspector from "./RunInspector.vue";
+import RunDrawer from "./RunDrawer.vue";
 import { elapsed, reason } from "./runDisplay";
 import { computed, ref, watch } from "vue";
 import { useQuery } from "@tanstack/vue-query";
@@ -136,7 +114,7 @@ function filterBy(value: RunOutcome) {
 defineExpose({ filterBy });
 const pages = ref<string[]>([]);
 const selected = ref<DiagnosticEvent | null>(null);
-const dialog = ref<HTMLDialogElement>();
+const drawer = ref<InstanceType<typeof RunDrawer>>();
 const cursor = computed(() => pages.value.at(-1));
 const {
   data: runs,
@@ -168,7 +146,7 @@ const {
 });
 function open(run: DiagnosticEvent) {
   selected.value = run;
-  dialog.value?.showModal();
+  void drawer.value?.open(run);
 }
 function advance() {
   if (runs.value?.next) pages.value.push(runs.value.next);
@@ -177,7 +155,7 @@ watch(
   [() => props.range, outcome],
   () => {
     pages.value = [];
-    dialog.value?.close();
+    drawer.value?.close();
   },
   { flush: "sync" },
 );

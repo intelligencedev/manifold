@@ -81,7 +81,7 @@ func (a *app) registerDiagnostics(mux *http.ServeMux) {
 			return
 		}
 		page, err := recorder.Events(r.Context(), observability.EventQuery{
-			Outcome: signals.Outcome(values.Get("outcome")), Window: values.Get("window"), Kind: signals.Name(values.Get("kind")), Run: values.Get("run"), Cursor: values.Get("cursor"), Limit: limit,
+			Outcome: signals.Outcome(values.Get("outcome")), Window: values.Get("window"), Kind: signals.Name(values.Get("kind")), Run: values.Get("run"), Cursor: values.Get("cursor"), Level: values.Get("level"), Limit: limit,
 		})
 		writeDiagnostics(w, page, err)
 	})

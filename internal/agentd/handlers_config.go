@@ -173,11 +173,6 @@ type agentdSettings struct {
 	TerminalIdleTTLSeconds       int      `json:"terminalIdleTTLSeconds"`
 	TerminalOutputBufferBytes    int      `json:"terminalOutputBufferBytes"`
 
-	OTELServiceName string `json:"otelServiceName"`
-	ServiceVersion  string `json:"serviceVersion"`
-	Environment     string `json:"environment"`
-	OTLPEndpoint    string `json:"otelExporterOtlpEndpoint"`
-
 	LogPath  string `json:"logPath"`
 	LogLevel string `json:"logLevel"`
 
@@ -278,7 +273,9 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, errors.New("Use Diagnostics to change logging."))
 			return
 		}
-		if payload.OTLPEndpoint != "" {
+		// Telemetry export was removed. Refuse an old client's collector
+		// address rather than silently accepting it.
+		if _, ok := rawPayload["otelExporterOtlpEndpoint"]; ok {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("desktop diagnostics stay local"))
 			return
 		}

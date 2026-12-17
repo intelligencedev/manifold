@@ -781,13 +781,12 @@ type ClickHouseConfig struct {
 	TimeoutSeconds       int    `yaml:"timeoutSeconds" json:"timeoutSeconds"`
 }
 
+// ObsConfig holds local diagnostics settings. Telemetry export was removed:
+// older files with obs.otlp, obs.serviceName, obs.serviceVersion or
+// obs.environment still load, and those keys are ignored.
 type ObsConfig struct {
-	ServiceName    string           `yaml:"serviceName" json:"serviceName"`
-	ServiceVersion string           `yaml:"serviceVersion" json:"serviceVersion"`
-	Environment    string           `yaml:"environment" json:"environment"`
-	OTLP           string           `yaml:"otlp" json:"otlp"`
-	Local          LocalObsConfig   `yaml:"local" json:"local"`
-	ClickHouse     ClickHouseConfig `yaml:"clickhouse" json:"clickhouse"`
+	Local      LocalObsConfig   `yaml:"local" json:"local"`
+	ClickHouse ClickHouseConfig `yaml:"clickhouse" json:"clickhouse"`
 }
 
 type LocalObsConfig struct {

@@ -207,15 +207,13 @@ func TestDesktopDiagnosticsStayLocal(t *testing.T) {
 	a, path := newPartialSaveApp(t)
 	before, err := os.ReadFile(path)
 	require.NoError(t, err)
-	a.cfg.Obs.OTLP = "https://private.invalid"
 	a.cfg.Obs.ClickHouse.DSN = "private-secret"
 	a.cfg.Obs.Local.MaxTraces = 123
 	inherited := *a.cfg
 	applyDesktopDefaults(a.cfg, ServerOptions{SingleUser: true})
-	require.Empty(t, a.cfg.Obs.OTLP)
 	require.Empty(t, a.cfg.Obs.ClickHouse)
 	require.Equal(t, 123, a.cfg.Obs.Local.MaxTraces)
-	require.NotEmpty(t, inherited.Obs.OTLP)
+	require.NotEmpty(t, inherited.Obs.ClickHouse.DSN)
 	a.desktopSettings = &desktopSettings{}
 	for _, body := range []string{
 		`{"otelExporterOtlpEndpoint":"https://private.invalid"}`,

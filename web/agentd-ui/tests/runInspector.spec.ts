@@ -82,8 +82,13 @@ it("connects the run, work intervals, spans and redacted events across cursor pa
   expect(w.text()).toContain("Parent 1");
   await w.get('[aria-label="Inspect span"]').setValue("span_private");
   expect(w.findAll("ol li")).toHaveLength(1);
-  expect(w.get("details").text()).toContain("provider.attempt.ended");
-  expect(w.get("details").text()).toContain("warn");
+  const entry = w.get('[data-testid="log-entry"]');
+  expect(entry.text()).toContain("provider.attempt.ended");
+  expect(entry.text()).toContain("warn");
+  expect(w.get('[data-testid="request-estimate"]').text()).toContain(
+    "No estimate was recorded",
+  );
+  expect(w.text()).not.toContain("Estimated USD");
   for (const field of ["secret-body", "span_private", "run_12"])
     expect(w.text()).not.toContain(field);
   await w.get('[data-testid="older-events"]').trigger("click");
@@ -156,5 +161,53 @@ it("reports measured sleep separately and leaves unknown interruptions unestimat
   });
   expect(w.text()).toContain("System sleep");
   expect(w.text()).toContain("4.50 s");
+  w.unmount();
+});
+
+it("shows the frozen cost and request estimate of the focused provider call", async () => {
+  const priced = {
+    ...attempt,
+    estimated_cost: 0.25,
+    cost_currency: "EUR",
+    request_estimates: {
+      images: 0,
+      tool_schemas: 700,
+      tool_arguments: 12,
+      fresh_tool_results: 90,
+      replayed_tool_results: 3000,
+      saved_tool_result_tokens: 400,
+    },
+  };
+  vi.mocked(fetchEvents).mockResolvedValue({
+    events: [priced, worker],
+    partial: false,
+  });
+  const w = mount(RunInspector, {
+    props: {
+      range: "24h",
+      run: { ...priced, event: "provider.attempt.ended" },
+      focus: "ev_attempt",
+    },
+  });
+  await flushPromises();
+  expect(w.text()).toContain("Still running, or ended outside");
+  expect(w.text()).not.toContain("Queue wait");
+  expect(w.text()).toContain("Estimated EUR 0.25 at the rates then in effect");
+  const estimate = w.get('[data-testid="request-estimate"]');
+  expect(estimate.attributes("open")).toBeDefined();
+  expect(estimate.findAll("tbody tr").map((row) => row.text())).toEqual([
+    "Tool definitions ~700 tokens",
+    "Tool call arguments ~12 tokens",
+    "New tool results ~90 tokens",
+    "Earlier tool results ~3,000 tokens",
+    "Images ~0 tokens",
+  ]);
+  expect(estimate.text()).toContain("about 400 tokens");
+  expect(w.get('[aria-label="Inspect span"]').element).toHaveProperty(
+    "value",
+    "span_private",
+  );
+  expect(w.find('[aria-current="true"]').exists()).toBe(true);
+  expect(w.text()).toContain("12 input");
   w.unmount();
 });

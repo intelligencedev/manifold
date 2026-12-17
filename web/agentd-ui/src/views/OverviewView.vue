@@ -1,9 +1,21 @@
 <template>
   <section
-    class="overview native-view mx-auto flex min-h-full min-w-0 max-w-[1704px] flex-col gap-4 p-3"
+    class="overview native-view mx-auto flex min-h-full min-w-0 max-w-[1728px] flex-col gap-4 p-5 min-[1200px]:p-6"
   >
-    <header class="flex min-h-12 flex-wrap items-center gap-4">
+    <header class="flex min-h-14 flex-wrap items-center gap-4">
       <h1 class="text-xl font-semibold">Overview</h1>
+      <p
+        v-if="dashboard"
+        class="flex items-center gap-2 text-xs text-muted-foreground"
+        data-testid="collection-health"
+      >
+        <span
+          aria-hidden="true"
+          class="inline-block h-2 w-2 rounded-full"
+          :class="health.tone"
+        />
+        <span>Now: {{ health.label }}</span>
+      </p>
       <nav
         aria-label="Overview sections"
         class="mr-auto flex flex-wrap items-center gap-4"
@@ -92,81 +104,25 @@
         <section data-panel="attention" class="halo-surface">
           <h2>Needs attention</h2>
           <p v-if="!snapshot">{{ message }}</p>
-          <ul v-else class="space-y-2 text-sm">
-            <li v-if="snapshot.degraded || snapshot.dropped">
+          <ol v-else class="space-y-2 text-sm" aria-label="Ranked issues">
+            <li v-for="item in attention" :key="item.key">
               <button
                 type="button"
                 class="halo-focus text-left text-accent"
-                @click="
-                  router.push({
-                    name: 'settings',
-                    query: { section: 'diagnostics' },
-                  })
-                "
+                :data-attention="item.key"
+                @click="item.act()"
               >
-                Collection interrupted · {{ snapshot.dropped }} dropped →
+                {{ item.label }} →
               </button>
             </li>
-            <li v-if="snapshot.runs.failed">
-              <button
-                type="button"
-                class="halo-focus text-accent"
-                @click="recent?.filterBy('failed')"
-              >
-                {{ snapshot.runs.failed }} failed
-                {{ snapshot.runs.failed === 1 ? "run" : "runs" }} →
-              </button>
-            </li>
-            <li v-if="snapshot.runs.timeout">
-              <button
-                type="button"
-                class="halo-focus text-accent"
-                @click="recent?.filterBy('timeout')"
-              >
-                {{ snapshot.runs.timeout }} timed out →
-              </button>
-            </li>
-            <li v-if="snapshot.pendingInputs">
-              <button
-                type="button"
-                class="halo-focus text-accent"
-                @click="router.push({ name: 'chat' })"
-              >
-                {{ num(snapshot.pendingInputs) }}
-                {{
-                  snapshot.pendingInputs === 1
-                    ? "request needs"
-                    : "requests need"
-                }}
-                input in Chat →
-              </button>
-            </li>
-            <li v-if="snapshot.queue?.waiting">
-              <button
-                type="button"
-                class="halo-focus text-accent"
-                @click="selectSection('queue-ops')"
-              >
-                {{ snapshot.queue.waiting }} waiting tasks →
-              </button>
-            </li>
-            <li v-if="snapshot.memory?.evolveErrors">
-              <button
-                type="button"
-                class="halo-focus text-accent"
-                @click="selectSection('memory')"
-              >
-                {{ snapshot.memory.evolveErrors }} memory errors →
-              </button>
-            </li>
-            <li v-if="!attention">
+            <li v-if="!attention.length">
               {{
                 snapshot.runs.ended
                   ? "No issues in recorded activity."
                   : "No completed runs recorded."
               }}
             </li>
-          </ul>
+          </ol>
           <button
             v-if="snapshot && !snapshot.runs.ended"
             type="button"
@@ -250,6 +206,12 @@
               </tr>
             </tbody>
           </table>
+          <p
+            v-if="allTools.length > tools.length"
+            class="mt-2 text-xs text-muted-foreground"
+          >
+            Showing {{ tools.length }} of {{ allTools.length }} tool families.
+          </p>
         </section>
         <section data-panel="queue" class="halo-surface">
           <h2>Queue and memory</h2>
@@ -291,6 +253,7 @@
           :refresh="dataUpdatedAt"
         />
         <DiagnosticPanels
+          ref="diagnostics"
           :snapshot="snapshot"
           :range="range"
           :message="message"
@@ -320,6 +283,7 @@ const sections = [
   { id: "queue-ops", label: "Queue Ops" },
 ] as const;
 const recent = ref<InstanceType<typeof RecentRunsPanel>>();
+const diagnostics = ref<InstanceType<typeof DiagnosticPanels>>();
 const route = useRoute();
 const router = useRouter();
 const section = computed(() => {
@@ -382,24 +346,110 @@ const peak = computed(() =>
     ),
   ),
 );
-const tools = computed(() =>
+const allTools = computed(() =>
   (snapshot.value?.tools ?? []).toSorted(
     (a, b) =>
       b.failed + b.timeout - (a.failed + a.timeout) || b.ended - a.ended,
   ),
 );
+// Keep the row compact. The ranking puts every failing family first.
+const tools = computed(() => allTools.value.slice(0, 8));
+// Current component health, independent of the selected history window.
+const health = computed(() => {
+  const s = snapshot.value;
+  if (!s)
+    return isError.value
+      ? { label: "Local history unavailable", tone: "bg-warning" }
+      : { label: "Checking", tone: "bg-muted" };
+  if (!s.persistent)
+    return { label: "Recording in memory only", tone: "bg-warning" };
+  if (s.degraded || s.dropped)
+    return { label: "Collection interrupted", tone: "bg-warning" };
+  return { label: "Recording locally", tone: "bg-success" };
+});
+const plural = (n: number, one: string, many: string) =>
+  num(n) + " " + (n === 1 ? one : many);
+const lowDisk = 2 ** 30;
+// Ranked by how directly each item blocks work: local collection and startup
+// first, then failed work, then items waiting on the user.
 const attention = computed(() => {
   const s = snapshot.value;
-  return (
-    s &&
-    (s.degraded ||
-      s.dropped ||
-      s.runs.failed ||
-      s.runs.timeout ||
-      s.pendingInputs ||
-      s.queue?.waiting ||
-      s.memory?.evolveErrors)
-  );
+  if (!s) return [];
+  const items: { key: string; label: string; act: () => void }[] = [];
+  const diagnosticsSettings = () =>
+    router.push({ name: "settings", query: { section: "diagnostics" } });
+  if (s.degraded || s.dropped)
+    items.push({
+      key: "collection",
+      label: `Collection interrupted · ${num(s.dropped)} dropped`,
+      act: diagnosticsSettings,
+    });
+  const launches = s.lifecycle?.launches;
+  const failedLaunches = launches ? launches.failed + launches.timeout : 0;
+  if (failedLaunches)
+    items.push({
+      key: "launch",
+      label: plural(failedLaunches, "failed start", "failed starts"),
+      act: () => diagnostics.value?.show("App activity"),
+    });
+  const free = s.host?.profileFreeBytes;
+  if (free != null && free < lowDisk)
+    items.push({
+      key: "disk",
+      label: `Low disk space · ${(free / 2 ** 20).toFixed(0)} MiB free for app data`,
+      act: () =>
+        router.push({ name: "settings", query: { section: "workspace" } }),
+    });
+  if (s.runs.failed)
+    items.push({
+      key: "failed",
+      label: plural(s.runs.failed, "failed run", "failed runs"),
+      act: () => recent.value?.filterBy("failed"),
+    });
+  if (s.runs.timeout)
+    items.push({
+      key: "timeout",
+      label: plural(s.runs.timeout, "run timed out", "runs timed out"),
+      act: () => recent.value?.filterBy("timeout"),
+    });
+  const calls = s.attempts ? s.attempts.failed + s.attempts.timeout : 0;
+  if (calls)
+    items.push({
+      key: "provider",
+      label: plural(
+        calls,
+        "provider request failed",
+        "provider requests failed",
+      ),
+      act: () => diagnostics.value?.show("Traces"),
+    });
+  if (s.pendingInputs)
+    items.push({
+      key: "input",
+      label:
+        plural(s.pendingInputs, "request needs", "requests need") +
+        " input in Chat",
+      act: () => router.push({ name: "chat" }),
+    });
+  if (s.queue?.waiting)
+    items.push({
+      key: "waiting",
+      label: plural(s.queue.waiting, "waiting task", "waiting tasks"),
+      act: () => selectSection("queue-ops"),
+    });
+  if (s.memory?.evolveErrors)
+    items.push({
+      key: "memory",
+      label: plural(s.memory.evolveErrors, "memory error", "memory errors"),
+      act: () => selectSection("memory"),
+    });
+  if (s.lifecycle?.trayFailures)
+    items.push({
+      key: "tray",
+      label: "Menu bar icon unavailable · use the Dock to reopen",
+      act: () => diagnostics.value?.show("App activity"),
+    });
+  return items;
 });
 const stats = computed(() => {
   const s = snapshot.value?.persistent ? snapshot.value : undefined;
@@ -447,6 +497,12 @@ const stats = computed(() => {
 });
 </script>
 <style scoped>
+/*
+ * Authored layout (09-overview V02). Twelve equal tracks, 16 px gutters and
+ * 16 px panel padding. Rows keep a fixed order and minimum heights so larger
+ * text can grow a row instead of clipping it. Breakpoints use the width of
+ * this container, which excludes the navigation rail.
+ */
 .overview {
   container-type: inline-size;
 }
@@ -460,25 +516,29 @@ const stats = computed(() => {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.summary > div {
+  min-height: 100px;
+}
 .dashboard > [data-panel] {
   padding: 1rem;
-  min-height: 14.75rem;
-  max-height: 24rem;
-  overflow: auto;
 }
 .dashboard > [data-panel="outcomes"],
 .dashboard > [data-panel="attention"] {
-  height: 17.25rem;
+  min-height: 276px;
 }
 .dashboard > [data-panel="latency"],
 .dashboard > [data-panel="usage"] {
-  height: 16.75rem;
+  min-height: 268px;
+}
+.dashboard > [data-panel="tools"],
+.dashboard > [data-panel="queue"] {
+  min-height: 236px;
 }
 .dashboard > [data-panel="runs"] {
-  height: 20rem;
+  min-height: 320px;
 }
 .dashboard > [data-panel="diagnostics"] {
-  height: 15rem;
+  min-height: 240px;
 }
 .dashboard > section > h2 {
   font-weight: 600;
@@ -488,12 +548,15 @@ const stats = computed(() => {
   font-size: 0.875rem;
   color: rgb(var(--color-muted-foreground));
 }
+/* Below 480 px one tile per row, then two compact tiles per row. */
 @container (min-width:480px) {
   .summary > div {
     grid-column: span 6;
   }
 }
-@container (min-width:760px) {
+/* Equal panels go two across only when each keeps 360 px of usable width:
+   (800 - 16 gutter) / 2 - 2 × 16 padding = 360. */
+@container (min-width:800px) {
   .dashboard
     > :is(
       [data-panel="latency"],

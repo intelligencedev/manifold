@@ -383,11 +383,6 @@ export interface AgentdSettings {
   terminalIdleTTLSeconds: number;
   terminalOutputBufferBytes: number;
 
-  otelServiceName: string;
-  serviceVersion: string;
-  environment: string;
-  otelExporterOtlpEndpoint: string;
-
   logPath: string;
   logLevel: string;
 

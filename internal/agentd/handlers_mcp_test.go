@@ -1,8 +1,8 @@
 package agentd
 
 // NOTE: These tests exercise MCP server CRUD + OAuth flows including dynamic client
-// registration, PKCE, resource indicator, and token persistence. They avoid global
-// auth by leaving cfg.Auth.Enabled=false so requireUserID returns systemUserID.
+// registration, PKCE, resource indicator, and token persistence. The desktop has
+// one local owner, so every request runs as systemUserID.
 //
 import (
 	"context"
@@ -49,8 +49,6 @@ func newTestHTTPClient(fn roundTripFunc) *http.Client { return &http.Client{Tran
 func buildTestApp(t *testing.T, httpClient *http.Client, store persist.MCPStore) *app {
 	t.Helper()
 	cfg := &config.Config{}
-	cfg.Auth.RedirectURL = "http://localhost:32180/auth/callback" // simulate configured auth redirect path
-	// Auth.Enabled=false so requireUserID returns system user
 	a := &app{
 		cfg:        cfg,
 		httpClient: httpClient,
@@ -63,9 +61,8 @@ func buildTestApp(t *testing.T, httpClient *http.Client, store persist.MCPStore)
 
 func TestMCPOAuthRedirectURL(t *testing.T) {
 	t.Parallel()
-	t.Run("configured MCP callback is independent from user auth", func(t *testing.T) {
+	t.Run("configured MCP callback is used outside the desktop", func(t *testing.T) {
 		a := &app{cfg: &config.Config{}}
-		a.cfg.Auth.RedirectURL = "https://accounts.example/auth/callback"
 		a.cfg.MCP.OAuthRedirectURL = "https://manifold.example/api/mcp/oauth/callback"
 		if got := a.mcpOAuthRedirectURL(); got != a.cfg.MCP.OAuthRedirectURL {
 			t.Fatalf("mcpOAuthRedirectURL() = %q", got)

@@ -575,17 +575,6 @@ func (a *app) registerOAuthClient(ctx context.Context, registrationEndpoint, cli
 	return out.ClientID, out.ClientSecret, nil
 }
 
-// computeBaseOrigin derives the base origin (scheme://host[:port]) from a configured
-// redirect URL that may itself include a path like /auth/callback. If parsing fails,
-// the input is returned unchanged.
-func computeBaseOrigin(full string) string {
-	u, err := url.Parse(full)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return full
-	}
-	return fmt.Sprintf("%s://%s", u.Scheme, u.Host)
-}
-
 // refreshOAuthTokenIfNeeded checks if the server's OAuth access token is expired or about to expire,
 // and attempts to refresh it using the stored refresh token. Returns the (possibly updated) server
 // record and a boolean indicating whether re-authentication is required.

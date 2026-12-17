@@ -90,7 +90,7 @@ func loadWithLocations(loc profile.Locations) (Config, error) {
 		cfg.Workdir = loc.Workdir
 	}
 	if profile.DesktopActive() {
-		if cfg.Auth.Enabled {
+		if cfg.SharedAccounts {
 			return Config{}, errors.New("this profile uses shared accounts. Choose a local profile in recovery")
 		}
 		if cfg.Workdir != "" && !filepath.IsAbs(cfg.Workdir) {
@@ -152,6 +152,9 @@ func loadMainConfig(path string, cfg *Config) error {
 		LLMClient          struct {
 			OpenRouter *OpenAIConfig `yaml:"openrouter"`
 		} `yaml:"llm_client"`
+		Auth struct {
+			Enabled bool `yaml:"enabled"`
+		} `yaml:"auth"`
 	}
 	if err := yaml.Unmarshal(data, &aliases); err != nil {
 		return fmt.Errorf("%s: could not parse configuration aliases: %w", path, err)
@@ -165,6 +168,7 @@ func loadMainConfig(path string, cfg *Config) error {
 	cfg.EvolvingMemoryConfigured = aliases.EvolvingMemory != nil
 	cfg.BeliefMemoryConfigured = aliases.BeliefMemory != nil
 	cfg.MagmaConfigured = aliases.Magma != nil
+	cfg.SharedAccounts = aliases.Auth.Enabled
 	if NormalizeProvider(cfg.LLMClient.Provider) == "openrouter" && aliases.LLMClient.OpenRouter != nil {
 		mergeLegacyOpenRouterConfig(&cfg.LLMClient.OpenAI, *aliases.LLMClient.OpenRouter)
 	}

@@ -90,7 +90,7 @@ func TestLegacyDesktopSettings(t *testing.T) {
 	assert.Equal(t, "fixture-mcp-bearer", cfg.MCP.Servers[1].BearerToken)
 	assert.Equal(t, "fixture-mcp-header-value", cfg.MCP.Servers[1].Headers["X-Fixture"])
 	assert.Contains(t, cfg.Databases.DefaultDSN, "db.invalid")
-	assert.True(t, cfg.Auth.Enabled)
+	assert.True(t, cfg.SharedAccounts)
 	require.Len(t, cfg.Specialists, 1)
 	assert.Equal(t, "openrouter", cfg.Specialists[0].Provider)
 	original, err := os.ReadFile(path)

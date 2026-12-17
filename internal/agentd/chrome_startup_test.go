@@ -51,12 +51,10 @@ func TestDesktopChromeStartup(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := ServerOptions{SingleUser: true, LoopbackOnly: true, AccessToken: "fixture", DefaultDesktopChrome: true}
 			var cfg config.Config
-			cfg.Auth.Enabled = true
 			if tc.configure != nil {
 				tc.configure(&cfg, &opts)
 			}
 			applyDesktopDefaults(&cfg, opts)
-			require.Equal(t, !opts.SingleUser, cfg.Auth.Enabled)
 			storage := db
 			if tc.noDB {
 				storage = nil

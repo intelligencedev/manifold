@@ -192,7 +192,6 @@ func TestHandleDebugMemorySessionDetailReturnsPlainSummary(t *testing.T) {
 	}
 
 	app := newDebugMemoryTestApp(t)
-	app.cfg.Auth.Enabled = false
 	app.chatStore = chatStore
 	app.chatMemory = memory.NewManager(chatStore, nil, memory.Config{Enabled: false, ContextWindowTokens: 1024, ReserveBufferTokens: 64})
 

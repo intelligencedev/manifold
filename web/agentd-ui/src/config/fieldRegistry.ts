@@ -586,12 +586,6 @@ const patchGroupKeys: SettingField[] = [
   },
   // Integrations
   {
-    key: "auth",
-    configPath: "agentdSettings.serverConfig.auth",
-    channel: "patch",
-    section: "integrations",
-  },
-  {
     key: "tts",
     configPath: "agentdSettings.serverConfig.tts",
     channel: "patch",

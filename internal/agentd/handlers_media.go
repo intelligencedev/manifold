@@ -11,6 +11,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -543,15 +544,19 @@ func visionModel(override, fallback string) string {
 	return strings.TrimSpace(fallback)
 }
 
+var speechAudioName = regexp.MustCompile(`^tmp/tts_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.wav$`)
+
 func (a *app) audioServeHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		// Serve only the WAV names the speech tool creates. Any other path,
+		// including traversal, is not audio this app produced.
 		filename := strings.TrimPrefix(r.URL.Path, "/audio/")
-		if filename == "" {
-			http.Error(w, "file not specified", http.StatusBadRequest)
+		if !speechAudioName.MatchString(filename) {
+			http.NotFound(w, r)
 			return
 		}
 		http.ServeFile(w, r, filename)
@@ -575,7 +580,7 @@ func (a *app) sttHandler() http.HandlerFunc {
 		// In-process pure-Go engine: no proxy.
 		speech := a.transcriptionConfig()
 		if strings.EqualFold(strings.TrimSpace(speech.Engine), "moonshine") {
-			a.sttMoonshineResponse(w, r, data, speech.ModelDir)
+			a.sttMoonshineResponse(w, r, data, speech)
 			return
 		}
 		reqURL, model, apiKey := a.sttEndpoint(r, userID, speech)

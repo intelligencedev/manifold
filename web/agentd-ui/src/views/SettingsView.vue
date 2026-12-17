@@ -190,56 +190,6 @@
             while the app is not active.
           </p>
         </fieldset>
-        <fieldset v-if="appHost !== 'desktop'" class="space-y-4">
-          <legend class="text-sm font-semibold text-foreground">
-            Runtime Overview
-          </legend>
-          <p class="text-xs text-subtle-foreground">
-            High level runtime identifiers used for telemetry & logs.
-          </p>
-          <div class="grid gap-4 grid-cols-3">
-            <div class="space-y-1">
-              <label
-                for="otel-service"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >Service Name</label
-              >
-              <input
-                id="otel-service"
-                type="text"
-                v-model="agentdSettings.otelServiceName"
-                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-              />
-            </div>
-            <div class="space-y-1">
-              <label
-                for="service-version"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >Version</label
-              >
-              <input
-                id="service-version"
-                type="text"
-                v-model="agentdSettings.serviceVersion"
-                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-              />
-            </div>
-            <div class="space-y-1">
-              <label
-                for="environment"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >Environment</label
-              >
-              <input
-                id="environment"
-                type="text"
-                v-model="agentdSettings.environment"
-                placeholder="dev"
-                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-        </fieldset>
       </template>
 
       <template v-if="activeSection === 'llm'">
@@ -1481,27 +1431,6 @@
 
       <!-- Observability & Logging -->
       <template v-if="activeSection === 'observability'">
-        <fieldset class="space-y-4">
-          <legend class="text-sm font-semibold text-foreground">
-            Telemetry
-          </legend>
-          <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
-            <div class="space-y-1 col-span-2">
-              <label
-                for="otel-endpoint"
-                class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
-                >OTLP Endpoint</label
-              >
-              <input
-                id="otel-endpoint"
-                type="url"
-                v-model="agentdSettings.otelExporterOtlpEndpoint"
-                placeholder="http://localhost:4318"
-                class="w-full rounded border border-border/70 bg-surface-muted/60 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-        </fieldset>
         <fieldset class="space-y-4">
           <legend class="text-sm font-semibold text-foreground">Logging</legend>
           <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">

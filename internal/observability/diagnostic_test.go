@@ -18,8 +18,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	otellog "go.opentelemetry.io/otel/log"
-	"go.opentelemetry.io/otel/log/noop"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -190,34 +188,6 @@ func TestLoggerWithTraceBridgesContextsAndReopens(t *testing.T) {
 	for _, id := range []string{c.RunID, c.TaskID, c.TraceID, c.SpanID, sc.TraceID().String(), sc.SpanID().String()} {
 		assert.Contains(t, string(data), id)
 	}
-}
-
-type captureLogger struct {
-	noop.Logger
-	output strings.Builder
-}
-
-func (l *captureLogger) Emit(ctx context.Context, record otellog.Record) {
-	fmt.Fprintln(&l.output, record.Body().AsString(), trace.SpanContextFromContext(ctx).TraceID())
-	record.WalkAttributes(func(kv otellog.KeyValue) bool { fmt.Fprintln(&l.output, kv.Key, kv.Value); return true })
-}
-
-func TestOTelWriterRejectsRawPayloads(t *testing.T) {
-	resetLoggerGlobals(t, io.Discard)
-	EnableOTelLogging("manifold")
-	writer := outputs.export
-	EnableOTelLogging("manifold")
-	assert.Same(t, writer, outputs.export)
-	capture := &captureLogger{}
-	w := NewOTelWriter("manifold")
-	w.logger = capture
-	for _, data := range []string{"fixture-secret", `{"message":"fixture-secret","trace_id":"1234567890abcdef1234567890abcdef","span_id":"abcdef1234567890","nested":{"cookie":"fixture-secret"}}`} {
-		n, err := w.Write([]byte(data))
-		require.NoError(t, err)
-		require.Equal(t, len(data), n)
-	}
-	assert.NotContains(t, capture.output.String(), "fixture-secret")
-	assert.Contains(t, capture.output.String(), "1234567890abcdef1234567890abcdef")
 }
 
 func TestWriteFailureKeepsProcessViewer(t *testing.T) {

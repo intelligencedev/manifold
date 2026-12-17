@@ -40,12 +40,12 @@ func (l *libraryLog) Write(p []byte) (int, error) {
 }
 
 type logOutputs struct {
-	size, limit                     int64
-	mu                              sync.Mutex
-	file                            *os.File
-	fallback, console, side, export io.Writer
-	tee                             bool
-	unavailable                     bool
+	size, limit             int64
+	mu                      sync.Mutex
+	file                    *os.File
+	fallback, console, side io.Writer
+	tee                     bool
+	unavailable             bool
 }
 
 const EnvLogStdout = "MANIFOLD_LOG_STDOUT"
@@ -93,17 +93,8 @@ func (w *logOutputs) close() {
 	if w.file != nil {
 		_ = w.file.Close()
 	}
-	w.file, w.side, w.export = nil, nil, nil
+	w.file, w.side = nil, nil
 	w.tee, w.unavailable = false, false
-}
-
-// EnableOTelLogging adds at most one exporter to this logger generation.
-func EnableOTelLogging(serviceName string) {
-	outputs.mu.Lock()
-	defer outputs.mu.Unlock()
-	if outputs.export == nil {
-		outputs.export = NewOTelWriter(serviceName)
-	}
 }
 
 // AddLogWriter replaces the process viewer and reports a startup file error
@@ -157,9 +148,6 @@ func (w *logOutputs) send(line []byte) {
 	}
 	if w.side != nil {
 		_, _ = w.side.Write(line)
-	}
-	if w.export != nil {
-		_, _ = w.export.Write(line)
 	}
 }
 

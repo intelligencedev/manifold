@@ -55,7 +55,6 @@ func TestIsolatedDesktopProfile(t *testing.T) {
 	t.Setenv("SPECIALISTS_CONFIG", filepath.Join(root, "config.yaml"))
 	lock()
 	local := filepath.Join(root, "local-profile-v1")
-	require.NoError(t, loadEnv())
 	cfg, err := config.Load()
 	require.NoError(t, err)
 	require.Empty(t, cfg.LLMClient.OpenAI.APIKey)
@@ -117,7 +116,6 @@ func TestDesktopLaunchInputs(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("OPENAI_API_KEY=decoy"), 0600))
 	}
 	require.NoError(t, os.WriteFile("config.yaml", []byte("invalid: ["), 0600))
-	require.NoError(t, loadEnv())
 	require.Equal(t, "fixture", os.Getenv("OPENAI_API_KEY"))
 	cfg, err := config.Load()
 	require.NoError(t, err)

@@ -57,7 +57,7 @@ func TestChromeLaunchPreferences(t *testing.T) {
 	require.NoError(t, d.commit(1, testPrimary("key", "model")))
 	fresh := &desktopSettings{dir: d.dir, keys: keys, write: writeSettingsFile}
 	require.NoError(t, fresh.restore(cfg))
-	opts.DesktopChrome = true
+	opts.DefaultDesktopChrome = true
 	cfg.Browser.Enabled = true
 	cfg.Browser.Chrome.Enabled = true
 	applyDesktopDefaults(cfg, opts)

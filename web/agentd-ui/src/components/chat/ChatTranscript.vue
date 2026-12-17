@@ -35,7 +35,7 @@
         class="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground"
       >
         <p class="text-xl font-medium text-foreground">
-          Hello {{ model.displayUsername }}. Ready to dive in?
+          Hello there. Ready to dive in?
         </p>
       </div>
 

@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { apiClient } from "@/api/clientCore";
 import { fetchToolCatalog } from "@/api/tools";
-import { fetchCurrentUser } from "@/api/account";
 import {
   deleteWorkflow,
   getWorkflow,
@@ -19,7 +18,6 @@ it("uses the shared client for the catalog and never looks up an account", async
     .spyOn(apiClient, "get")
     .mockResolvedValueOnce({ data: [{ name: "read" }] });
   expect(await fetchToolCatalog()).toEqual([{ name: "read" }]);
-  expect(await fetchCurrentUser()).toBeNull();
   expect(get.mock.calls.map(([url]) => url)).toEqual(["/tools/catalog"]);
   expect(apiClient.defaults.withCredentials).toBe(true);
   expect(apiClient.defaults.timeout).toBe(30000);

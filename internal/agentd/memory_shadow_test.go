@@ -145,11 +145,8 @@ func TestShadowWriteDoesNotChangeSpecialistPrompt(t *testing.T) {
 }
 
 func TestShadowWriteSettingsApplyWithoutRestart(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-	path := filepath.Join(dir, "config.yaml")
-	t.Setenv("MANIFOLD_CONFIG", path)
-	t.Setenv("MANIFOLD_CONFIG_PATH", path)
+	path := profileConfig(t)
+	dir := filepath.Dir(path)
 	require.NoError(t, os.WriteFile(path, []byte("memory:\n  enabled: true\n  evolving:\n    shadowWriteClassification: false\n"), 0600))
 	cfg, err := config.Load()
 	require.NoError(t, err)

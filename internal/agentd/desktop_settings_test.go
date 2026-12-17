@@ -14,6 +14,7 @@ import (
 
 	"manifold/internal/config"
 	"manifold/internal/credentials"
+	"manifold/internal/profile"
 )
 
 func profileFixture(t *testing.T) (*desktopSettings, *credentials.FileStore) {
@@ -215,4 +216,17 @@ func TestProfileWithRetiredCodeQAPanelStillLoads(t *testing.T) {
 	saved, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.NotContains(t, string(saved), "codeQA")
+}
+
+// profileConfig gives the test a fresh profile and an unrelated working
+// directory. It returns the location of the profile's legacy config.yaml.
+func profileConfig(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(t.TempDir())
+	dir := filepath.Join(home, profile.DirectoryName)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	return filepath.Join(dir, "config.yaml")
 }

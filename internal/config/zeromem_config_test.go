@@ -4,15 +4,15 @@ import (
 	"testing"
 )
 
-func TestApplyZeroMemDefaultsReadsProviderCredentialWithoutExposingIt(t *testing.T) {
+func TestApplyZeroMemDefaultsIgnoresAmbientCredential(t *testing.T) {
 	t.Setenv("TYPESAFE_API_KEY", "typesafe-test-key")
 	cfg := &Config{}
 	applyZeroMemDefaults(cfg)
 	if cfg.Memory.ZeroMem.Mode != "off" || cfg.Memory.ZeroMem.Provider != "typesafe" || cfg.Memory.ZeroMem.ThresholdProfile != "phase1-default" {
 		t.Fatalf("unexpected Zero-Mem defaults: %+v", cfg.Memory.ZeroMem)
 	}
-	if cfg.Memory.ZeroMem.APIKey != "typesafe-test-key" {
-		t.Fatalf("expected explicit runtime key from environment, got %q", cfg.Memory.ZeroMem.APIKey)
+	if cfg.Memory.ZeroMem.APIKey != "" {
+		t.Fatalf("expected no key from the environment, got %q", cfg.Memory.ZeroMem.APIKey)
 	}
 	if cfg.Memory.ZeroMem.TimeoutMs != defaultZeroMemTimeoutMs {
 		t.Fatalf("expected Zero-Mem timeout %dms, got %dms", defaultZeroMemTimeoutMs, cfg.Memory.ZeroMem.TimeoutMs)
@@ -30,13 +30,13 @@ func TestApplyZeroMemDefaultsMigratesLegacySemanticTimeout(t *testing.T) {
 	}
 }
 
-func TestApplyZeroMemDefaultsReadsOpenRouterCredentialAndModel(t *testing.T) {
+func TestApplyZeroMemDefaultsOpenRouterModel(t *testing.T) {
 	t.Setenv("OPENROUTER_API_KEY", "openrouter-test-key")
 	cfg := &Config{}
 	cfg.Memory.ZeroMem.Provider = "openrouter"
 	applyZeroMemDefaults(cfg)
-	if cfg.Memory.ZeroMem.APIKey != "openrouter-test-key" {
-		t.Fatalf("expected OpenRouter key from environment, got %q", cfg.Memory.ZeroMem.APIKey)
+	if cfg.Memory.ZeroMem.APIKey != "" {
+		t.Fatalf("expected no key from the environment, got %q", cfg.Memory.ZeroMem.APIKey)
 	}
 	if cfg.Memory.ZeroMem.Model != "~typesafe/jev-latest" {
 		t.Fatalf("expected OpenRouter Jev model, got %q", cfg.Memory.ZeroMem.Model)

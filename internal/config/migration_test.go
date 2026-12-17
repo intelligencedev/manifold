@@ -3,14 +3,16 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// Capture the old reader's effective settings before migrating a desktop file.
-// Keep inputs, including anything the dotenv fallback can see, in a fake home.
+// Capture the effective settings of a legacy desktop profile. The launch
+// ignores the environment, .env files and the working directory, so ambient
+// decoys must not change what the profile reads.
 func TestLegacyDesktopSettings(t *testing.T) {
 	data, err := os.ReadFile("testdata/migration/legacy_desktop.yaml")
 	require.NoError(t, err)
@@ -19,16 +21,23 @@ func TestLegacyDesktopSettings(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	for _, key := range []string{
-		EnvConfigPath, SandboxModeEnvVar, "SPECIALISTS_CONFIG", "OPENAI_API_KEY",
+		"MANIFOLD_CONFIG", "MANIFOLD_SANDBOX_MODE", "SPECIALISTS_CONFIG", "OPENAI_API_KEY",
 		"ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "GOOGLE_LLM_API_KEY", "OPENROUTER_API_KEY",
-		"OPEN_ROUTER_API_KEY", "TYPESAFE_API_KEY", "AI_GATEWAY_API_KEY",
+		"OPEN_ROUTER_API_KEY", "TYPESAFE_API_KEY", "AI_GATEWAY_API_KEY", "FIXTURE_PROVIDER_KEY",
 	} {
-		t.Setenv(key, "")
+		t.Setenv(key, "ambient-decoy")
 	}
 	t.Setenv("FIXTURE_WORKDIR", work)
-	t.Setenv("FIXTURE_PROVIDER_KEY", "fixture-provider-key")
+	for _, name := range []string{".env", "example.env", "config.yaml", "specialists.yaml"} {
+		require.NoError(t, os.WriteFile(filepath.Join(work, name), []byte("invalid: ["), 0o600))
+	}
 	path := filepath.Join(home, ".manifold", "config.yaml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	// Substitutions were never expanded by the desktop. They stay refused.
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+	_, err = Load()
+	require.Error(t, err)
+	data = []byte(strings.NewReplacer("${FIXTURE_WORKDIR}", work, "${FIXTURE_PROVIDER_KEY}", "fixture-provider-key").Replace(string(data)))
 	require.NoError(t, os.WriteFile(path, data, 0o600))
 
 	cfg, err := Load()

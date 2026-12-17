@@ -88,7 +88,6 @@ func TestPrepareSeedsChatOnce(t *testing.T) {
 
 	t.Setenv("HOME", Home(root))
 	t.Setenv("USERPROFILE", Home(root))
-	t.Setenv(config.EnvConfigPath, path)
 	t.Chdir(filepath.Join(Home(root), "work"))
 	loaded, err := config.Load()
 	require.NoError(t, err)

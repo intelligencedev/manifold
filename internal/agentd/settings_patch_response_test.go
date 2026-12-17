@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -18,10 +17,8 @@ import (
 // in-memory config. The settings view assigns that response straight back into
 // its state, so a saved change appeared to revert.
 func TestUpdateAgentdConfig_PatchResponseReflectsSavedValues(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
+	path := profileConfig(t)
 	require.NoError(t, os.WriteFile(path, []byte("logLevel: info\nmaxSteps: 5\n"), 0o644))
-	t.Setenv(config.EnvConfigPath, path)
 
 	a := &app{cfg: &config.Config{ConfigPath: path, MaxSteps: 5}}
 
@@ -48,10 +45,8 @@ func TestUpdateAgentdConfig_PatchResponseReflectsSavedValues(t *testing.T) {
 }
 
 func TestUpdateAgentdConfig_GroupPatchResponseReflectsSavedValues(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
+	path := profileConfig(t)
 	require.NoError(t, os.WriteFile(path, []byte("logLevel: info\n"), 0o644))
-	t.Setenv(config.EnvConfigPath, path)
 
 	a := &app{cfg: &config.Config{ConfigPath: path}}
 
@@ -77,10 +72,8 @@ func TestUpdateAgentdConfig_GroupPatchResponseReflectsSavedValues(t *testing.T) 
 // hasFocusedSettingsIntent report focused intent, so the patch branch never ran
 // and the group edit was silently dropped before it ever reached config.yaml.
 func TestUpdateAgentdConfig_PatchAppliesAlongsideFocusedFields(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.yaml")
+	path := profileConfig(t)
 	require.NoError(t, os.WriteFile(path, []byte("logLevel: info\n"), 0o644))
-	t.Setenv(config.EnvConfigPath, path)
 
 	a := &app{cfg: &config.Config{ConfigPath: path}}
 

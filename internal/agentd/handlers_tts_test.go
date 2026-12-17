@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -126,11 +125,7 @@ func TestTTSHandlerErrorsWhenNotConfigured(t *testing.T) {
 }
 
 func TestTTSSettingsSaveReadAndSynthesize(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-	path := filepath.Join(dir, "config.yaml")
-	t.Setenv("MANIFOLD_CONFIG", path)
-	t.Setenv("MANIFOLD_CONFIG_PATH", path)
+	path := profileConfig(t)
 	if err := os.WriteFile(path, []byte("tts:\n  engine: born\n  extraParams:\n    old: true\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

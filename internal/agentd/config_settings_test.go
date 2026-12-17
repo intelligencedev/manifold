@@ -439,8 +439,7 @@ func TestCurrentAgentdSettings_ExposesMemoryPromptDefaults(t *testing.T) {
 // A group editor that renders only part of a group (ConfigGroup.includeKeys, or
 // a purpose-built form) must not wipe the keys it does not show.
 func TestPersistConfigPatch_PreservesUnrenderedGroupKeys(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
+	tmpDir := filepath.Dir(profileConfig(t))
 
 	original := `exec:
   maxCommandSeconds: 45
@@ -497,7 +496,7 @@ func TestPersistConfigPatch_PreservesUnrenderedGroupKeys(t *testing.T) {
 }
 
 func TestPersistConfigPatchStoresZeroMemSecretReference(t *testing.T) {
-	t.Chdir(t.TempDir())
+	path := profileConfig(t)
 
 	original := `memory:
   enabled: true
@@ -506,9 +505,9 @@ func TestPersistConfigPatchStoresZeroMemSecretReference(t *testing.T) {
   zeroMem:
     mode: active
     provider: typesafe
-    apiKey: ${TYPESAFE_API_KEY}
+    apiKey: inline-key
 `
-	if err := os.WriteFile(filepath.Join(".", "config.yaml"), []byte(original), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
 
@@ -525,7 +524,7 @@ func TestPersistConfigPatchStoresZeroMemSecretReference(t *testing.T) {
 		t.Fatalf("persistConfigPatch() error: %v", err)
 	}
 
-	contents, err := os.ReadFile(filepath.Join(".", "config.yaml"))
+	contents, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read config: %v", err)
 	}

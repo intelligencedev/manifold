@@ -95,8 +95,7 @@ func TestApplySummarySettings_RoutesEndpointAndSecretToProvider(t *testing.T) {
 // Only the reference is persisted, and model/endpoint go under the summary
 // provider's backend so they survive a restart.
 func TestPersistToConfigYAML_WritesSummarySecretReferenceUnderProvider(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
+	tmpDir := filepath.Dir(profileConfig(t))
 	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("summary:\n  enabled: true\n"), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}

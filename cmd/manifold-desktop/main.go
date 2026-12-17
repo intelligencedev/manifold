@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -37,6 +37,11 @@ func main() {
 		os.Exit(code)
 	}
 	if err := run(); err != nil {
+		if errors.Is(err, errRetiredOption) {
+			// A fixed message with no input in it: say what to do instead.
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 		zlog.Error().Str("event", startupFailureEvent(err)).Msg("Desktop startup failed")
 		os.Exit(1)
 	}
@@ -51,15 +56,10 @@ func startupFailureEvent(err error) string {
 
 func run() error {
 	started := time.Now()
-	sandboxMode := flag.String("sandbox", "", "Sandbox mode for this launch: enforced | permissive | off (overrides MANIFOLD_SANDBOX_MODE and exec.sandbox.mode; immutable for the process)")
-	chrome := flag.Bool("connected-chrome", false, "Enable the local Chrome pairing panel for this launch")
-	flag.Parse()
-	chromeDefault := true
-	flag.Visit(func(f *flag.Flag) {
-		if f.Name == "connected-chrome" {
-			chromeDefault = false
-		}
-	})
+	args := os.Args[1:]
+	if err := rejectRetiredOptions(args); err != nil {
+		return err
+	}
 	if err := prepareProfile(); err != nil {
 		return err
 	}
@@ -70,22 +70,30 @@ func run() error {
 	return launcher{
 		lockDir: filepath.Join(configDir, "run"),
 		serve: func(lock *profile.Lock) error {
-			return serve(lock, serveOptions{
-				started:       started,
-				sandboxMode:   strings.TrimSpace(*sandboxMode),
-				chrome:        *chrome,
-				chromeDefault: chromeDefault,
-			})
+			return serve(lock, serveOptions{started: started})
 		},
 		handOff: handOff,
-	}.launch(context.Background(), flag.Args())
+	}.launch(context.Background(), args)
+}
+
+// errRetiredOption stops a launch that asks for a setting the app now owns.
+// Ignoring it could run with wider access than the person intended.
+var errRetiredOption = errors.New("the --sandbox and --connected-chrome launch options were removed. Choose the sandbox in Settings > Timeouts & Safety and Chrome access in Settings > Browser")
+
+// rejectRetiredOptions refuses the launch options that once chose the sandbox
+// or Chrome pairing. Every other argument is ignored unless it is a link.
+func rejectRetiredOptions(args []string) error {
+	for _, arg := range args {
+		name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		if strings.HasPrefix(arg, "-") && (name == "sandbox" || name == "connected-chrome") {
+			return errRetiredOption
+		}
+	}
+	return nil
 }
 
 type serveOptions struct {
-	started       time.Time
-	sandboxMode   string
-	chrome        bool
-	chromeDefault bool
+	started time.Time
 }
 
 // serve runs the app until the user quits. The caller owns lock and releases
@@ -94,10 +102,6 @@ type serveOptions struct {
 func serve(lock *profile.Lock, opts serveOptions) error {
 	if err := lock.ActivateDesktop(); err != nil {
 		return err
-	}
-	if profile.Isolated() {
-		opts.chrome, opts.chromeDefault = false, false
-		opts.sandboxMode = ""
 	}
 	if err := configureDesktopRuntime(); err != nil {
 		return err
@@ -262,9 +266,9 @@ func (h *host) startBackend(opts serveOptions) (string, error) {
 		PrimaryCredentialStore: credentialStore,
 		ChooseLegacySettings:   func() (string, error) { return desktop.ChooseLegacySettings(h.app) },
 		SingleUser:             true,
-		DesktopChrome:          opts.chrome,
-		DefaultDesktopChrome:   opts.chromeDefault,
-		SandboxMode:            opts.sandboxMode,
+		// Chrome stays available unless a saved preference or an isolated
+		// test profile turns it off. Settings > Browser owns the choice.
+		DefaultDesktopChrome: !profile.Isolated(),
 		MCPOAuthCompleted: func(serverID int64) {
 			h.emit(mcpOAuthCompletedEvent, serverID)
 		},

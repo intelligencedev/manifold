@@ -4,14 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"manifold/internal/profile"
 )
 
 const (
-	// EnvConfigPath overrides the resolved configuration file path when set.
-	EnvConfigPath = "MANIFOLD_CONFIG"
 	// PreferPort is the preferred HTTP listen port for desktop and local installs.
 	PreferPort = 32180
 )
@@ -26,17 +23,6 @@ func DefaultConfigPath() string {
 		return "config.yaml"
 	}
 	return filepath.Join(dir, "config.yaml")
-}
-
-// DefaultEnvPath returns the stable desktop environment file path
-// (~/.manifold/.env). A repository-local .env remains supported for local
-// development, but packaged desktop launches should use this path.
-func DefaultEnvPath() string {
-	dir, err := DefaultConfigDir()
-	if err != nil {
-		return ".env"
-	}
-	return filepath.Join(dir, ".env")
 }
 
 // DefaultLogPath returns the conventional log file path under ~/.manifold/logs
@@ -88,63 +74,31 @@ func EnsureManifoldHome() (string, error) {
 	return dir, nil
 }
 
-// ResolveConfigPath confines the desktop to regular files in its pinned
-// directory. Older installs also used the .yml extension. Only standalone
-// processes may search the working directory or use an environment override.
+// ResolveConfigPath confines settings to regular files in the profile
+// directory. Older installs also used the .yml extension. The working
+// directory and the environment never choose a settings file.
 func ResolveConfigPath() (path string, found bool, err error) {
-	if profile.DesktopActive() {
-		for _, name := range ConfigYAMLCandidates() {
-			info, err := os.Lstat(name)
-			if os.IsNotExist(err) {
-				continue
-			}
-			if err != nil {
-				return "", false, err
-			}
-			if !info.Mode().IsRegular() {
-				return "", false, fmt.Errorf("desktop settings must be a regular file")
-			}
-			return name, true, nil
+	for _, name := range ConfigYAMLCandidates() {
+		info, err := os.Lstat(name)
+		if os.IsNotExist(err) {
+			continue
 		}
-		return DefaultConfigPath(), false, nil
-	}
-	override := strings.TrimSpace(os.Getenv(EnvConfigPath))
-	if override != "" {
-		info, statErr := os.Stat(override)
-		if statErr == nil {
-			if info.IsDir() {
-				return "", false, fmt.Errorf("configuration path must be a file: %s", override)
-			}
-			return override, true, nil
+		if err != nil {
+			return "", false, err
 		}
-		if !os.IsNotExist(statErr) {
-			return "", false, fmt.Errorf("stat %s: %w", override, statErr)
+		if !info.Mode().IsRegular() {
+			return "", false, fmt.Errorf("desktop settings must be a regular file")
 		}
-		// Treat explicit override as the write destination even if missing.
-		return override, false, nil
-	}
-
-	path, found, err = findFirstFile(ConfigYAMLCandidates()...)
-	if err != nil {
-		return "", false, err
-	}
-	if found {
-		return path, true, nil
+		return name, true, nil
 	}
 	return DefaultConfigPath(), false, nil
 }
 
-// ConfigYAMLCandidates lists candidate path strings used by legacy helpers / tests.
+// ConfigYAMLCandidates lists the legacy settings files in the profile.
 func ConfigYAMLCandidates() []string {
-	var candidates []string
-	if !profile.DesktopActive() {
-		candidates = []string{"config.yaml", "config.yml"}
+	dir, err := DefaultConfigDir()
+	if err != nil {
+		return nil
 	}
-	if dir, err := DefaultConfigDir(); err == nil {
-		candidates = append(candidates,
-			filepath.Join(dir, "config.yaml"),
-			filepath.Join(dir, "config.yml"),
-		)
-	}
-	return candidates
+	return []string{filepath.Join(dir, "config.yaml"), filepath.Join(dir, "config.yml")}
 }

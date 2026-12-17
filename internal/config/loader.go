@@ -9,14 +9,13 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/joho/godotenv"
 	yaml "gopkg.in/yaml.v3"
 
 	"manifold/internal/profile"
 )
 
-// Load reads configuration from YAML files, with optional ${VAR} expansion from
-// the current environment or a loaded .env file.
+// Load reads the profile's legacy config.yaml. It never consults the
+// environment, a .env file or the working directory.
 func Load() (Config, error) {
 	return LoadWithSandboxMode("")
 }
@@ -38,8 +37,6 @@ func ConfiguredDatabase() (string, error) {
 }
 
 func loadWithLocations(launchMode string, loc profile.Locations) (Config, error) {
-	_ = LoadEnv()
-
 	cfg := Config{}
 	cfg.Tokenization.FallbackToHeuristic = true
 	// Set before decoding so an explicit false survives restart.
@@ -60,10 +57,6 @@ func loadWithLocations(launchMode string, loc profile.Locations) (Config, error)
 		cfg.ConfigPath = configPath
 	} else {
 		cfg.ConfigPath = DefaultConfigPath()
-	}
-
-	if err := loadExternalConfigs(&cfg); err != nil {
-		return Config{}, err
 	}
 
 	if err := resolveSandboxLaunchLayerWithOverride(&cfg, launchMode); err != nil {
@@ -121,19 +114,14 @@ func loadWithLocations(launchMode string, loc profile.Locations) (Config, error)
 	return cfg, nil
 }
 
-// resolveSandboxLaunchLayerWithOverride applies the central environment override for the
-// sandbox mode and canonicalizes the YAML/legacy pair. MANIFOLD_SANDBOX_MODE
-// supersedes the file mode. An explicit mode always wins over the deprecated
-// alias. The resulting resolution is recorded
-// on cfg.Exec.Sandbox.Resolution for launch/status reporting; the mode itself
-// is immutable for the process lifetime.
+// resolveSandboxLaunchLayerWithOverride canonicalizes the YAML/legacy pair and
+// applies an explicit launch override when the host supplies one. An explicit
+// mode always wins over the deprecated alias. The resulting resolution is
+// recorded on cfg.Exec.Sandbox.Resolution for launch/status reporting; the mode
+// itself is immutable for the process lifetime.
 func resolveSandboxLaunchLayerWithOverride(cfg *Config, launchMode string) error {
 	if strings.TrimSpace(launchMode) != "" {
 		_, err := ApplySandboxModeOverride(&cfg.Exec, launchMode, SandboxSourceFlag)
-		return err
-	}
-	if raw := strings.TrimSpace(settingFromEnv(SandboxModeEnvVar)); raw != "" {
-		_, err := ApplySandboxModeOverride(&cfg.Exec, raw, SandboxSourceEnv)
 		return err
 	}
 	if err := ValidateSandboxModePair(cfg.Exec.Sandbox); err != nil {
@@ -147,27 +135,6 @@ func resolveSandboxLaunchLayerWithOverride(cfg *Config, launchMode string) error
 	}
 	cfg.Exec.Sandbox.Resolution = SandboxResolution{Mode: cfg.Exec.Sandbox.EffectiveMode(), Source: source}
 	return nil
-}
-
-// LoadEnv is a no-op in the desktop app. Standalone tools retain their
-// original home, working directory and example file precedence.
-func LoadEnv() error {
-	if profile.DesktopActive() {
-		return nil
-	}
-	loaded := false
-	if path := DefaultEnvPath(); strings.TrimSpace(path) != "" {
-		if err := godotenv.Overload(path); err == nil {
-			loaded = true
-		}
-	}
-	if err := godotenv.Overload(".env"); err == nil {
-		loaded = true
-	}
-	if loaded {
-		return nil
-	}
-	return godotenv.Overload("example.env")
 }
 
 func loadMainConfig(path string, cfg *Config) error {
@@ -250,50 +217,6 @@ func mergeLegacyOpenRouterConfig(current *OpenAIConfig, legacy OpenAIConfig) {
 	}
 }
 
-func loadExternalConfigs(cfg *Config) error {
-	if profile.DesktopActive() {
-		return nil
-	}
-	// MCP servers are configured in the Settings UI and stored in the encrypted
-	// database; there is no external MCP config file to load.
-	return loadSpecialistsFile(cfg)
-}
-
-func loadSpecialistsFile(cfg *Config) error {
-	path, found, err := findOptionalConfigFile(os.Getenv("SPECIALISTS_CONFIG"), "specialists.yaml", "specialists.yml")
-	if err != nil || !found {
-		return err
-	}
-
-	data, err := readExpandedYAML(path)
-	if err != nil {
-		return err
-	}
-
-	type specialistFile struct {
-		Specialists []SpecialistConfig `yaml:"specialists"`
-		// Routes belonged to the retired agent command. A file that still
-		// lists them loads, and they are ignored.
-		Routes yaml.Node `yaml:"routes"`
-	}
-
-	var wrapped specialistFile
-	if err := yaml.Unmarshal(data, &wrapped); err == nil && (len(wrapped.Specialists) > 0 || !wrapped.Routes.IsZero()) {
-		if len(wrapped.Specialists) > 0 {
-			cfg.Specialists = wrapped.Specialists
-		}
-		return nil
-	}
-
-	var list []SpecialistConfig
-	if err := yaml.Unmarshal(data, &list); err == nil {
-		cfg.Specialists = list
-		return nil
-	}
-
-	return fmt.Errorf("%s: could not parse specialists configuration", path)
-}
-
 var desktopVariable = regexp.MustCompile(`\$\{?[A-Za-z_][A-Za-z0-9_]*`)
 
 // Walk decoded values, not YAML comments. Do not follow alias edges.
@@ -310,50 +233,19 @@ func referencesEnvironment(node *yaml.Node) bool {
 	return false
 }
 
+// readExpandedYAML rejects legacy ${VAR} substitutions instead of sending a
+// placeholder as a credential or interpreting a missing value as a permissive
+// default. The environment never supplies settings.
 func readExpandedYAML(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	if profile.DesktopActive() {
-		// Reject legacy substitutions instead of sending a placeholder as a
-		// credential or interpreting a missing value as a permissive default.
-		var document yaml.Node
-		if yaml.Unmarshal(data, &document) != nil || referencesEnvironment(&document) {
-			return nil, errors.New("invalid desktop settings or environment reference")
-		}
-		return data, nil
+	var document yaml.Node
+	if yaml.Unmarshal(data, &document) != nil || referencesEnvironment(&document) {
+		return nil, errors.New("invalid desktop settings or environment reference")
 	}
-	return []byte(os.ExpandEnv(string(data))), nil
-}
-
-func findOptionalConfigFile(override string, defaults ...string) (string, bool, error) {
-	candidates := defaults
-	if trimmed := strings.TrimSpace(override); trimmed != "" {
-		candidates = append([]string{trimmed}, defaults...)
-	}
-	return findFirstFile(candidates...)
-}
-
-func findFirstFile(paths ...string) (string, bool, error) {
-	for _, path := range paths {
-		trimmed := strings.TrimSpace(path)
-		if trimmed == "" {
-			continue
-		}
-		info, err := os.Stat(trimmed)
-		if err == nil {
-			if info.IsDir() {
-				return "", false, fmt.Errorf("configuration path must be a file: %s", trimmed)
-			}
-			return trimmed, true, nil
-		}
-		if os.IsNotExist(err) {
-			continue
-		}
-		return "", false, fmt.Errorf("stat %s: %w", trimmed, err)
-	}
-	return "", false, nil
+	return data, nil
 }
 
 func applyDerivedConfig(cfg *Config) {

@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"manifold/internal/profile"
 )
 
 func TestFirstNonEmpty(t *testing.T) {
@@ -46,13 +48,7 @@ func TestApplyAuthAndTransitDefaultsSetsLocalRedirectURL(t *testing.T) {
 }
 
 func TestLoad_FromYAML(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "test-openai-key")
-	t.Setenv("AUTH_CLIENT_SECRET", "test-auth-secret")
-	t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/manifold?sslmode=disable")
-	t.Setenv("CLICKHOUSE_DSN", "tcp://clickhouse:9000?database=otel")
-	t.Setenv("EMBED_API_KEY", "embed-secret")
+	tmpDir := profileDir(t)
 
 	configText := `workdir: .
 systemPrompt: Test prompt
@@ -112,7 +108,7 @@ exec:
 llm_client:
   provider: openai
   openai:
-    apiKey: "${OPENAI_API_KEY}"
+    apiKey: "test-openai-key"
     baseURL: https://api.openai.com/v1
     model: gpt-5-mini
     summaryBaseURL: https://api.openai.com/v1
@@ -128,7 +124,7 @@ obs:
   environment: local
   otlp: http://localhost:4318
   clickhouse:
-    dsn: "${CLICKHOUSE_DSN}"
+    dsn: "tcp://clickhouse:9000?database=otel"
     database: otel
     metricsTable: metrics_sum
     tracesTable: traces
@@ -146,7 +142,7 @@ auth:
   enabled: true
   provider: oauth2
   clientID: manifold-client
-  clientSecret: "${AUTH_CLIENT_SECRET}"
+  clientSecret: "test-auth-secret"
   redirectURL: http://localhost:32180/auth/callback
   allowedDomains: [example.com]
   cookieName: manifold_session
@@ -179,27 +175,27 @@ auth:
     pictureField: avatar_url
     subjectField: id
 databases:
-  defaultDSN: "${DATABASE_URL}"
+  defaultDSN: "postgres://user:pass@localhost:5432/manifold?sslmode=disable"
   chat:
     backend: postgres
-    dsn: "${DATABASE_URL}"
+    dsn: "postgres://user:pass@localhost:5432/manifold?sslmode=disable"
   search:
     backend: postgres
-    dsn: "${DATABASE_URL}"
+    dsn: "postgres://user:pass@localhost:5432/manifold?sslmode=disable"
     index: docs
   vector:
     backend: postgres
-    dsn: "${DATABASE_URL}"
+    dsn: "postgres://user:pass@localhost:5432/manifold?sslmode=disable"
     index: vectors
     dimensions: 1536
     metric: cosine
   graph:
     backend: postgres
-    dsn: "${DATABASE_URL}"
+    dsn: "postgres://user:pass@localhost:5432/manifold?sslmode=disable"
 embedding:
   baseURL: https://api.openai.com
   model: text-embedding-3-small
-  apiKey: "${EMBED_API_KEY}"
+  apiKey: "embed-secret"
   apiHeader: Authorization
   headers:
     X-Embed-Trace: abc123
@@ -217,7 +213,7 @@ reranking:
   baseURL: http://localhost:8203
   model: qwen3-reranker-0.6b
   instruction: "Classify whether the document matches the query topic"
-  apiKey: "${EMBED_API_KEY}"
+  apiKey: "embed-secret"
   apiHeader: Authorization
   headers:
     X-Rerank-Trace: rerank123
@@ -312,8 +308,10 @@ tokenization:
 	if err != nil {
 		t.Fatalf("Load() error: %v", err)
 	}
-	if cfg.Workdir != tmpDir {
-		t.Fatalf("expected absolute workdir %q, got %q", tmpDir, cfg.Workdir)
+	wd, err := os.Getwd()
+	require.NoError(t, err)
+	if cfg.Workdir != wd {
+		t.Fatalf("expected absolute workdir %q, got %q", wd, cfg.Workdir)
 	}
 	if cfg.SystemPrompt != "Test prompt" {
 		t.Fatalf("unexpected system prompt: %q", cfg.SystemPrompt)
@@ -429,41 +427,15 @@ tokenization:
 	}
 }
 
-func TestLoad_EnvVarExpansion(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "expanded-key")
-
-	configText := `workdir: .
-llm_client:
-  provider: openai
-  openai:
-    apiKey: "${OPENAI_API_KEY}"
-`
-	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(configText), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error: %v", err)
-	}
-	if cfg.LLMClient.OpenAI.APIKey != "expanded-key" {
-		t.Fatalf("expected expanded key, got %q", cfg.LLMClient.OpenAI.APIKey)
-	}
-}
-
 func TestLoad_PreservesZeroMaxSteps(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
+	tmpDir := profileDir(t)
 
 	configText := `workdir: .
 maxSteps: 0
 llm_client:
   provider: openai
   openai:
-    apiKey: "${OPENAI_API_KEY}"
+    apiKey: "dummy"
 `
 	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(configText), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
@@ -478,89 +450,14 @@ llm_client:
 	}
 }
 
-func TestLoad_SpecialistsFromSeparateFile(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
-	t.Setenv("SPECIALIST_API_KEY", "specialist-secret")
-
-	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(`workdir: .
-llm_client:
-  provider: openai
-  openai:
-    apiKey: "${OPENAI_API_KEY}"
-`), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(tmpDir, "specialists.yaml"), []byte(`specialists:
-  - name: coder
-    description: Code specialist
-    provider: openai
-    baseURL: https://example.com/v1
-    apiKey: "${SPECIALIST_API_KEY}"
-    model: gpt-5-mini
-    enableTools: true
-    requestInfoEnabled: false
-    imageGeneration: true
-    autoDiscover: true
-routes:
-  - name: coder
-    contains: [code, refactor]
-`), 0o644); err != nil {
-		t.Fatalf("write specialists: %v", err)
-	}
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error: %v", err)
-	}
-	if len(cfg.Specialists) != 1 || cfg.Specialists[0].APIKey != "specialist-secret" {
-		t.Fatalf("unexpected specialists: %+v", cfg.Specialists)
-	}
-	if cfg.Specialists[0].AutoDiscover == nil || !*cfg.Specialists[0].AutoDiscover {
-		t.Fatalf("expected specialist autoDiscover to be true: %+v", cfg.Specialists[0])
-	}
-	if cfg.Specialists[0].RequestInfoEnabled == nil || *cfg.Specialists[0].RequestInfoEnabled {
-		t.Fatalf("expected specialist requestInfoEnabled to be false: %+v", cfg.Specialists[0])
-	}
-	if !cfg.Specialists[0].ImageGeneration {
-		t.Fatalf("expected specialist imageGeneration to be true: %+v", cfg.Specialists[0])
-	}
-}
-
-// Keyword routes belonged to the retired agent command. A specialists file
-// that lists only routes still loads, and the routes are ignored.
-func TestLoad_SpecialistsFileWithOnlyLegacyRoutes(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
-
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(`workdir: .
-llm_client:
-  provider: openai
-  openai:
-    apiKey: "${OPENAI_API_KEY}"
-`), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "specialists.yaml"), []byte(`routes:
-  - name: coder
-    contains: [code]
-`), 0o644))
-
-	cfg, err := Load()
-	require.NoError(t, err)
-	assert.Empty(t, cfg.Specialists)
-}
-
 func TestLoad_Defaults(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
+	tmpDir := profileDir(t)
 
 	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(`workdir: .
 llm_client:
   provider: openai
   openai:
-    apiKey: "${OPENAI_API_KEY}"
+    apiKey: "dummy"
 `), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -635,15 +532,13 @@ llm_client:
 }
 
 func TestLoad_HarnessDefaultsDisabledWhenOmitted(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
+	tmpDir := profileDir(t)
 
 	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(`workdir: .
 llm_client:
   provider: openai
   openai:
-    apiKey: "${OPENAI_API_KEY}"
+    apiKey: "dummy"
 `), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -678,7 +573,8 @@ func TestLoad_NoConfigFileUsesFirstRunDefaults(t *testing.T) {
 	if info, err := os.Stat(wantWorkdir); err != nil || !info.IsDir() {
 		t.Fatalf("expected default workdir to be created, info=%v err=%v", info, err)
 	}
-	if cfg.LLMClient.Provider != "openai" || cfg.LLMClient.OpenAI.APIKey != "dummy-openai" {
+	// The environment never supplies a key.
+	if cfg.LLMClient.Provider != "openai" || cfg.LLMClient.OpenAI.APIKey != "" {
 		t.Fatalf("unexpected llm defaults: %+v", cfg.LLMClient)
 	}
 	if cfg.LLMClient.OpenAI.API != "responses" {
@@ -707,43 +603,32 @@ func TestLoad_NoConfigFileUsesFirstRunDefaults(t *testing.T) {
 	}
 }
 
-func TestLoad_MinimalConfigSelectsOnlyConfiguredProviderKey(t *testing.T) {
-	tmpDir := t.TempDir()
-	home := filepath.Join(tmpDir, "home")
-	t.Chdir(tmpDir)
-	t.Setenv("HOME", home)
-	t.Setenv("OPENAI_API_KEY", "")
-	t.Setenv("ANTHROPIC_API_KEY", "dummy-anthropic")
-	t.Setenv("GOOGLE_LLM_API_KEY", "")
-	t.Setenv("GOOGLE_API_KEY", "")
-
-	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(``), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+func TestLoad_AmbientProviderKeysAreIgnored(t *testing.T) {
+	tmpDir := profileDir(t)
+	t.Setenv("OPENAI_API_KEY", "ambient-openai")
+	t.Setenv("ANTHROPIC_API_KEY", "ambient-anthropic")
+	t.Setenv("GOOGLE_LLM_API_KEY", "ambient-google")
+	t.Setenv("OPENROUTER_API_KEY", "ambient-openrouter")
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte("llm_client:\n  provider: openrouter\n"), 0o600))
 
 	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error: %v", err)
-	}
-	if cfg.LLMClient.Provider != "anthropic" {
-		t.Fatalf("expected anthropic provider from env-only config, got %q", cfg.LLMClient.Provider)
-	}
-	if cfg.LLMClient.Anthropic.APIKey != "dummy-anthropic" {
-		t.Fatalf("expected anthropic api key from env, got %q", cfg.LLMClient.Anthropic.APIKey)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "openrouter", cfg.LLMClient.Provider)
+	assert.Empty(t, cfg.LLMClient.OpenAI.APIKey)
+	assert.Empty(t, cfg.LLMClient.Anthropic.APIKey)
+	assert.Empty(t, cfg.LLMClient.Google.APIKey)
+	assert.False(t, HasPrimaryLLMCredentials(&cfg))
 }
 
 func TestLoad_UnifiedMemoryConfigControlsSubsystems(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
+	tmpDir := profileDir(t)
 	t.Setenv("ANTHROPIC_API_KEY", "dummy-anthropic")
 
 	configText := `workdir: .
 llm_client:
   provider: openai
   openai:
-    apiKey: "${OPENAI_API_KEY}"
+    apiKey: "dummy"
 memory:
   enabled: true
   retrieval:
@@ -814,8 +699,7 @@ memory:
 }
 
 func TestLoad_MagmaInstructionPromptAlias(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
+	tmpDir := profileDir(t)
 
 	configText := `workdir: .
 llm_client:
@@ -856,8 +740,7 @@ magma:
 // disabled everywhere with no UI to re-enable it.
 func TestLoad_RequestInfoIsAlwaysEnabledGlobally(t *testing.T) {
 	for _, stored := range []string{"requestInfoEnabled: false", "requestInfoEnabled: true", ""} {
-		tmpDir := t.TempDir()
-		t.Chdir(tmpDir)
+		tmpDir := profileDir(t)
 
 		configText := `workdir: .
 llm_client:
@@ -883,8 +766,7 @@ llm_client:
 }
 
 func TestLoad_MemorySpecialistsDefaultToOrchestrator(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
+	tmpDir := profileDir(t)
 
 	configText := `workdir: .
 llm_client:
@@ -926,8 +808,7 @@ memory:
 // The injected orchestrator default must not silently switch belief
 // distillation to the LLM path; only a dedicated specialist does that.
 func TestLoad_DefaultOrchestratorKeepsSimpleBeliefDistillation(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
+	tmpDir := profileDir(t)
 
 	configText := `workdir: .
 llm_client:
@@ -957,15 +838,13 @@ memory:
 }
 
 func TestLoad_LegacyMemoryTogglesResolveUnifiedMemory(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
+	tmpDir := profileDir(t)
 
 	configText := `workdir: .
 llm_client:
   provider: openai
   openai:
-    apiKey: "${OPENAI_API_KEY}"
+    apiKey: "dummy"
 evolvingMemory:
   enabled: true
 beliefMemory:
@@ -1061,7 +940,6 @@ func TestLoad_LegacyOpenRouterConfig(t *testing.T) {
 	t.Chdir(tmpDir)
 	t.Setenv("HOME", home)
 	t.Setenv("MANIFOLD_CONFIG", "")
-	t.Setenv("OPEN_ROUTER_API_KEY", "legacy-openrouter-key")
 	t.Setenv("OPENROUTER_API_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("ANTHROPIC_API_KEY", "")
@@ -1071,7 +949,7 @@ func TestLoad_LegacyOpenRouterConfig(t *testing.T) {
 	configText := `llm_client:
   provider: openrouter
   openrouter:
-    apiKey: "${OPEN_ROUTER_API_KEY}"
+    apiKey: "legacy-openrouter-key"
     baseURL: https://openrouter.ai/api
     model: z-ai/glm-5.2
     extraParams:
@@ -1112,10 +990,7 @@ memory:
 }
 
 func TestLoad_ModernOpenAIBlockWinsOverLegacyOpenRouterBlock(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("HOME", filepath.Join(tmpDir, "home"))
-	t.Setenv("MANIFOLD_CONFIG", "")
+	tmpDir := profileDir(t)
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPEN_ROUTER_API_KEY", "")
 	t.Setenv("OPENROUTER_API_KEY", "")
@@ -1144,42 +1019,14 @@ func TestLoad_ModernOpenAIBlockWinsOverLegacyOpenRouterBlock(t *testing.T) {
 	}
 }
 
-func TestApplyLLMEnvDefaultsUsesOpenRouterAliases(t *testing.T) {
-	tests := []struct {
-		name string
-		env  string
-	}{
-		{name: "legacy underscore", env: "OPEN_ROUTER_API_KEY"},
-		{name: "common spelling", env: "OPENROUTER_API_KEY"},
-	}
-	for _, test := range tests {
-		test := test
-		t.Run(test.name, func(t *testing.T) {
-			cfg := Config{LLMClient: LLMClientConfig{Provider: "openrouter"}}
-			t.Setenv("OPEN_ROUTER_API_KEY", "")
-			t.Setenv("OPENROUTER_API_KEY", "")
-			t.Setenv("OPENAI_API_KEY", "")
-			t.Setenv(test.env, "router-key")
-
-			applyLLMEnvDefaults(&cfg)
-
-			if cfg.LLMClient.OpenAI.APIKey != "router-key" {
-				t.Fatalf("API key = %q, want OpenRouter environment key", cfg.LLMClient.OpenAI.APIKey)
-			}
-		})
-	}
-}
-
 func TestLoad_InvalidEmbeddingInstructionMode(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
+	tmpDir := profileDir(t)
 
 	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(`workdir: .
 llm_client:
   provider: openai
   openai:
-    apiKey: "${OPENAI_API_KEY}"
+    apiKey: "dummy"
 embedding:
   instructions:
     mode: sometimes
@@ -1193,15 +1040,13 @@ embedding:
 }
 
 func TestLoad_InvalidEmbeddingInstructionFormat(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
+	tmpDir := profileDir(t)
 
 	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(`workdir: .
 llm_client:
   provider: openai
   openai:
-    apiKey: "${OPENAI_API_KEY}"
+    apiKey: "dummy"
 embedding:
   instructions:
     format: other
@@ -1215,15 +1060,13 @@ embedding:
 }
 
 func TestLoad_InvalidHarnessMode(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
+	tmpDir := profileDir(t)
 
 	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(`workdir: .
 llm_client:
   provider: openai
   openai:
-    apiKey: "${OPENAI_API_KEY}"
+    apiKey: "dummy"
 harness:
   mode: strict
 `), 0o644); err != nil {
@@ -1236,15 +1079,13 @@ harness:
 }
 
 func TestLoad_SpecialistHarnessOverride(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
+	tmpDir := profileDir(t)
 
 	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(`workdir: .
 llm_client:
   provider: openai
   openai:
-    apiKey: "${OPENAI_API_KEY}"
+    apiKey: "dummy"
 specialists:
   - name: planner
     model: gpt-4.1-mini
@@ -1287,45 +1128,57 @@ specialists:
 	}
 }
 
-func TestLoad_SpecialistsFileOverridesMainConfig(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
-
-	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(`workdir: .
-llm_client:
-  provider: openai
-  openai:
-    apiKey: "${OPENAI_API_KEY}"
-specialists:
-  - name: inline
-    model: inline-model
-`), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(tmpDir, "specialists.yaml"), []byte(`specialists:
-  - name: external
-    model: external-model
-`), 0o644); err != nil {
-		t.Fatalf("write specialists: %v", err)
-	}
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load() error: %v", err)
-	}
-	if len(cfg.Specialists) != 1 || cfg.Specialists[0].Name != "external" {
-		t.Fatalf("expected external specialists to override inline config, got %+v", cfg.Specialists)
-	}
-}
-
 // Code QA was removed. A config file that still has its block must load.
 func TestLoadIgnoresRetiredCodeQABlock(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("MANIFOLD_CONFIG_PATH", filepath.Join(dir, "config.yaml"))
+	dir := profileDir(t)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("codeQA:\n  enabled: true\n  artifactDir: reviews\ndecisions:\n  model: kept\n"), 0o600))
 	cfg, err := Load()
 	require.NoError(t, err)
 	require.Equal(t, "kept", cfg.Decisions.Model)
+}
+
+// Only the profile directory holds settings. Files and variables that older
+// releases read from the working directory or the environment are ignored.
+func TestLoadIgnoresWorkingDirectoryAndEnvironment(t *testing.T) {
+	dir := profileDir(t)
+	wd, err := os.Getwd()
+	require.NoError(t, err)
+	for _, name := range []string{".env", "example.env", "config.yaml", "config.yml", "specialists.yaml"} {
+		require.NoError(t, os.WriteFile(filepath.Join(wd, name), []byte("invalid: ["), 0o600))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("OPENAI_API_KEY=decoy\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "specialists.yaml"), []byte("specialists:\n  - name: external\n"), 0o600))
+	elsewhere := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(elsewhere, []byte("llm_client: {provider: anthropic}\n"), 0o600))
+	t.Setenv("MANIFOLD_CONFIG", elsewhere)
+	t.Setenv("SPECIALISTS_CONFIG", filepath.Join(dir, "specialists.yaml"))
+	t.Setenv("MANIFOLD_SANDBOX_MODE", "off")
+	t.Setenv("OPENAI_API_KEY", "")
+
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "config.yaml"), cfg.ConfigPath)
+	assert.Equal(t, "openai", cfg.LLMClient.Provider)
+	assert.Empty(t, cfg.LLMClient.OpenAI.APIKey)
+	assert.Empty(t, cfg.Specialists)
+	assert.Equal(t, SandboxModeEnforced, cfg.Exec.Sandbox.Resolution.Mode)
+	assert.Equal(t, SandboxSourceDefault, cfg.Exec.Sandbox.Resolution.Source)
+	assert.Empty(t, os.Getenv("OPENAI_API_KEY"))
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("llm_client:\n  openai:\n    apiKey: ${OPENAI_API_KEY}\n"), 0o600))
+	_, err = Load()
+	require.Error(t, err)
+}
+
+// profileDir points the profile at a fresh home and runs the test from an
+// unrelated working directory. It returns the profile directory.
+func profileDir(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(t.TempDir())
+	dir := filepath.Join(home, profile.DirectoryName)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	return dir
 }

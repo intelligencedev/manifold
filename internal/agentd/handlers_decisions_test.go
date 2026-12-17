@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -193,9 +194,7 @@ func TestDecisionConfiguredDefaults(t *testing.T) {
 }
 
 func TestDecisionSettingsSaveAndReload(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("MANIFOLD_CONFIG_PATH", dir+"/config.yaml")
+	dir := filepath.Dir(profileConfig(t))
 	require.NoError(t, os.WriteFile(dir+"/config.yaml", []byte("{}\n"), 0600))
 	save := func(endpoint string) error {
 		_, err := persistConfigPatch(map[string]any{"decisions": map[string]any{"endpoint": endpoint, "model": "pplx-decider-flash-v1.3"}})
@@ -211,9 +210,7 @@ func TestDecisionSettingsSaveAndReload(t *testing.T) {
 }
 
 func TestDecisionSettingsApplyToRunningApp(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("MANIFOLD_CONFIG_PATH", dir+"/config.yaml")
+	dir := filepath.Dir(profileConfig(t))
 	require.NoError(t, os.WriteFile(dir+"/config.yaml", []byte("{}\n"), 0600))
 	a := &app{cfg: &config.Config{}}
 	evaluator := liveDecisionEvaluator{defaults: a.decisionDefaults, judgments: &a.memoryJudgments, cfg: config.ZeroMemConfig{TimeoutMs: 1000}}

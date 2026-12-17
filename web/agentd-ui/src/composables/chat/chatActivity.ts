@@ -170,7 +170,7 @@ export function useChatActivity(params: {
   }
 
   const runActivityCounts = computed(() => {
-    const counts = { running: 0, done: 0, error: 0, idle: 0 };
+    const counts = { running: 0, done: 0, stopped: 0, error: 0, idle: 0 };
     for (const item of runActivityItems.value) counts[item.status] += 1;
     return counts;
   });
@@ -179,6 +179,7 @@ export function useChatActivity(params: {
     if (runActivityCounts.value.error > 0) return "error";
     if (runActivityCounts.value.running > 0 || isStreaming.value)
       return "running";
+    if (runActivityCounts.value.stopped > 0) return "stopped";
     if (runActivityCounts.value.done > 0) return "done";
     return "idle";
   });

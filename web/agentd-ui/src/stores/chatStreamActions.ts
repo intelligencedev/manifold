@@ -290,6 +290,7 @@ export function createChatStreamActions(
       clearThoughtSummaries?: boolean;
       markAsError?: boolean;
       drainSpeech?: boolean;
+      stopped?: boolean;
     } = {},
   ) {
     const streamState = state.streamingStateFor(sessionId);
@@ -320,6 +321,7 @@ export function createChatStreamActions(
         ...m,
         streaming: false,
         interrupted,
+        stopped: options.stopped || undefined,
         error: interrupted ? undefined : reason,
         inputRequests: (m.inputRequests || []).map((request) =>
           request.status === "pending" || request.status === "error"
@@ -368,6 +370,8 @@ export function createChatStreamActions(
     }
     interruptStreaming(targetSessionId, {
       reason: options.reason || "Generation stopped",
+      // Without a reason this is the Stop button.
+      stopped: !options.reason && options.markAsError !== false,
       markAsError: options.markAsError,
       drainSpeech: options.drainSpeech,
     });

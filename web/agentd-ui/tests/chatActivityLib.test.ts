@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   activityItemFromThread,
+  activityStateLabel,
   cockpitTimeline,
   contextGradient,
   contextLabel,
@@ -125,6 +126,12 @@ describe("activity items", () => {
 
   it.each<[string, Partial<ChatMessage> | null, boolean, string]>([
     ["error", { content: "x", error: "failed" }, true, "error"],
+    [
+      "stopped by the user",
+      { content: "partial", error: "Generation stopped", stopped: true },
+      false,
+      "stopped",
+    ],
     ["streaming", { content: "" }, true, "running"],
     ["answered", { content: "hi" }, false, "done"],
     ["empty", null, false, "idle"],
@@ -154,6 +161,10 @@ describe("activity items", () => {
       if (status === "running") expect(item.updatedAt).toBe(t0 + 5000);
     },
   );
+});
+
+it("labels a stopped run as stopped, not as an error", () => {
+  expect(activityStateLabel("stopped")).toBe("Stopped");
 });
 
 describe("cockpit timeline", () => {

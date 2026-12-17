@@ -164,6 +164,8 @@ export interface ChatMessage {
   streaming?: boolean;
   interrupted?: boolean;
   title?: string;
+  /** The user stopped this reply; it is not a failure. */
+  stopped?: boolean;
   error?: string;
   // Deprecated: thought summaries are now streamed into the Active Specialist panel.
   // Kept for backward compatibility with persisted sessions.

@@ -328,4 +328,38 @@ describe("chat durable resume", () => {
     );
     expect(warned).not.toHaveBeenCalled();
   });
+  it("marks a user stop as stopped while keeping the stop message", () => {
+    const state = createChatStoreState();
+    state.activeSessionId.value = "session-1";
+    state.setMessages("session-1", [
+      {
+        id: "assistant-1",
+        role: "assistant",
+        content: "partial",
+        createdAt: "2026-07-20T00:00:00.000Z",
+        streaming: true,
+      },
+    ]);
+    state.setStreamingState("session-1", {
+      assistantId: "assistant-1",
+      abortController: new AbortController(),
+      streamId: "stream-1",
+      runId: "run-1",
+    });
+    const actions = createChatStreamActions(
+      state,
+      { invalidateQueries: vi.fn() },
+      {} as any,
+    );
+
+    actions.stopStreaming("session-1");
+
+    expect(state.messagesBySession.value["session-1"][0]).toEqual(
+      expect.objectContaining({
+        streaming: false,
+        stopped: true,
+        error: "Generation stopped",
+      }),
+    );
+  });
 });

@@ -8,7 +8,7 @@ import type {
   ChatMessage,
 } from "@/types/chat";
 
-export type ActivityStatus = "running" | "done" | "error" | "idle";
+export type ActivityStatus = "running" | "done" | "stopped" | "error" | "idle";
 export type SpecialistActivityItem = {
   id: string;
   assistantMessageId?: string;
@@ -145,6 +145,8 @@ export function activityStateLabel(state: ActivityStatus) {
       return "Live";
     case "done":
       return "Complete";
+    case "stopped":
+      return "Stopped";
     case "error":
       return "Error";
     default:
@@ -221,13 +223,17 @@ export function orchestratorActivityItem(input: {
   now: number;
 }): SpecialistActivityItem {
   const { agentName, agentModel, assistant, thoughtSummaries, now } = input;
-  const status: ActivityStatus = assistant?.error
-    ? "error"
-    : input.streaming
-      ? "running"
-      : assistant?.content
-        ? "done"
-        : "idle";
+  // A reply the user stopped is not a failure, even though it carries the
+  // "Generation stopped" notice in its error field.
+  const status: ActivityStatus = assistant?.stopped
+    ? "stopped"
+    : assistant?.error
+      ? "error"
+      : input.streaming
+        ? "running"
+        : assistant?.content
+          ? "done"
+          : "idle";
   const latestThought = thoughtSummaries[thoughtSummaries.length - 1];
   const startMs = assistant ? safeTimestampMs(assistant.createdAt) || now : now;
   const endMs =

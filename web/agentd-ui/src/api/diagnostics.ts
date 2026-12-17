@@ -94,6 +94,8 @@ export interface Snapshot {
   measured: Counts;
   estimated: Counts;
   missingUsage: number;
+  /** Provider attempt outcomes. Absent from older hosts. */
+  attempts?: Outcomes;
   providers: (Counts & { provider: string })[];
   tools: (Latency & Outcomes & { class: string })[];
   queue: { running: number; queued: number; waiting: number } | null;
@@ -134,7 +136,24 @@ export interface DiagnosticEvent {
   recovery_action?: string;
   span_id?: string;
   parent_span_id?: string;
+  call_id?: string;
+  /** Frozen at record time from the rates then in effect. */
+  estimated_cost?: number;
+  cost_currency?: string;
+  /** Estimated make-up of the request. Absent means no estimate was made. */
+  request_estimates?: RequestEstimates;
 }
+
+export interface RequestEstimates {
+  images: number;
+  tool_schemas: number;
+  tool_arguments: number;
+  fresh_tool_results: number;
+  replayed_tool_results: number;
+  saved_tool_result_tokens: number;
+}
+
+export type Severity = "warn" | "error";
 
 export type RunOutcome = "failed" | "timeout" | "cancelled" | "success";
 
@@ -163,6 +182,7 @@ export async function fetchEvents(
     outcome?: RunOutcome;
     kind?: string;
     run?: string;
+    level?: Severity;
     limit: number;
     cursor?: string;
   },

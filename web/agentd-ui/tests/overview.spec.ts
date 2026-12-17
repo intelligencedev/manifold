@@ -16,17 +16,6 @@ vi.mock("@/api/client", () => ({
     { name: "Primary Agent", paused: false, model: "local" },
   ],
   fetchTokenMetrics: async () => ({ source: "none", models: [] }),
-  fetchTraceMetrics: async () => ({
-    source: "local",
-    traces: [
-      { name: "Total only", totalTokens: 120 },
-      { name: "Partial", promptTokens: 3 },
-      { name: "Complete", promptTokens: 15, completionTokens: 0 },
-      { name: "Zero", totalTokens: 0 },
-      { name: "Unavailable" },
-    ].map((trace) => ({ ...trace, status: "ok", timestamp: 100 })),
-  }),
-  fetchLogMetrics: async () => ({ source: "none", logs: [] }),
   fetchMemoryMetrics: async () => ({ source: "none" }),
 }));
 vi.mock("@/api/memory", () => ({ fetchMemorySessions: async () => [] }));
@@ -66,7 +55,9 @@ describe("Overview", () => {
       wrapper.findAll(".summary dd span:first-child").map((el) => el.text()),
     ).toEqual(["12", "80%", "1.5 s", "170"]);
     expect(wrapper.get(".summary").text()).toContain("1 active now");
-    const costs = wrapper.findAll('[aria-label="Estimated cost by currency"] li');
+    const costs = wrapper.findAll(
+      '[aria-label="Estimated cost by currency"] li',
+    );
     expect(costs.map((row) => row.text())).toEqual([
       "Estimated EUR 1 · 1 of 5 requests priced",
       "Estimated USD 2 · 1 of 5 requests priced",
@@ -154,7 +145,39 @@ describe("Overview", () => {
     expect(localStorage.getItem(storageKey)).toBe(value);
   });
 
-  it("does not invent missing trace token counts", async () => {
+  it("pages provider calls and logs with cursors and no invented tokens", async () => {
+    const call = {
+      event: "provider.attempt.ended",
+      message: "Provider attempt ended.",
+      run_id: "run_1",
+      provider: "openai",
+      outcome: "success",
+      duration_ms: 900,
+    };
+    const calls = [
+      { ...call, usage_state: "measured", input_tokens: 15, output_tokens: 0 },
+      { ...call, usage_state: "unavailable" },
+      {
+        ...call,
+        usage_state: "measured",
+        input_tokens: 100,
+        output_tokens: 20,
+        estimated_cost: 0.0123,
+        cost_currency: "USD",
+        provider_try: 2,
+      },
+    ].map((event, i) => ({
+      ...event,
+      event_id: "ev_c" + i,
+      time: new Date(Date.UTC(2026, 11, 13, 23, 40 - i)).toISOString(),
+    }));
+    vi.mocked(fetchEvents).mockImplementation(async (_w, filters) =>
+      filters.kind === "provider.attempt.ended"
+        ? filters.cursor
+          ? { events: [], partial: false }
+          : { events: calls, partial: false, next: "older" }
+        : pageFixture(),
+    );
     const wrapper = mount(OverviewView);
     await flushPromises();
     await wrapper
@@ -162,18 +185,50 @@ describe("Overview", () => {
       .find((b) => b.text() === "Traces")!
       .trigger("click");
     await flushPromises();
-    const labels = wrapper
-
-      .findAll("p")
-      .map((element) => element.text())
-      .filter((text) => /tokens|prompt|completion/i.test(text));
-    expect(labels).toEqual([
-      "120 tokens",
-      "3 prompt",
-      "15 tokens · 15 prompt / 0 completion",
-      "0 tokens",
-      "Tokens not reported",
+    const panel = wrapper.get('[aria-label="Traces"]');
+    const rows = panel.findAll("tbody tr").map((row) =>
+      row
+        .findAll("td")
+        .slice(1)
+        .map((cell) => cell.text()),
+    );
+    expect(rows).toEqual([
+      ["openai", "success", "0.90 s", "15", "Not priced"],
+      ["openai", "success", "0.90 s", "Unavailable", "Not priced"],
+      ["openai · try 2", "success", "0.90 s", "120", "Estimated USD 0.0123"],
     ]);
+    await panel
+      .findAll("button")
+      .find((b) => b.text() === "Older")!
+      .trigger("click");
+    await flushPromises();
+    expect(vi.mocked(fetchEvents)).toHaveBeenLastCalledWith(
+      "24h",
+      expect.objectContaining({
+        kind: "provider.attempt.ended",
+        cursor: "older",
+        limit: 25,
+      }),
+      expect.anything(),
+    );
+    expect(panel.text()).toContain("No provider calls recorded");
+
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Logs")!
+      .trigger("click");
+    await flushPromises();
+    const logs = wrapper.get('[aria-label="Logs"]');
+    await logs.get('select[aria-label="Minimum severity"]').setValue("error");
+    await flushPromises();
+    expect(vi.mocked(fetchEvents)).toHaveBeenLastCalledWith(
+      "24h",
+      expect.objectContaining({ level: "error", cursor: undefined }),
+      expect.anything(),
+    );
+    expect(logs.text()).not.toContain("private prompt marker");
+    wrapper.unmount();
+    vi.mocked(fetchEvents).mockImplementation(async () => pageFixture());
   });
 
   it("distinguishes failed requests from a measured zero", async () => {

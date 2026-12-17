@@ -11,7 +11,7 @@ import (
 
 func (a *app) safariSession(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !desktopauth.Verified(r) || a.cfg.Auth.Enabled || r.Header.Get("Sec-Fetch-Site") == "cross-site" || r.Header.Get("X-Manifold-Browser") != "1" {
+	if !desktopauth.Verified(r) || r.Header.Get("Sec-Fetch-Site") == "cross-site" || r.Header.Get("X-Manifold-Browser") != "1" {
 		w.WriteHeader(403)
 		return
 	}

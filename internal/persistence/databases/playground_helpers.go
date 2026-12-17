@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"manifold/internal/auth"
 	"manifold/internal/playground"
 	"maps"
 	"strings"
@@ -38,11 +37,9 @@ func isConstraintViolation(err error) bool {
 	return strings.Contains(message, "constraint") || strings.Contains(message, "unique")
 }
 
-// userIDFromContext returns the authenticated user ID or 0 when not present.
-func userIDFromContext(ctx context.Context) int64 {
-	if u, ok := auth.CurrentUser(ctx); ok && u != nil {
-		return u.ID
-	}
+// userIDFromContext returns the local desktop owner. Playground rows keep
+// their legacy user_id column; the startup ownership check refuses any other.
+func userIDFromContext(context.Context) int64 {
 	return 0
 }
 

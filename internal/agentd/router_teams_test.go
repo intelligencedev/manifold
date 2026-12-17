@@ -13,7 +13,7 @@ import (
 
 func TestTeamRoutesStatusAndErrorBodies(t *testing.T) {
 	t.Parallel()
-	f := newAgentRouteFixture(t, false)
+	f := newAgentRouteFixture(t)
 	const list = "/api/teams"
 	big := `{"name":"` + strings.Repeat("x", 1<<20) + `"}`
 	methodNotAllowed := routeWant{http.StatusMethodNotAllowed, plainText, "method not allowed\n"}
@@ -79,7 +79,7 @@ func TestTeamRoutesStatusAndErrorBodies(t *testing.T) {
 
 func TestTeamRoutesBodies(t *testing.T) {
 	t.Parallel()
-	f := newAgentRouteFixture(t, false)
+	f := newAgentRouteFixture(t)
 
 	t.Run("the list holds only the owner's teams", func(t *testing.T) {
 		response := routeCall(f.router, http.MethodGet, "/api/teams", "")
@@ -103,7 +103,7 @@ func TestTeamRoutesWrites(t *testing.T) {
 
 	t.Run("create answers 201 and owns the team locally", func(t *testing.T) {
 		t.Parallel()
-		f := newAgentRouteFixture(t, false)
+		f := newAgentRouteFixture(t)
 		response := routeCall(f.router, http.MethodPost, "/api/teams", `{"name":" night ","userId":7,"orchestratorName":" beta ","members":["beta"]}`)
 		assertRoute(t, response, routeWant{status: http.StatusCreated, contentType: jsonType})
 		got := decodeBody[persistence.SpecialistTeam](t, response.Body.String())
@@ -116,7 +116,7 @@ func TestTeamRoutesWrites(t *testing.T) {
 
 	t.Run("update names the team from the path", func(t *testing.T) {
 		t.Parallel()
-		f := newAgentRouteFixture(t, false)
+		f := newAgentRouteFixture(t)
 		response := routeCall(f.router, http.MethodPut, "/api/teams/ops", `{"name":"renamed","description":"new","orchestratorName":"beta","members":["beta"]}`)
 		assertRoute(t, response, routeWant{status: http.StatusOK, contentType: jsonType})
 		got := decodeBody[persistence.SpecialistTeam](t, response.Body.String())
@@ -127,7 +127,7 @@ func TestTeamRoutesWrites(t *testing.T) {
 
 	t.Run("members are added and removed with 204 and no body", func(t *testing.T) {
 		t.Parallel()
-		f := newAgentRouteFixture(t, false)
+		f := newAgentRouteFixture(t)
 		for _, method := range []string{http.MethodPut, http.MethodDelete} {
 			response := routeCall(f.router, method, "/api/teams/%20ops%20/members/%20resting%20", "")
 			assertRoute(t, response, routeWant{status: http.StatusNoContent})
@@ -140,7 +140,7 @@ func TestTeamRoutesWrites(t *testing.T) {
 
 	t.Run("delete answers 204 with no body, also for a name that does not exist", func(t *testing.T) {
 		t.Parallel()
-		f := newAgentRouteFixture(t, false)
+		f := newAgentRouteFixture(t)
 		for _, name := range []string{"ops", "missing", "elsewhere"} {
 			response := routeCall(f.router, http.MethodDelete, "/api/teams/"+name, "")
 			assertRoute(t, response, routeWant{status: http.StatusNoContent})
@@ -153,19 +153,4 @@ func TestTeamRoutesWrites(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, found, "another account's team is out of reach")
 	})
-}
-
-// With account sign-in configured (kept until P02) a request that carries no
-// account is challenged before the method or the path is looked at.
-func TestTeamRoutesChallengeWithoutAccount(t *testing.T) {
-	t.Parallel()
-	f := newAgentRouteFixture(t, true)
-	for _, path := range []string{"/api/teams", "/api/teams/", "/api/teams/ops", "/api/teams/ops/members/beta"} {
-		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-			response := routeCall(f.router, method, path, "")
-			assertRoute(t, response, routeWant{http.StatusUnauthorized, plainText, "unauthorized\n"})
-			assert.Equal(t, `Bearer realm="sio"`, response.Header().Get("WWW-Authenticate"), "%s %s", method, path)
-			assert.Equal(t, "no-store", response.Header().Get("Cache-Control"))
-		}
-	}
 }

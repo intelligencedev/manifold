@@ -9,37 +9,36 @@ import (
 	"testing"
 
 	"manifold/internal/agent/memory/belief"
-	"manifold/internal/auth"
 	"manifold/internal/config"
 	"manifold/internal/persistence/databases"
 )
 
-func TestDebugBeliefsHandlerSearchAndHistoryAreTenantScoped(t *testing.T) {
+func TestDebugBeliefsHandlerServesOnlyTheLocalOwner(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	store := databases.NewMemoryBeliefStore()
-	tenantOneScope, err := store.EnsureScope(ctx, belief.Scope{TenantID: 1, Kind: belief.ScopeKindObjective, Path: "objective-a"})
+	tenantOneScope, err := store.EnsureScope(ctx, belief.Scope{TenantID: systemUserID, Kind: belief.ScopeKindObjective, Path: "objective-a"})
 	if err != nil {
 		t.Fatalf("ensure tenant one scope: %v", err)
 	}
-	tenantTwoScope, err := store.EnsureScope(ctx, belief.Scope{TenantID: 2, Kind: belief.ScopeKindObjective, Path: "objective-b"})
+	tenantTwoScope, err := store.EnsureScope(ctx, belief.Scope{TenantID: 42, Kind: belief.ScopeKindObjective, Path: "objective-b"})
 	if err != nil {
 		t.Fatalf("ensure tenant two scope: %v", err)
 	}
-	tenantOneBelief, err := store.UpsertBelief(ctx, belief.Belief{TenantID: 1, ScopeID: tenantOneScope.ID, Statement: "shared debug belief", StatementHash: "tenant-one", Confidence: 0.9, EvidenceFor: 2})
+	tenantOneBelief, err := store.UpsertBelief(ctx, belief.Belief{TenantID: systemUserID, ScopeID: tenantOneScope.ID, Statement: "shared debug belief", StatementHash: "tenant-one", Confidence: 0.9, EvidenceFor: 2})
 	if err != nil {
 		t.Fatalf("upsert tenant one belief: %v", err)
 	}
-	_, err = store.UpsertBelief(ctx, belief.Belief{TenantID: 2, ScopeID: tenantTwoScope.ID, Statement: "shared debug belief", StatementHash: "tenant-two", Confidence: 0.9, EvidenceFor: 2})
+	_, err = store.UpsertBelief(ctx, belief.Belief{TenantID: 42, ScopeID: tenantTwoScope.ID, Statement: "shared debug belief", StatementHash: "tenant-two", Confidence: 0.9, EvidenceFor: 2})
 	if err != nil {
 		t.Fatalf("upsert tenant two belief: %v", err)
 	}
-	_, err = store.AddEvidence(ctx, belief.Evidence{TenantID: 1, BeliefID: tenantOneBelief.ID, SourceKind: belief.SourceKindEpisode, SourceID: "episode-1", Polarity: belief.EvidencePolarityFor, Weight: 1, Note: "tenant one evidence"})
+	_, err = store.AddEvidence(ctx, belief.Evidence{TenantID: systemUserID, BeliefID: tenantOneBelief.ID, SourceKind: belief.SourceKindEpisode, SourceID: "episode-1", Polarity: belief.EvidencePolarityFor, Weight: 1, Note: "tenant one evidence"})
 	if err != nil {
 		t.Fatalf("add tenant one evidence: %v", err)
 	}
-	_, err = store.RecordPromotion(ctx, belief.Promotion{TenantID: 1, BeliefID: tenantOneBelief.ID, FromScope: tenantOneScope.ID, ToScope: "project-scope", Reason: "tenant one promotion", ConfidenceBefore: 0.9, ConfidenceAfter: 0.76})
+	_, err = store.RecordPromotion(ctx, belief.Promotion{TenantID: systemUserID, BeliefID: tenantOneBelief.ID, FromScope: tenantOneScope.ID, ToScope: "project-scope", Reason: "tenant one promotion", ConfidenceBefore: 0.9, ConfidenceAfter: 0.76})
 	if err != nil {
 		t.Fatalf("record tenant one promotion: %v", err)
 	}
@@ -47,7 +46,7 @@ func TestDebugBeliefsHandlerSearchAndHistoryAreTenantScoped(t *testing.T) {
 	app := &app{cfg: &config.Config{}, mgr: &databases.Manager{Belief: store, Graph: databases.NewMemoryGraph()}}
 	router := newRouter(app)
 
-	searchReq := httptest.NewRequest(http.MethodGet, "/api/beliefs/search?user_id=1&q=shared", nil)
+	searchReq := httptest.NewRequest(http.MethodGet, "/api/beliefs/search?user_id=42&q=shared", nil)
 	searchRec := httptest.NewRecorder()
 	router.ServeHTTP(searchRec, searchReq)
 	if searchRec.Code != http.StatusOK {
@@ -58,10 +57,10 @@ func TestDebugBeliefsHandlerSearchAndHistoryAreTenantScoped(t *testing.T) {
 		t.Fatalf("decode search results: %v", err)
 	}
 	if len(results) != 1 || results[0].Belief.ID != tenantOneBelief.ID {
-		t.Fatalf("expected only tenant one belief, got %#v", results)
+		t.Fatalf("expected only the local belief, got %#v", results)
 	}
 
-	evidenceReq := httptest.NewRequest(http.MethodGet, "/api/beliefs/evidence?user_id=2&belief_id="+tenantOneBelief.ID, nil)
+	evidenceReq := httptest.NewRequest(http.MethodGet, "/api/beliefs/evidence?user_id=42&belief_id="+tenantOneBelief.ID, nil)
 	evidenceRec := httptest.NewRecorder()
 	router.ServeHTTP(evidenceRec, evidenceReq)
 	if evidenceRec.Code != http.StatusOK {
@@ -71,11 +70,11 @@ func TestDebugBeliefsHandlerSearchAndHistoryAreTenantScoped(t *testing.T) {
 	if err := json.Unmarshal(evidenceRec.Body.Bytes(), &evidenceItems); err != nil {
 		t.Fatalf("decode evidence: %v", err)
 	}
-	if len(evidenceItems) != 0 {
-		t.Fatalf("expected no cross-tenant evidence, got %#v", evidenceItems)
+	if len(evidenceItems) != 1 || evidenceItems[0].BeliefID != tenantOneBelief.ID {
+		t.Fatalf("expected the local evidence whatever user_id says, got %#v", evidenceItems)
 	}
 
-	promotionReq := httptest.NewRequest(http.MethodGet, "/api/beliefs/promotions?user_id=1&belief_id="+tenantOneBelief.ID, nil)
+	promotionReq := httptest.NewRequest(http.MethodGet, "/api/beliefs/promotions?user_id=42&belief_id="+tenantOneBelief.ID, nil)
 	promotionRec := httptest.NewRecorder()
 	router.ServeHTTP(promotionRec, promotionReq)
 	if promotionRec.Code != http.StatusOK {
@@ -95,16 +94,16 @@ func TestBeliefsStableRoutesListAndReviewCandidates(t *testing.T) {
 
 	ctx := context.Background()
 	store := databases.NewMemoryBeliefStore()
-	scope, err := store.EnsureScope(ctx, belief.Scope{TenantID: 1, Kind: belief.ScopeKindObjective, Path: "project/objective"})
+	scope, err := store.EnsureScope(ctx, belief.Scope{TenantID: systemUserID, Kind: belief.ScopeKindObjective, Path: "project/objective"})
 	if err != nil {
 		t.Fatalf("ensure scope: %v", err)
 	}
-	episode, err := store.UpsertEpisode(ctx, belief.Episode{TenantID: 1, ScopeID: scope.ID, ProjectID: "project", ObjectiveID: "objective", StartedAt: scope.CreatedAt})
+	episode, err := store.UpsertEpisode(ctx, belief.Episode{TenantID: systemUserID, ScopeID: scope.ID, ProjectID: "project", ObjectiveID: "objective", StartedAt: scope.CreatedAt})
 	if err != nil {
 		t.Fatalf("upsert episode: %v", err)
 	}
 	candidate, err := store.RecordCandidate(ctx, belief.CandidateRecord{
-		TenantID:         1,
+		TenantID:         systemUserID,
 		EpisodeID:        episode.ID,
 		ScopeID:          scope.ID,
 		Statement:        "Belief candidates are operator-reviewable.",
@@ -124,7 +123,7 @@ func TestBeliefsStableRoutesListAndReviewCandidates(t *testing.T) {
 	app := &app{cfg: &config.Config{}, mgr: &databases.Manager{Belief: store, Graph: databases.NewMemoryGraph()}}
 	router := newRouter(app)
 
-	listReq := httptest.NewRequest(http.MethodGet, "/api/beliefs/candidates?user_id=1&review_state=needs_review", nil)
+	listReq := httptest.NewRequest(http.MethodGet, "/api/beliefs/candidates?user_id=42&review_state=needs_review", nil)
 	listRec := httptest.NewRecorder()
 	router.ServeHTTP(listRec, listReq)
 	if listRec.Code != http.StatusOK {
@@ -138,13 +137,13 @@ func TestBeliefsStableRoutesListAndReviewCandidates(t *testing.T) {
 		t.Fatalf("expected queued candidate, got %#v", candidates)
 	}
 
-	acceptReq := httptest.NewRequest(http.MethodPost, "/api/beliefs/candidates/"+candidate.ID+"/accept?user_id=1", nil)
+	acceptReq := httptest.NewRequest(http.MethodPost, "/api/beliefs/candidates/"+candidate.ID+"/accept?user_id=42", nil)
 	acceptRec := httptest.NewRecorder()
 	router.ServeHTTP(acceptRec, acceptReq)
 	if acceptRec.Code != http.StatusOK {
 		t.Fatalf("candidate accept status = %d body=%s", acceptRec.Code, acceptRec.Body.String())
 	}
-	updated, ok, err := store.GetCandidate(ctx, 1, candidate.ID)
+	updated, ok, err := store.GetCandidate(ctx, systemUserID, candidate.ID)
 	if err != nil || !ok {
 		t.Fatalf("get candidate ok=%v err=%v", ok, err)
 	}
@@ -153,42 +152,29 @@ func TestBeliefsStableRoutesListAndReviewCandidates(t *testing.T) {
 	}
 }
 
-func TestDebugBeliefsHandlerRequiresAuthWhenEnabled(t *testing.T) {
-	t.Parallel()
-
-	app := &app{cfg: &config.Config{Auth: config.AuthConfig{Enabled: true}}, mgr: &databases.Manager{Belief: databases.NewMemoryBeliefStore()}}
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/beliefs/search", nil)
-	newRouter(app).ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
-	}
-}
-
-func TestDebugBeliefsHandlerRetractUsesAuthenticatedTenant(t *testing.T) {
+func TestDebugBeliefsHandlerRetractUsesTheLocalOwner(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	store := databases.NewMemoryBeliefStore()
-	scope, err := store.EnsureScope(ctx, belief.Scope{TenantID: 42, Kind: belief.ScopeKindObjective, Path: "objective"})
+	scope, err := store.EnsureScope(ctx, belief.Scope{TenantID: systemUserID, Kind: belief.ScopeKindObjective, Path: "objective"})
 	if err != nil {
 		t.Fatalf("ensure scope: %v", err)
 	}
-	item, err := store.UpsertBelief(ctx, belief.Belief{TenantID: 42, ScopeID: scope.ID, Statement: "retract me", StatementHash: "retract-me", Confidence: 0.9, EvidenceFor: 2})
+	item, err := store.UpsertBelief(ctx, belief.Belief{TenantID: systemUserID, ScopeID: scope.ID, Statement: "retract me", StatementHash: "retract-me", Confidence: 0.9, EvidenceFor: 2})
 	if err != nil {
 		t.Fatalf("upsert belief: %v", err)
 	}
-	app := &app{cfg: &config.Config{Auth: config.AuthConfig{Enabled: true}}, mgr: &databases.Manager{Belief: store, Graph: databases.NewMemoryGraph()}}
+	app := &app{cfg: &config.Config{}, mgr: &databases.Manager{Belief: store, Graph: databases.NewMemoryGraph()}}
 
 	body := bytes.NewBufferString(`{"reason":"operator cleanup"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/beliefs/"+item.ID+"/retract", body)
-	req = req.WithContext(auth.WithUser(req.Context(), &auth.User{ID: 42}))
 	rec := httptest.NewRecorder()
 	newRouter(app).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
-	updated, ok, err := store.GetBelief(ctx, 42, item.ID)
+	updated, ok, err := store.GetBelief(ctx, systemUserID, item.ID)
 	if err != nil || !ok {
 		t.Fatalf("get updated belief ok=%v err=%v", ok, err)
 	}

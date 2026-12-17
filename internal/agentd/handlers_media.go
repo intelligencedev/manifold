@@ -18,7 +18,6 @@ import (
 
 	agentpkg "manifold/internal/agent"
 	"manifold/internal/agent/memory"
-	"manifold/internal/auth"
 	"manifold/internal/config"
 	llmpkg "manifold/internal/llm"
 	anthropicllm "manifold/internal/llm/anthropic"
@@ -139,23 +138,10 @@ func (a *app) prepareVisionRequest(w http.ResponseWriter, r *http.Request) (visi
 	return a.prepareVisionClientData(w, r, req)
 }
 
-func (a *app) resolveVisionUser(w http.ResponseWriter, r *http.Request) (*int64, bool) {
-	if !a.cfg.Auth.Enabled {
-		return nil, true
-	}
-	u, ok := auth.CurrentUser(r.Context())
-	if !ok {
-		w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return nil, false
-	}
-	id, _, err := resolveChatAccess(r.Context(), a.authStore, u)
-	if err != nil {
-		log.Error().Err(err).Msg("resolve_chat_access")
-		http.Error(w, "internal server error", http.StatusInternalServerError)
-		return nil, false
-	}
-	return id, true
+// resolveVisionUser leaves vision requests unscoped: the local owner holds
+// every chat in the profile.
+func (a *app) resolveVisionUser(http.ResponseWriter, *http.Request) (*int64, bool) {
+	return nil, true
 }
 
 func (a *app) parseVisionForm(w http.ResponseWriter, r *http.Request, userID *int64) (string, string, []*multipart.FileHeader, []visionImageAttachment, bool) {
@@ -605,26 +591,9 @@ func (a *app) sttHandler() http.HandlerFunc {
 	}
 }
 
-func (a *app) sttUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	if !a.cfg.Auth.Enabled {
-		return 0, true
-	}
-	u, ok := auth.CurrentUser(r.Context())
-	if !ok {
-		w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return 0, false
-	}
-	id, _, err := resolveChatAccess(r.Context(), a.authStore, u)
-	if err != nil {
-		log.Error().Err(err).Msg("stt_resolve_chat_access")
-		http.Error(w, "internal server error", http.StatusInternalServerError)
-		return 0, false
-	}
-	if id == nil {
-		return 0, true
-	}
-	return *id, true
+// sttUserID names the local owner for speech-to-text requests.
+func (a *app) sttUserID(http.ResponseWriter, *http.Request) (int64, bool) {
+	return systemUserID, true
 }
 
 // readSTTAudio accepts base64 audio in a JSON body, a multipart upload with an

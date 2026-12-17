@@ -51,9 +51,6 @@ func (a *app) browserSession(w http.ResponseWriter, r *http.Request) {
 func (a *app) browserSessionFor(w http.ResponseWriter, r *http.Request, chat *browser.Chat, user int64) {
 	var e error
 	var filter *int64
-	if a.cfg.Auth.Enabled {
-		filter = &user
-	}
 	id := r.URL.Query().Get("session_id")
 	if id == "" {
 		w.WriteHeader(400)

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"manifold/internal/agent/memory/belief"
-	"manifold/internal/auth"
 	"manifold/internal/persistence"
 	"manifold/internal/policy"
 	transitdomain "manifold/internal/transit"
@@ -19,13 +18,6 @@ func (a *app) debugBeliefsHandler() http.HandlerFunc {
 		if a.mgr == nil || a.mgr.Belief == nil {
 			http.NotFound(w, r)
 			return
-		}
-		if a.cfg.Auth.Enabled {
-			if _, ok := auth.CurrentUser(r.Context()); !ok {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -418,13 +410,8 @@ func (a *app) handleDebugBeliefSupersede(w http.ResponseWriter, r *http.Request,
 	writeJSON(w, http.StatusOK, replacement)
 }
 
-func (a *app) debugBeliefTenantID(r *http.Request) (int64, error) {
-	if a.cfg.Auth.Enabled {
-		return a.requireUserID(r)
-	}
-	if value := parseIntQuery(r, "user_id"); !a.singleUser && value > 0 {
-		return int64(value), nil
-	}
+// debugBeliefTenantID names the local owner; a user_id query is ignored.
+func (a *app) debugBeliefTenantID(*http.Request) (int64, error) {
 	return systemUserID, nil
 }
 

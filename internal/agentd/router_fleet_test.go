@@ -13,16 +13,13 @@ import (
 
 func TestFleetRoutesMethodBeforeAccount(t *testing.T) {
 	t.Parallel()
-	router := desktopRouter(t, &app{cfg: &config.Config{Auth: config.AuthConfig{Enabled: true}}, singleUser: true})
+	router := desktopRouter(t, &app{cfg: &config.Config{}, singleUser: true})
 	for _, path := range []string{"/api/runs/demo/timeline"} {
 		for _, method := range []string{http.MethodHead, http.MethodPost} {
 			got := routeCall(router, method, path, "")
 			assertRoute(t, got, routeWant{405, plainText, "method not allowed\n"})
 			assert.Empty(t, got.Header().Get("Allow"))
 		}
-		got := routeCall(router, http.MethodGet, path, "")
-		assertRoute(t, got, routeWant{401, plainText, "unauthorized\n"})
-		assert.Empty(t, got.Header().Get("WWW-Authenticate"))
 	}
 }
 

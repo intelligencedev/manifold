@@ -48,13 +48,6 @@ type promptPreview struct {
 // without this they cannot see what the model actually receives.
 func (a *app) promptPreviewHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if a.cfg.Auth.Enabled {
-			if _, err := a.requireUserID(r); err != nil {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-		}
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
 			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)

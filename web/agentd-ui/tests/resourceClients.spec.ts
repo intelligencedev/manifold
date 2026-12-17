@@ -14,14 +14,13 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-it("uses the shared client for account and catalog requests", async () => {
+it("uses the shared client for the catalog and never looks up an account", async () => {
   const get = vi
     .spyOn(apiClient, "get")
-    .mockResolvedValueOnce({ data: [{ name: "read" }] })
-    .mockResolvedValueOnce({ data: { name: "test" } });
+    .mockResolvedValueOnce({ data: [{ name: "read" }] });
   expect(await fetchToolCatalog()).toEqual([{ name: "read" }]);
-  expect(await fetchCurrentUser()).toEqual({ name: "test" });
-  expect(get.mock.calls.map(([url]) => url)).toEqual(["/tools/catalog", "/me"]);
+  expect(await fetchCurrentUser()).toBeNull();
+  expect(get.mock.calls.map(([url]) => url)).toEqual(["/tools/catalog"]);
   expect(apiClient.defaults.withCredentials).toBe(true);
   expect(apiClient.defaults.timeout).toBe(30000);
 });

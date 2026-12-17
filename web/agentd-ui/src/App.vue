@@ -33,10 +33,6 @@
           >
             Quit Manifold
           </button>
-          <AccountButton
-            v-if="appHost !== 'desktop'"
-            :username="user?.name || user?.email"
-          />
         </template>
       </AppToolbar>
     </template>
@@ -48,11 +44,9 @@
 </template>
 
 <script setup lang="ts">
-import { fetchCurrentUser, type CurrentUser } from "@/api/account";
 import { countWindowError } from "@/lib/windowHealth";
 import { computed, onBeforeUnmount, onErrorCaptured, onMounted, ref } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
-import AccountButton from "@/components/AccountButton.vue";
 import Scratchpad from "@/components/Scratchpad.vue";
 import AppShell from "@/components/ui/AppShell.vue";
 import AppSidebar from "@/components/ui/AppSidebar.vue";
@@ -74,7 +68,6 @@ const projectsStore = useProjectsStore();
 const isSetupRoute = computed(() => route.name === "setup");
 const appHost = isDesktop() ? "desktop" : "web";
 
-const user = ref<CurrentUser | null>(null);
 const commandOpen = ref(false);
 const sidebarCollapsed = ref(
   typeof window !== "undefined" &&
@@ -160,7 +153,6 @@ onMounted(async () => {
   compactMediaQuery = window.matchMedia("(max-width: 1100px)");
   handleViewportChange(compactMediaQuery);
   compactMediaQuery.addEventListener("change", handleViewportChange);
-  user.value = await fetchCurrentUser();
 });
 
 onBeforeUnmount(() => {

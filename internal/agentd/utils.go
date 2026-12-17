@@ -3,7 +3,6 @@ package agentd
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -314,13 +313,8 @@ func resolveChatAccess(_ context.Context, authStore *auth.Store, user *auth.User
 	return &id, false, nil
 }
 
-func (a *app) requireUserID(r *http.Request) (int64, error) {
-	if !a.cfg.Auth.Enabled {
-		return systemUserID, nil
-	}
-	user, ok := auth.CurrentUser(r.Context())
-	if !ok || user == nil {
-		return 0, errors.New("unauthorized")
-	}
-	return user.ID, nil
+// requireUserID names the owner a private route acts for: always the single
+// local owner. Request values (query, body or headers) never choose another.
+func (a *app) requireUserID(*http.Request) (int64, error) {
+	return systemUserID, nil
 }

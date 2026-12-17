@@ -11,7 +11,6 @@ import (
 
 	"manifold/internal/agent/memory/magma"
 	observabilityapi "manifold/internal/agentd/observability"
-	"manifold/internal/auth"
 )
 
 type memoryObservabilityOverviewResponse struct {
@@ -151,15 +150,9 @@ func (a *app) memoryObservabilityHandler() http.HandlerFunc {
 	})
 }
 
-func (a *app) memoryObservabilityAuthorize(w http.ResponseWriter, r *http.Request) bool {
-	if a == nil || a.cfg == nil || !a.cfg.Auth.Enabled {
-		return true
-	}
-	if _, ok := auth.CurrentUser(r.Context()); !ok {
-		w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return false
-	}
+// memoryObservabilityAuthorize admits every request that reached the private
+// desktop router; there is no account to check.
+func (a *app) memoryObservabilityAuthorize(http.ResponseWriter, *http.Request) bool {
 	return true
 }
 
@@ -519,9 +512,6 @@ func (a *app) handleMemoryObservabilityRebuildEmbeddings(w http.ResponseWriter, 
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
-	}
-	if !a.singleUser && !a.cfg.Auth.Enabled && req.UserID > 0 {
-		uid = req.UserID
 	}
 	em := a.getOrCreateEvolvingMemoryForSession(uid, req.SessionID)
 	if em == nil {

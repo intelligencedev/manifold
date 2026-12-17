@@ -23,14 +23,6 @@ func (a *app) handleInspectorProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var owner *int64
-	if a.cfg.Auth.Enabled {
-		id, err := a.requireUserID(r)
-		if err != nil {
-			http.Error(w, "unauthorized", 401)
-			return
-		}
-		owner = &id
-	}
 	session := r.URL.Query().Get("session_id")
 	var err error
 	switch r.Method {

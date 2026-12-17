@@ -10,7 +10,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"manifold/internal/agent/memory"
-	"manifold/internal/auth"
 	"manifold/internal/llm"
 	"manifold/internal/persistence"
 )
@@ -72,19 +71,9 @@ type debugMemoryDeleteResponse struct {
 }
 
 // debugMemoryHandler serves observability and maintenance for chat and evolving memory.
-// All endpoints are nested under /debug/memory and require authentication when
-// auth is enabled.
+// All endpoints are nested under /debug/memory on the private desktop router.
 func (a *app) debugMemoryHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Auth gate if enabled
-		if a.cfg.Auth.Enabled {
-			if _, ok := auth.CurrentUser(r.Context()); !ok {
-				w.Header().Set("WWW-Authenticate", "Bearer realm=\"sio\"")
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-		}
-
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -147,14 +136,6 @@ func (a *app) debugMemoryHandler() http.HandlerFunc {
 
 func (a *app) handleDebugMemorySessions(w http.ResponseWriter, r *http.Request) {
 	var userID *int64
-	if a.cfg.Auth.Enabled {
-		uid, err := a.requireUserID(r)
-		if err != nil {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		userID = &uid
-	}
 	sessions, err := a.chatStore.ListSessions(r.Context(), userID)
 	if err != nil {
 		log.Error().Err(err).Msg("debug_memory_list_sessions")
@@ -208,14 +189,6 @@ func mergeDebugMemorySessions(sessions []persistence.ChatSession, evolvingSessio
 
 func (a *app) handleDebugMemorySessionDetail(w http.ResponseWriter, r *http.Request, sessionID string) {
 	var userID *int64
-	if a.cfg.Auth.Enabled {
-		uid, err := a.requireUserID(r)
-		if err != nil {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		userID = &uid
-	}
 
 	sess, err := a.chatStore.GetSession(r.Context(), userID, sessionID)
 	if err != nil {
@@ -265,14 +238,6 @@ func (a *app) handleDebugMemorySessionDetail(w http.ResponseWriter, r *http.Requ
 
 func (a *app) handleDebugMemoryEntries(w http.ResponseWriter, r *http.Request) {
 	var userID *int64
-	if a.cfg.Auth.Enabled {
-		uid, err := a.requireUserID(r)
-		if err != nil {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		userID = &uid
-	}
 
 	q := r.URL.Query()
 	sessionID := strings.TrimSpace(q.Get("session_id"))
@@ -300,14 +265,6 @@ func (a *app) handleDebugMemoryEntries(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) handleDebugMemoryPlan(w http.ResponseWriter, r *http.Request) {
 	var userID *int64
-	if a.cfg.Auth.Enabled {
-		uid, err := a.requireUserID(r)
-		if err != nil {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		userID = &uid
-	}
 
 	q := r.URL.Query()
 	sessionID := strings.TrimSpace(q.Get("session_id"))
@@ -434,14 +391,6 @@ func (a *app) deriveMemoryPlan(_ any, msgs []llm.Message, policy memory.SummaryP
 
 func (a *app) handleDebugMemoryEvolving(w http.ResponseWriter, r *http.Request) {
 	var userID int64 = systemUserID
-	if a.cfg.Auth.Enabled {
-		uid, err := a.requireUserID(r)
-		if err != nil {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		userID = uid
-	}
 
 	sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
 	if sessionID == "" {
@@ -480,14 +429,6 @@ func (a *app) handleDebugMemoryEvolving(w http.ResponseWriter, r *http.Request) 
 
 func (a *app) handleDebugMemoryEvolvingDelete(w http.ResponseWriter, r *http.Request, entryID string) {
 	userID := systemUserID
-	if a.cfg.Auth.Enabled {
-		uid, err := a.requireUserID(r)
-		if err != nil {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		userID = uid
-	}
 
 	entryID = strings.TrimSpace(entryID)
 	if entryID == "" {
@@ -548,21 +489,6 @@ func (a *app) handleDebugMemoryExplain(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userID := systemUserID
-	if a.cfg.Auth.Enabled {
-		uid, err := a.requireUserID(r)
-		if err != nil {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		userID = uid
-	} else if rawUser := strings.TrimSpace(q.Get("user")); rawUser != "" {
-		uid, err := strconv.ParseInt(rawUser, 10, 64)
-		if err != nil {
-			http.Error(w, "user must be an integer", http.StatusBadRequest)
-			return
-		}
-		userID = uid
-	}
 
 	sessionID := strings.TrimSpace(q.Get("session"))
 	if sessionID == "" {

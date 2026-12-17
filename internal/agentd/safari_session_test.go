@@ -46,6 +46,4 @@ func TestDesktopSafariSession(t *testing.T) {
 		call("POST", body, "desktop", 403)
 	}
 	call("DELETE", "", "desktop", 204)
-	a.cfg.Auth.Enabled = true
-	call("GET", "", "desktop", 403)
 }

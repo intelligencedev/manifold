@@ -85,7 +85,7 @@ func checkOwnershipColumns(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `SELECT t.name,c.name FROM pragma_table_list AS t
  JOIN pragma_table_xinfo(t.name,'main') AS c
  WHERE t.schema='main' AND t.type='table' AND
- (lower(c.name) IN ('user_id','actor_user_id','owner_id','owner_user_id','account_id','tenant_id')
+ (lower(c.name) IN ('user_id','actor_user_id','owner_id','owner_user_id','account_id','tenant_id','tenant')
  OR (lower(t.name)='project_memory_events' AND lower(c.name)='owner')
  OR (lower(t.name)='users' AND lower(c.name)='id'))`)
 	if err != nil {
@@ -107,8 +107,14 @@ func checkOwnershipColumns(ctx context.Context, tx *sql.Tx) error {
 	quote := func(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
 	for _, k := range keys {
 		query := "SELECT EXISTS(SELECT 1 FROM main." + quote(k.table)
-		if !strings.EqualFold(k.table, "users") {
-			col := quote(k.column)
+		col := quote(k.column)
+		switch {
+		case strings.EqualFold(k.table, "users"):
+		case strings.EqualFold(k.column, "tenant"):
+			// Graph and vector memory name the chat owner inside a text
+			// namespace (graphscope.Tenant). Other tenants are not accounts.
+			query += " WHERE " + col + " GLOB 'chat:*' AND " + col + " NOT GLOB 'chat:0:*'"
+		default:
 			query += " WHERE " + col + " IS NOT NULL AND (typeof(" + col + ") <> 'integer' OR " + col + " <> 0)"
 		}
 		var foreign bool

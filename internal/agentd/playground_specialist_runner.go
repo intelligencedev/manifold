@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"manifold/internal/auth"
 	"manifold/internal/playground"
 	"manifold/internal/playground/experiment"
 	"manifold/internal/playground/provider"
@@ -58,7 +57,7 @@ func (r *playgroundSpecialistRunner) RunTask(ctx context.Context, task worker.Ta
 		return r.fallback.RunTask(ctx, task, renderedPrompt)
 	}
 
-	ownerID := playgroundTaskOwner(ctx, task.OwnerID)
+	ownerID := systemUserID
 	if err := r.ValidateSpecialist(ctx, ownerID, execution.SpecialistName); err != nil {
 		return provider.Response{}, err
 	}
@@ -129,13 +128,6 @@ func (r *playgroundSpecialistRunner) prepareTaskContext(ctx context.Context, own
 		runCtx = sandbox.WithProjectID(runCtx, projectID)
 	}
 	return runCtx, &workspace, nil
-}
-
-func playgroundTaskOwner(ctx context.Context, fallback int64) int64 {
-	if u, ok := auth.CurrentUser(ctx); ok && u != nil {
-		return u.ID
-	}
-	return fallback
 }
 
 func playgroundTaskSessionID(task worker.Task) string {

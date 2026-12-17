@@ -77,12 +77,6 @@ func (a *app) setupModelsHandler() http.HandlerFunc {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if a.cfg.Auth.Enabled {
-			if _, err := a.requireUserID(r); err != nil {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-		}
 		var req setupCompleteRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
 			writeError(w, 400, errors.New("Invalid model list request."))

@@ -106,7 +106,7 @@ func TestDecisionRunSecretAndRedirect(t *testing.T) {
 	require.NotContains(t, w.Body.String(), "test-private-key")
 }
 
-func TestDecisionRunRejectsInvalidAndUnauthorized(t *testing.T) {
+func TestDecisionRunRejectsInvalid(t *testing.T) {
 	t.Parallel()
 	a := &app{cfg: &config.Config{}}
 	for _, body := range []string{`{`, `{}`, `{"protocol":"openai","endpoint":"https://api.openai.com/v1/decisions","payload":[]}`, `{"protocol":"openai","endpoint":"https://api.openai.com/v1/decisions","payload":{"model":""}}`, `{} {}`} {
@@ -117,12 +117,6 @@ func TestDecisionRunRejectsInvalidAndUnauthorized(t *testing.T) {
 	w := httptest.NewRecorder()
 	a.decisionRunHandler()(w, httptest.NewRequest(http.MethodGet, "/api/decisions/run", nil))
 	require.Equal(t, 405, w.Code)
-	a.cfg.Auth.Enabled = true
-	for _, handler := range []http.HandlerFunc{a.decisionRunHandler(), a.decisionDefaultsHandler()} {
-		w := httptest.NewRecorder()
-		handler(w, httptest.NewRequest(http.MethodPost, "/api/decisions/run", strings.NewReader(`{}`)))
-		require.Equal(t, 401, w.Code)
-	}
 }
 
 func TestDecisionDefaults(t *testing.T) {

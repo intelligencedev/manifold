@@ -8,13 +8,15 @@ import (
 	"sync"
 	"time"
 
-	"manifold/internal/auth"
 	"manifold/internal/playground/dataset"
 	"manifold/internal/playground/eval"
 	"manifold/internal/playground/experiment"
 	"manifold/internal/playground/registry"
 	"manifold/internal/playground/worker"
 )
+
+// localOwnerID is the single desktop owner of experiments and runs.
+const localOwnerID int64 = 0
 
 var (
 	// ErrActiveRun indicates the service refuses to start another run while one is active for the same experiment.
@@ -159,12 +161,8 @@ func (s *Service) ListDatasetRows(ctx context.Context, id string) ([]dataset.Row
 // CreateExperiment registers an experiment specification and persists it.
 func (s *Service) CreateExperiment(ctx context.Context, spec experiment.ExperimentSpec) (experiment.ExperimentSpec, error) {
 	spec.Execution = experiment.NormalizeExecution(spec.Execution)
-	if u, ok := auth.CurrentUser(ctx); ok && u != nil {
-		spec.OwnerID = u.ID
-		if spec.CreatedBy == "" {
-			spec.CreatedBy = u.Email
-		}
-	}
+	// The desktop has one local owner; a requested owner is never stored.
+	spec.OwnerID = localOwnerID
 	if err := s.validateExecution(ctx, spec.OwnerID, spec.Execution); err != nil {
 		return experiment.ExperimentSpec{}, err
 	}
@@ -218,10 +216,8 @@ func (s *Service) prepareRun(ctx context.Context, experimentID string) (experime
 		return experiment.ExperimentSpec{}, Run{}, ErrUnknownExperiment
 	}
 	spec.Execution = experiment.NormalizeExecution(spec.Execution)
-	ownerID := spec.OwnerID
-	if u, ok := auth.CurrentUser(ctx); ok && u != nil {
-		ownerID = u.ID
-	}
+	// Runs belong to the local owner even when an older stored spec names another.
+	ownerID := localOwnerID
 	if err := s.validateExecution(ctx, ownerID, spec.Execution); err != nil {
 		return experiment.ExperimentSpec{}, Run{}, err
 	}

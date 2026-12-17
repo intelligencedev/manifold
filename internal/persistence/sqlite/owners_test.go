@@ -28,6 +28,15 @@ func TestLocalOwners(t *testing.T) {
 		{"actor", `CREATE TABLE belief_promotions(actor_user_id INTEGER); INSERT INTO belief_promotions VALUES(12)`, true},
 		{"account", `CREATE TABLE users(id INTEGER); INSERT INTO users VALUES(1)`, true},
 		{"text", `CREATE TABLE "test""table"(USER_ID TEXT); INSERT INTO "test""table" VALUES('0')`, true},
+		{"named history", `CREATE TABLE chat_sessions(user_id INTEGER,name TEXT); INSERT INTO chat_sessions VALUES(NULL,'a'),(0,'a'),(1001,'a')`, true},
+		{"activity", `CREATE TABLE chat_agent_activities(user_id INTEGER); INSERT INTO chat_agent_activities VALUES(0),(1001)`, true},
+		{"metrics", `CREATE TABLE llm_requests(user_id INTEGER,parent_user_message_id TEXT); INSERT INTO llm_requests VALUES(1001,'m')`, true},
+		{"evolving memory", `CREATE TABLE evolving_memories(user_id INTEGER); INSERT INTO evolving_memories VALUES(1001)`, true},
+		{"local graph and vector tenants", `CREATE TABLE magma_events(id TEXT,tenant TEXT NOT NULL DEFAULT ''); INSERT INTO magma_events VALUES('a','chat:0:project:6c'),('b',''),('c','docs');
+ CREATE TABLE manifold_embeddings_meta(id TEXT,tenant TEXT); INSERT INTO manifold_embeddings_meta VALUES('a','chat:0:session:73'),('b',NULL)`, false},
+		{"graph tenant", `CREATE TABLE magma_events(id TEXT,tenant TEXT); INSERT INTO magma_events VALUES('a','chat:0:project:6c'),('b','chat:1001:project:6c')`, true},
+		{"entity tenant", `CREATE TABLE magma_entities(id TEXT,tenant TEXT); INSERT INTO magma_entities VALUES('a','chat:-1:session:73')`, true},
+		{"vector tenant", `CREATE TABLE manifold_embeddings_meta(id TEXT,Tenant TEXT); INSERT INTO manifold_embeddings_meta VALUES('a','chat:12:project:6c')`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

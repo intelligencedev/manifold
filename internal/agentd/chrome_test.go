@@ -84,8 +84,6 @@ func TestDesktopChrome(t *testing.T) {
 	chromeTestRequest(t, a, "", "POST", "", 409)
 	require.NotContains(t, chromeTestRequest(t, a, "", "GET", "", 200), "invitation")
 	chromeTestRequest(t, a, "", "DELETE", "", 200)
-	a.cfg.Auth.Enabled = true
-	chromeTestRequest(t, a, "", "POST", "", 403)
 }
 
 // Explicit opt-in only. No connection to a personal profile or external site.

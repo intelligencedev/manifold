@@ -19,9 +19,6 @@ func (a *app) secretsHandler() http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		userID, err := a.requireUserID(r)
 		if err != nil {
-			if a.cfg != nil && a.cfg.Auth.Enabled {
-				w.Header().Set("WWW-Authenticate", `Bearer realm="sio"`)
-			}
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -69,9 +66,6 @@ func (a *app) secretDetailHandler() http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-store")
 		userID, err := a.requireUserID(r)
 		if err != nil {
-			if a.cfg != nil && a.cfg.Auth.Enabled {
-				w.Header().Set("WWW-Authenticate", `Bearer realm="sio"`)
-			}
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}

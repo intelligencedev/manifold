@@ -1,21 +1,11 @@
-import { isDesktop } from "@/lib/native";
-import { apiClient } from "./clientCore";
-
 export interface CurrentUser {
   name?: string;
   email?: string;
   picture?: string;
 }
 
+// Manifold has one local owner and no account routes. Kept for the chat
+// greeting until it stops asking (P02); never makes a request.
 export async function fetchCurrentUser(): Promise<CurrentUser | null> {
-  if (isDesktop()) return null;
-  try {
-    const { data } = await apiClient.get<CurrentUser>("/me");
-    return data;
-  } catch {
-    return (
-      (window as Window & { __MANIFOLD_USER__?: CurrentUser })
-        .__MANIFOLD_USER__ ?? null
-    );
-  }
+  return null;
 }

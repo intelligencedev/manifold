@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 
-	"manifold/internal/auth"
 	transitdomain "manifold/internal/transit"
 )
 
@@ -251,9 +250,7 @@ func (t *listRecentTool) Call(ctx context.Context, raw json.RawMessage) (any, er
 	return t.service.ListRecent(ctx, currentTenantID(ctx), args)
 }
 
-func currentTenantID(ctx context.Context) int64 {
-	if user, ok := auth.CurrentUser(ctx); ok && user != nil {
-		return user.ID
-	}
+// currentTenantID names the single local owner of transit records.
+func currentTenantID(context.Context) int64 {
 	return systemUserID
 }

@@ -310,6 +310,7 @@ func (h *host) connect(backendURL, accessToken string) error {
 		application.NewService(desktop.NewPlaygroundExports(h.app)),
 		application.NewService(desktop.NewFlowTemplates(h.app)),
 		application.NewService(desktop.NewBackups(h.app)),
+		application.NewService(desktop.NewRelaunch(h.app)),
 	} {
 		h.app.RegisterService(service)
 	}

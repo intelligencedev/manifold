@@ -22,6 +22,7 @@ export {
   MicrophonePermissions,
   PlaygroundExports,
   ProjectMounts,
+  Relaunch,
   StorageCheck,
   Streams,
 } from "@/bindings/manifold/internal/desktop";

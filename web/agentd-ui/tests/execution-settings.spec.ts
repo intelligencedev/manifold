@@ -1,6 +1,7 @@
 import { mount, flushPromises } from "@vue/test-utils";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import ExecutionSettings from "@/components/settings/ExecutionSettings.vue";
+import { Relaunch, resetNative } from "./support/native";
 
 const { get, put, confirmDialog } = vi.hoisted(() => ({
   get: vi.fn(),
@@ -105,5 +106,18 @@ describe("execution preferences", () => {
     expect(signal.aborted).toBe(false);
     panel.unmount();
     expect(signal.aborted).toBe(true);
+  });
+  it("offers Restart now on the desktop once a saved change is pending", async () => {
+    resetNative("desktop");
+    Relaunch.Available.mockResolvedValue(true);
+    get.mockResolvedValue({
+      data: { revision: 6, active, next: { ...active, maxSteps: 11 } },
+    });
+    const panel = await openPanel();
+    expect(panel.find('[data-testid="restart-now"]').exists()).toBe(true);
+    await panel.get("#agent-max-steps").setValue(12);
+    expect(panel.find('[data-testid="restart-now"]').exists()).toBe(false);
+    panel.unmount();
+    resetNative("web");
   });
 });

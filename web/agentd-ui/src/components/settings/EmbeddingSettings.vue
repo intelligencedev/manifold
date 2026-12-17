@@ -3,6 +3,7 @@ import { computed, inject, onMounted, onScopeDispose, ref } from "vue";
 import { apiClient } from "@/api/client";
 import AppButton from "@/components/ui/AppButton.vue";
 import ProviderEndpointFields from "./ProviderEndpointFields.vue";
+import RestartNowButton from "./RestartNowButton.vue";
 import {
   namedSecretsKey,
   namedSecretsLoadingKey,
@@ -183,8 +184,9 @@ onScopeDispose(() => scope.abort());
     <div role="status" class="text-sm">
       <p v-if="busy">Checking embedding settings…</p>
       <p v-else-if="message">{{ message }}</p>
-      <p v-if="pending">
+      <p v-if="pending" class="flex flex-wrap items-center gap-2">
         Restart required. Quit and reopen Manifold to apply these settings.
+        <RestartNowButton />
       </p>
     </div>
     <p v-if="error" role="alert" class="text-danger-foreground">{{ error }}</p>

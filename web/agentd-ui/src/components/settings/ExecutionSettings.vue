@@ -104,6 +104,7 @@
         <span v-if="pending" role="status" class="text-xs text-warning"
           >Restart required</span
         >
+        <RestartNowButton v-if="pending && !changed" />
       </div>
       <p v-if="!valid" role="alert">
         Both limits must be whole numbers of 0 or greater.
@@ -122,6 +123,7 @@
 import { computed, onMounted, onScopeDispose, ref } from "vue";
 import { apiClient } from "@/api/client";
 import { confirmDialog } from "@/composables/dialogs";
+import RestartNowButton from "@/components/settings/RestartNowButton.vue";
 
 const explanation = {
   enforced:

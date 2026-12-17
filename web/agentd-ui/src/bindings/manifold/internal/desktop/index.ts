@@ -12,6 +12,7 @@ import * as MCPPrograms from "./mcpprograms.js";
 import * as MicrophonePermissions from "./microphonepermissions.js";
 import * as PlaygroundExports from "./playgroundexports.js";
 import * as ProjectMounts from "./projectmounts.js";
+import * as Relaunch from "./relaunch.js";
 import * as StorageCheck from "./storagecheck.js";
 import * as Streams from "./streams.js";
 export {
@@ -26,6 +27,7 @@ export {
     MicrophonePermissions,
     PlaygroundExports,
     ProjectMounts,
+    Relaunch,
     StorageCheck,
     Streams
 };

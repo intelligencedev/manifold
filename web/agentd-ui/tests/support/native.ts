@@ -64,6 +64,7 @@ export const Backups = {
   Rollback: vi.fn(),
   ChooseWorkspace: vi.fn(),
 };
+export const Relaunch = { Available: vi.fn(), Restart: vi.fn() };
 export const StorageCheck = {
   CheckProfile: vi.fn(),
   CheckCopy: vi.fn(),
@@ -96,6 +97,7 @@ export function resetNative(host: "web" | "desktop") {
     ProjectMounts,
     Diagnostics,
     Backups,
+    Relaunch,
     StorageCheck,
     Streams,
   ];

@@ -31,7 +31,7 @@ func Directory() (string, error) {
 	if err != nil || strings.TrimSpace(home) == "" {
 		return "", errors.New("home directory is unavailable")
 	}
-	return filepath.Join(home, ".manifold"), nil
+	return filepath.Join(home, DirectoryName), nil
 }
 
 // DesktopActive reports whether the native host has pinned a profile under

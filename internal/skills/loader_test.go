@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"manifold/internal/profile"
 )
 
 func TestLoadFromDirLoadsProjectSkills(t *testing.T) {
@@ -34,8 +36,8 @@ func TestLoadFromDirLoadsUniversalSkillsAndDeduplicatesByPrecedence(t *testing.T
 
 	writeTestSkill(t, filepath.Join(home, ".agents", "skills"), "shared-skill", "Agents skill")
 	writeTestSkill(t, filepath.Join(home, ".agents", "skills"), "agents-only", "Agents only")
-	writeTestSkill(t, filepath.Join(home, ".manifold", "skills"), "shared-skill", "Manifold skill")
-	writeTestSkill(t, filepath.Join(home, ".manifold", "skills"), "manifold-only", "Manifold only")
+	writeTestSkill(t, filepath.Join(home, profile.DirectoryName, "skills"), "shared-skill", "Manifold skill")
+	writeTestSkill(t, filepath.Join(home, profile.DirectoryName, "skills"), "manifold-only", "Manifold only")
 	writeTestSkill(t, filepath.Join(projectDir, "skills"), "shared-skill", "Project skill")
 
 	outcome := LoadFromDir(projectDir)
@@ -69,9 +71,9 @@ func TestLoadFromDirLoadsUniversalSkillsAndDeduplicatesByPrecedence(t *testing.T
 func TestUniversalFingerprintChangesWhenUniversalSkillChanges(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	writeTestSkill(t, filepath.Join(home, ".manifold", "skills"), "one", "One")
+	writeTestSkill(t, filepath.Join(home, profile.DirectoryName, "skills"), "one", "One")
 	first := UniversalFingerprint()
-	writeTestSkill(t, filepath.Join(home, ".manifold", "skills"), "two", "Two")
+	writeTestSkill(t, filepath.Join(home, profile.DirectoryName, "skills"), "two", "Two")
 	second := UniversalFingerprint()
 	if first == second {
 		t.Fatalf("expected fingerprint to change after universal skill update")

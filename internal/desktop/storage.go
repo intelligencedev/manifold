@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"manifold/internal/persistence/sqlite"
+	"manifold/internal/profile"
 )
 
 // storageCheckTimeout bounds one inspection, as the old command did.
@@ -103,8 +104,8 @@ func (s *StorageCheck) SaveReport() (string, error) {
 	// structured state and measurements, never raw errors or custom paths.
 	report := *last
 	report.Detail, report.Path = "", ""
-	if home, err := s.home(); err == nil && home != "" && last.Path == filepath.Join(home, ".manifold", "manifold.db") {
-		report.Path = filepath.Join("~", ".manifold", "manifold.db")
+	if home, err := s.home(); err == nil && home != "" && last.Path == filepath.Join(home, profile.DirectoryName, "manifold.db") {
+		report.Path = filepath.Join("~", profile.DirectoryName, "manifold.db")
 	}
 	content, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {

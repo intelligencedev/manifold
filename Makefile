@@ -42,7 +42,7 @@ endif
 
 .PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-adapters test-forge-harness test-extension test-managed-browser modernize modernize-diff ci build tools clean frontend
 .PHONY: sonar sonar-up sonar-down sonar-scan
-.PHONY: dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
+.PHONY: dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-sidebyside build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
 
 # The product is one desktop app, so that is what a bare `make` builds.
 all: build
@@ -73,6 +73,7 @@ help:
 	@echo "  make bindings           # regenerate the UI's typed calls to native services"
 	@echo "  make bindings-check     # check that those calls match the Go services"
 	@echo "  make build-desktop-app  # package the native host for the current OS"
+	@echo "  make build-desktop-app-sidebyside # package dist/Manifold Refactor.app, which runs next to an installed Manifold"
 	@echo "  make build-desktop-app-windows # package the Windows host as dist/Manifold.exe"
 	@echo "  make build-desktop-app-universal # package an arm64 + amd64 macOS app"
 	@echo "  make package-desktop-dmg # create a local, ad-hoc signed macOS DMG"
@@ -257,6 +258,12 @@ package-chrome-extension: | $(DIST)
 
 build-desktop-app-macos: frontend package-chrome-extension | $(DIST)
 	scripts/build-desktop-macos.sh "$(DESKTOP_MACOS_ARCH)" "$(FORGE_BUILD_TAGS)"
+
+# A development build of this branch that runs next to an installed Manifold.
+# It has its own app name, bundle ID and instance lock, and keeps its profile
+# in ~/.manifold-refactor, so it never opens the installed app's ~/.manifold.
+build-desktop-app-sidebyside: frontend package-chrome-extension | $(DIST)
+	scripts/build-desktop-macos.sh "$(DESKTOP_MACOS_ARCH)" "$(FORGE_BUILD_TAGS),sidebyside"
 
 build-desktop-app-windows: frontend | $(DIST)
 	@echo "Packaging Windows application (windows/$(DESKTOP_WINDOWS_ARCH)) -> $(DIST)/Manifold.exe"

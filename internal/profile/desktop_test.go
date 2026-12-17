@@ -12,7 +12,7 @@ func TestDesktopSelection(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	root := filepath.Join(home, ".manifold")
+	root := filepath.Join(home, DirectoryName)
 	check := func(path string, isolated bool) {
 		got, err := Directory()
 		require.NoError(t, err)

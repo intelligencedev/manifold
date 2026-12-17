@@ -19,6 +19,16 @@ if [[ "$tags" == *desktoptest* ]]; then
   echo "error: desktoptest builds must not be packaged" >&2
   exit 1
 fi
+# The sidebyside tag builds a development edition that runs next to an
+# installed Manifold. Its name, bundle ID and Go instance ID differ, and it
+# leaves the manifold:// links to the installed app.
+if [[ ",$tags," == *,sidebyside,* ]]; then
+  app_name="Manifold Refactor"
+  bundle_id=com.intelligence.manifold.refactor
+else
+  app_name=Manifold
+  bundle_id=com.intelligence.manifold
+fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 packaging=cmd/manifold-desktop/packaging
@@ -31,7 +41,7 @@ chrome=dist/Manifold-for-Chrome.zip
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/manifold-app.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
-contents="$work/Manifold.app/Contents"
+contents="$work/$app_name.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 
 # Both the deployment target and the linker flag are needed: cgo reads the
@@ -57,10 +67,17 @@ go tool -modfile=tools/wails3.mod wails3 generate icons \
   -macfilename "$contents/Resources/iconfile.icns" \
   -windowsfilename "$work/icon.ico"
 sed "s/@VERSION@/$version/" "$packaging/darwin/Info.plist" >"$contents/Info.plist"
+if [[ "$app_name" != Manifold ]]; then
+  for key in CFBundleName CFBundleDisplayName; do
+    /usr/libexec/PlistBuddy -c "Set :$key $app_name" "$contents/Info.plist"
+  done
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id" \
+    -c "Delete :CFBundleURLTypes" "$contents/Info.plist"
+fi
 plutil -lint "$contents/Info.plist"
 cp "$chrome" "$contents/Resources/"
-codesign --force --sign - "$work/Manifold.app"
+codesign --force --sign - "$work/$app_name.app"
 
-rm -rf dist/Manifold.app
-ditto "$work/Manifold.app" dist/Manifold.app
-echo "Built dist/Manifold.app $version ($architecture)"
+rm -rf "dist/$app_name.app"
+ditto "$work/$app_name.app" "dist/$app_name.app"
+echo "Built dist/$app_name.app $version ($architecture)"

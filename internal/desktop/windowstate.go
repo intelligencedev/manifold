@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"manifold/internal/profile"
 )
 
 const (
@@ -53,7 +55,7 @@ func NewWindowStateStore() (*WindowStateStore, error) {
 		return nil, fmt.Errorf("desktop: locate user configuration directory: %w", err)
 	}
 	return &WindowStateStore{
-		path: filepath.Join(configDir, "Manifold", "window-state.json"),
+		path: filepath.Join(configDir, profile.SupportName, "window-state.json"),
 	}, nil
 }
 

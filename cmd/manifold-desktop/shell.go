@@ -99,7 +99,7 @@ func (s *nativeShell) open(app *application.App, goos string) *application.Webvi
 func windowOptions(goos string, state desktop.WindowState) application.WebviewWindowOptions {
 	options := application.WebviewWindowOptions{
 		Name:             desktop.MainWindow,
-		Title:            "Manifold",
+		Title:            appName,
 		URL:              ui.AppOrigin(goos) + "/",
 		Width:            state.Width,
 		Height:           state.Height,

@@ -28,10 +28,7 @@ import (
 	"manifold/internal/signals"
 )
 
-const (
-	appName         = "Manifold"
-	shutdownTimeout = 10 * time.Second
-)
+const shutdownTimeout = 10 * time.Second
 
 func main() {
 	// On Linux the command sandbox re-executes this binary as its egress

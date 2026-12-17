@@ -7,6 +7,7 @@ import (
 	"runtime"
 
 	chromebundle "manifold/extensions/browser"
+	"manifold/internal/profile"
 )
 
 func (b *Browser) ChromeExtensionVersion() string { return chromebundle.Version() }
@@ -21,7 +22,7 @@ func (b *Browser) InstallChromeExtension() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path, err := chromebundle.Install(filepath.Join(root, "Manifold", "Extensions"))
+	path, err := chromebundle.Install(filepath.Join(root, profile.SupportName, "Extensions"))
 	if err != nil {
 		return "", err
 	}

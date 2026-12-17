@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/persistence/sqlite"
+	"manifold/internal/profile"
 )
 
 // storageFixture is a check wired to a temporary home instead of dialogs.
@@ -27,7 +28,7 @@ func newStorageFixture(t *testing.T) *storageFixture {
 	t.Helper()
 	f := &storageFixture{home: t.TempDir()}
 	f.StorageCheck = &StorageCheck{
-		profile: func() (string, error) { return filepath.Join(f.home, ".manifold", "manifold.db"), nil },
+		profile: func() (string, error) { return filepath.Join(f.home, profile.DirectoryName, "manifold.db"), nil },
 		choose:  func() (string, error) { return f.chosen, nil },
 		saveAs:  func(string) (string, error) { return f.saved, nil },
 		home:    func() (string, error) { return f.home, nil },
@@ -50,9 +51,9 @@ func TestStorageCheckProfile(t *testing.T) {
 	missing, err := f.CheckProfile(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, sqlite.StateMissing, missing.State)
-	assert.NoDirExists(t, filepath.Join(f.home, ".manifold"), "checking must not create a profile")
+	assert.NoDirExists(t, filepath.Join(f.home, profile.DirectoryName), "checking must not create a profile")
 
-	createDatabase(t, filepath.Join(f.home, ".manifold", "manifold.db"))
+	createDatabase(t, filepath.Join(f.home, profile.DirectoryName, "manifold.db"))
 	ok, err := f.CheckProfile(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, sqlite.StateOK, ok.State, ok.Detail)
@@ -85,7 +86,7 @@ func TestStorageCheckCopy(t *testing.T) {
 func TestStorageCheckStopsAtItsTimeLimit(t *testing.T) {
 	t.Parallel()
 	f := newStorageFixture(t)
-	createDatabase(t, filepath.Join(f.home, ".manifold", "manifold.db"))
+	createDatabase(t, filepath.Join(f.home, profile.DirectoryName, "manifold.db"))
 	// Already expired, so the result does not depend on timer resolution.
 	f.timeout = -time.Second
 
@@ -100,7 +101,7 @@ func TestStorageCheckSaveReport(t *testing.T) {
 	_, err := f.SaveReport()
 	require.ErrorContains(t, err, "check storage before saving")
 
-	createDatabase(t, filepath.Join(f.home, ".manifold", "manifold.db"))
+	createDatabase(t, filepath.Join(f.home, profile.DirectoryName, "manifold.db"))
 	_, err = f.CheckProfile(t.Context())
 	require.NoError(t, err)
 
@@ -121,7 +122,7 @@ func TestStorageCheckSaveReport(t *testing.T) {
 	var report sqlite.Inspection
 	require.NoError(t, json.Unmarshal(content, &report))
 	assert.Equal(t, sqlite.StateOK, report.State)
-	assert.Equal(t, filepath.Join("~", ".manifold", "manifold.db"), report.Path)
+	assert.Equal(t, filepath.Join("~", profile.DirectoryName, "manifold.db"), report.Path)
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	assert.Len(t, entries, 1, "no temporary file is left behind")

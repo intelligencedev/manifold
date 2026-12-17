@@ -92,7 +92,7 @@ func universalRoots() []rootSpec {
 		return nil
 	}
 	return []rootSpec{
-		{source: SourceManifold, path: filepath.Join(home, ".manifold", "skills"), base: filepath.Join(home, ".manifold", "skills")},
+		{source: SourceManifold, path: filepath.Join(home, profile.DirectoryName, "skills"), base: filepath.Join(home, profile.DirectoryName, "skills")},
 		{source: SourceAgents, path: filepath.Join(home, ".agents", "skills"), base: filepath.Join(home, ".agents", "skills")},
 	}
 }

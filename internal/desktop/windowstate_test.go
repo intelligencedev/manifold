@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"manifold/internal/profile"
 )
 
 func TestDefaultWindowState(t *testing.T) {
@@ -26,7 +28,7 @@ func TestNewWindowStateStore(t *testing.T) {
 	store, err := NewWindowStateStore()
 	require.NoError(t, err)
 	require.NotNil(t, store)
-	require.Equal(t, "Manifold", filepath.Base(filepath.Dir(store.path)))
+	require.Equal(t, profile.SupportName, filepath.Base(filepath.Dir(store.path)))
 	require.Equal(t, "window-state.json", filepath.Base(store.path))
 }
 

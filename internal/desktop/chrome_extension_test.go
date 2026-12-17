@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"manifold/internal/profile"
 )
 
 func TestBrowserPreparesOnlyBundledChrome(t *testing.T) {
@@ -17,7 +19,7 @@ func TestBrowserPreparesOnlyBundledChrome(t *testing.T) {
 	b.reveal = func(path string) { shown = append(shown, path) }
 	version := b.ChromeExtensionVersion()
 	require.NotEmpty(t, version)
-	folder := filepath.Join(root, "Manifold", "Extensions", "Manifold-for-Chrome-"+version)
+	folder := filepath.Join(root, profile.SupportName, "Extensions", "Manifold-for-Chrome-"+version)
 	for range 2 {
 		path, err := b.InstallChromeExtension()
 		require.NoError(t, err)

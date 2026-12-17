@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-
-	"manifold/internal/auth"
 )
 
 type memoryStore struct {
@@ -74,11 +72,11 @@ func TestServiceCreatesAndEditsADataset(t *testing.T) {
 	at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	store := newMemoryStore()
 	service := NewService(store).WithClock(fixedClock(at))
-	ctx := auth.WithUser(t.Context(), &auth.User{ID: 7})
+	ctx := t.Context()
 
 	created, err := service.CreateDataset(ctx, Dataset{ID: "d", Name: "First", OwnerID: 99, Tags: []string{"a"}, Metadata: map[string]string{"k": "v"}}, []Row{{ID: "1"}})
 	require.NoError(t, err)
-	require.Equal(t, int64(7), created.OwnerID, "the signed-in user owns it, whatever the request says")
+	require.Equal(t, int64(0), created.OwnerID, "the local owner owns it, whatever the request says")
 	require.Equal(t, at, created.CreatedAt)
 	require.Equal(t, at, store.snapshots["d-initial"].CreatedAt)
 	_, err = service.CreateDataset(ctx, Dataset{ID: "d"}, nil)
@@ -87,7 +85,7 @@ func TestServiceCreatesAndEditsADataset(t *testing.T) {
 	// Omitted tags, metadata and rows keep what is stored.
 	edited, err := service.UpdateDataset(ctx, Dataset{ID: "d", Name: "Second", OwnerID: 99}, nil)
 	require.NoError(t, err)
-	require.Equal(t, Dataset{ID: "d", Name: "Second", OwnerID: 7, CreatedAt: at, Tags: []string{"a"}, Metadata: map[string]string{"k": "v"}}, edited)
+	require.Equal(t, Dataset{ID: "d", Name: "Second", OwnerID: 0, CreatedAt: at, Tags: []string{"a"}, Metadata: map[string]string{"k": "v"}}, edited)
 	require.Len(t, store.rows["d-initial"], 1)
 	_, err = service.UpdateDataset(ctx, Dataset{ID: "d", Name: "Second", Tags: []string{}}, []Row{{ID: "1"}, {ID: "2"}})
 	require.NoError(t, err)

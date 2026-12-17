@@ -11,7 +11,6 @@ import (
 	"manifold/internal/agent/memory/artifact"
 	"manifold/internal/agent/memory/belief"
 	decisionmem "manifold/internal/agent/memory/decision"
-	"manifold/internal/auth"
 )
 
 const systemUserID int64 = 0
@@ -280,7 +279,7 @@ func (t *recordTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 		return nil, err
 	}
 	tenantID := currentTenantID(ctx)
-	actor := currentActorUserID(ctx)
+	var actor *int64 // an agent tool, never a signed-in person
 	recorded, err := t.service.CreateDecision(ctx, decisionmem.Decision{
 		TenantID:    tenantID,
 		ScopeID:     strings.TrimSpace(args.ScopeID),
@@ -392,7 +391,7 @@ func (t *reviewTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 		return nil, err
 	}
 	tenantID := currentTenantID(ctx)
-	actor := currentActorUserID(ctx)
+	var actor *int64 // an agent tool, never a signed-in person
 	switch strings.TrimSpace(args.Action) {
 	case "accept_candidate":
 		return t.service.AcceptCandidate(ctx, tenantID, args.CandidateID, actor)
@@ -570,19 +569,9 @@ type recordAlternativeArg struct {
 	RejectionReason string `json:"rejectionReason"`
 }
 
-func currentTenantID(ctx context.Context) int64 {
-	if user, ok := auth.CurrentUser(ctx); ok && user != nil {
-		return user.ID
-	}
+// currentTenantID names the single local owner of decision records.
+func currentTenantID(context.Context) int64 {
 	return systemUserID
-}
-
-func currentActorUserID(ctx context.Context) *int64 {
-	if user, ok := auth.CurrentUser(ctx); ok && user != nil {
-		id := user.ID
-		return &id
-	}
-	return nil
 }
 
 func decidedBy(actor *int64) string {

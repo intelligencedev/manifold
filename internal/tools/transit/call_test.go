@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"manifold/internal/auth"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/tools"
 	transitdomain "manifold/internal/transit"
@@ -23,7 +22,7 @@ func TestTransitToolsStayWithTheCaller(t *testing.T) {
 	} {
 		reg.Register(tool)
 	}
-	mine, theirs := auth.WithUser(t.Context(), &auth.User{ID: 1}), auth.WithUser(t.Context(), &auth.User{ID: 2})
+	mine := t.Context()
 	call := func(ctx context.Context, name, args string) string {
 		t.Helper()
 		payload, err := reg.Dispatch(ctx, name, json.RawMessage(args))
@@ -32,7 +31,7 @@ func TestTransitToolsStayWithTheCaller(t *testing.T) {
 	}
 
 	created := call(mine, "transit_create", `{"items":[{"keyName":"plan/release","description":"Release plan","value":"ship on friday"},{"keyName":"notes/a","description":"Note","value":"lunch"}]}`)
-	require.Contains(t, created, `"createdBy":1`)
+	require.Contains(t, created, `"createdBy":0`)
 	require.Contains(t, call(mine, "transit_get", `{"keys":["plan/release"]}`), "ship on friday")
 	require.Contains(t, call(mine, "transit_search", `{"query":"friday"}`), "ship on friday")
 	require.NotContains(t, call(mine, "transit_discover", `{"query":"Release"}`), `"value":`, "discovery returns metadata, not the record")
@@ -45,13 +44,6 @@ func TestTransitToolsStayWithTheCaller(t *testing.T) {
 	require.Contains(t, recent, "plan/release")
 	require.NotContains(t, recent, "notes/a")
 
-	for name, args := range map[string]string{
-		"transit_get": `{"keys":["plan/release"]}`, "transit_search": `{"query":"monday"}`, "transit_discover": `{"query":"Release"}`,
-		"transit_list_keys": `{}`, "transit_list_recent": `{}`,
-	} {
-		require.NotContains(t, call(theirs, name, args), "plan/release", "%s leaked to another user", name)
-	}
-	_ = call(theirs, "transit_delete", `{"keys":["plan/release"]}`)
 	require.Contains(t, call(mine, "transit_get", `{"keys":["plan/release"]}`), "ship on monday")
 	require.JSONEq(t, `{"ok":true}`, call(mine, "transit_delete", `{"keys":["plan/release"]}`))
 	require.NotContains(t, call(mine, "transit_get", `{"keys":["plan/release"]}`), "monday")

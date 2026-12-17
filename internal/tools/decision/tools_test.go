@@ -7,13 +7,12 @@ import (
 
 	"manifold/internal/agent/memory/archaeology"
 	decisionmem "manifold/internal/agent/memory/decision"
-	"manifold/internal/auth"
 	"manifold/internal/persistence/databases"
 )
 
 func TestRecordSearchAndReconstructTools(t *testing.T) {
 	t.Parallel()
-	ctx := auth.WithUser(context.Background(), &auth.User{ID: 7})
+	ctx := context.Background()
 	store := databases.NewMemoryDecisionStore()
 	service := &decisionmem.Service{Store: store}
 
@@ -31,7 +30,7 @@ func TestRecordSearchAndReconstructTools(t *testing.T) {
 	}
 	payload := recorded.(map[string]any)
 	decision := payload["decision"].(decisionmem.Decision)
-	if decision.TenantID != 7 || decision.Status != decisionmem.DecisionStatusActive || decision.DecidedBy != "human:7" {
+	if decision.TenantID != 0 || decision.Status != decisionmem.DecisionStatusActive || decision.DecidedBy != "tool:decision_record" {
 		t.Fatalf("unexpected recorded decision: %#v", decision)
 	}
 
@@ -52,7 +51,7 @@ func TestRecordSearchAndReconstructTools(t *testing.T) {
 	if len(reconstructed.Decisions) != 1 || reconstructed.Decisions[0].Decision.ID != decision.ID {
 		t.Fatalf("unexpected reconstruction report: %#v", reconstructed)
 	}
-	lineage, ok, err := service.LoadLineage(ctx, 7, decision.ID)
+	lineage, ok, err := service.LoadLineage(ctx, 0, decision.ID)
 	if err != nil || !ok {
 		t.Fatalf("LoadLineage() ok=%v error=%v", ok, err)
 	}
@@ -63,11 +62,11 @@ func TestRecordSearchAndReconstructTools(t *testing.T) {
 
 func TestReviewToolAcceptsAndRejectsCandidates(t *testing.T) {
 	t.Parallel()
-	ctx := auth.WithUser(context.Background(), &auth.User{ID: 7})
+	ctx := context.Background()
 	store := databases.NewMemoryDecisionStore()
 	service := &decisionmem.Service{Store: store}
 	candidate, err := store.RecordCandidate(ctx, decisionmem.Candidate{
-		TenantID:         7,
+		TenantID:         0,
 		ScopeID:          "scope-1",
 		Title:            "Use durable decisions",
 		Statement:        "Persist decisions in the configured database.",
@@ -89,7 +88,7 @@ func TestReviewToolAcceptsAndRejectsCandidates(t *testing.T) {
 	}
 
 	rejectedCandidate, err := store.RecordCandidate(ctx, decisionmem.Candidate{
-		TenantID:         7,
+		TenantID:         0,
 		ScopeID:          "scope-1",
 		Title:            "Use transient decisions",
 		Statement:        "Keep decisions only in process memory.",
@@ -112,11 +111,11 @@ func TestReviewToolAcceptsAndRejectsCandidates(t *testing.T) {
 
 func TestReviewToolSupersedesWithReplacementPayload(t *testing.T) {
 	t.Parallel()
-	ctx := auth.WithUser(context.Background(), &auth.User{ID: 7})
+	ctx := context.Background()
 	store := databases.NewMemoryDecisionStore()
 	service := &decisionmem.Service{Store: store}
 	old, err := service.CreateDecision(ctx, decisionmem.Decision{
-		TenantID:   7,
+		TenantID:   0,
 		ScopeID:    "scope-1",
 		Statement:  "Use the old memory retrieval implementation.",
 		Status:     decisionmem.DecisionStatusActive,
@@ -148,17 +147,17 @@ func TestReviewToolSupersedesWithReplacementPayload(t *testing.T) {
 	if updated.Status != decisionmem.DecisionStatusSuperseded || updated.SupersededBy != replacement.ID {
 		t.Fatalf("unexpected superseded decision: %#v replacement=%#v", updated, replacement)
 	}
-	if replacement.Status != decisionmem.DecisionStatusActive || replacement.ReviewState != decisionmem.ReviewStateOperatorApproved || replacement.DecidedBy != "human:7" {
+	if replacement.Status != decisionmem.DecisionStatusActive || replacement.ReviewState != decisionmem.ReviewStateOperatorApproved || replacement.DecidedBy != "tool:decision_record" {
 		t.Fatalf("unexpected replacement decision: %#v", replacement)
 	}
-	lineage, ok, err := service.LoadLineage(ctx, 7, replacement.ID)
+	lineage, ok, err := service.LoadLineage(ctx, 0, replacement.ID)
 	if err != nil || !ok {
 		t.Fatalf("LoadLineage() ok=%v error=%v", ok, err)
 	}
 	if len(lineage.Evidence) != 1 || len(lineage.Alternatives) != 1 {
 		t.Fatalf("expected replacement context, got %#v", lineage)
 	}
-	transitions, err := store.ListTransitions(ctx, decisionmem.TransitionQuery{TenantID: 7, DecisionID: old.ID})
+	transitions, err := store.ListTransitions(ctx, decisionmem.TransitionQuery{TenantID: 0, DecisionID: old.ID})
 	if err != nil {
 		t.Fatalf("ListTransitions() error = %v", err)
 	}
@@ -169,11 +168,11 @@ func TestReviewToolSupersedesWithReplacementPayload(t *testing.T) {
 
 func TestReviewToolSupersedesWithExistingDecision(t *testing.T) {
 	t.Parallel()
-	ctx := auth.WithUser(context.Background(), &auth.User{ID: 7})
+	ctx := context.Background()
 	store := databases.NewMemoryDecisionStore()
 	service := &decisionmem.Service{Store: store}
 	old, err := service.CreateDecision(ctx, decisionmem.Decision{
-		TenantID:   7,
+		TenantID:   0,
 		ScopeID:    "scope-1",
 		Statement:  "Use manual decision lookup before each implementation.",
 		Status:     decisionmem.DecisionStatusActive,
@@ -183,7 +182,7 @@ func TestReviewToolSupersedesWithExistingDecision(t *testing.T) {
 		t.Fatalf("CreateDecision(old) error = %v", err)
 	}
 	replacement, err := service.CreateDecision(ctx, decisionmem.Decision{
-		TenantID:    7,
+		TenantID:    0,
 		ScopeID:     "scope-1",
 		Statement:   "Use the recorded decision lane for active decision context.",
 		Status:      decisionmem.DecisionStatusActive,

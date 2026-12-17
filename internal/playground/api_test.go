@@ -352,3 +352,48 @@ func TestExperimentAdmission(t *testing.T) {
 	require.ErrorIs(t, <-done, context.Canceled)
 	require.NoError(t, svc.DeleteExperiment(t.Context(), "exp"))
 }
+
+type ownerRecordingValidator struct{ owners *[]int64 }
+
+func (v ownerRecordingValidator) ValidateSpecialist(_ context.Context, owner int64, _ string) error {
+	*v.owners = append(*v.owners, owner)
+	return nil
+}
+
+func TestExperimentsAndRunsBelongToTheLocalOwner(t *testing.T) {
+	t.Parallel()
+
+	var owners []int64
+	store := newFakePlaygroundStore()
+	prov := fakePlaygroundProvider{}
+	service := NewService(
+		Config{SpecialistValidator: ownerRecordingValidator{owners: &owners}},
+		Dependencies{
+			Datasets: dataset.NewService(fakeDatasetStore{rows: []dataset.Row{{ID: "row-1", Inputs: map[string]any{"name": "Ada"}}}}),
+			Planner:  experiment.NewPlanner(experiment.PlannerConfig{}),
+			Workers:  worker.NewWorker(prov, nil),
+			Evals:    eval.NewRunner(eval.NewRegistry(), prov),
+			Store:    store,
+		},
+	)
+
+	created, err := service.CreateExperiment(t.Context(), experiment.ExperimentSpec{
+		ID: "requested", DatasetID: "dataset-1", OwnerID: 99,
+		Variants:  []experiment.Variant{{ID: "v", Model: "m", PromptTemplate: "Hi"}},
+		Execution: &experiment.ExecutionConfig{SpecialistName: "writer"},
+	})
+	require.NoError(t, err)
+	require.Zero(t, created.OwnerID, "a requested owner is never stored")
+	require.Zero(t, store.experiments["requested"].OwnerID)
+
+	// An experiment stored by an older release under another owner still runs locally.
+	store.experiments["older"] = experiment.ExperimentSpec{
+		ID: "older", DatasetID: "dataset-1", OwnerID: 42,
+		Variants: []experiment.Variant{{ID: "v", Model: "m", PromptTemplate: "Hi"}},
+	}
+	run, err := service.StartRun(t.Context(), "older")
+	require.NoError(t, err)
+	require.Zero(t, run.OwnerID)
+	require.Zero(t, store.runs["older"][0].OwnerID)
+	require.Equal(t, []int64{0}, owners)
+}

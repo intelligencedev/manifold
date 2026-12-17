@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"manifold/internal/auth"
 )
 
 // Dataset groups rows under a named collection.
@@ -91,9 +89,8 @@ var (
 
 // CreateDataset registers a dataset with optional initial rows via snapshot.
 func (s *Service) CreateDataset(ctx context.Context, ds Dataset, rows []Row) (Dataset, error) {
-	if u, ok := auth.CurrentUser(ctx); ok && u != nil {
-		ds.OwnerID = u.ID
-	}
+	// The desktop has one local owner; a requested owner is never stored.
+	ds.OwnerID = 0
 	ds.CreatedAt = s.clock.Now()
 	created, err := s.store.CreateDataset(ctx, ds)
 	if err != nil {

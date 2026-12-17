@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"manifold/internal/auth"
 )
 
 // Prompt represents a named prompt definition.
@@ -113,9 +111,8 @@ var (
 
 // CreatePrompt persists a new prompt definition.
 func (r *Registry) CreatePrompt(ctx context.Context, prompt Prompt) (Prompt, error) {
-	if u, ok := auth.CurrentUser(ctx); ok && u != nil {
-		prompt.OwnerID = u.ID
-	}
+	// The desktop has one local owner; a requested owner is never stored.
+	prompt.OwnerID = 0
 	prompt.CreatedAt = r.clock.Now()
 	return r.store.CreatePrompt(ctx, prompt)
 }
@@ -129,9 +126,7 @@ func (r *Registry) CreatePromptVersion(ctx context.Context, promptID string, ver
 		return PromptVersion{}, fmt.Errorf("template must be provided")
 	}
 	version.PromptID = promptID
-	if u, ok := auth.CurrentUser(ctx); ok && u != nil {
-		version.OwnerID = u.ID
-	}
+	version.OwnerID = 0
 	hash, err := ComputeContentHash(version.Template, version.Variables)
 	if err != nil {
 		return PromptVersion{}, err

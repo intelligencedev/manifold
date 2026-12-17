@@ -24,7 +24,7 @@ func launchFixture(t *testing.T) config.Config {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("MANIFOLD_SECRETS_KEY", base64.StdEncoding.EncodeToString(make([]byte, 32)))
-	t.Setenv(config.EnvConfigPath, filepath.Join(home, "missing.yaml"))
+	t.Setenv("MANIFOLD_CONFIG", filepath.Join(home, "missing.yaml"))
 	cfg, err := config.Load()
 	require.NoError(t, err)
 	cfg.Workdir = home

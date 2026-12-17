@@ -1,7 +1,6 @@
 package config
 
 import (
-	"os"
 	"reflect"
 	"strings"
 
@@ -12,14 +11,6 @@ const (
 	defaultZeroMemTimeoutMs = 10_000
 	minimumJevTimeoutMs     = 5_000
 )
-
-// The desktop reads settings from the pinned profile, including on upgrade.
-func settingFromEnv(name string) string {
-	if profile.DesktopActive() {
-		return ""
-	}
-	return os.Getenv(name)
-}
 
 func applyDefaults(cfg *Config) {
 	applyLLMDefaults(cfg)
@@ -58,14 +49,6 @@ func applyZeroMemDefaults(cfg *Config) {
 		zero.Provider = "decisions"
 		zero.BaseURL = strings.TrimSpace(cfg.Decisions.Endpoint)
 		zero.Model = strings.TrimSpace(cfg.Decisions.Model)
-	} else if strings.TrimSpace(zero.APIKey) == "" {
-		envKey := "TYPESAFE_API_KEY"
-		if strings.EqualFold(strings.TrimSpace(zero.Provider), "vercel") || strings.EqualFold(strings.TrimSpace(zero.Provider), "gateway") {
-			envKey = "AI_GATEWAY_API_KEY"
-		} else if strings.EqualFold(strings.TrimSpace(zero.Provider), "openrouter") || strings.EqualFold(strings.TrimSpace(zero.Provider), "open-router") {
-			envKey = "OPENROUTER_API_KEY"
-		}
-		zero.APIKey = strings.TrimSpace(settingFromEnv(envKey))
 	}
 	if strings.EqualFold(strings.TrimSpace(zero.Provider), "openrouter") || strings.EqualFold(strings.TrimSpace(zero.Provider), "open-router") {
 		if strings.TrimSpace(zero.Model) == "" || strings.EqualFold(strings.TrimSpace(zero.Model), "jev-latest") {
@@ -231,7 +214,6 @@ func applyUnifiedMemoryRetrievalDefaults(cfg *Config) {
 }
 
 func applyLLMDefaults(cfg *Config) {
-	applyLLMEnvDefaults(cfg)
 	if cfg.LLMClient.Provider == "" {
 		cfg.LLMClient.Provider = defaultLLMProvider(cfg.LLMClient)
 	}
@@ -307,29 +289,6 @@ func applyProviderExtraParamDefaults(cfg *Config) {
 		if len(cfg.LLMClient.OpenAI.ExtraParams) == 0 {
 			cfg.LLMClient.OpenAI.ExtraParams = DefaultProviderExtraParams(prov)
 		}
-	}
-}
-
-func applyLLMEnvDefaults(cfg *Config) {
-	if strings.TrimSpace(cfg.LLMClient.OpenAI.APIKey) == "" {
-		if NormalizeProvider(cfg.LLMClient.Provider) == "openrouter" {
-			cfg.LLMClient.OpenAI.APIKey = firstNonEmpty(
-				strings.TrimSpace(settingFromEnv("OPEN_ROUTER_API_KEY")),
-				strings.TrimSpace(settingFromEnv("OPENROUTER_API_KEY")),
-			)
-		}
-		if strings.TrimSpace(cfg.LLMClient.OpenAI.APIKey) == "" {
-			cfg.LLMClient.OpenAI.APIKey = strings.TrimSpace(settingFromEnv("OPENAI_API_KEY"))
-		}
-	}
-	if strings.TrimSpace(cfg.LLMClient.Anthropic.APIKey) == "" {
-		cfg.LLMClient.Anthropic.APIKey = strings.TrimSpace(settingFromEnv("ANTHROPIC_API_KEY"))
-	}
-	if strings.TrimSpace(cfg.LLMClient.Google.APIKey) == "" {
-		cfg.LLMClient.Google.APIKey = firstNonEmpty(
-			strings.TrimSpace(settingFromEnv("GOOGLE_LLM_API_KEY")),
-			strings.TrimSpace(settingFromEnv("GOOGLE_API_KEY")),
-		)
 	}
 }
 

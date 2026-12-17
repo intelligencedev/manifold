@@ -7,34 +7,31 @@ import (
 )
 
 func TestLoad_DatabasesFromYAML(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Chdir(tmpDir)
-	t.Setenv("OPENAI_API_KEY", "dummy")
-	t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/manifold?sslmode=disable")
+	tmpDir := profileDir(t)
 
 	configText := `workdir: .
 llm_client:
   provider: openai
   openai:
-    apiKey: "${OPENAI_API_KEY}"
+    apiKey: "dummy"
 databases:
-  defaultDSN: "${DATABASE_URL}"
+  defaultDSN: "postgres://user:pass@localhost:5432/manifold?sslmode=disable"
   search:
     backend: postgres
-    dsn: "${DATABASE_URL}"
+    dsn: "postgres://user:pass@localhost:5432/manifold?sslmode=disable"
     index: docs
   vector:
     backend: postgres
-    dsn: "${DATABASE_URL}"
+    dsn: "postgres://user:pass@localhost:5432/manifold?sslmode=disable"
     index: vectors
     dimensions: 3
     metric: cosine
   graph:
     backend: postgres
-    dsn: "${DATABASE_URL}"
+    dsn: "postgres://user:pass@localhost:5432/manifold?sslmode=disable"
   chat:
     backend: postgres
-    dsn: "${DATABASE_URL}"
+    dsn: "postgres://user:pass@localhost:5432/manifold?sslmode=disable"
 `
 	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(configText), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)

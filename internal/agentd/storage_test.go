@@ -10,12 +10,8 @@ import (
 )
 
 func TestDatabasePath(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Chdir(home)
-	settings := filepath.Join(home, "config.yaml")
-	t.Setenv("MANIFOLD_CONFIG", settings)
+	settings := profileConfig(t)
+	home := filepath.Dir(filepath.Dir(settings))
 
 	path, err := DatabasePath()
 	require.NoError(t, err)

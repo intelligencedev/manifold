@@ -131,7 +131,7 @@ func TestApplySandboxModeOverride(t *testing.T) {
 		t.Fatal("override did not canonicalize legacy alias")
 	}
 
-	if _, err := ApplySandboxModeOverride(&execCfg, "nonsense", SandboxSourceEnv); err == nil {
+	if _, err := ApplySandboxModeOverride(&execCfg, "nonsense", SandboxSourceDesktop); err == nil {
 		t.Fatal("expected error for invalid override value")
 	}
 	if execCfg.Sandbox.EffectiveMode() != SandboxModeEnforced {
@@ -157,11 +157,8 @@ func TestApplyExecDefaultsNormalizesSandbox(t *testing.T) {
 }
 
 func TestLoadSandboxLaunchPrecedence(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("HOME", dir)
+	dir := profileDir(t)
 	path := filepath.Join(dir, "config.yaml")
-	t.Setenv(EnvConfigPath, path)
 	cases := []struct {
 		name, yaml, env, flag string
 		want                  SandboxMode
@@ -171,18 +168,16 @@ func TestLoadSandboxLaunchPrecedence(t *testing.T) {
 		{name: "default", want: SandboxModeEnforced, source: SandboxSourceDefault},
 		{name: "legacy false", yaml: "enabled: false", want: SandboxModePermissive, source: SandboxSourceConfig},
 		{name: "explicit off", yaml: "mode: off\n    enabled: true", want: SandboxModeOff, source: SandboxSourceConfig},
-		{name: "env", yaml: "mode: enforced", env: "off", want: SandboxModeOff, source: SandboxSourceEnv},
+		{name: "environment is ignored", yaml: "mode: enforced", env: "off", want: SandboxModeEnforced, source: SandboxSourceConfig},
+		{name: "invalid environment is ignored", env: "invalid", want: SandboxModeEnforced, source: SandboxSourceDefault},
 		{name: "flag", yaml: "mode: enforced", env: "permissive", flag: "off", want: SandboxModeOff, source: SandboxSourceFlag},
-		{name: "env beats contradictory file pair", yaml: "mode: permissive\n    enabled: true", env: "enforced", want: SandboxModeEnforced, source: SandboxSourceEnv},
-		{name: "flag beats invalid env", env: "invalid", flag: "off", want: SandboxModeOff, source: SandboxSourceFlag},
 		{name: "flag beats invalid yaml", yaml: "mode: invalid", flag: "permissive", want: SandboxModePermissive, source: SandboxSourceFlag},
 		{name: "invalid yaml", yaml: "mode: invalid", invalid: true},
-		{name: "invalid env", env: "invalid", invalid: true},
 		{name: "invalid flag", flag: "invalid", invalid: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(SandboxModeEnvVar, tc.env)
+			t.Setenv("MANIFOLD_SANDBOX_MODE", tc.env)
 			content := "workdir: .\n"
 			if tc.yaml != "" {
 				content += "exec:\n  sandbox:\n    " + tc.yaml + "\n"

@@ -48,10 +48,10 @@ func TestIsolatedDesktopProfile(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("databases: [invalid"), 0600))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("OPENAI_API_KEY=fixture-from-file"), 0600))
 	}
-	t.Setenv(config.EnvConfigPath, filepath.Join(root, "config.yaml"))
+	t.Setenv("MANIFOLD_CONFIG", filepath.Join(root, "config.yaml"))
 	t.Setenv("OPENAI_API_KEY", "fixture-key")
 	t.Setenv("TYPESAFE_API_KEY", "fixture-key")
-	t.Setenv(config.SandboxModeEnvVar, "invalid")
+	t.Setenv("MANIFOLD_SANDBOX_MODE", "invalid")
 	t.Setenv("SPECIALISTS_CONFIG", filepath.Join(root, "config.yaml"))
 	lock()
 	local := filepath.Join(root, "local-profile-v1")
@@ -109,10 +109,10 @@ func TestDesktopLaunchInputs(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, lock.Release()) })
 	require.NoError(t, lock.ActivateDesktop())
-	t.Setenv(config.EnvConfigPath, filepath.Join(cwd, "config.yaml"))
+	t.Setenv("MANIFOLD_CONFIG", filepath.Join(cwd, "config.yaml"))
 	t.Setenv("SPECIALISTS_CONFIG", filepath.Join(cwd, "config.yaml"))
 	t.Setenv("OPENAI_API_KEY", "fixture")
-	t.Setenv(config.SandboxModeEnvVar, "invalid")
+	t.Setenv("MANIFOLD_SANDBOX_MODE", "invalid")
 	for _, dir := range []string{root, cwd} {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("OPENAI_API_KEY=decoy"), 0600))
 	}

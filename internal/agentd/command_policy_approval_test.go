@@ -13,18 +13,9 @@ import (
 )
 
 func TestCommandPolicyApprovalPersistsToDBAndUpdatesLivePolicy(t *testing.T) {
+	path := profileConfig(t)
 	dir := t.TempDir()
-	originalDir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Getwd error: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(originalDir)
-	})
-	if err := os.Chdir(dir); err != nil {
-		t.Fatalf("Chdir error: %v", err)
-	}
-	if err := os.WriteFile("config.yaml", []byte("exec:\n  commandRules:\n    - id: allow-go\n      decision: allow\n      pattern: [go]\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("exec:\n  commandRules:\n    - id: allow-go\n      decision: allow\n      pattern: [go]\n"), 0o644); err != nil {
 		t.Fatalf("write config.yaml: %v", err)
 	}
 
@@ -85,7 +76,7 @@ func TestCommandPolicyApprovalPersistsToDBAndUpdatesLivePolicy(t *testing.T) {
 		t.Fatalf("expected approved rule in DB, got %+v", rules)
 	}
 
-	b, err := os.ReadFile("config.yaml")
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read config.yaml: %v", err)
 	}

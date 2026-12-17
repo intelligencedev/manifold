@@ -18,7 +18,7 @@ func TestDesktopRejectsSharedDatabaseBeforeStartup(t *testing.T) {
 	t.Chdir(home)
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	t.Setenv(config.EnvConfigPath, filepath.Join(home, "config.yaml"))
+	t.Setenv("MANIFOLD_CONFIG", filepath.Join(home, "config.yaml"))
 	dbpath := filepath.Join(home, ".manifold", "manifold.db")
 	db, err := sqlite.Open(t.Context(), sqlite.Config{Path: dbpath})
 	require.NoError(t, err)
@@ -55,12 +55,8 @@ func TestDesktopRequiresMigrationBeforeProfileActivation(t *testing.T) {
 		{"unrecognized backend", "chat: {backend: private-secret}", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			home := t.TempDir()
-			t.Chdir(home)
-			t.Setenv("HOME", home)
-			t.Setenv("USERPROFILE", home)
-			path := filepath.Join(home, "config.yaml")
-			t.Setenv(config.EnvConfigPath, path)
+			path := profileConfig(t)
+			home := filepath.Dir(filepath.Dir(path))
 			source := []byte("databases: {" + tc.settings + "}\n")
 			require.NoError(t, os.WriteFile(path, source, 0600))
 			// A damaged local file must not take precedence over the migration explanation.

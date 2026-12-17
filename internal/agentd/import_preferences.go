@@ -91,7 +91,7 @@ func (d *desktopSettings) prepareImport(cfg *config.Config) {
 		(cfg.ConfigPath != filepath.Join(d.dir, "config.yaml") && cfg.ConfigPath != filepath.Join(d.dir, "config.yml")) {
 		return
 	}
-	if mode.Source == config.SandboxSourceFlag || mode.Source == config.SandboxSourceEnv {
+	if mode.Source == config.SandboxSourceFlag {
 		return
 	}
 	raw, err := readLegacy(p.path)

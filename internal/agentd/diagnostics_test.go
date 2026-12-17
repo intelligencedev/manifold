@@ -32,6 +32,8 @@ func TestDiagnosticsRoutes(t *testing.T) {
 		{true, "events?window=24h&limit=6", 200},
 		{true, "events?window=24h&limit=900", 400},
 		{true, "events?window=7d&cursor=private", 400},
+		{true, "events?window=24h&limit=6&level=warn", 200},
+		{true, "events?window=24h&limit=6&level=private", 400},
 	} {
 		mux := http.NewServeMux()
 		a := &app{singleUser: tc.enabled, accessToken: "fixture", recorder: r}

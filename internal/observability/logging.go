@@ -209,7 +209,7 @@ func (r *LogRecorder) Record(ctx context.Context, event signals.Event) {
 		return
 	}
 	if end, isEnd := event.(signals.AttemptEnded); isEnd {
-		record.charge = r.prices.Load().estimate(record.Time, end)
+		record.setCharge(r.prices.Load().estimate(record.Time, end))
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()

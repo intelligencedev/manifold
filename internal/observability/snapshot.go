@@ -47,6 +47,7 @@ type Snapshot struct {
 	SuccessRate    *float64           `json:"successRate"`
 	FirstVisible   Latency            `json:"firstVisible"`
 	Providers      []ProviderUsage    `json:"providers"`
+	Attempts       Outcomes           `json:"attempts"`
 	Measured       Counts             `json:"measured"`
 	Estimated      Counts             `json:"estimated"`
 	Missing        int64              `json:"missingUsage"`
@@ -279,6 +280,7 @@ func (r *LogRecorder) Overview(ctx context.Context, window string) (Snapshot, er
 			fillBand(toolHist[class], band, c.Attempts)
 		case signals.NameAttemptEnded:
 			family := signals.ProviderFamily(dimension)
+			s.Attempts.add(outcome, c.Attempts)
 			switch usage {
 			case signals.UsageMeasured:
 				s.Measured.add(c)

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"regexp"
 	"runtime/debug"
 	"time"
@@ -27,17 +28,22 @@ type logRecord struct {
 	Interrupted *float64 `json:"interrupted_ms,omitempty"`
 	Resumed     bool     `json:"resumed,omitempty"`
 
-	Driver    signals.BrowserDriver  `json:"browser_driver,omitempty"`
-	Action    signals.BrowserAction  `json:"browser_action,omitempty"`
-	Partial   bool                   `json:"partial,omitempty"`
-	Stale     bool                   `json:"stale,omitempty"`
-	Tool      signals.ToolClass      `json:"tool_class,omitempty"`
-	Usage     signals.UsageState     `json:"usage_state,omitempty"`
-	Input     int64                  `json:"input_tokens,omitempty"`
-	Output    int64                  `json:"output_tokens,omitempty"`
-	Cached    int64                  `json:"cached_tokens,omitempty"`
-	Reasoning int64                  `json:"reasoning_tokens,omitempty"`
-	Decision  string                 `json:"decision,omitempty"`
+	Driver    signals.BrowserDriver `json:"browser_driver,omitempty"`
+	Action    signals.BrowserAction `json:"browser_action,omitempty"`
+	Partial   bool                  `json:"partial,omitempty"`
+	Stale     bool                  `json:"stale,omitempty"`
+	Tool      signals.ToolClass     `json:"tool_class,omitempty"`
+	Usage     signals.UsageState    `json:"usage_state,omitempty"`
+	Input     int64                 `json:"input_tokens,omitempty"`
+	Output    int64                 `json:"output_tokens,omitempty"`
+	Cached    int64                 `json:"cached_tokens,omitempty"`
+	Reasoning int64                 `json:"reasoning_tokens,omitempty"`
+	Decision  string                `json:"decision,omitempty"`
+	// Cost is the estimate made when the attempt was recorded, using the
+	// rates then in effect. It is never recomputed.
+	Cost      *float64               `json:"estimated_cost,omitempty"`
+	Currency  string                 `json:"cost_currency,omitempty"`
+	Request   *requestEstimate       `json:"request_estimates,omitempty"`
 	Schema    int                    `json:"schema_version"`
 	Time      time.Time              `json:"time"`
 	Level     string                 `json:"level"`
@@ -158,6 +164,46 @@ var legacyEvents = map[string]signals.Name{
 	"jev_evaluation":              "runtime.evaluation",
 }
 
+// requestEstimate is the estimated make-up of one provider request. The keys
+// match request_token_estimates in the chat stream. It is never added to
+// measured usage, and SavedToolResults is never subtracted from it.
+type requestEstimate struct {
+	Images              int64 `json:"images"`
+	ToolSchemas         int64 `json:"tool_schemas"`
+	ToolArguments       int64 `json:"tool_arguments"`
+	FreshToolResults    int64 `json:"fresh_tool_results"`
+	ReplayedToolResults int64 `json:"replayed_tool_results"`
+	SavedToolResults    int64 `json:"saved_tool_result_tokens"`
+}
+
+// maxEstimate bounds a single request estimate. Larger values are corrupt.
+const maxEstimate = 1 << 40
+
+func newRequestEstimate(c signals.Composition) *requestEstimate {
+	if !c.Estimated {
+		return nil
+	}
+	return &requestEstimate{c.Images, c.ToolSchemas, c.ToolArguments, c.FreshToolResults, c.ReplayedToolResults, c.SavedToolResults}
+}
+
+func (e *requestEstimate) valid() bool {
+	for _, n := range []int64{e.Images, e.ToolSchemas, e.ToolArguments, e.FreshToolResults, e.ReplayedToolResults, e.SavedToolResults} {
+		if n < 0 || n > maxEstimate {
+			return false
+		}
+	}
+	return true
+}
+
+// setCharge publishes the estimate frozen at record time.
+func (r *logRecord) setCharge(c charge) {
+	r.charge = c
+	r.Cost, r.Currency = nil, ""
+	if c.currency != "" {
+		r.Cost, r.Currency = new(c.amount), c.currency
+	}
+}
+
 func (r *logRecord) classify() {
 	d, ok := descriptions[r.Event]
 	if !ok {
@@ -257,6 +303,7 @@ func signalRecord(ctx context.Context, e signals.Event) (logRecord, bool) {
 		r.Usage = event.Usage.Kind()
 		r.Input, r.Output = event.Usage.Input, event.Usage.Output
 		r.Cached, r.Reasoning = event.Usage.Cached, event.Usage.Reasoning
+		r.Request = newRequestEstimate(event.Composition)
 		r.provider(event.Attempt)
 		r.finish(event.Outcome, event.Error, event.Retryable, event.Duration)
 	}
@@ -347,6 +394,13 @@ func SanitizeLogLine(line []byte) []byte {
 	if r.Event != signals.NameAttemptEnded || !r.Usage.Valid() || r.Input < 0 || r.Output < 0 || r.Cached < 0 || r.Reasoning < 0 || r.Cached > r.Input || r.Reasoning > r.Output || r.Usage == signals.UsageUnavailable && (r.Input != 0 || r.Output != 0) {
 		r.Usage = ""
 		r.Input, r.Output, r.Cached, r.Reasoning = 0, 0, 0, 0
+	}
+	if r.Event != signals.NameAttemptEnded || r.Request != nil && !r.Request.valid() {
+		r.Request = nil
+	}
+	if r.Event != signals.NameAttemptEnded || r.Usage != signals.UsageMeasured || r.Cost == nil || !currencyPattern.MatchString(r.Currency) ||
+		math.IsNaN(*r.Cost) || math.IsInf(*r.Cost, 0) || *r.Cost < 0 || *r.Cost > 1e12 {
+		r.Cost, r.Currency = nil, ""
 	}
 	if !r.Slot.Valid() {
 		r.Slot = ""

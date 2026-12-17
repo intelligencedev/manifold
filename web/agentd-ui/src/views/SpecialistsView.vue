@@ -467,6 +467,7 @@
 
 <script setup lang="ts">
 import { navigateTabs } from "@/lib/tabNavigation";
+import { newSpecialistModel } from "@/lib/specialistDefaults";
 import { ref, computed } from "vue";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import {
@@ -688,12 +689,16 @@ const DEFAULT_AGENT_ALLOW_TOOLS = [
 
 function startCreate() {
   activeListTab.value = "specialists";
-  const defaultProvider = providerOptions.value[0] || "openai";
+  const start = newSpecialistModel(
+    specialists.value,
+    providerOptions.value,
+    providerDefaultsMap.value,
+  );
   editorInitial.value = {
     name: "",
     description: "",
-    provider: defaultProvider,
-    model: "",
+    provider: start.provider,
+    model: start.model,
     baseURL: "",
     enableTools: true,
     requestInfoEnabled: true,

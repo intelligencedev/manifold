@@ -5,7 +5,6 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"manifold/internal/auth"
 	"manifold/internal/httpapi"
 	"manifold/internal/signals"
 )
@@ -68,9 +67,5 @@ func (a *app) close() {
 }
 
 func (a *app) wrapWithMiddleware(handler http.Handler) http.Handler {
-	handler = httpapi.Tracing(handler)
-	if a.cfg.Auth.Enabled && a.authStore != nil {
-		return auth.Middleware(a.authStore, a.cfg.Auth.CookieName, false)(handler)
-	}
-	return handler
+	return httpapi.Tracing(handler)
 }

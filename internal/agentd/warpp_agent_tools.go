@@ -32,8 +32,11 @@ func (a *app) syncPublishedWorkflowTools(ctx context.Context) {
 		return
 	}
 	a.warppToolMu.Lock()
-	defer a.warppToolMu.Unlock()
 	a.warppPublishedToolNames = a.warppService().SyncPublishedWorkflowTools(ctx, systemUserID, reg, a.warppPublishedToolNames)
+	a.warppToolMu.Unlock()
+	// Search and the active tool set read the discovery index, which was
+	// built before these tools changed.
+	a.refreshToolDiscoveryIndex()
 }
 
 func (a *app) registerWarppAgentTools() {

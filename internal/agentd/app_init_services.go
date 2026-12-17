@@ -58,7 +58,6 @@ type appStartupDeps struct {
 
 func buildAppStartup(ctx context.Context, cfg *config.Config, providerAuth *providerauth.Manager, accessToken string) (appStartupDeps, error) {
 	httpClient := observability.NewHTTPClient(nil)
-	llmpkg.ConfigureLocalBuffers(cfg.Obs.Local.MaxTraces, cfg.Obs.Local.MaxSpansPerTrace)
 	llm, connection, err := buildPrimary(cfg.LLMClient, httpClient, providerAuth)
 	if err != nil {
 		return appStartupDeps{}, fmt.Errorf("build llm provider: %w", err)
@@ -594,11 +593,6 @@ func (a *app) initProjectServices(cfg *config.Config) {
 }
 
 func (a *app) initMetrics(cfg *config.Config) {
-	// The desktop log viewer follows the actual persistent logger sink,
-	// including startup and standard-library logs, independently of telemetry.
-	if path := strings.TrimSpace(cfg.LogPath); path != "" {
-		a.logMetrics = append(a.logMetrics, newFileLogMetrics(path, cfg.Obs.Local.MaxLogs))
-	}
 	if cfg.Obs.Local.IsEnabled() {
 		metricsWindow := time.Duration(cfg.Obs.Local.MetricsWindowMinutes) * time.Minute
 		memory.ConfigureLocalTelemetry(memory.LocalTelemetryConfig{
@@ -606,12 +600,8 @@ func (a *app) initMetrics(cfg *config.Config) {
 			MaxEvents: cfg.Obs.Local.MaxLogs,
 			Retention: metricsWindow,
 		})
-		processLogs := newProcessLogMetrics(cfg.Obs.Local.MaxLogs)
-		observability.AddLogWriter(processLogs)
 		a.tokenMetrics = append(a.tokenMetrics, processTokenMetrics{})
 		a.memoryMetrics = append(a.memoryMetrics, processMemoryMetrics{})
-		a.traceMetrics = append(a.traceMetrics, processTraceMetrics{})
-		a.logMetrics = append(a.logMetrics, processLogs)
 	} else {
 		memory.ConfigureLocalTelemetry(memory.LocalTelemetryConfig{Enabled: false})
 	}

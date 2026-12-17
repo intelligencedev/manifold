@@ -964,3 +964,7 @@ func newChatEngineBuilderTestApp(t *testing.T) *app {
 		},
 	}
 }
+
+func containsString(values []string, want string) bool {
+	return slices.Contains(values, want)
+}

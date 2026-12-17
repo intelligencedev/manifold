@@ -139,8 +139,6 @@ type app struct {
 	publicURL            string
 	tokenMetrics         []tokenMetricsProvider
 	memoryMetrics        []memoryMetricsProvider
-	traceMetrics         []traceMetricsProvider
-	logMetrics           []logMetricsProvider
 	transitService       *transitdomain.Service
 	ragService           *ragservice.Service
 	pulseRuntime         *pulseRuntime

@@ -70,9 +70,6 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 
 	mux.HandleFunc("/api/metrics/tokens", a.metricsTokensHandler())
 	mux.HandleFunc("/api/metrics/memory", a.metricsMemoryHandler())
-	mux.HandleFunc("/api/metrics/traces", a.metricsTracesHandler())
-	mux.HandleFunc("/api/metrics/logs", a.metricsLogsHandler())
-	mux.HandleFunc("/api/metrics/logs/detail", a.metricsLogDetailHandler())
 	mux.HandleFunc("/api/observability/memory", a.memoryObservabilityHandler())
 	mux.HandleFunc("/api/observability/memory/", a.memoryObservabilityHandler())
 	// Agentd configuration (GET + POST/PUT/PATCH)

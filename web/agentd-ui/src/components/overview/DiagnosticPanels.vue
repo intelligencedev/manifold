@@ -1,5 +1,9 @@
 <template>
-  <section data-panel="diagnostics" class="halo-surface flex flex-col gap-3">
+  <section
+    ref="root"
+    data-panel="diagnostics"
+    class="halo-surface flex flex-col gap-3"
+  >
     <h2 class="font-semibold">Diagnostics</h2>
     <p v-if="snapshot" class="text-sm tabular-nums">
       {{ snapshot.persistent ? "Local history" : "Memory only" }} ·
@@ -26,6 +30,7 @@
         :key="item"
         type="button"
         :aria-expanded="panel === item"
+        :data-toggle="item"
         class="halo-focus text-accent"
         @click="toggle(item)"
       >
@@ -93,6 +98,15 @@ const panel = ref<Panel | null>(null);
 function toggle(value: Panel) {
   panel.value = panel.value === value ? null : value;
 }
+const root = ref<HTMLElement>();
+/** Opens one list from another panel and moves focus to its toggle. */
+function show(value: Panel) {
+  panel.value = value;
+  root.value
+    ?.querySelector<HTMLButtonElement>(`[data-toggle="${value}"]`)
+    ?.focus();
+}
+defineExpose({ show });
 const { data: specialists, isPending: pending } = useQuery({
   queryKey: ["specialists"],
   queryFn: listSpecialists,

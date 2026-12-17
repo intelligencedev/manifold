@@ -16,7 +16,7 @@
     </p>
     <div
       v-else-if="table"
-      class="overflow-auto"
+      class="max-h-60 overflow-auto"
       tabindex="0"
       :aria-label="title + ' data'"
       role="region"

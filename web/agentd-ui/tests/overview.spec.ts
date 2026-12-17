@@ -231,6 +231,89 @@ describe("Overview", () => {
     vi.mocked(fetchEvents).mockImplementation(async () => pageFixture());
   });
 
+  it("ranks advisory items and keeps current health apart from history", async () => {
+    const snapshot = snapshotFixture();
+    snapshot.dropped = 4;
+    snapshot.pendingInputs = 1;
+    snapshot.queue = { queued: 0, running: 0, waiting: 2 };
+    snapshot.attempts = {
+      ended: 9,
+      success: 6,
+      failed: 2,
+      timeout: 1,
+      cancelled: 0,
+    };
+    snapshot.host = {
+      sampledAt: "2026-12-13T23:59:59Z",
+      heapBytes: 1,
+      goroutines: 1,
+      lastGCPauseSeconds: null,
+      residentBytes: null,
+      profileFreeBytes: 512 * 2 ** 20,
+    };
+    snapshot.lifecycle = {
+      starts: 3,
+      launches: { ended: 3, success: 2, failed: 1, timeout: 0, cancelled: 0 },
+      startup: { samples: 2, medianSeconds: 1, p95Seconds: null },
+      shows: 0,
+      hides: 0,
+      handoffs: 0,
+      trayFailures: 1,
+      sleeps: 0,
+      wakes: 0,
+      shutdownsStarted: 0,
+    };
+    vi.mocked(fetchOverview).mockResolvedValueOnce(snapshot);
+    const wrapper = mount(OverviewView);
+    await flushPromises();
+    const items = wrapper
+      .findAll("[data-attention]")
+      .map((item) => item.attributes("data-attention"));
+    expect(items).toEqual([
+      "collection",
+      "launch",
+      "disk",
+      "failed",
+      "timeout",
+      "provider",
+      "input",
+      "waiting",
+      "tray",
+    ]);
+    const attention = wrapper.get('[data-panel="attention"]');
+    expect(attention.text()).toContain("3 provider requests failed");
+    expect(attention.text()).toContain("512 MiB free");
+    expect(wrapper.get('[data-testid="collection-health"]').text()).toBe(
+      "Now: Collection interrupted",
+    );
+    await attention.get('[data-attention="provider"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[aria-label="Traces"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("keeps the attention space and reports healthy recording when all clear", async () => {
+    const snapshot = snapshotFixture();
+    snapshot.runs = {
+      ended: 3,
+      success: 3,
+      failed: 0,
+      timeout: 0,
+      cancelled: 0,
+    };
+    vi.mocked(fetchOverview).mockResolvedValueOnce(snapshot);
+    const wrapper = mount(OverviewView);
+    await flushPromises();
+    expect(wrapper.findAll("[data-attention]")).toHaveLength(0);
+    expect(wrapper.get('[data-panel="attention"]').text()).toContain(
+      "No issues in recorded activity.",
+    );
+    expect(wrapper.get('[data-testid="collection-health"]').text()).toBe(
+      "Now: Recording locally",
+    );
+    wrapper.unmount();
+  });
+
   it("distinguishes failed requests from a measured zero", async () => {
     vi.mocked(fetchOverview).mockRejectedValueOnce(new Error("offline"));
     vi.mocked(fetchEvents).mockRejectedValue(new Error("offline"));

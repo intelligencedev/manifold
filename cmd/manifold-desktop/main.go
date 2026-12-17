@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -36,6 +37,11 @@ func main() {
 		os.Exit(code)
 	}
 	if err := run(); err != nil {
+		if errors.Is(err, errRetiredOption) {
+			// A fixed message with no input in it: say what to do instead.
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 		zlog.Error().Str("event", startupFailureEvent(err)).Msg("Desktop startup failed")
 		os.Exit(1)
 	}

@@ -197,6 +197,12 @@ func applicationMenu(emit desktop.EventEmitter, show, quit func()) *application.
 	viewMenu := menu.AddSubmenu("View")
 	add(viewMenu, "Command Palette…", "CmdOrCtrl+K", commandPaletteEvent)
 	add(viewMenu, "Toggle Sidebar", "CmdOrCtrl+OptionOrAlt+S", toggleSidebarEvent)
+	// Text zoom for reading and accessibility. The layout reflows because
+	// the webview's CSS width shrinks as magnification grows.
+	viewMenu.AddSeparator()
+	viewMenu.AddRole(application.ResetZoom)
+	viewMenu.AddRole(application.ZoomIn)
+	viewMenu.AddRole(application.ZoomOut)
 
 	goMenu := menu.AddSubmenu("Go")
 	add(goMenu, "Chat", "CmdOrCtrl+1", navigateEvent, "/chat")

@@ -1,7 +1,6 @@
 import { fetchCurrentUser, type CurrentUser } from "@/api/account";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { ComponentPublicInstance } from "vue";
-import axios from "axios";
 import { useQuery } from "@tanstack/vue-query";
 import { useRoute } from "vue-router";
 import { fetchAgentdSettings, listTeams, listSpecialists } from "@/api/client";
@@ -29,12 +28,12 @@ import { useChatComposer } from "./useChatComposer";
 import { useChatSkillSelection } from "@/composables/chat/useChatSkillSelection";
 import { useChatTranscript } from "./useChatTranscript";
 import { useContextInspector } from "./useContextInspector";
+import { useChatSessionSettings } from "./useChatSessionSettings";
 import {
   useBodyScrollLock,
   usePulseSessionRefresh,
   useTimedDismiss,
 } from "./useChatPageLifecycle";
-import { useTtsStore } from "@/stores/tts";
 import { writeClipboardText } from "@/lib/desktopClipboard";
 
 export function useChatViewController() {
@@ -192,36 +191,14 @@ export function useChatViewController() {
   const activeSummaryEvent = computed(() => chat.activeSummaryEvent);
   const activeThoughtSummaries = computed(() => chat.activeThoughtSummaries);
 
-  // --- Memory / command policy state ---
-  const memorySettingsSavingBySession = ref<Record<string, boolean>>({});
-  const commandPolicyDisablePending = ref(false);
-  const commandPolicyDisableError = ref("");
-  const activeMemorySettingsSaving = computed(() => {
-    const sessionId = activeSessionId.value;
-    return Boolean(sessionId && memorySettingsSavingBySession.value[sessionId]);
+  // --- Per-conversation toggles ---
+  const settings = useChatSessionSettings({
+    chat,
+    activeSessionId,
+    activeSession,
+    isStreaming,
   });
-  const commandPolicyAllowAllActive = computed(() =>
-    Boolean(activeSession.value?.commandPolicyAllowAll),
-  );
-  const memoryEnabled = computed(
-    () =>
-      activeSession.value?.memoryEnabled ??
-      Boolean(
-        activeSession.value?.evolvingMemoryEnabled &&
-        activeSession.value?.beliefMemoryEnabled,
-      ),
-  );
-  const zeroMemEnabled = computed(() =>
-    Boolean(activeSession.value?.zeroMemEnabled),
-  );
-  const ttsStore = useTtsStore();
-  const ttsEnabled = computed(() =>
-    ttsStore.isEnabledForSession(activeSessionId.value),
-  );
-  const ttsNotice = computed(() =>
-    ttsStore.engineStatus === "error" ? ttsStore.statusLabel : "",
-  );
-  const ttsStatusTitle = "Speak assistant replies in this conversation";
+  const { memoryEnabled } = settings;
 
   // Every unanswered request across the conversation, oldest first. Parallel
   // tool calls can block on several at once, so the dock works through them as
@@ -431,7 +408,6 @@ export function useChatViewController() {
 
   watch(activeSessionId, (sessionId) => {
     contextInspector.close();
-    commandPolicyDisableError.value = "";
     if (sessionId) {
       void chat.loadMessagesFromServer(sessionId);
     }
@@ -459,81 +435,6 @@ export function useChatViewController() {
   useBodyScrollLock(isBrowser);
 
   // --- Remaining actions ---
-  function httpStatus(error: unknown): number | null {
-    if (axios.isAxiosError(error)) {
-      return error.response?.status ?? null;
-    }
-    return null;
-  }
-
-  async function setSessionMemorySetting(event: Event) {
-    const sessionId = activeSessionId.value;
-    const checked = Boolean((event.target as HTMLInputElement | null)?.checked);
-    if (!sessionId || isStreaming.value) return;
-    memorySettingsSavingBySession.value = {
-      ...memorySettingsSavingBySession.value,
-      [sessionId]: true,
-    };
-    try {
-      await chat.updateSessionMemorySettings(sessionId, {
-        memoryEnabled: checked,
-      });
-    } catch (error) {
-      console.warn("Failed to persist chat memory settings:", error);
-    } finally {
-      const { [sessionId]: _removed, ...rest } =
-        memorySettingsSavingBySession.value;
-      memorySettingsSavingBySession.value = rest;
-    }
-  }
-
-  async function setSessionZeroMemSetting(event: Event) {
-    const sessionId = activeSessionId.value;
-    const checked = Boolean((event.target as HTMLInputElement | null)?.checked);
-    if (!sessionId || isStreaming.value) return;
-    memorySettingsSavingBySession.value = {
-      ...memorySettingsSavingBySession.value,
-      [sessionId]: true,
-    };
-    try {
-      await chat.updateSessionMemorySettings(sessionId, {
-        zeroMemEnabled: checked,
-      });
-    } catch (error) {
-      console.warn("Failed to persist chat Zero-Mem settings:", error);
-    } finally {
-      const { [sessionId]: _removed, ...rest } =
-        memorySettingsSavingBySession.value;
-      memorySettingsSavingBySession.value = rest;
-    }
-  }
-
-  async function setSessionTtsSetting(event: Event) {
-    const sessionId = activeSessionId.value;
-    const checked = Boolean((event.target as HTMLInputElement | null)?.checked);
-    if (!sessionId) return;
-    try {
-      await ttsStore.setSessionEnabled(sessionId, checked);
-    } catch (error) {
-      console.warn("Failed to enable chat TTS:", error);
-    }
-  }
-
-  async function disableSessionCommandPolicyAllowAll() {
-    const sessionId = activeSessionId.value;
-    if (!sessionId || commandPolicyDisablePending.value) return;
-    commandPolicyDisablePending.value = true;
-    commandPolicyDisableError.value = "";
-    try {
-      await chat.updateSessionCommandPolicyAllowAll(sessionId, false);
-    } catch (error) {
-      console.warn("Failed to disable session command policy override:", error);
-      commandPolicyDisableError.value = "Could not disable command override.";
-    } finally {
-      commandPolicyDisablePending.value = false;
-    }
-  }
-
   async function exportSession(sessionId: string) {
     const session = sessions.value.find((s) => s.id === sessionId);
     if (!session) return;
@@ -641,15 +542,15 @@ export function useChatViewController() {
     selectedProjectId: selectedProjectId.value,
     setSelectedProjectId,
     memoryEnabled: memoryEnabled.value,
-    zeroMemEnabled: zeroMemEnabled.value,
-    activeMemorySettingsSaving: activeMemorySettingsSaving.value,
+    zeroMemEnabled: settings.zeroMemEnabled.value,
+    activeMemorySettingsSaving: settings.activeMemorySettingsSaving.value,
     isStreaming: isStreaming.value,
-    setSessionMemorySetting,
-    setSessionZeroMemSetting,
-    ttsEnabled: ttsEnabled.value,
-    ttsNotice: ttsNotice.value,
-    ttsStatusTitle,
-    setSessionTtsSetting,
+    setSessionMemorySetting: settings.setSessionMemorySetting,
+    setSessionZeroMemSetting: settings.setSessionZeroMemSetting,
+    ttsEnabled: settings.ttsEnabled.value,
+    ttsNotice: settings.ttsNotice.value,
+    ttsStatusTitle: settings.ttsStatusTitle,
+    setSessionTtsSetting: settings.setSessionTtsSetting,
   }));
 
   const timelinePanel = computed(() => ({
@@ -770,11 +671,12 @@ export function useChatViewController() {
     stopRecording: voiceRecording.stopRecording,
     imagePrompt: imagePrompt.value,
     setImagePromptValue: composerActions.setImagePromptValue,
-    commandPolicyAllowAllActive: commandPolicyAllowAllActive.value,
-    commandPolicyDisablePending: commandPolicyDisablePending.value,
-    commandPolicyDisableError: commandPolicyDisableError.value,
+    commandPolicyAllowAllActive: settings.commandPolicyAllowAllActive.value,
+    commandPolicyDisablePending: settings.commandPolicyDisablePending.value,
+    commandPolicyDisableError: settings.commandPolicyDisableError.value,
     openCommandPolicyAllowAllDialog: modalsState.openAllowAllDialog,
-    disableSessionCommandPolicyAllowAll,
+    disableSessionCommandPolicyAllowAll:
+      settings.disableSessionCommandPolicyAllowAll,
     sendCurrentPrompt: composerActions.sendCurrentPrompt,
     stopStreaming: composerActions.stopStreaming,
     isStreaming: isStreaming.value,

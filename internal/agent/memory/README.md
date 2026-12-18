@@ -243,8 +243,7 @@ Important notes:
   `memory.llmClients.magmaConsolidation` can override the main LLM client for
   memory jobs.
 - Legacy `evolvingMemory:`, `beliefMemory:`, and `magma:` blocks still exist,
-  but `config.yaml.example` marks `evolvingMemory` as deprecated in favor of
-  `memory.evolving`.
+  but `evolvingMemory` is deprecated in favor of `memory.evolving`.
 - Chat transcript summarization is configured separately through the chat memory
   manager settings.
 

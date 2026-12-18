@@ -7,9 +7,8 @@ package gym
 
 import "time"
 
-// Knob tags name the configuration paths a scenario exercises. They mirror
-// config.yaml.example so Tier 2 / Phase 3 can map gym results back onto the
-// real startup configuration.
+// Knob tags name the configuration paths a scenario exercises, so Tier 2 /
+// Phase 3 can map gym results back onto the real startup configuration.
 const (
 	KnobMemMaxTokensPerPrompt = "memory.retrieval.maxTokensPerPrompt"
 	KnobMemTimeoutMs          = "memory.retrieval.timeoutMs"
@@ -98,8 +97,8 @@ type Knobs struct {
 	ReactorConfidenceDropDelta float64
 }
 
-// DefaultKnobs mirrors the shipped config.yaml.example defaults so the gym
-// baseline matches what a stock deployment would run.
+// DefaultKnobs is the gym baseline: the memory defaults a stock profile runs
+// with.
 func DefaultKnobs() Knobs {
 	return Knobs{
 		MaxTokensPerPrompt: 2200,

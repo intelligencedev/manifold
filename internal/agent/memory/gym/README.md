@@ -17,7 +17,7 @@ permutations directly via the `Knobs` struct, whose fields map 1:1 onto
 ## Layout
 
 - `knobs.go` — injectable subset of `memory.*` / `archaeology.*` config;
-  `DefaultKnobs()` mirrors `config.yaml.example`; `Knobs.Values()` reports the
+  `DefaultKnobs()` holds the default memory settings; `Knobs.Values()` reports the
   exact config-path → value map embedded in every result.
 - `scenario.go` — scenario schema: seeded state, probe steps, ground-truth
   expectations, and the knob tags each scenario exercises.

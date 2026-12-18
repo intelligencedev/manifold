@@ -8,7 +8,7 @@ import (
 )
 
 // TestSuiteGroundTruth runs every scenario under the baseline knob set
-// (config.yaml.example defaults plus per-scenario pinned overrides) and
+// (the default memory settings plus per-scenario pinned overrides) and
 // requires every deterministic check to pass. Set MEMORY_GYM_RESULTS to a
 // file path to also persist the machine-readable suite result for Phase 2.
 func TestSuiteGroundTruth(t *testing.T) {

@@ -131,3 +131,64 @@ test("switches protocols, uses a named secret, and displays provider errors", as
   await page.getByLabel("Protocol", { exact: true }).selectOption("systemone");
   await expect(page.getByLabel("API key secret")).toHaveValue("");
 });
+
+test("preselects the secret saved with the default endpoint and drops it elsewhere", async ({
+  page,
+}) => {
+  const endpoint = "https://hosted.example/v1/decisions";
+  await page.route("**/api/decisions/defaults", (route) =>
+    route.fulfill({
+      json: [
+        {
+          protocol: "openai",
+          label: "OpenAI",
+          endpoint,
+          model: "hosted-model",
+          apiKeySecret: "openai-key",
+        },
+        {
+          protocol: "systemone",
+          label: "Local d3",
+          endpoint: "http://127.0.0.1:8899/v1/systemone",
+          model: "vllm-sr/d3-mini",
+        },
+      ],
+    }),
+  );
+  await page.goto("/decisions");
+  const secret = page.getByLabel("API key secret");
+  const url = page.getByLabel("Decision endpoint");
+  await expect(secret).toHaveValue("openai-key");
+  await url.fill("https://other.example/v1/decisions");
+  await expect(secret).toHaveValue("");
+  await url.fill(endpoint);
+  await expect(secret).toHaveValue("openai-key");
+  await page.getByLabel("Protocol", { exact: true }).selectOption("systemone");
+  await expect(secret).toHaveValue("");
+});
+
+test("saves an API key secret with the Decisions defaults", async ({
+  page,
+}) => {
+  const decisions = {
+    endpoint: "https://hosted.example/v1/decisions",
+    model: "hosted-model",
+    apiKeySecret: "",
+  };
+  let saved: unknown;
+  await page.route("**/api/config/agentd", (route) => {
+    if (route.request().method() !== "GET")
+      saved = route.request().postDataJSON().configPatch;
+    return route.fulfill({
+      json: { settingsRevision: 1, serverConfig: { decisions } },
+    });
+  });
+  await page.goto("/settings?section=decisions");
+  await page
+    .getByLabel(/Named secret for Api Key Secret/i)
+    .selectOption("openai-key");
+  await page.getByRole("button", { name: "Save Decisions" }).click();
+  await expect
+    .poll(() => saved)
+    .toEqual({ decisions: { ...decisions, apiKeySecret: "openai-key" } });
+});

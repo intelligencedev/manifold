@@ -71,6 +71,7 @@ type zeroMemService struct {
 
 type liveDecisionEvaluator struct {
 	defaults    func() config.DecisionsConfig
+	apiKey      func(ctx context.Context, name string) (string, error)
 	judgments   *judgment.Service
 	cfg         config.ZeroMemConfig
 	fallback    zeromem.JudgmentEvaluator
@@ -93,7 +94,14 @@ func (e liveDecisionEvaluator) Evaluate(ctx context.Context, state any, question
 	if _, err := decisionURL(d.Endpoint, protocol); err != nil {
 		return judgment.Response{}, err
 	}
-	return e.judgments.Evaluate(ctx, judgment.Destination{Endpoint: d.Endpoint, Protocol: protocol, Model: d.Model, Timeout: time.Duration(e.cfg.TimeoutMs) * time.Millisecond, Retries: e.cfg.MaxRetries}, state, questions)
+	key := ""
+	if d.APIKeySecret != "" {
+		var err error
+		if key, err = e.apiKey(ctx, d.APIKeySecret); err != nil {
+			return judgment.Response{}, err
+		}
+	}
+	return e.judgments.Evaluate(ctx, judgment.Destination{Endpoint: d.Endpoint, Protocol: protocol, Model: d.Model, APIKey: key, Timeout: time.Duration(e.cfg.TimeoutMs) * time.Millisecond, Retries: e.cfg.MaxRetries}, state, questions)
 }
 
 func (a *app) newZeroMemService(chat persist.ChatStore, embedCfg config.EmbeddingConfig, semanticCfg config.ZeroMemConfig) *zeroMemService {
@@ -132,7 +140,7 @@ func (a *app) newZeroMemService(chat persist.ChatStore, embedCfg config.Embeddin
 			if err == nil {
 				fallback = jevClient
 			}
-			jevClient = liveDecisionEvaluator{defaults: a.decisionDefaults, judgments: &a.memoryJudgments, cfg: semanticCfg, fallback: fallback, fallbackErr: err}
+			jevClient = liveDecisionEvaluator{defaults: a.decisionDefaults, apiKey: a.decisionAPIKey, judgments: &a.memoryJudgments, cfg: semanticCfg, fallback: fallback, fallbackErr: err}
 			err = nil
 		}
 		if err != nil {
@@ -156,7 +164,7 @@ func (a *app) newZeroMemService(chat persist.ChatStore, embedCfg config.Embeddin
 		semanticCfg:      selectorCfg,
 		semanticProvider: strings.TrimSpace(semanticCfg.Provider),
 		selector:         selector,
-		relevance:        liveDecisionEvaluator{defaults: a.decisionDefaults, judgments: &a.memoryJudgments, cfg: semanticCfg},
+		relevance:        liveDecisionEvaluator{defaults: a.decisionDefaults, apiKey: a.decisionAPIKey, judgments: &a.memoryJudgments, cfg: semanticCfg},
 		indexes:          map[int64]*zeromem.Index{},
 		syncDone:         map[int64]chan struct{}{},
 		syncErr:          map[int64]bool{},

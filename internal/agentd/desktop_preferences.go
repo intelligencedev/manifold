@@ -25,6 +25,7 @@ func desktopEditAllowed(w http.ResponseWriter, r *http.Request, singleUser bool,
 
 func validDecisions(d config.DecisionsConfig) bool {
 	return len(d.Endpoint) <= 2048 && len(d.Model) <= 512 && d.Endpoint == strings.TrimSpace(d.Endpoint) && d.Model == strings.TrimSpace(d.Model) &&
+		len(d.APIKeySecret) <= 256 && d.APIKeySecret == strings.TrimSpace(d.APIKeySecret) && strings.IndexFunc(d.APIKeySecret, unicode.IsControl) < 0 &&
 		!strings.ContainsAny(d.Endpoint, "?#") && strings.IndexFunc(d.Model, unicode.IsControl) < 0 && validateDecisionDefaults(d) == nil
 }
 
@@ -47,9 +48,15 @@ func (a *app) saveDesktopDecisions(w http.ResponseWriter, patch map[string]any, 
 	fields, _ := patch["decisions"].(map[string]any)
 	endpoint, okEndpoint := fields["endpoint"].(string)
 	model, okModel := fields["model"].(string)
-	d := config.DecisionsConfig{Endpoint: strings.TrimSpace(endpoint), Model: strings.TrimSpace(model)}
-	if len(patch) != 1 || len(fields) != 2 || !okEndpoint || !okModel || !validDecisions(d) {
-		writeError(w, http.StatusBadRequest, errors.New("Check the decision endpoint and model, or clear both to reset."))
+	want := 2
+	secret, okSecret := "", true
+	if value, present := fields["apiKeySecret"]; present {
+		want++
+		secret, okSecret = value.(string)
+	}
+	d := config.DecisionsConfig{Endpoint: strings.TrimSpace(endpoint), Model: strings.TrimSpace(model), APIKeySecret: strings.TrimSpace(secret)}
+	if len(patch) != 1 || len(fields) != want || !okEndpoint || !okModel || !okSecret || !validDecisions(d) {
+		writeError(w, http.StatusBadRequest, errors.New("Check the decision endpoint, model and API key secret, or clear all three to reset."))
 		return
 	}
 	if a.commitDesktopEdit(w, revision, func(doc *settingsDocument) { doc.Decisions = &d }) {

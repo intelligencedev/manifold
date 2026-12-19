@@ -50,7 +50,7 @@ func (a *app) startShadowWrites(ctx context.Context, store memory.EvolvingMemory
 	var service judgment.Service
 	workerCtx, cancel := context.WithCancel(ctx)
 	w := &shadowWriteWorker{queues: queues, cancel: cancel, done: make(chan struct{}), allowedEndpoints: slices.Clone(allowedEndpoints)}
-	classifier := shadowClassifier{defaults: a.decisionDefaults, service: &service, allowedEndpoints: w.allowedEndpoints}
+	classifier := shadowClassifier{defaults: a.decisionDefaults, apiKey: a.decisionAPIKey, service: &service, allowedEndpoints: w.allowedEndpoints}
 	w.classify = classifier.classify
 	a.shadowWrites = w
 	go w.run(workerCtx)

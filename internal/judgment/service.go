@@ -7,11 +7,11 @@ import (
 	"time"
 )
 
-// Destination identifies one live configuration, including its retry and deadline policy.
+// Destination identifies one live configuration, including its credential, retry and deadline policy.
 type Destination struct {
-	Endpoint, Protocol, Model string
-	Timeout                   time.Duration
-	Retries                   int
+	Endpoint, Protocol, Model, APIKey string
+	Timeout                           time.Duration
+	Retries                           int
 }
 type destinationClient struct {
 	client   *Client
@@ -32,7 +32,7 @@ func (s *Service) Evaluate(ctx context.Context, d Destination, state any, questi
 	}
 	s.mu.Lock()
 	if s.entry == nil || d != s.current {
-		client, err := NewDecisions(d.Endpoint, d.Protocol, d.Model, d.Timeout, d.Retries)
+		client, err := NewDecisions(d.Endpoint, d.Protocol, d.Model, d.APIKey, d.Timeout, d.Retries)
 		if err != nil {
 			s.mu.Unlock()
 			return Response{}, err

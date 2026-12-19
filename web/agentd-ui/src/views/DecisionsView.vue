@@ -63,6 +63,12 @@
             class="mt-1.5 block w-full rounded-3 border border-border bg-input px-3 py-2 text-sm text-foreground"
           >
             <option value="">None</option>
+            <option
+              v-if="secret && !secrets?.some((s) => s.name === secret)"
+              :value="secret"
+            >
+              {{ secret }} (unavailable)
+            </option>
             <option v-for="s in secrets" :key="s.name" :value="s.name">
               {{ s.name }}
             </option>
@@ -461,10 +467,20 @@ function selectProtocol() {
   const preset = defaults.value?.find((d) => d.protocol === protocol.value);
   endpoint.value = preset?.endpoint ?? "";
   model.value = preset?.model ?? "";
-  secret.value = ""; // Do not carry a provider credential to a different endpoint.
+  secret.value = savedSecret();
+}
+// Never carry a credential to a different endpoint. Only the endpoint it was
+// saved with in Settings selects it.
+function savedSecret() {
+  const url = endpoint.value.trim();
+  return (
+    defaults.value?.find(
+      (d) => d.protocol === protocol.value && d.endpoint === url,
+    )?.apiKeySecret ?? ""
+  );
 }
 watch(endpoint, () => {
-  secret.value = "";
+  secret.value = savedSecret();
 });
 function loadExample() {
   const preset =

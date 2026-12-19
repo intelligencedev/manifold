@@ -3,6 +3,7 @@ package agentd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -285,4 +286,44 @@ func TestShadowEvaluationGuards(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestShadowClassifierCredential(t *testing.T) {
+	t.Parallel()
+	const remote = "https://example.org/v1/systemone"
+	for _, available := range []bool{true, false} {
+		var keys []string
+		c := shadowClassifier{
+			defaults: func() config.DecisionsConfig {
+				return config.DecisionsConfig{Endpoint: remote, Model: "fixture", APIKeySecret: "hosted"}
+			},
+			apiKey: func(_ context.Context, name string) (string, error) {
+				require.Equal(t, "hosted", name)
+				if !available {
+					return "", errors.New("unavailable")
+				}
+				return "private-key", nil
+			},
+			service: destinationRecorder{next: shadowAnswerFunc(func(map[string]judgment.Answer) {}), keys: &keys}, allowedEndpoints: []string{remote},
+		}
+		result, err := c.classify(t.Context(), &databases.ShadowWriteJob{Task: "synthetic marker"})
+		if !available {
+			require.Error(t, err)
+			require.Empty(t, keys)
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, []string{"private-key"}, keys)
+		require.NotContains(t, string(result), "private-key")
+	}
+}
+
+type destinationRecorder struct {
+	next shadowEvaluator
+	keys *[]string
+}
+
+func (d destinationRecorder) Evaluate(ctx context.Context, dest judgment.Destination, state any, questions map[string]judgment.Question) (judgment.Response, error) {
+	*d.keys = append(*d.keys, dest.APIKey)
+	return d.next.Evaluate(ctx, dest, state, questions)
 }

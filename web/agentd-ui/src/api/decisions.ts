@@ -6,6 +6,8 @@ export interface DecisionEndpoint {
   label: string;
   endpoint: string;
   model: string;
+  /** Name of the stored secret saved with this endpoint. */
+  apiKeySecret?: string;
 }
 export interface DecisionRun {
   protocol: DecisionProtocol;

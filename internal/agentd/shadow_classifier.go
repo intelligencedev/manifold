@@ -18,6 +18,7 @@ import (
 
 type shadowClassifier struct {
 	defaults         func() config.DecisionsConfig
+	apiKey           func(ctx context.Context, name string) (string, error)
 	service          shadowEvaluator
 	allowedEndpoints []string
 }
@@ -43,7 +44,13 @@ func (c shadowClassifier) classify(ctx context.Context, job *databases.ShadowWri
 	if !strings.EqualFold(u.Hostname(), "localhost") && !ip.IsLoopback() && !ip.IsPrivate() && !slices.Contains(c.allowedEndpoints, d.Endpoint) {
 		return nil, errors.New("destination has no shadow egress opt-in")
 	}
-	dest := judgment.Destination{Endpoint: d.Endpoint, Protocol: protocol, Model: d.Model, Timeout: shadowWriteTimeout}
+	key := ""
+	if d.APIKeySecret != "" {
+		if key, err = c.apiKey(ctx, d.APIKeySecret); err != nil {
+			return nil, err
+		}
+	}
+	dest := judgment.Destination{Endpoint: d.Endpoint, Protocol: protocol, Model: d.Model, APIKey: key, Timeout: shadowWriteTimeout}
 	classify := classifyShadowWrite
 	if len(job.Feedback) > 0 {
 		classify = classifyFeedback

@@ -2376,7 +2376,7 @@ const sectionDescriptions: Record<SectionKey, string> = {
   databases: "Primary, search, vector, and graph database connection settings.",
   runtime: "Harness, tokenization, evaluation, and agent-runtime controls.",
   browser: "Manage Chrome, isolated browsing and Safari for your chats.",
-  decisions: "Default endpoint and model for decision requests.",
+  decisions: "Default endpoint, model and API key for decision requests.",
   integrations: "Messaging and speech configuration.",
   mcp: "Manage Model Context Protocol servers and connections.",
 };
@@ -2516,7 +2516,7 @@ const decisionConfigGroups: ConfigGroup[] = [
     key: "decisions",
     title: "Decisions",
     description:
-      "Use a full endpoint ending in /v1/systemone or /v1/decisions. A run or study can override these defaults.",
+      "Use a full endpoint ending in /v1/systemone or /v1/decisions. If the provider needs a key, store it under Secrets and select it here. A run can override these defaults.",
   },
 ];
 const integrationConfigGroups: ConfigGroup[] = [

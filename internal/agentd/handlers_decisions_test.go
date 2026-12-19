@@ -241,3 +241,49 @@ func TestDecisionSettingsApplyToRunningApp(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1.0, result.Answers["check"].Noul)
 }
+
+func TestDecisionSavedSecret(t *testing.T) {
+	var auth []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		io.WriteString(w, `{"model":"hosted","answers":{"check":{"type":"noul","noul":1}}}`)
+	}))
+	defer upstream.Close()
+	endpoint := upstream.URL + "/v1/systemone"
+	d := config.DecisionsConfig{Endpoint: endpoint, Model: "hosted", APIKeySecret: "decision-key"}
+	a := &app{cfg: &config.Config{Decisions: d}, namedSecretsStore: newTestSecretsStore(t, "decision-key", "first-key")}
+	questions := map[string]judgment.Question{"check": judgment.Noul("check?")}
+	evaluator := liveDecisionEvaluator{defaults: a.decisionDefaults, apiKey: a.decisionAPIKey, judgments: &a.memoryJudgments, cfg: config.ZeroMemConfig{TimeoutMs: 1000}}
+	run := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		a.decisionRunHandler()(w, httptest.NewRequest(http.MethodPost, "/api/decisions/run", strings.NewReader(body)))
+		return w
+	}
+
+	// Memory features and runs against the saved endpoint send the saved key.
+	_, err := evaluator.Evaluate(t.Context(), "sample", questions)
+	require.NoError(t, err)
+	require.Equal(t, 200, run(`{"payload":{"questions":{}}}`).Code)
+	// A caller that names an endpoint gets no implicit credential.
+	require.Equal(t, 200, run(`{"endpoint":"`+endpoint+`","payload":{"questions":{}}}`).Code)
+	// A rotated key applies to the next request.
+	a.namedSecretsStore = newTestSecretsStore(t, "decision-key", "second-key")
+	_, err = evaluator.Evaluate(t.Context(), "sample", questions)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bearer first-key", "Bearer first-key", "", "Bearer second-key"}, auth)
+
+	// Presets name the secret without revealing it.
+	raw, err := json.Marshal(a.decisionPresets())
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"apiKeySecret":"decision-key"`)
+	require.NotContains(t, string(raw), "second-key")
+	require.Empty(t, a.decisionPresets()[1].APIKeySecret)
+
+	// An unavailable secret never falls back to an unauthenticated request.
+	a.namedSecretsStore = newTestSecretsStore(t, "other", "value")
+	_, err = evaluator.Evaluate(t.Context(), "sample", questions)
+	require.ErrorContains(t, err, "decision-key")
+	require.Equal(t, 400, run(`{"payload":{"questions":{}}}`).Code)
+	require.Len(t, auth, 4)
+	require.Error(t, validateDecisionDefaults(config.DecisionsConfig{APIKeySecret: "decision-key"}))
+}

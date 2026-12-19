@@ -31,7 +31,7 @@ func TestDecisionsConfiguredEndpoint(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			c, err := NewDecisions(server.URL, protocol, "selected", time.Second, 0)
+			c, err := NewDecisions(server.URL, protocol, "selected", "", time.Second, 0)
 			require.NoError(t, err)
 			res, err := c.Evaluate(t.Context(), "test", map[string]Question{"check": Noul("Is it true?"), "choice": Choice("Allow?", map[string]string{"yes": "allow"}), "score": Score("Rank", []string{"low", "high"})})
 			require.NoError(t, err)

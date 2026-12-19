@@ -80,6 +80,16 @@ func TestDesktopDecisionRevision(t *testing.T) {
 	require.Equal(t, config.DecisionsConfig{}, a.decisionDefaults())
 	require.NoError(t, fresh.restore(&cfg))
 	require.Equal(t, config.DecisionsConfig{}, cfg.Decisions)
+
+	withSecret := strings.NewReplacer(`"settingsRevision":0`, `"settingsRevision":2`, `"model":"sample"`, `"model":"sample","apiKeySecret":"hosted-key"`).Replace(save)
+	send(strings.Replace(withSecret, `"hosted-key"`, "7", 1), 400)
+	send(strings.Replace(withSecret, "hosted-key", "bad\\nname", 1), 400)
+	send(strings.Replace(withSecret, "apiKeySecret", "apiKey", 1), 400)
+	require.Contains(t, send(withSecret, 200), `"apiKeySecret":"hosted-key"`)
+	want.APIKeySecret = "hosted-key"
+	require.Equal(t, want, a.decisionDefaults())
+	require.NoError(t, fresh.restore(&cfg))
+	require.Equal(t, want, cfg.Decisions)
 }
 
 func TestDesktopPromptRevision(t *testing.T) {

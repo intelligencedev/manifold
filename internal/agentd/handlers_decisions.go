@@ -20,6 +20,8 @@ type decisionEndpoint struct {
 	Label    string `json:"label"`
 	Endpoint string `json:"endpoint"`
 	Model    string `json:"model"`
+	// APIKeySecret is the name of the stored secret, never its value.
+	APIKeySecret string `json:"apiKeySecret,omitempty"`
 }
 
 func (a *app) decisionDefaultsHandler() http.HandlerFunc {
@@ -64,11 +66,27 @@ func (a *app) decisionPresets() []decisionEndpoint {
 	}
 	if value := strings.TrimSpace(d.Endpoint); value != "" {
 		presets[0].Endpoint = value
+		presets[0].APIKeySecret = strings.TrimSpace(d.APIKeySecret)
 	}
 	if value := strings.TrimSpace(d.Model); value != "" {
 		presets[0].Model = value
 	}
 	return presets
+}
+
+// decisionAPIKey reads the named secret on each call so a rotated key applies
+// without a restart. A selected secret that cannot be read is an error, so the
+// request is never sent without its credential.
+func (a *app) decisionAPIKey(ctx context.Context, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", nil
+	}
+	key, ok := a.namedSecretValue(ctx, systemUserID, name)
+	if !ok {
+		return "", fmt.Errorf("decisions API key secret %q is unavailable", name)
+	}
+	return key, nil
 }
 
 func decisionProtocol(endpoint string) string {
@@ -92,6 +110,9 @@ func (a *app) decisionPreset(protocol, endpoint string) decisionEndpoint {
 func validateDecisionDefaults(d config.DecisionsConfig) error {
 	endpoint, model := strings.TrimSpace(d.Endpoint), strings.TrimSpace(d.Model)
 	if endpoint == "" && model == "" {
+		if strings.TrimSpace(d.APIKeySecret) != "" {
+			return fmt.Errorf("set the decision endpoint and model that use this API key secret")
+		}
 		return nil
 	}
 	if endpoint == "" || model == "" {
@@ -167,6 +188,11 @@ func (a *app) decisionRunHandler() http.HandlerFunc {
 		}
 		if input.Endpoint == "" {
 			input.Endpoint = preset.Endpoint
+			// The saved credential belongs to the saved endpoint only. A caller
+			// that names an endpoint also chooses whether to send a key.
+			if input.APIKeySecret == "" {
+				input.APIKeySecret = preset.APIKeySecret
+			}
 		}
 		endpoint, err := decisionURL(input.Endpoint, input.Protocol)
 		if err != nil {

@@ -6,19 +6,25 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	jev "github.com/stumble/jev-go"
 )
 
 // NewDecisions creates a judgment client for a validated Manifold Decisions endpoint.
-func NewDecisions(endpoint, protocol, model string, timeout time.Duration, retries int) (*Client, error) {
+// An empty apiKey sends no Authorization header.
+func NewDecisions(endpoint, protocol, model, apiKey string, timeout time.Duration, retries int) (*Client, error) {
 	if endpoint == "" || model == "" || (protocol != "openai" && protocol != "systemone") {
 		return nil, fmt.Errorf("decisions endpoint, model and protocol are required")
+	}
+	if strings.ContainsAny(apiKey, "\r\n") {
+		return nil, fmt.Errorf("decisions API key must not contain newlines")
 	}
 	transport := &openRouterClient{
 		baseURL:    endpoint,
 		model:      model,
+		apiKey:     apiKey,
 		timeout:    timeout,
 		maxRetries: retries,
 		protocol:   protocol,

@@ -503,6 +503,9 @@ type ProjectsConfig struct {
 type DecisionsConfig struct {
 	Endpoint string `yaml:"endpoint" json:"endpoint"`
 	Model    string `yaml:"model" json:"model"`
+	// APIKeySecret names a NamedSecret holding the Bearer token for Endpoint.
+	// Self-hosted models usually need none.
+	APIKeySecret string `yaml:"apiKeySecret" json:"apiKeySecret"`
 }
 
 // TTSConfig holds text-to-speech specific configuration.

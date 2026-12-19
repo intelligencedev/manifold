@@ -34,15 +34,24 @@ func TestTransitToolsStayWithTheCaller(t *testing.T) {
 	require.Contains(t, created, `"createdBy":0`)
 	require.Contains(t, call(mine, "transit_get", `{"keys":["plan/release"]}`), "ship on friday")
 	require.Contains(t, call(mine, "transit_search", `{"query":"friday"}`), "ship on friday")
-	require.NotContains(t, call(mine, "transit_discover", `{"query":"Release"}`), `"value":`, "discovery returns metadata, not the record")
+	require.NotContains(t, call(mine, "transit_search", `{"query":"Release","include_value":false}`), `"value":`, "include_value=false returns metadata only")
+	require.NotContains(t, call(mine, "transit_discover", `{"query":"Release"}`), `"value":`, "legacy transit_discover remains callable")
 	require.Contains(t, call(mine, "transit_list_keys", `{"prefix":"plan/"}`), "plan/release")
 	require.NotContains(t, call(mine, "transit_list_keys", `{"prefix":"plan/"}`), "notes/a")
 
 	require.Contains(t, call(mine, "transit_update", `{"keyName":"plan/release","value":"ship on monday","ifVersion":1}`), `"version":2`)
 	require.Contains(t, call(mine, "transit_update", `{"keyName":"plan/release","value":"lost","ifVersion":1}`), `"ok":false`, "a stale writer is refused")
-	recent := call(mine, "transit_list_recent", `{"limit":1}`)
+	recent := call(mine, "transit_list_keys", `{"limit":1,"sort":"updated_at"}`)
 	require.Contains(t, recent, "plan/release")
 	require.NotContains(t, recent, "notes/a")
+	require.Contains(t, call(mine, "transit_list_keys", `{"sort":"newest"}`), "invalid sort")
+	require.Contains(t, call(mine, "transit_search", `{"query":"monday"}`), `"value":`, "values are included by default")
+	legacyRecent := call(mine, "transit_list_recent", `{"limit":1}`)
+	require.Contains(t, legacyRecent, "plan/release")
+
+	require.ElementsMatch(t, []string{
+		"transit_create", "transit_get", "transit_update", "transit_delete", "transit_search", "transit_list_keys",
+	}, tools.SchemaNames(reg))
 
 	require.Contains(t, call(mine, "transit_get", `{"keys":["plan/release"]}`), "ship on monday")
 	require.JSONEq(t, `{"ok":true}`, call(mine, "transit_delete", `{"keys":["plan/release"]}`))

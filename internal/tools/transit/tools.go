@@ -3,6 +3,7 @@ package transit
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	transitdomain "manifold/internal/transit"
 )
@@ -53,6 +54,9 @@ func (t *discoverTool) Name() string   { return "transit_discover" }
 func (t *listKeysTool) Name() string   { return "transit_list_keys" }
 func (t *listRecentTool) Name() string { return "transit_list_recent" }
 
+func (t *discoverTool) HiddenFromSchemas() bool   { return true }
+func (t *listRecentTool) HiddenFromSchemas() bool { return true }
+
 func (t *createTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
@@ -62,17 +66,18 @@ func (t *createTool) JSONSchema() map[string]any {
 			"required": []string{"items"},
 			"properties": map[string]any{
 				"items": map[string]any{
-					"type": "array",
+					"type":        "array",
+					"description": "Batch of records to create.",
 					"items": map[string]any{
 						"type":     "object",
 						"required": []string{"keyName", "description", "value"},
 						"properties": map[string]any{
 							"keyName":     keyNameSchema,
-							"description": map[string]any{"type": "string"},
-							"value":       map[string]any{"type": "string"},
-							"base64":      map[string]any{"type": "boolean"},
-							"embed":       map[string]any{"type": "boolean"},
-							"embedSource": map[string]any{"type": "string", "enum": []any{"value", "description"}},
+							"description": map[string]any{"type": "string", "description": "Short human-readable summary of what this record stores."},
+							"value":       map[string]any{"type": "string", "description": "Record payload (plain text, JSON, or base64 when base64=true)."},
+							"base64":      map[string]any{"type": "boolean", "description": "Store value as base64-encoded binary data."},
+							"embed":       map[string]any{"type": "boolean", "description": "Generate a vector embedding for semantic search."},
+							"embedSource": map[string]any{"type": "string", "enum": []any{"value", "description"}, "description": "Field to embed when embed=true (value or description)."},
 						},
 					},
 				},
@@ -89,7 +94,7 @@ func (t *getTool) JSONSchema() map[string]any {
 			"type":     "object",
 			"required": []string{"keys"},
 			"properties": map[string]any{
-				"keys": map[string]any{"type": "array", "items": keyNameSchema},
+				"keys": map[string]any{"type": "array", "description": "One or more Transit keys to fetch.", "items": keyNameSchema},
 			},
 		},
 	}
@@ -104,11 +109,11 @@ func (t *updateTool) JSONSchema() map[string]any {
 			"required": []string{"keyName", "value"},
 			"properties": map[string]any{
 				"keyName":     keyNameSchema,
-				"value":       map[string]any{"type": "string"},
-				"base64":      map[string]any{"type": "boolean"},
-				"embed":       map[string]any{"type": "boolean"},
-				"embedSource": map[string]any{"type": "string", "enum": []any{"value", "description"}},
-				"ifVersion":   map[string]any{"type": "integer"},
+				"value":       map[string]any{"type": "string", "description": "New record payload (plain text, JSON, or base64 when base64=true)."},
+				"base64":      map[string]any{"type": "boolean", "description": "Interpret value as base64-encoded binary data."},
+				"embed":       map[string]any{"type": "boolean", "description": "Refresh the vector embedding for semantic search."},
+				"embedSource": map[string]any{"type": "string", "enum": []any{"value", "description"}, "description": "Field to embed when embed=true (value or description)."},
+				"ifVersion":   map[string]any{"type": "integer", "description": "Optional optimistic concurrency check; fails if the stored version differs."},
 			},
 		},
 	}
@@ -122,14 +127,28 @@ func (t *deleteTool) JSONSchema() map[string]any {
 			"type":     "object",
 			"required": []string{"keys"},
 			"properties": map[string]any{
-				"keys": map[string]any{"type": "array", "items": keyNameSchema},
+				"keys": map[string]any{"type": "array", "description": "One or more Transit keys to delete.", "items": keyNameSchema},
 			},
 		},
 	}
 }
 
 func (t *searchTool) JSONSchema() map[string]any {
-	return searchSchema(t.Name(), "Search Transit shared memory and return full records.")
+	return map[string]any{
+		"name":        t.Name(),
+		"description": "Search Transit shared memory. Returns full records by default, or metadata only when include_value=false (replaces transit_discover).",
+		"parameters": map[string]any{
+			"type":     "object",
+			"required": []string{"query"},
+			"properties": map[string]any{
+				"query":         map[string]any{"type": "string", "description": "Text or semantic query to search for."},
+				"prefix":        map[string]any{"type": "string", "description": "Optional key prefix filter (e.g. project/demo/)."},
+				"limit":         map[string]any{"type": "integer", "description": "Maximum number of hits to return."},
+				"withinDays":    map[string]any{"type": "integer", "description": "Optional recency window in days."},
+				"include_value": map[string]any{"type": "boolean", "description": "Include full record values (default true). Set false for metadata-only discovery."},
+			},
+		},
+	}
 }
 
 func (t *discoverTool) JSONSchema() map[string]any {
@@ -137,7 +156,18 @@ func (t *discoverTool) JSONSchema() map[string]any {
 }
 
 func (t *listKeysTool) JSONSchema() map[string]any {
-	return listSchema(t.Name(), "List Transit keys, optionally filtered by prefix.")
+	return map[string]any{
+		"name":        t.Name(),
+		"description": "List Transit keys, optionally filtered by prefix. Ordered by key by default, or by update time when sort=\"updated_at\" (replaces transit_list_recent).",
+		"parameters": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"prefix": map[string]any{"type": "string", "description": "Optional key prefix filter (e.g. project/demo/)."},
+				"limit":  map[string]any{"type": "integer", "description": "Maximum number of keys to return."},
+				"sort":   map[string]any{"type": "string", "enum": []any{"key", "updated_at"}, "description": "Sort order: \"key\" (default) or \"updated_at\" (most recently updated first)."},
+			},
+		},
+	}
 }
 
 func (t *listRecentTool) JSONSchema() map[string]any {
@@ -152,10 +182,10 @@ func searchSchema(name, description string) map[string]any {
 			"type":     "object",
 			"required": []string{"query"},
 			"properties": map[string]any{
-				"query":      map[string]any{"type": "string"},
-				"prefix":     map[string]any{"type": "string"},
-				"limit":      map[string]any{"type": "integer"},
-				"withinDays": map[string]any{"type": "integer"},
+				"query":      map[string]any{"type": "string", "description": "Text or semantic query to search for."},
+				"prefix":     map[string]any{"type": "string", "description": "Optional key prefix filter."},
+				"limit":      map[string]any{"type": "integer", "description": "Maximum number of hits to return."},
+				"withinDays": map[string]any{"type": "integer", "description": "Optional recency window in days."},
 			},
 		},
 	}
@@ -168,8 +198,8 @@ func listSchema(name, description string) map[string]any {
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"prefix": map[string]any{"type": "string"},
-				"limit":  map[string]any{"type": "integer"},
+				"prefix": map[string]any{"type": "string", "description": "Optional key prefix filter."},
+				"limit":  map[string]any{"type": "integer", "description": "Maximum number of keys to return."},
 			},
 		},
 	}
@@ -219,11 +249,17 @@ func (t *deleteTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 }
 
 func (t *searchTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args transitdomain.SearchRequest
+	var args struct {
+		transitdomain.SearchRequest
+		IncludeValue *bool `json:"include_value"`
+	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return nil, err
 	}
-	return t.service.SearchMemories(ctx, currentTenantID(ctx), args)
+	if args.IncludeValue != nil && !*args.IncludeValue {
+		return t.service.DiscoverMemories(ctx, currentTenantID(ctx), args.SearchRequest)
+	}
+	return t.service.SearchMemories(ctx, currentTenantID(ctx), args.SearchRequest)
 }
 
 func (t *discoverTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -235,11 +271,21 @@ func (t *discoverTool) Call(ctx context.Context, raw json.RawMessage) (any, erro
 }
 
 func (t *listKeysTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args transitdomain.ListRequest
+	var args struct {
+		transitdomain.ListRequest
+		Sort string `json:"sort"`
+	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return nil, err
 	}
-	return t.service.ListKeys(ctx, currentTenantID(ctx), args)
+	switch args.Sort {
+	case "", "key":
+		return t.service.ListKeys(ctx, currentTenantID(ctx), args.ListRequest)
+	case "updated_at":
+		return t.service.ListRecent(ctx, currentTenantID(ctx), args.ListRequest)
+	default:
+		return nil, fmt.Errorf("invalid sort %q: use \"key\" or \"updated_at\"", args.Sort)
+	}
 }
 
 func (t *listRecentTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {

@@ -85,6 +85,17 @@ type ToolAliasProvider interface {
 	Aliases() []string
 }
 
+// HiddenTool is implemented by legacy tools kept callable for backwards
+// compatibility without emitting duplicate schemas to models or search indices.
+type HiddenTool interface {
+	HiddenFromSchemas() bool
+}
+
+func isHiddenTool(t Tool) bool {
+	h, ok := t.(HiddenTool)
+	return ok && h.HiddenFromSchemas()
+}
+
 // ToolNameResolver maps a tool name or legacy alias to its canonical name.
 type ToolNameResolver interface {
 	ResolveToolName(name string) string
@@ -108,7 +119,7 @@ type ToolLookup interface {
 }
 
 // LookupTool returns the tool that owns name, whether as its canonical name or
-// as a legacy alias.
+// as a legacy alias. Hidden tools are included.
 func LookupTool(reg Registry, name string) (Tool, bool) {
 	if lookup, ok := reg.(ToolLookup); ok {
 		return lookup.LookupTool(name)
@@ -374,6 +385,9 @@ func (r *defaultRegistry) Schemas() []llm.ToolSchema {
 	out := make([]llm.ToolSchema, 0, n)
 	for _, item := range snapshot {
 		name, t := item.name, item.tool
+		if isHiddenTool(t) {
+			continue
+		}
 		schema := EnsureToolSchemaTitle(t.JSONSchema(), name)
 		out = append(out, llm.ToolSchema{
 			Name:        name,

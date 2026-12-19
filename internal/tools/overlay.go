@@ -104,7 +104,7 @@ func (r *overlayRegistry) Schemas() []llm.ToolSchema {
 		out = append(out, schema)
 	}
 	for _, name := range r.order {
-		if !known[name] {
+		if !known[name] && !isHiddenTool(r.extra[name]) {
 			out = append(out, overlaySchema(name, r.extra[name]))
 		}
 	}

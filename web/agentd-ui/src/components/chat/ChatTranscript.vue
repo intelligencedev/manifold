@@ -6,7 +6,7 @@
     @click="model.handleMarkdownClick"
   >
     <div
-      class="chat-content-column flex min-h-full flex-1 flex-col space-y-3 px-4 py-3 pb-2 xl:px-5"
+      class="chat-content-column flex min-h-full flex-1 flex-col space-y-3 px-4 py-5 pb-2 xl:px-5"
     >
       <div
         v-if="model.hasOlderMessages || model.olderMessagesLoading"
@@ -48,15 +48,13 @@
           :class="[
             'relative min-w-0',
             message.role === 'user'
-              ? 'user-message-card ml-auto max-w-[66%] rounded-lg border px-3.5 py-2.5'
-              : 'assistant-message-card py-1 pr-6',
+              ? 'user-message-card ml-auto w-fit max-w-[92%] sm:max-w-[80%] rounded-2xl rounded-br-md border px-3.5 py-2.5'
+              : 'assistant-message-card space-y-2 py-1 pr-6',
           ]"
         >
           <header class="flex flex-wrap items-center gap-2">
             <template v-if="message.role === 'assistant'">
-              <span
-                class="rounded-sm border border-accent/30 bg-accent/10 px-2 py-[3px] font-mono text-[11px] text-accent"
-              >
+              <span class="text-sm font-semibold text-foreground">
                 {{ model.agentNameFor(message) }}
               </span>
               <ContextInspectorButton
@@ -64,20 +62,12 @@
                 @click="model.inspectContext(message.id)"
               />
             </template>
-            <span
-              v-else
-              class="rounded-sm border border-[rgb(var(--line-strong))] bg-surface-muted px-2 py-[3px] font-mono text-[11px] text-muted-foreground"
-            >
+            <span v-else class="sr-only">
               {{ model.labelForRole(message.role) }}
             </span>
             <span
               v-if="model.shouldShowResponseTimer(message)"
-              class="inline-flex items-center gap-1 rounded-sm border px-2 py-[3px] font-mono text-[11px] tabular-nums"
-              :class="
-                message.streaming
-                  ? 'border-live/30 bg-live/10 text-live'
-                  : 'border-border bg-surface-muted text-faint-foreground'
-              "
+              class="text-xs tabular-nums text-subtle-foreground"
               :title="
                 message.streaming ? 'Response time (running)' : 'Response time'
               "
@@ -86,10 +76,33 @@
             </span>
             <span
               v-if="message.streaming"
-              class="flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.08em] text-live"
+              class="flex items-center gap-1 text-xs text-live"
             >
-              <span class="halo-pulse h-1.5 w-1.5 rounded-full bg-live"></span>
-              Streaming
+              <span
+                class="h-1.5 w-1.5 rounded-full bg-live"
+                :class="{ 'halo-pulse': !runIsSuspended(message) }"
+              ></span>
+              <span
+                data-testid="run-state"
+                :title="runStateDetail(message) || undefined"
+              >
+                {{ runStateLabel(message) }}
+              </span>
+            </span>
+            <span
+              v-if="runStalledForMs(message, nowMs) > 0"
+              data-testid="run-stalled"
+              class="flex items-center gap-1 text-xs font-medium text-warning"
+              title="Time since the run last produced output or finished a tool"
+            >
+              No progress for {{ formatIdle(runStalledForMs(message, nowMs)) }}
+              <button
+                type="button"
+                class="rounded-4 px-1.5 py-0.5 underline transition hover:text-accent"
+                @click="model.stopRun()"
+              >
+                Stop
+              </button>
             </span>
             <span
               v-if="message.streaming && model.activeSummaryEvent"
@@ -109,88 +122,85 @@
               </button>
             </span>
             <span
-              v-if="message.error"
+              v-if="message.error && !message.runFailure"
               class="rounded bg-danger px-2 py-0.5 text-[11px] font-semibold text-danger-foreground"
             >
               {{ message.error }}
             </span>
           </header>
 
-          <div
-            class="mt-3 space-y-3 break-words text-sm leading-relaxed text-foreground"
+          <section
+            v-if="message.runFailure && message.error"
+            data-testid="run-recovery"
+            role="status"
+            class="space-y-2 rounded-4 border border-warning/50 bg-warning/10 px-3 py-2 text-sm text-foreground"
           >
-            <div
-              v-if="model.hasDelegatedActivityForMessage(message.id)"
-              class="parallel-activity-redirect"
-            >
-              Delegated specialist activity is shown in the participant list.
+            <p class="font-semibold">
+              {{
+                message.runFailure.code === "recovery_exhausted"
+                  ? "Recovery exhausted"
+                  : "Output limit reached"
+              }}
+            </p>
+            <p class="text-[13px] leading-snug">
+              {{ runFailureText(message.error) }}
+            </p>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                v-if="model.canResumeDurableRun(message)"
+                type="button"
+                class="rounded-4 border border-border px-2 py-1 font-medium transition hover:text-accent"
+                @click="model.resumeDurableRun(message)"
+              >
+                Resume
+              </button>
+              <RouterLink
+                v-if="suggestsOtherModel(message)"
+                :to="{ name: 'settings' }"
+                class="rounded-4 border border-border px-2 py-1 font-medium transition hover:text-accent"
+              >
+                Change model or reasoning effort
+              </RouterLink>
             </div>
+          </section>
 
-            <div
+          <div
+            class="space-y-3 break-words text-[15px] leading-relaxed text-foreground"
+          >
+            <button
+              v-if="model.hasDelegatedActivityForMessage(message.id)"
+              type="button"
+              class="text-xs font-medium text-accent focus-visible:shadow-outline"
+              @click="$emit('inspect')"
+            >
+              View specialist activity ›
+            </button>
+            <details
+              :key="String(message.streaming)"
               v-if="model.shouldShowDirectActivity(message)"
               class="direct-activity-wrapper direct-activity-wrapper--sticky"
             >
-              <Transition name="activity-pill">
-                <button
-                  v-if="model.isActivityCollapsed(message.id)"
-                  type="button"
-                  class="direct-activity-pill"
-                  @click="model.expandActivity(message.id)"
-                >
-                  <span class="direct-activity-pill-dot"></span>
-                  <span class="direct-activity-pill-label"
-                    >{{ model.agentNameFor(message) }} activity</span
-                  >
-                  <span class="direct-activity-pill-chevron">›</span>
-                </button>
-              </Transition>
-
-              <Transition
-                @before-enter="model.drawerBeforeEnter"
-                @enter="model.drawerEnter"
-                @after-enter="model.drawerAfterEnter"
-                @before-leave="model.drawerBeforeLeave"
-                @leave="model.drawerLeave"
+              <summary
+                class="cursor-pointer text-xs font-medium text-subtle-foreground focus-visible:shadow-outline"
               >
+                {{ model.agentNameFor(message) }} activity
+              </summary>
+              <div
+                v-if="model.shouldShowDirectThought(message)"
+                class="direct-activity mt-2"
+              >
+                <span class="direct-activity-label">Thought summary</span>
                 <div
-                  v-if="!model.isActivityCollapsed(message.id)"
-                  class="direct-activity"
-                >
-                  <div class="direct-activity-header">
-                    <span class="direct-activity-label"
-                      >{{ model.agentNameFor(message) }} activity</span
-                    >
-                    <button
-                      v-if="!message.streaming"
-                      type="button"
-                      class="direct-activity-collapse-btn"
-                      title="Collapse"
-                      @click="model.collapseActivity(message.id)"
-                    >
-                      collapse ›
-                    </button>
-                    <span v-else class="direct-activity-streaming-dot"></span>
-                  </div>
-                  <div class="direct-activity-body">
-                    <div
-                      v-if="model.shouldShowDirectThought(message)"
-                      class="direct-activity-thought"
-                    >
-                      <span class="direct-activity-label">Thought summary</span>
-                      <div
-                        class="chat-markdown direct-activity-summary"
-                        v-html="
-                          model.renderMarkdownOrHtml(
-                            message.activityThoughtSummary || '',
-                            message.streaming,
-                          )
-                        "
-                      ></div>
-                    </div>
-                  </div>
-                </div>
-              </Transition>
-            </div>
+                  class="chat-markdown direct-activity-summary"
+                  v-html="
+                    model.renderMarkdownOrHtml(
+                      message.activityThoughtSummary || '',
+                      message.streaming,
+                    )
+                  "
+                ></div>
+              </div>
+            </details>
 
             <div
               v-if="toolCallGroupsForMessage(message).length"
@@ -212,6 +222,11 @@
                       aria-hidden="true"
                     ></span>
                     {{ group.tools.length }} tools used
+                    <span
+                      v-if="message.streaming"
+                      class="truncate text-foreground"
+                      >{{ group.tools.at(-1)?.title }}</span
+                    >
                   </summary>
                   <div class="tool-call-group-list">
                     <details
@@ -374,9 +389,24 @@
             <!-- Approval prompts are not rendered here. They live in the
                  docked approval bar above the composer so they stay visible
                  wherever the transcript is scrolled. -->
+            <ChatResponseText
+              v-if="message.role === 'assistant'"
+              :data-response-id="message.id"
+              :text="responseTextForMessage(message)"
+              :streaming="!!message.streaming"
+              :immediate="
+                !!(
+                  message.error ||
+                  message.stopped ||
+                  message.interrupted ||
+                  model.rawHtml
+                )
+              "
+              :render="model.renderMarkdownOrHtml"
+              @progress="model.followResponse"
+            />
             <div
-              v-if="responseTextForMessage(message)"
-              :data-response-id="message.role === 'assistant' ? message.id : undefined"
+              v-else-if="responseTextForMessage(message)"
               class="chat-markdown response-text-part"
               :class="{ 'is-streaming': message.streaming }"
               v-html="
@@ -522,7 +552,7 @@
 
   <button
     type="button"
-    class="absolute bottom-20 right-8 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border border-border/60 bg-surface/95 text-subtle-foreground shadow-1 transition-all duration-150 hover:border-accent/50 hover:text-accent focus-visible:shadow-outline"
+    class="absolute bottom-40 right-8 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border border-border/60 bg-surface/95 text-subtle-foreground shadow-1 transition-all duration-150 hover:border-accent/50 hover:text-accent focus-visible:shadow-outline"
     :class="
       model.showScrollToBottom
         ? 'pointer-events-auto translate-y-0 opacity-100'
@@ -537,7 +567,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { RouterLink } from "vue-router";
+import {
+  formatIdle,
+  runStalledForMs,
+  runStateDetail,
+  runStateLabel,
+  suggestsOtherModel,
+} from "@/lib/chat/runStatus";
+import type { ChatMessage } from "@/types/chat";
+import ChatResponseText from "./ChatResponseText.vue";
 import ContextInspectorButton from "@/components/chat/ContextInspectorButton.vue";
 import SkillStatePanel from "@/components/chat/SkillStatePanel.vue";
 import SolarCopyIcon from "@/components/icons/SolarCopy.vue";
@@ -550,9 +590,32 @@ import {
   responseTextForMessage,
   toolCallGroupsForMessage,
 } from "@/lib/chat/responseParts";
+defineEmits<{ inspect: [] }>();
 const props = defineProps<{
   model: ChatTranscriptModel;
 }>();
+
+// A coarse clock for stall text; the response timer keeps its own.
+const nowMs = ref(Date.now());
+let stallClock: ReturnType<typeof setInterval> | undefined;
+onMounted(() => {
+  stallClock = setInterval(() => {
+    nowMs.value = Date.now();
+  }, 1000);
+});
+onBeforeUnmount(() => {
+  if (stallClock) clearInterval(stallClock);
+});
+
+function runIsSuspended(message: ChatMessage) {
+  const phase = message.runStatus?.phase;
+  return phase === "paused_sleep" || phase === "reclaimed";
+}
+
+/** The server prefixes stored failures; the panel has its own heading. */
+function runFailureText(text: string) {
+  return text.replace(/^\(error\)\s*/, "");
+}
 
 const messagesPaneEl = computed({
   get: () => null,

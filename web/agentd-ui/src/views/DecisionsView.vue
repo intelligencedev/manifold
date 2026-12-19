@@ -1,20 +1,14 @@
 <template>
   <section class="native-view flex h-full min-h-0 flex-col overflow-hidden">
-    <header
-      class="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4"
-    >
-      <div>
-        <p
-          class="font-mono text-[10px] uppercase tracking-[0.16em] text-subtle-foreground"
-        >
-          Model lab
-        </p>
-        <h1 class="mt-1 text-2xl font-semibold">Decisions</h1>
-        <p class="mt-1 text-sm text-muted-foreground">
-          Turn the same input into choices, probabilities, and scores.
-        </p>
-      </div>
+    <header class="workspace-toolbar">
+      <h1 class="text-base font-semibold">Decisions</h1>
       <div class="flex items-center gap-2">
+        <AppButton
+          size="sm"
+          :aria-expanded="previewOpen"
+          @click="previewOpen = !previewOpen"
+          >Request preview</AppButton
+        >
         <AppButton v-if="running" variant="ghost" @click="cancelRun"
           >Cancel</AppButton
         >
@@ -97,16 +91,6 @@
               : "Could not load secrets. Local endpoints can still run without credentials."
           }}
         </p>
-      </div>
-
-      <div
-        class="mb-4 flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-subtle-foreground"
-        aria-label="Decision workflow"
-      >
-        <span>01 Input</span><span aria-hidden="true">→</span
-        ><span>02 Questions</span><span aria-hidden="true">→</span
-        ><span>03 Model decision</span><span aria-hidden="true">→</span
-        ><span>04 Application data</span>
       </div>
 
       <div class="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
@@ -236,6 +220,7 @@
 
         <div class="min-w-0 space-y-4 xl:sticky xl:top-0">
           <div
+            v-show="previewOpen"
             class="overflow-hidden rounded-3 border border-border bg-surface"
           >
             <div
@@ -431,6 +416,7 @@ import {
   type DecisionMedia,
 } from "@/lib/decisions";
 
+const previewOpen = ref(true);
 const protocol = ref<DecisionProtocol>("systemone");
 const endpoint = ref("");
 const model = ref("");
@@ -443,7 +429,11 @@ const error = ref("");
 const copied = ref(false);
 const readingMedia = ref(false);
 const fileInput = ref<HTMLInputElement>();
-const { data: defaults, isError: defaultsError, isFetchedAfterMount } = useQuery({
+const {
+  data: defaults,
+  isError: defaultsError,
+  isFetchedAfterMount,
+} = useQuery({
   queryKey: ["decision-defaults"],
   queryFn: getDecisionDefaults,
   retry: false,

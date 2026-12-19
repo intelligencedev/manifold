@@ -547,6 +547,8 @@ export function useChatViewController() {
   }));
 
   const transcript = computed(() => ({
+    followResponse: scroll.scrollMessagesToBottom,
+    rawHtml: renderMode.value === "html",
     hasOlderMessages: hasOlderMessages.value,
     olderMessagesLoading: olderMessagesLoading.value,
     olderMessagesError: olderMessagesError.value,
@@ -599,6 +601,7 @@ export function useChatViewController() {
     openImageModal: modalsState.openImageModal,
     canResumeDurableRun: composerActions.canResumeDurableRun,
     resumeDurableRun: composerActions.resumeDurableRun,
+    stopRun: composerActions.stopStreaming,
     copiedMessageId: composerActions.copiedMessageId.value,
     copyMessage: composerActions.copyMessage,
     regenerateAssistant: composerActions.regenerateAssistant,

@@ -74,6 +74,21 @@ function settingsNavButton(wrapper: ReturnType<typeof mount>, label: string) {
 }
 
 describe("SettingsView", () => {
+  it("filters sections and restores navigation without changing the selected section", async () => {
+    const wrapper = mount(SettingsView);
+    await flushPromises();
+    const search = wrapper.get('input[aria-label="Search settings"]');
+    await search.setValue("sandbox");
+    expect(wrapper.findAll("aside nav button")).toHaveLength(1);
+    await search.trigger("keydown", { key: "Enter" });
+    await search.trigger("keydown", { key: "Escape" });
+    expect(settingsNavButton(wrapper, "General").exists()).toBe(true);
+    expect(
+      settingsNavButton(wrapper, "Timeouts & Safety").attributes("aria-current"),
+    ).toBe("page");
+    wrapper.unmount();
+  });
+
   it("lets the operator choose the next-start sandbox mode while reporting the running one", async () => {
     vi.mocked(fetchAgentdSettings).mockResolvedValueOnce({
       sandboxMode: "off",

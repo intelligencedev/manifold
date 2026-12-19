@@ -35,6 +35,9 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
   const agentdSuccess = ref("");
   const ttsStore = useTtsStore();
   let saved = normalizeAgentdSettings();
+  const hasDraftChanges = computed(
+    () => Object.keys(draftChanges(saved, agentdSettings.value)).length > 0,
+  );
   let disposed = false;
   onScopeDispose(() => {
     disposed = true;
@@ -267,6 +270,7 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
   }
 
   return {
+    hasDraftChanges,
     agentdSettings,
     agentdLoading,
     agentdSaving,

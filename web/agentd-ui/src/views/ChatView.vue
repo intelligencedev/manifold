@@ -9,13 +9,42 @@
     <section
       ref="grid"
       class="chat-grid grid h-full min-h-0 min-w-0 flex-1 gap-0 overflow-hidden"
-      :class="{ 'with-terminal': terminalOpen }"
-      :style="{ '--terminal-width': terminalWidth + '%' }"
+      :class="{
+        'with-terminal': terminalOpen,
+        'with-inspector': inspectorOpen && !terminalOpen,
+      }"
+      :style="{
+        '--terminal-width': terminalWidth + '%',
+        '--inspector-width': inspectorWidth + '%',
+      }"
     >
       <section
         class="chat-pane relative flex h-full min-h-0 flex-col overflow-hidden"
       >
         <ChatHeaderPanel :model="headerPanel">
+          <template #actions>
+            <AppButton
+              size="xs"
+              variant="ghost"
+              :aria-expanded="showTimeline"
+              @click="timelineOverride = !showTimeline"
+            >
+              Timeline
+              <span
+                v-if="timelinePanel.cockpitTimelineLanes.length"
+                class="text-subtle-foreground"
+                >{{ timelinePanel.cockpitTimelineLanes.length }}</span
+              >
+            </AppButton>
+            <AppButton
+              size="xs"
+              :pressed="inspectorOpen && !terminalOpen"
+              :aria-expanded="inspectorOpen && !terminalOpen"
+              @click="toggleInspector"
+            >
+              Run details
+            </AppButton>
+          </template>
           <template #terminal>
             <ChatBrowserControls
               v-if="headerPanel.activeSession"
@@ -38,13 +67,17 @@
             </button>
           </template>
         </ChatHeaderPanel>
-        <ChatTimelinePanel :model="timelinePanel" />
-        <ChatTranscript :model="transcript" />
+        <ChatTimelinePanel v-show="showTimeline" :model="timelinePanel" />
+        <ChatTranscript @inspect="openInspector" :model="transcript" />
         <ChatApprovalDock
           :pending="transcript.pendingInputRequests"
           :model="transcript"
         />
-        <ChatComposerPanel :model="composerPanel" />
+        <ChatComposerPanel
+          :context-percent="sessionPanel.cockpitContextPercent"
+          :context-label="sessionPanel.cockpitContextLabel"
+          :model="composerPanel"
+        />
         <ContextInspectorDrawer
           :open="contextInspector.open.value"
           :loading="contextInspector.loading.value"
@@ -58,24 +91,26 @@
         />
       </section>
 
+      <div
+        v-if="terminalOpen || inspectorOpen"
+        class="terminal-divider"
+        :class="{ 'inspector-divider': !terminalOpen }"
+        role="separator"
+        tabindex="0"
+        :aria-label="terminalOpen ? 'Terminal pane width' : 'Run details width'"
+        :aria-controls="terminalOpen ? 'chat-terminal' : 'chat-inspector'"
+        aria-orientation="vertical"
+        :aria-valuenow="panelWidth"
+        :aria-valuemin="terminalOpen ? 25 : 20"
+        :aria-valuemax="terminalOpen ? 62 : 45"
+        @pointerdown="startResize"
+        @pointermove="resize"
+        @pointerup="finishResize"
+        @pointercancel="finishResize"
+        @keydown.left.prevent="setWidth(panelWidth + 2)"
+        @keydown.right.prevent="setWidth(panelWidth - 2)"
+      />
       <template v-if="terminalOpen">
-        <div
-          class="terminal-divider"
-          role="separator"
-          tabindex="0"
-          aria-label="Terminal pane width"
-          aria-controls="chat-terminal"
-          aria-orientation="vertical"
-          :aria-valuenow="terminalWidth"
-          :aria-valuemin="25"
-          :aria-valuemax="62"
-          @pointerdown="startResize"
-          @pointermove="resize"
-          @pointerup="finishResize"
-          @pointercancel="finishResize"
-          @keydown.left.prevent="setWidth(terminalWidth + 2)"
-          @keydown.right.prevent="setWidth(terminalWidth - 2)"
-        />
         <ChatTerminalDock
           v-if="hasTerminal && headerPanel.activeSession"
           :key="headerPanel.activeSession.id"
@@ -85,7 +120,13 @@
           @attach="attachSelection"
         />
       </template>
-      <ChatParticipantsPanel v-else :model="participantsPanel" />
+      <ChatParticipantsPanel
+        v-else
+        v-show="inspectorOpen"
+        id="chat-inspector"
+        :model="participantsPanel"
+        @close="inspectorOpen = false"
+      />
     </section>
 
     <ChatModals :model="modals" />
@@ -93,7 +134,8 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, ref, watch } from "vue";
+import AppButton from "@/components/ui/AppButton.vue";
+import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { isDesktop } from "@/lib/native";
 import "highlight.js/styles/github-dark-dimmed.css";
 import "@/components/chat/chat.css";
@@ -114,6 +156,16 @@ const ChatTerminalDock = defineAsyncComponent(
 );
 const hasTerminal = isDesktop();
 const terminalOpen = ref(false);
+const inspectorOpen = ref(window.innerWidth > 1320);
+const timelineOverride = ref<boolean>();
+function openInspector() {
+  terminalOpen.value = false;
+  inspectorOpen.value = true;
+}
+function toggleInspector() {
+  if (terminalOpen.value) openInspector();
+  else inspectorOpen.value = !inspectorOpen.value;
+}
 const grid = ref<HTMLElement>();
 const widthKey = "manifold.chat.terminalWidth";
 const storedWidth = Number(localStorage.getItem(widthKey));
@@ -121,7 +173,15 @@ const terminalWidth = ref(
   storedWidth >= 25 && storedWidth <= 62 ? storedWidth : 40,
 );
 
+const inspectorWidth = ref(27);
+const panelWidth = computed(() =>
+  terminalOpen.value ? terminalWidth.value : inspectorWidth.value,
+);
 function setWidth(percent: number) {
+  if (!terminalOpen.value) {
+    inspectorWidth.value = Math.round(Math.max(20, Math.min(45, percent)));
+    return;
+  }
   terminalWidth.value = Math.round(Math.max(25, Math.min(62, percent)));
   localStorage.setItem(widthKey, String(terminalWidth.value));
 }
@@ -155,6 +215,18 @@ const {
   participantsPanel,
   modals,
 } = useChatViewController();
+const showTimeline = computed(
+  () =>
+    timelineOverride.value ??
+    timelinePanel.value.cockpitTimelineLanes.length > 1,
+);
+watch(
+  () => headerPanel.value.activeSession?.id,
+  (_, previous) => {
+    if (previous) timelineOverride.value = undefined;
+  },
+);
+
 watch(
   [
     () => headerPanel.value.activeSession?.id,

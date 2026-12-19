@@ -13,6 +13,7 @@
       :class="collapsed ? 'justify-center' : 'gap-2 px-3'"
     >
       <img
+        v-if="!collapsed"
         :src="logoUrl"
         alt=""
         class="h-5 w-5 shrink-0 rounded-sm object-contain"
@@ -40,15 +41,43 @@
       </MIconButton>
     </div>
 
-    <div class="min-h-0 flex-1 overflow-auto p-2">
-      <section v-for="group in groups" :key="group.label" class="mb-3">
+    <div
+      class="min-h-0 overflow-auto p-2"
+      :class="isChatRoute && !collapsed ? 'max-h-[45%] shrink-0' : 'flex-1'"
+    >
+      <section v-for="group in navigation" :key="group.label" class="mb-1">
+        <button
+          v-if="
+            !collapsed &&
+            usesWorkspaceNavigation &&
+            group.label !== 'Work' &&
+            route.meta.workspace !== group.label
+          "
+          class="flex w-full items-center justify-between rounded px-2 py-1.5 text-xs font-medium text-subtle-foreground hover:bg-surface-muted focus-visible:shadow-outline"
+          :aria-expanded="!!expanded[group.label]"
+          @click="expanded[group.label] = !expanded[group.label]"
+        >
+          {{ group.label }}
+          <span aria-hidden="true">{{
+            expanded[group.label] ? "−" : "+"
+          }}</span>
+        </button>
         <p
-          v-if="!collapsed"
-          class="mb-1 px-2 pt-1 font-mono text-[9px] font-medium uppercase tracking-[0.13em] text-faint-foreground"
+          v-else-if="!collapsed && !isChatRoute"
+          class="px-2 py-2 text-xs font-semibold text-subtle-foreground"
         >
           {{ group.label }}
         </p>
-        <div class="space-y-0.5">
+        <div
+          v-show="
+            collapsed ||
+            !usesWorkspaceNavigation ||
+            route.meta.workspace === group.label ||
+            group.label === 'Work' ||
+            expanded[group.label]
+          "
+          class="space-y-0.5"
+        >
           <SidebarItem
             v-for="item in group.items"
             :key="item.name"
@@ -65,9 +94,19 @@
                 class="h-4 w-4"
                 aria-hidden="true"
               />
-              <span v-else class="font-mono text-[8px] font-semibold">{{
-                item.glyph
-              }}</span>
+              <svg
+                v-else
+                class="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path :d="item.path" />
+              </svg>
             </template>
             {{ item.label }}
           </SidebarItem>
@@ -78,7 +117,7 @@
     <div
       id="chat-session-panel-host"
       v-show="isChatRoute && !collapsed"
-      class="sidebar-conversations min-h-0 flex-[0_1_42%] overflow-hidden border-t border-border"
+      class="sidebar-conversations min-h-0 flex-1 overflow-hidden border-t border-border"
       aria-label="Chat conversations"
     ></div>
 
@@ -100,7 +139,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, type Component } from "vue";
+import { reactive, computed, type Component } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import logoUrl from "@/assets/images/manifold_logo.png";
 import ChatButton from "@/components/icons/ChatButton.vue";
@@ -118,10 +157,17 @@ import SidebarItem from "./SidebarItem.vue";
 defineEmits<{ toggle: [] }>();
 defineProps<{ collapsed: boolean }>();
 
-type NavItem = { name: string; label: string; glyph: string; icon?: Component };
+type NavItem = { name: string; label: string; path?: string; icon?: Component };
+const expanded = reactive<Record<string, boolean>>({});
 const route = useRoute();
 const router = useRouter();
 const isChatRoute = computed(() => route.name === "chat");
+const usesWorkspaceNavigation = computed(
+  () =>
+    isChatRoute.value ||
+    route.name === "settings" ||
+    Boolean(route.meta.workspace),
+);
 
 // Grouping and icons belong to the sidebar. Navigation names, labels
 // and keyboard-search entries come from the same route metadata.
@@ -136,6 +182,11 @@ const sections = [
     names: ["overview", "pulse", "durable", "beliefs"],
   },
 ];
+const paths: Record<string, string> = {
+  decisions: "M12 21v-7L5 7m7 7 7-7M3 11V5h6m6 0h6v6",
+  durable: "M9 5h12M9 12h12M9 19h12M3 5l1 1 2-3M3 12l1 1 2-3M3 19l1 1 2-3",
+  beliefs: "M12 6C9 3 5 3 2 4v15c3-1 7-1 10 1 3-2 7-2 10-1V4c-3-1-7-1-10 2v14",
+};
 const icons: Partial<Record<string, Component>> = {
   chat: ChatButton,
   realtime: Realtime,
@@ -159,13 +210,22 @@ const groups = computed(() => {
           items.push({
             name,
             label: String(meta.label),
-            glyph: String(meta.glyph),
+            path: paths[name],
             icon: icons[name],
           });
       }
       return { label, items };
     })
     .filter((group) => group.items.length > 0);
+});
+
+const navigation = computed(() => {
+  const active = groups.value.find(
+    (group) => group.label === route.meta.workspace,
+  );
+  return active
+    ? [active, ...groups.value.filter((group) => group !== active)]
+    : groups.value;
 });
 
 function isActive(name: string) {

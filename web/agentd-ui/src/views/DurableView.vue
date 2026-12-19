@@ -1,20 +1,14 @@
 <template>
   <section class="native-view flex h-full min-h-0 flex-col overflow-hidden">
-    <header class="flex items-start justify-between gap-6 px-6 py-3">
-      <div class="min-w-0">
-        <p
-          class="text-[10px] font-semibold uppercase tracking-[0.24em] text-subtle-foreground"
+    <header class="workspace-toolbar mb-3">
+      <h1 class="text-base font-semibold">Queue operations</h1>
+      <div class="flex flex-wrap items-center gap-2">
+        <AppButton
+          size="sm"
+          :aria-expanded="queuesOpen"
+          @click="queuesOpen = !queuesOpen"
+          >Queues</AppButton
         >
-          Durable Workflows
-        </p>
-        <h1 class="mt-1 text-2xl font-semibold leading-tight text-foreground">
-          Queue Operations
-        </h1>
-        <p class="mt-1 max-w-3xl text-sm text-subtle-foreground">
-          Task queues, leases, waits, retries, and checkpointed runs.
-        </p>
-      </div>
-      <div class="flex shrink-0 items-center gap-2">
         <Chip muted>Auto-refresh</Chip>
         <AppButton size="sm" :loading="isRefreshing" @click="refreshAll">
           Refresh
@@ -22,41 +16,25 @@
       </div>
     </header>
 
-    <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3 pb-3">
-      <section class="grid grid-cols-6 gap-3">
-        <div
-          v-for="stat in statusTotals"
-          :key="stat.key"
-          class="halo-surface rounded-4 border border-border/70 p-4"
-        >
-          <p
-            class="text-[10px] font-semibold uppercase tracking-[0.18em] text-faint-foreground"
-          >
-            {{ stat.label }}
-          </p>
-          <p
-            :class="[
-              'mt-2 text-2xl font-semibold leading-none tabular-nums',
-              stat.tone,
-            ]"
-          >
-            {{ formatNumber(stat.value) }}
-          </p>
-        </div>
-      </section>
-
+    <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-3">
+      <p v-if="queuesError" class="text-sm text-danger" role="alert">
+        Queue totals unavailable. Refresh to try again.
+      </p>
+      <QueueStatusBar
+        v-else-if="!queuesLoading"
+        :counts="totals"
+        :selected="selectedStatus"
+        @select="selectedStatus = selectedStatus === $event ? '' : $event"
+      />
       <section
-        class="halo-surface flex min-h-[220px] flex-col rounded-4 border border-border/70 p-4"
+        v-show="queuesOpen"
+        class="halo-surface flex max-h-[240px] shrink-0 flex-col rounded-4 border border-border/70 p-4"
       >
         <div
           class="flex items-center justify-between gap-4 border-b border-border/60 pb-3"
         >
           <div>
-            <p
-              class="text-[10px] font-semibold uppercase tracking-[0.22em] text-subtle-foreground"
-            >
-              Queues
-            </p>
+            <p class="text-sm font-semibold text-foreground">Queues</p>
             <p class="mt-1 text-sm text-faint-foreground">
               {{ queueSummary }}
             </p>
@@ -69,9 +47,9 @@
           </div>
         </div>
 
-        <div class="mt-3 min-h-0 flex-1 overflow-auto pr-1">
+        <div class="mt-3 min-h-0 overflow-auto pr-1">
           <div
-            class="grid grid-cols-[minmax(190px,1.6fr)_repeat(6,minmax(86px,1fr))] gap-2 border-b border-border/60 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-faint-foreground"
+            class="grid grid-cols-[minmax(190px,1.6fr)_repeat(6,minmax(86px,1fr))] gap-2 border-b border-border/60 pb-2 px-3 text-xs font-medium text-subtle-foreground"
           >
             <span>Queue</span>
             <span class="text-right">Queued</span>
@@ -81,8 +59,11 @@
             <span class="text-right">Failed</span>
             <span class="text-right">Cancelled</span>
           </div>
+          <div v-if="queuesError" class="mt-3 text-sm text-subtle-foreground">
+            No queue data available.
+          </div>
           <div
-            v-if="queuesLoading"
+            v-else-if="queuesLoading"
             class="mt-3 rounded-3 border border-border/60 bg-surface-muted/30 p-4 text-sm text-subtle-foreground"
           >
             Loading queue health...
@@ -135,17 +116,13 @@
       </section>
 
       <section
-        class="halo-surface flex min-h-0 flex-1 flex-col rounded-4 border border-border/70 p-4"
+        class="halo-surface flex min-h-[300px] flex-1 flex-col rounded-4 border border-border/70 p-4"
       >
         <div
           class="flex flex-wrap items-end justify-between gap-3 border-b border-border/60 pb-3"
         >
           <div>
-            <p
-              class="text-[10px] font-semibold uppercase tracking-[0.22em] text-subtle-foreground"
-            >
-              Task Listing
-            </p>
+            <p class="text-sm font-semibold text-foreground">Tasks</p>
             <p class="mt-1 text-sm text-faint-foreground">
               {{ taskListingSummary }}
             </p>
@@ -208,7 +185,7 @@
 
         <div class="mt-3 min-h-0 flex-1 overflow-auto pr-1">
           <div
-            class="grid grid-cols-[minmax(260px,1.5fr)_minmax(150px,0.8fr)_minmax(120px,0.7fr)_90px_minmax(155px,0.8fr)_minmax(155px,0.8fr)_80px] gap-3 border-b border-border/60 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-faint-foreground"
+            class="grid min-w-[760px] grid-cols-[minmax(155px,1.5fr)_minmax(85px,0.8fr)_100px_54px_repeat(2,minmax(110px,1fr))_48px] gap-3 border-b border-border/60 pb-2 px-3 text-xs font-medium text-subtle-foreground"
           >
             <span>Task</span>
             <span>Queue</span>
@@ -218,8 +195,11 @@
             <span>Updated</span>
             <span class="text-right">Action</span>
           </div>
+          <div v-if="tasksError" role="alert" class="mt-3 text-sm text-danger">
+            Tasks unavailable. Refresh to try again.
+          </div>
           <div
-            v-if="tasksLoading"
+            v-else-if="tasksLoading"
             class="mt-3 rounded-3 border border-border/60 bg-surface-muted/30 p-4 text-sm text-subtle-foreground"
           >
             Loading durable tasks...
@@ -235,7 +215,7 @@
               v-for="task in tasks"
               :key="task.id"
               type="button"
-              class="mt-2 grid w-full grid-cols-[minmax(260px,1.5fr)_minmax(150px,0.8fr)_minmax(120px,0.7fr)_90px_minmax(155px,0.8fr)_minmax(155px,0.8fr)_80px] gap-3 rounded-3 border border-border/60 bg-surface-muted/25 px-3 py-2.5 text-left text-sm transition hover:border-border hover:bg-surface-muted/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
+              class="mt-2 grid w-full min-w-[760px] grid-cols-[minmax(155px,1.5fr)_minmax(85px,0.8fr)_100px_54px_repeat(2,minmax(110px,1fr))_48px] gap-3 rounded-3 border border-border/60 bg-surface-muted/25 px-3 py-2.5 text-left text-sm transition hover:border-border hover:bg-surface-muted/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
               @click="openTask(task)"
             >
               <span class="min-w-0">
@@ -275,6 +255,8 @@
 </template>
 
 <script setup lang="ts">
+import { queueTotals } from "@/utils/queueTotals";
+import QueueStatusBar from "@/components/durable/QueueStatusBar.vue";
 import { computed, ref, watch } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { useRoute, useRouter } from "vue-router";
@@ -354,6 +336,7 @@ watch([selectedQueue, selectedStatus, taskNameFilter], () => {
 const {
   data: queueData,
   isLoading: queuesLoading,
+  isError: queuesError,
   refetch: refetchQueues,
 } = useQuery({
   queryKey: ["durable", "queues"],
@@ -364,6 +347,7 @@ const {
 const {
   data: taskData,
   isLoading: tasksLoading,
+  isError: tasksError,
   refetch: refetchTasks,
 } = useQuery({
   queryKey: computed(() => ["durable", "tasks", taskFilters.value]),
@@ -419,78 +403,20 @@ const queueFilterOptions = computed<DropdownOption[]>(() => [
   })),
 ]);
 
-const totals = computed(() =>
-  queues.value.reduce(
-    (acc, queue) => {
-      acc.queued += queue.queued;
-      acc.running += queue.running;
-      acc.waiting += queue.waiting;
-      acc.completed += queue.completed;
-      acc.failed += queue.failed;
-      acc.cancelled += queue.cancelled;
-      return acc;
-    },
-    {
-      queued: 0,
-      running: 0,
-      waiting: 0,
-      completed: 0,
-      failed: 0,
-      cancelled: 0,
-    },
-  ),
-);
-
-const statusTotals = computed(() => [
-  {
-    key: "queued",
-    label: "Queued",
-    value: totals.value.queued,
-    tone: "text-info",
-  },
-  {
-    key: "running",
-    label: "Running",
-    value: totals.value.running,
-    tone: "text-accent",
-  },
-  {
-    key: "waiting",
-    label: "Waiting",
-    value: totals.value.waiting,
-    tone: "text-warning",
-  },
-  {
-    key: "completed",
-    label: "Completed",
-    value: totals.value.completed,
-    tone: "text-success",
-  },
-  {
-    key: "failed",
-    label: "Failed",
-    value: totals.value.failed,
-    tone: "text-danger",
-  },
-  {
-    key: "cancelled",
-    label: "Cancelled",
-    value: totals.value.cancelled,
-    tone: "text-subtle-foreground",
-  },
-]);
-
+const totals = computed(() => queueTotals(queues.value));
 const totalTaskCount = computed(() =>
-  statusTotals.value.reduce((sum, stat) => sum + stat.value, 0),
+  Object.values(totals.value).reduce((sum, count) => sum + count, 0),
 );
-
+const queuesOpen = ref(!selectedStatus.value);
 const activeWorkCount = computed(
   () => totals.value.queued + totals.value.running + totals.value.waiting,
 );
 
 const queueSummary = computed(() => {
   if (queues.value.length === 0) return "No queues reporting";
-  return `${queues.value.length} queues reporting`;
+  return queues.value.length === 1
+    ? "1 queue reporting"
+    : `${queues.value.length} queues reporting`;
 });
 
 const isRefreshing = computed(() => queuesLoading.value || tasksLoading.value);

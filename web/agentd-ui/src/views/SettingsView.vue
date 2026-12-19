@@ -1,11 +1,10 @@
 <template>
-  <div class="native-view flex h-full min-h-0 overflow-hidden">
+  <div class="native-view grid h-full min-h-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
     <!-- Sidebar navigation -->
     <aside
-      class="halo-hairline-r w-60 shrink-0 space-y-4 overflow-y-auto p-4 pr-5"
+      class="row-span-2 flex min-h-0 w-48 flex-col gap-3 border-r border-border pr-3 xl:w-60"
     >
       <input
-        v-if="appHost === 'desktop'"
         v-model="sectionQuery"
         type="search"
         aria-label="Search settings"
@@ -17,22 +16,25 @@
       <p v-if="!matchingSections.length" class="text-sm" role="status">
         No matching settings. Try a different search.
       </p>
-      <nav aria-label="Settings sections" class="space-y-1">
-        <button
-          v-for="s in matchingSections"
-          :key="s.key"
-          type="button"
-          @click="selectSection(s.key)"
-          :aria-current="activeSection === s.key ? 'page' : undefined"
-          :class="[
-            'w-full text-left rounded-md px-3 py-2 text-sm transition',
-            activeSection === s.key
-              ? 'bg-accent text-accent-foreground font-semibold'
-              : 'hover:bg-surface-muted/60 text-foreground',
-          ]"
-        >
-          {{ s.label }}
-        </button>
+      <nav aria-label="Settings sections" class="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+        <section v-for="group in visibleGroups" :key="group.label" class="space-y-0.5">
+          <h3 class="mb-1 px-2 text-xs font-semibold text-subtle-foreground">{{ group.label }}</h3>
+          <button
+            v-for="s in group.items"
+            :key="s.key"
+            type="button"
+            @click="selectSection(s.key)"
+            :aria-current="activeSection === s.key ? 'page' : undefined"
+            :class="[
+              'halo-focus w-full text-left rounded-md px-2 py-1.5 text-[13px] transition',
+              activeSection === s.key
+                ? 'bg-accent/10 text-foreground ring-1 ring-inset ring-accent/30 font-semibold'
+                : 'hover:bg-surface-muted/60 text-foreground',
+            ]"
+          >
+            {{ s.label }}
+          </button>
+        </section>
       </nav>
     </aside>
 
@@ -40,10 +42,10 @@
     <!-- Not a <form>: MCP Servers (and other sections) host their own actions.
          Nesting those controls in a document form made some browsers swallow
          clicks on action buttons (including Delete) as implicit submits. -->
-    <div class="flex-1 overflow-auto pl-6 pr-1 space-y-6">
-      <div class="flex items-center justify-between gap-4 flex-wrap">
+    <div class="min-w-0 pl-4 lg:pl-6">
+      <div class="workspace-toolbar">
         <div class="space-y-1">
-          <h2 class="text-xl font-semibold text-foreground">
+          <h2 class="text-base font-semibold text-foreground">
             {{ currentSectionLabel }}
           </h2>
           <p
@@ -57,6 +59,7 @@
           v-if="usesSettingsForm || agentdSaveError || agentdSuccess"
           class="flex items-center gap-2 flex-wrap"
         >
+          <span v-if="usesSettingsForm && hasDraftChanges" class="text-xs font-medium text-warning">Unsaved changes</span>
           <span v-if="agentdSaveError" role="alert" class="text-xs text-danger-foreground">{{
             agentdSaveError
           }}</span>
@@ -87,6 +90,8 @@
         </div>
       </div>
 
+    </div>
+    <div ref="settingsBody" class="min-h-0 min-w-0 space-y-6 overflow-auto py-4 pl-4 pr-2 lg:pl-6">
       <div
         v-if="readsSettings && agentdLoadError" role="alert"
         class="flex items-center justify-between gap-3 rounded-md border border-danger/60 bg-danger/10 p-3 text-sm text-danger"
@@ -1903,7 +1908,7 @@ async function toggleDesktopNotifications() {
 
 const {
   agentdSettings, agentdLoading, agentdSaving, agentdLoadError, agentdSaveError,
-  agentdSuccess, savedSandboxModeSelection, sandboxModeSelection,
+  hasDraftChanges, agentdSuccess, savedSandboxModeSelection, sandboxModeSelection,
   loadAgentdSettings, saveConfigGroup, saveMemorySettings, executionSaved, primaryDisconnected,
   saveAgentdSettings,
 } = useSettingsDraft(appHost);
@@ -2335,7 +2340,9 @@ const usesSettingsForm = computed(
     readsSettings.value &&
     !(appHost === "desktop" && ["general", "llm"].includes(activeSection.value)),
 );
+const settingsBody = ref<HTMLElement>();
 watch(activeSection, (section, previous) => {
+  if (settingsBody.value) settingsBody.value.scrollTop = 0;
   agentdSuccess.value = "";
   agentdSaveError.value = "";
   if (
@@ -2391,6 +2398,15 @@ const matchingSections = computed(() => {
     return words.every((word) => text.includes(word));
   });
 });
+const sectionGroups: { label: string; keys: SectionKey[] }[] = [
+  { label: "Application", keys: ["general", "workspace", "secrets"] },
+  { label: "Models and memory", keys: ["llm", "memory", "prompts", "summarization", "lexminify", "embeddings", "decisions"] },
+  { label: "Connections", keys: ["browser", "web", "integrations", "mcp"] },
+  { label: "System", keys: ["runtime", "timeouts", "diagnostics", "observability", "databases"] },
+];
+const visibleGroups = computed(() => sectionGroups.map(({ label, keys }) => ({
+  label, items: matchingSections.value.filter(({ key }) => keys.includes(key)),
+})).filter(group => group.items.length));
 function selectSection(key: SectionKey) {
   activeSection.value = key;
   sectionQuery.value = "";
@@ -2399,7 +2415,7 @@ function selectSection(key: SectionKey) {
   }
 }
 function openFirstResult() {
-  const first = matchingSections.value[0];
+  const first = visibleGroups.value[0]?.items[0];
   if (first && sectionQuery.value.trim()) selectSection(first.key);
 }
 

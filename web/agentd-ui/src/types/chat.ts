@@ -155,6 +155,40 @@ export type ChatResponsePart =
   | ChatResponseToolPart
   | ChatResponseInputRequestPart;
 
+export type ChatRunPhase =
+  | "waiting_provider"
+  | "reasoning"
+  | "generating_text"
+  | "generating_tool_arguments"
+  | "recovering_output_limit"
+  | "retrying"
+  | "resumed"
+  | "paused_sleep"
+  | "reclaimed"
+  | "recovery_exhausted";
+
+/** What a run is doing between its visible outputs. */
+export interface ChatRunStatus {
+  phase: ChatRunPhase;
+  /** When the server reported the phase, in epoch milliseconds. */
+  at: number;
+  try?: number;
+  maxTries?: number;
+  attempt?: number;
+  interrupted?: number;
+  strategy?: string;
+  kind?: string;
+  reason?: string;
+}
+
+/** The classified cause of a failed run. */
+export interface ChatRunFailure {
+  code: "recovery_exhausted" | "output_limit";
+  reason?: string;
+  kind?: string;
+  tries?: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: ChatRole;
@@ -167,6 +201,11 @@ export interface ChatMessage {
   /** The user stopped this reply; it is not a failure. */
   stopped?: boolean;
   error?: string;
+  /** Live only: the current phase of the run behind this reply. */
+  runStatus?: ChatRunStatus;
+  /** Live only: when the run last produced output or finished a tool. */
+  lastProgressAt?: number;
+  runFailure?: ChatRunFailure;
   // Deprecated: thought summaries are now streamed into the Active Specialist panel.
   // Kept for backward compatibility with persisted sessions.
   thoughtSummary?: string;

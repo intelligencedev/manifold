@@ -445,6 +445,12 @@
         </div>
         <div class="flex items-center gap-2">
           <AppButton
+            size="sm"
+            :aria-expanded="propertiesOpen"
+            @click="propertiesOpen = !propertiesOpen"
+            >Properties</AppButton
+          >
+          <AppButton
             variant="ghost"
             size="sm"
             :disabled="detailLoading || saving"
@@ -478,6 +484,7 @@
         <!-- Properties -->
         <GlassCard
           :padded="false"
+          v-show="propertiesOpen"
           class="col-span-4 flex min-h-0 flex-col overflow-hidden"
         >
           <div
@@ -560,7 +567,8 @@
         <!-- Rows -->
         <GlassCard
           :padded="false"
-          class="col-span-8 flex min-h-0 flex-col overflow-hidden"
+          class="flex min-h-0 flex-col overflow-hidden"
+          :class="propertiesOpen ? 'col-span-8' : 'col-span-12'"
         >
           <div
             class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3"
@@ -726,6 +734,7 @@ const showUpload = ref(false);
 const editForm = reactive({ name: "", description: "", tags: "" });
 const editRowsJson = ref("");
 
+const propertiesOpen = ref(true);
 const selectedDatasetId = ref<string | null>(null);
 const selectedDataset = useSelectedDataset(selectedDatasetId);
 const saving = ref(false);

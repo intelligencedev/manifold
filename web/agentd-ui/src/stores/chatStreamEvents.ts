@@ -28,6 +28,7 @@ import {
   handleInputRequestEvent,
 } from "@/stores/chatInputRequests";
 import type { ChatStoreState } from "@/stores/chatStoreState";
+import { runFailureFromEvent, runStatusFromEvent } from "@/lib/chat/runStatus";
 import { createId } from "@/utils/uuid";
 import {
   emitAssistantDelta,
@@ -46,6 +47,25 @@ import {
 type QueryInvalidator = {
   invalidateQueries(options: { queryKey: string[] }): unknown;
 };
+
+// Events that show the run moved forward: visible output, a tool starting or
+// finishing, a new question. Heartbeats and status changes are not progress.
+const progressEvents: ReadonlySet<string> = new Set([
+  "run_started",
+  "delta",
+  "thought_summary",
+  "tool_start",
+  "tool_result",
+  "image",
+  "video",
+  "input_request",
+  "agent_start",
+  "agent_delta",
+  "agent_final",
+  "agent_tool_start",
+  "agent_tool_result",
+  "agent_thought_summary",
+]);
 
 export function handleStreamEvent(
   state: ChatStoreState,
@@ -67,7 +87,30 @@ export function handleStreamEvent(
       lastRunSequence: Math.max(message.lastRunSequence || 0, sequence),
     }));
   }
+  if (progressEvents.has(event.type)) {
+    const now = Date.now();
+    state.updateMessage(sessionId, assistantId, (message) => ({
+      ...message,
+      lastProgressAt: now,
+    }));
+  }
   switch (event.type) {
+    case "run_status": {
+      const status = runStatusFromEvent(event);
+      if (status) {
+        state.updateMessage(sessionId, assistantId, (message) => ({
+          ...message,
+          runStatus: status,
+          // A pause or reclaim is not progress, but the wait before it must
+          // not count as a stall once the run starts again.
+          lastProgressAt:
+            status.phase === "waiting_provider" || status.phase === "resumed"
+              ? Math.max(message.lastProgressAt || 0, Date.now())
+              : message.lastProgressAt,
+        }));
+      }
+      break;
+    }
     case "run_started": {
       {
         const runId = event.run_id.trim();
@@ -190,6 +233,7 @@ export function handleStreamEvent(
           text || m.content,
         ),
         streaming: false,
+        runStatus: undefined,
       }));
       if (text) state.touchSession(sessionId, snippet(text));
       emitAssistantFinal(sessionId, assistantId, text);
@@ -272,10 +316,13 @@ export function handleStreamEvent(
     }
     case "error": {
       const message = event.data ?? "Agent error";
+      const failure = runFailureFromEvent(event);
       state.updateMessage(sessionId, assistantId, (existing) => ({
         ...existing,
         streaming: false,
         error: message,
+        runStatus: undefined,
+        runFailure: failure,
       }));
       emitAssistantStop(sessionId);
       break;

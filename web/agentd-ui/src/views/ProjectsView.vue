@@ -56,7 +56,11 @@ const editorLoading = ref(false);
 const editorSaving = ref(false);
 const editorError = ref("");
 const previewMode = ref<"raw" | "markdown">("raw");
-const leftPaneWidth = ref(50);
+const explorerOpen = ref(true);
+const leftPaneWidth = ref(33);
+const parentFolder = computed(
+  () => cwd.value.split("/").slice(0, -1).join("/") || ".",
+);
 const isResizingPanes = ref(false);
 const allowedTextExtensions = [
   ".txt",
@@ -83,9 +87,6 @@ const isMarkdownFile = computed(() =>
 );
 const leftPaneStyle = computed(() => ({
   flexBasis: `${leftPaneWidth.value}%`,
-}));
-const rightPaneStyle = computed(() => ({
-  flexBasis: `${100 - leftPaneWidth.value}%`,
 }));
 const previewUrl = computed(() => {
   if (!store.currentProjectId || !selectedFile.value) return "";
@@ -323,6 +324,7 @@ watch(
 watch(
   () => selectedFile.value,
   (path) => {
+    if (!path) explorerOpen.value = true;
     previewMode.value = "raw";
     void loadEditorFile(path);
   },
@@ -351,13 +353,17 @@ function onMoved(payload: { from: string; to: string }) {
   void store.ensureTree(cwd.value);
 }
 
+function setPaneWidth(percent: number) {
+  leftPaneWidth.value = Math.min(70, Math.max(25, percent));
+}
+
 function updatePaneWidth(clientX: number) {
   const container = splitPaneRef.value;
   if (!container) return;
   const bounds = container.getBoundingClientRect();
   if (!bounds.width) return;
   const nextPercent = ((clientX - bounds.left) / bounds.width) * 100;
-  leftPaneWidth.value = Math.min(70, Math.max(25, nextPercent));
+  setPaneWidth(nextPercent);
 }
 
 function onPaneResize(event: PointerEvent) {
@@ -369,15 +375,17 @@ function stopPaneResize() {
   isResizingPanes.value = false;
   window.removeEventListener("pointermove", onPaneResize);
   window.removeEventListener("pointerup", stopPaneResize);
+  window.removeEventListener("pointercancel", stopPaneResize);
   document.body.classList.remove("projects-resizing");
 }
 
 function startPaneResize(event: PointerEvent) {
-  if (window.innerWidth < 1024) return;
+  if (event.button !== 0) return;
   isResizingPanes.value = true;
   updatePaneWidth(event.clientX);
   window.addEventListener("pointermove", onPaneResize);
   window.addEventListener("pointerup", stopPaneResize);
+  window.addEventListener("pointercancel", stopPaneResize);
   document.body.classList.add("projects-resizing");
 }
 </script>
@@ -429,15 +437,23 @@ function startPaneResize(event: PointerEvent) {
         </div>
       </div>
     </div>
-    <Panel flat :padded="false" class="halo-hairline-b shrink-0 pb-3">
-      <div class="flex flex-wrap items-center gap-3">
+    <Panel flat :padded="false" class="shrink-0">
+      <div class="workspace-toolbar">
         <!-- Project cluster: switch · create · act -->
-        <div class="flex items-center gap-2">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <AppButton
+            v-if="store.currentProjectId"
+            size="sm"
+            :aria-expanded="explorerOpen"
+            aria-controls="project-explorer"
+            @click="explorerOpen = !explorerOpen"
+            >Files</AppButton
+          >
           <DropdownSelect
             id="project-select"
             v-model="selectedProjectId"
             :options="projectOptions"
-            class="w-64"
+            class="w-56 max-w-full"
             placeholder="No mounted folders"
             size="sm"
             aria-label="Project"
@@ -536,7 +552,7 @@ function startPaneResize(event: PointerEvent) {
         <!-- Project meta (far right) -->
         <div
           v-if="current"
-          class="ml-auto flex items-center gap-2 text-xs text-faint-foreground"
+          class="ml-auto flex flex-wrap items-center gap-2 text-xs text-subtle-foreground"
         >
           <span
             >Created
@@ -571,10 +587,13 @@ function startPaneResize(event: PointerEvent) {
     >
       <GlassCard
         flat
-        class="flex h-full min-h-0 min-w-0 shrink-0 flex-col p-6 pr-6"
+        v-show="explorerOpen"
+        id="project-explorer"
+        :padded="false"
+        class="flex h-full min-h-0 min-w-0 shrink-0 flex-col px-1"
         :style="leftPaneStyle"
       >
-        <div class="mb-4 flex items-center gap-2">
+        <div class="mb-3 flex flex-wrap items-center gap-1">
           <AppButton
             variant="ghost"
             size="sm"
@@ -596,8 +615,20 @@ function startPaneResize(event: PointerEvent) {
               <path d="M5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9" />
             </svg>
           </AppButton>
-          <div class="min-w-0 flex-1 truncate text-sm text-faint-foreground">
-            {{ cwd }}
+          <AppButton
+            v-if="cwd !== '.'"
+            variant="ghost"
+            size="xs"
+            title="Parent folder"
+            aria-label="Parent folder"
+            @click="openDir(parentFolder)"
+            >↑</AppButton
+          >
+          <div
+            class="min-w-0 flex-1 truncate text-xs font-medium text-subtle-foreground"
+            :title="cwd"
+          >
+            {{ cwd === "." ? "Files" : cwd }}
           </div>
 
           <div class="flex items-center gap-2">
@@ -670,6 +701,7 @@ function startPaneResize(event: PointerEvent) {
         </div>
         <div class="scrollbar-inset min-h-0 flex-1 overflow-auto">
           <FileTree
+            class="h-full"
             ref="treeRef"
             :selected="selectedFile"
             :root-path="cwd"
@@ -680,13 +712,24 @@ function startPaneResize(event: PointerEvent) {
         </div>
       </GlassCard>
 
-      <div class="flex w-4 shrink-0 self-stretch items-stretch justify-center">
+      <div
+        v-show="explorerOpen"
+        class="flex w-4 shrink-0 self-stretch items-stretch justify-center"
+      >
         <button
           type="button"
-          class="projects-splitter"
+          class="projects-splitter halo-focus"
+          role="separator"
+          aria-orientation="vertical"
+          aria-controls="project-explorer"
+          :aria-valuemin="25"
+          :aria-valuemax="70"
+          :aria-valuenow="Math.round(leftPaneWidth)"
+          @keydown.left.prevent="setPaneWidth(leftPaneWidth - 3)"
+          @keydown.right.prevent="setPaneWidth(leftPaneWidth + 3)"
           :class="{ 'projects-splitter-active': isResizingPanes }"
           aria-label="Resize file tree and preview panes"
-          title="Drag to resize panes"
+          title="Drag or use the arrow keys to resize"
           @pointerdown.prevent="startPaneResize"
         >
           <span class="projects-splitter-handle"></span>
@@ -695,11 +738,13 @@ function startPaneResize(event: PointerEvent) {
 
       <GlassCard
         flat
-        class="flex h-full min-h-0 min-w-0 shrink-0 flex-col p-6 pl-6"
-        :style="rightPaneStyle"
+        :padded="false"
+        class="flex h-full min-h-0 min-w-0 flex-1 flex-col px-1"
       >
-        <div class="mb-3 flex items-center justify-between gap-3">
-          <div class="flex min-w-0 items-center gap-2">
+        <div
+          class="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-2"
+        >
+          <div class="flex min-w-0 flex-1 items-center gap-2">
             <svg
               class="h-4 w-4 shrink-0 text-faint-foreground"
               viewBox="0 0 24 24"
@@ -715,9 +760,11 @@ function startPaneResize(event: PointerEvent) {
               />
               <path d="M14 3v4h4" />
             </svg>
-            <span class="truncate text-sm text-foreground">{{
-              selectedFile || "No file selected"
-            }}</span>
+            <span
+              class="truncate text-sm font-medium text-foreground"
+              :title="selectedFile"
+              >{{ selectedFile || "Preview" }}</span
+            >
             <span v-if="editorError" class="shrink-0 text-xs text-danger">{{
               editorError
             }}</span>
@@ -769,15 +816,30 @@ function startPaneResize(event: PointerEvent) {
           </div>
         </div>
         <div class="scrollbar-inset min-h-0 flex-1 overflow-auto">
-          <div v-if="!selectedFile" class="p-2 text-subtle-foreground">
-            Select a file to preview
+          <div
+            v-if="!selectedFile"
+            class="flex h-full flex-col items-center justify-center gap-2 rounded-lg border border-border bg-surface/40 p-4 text-center text-sm text-subtle-foreground"
+          >
+            <h2
+              class="max-w-full truncate text-base font-semibold text-foreground"
+            >
+              File preview
+            </h2>
+            <span>Select a file to preview or edit it.</span>
+            <AppButton
+              v-if="!explorerOpen"
+              size="sm"
+              @click="explorerOpen = true"
+              >Show files</AppButton
+            >
           </div>
           <template v-else>
             <div v-if="isTextFile" class="flex h-full flex-col">
               <textarea
                 v-if="!isMarkdownFile || previewMode === 'raw'"
                 v-model="editorContent"
-                class="min-h-[360px] flex-1 resize-none rounded-md border border-border bg-surface p-3 text-sm text-foreground shadow-inner focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                :aria-label="`Edit ${selectedFile}`"
+                class="min-h-[360px] flex-1 resize-none rounded-md border border-border bg-surface p-4 font-mono text-[13px] leading-6 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 spellcheck="false"
                 @input="editorDirty = true"
                 @keydown="onEditorKeydown"
@@ -833,7 +895,7 @@ function startPaneResize(event: PointerEvent) {
         </svg>
       </div>
       <div>
-        <p class="text-sm font-semibold">No project selected</p>
+        <p class="text-lg font-semibold">No project selected</p>
         <p class="mx-auto mt-1 max-w-sm text-sm text-subtle-foreground">
           {{
             isDesktop

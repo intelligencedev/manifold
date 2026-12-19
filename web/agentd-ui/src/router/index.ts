@@ -14,6 +14,7 @@ const router = createRouter({
       path: "/overview",
       name: "overview",
       meta: {
+        workspace: "Operate",
         nav: true,
         order: 1,
         label: "Overview",
@@ -27,6 +28,7 @@ const router = createRouter({
       path: "/projects",
       name: "projects",
       meta: {
+        workspace: "Work",
         nav: true,
         order: 2,
         label: "Projects",
@@ -40,6 +42,7 @@ const router = createRouter({
       path: "/specialists",
       name: "specialists",
       meta: {
+        workspace: "Build",
         nav: true,
         order: 3,
         label: "Specialists",
@@ -66,6 +69,7 @@ const router = createRouter({
       path: "/pulse",
       name: "pulse",
       meta: {
+        workspace: "Operate",
         nav: true,
         order: 6,
         label: "Pulse",
@@ -79,6 +83,7 @@ const router = createRouter({
       path: "/realtime",
       name: "realtime",
       meta: {
+        workspace: "Work",
         nav: true,
         order: 5,
         label: "Realtime",
@@ -92,6 +97,7 @@ const router = createRouter({
       path: "/flow",
       name: "flow",
       meta: {
+        workspace: "Build",
         nav: true,
         order: 8,
         label: "Flow",
@@ -105,6 +111,7 @@ const router = createRouter({
       path: "/durable",
       name: "durable",
       meta: {
+        workspace: "Operate",
         nav: true,
         order: 9,
         label: "Durable tasks",
@@ -117,12 +124,14 @@ const router = createRouter({
     {
       path: "/durable/tasks/:taskId",
       name: "durable-task",
+      meta: { workspace: "Operate", title: "Durable task" },
       component: () => import("@/views/DurableTaskView.vue"),
     },
     {
       path: "/beliefs",
       name: "beliefs",
       meta: {
+        workspace: "Operate",
         nav: true,
         order: 11,
         label: "Beliefs",
@@ -146,6 +155,7 @@ const router = createRouter({
       path: "/decisions",
       name: "decisions",
       meta: {
+        workspace: "Build",
         nav: true,
         order: 13,
         label: "Decisions",
@@ -172,6 +182,7 @@ const router = createRouter({
       path: "/playground",
       name: "playground",
       meta: {
+        workspace: "Build",
         nav: true,
         order: 7,
         label: "Playground",

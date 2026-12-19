@@ -8,30 +8,32 @@
       {{ actionError }}
     </div>
 
-    <!-- list/edit layout; nested areas scroll but view itself doesn't -->
-    <div class="flex min-h-0 flex-1 flex-row gap-6">
-      <!-- left: card grid -->
+    <header class="workspace-toolbar">
+      <h2 class="text-base font-semibold">Specialists &amp; Teams</h2>
+      <div class="flex flex-wrap items-center gap-2">
+        <AppButton
+          v-if="editingType"
+          size="sm"
+          :aria-expanded="libraryOpen"
+          @click="libraryOpen = !libraryOpen"
+          >Library</AppButton
+        >
+        <AppButton size="sm" @click="startCreateTeam">New team</AppButton>
+        <AppButton size="sm" variant="accent" @click="startCreate"
+          >New specialist</AppButton
+        >
+      </div>
+    </header>
+    <div class="flex min-h-0 flex-1 gap-4 pt-3">
       <div
-        class="scrollbar-inset min-h-0 min-w-0 w-1/2 overflow-auto border-r border-border/60 pl-1 pr-6"
+        v-show="!editingType || libraryOpen"
+        class="scrollbar-inset min-h-0 min-w-0 overflow-auto px-1"
+        :class="
+          editingType
+            ? 'w-[32%] min-w-[280px] shrink-0 border-r border-border pr-3'
+            : 'flex-1'
+        "
       >
-        <div class="mb-3 flex items-center justify-between gap-3">
-          <h2 class="text-base font-semibold">Specialists & Teams</h2>
-          <div class="flex items-center gap-2">
-            <button
-              @click="startCreateTeam"
-              class="rounded-md border border-accent/50 px-3 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/10"
-            >
-              New team
-            </button>
-            <button
-              @click="startCreate"
-              class="rounded-md border border-border px-3 py-1.5 text-xs font-semibold text-subtle-foreground transition hover:border-accent/40 hover:text-accent"
-            >
-              New specialist
-            </button>
-          </div>
-        </div>
-
         <div class="mb-3 flex flex-wrap items-center gap-2">
           <div
             role="tablist"
@@ -44,7 +46,6 @@
               :aria-selected="
                 activeListTab === 'specialists' ? 'true' : 'false'
               "
-              :tabindex="activeListTab === 'specialists' ? 0 : -1"
               type="button"
               class="rounded px-2.5 py-1 text-xs font-semibold transition"
               :class="
@@ -62,7 +63,6 @@
             <button
               role="tab"
               :aria-selected="activeListTab === 'teams' ? 'true' : 'false'"
-              :tabindex="activeListTab === 'teams' ? 0 : -1"
               type="button"
               class="rounded px-2.5 py-1 text-xs font-semibold transition"
               :class="
@@ -80,7 +80,9 @@
           </div>
 
           <input
+            v-show="activeListTab === 'specialists'"
             v-model="searchQuery"
+            aria-label="Search specialists"
             type="text"
             placeholder="Search specialists…"
             class="min-w-40 flex-1 rounded-md border border-border/60 bg-surface-muted/30 px-3 py-1.5 text-xs text-foreground placeholder:text-faint-foreground outline-none transition focus:border-accent/60 focus:ring-1 focus:ring-accent/40"
@@ -174,11 +176,15 @@
           >
             No teams configured yet.
           </div>
-          <div v-else class="flex flex-col gap-3">
+          <div
+            v-else
+            class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,310px),1fr))] gap-3"
+          >
             <GlassCard
               v-for="t in teams"
               :key="t.name"
-              class="flex flex-col p-4 transition-all duration-200 cursor-pointer"
+              class="flex min-w-0 cursor-pointer flex-col break-words p-3 [overflow-wrap:anywhere]"
+              :padded="false"
               :class="{
                 'ring-2 ring-accent/60 ring-offset-2 ring-offset-surface':
                   isCurrentlyEditingTeam(t.name),
@@ -186,9 +192,9 @@
               interactive
               @click="editTeam(t)"
             >
-              <div class="flex items-start justify-between gap-3">
+              <div class="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 class="text-base font-semibold text-foreground">
+                  <h3 class="text-sm font-semibold text-foreground">
                     {{ t.name }}
                   </h3>
                   <p
@@ -257,11 +263,15 @@
           >
             No specialists match this filter.
           </div>
-          <div v-else class="grid grid-cols-2 gap-4">
+          <div
+            v-else
+            class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,310px),1fr))] gap-3"
+          >
             <GlassCard
               v-for="s in filteredSpecialists"
               :key="s.name"
-              class="flex flex-col p-4 transition-all duration-200 cursor-pointer"
+              class="flex min-w-0 cursor-pointer flex-col break-words p-3 [overflow-wrap:anywhere]"
+              :padded="false"
               :class="{
                 'ring-2 ring-accent/60 ring-offset-2 ring-offset-surface':
                   isCurrentlyEditing(s.name),
@@ -269,9 +279,9 @@
               interactive
               @click="edit(s)"
             >
-              <div class="flex items-start justify-between gap-3">
+              <div class="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 class="text-base font-semibold text-foreground">
+                  <h3 class="text-sm font-semibold text-foreground">
                     {{ s.name }}
                   </h3>
                   <p
@@ -417,7 +427,7 @@
       </div>
 
       <!-- right: editor -->
-      <div class="min-h-0 min-w-0 w-1/2 pl-6">
+      <div v-if="editingType" class="min-h-0 min-w-0 flex-1 overflow-auto">
         <GlassCard
           v-if="editingType === 'specialist'"
           flat
@@ -453,13 +463,6 @@
             @saved="onTeamSaved"
           />
         </GlassCard>
-        <GlassCard
-          v-else
-          flat
-          class="flex h-full min-h-0 items-center justify-center text-sm text-subtle-foreground"
-        >
-          Select a specialist or team, or click New to create one.
-        </GlassCard>
       </div>
     </div>
   </section>
@@ -468,6 +471,7 @@
 <script setup lang="ts">
 import { navigateTabs } from "@/lib/tabNavigation";
 import { newSpecialistModel } from "@/lib/specialistDefaults";
+import AppButton from "@/components/ui/AppButton.vue";
 import { ref, computed } from "vue";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import {
@@ -501,6 +505,7 @@ import {
   specialistDeletionBlockReason as getSpecialistDeletionBlockReason,
 } from "@/utils/specialists";
 
+const libraryOpen = ref(true);
 const qc = useQueryClient();
 const {
   data,
@@ -789,6 +794,7 @@ function generateUniqueName(base: string) {
   return candidate;
 }
 function closeEditor() {
+  libraryOpen.value = true;
   editingType.value = null;
   editorInitial.value = null;
   editorLockName.value = false;

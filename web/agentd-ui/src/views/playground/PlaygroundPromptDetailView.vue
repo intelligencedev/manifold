@@ -34,6 +34,12 @@
         </div>
       </div>
 
+      <AppButton
+        size="sm"
+        :aria-expanded="panelOpen"
+        @click="panelOpen = !panelOpen"
+        >Versions</AppButton
+      >
       <button
         class="shrink-0 rounded border border-danger/50 px-3 py-1.5 text-sm text-danger/70 transition-colors hover:bg-danger/10"
         @click="deletePrompt(promptId)"
@@ -43,7 +49,10 @@
     </header>
 
     <!-- Two-column workspace: editor left, versions right -->
-    <div class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_280px] gap-4">
+    <div
+      class="grid min-h-0 flex-1 gap-3 overflow-hidden"
+      :class="panelOpen ? 'grid-cols-[minmax(0,1fr)_280px]' : 'grid-cols-1'"
+    >
       <!-- Editor column -->
       <form class="flex min-h-0 flex-col" @submit.prevent="handleCreateVersion">
         <textarea
@@ -98,6 +107,7 @@
 
       <!-- Versions sidebar -->
       <aside
+        v-show="panelOpen"
         class="flex min-h-0 flex-col overflow-hidden rounded-md border border-border/60 bg-surface"
       >
         <div
@@ -157,12 +167,14 @@
 </template>
 
 <script setup lang="ts">
+import AppButton from "@/components/ui/AppButton.vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { onMounted, reactive, ref, watch, computed } from "vue";
 import { usePlaygroundStore } from "@/stores/playground";
 import type { Prompt, PromptVersion } from "@/api/playground";
 import { confirmDialog } from "@/composables/dialogs";
 
+const panelOpen = ref(true);
 const route = useRoute();
 const router = useRouter();
 const store = usePlaygroundStore();

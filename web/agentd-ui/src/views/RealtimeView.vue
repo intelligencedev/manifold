@@ -1,141 +1,136 @@
 <template>
-  <main class="native-view h-full overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
-    <div class="mx-auto flex min-h-full max-w-6xl flex-col gap-5">
-      <section
-        class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
-      >
-        <div class="max-w-2xl">
-          <div class="mb-2 flex items-center gap-2">
-            <MBadge tone="data">Realtime</MBadge>
-            <span class="font-mono text-[11px] text-muted-foreground">
-              Moonshine STT · Supertonic TTS
-            </span>
-          </div>
-          <h1 class="text-2xl font-semibold tracking-tight text-foreground">
-            Realtime voice
-          </h1>
-          <p class="mt-2 text-sm leading-6 text-muted-foreground">
-            Have a continuous, private voice conversation with Manifold. Your
-            turns are committed automatically when you pause. Real speech takes
-            the next turn after Manifold finishes the current sentence — empty
-            noise does not cut playback off.
-          </p>
+  <main class="native-view h-full min-h-0 overflow-y-auto">
+    <div
+      class="mx-auto flex h-full min-h-[580px] max-w-[1500px] flex-col gap-3"
+    >
+      <header class="workspace-toolbar">
+        <h1 class="text-base font-semibold text-foreground">Realtime voice</h1>
+        <div class="flex flex-wrap items-center gap-2">
+          <AppButton
+            size="sm"
+            :aria-expanded="audioOpen"
+            @click="audioOpen = !audioOpen"
+            >Audio setup</AppButton
+          >
+          <AppButton
+            size="sm"
+            :aria-expanded="transcriptOpen"
+            @click="transcriptOpen = !transcriptOpen"
+            >Transcript</AppButton
+          >
         </div>
-
-        <div class="flex min-w-0 flex-col gap-3 sm:w-[320px]">
-          <div class="flex flex-col gap-2">
-            <label
-              for="realtime-conversation"
-              class="font-mono text-[10px] uppercase tracking-[0.12em] text-subtle-foreground"
-            >
-              Conversation
-            </label>
-            <div class="flex gap-2">
-              <select
-                id="realtime-conversation"
-                class="halo-focus min-h-9 min-w-0 flex-1 rounded-md border border-border bg-input px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-                :value="realtime.activeSessionId.value"
-                :disabled="realtime.callActive.value"
-                @change="selectConversation"
-              >
-                <option value="" disabled>Select a conversation</option>
-                <option
-                  v-for="session in realtime.sessions.value"
-                  :key="session.id"
-                  :value="session.id"
-                >
-                  {{ session.name }}
-                </option>
-              </select>
-              <AppButton
-                size="sm"
-                variant="neutral"
-                :disabled="realtime.callActive.value"
-                aria-label="Create realtime conversation"
-                title="Create realtime conversation"
-                @click="realtime.createNewConversation"
-              >
-                New
-              </AppButton>
-            </div>
-          </div>
-
-          <div class="flex flex-col gap-2">
-            <label
-              for="realtime-responder"
-              class="font-mono text-[10px] uppercase tracking-[0.12em] text-subtle-foreground"
-            >
-              Responder
-            </label>
+      </header>
+      <section
+        aria-label="Voice session"
+        class="grid gap-3 px-1 sm:grid-cols-2"
+      >
+        <div class="flex min-w-0 flex-col gap-1">
+          <label
+            for="realtime-conversation"
+            class="text-xs font-medium text-subtle-foreground"
+          >
+            Conversation
+          </label>
+          <div class="flex gap-2">
             <select
-              id="realtime-responder"
-              class="halo-focus min-h-9 w-full rounded-md border border-border bg-input px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-              :value="realtime.selectedResponder.value"
-              :disabled="
-                !realtime.activeSessionId.value ||
-                realtime.callActive.value ||
-                realtime.connecting.value ||
-                realtime.respondersLoading.value ||
-                realtime.responderUpdating.value
-              "
-              @change="selectResponder"
+              id="realtime-conversation"
+              class="halo-focus min-h-9 min-w-0 flex-1 rounded-md border border-border bg-input px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+              :value="realtime.activeSessionId.value"
+              :disabled="realtime.callActive.value"
+              @change="selectConversation"
             >
-              <option value="specialist:orchestrator">Main orchestrator</option>
-              <optgroup
-                v-if="realtime.availableTeams.value.length"
-                label="Teams"
-              >
-                <option
-                  v-for="team in realtime.availableTeams.value"
-                  :key="`team:${team.name}`"
-                  :value="`team:${team.name}`"
-                >
-                  {{ team.name }}
-                </option>
-              </optgroup>
-              <optgroup
-                v-if="realtime.availableSpecialists.value.length"
-                label="Specialists"
-              >
-                <option
-                  v-for="specialist in realtime.availableSpecialists.value"
-                  :key="`specialist:${specialist.name}`"
-                  :value="`specialist:${specialist.name}`"
-                >
-                  {{ specialist.name }}
-                </option>
-              </optgroup>
+              <option value="" disabled>Select a conversation</option>
               <option
-                v-if="responderUnavailable"
-                :value="realtime.selectedResponder.value"
+                v-for="session in realtime.sessions.value"
+                :key="session.id"
+                :value="session.id"
               >
-                {{ realtime.selectedResponderLabel.value }} (unavailable)
+                {{ session.name }}
               </option>
             </select>
-            <p v-if="realtime.responderError.value" class="text-xs text-danger">
-              {{ realtime.responderError.value }}
-            </p>
-            <p v-else class="text-xs text-subtle-foreground">
-              Answers every voice turn in this conversation.
-            </p>
+            <AppButton
+              size="sm"
+              variant="neutral"
+              :disabled="realtime.callActive.value"
+              aria-label="Create realtime conversation"
+              title="Create realtime conversation"
+              @click="realtime.createNewConversation"
+            >
+              New
+            </AppButton>
           </div>
+        </div>
+
+        <div class="flex min-w-0 flex-col gap-1">
+          <label
+            for="realtime-responder"
+            class="text-xs font-medium text-subtle-foreground"
+          >
+            Responder
+          </label>
+          <select
+            id="realtime-responder"
+            class="halo-focus min-h-9 w-full rounded-md border border-border bg-input px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            :value="realtime.selectedResponder.value"
+            :disabled="
+              !realtime.activeSessionId.value ||
+              realtime.callActive.value ||
+              realtime.connecting.value ||
+              realtime.respondersLoading.value ||
+              realtime.responderUpdating.value
+            "
+            @change="selectResponder"
+          >
+            <option value="specialist:orchestrator">Main orchestrator</option>
+            <optgroup v-if="realtime.availableTeams.value.length" label="Teams">
+              <option
+                v-for="team in realtime.availableTeams.value"
+                :key="`team:${team.name}`"
+                :value="`team:${team.name}`"
+              >
+                {{ team.name }} (team)
+              </option>
+            </optgroup>
+            <optgroup
+              v-if="realtime.availableSpecialists.value.length"
+              label="Specialists"
+            >
+              <option
+                v-for="specialist in realtime.availableSpecialists.value"
+                :key="`specialist:${specialist.name}`"
+                :value="`specialist:${specialist.name}`"
+              >
+                {{ specialist.name }}
+              </option>
+            </optgroup>
+            <option
+              v-if="responderUnavailable"
+              :value="realtime.selectedResponder.value"
+            >
+              {{ realtime.selectedResponderLabel.value }} (unavailable)
+            </option>
+          </select>
+          <p v-if="realtime.responderError.value" class="text-xs text-danger">
+            {{ realtime.responderError.value }}
+          </p>
         </div>
       </section>
 
       <section
-        class="halo-surface-2 grid gap-4 p-4 md:grid-cols-[minmax(0,1.4fr)_minmax(180px,0.8fr)_auto] md:items-end"
+        v-show="audioOpen"
+        class="grid gap-x-3 gap-y-2 px-1 md:grid-cols-[minmax(0,1.4fr)_minmax(175px,1fr)_auto] md:items-end"
         aria-label="Realtime audio setup"
       >
         <div class="min-w-0">
           <label
             for="realtime-microphone"
-            class="font-mono text-[10px] uppercase tracking-[0.12em] text-subtle-foreground"
+            class="text-xs font-medium text-subtle-foreground"
           >
             Microphone
           </label>
           <select
             id="realtime-microphone"
-            class="halo-focus mt-2 min-h-9 w-full rounded-md border border-border bg-input px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            class="halo-focus mt-1 min-h-9 w-full rounded-md border border-border bg-input px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
             :value="realtime.audioSettings.value.inputDeviceId"
             :disabled="realtime.callActive.value || realtime.connecting.value"
             @change="selectInputDevice"
@@ -151,16 +146,16 @@
           </select>
         </div>
 
-        <div>
+        <div class="min-w-0">
           <label
             for="realtime-noise-mode"
-            class="font-mono text-[10px] uppercase tracking-[0.12em] text-subtle-foreground"
+            class="text-xs font-medium text-subtle-foreground"
           >
             Noise suppression
           </label>
           <select
             id="realtime-noise-mode"
-            class="halo-focus mt-2 min-h-9 w-full rounded-md border border-border bg-input px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            class="halo-focus mt-1 min-h-9 w-full rounded-md border border-border bg-input px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
             :value="realtime.audioSettings.value.suppressionMode"
             :disabled="realtime.callActive.value || realtime.connecting.value"
             @change="selectSuppressionMode"
@@ -205,86 +200,99 @@
           aria-live="polite"
         >
           {{ suppressionDescription }}
-          <span
-            v-if="realtime.captureCapabilityWarning.value"
-            class="ml-1 text-warning"
-          >
-            {{ realtime.captureCapabilityWarning.value }}
-          </span>
         </p>
       </section>
-
-      <section
-        class="realtime-stage halo-surface relative flex min-h-[440px] flex-1 flex-col items-center justify-center overflow-hidden px-5 py-10 text-center"
-        :data-phase="realtime.phase.value"
+      <p
+        v-if="realtime.captureCapabilityWarning.value"
+        class="text-xs text-warning"
+        role="status"
       >
-        <div class="realtime-grid" aria-hidden="true"></div>
-        <div
-          class="realtime-aura"
-          :class="{
-            'realtime-aura--active': realtime.callActive.value,
-            'realtime-aura--speaking':
-              realtime.phase.value === 'user-speaking' ||
-              realtime.phase.value === 'assistant-speaking',
-          }"
-          :style="orbStyle"
-          aria-hidden="true"
-        ></div>
+        {{ realtime.captureCapabilityWarning.value }}
+      </p>
 
-        <div class="relative z-10 flex max-w-xl flex-col items-center">
+      <div
+        class="grid min-h-[330px] flex-1 gap-3 lg:grid-rows-1"
+        :class="
+          transcriptOpen
+            ? 'lg:grid-cols-[minmax(0,1.45fr)_minmax(320px,1fr)]'
+            : 'grid-cols-1'
+        "
+      >
+        <section
+          class="realtime-stage halo-surface relative flex min-h-[330px] min-w-0 flex-col overflow-hidden text-center"
+          :data-phase="realtime.phase.value"
+        >
+          <div class="realtime-grid" aria-hidden="true"></div>
           <div
-            class="realtime-orb grid h-28 w-28 place-items-center rounded-full border sm:h-32 sm:w-32"
-            :class="orbClasses"
+            class="realtime-aura"
+            :class="{
+              'realtime-aura--active': realtime.callActive.value,
+              'realtime-aura--speaking':
+                realtime.phase.value === 'user-speaking' ||
+                realtime.phase.value === 'assistant-speaking',
+            }"
             :style="orbStyle"
-          >
-            <RealtimeIcon
-              v-if="!realtime.callActive.value"
-              class="h-11 w-11"
-              aria-hidden="true"
-            />
-            <SolarMicrophone3Bold
-              v-else-if="realtime.phase.value === 'user-speaking'"
-              class="h-11 w-11"
-              aria-hidden="true"
-            />
-            <span v-else class="realtime-wave" aria-hidden="true">
-              <i></i><i></i><i></i><i></i><i></i>
-            </span>
-          </div>
-
-          <p
-            class="mt-7 font-mono text-[11px] uppercase tracking-[0.18em] text-accent"
-          >
-            {{ realtime.statusLabel.value }}
-          </p>
-          <p class="mt-3 max-w-lg text-sm leading-6 text-muted-foreground">
-            {{ realtime.statusDetail.value }}
-          </p>
+            aria-hidden="true"
+          ></div>
 
           <div
-            v-if="realtime.calibrating.value"
-            class="mt-5 w-64 max-w-full"
-            aria-label="Room noise calibration progress"
+            class="relative z-10 flex min-h-0 flex-1 flex-col items-center overflow-auto px-4 py-4"
           >
-            <div class="h-1.5 overflow-hidden rounded-full bg-surface-muted">
-              <div
-                class="h-full rounded-full bg-accent transition-[width] duration-100"
-                :style="{
-                  width: `${Math.round(realtime.calibrationProgress.value * 100)}%`,
-                }"
-              ></div>
+            <div
+              class="realtime-orb mt-auto grid h-24 w-24 shrink-0 place-items-center rounded-full border xl:h-28 xl:w-28"
+              :class="orbClasses"
+              :style="orbStyle"
+            >
+              <RealtimeIcon
+                v-if="!realtime.callActive.value"
+                class="h-11 w-11"
+                aria-hidden="true"
+              />
+              <SolarMicrophone3Bold
+                v-else-if="realtime.phase.value === 'user-speaking'"
+                class="h-11 w-11"
+                aria-hidden="true"
+              />
+              <span v-else class="realtime-wave" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i>
+              </span>
             </div>
-          </div>
 
+            <p role="status" class="mt-4 text-lg font-semibold text-foreground">
+              {{ realtime.statusLabel.value }}
+            </p>
+            <p class="mt-1 max-w-md text-sm leading-6 text-muted-foreground">
+              {{ realtime.statusDetail.value }}
+            </p>
+
+            <div
+              v-if="realtime.calibrating.value"
+              class="mt-5 w-64 max-w-full"
+              aria-label="Room noise calibration progress"
+            >
+              <div class="h-1.5 overflow-hidden rounded-full bg-surface-muted">
+                <div
+                  class="h-full rounded-full bg-accent transition-[width] duration-100"
+                  :style="{
+                    width: `${Math.round(realtime.calibrationProgress.value * 100)}%`,
+                  }"
+                ></div>
+              </div>
+            </div>
+
+            <div
+              v-if="realtime.liveTranscript.value"
+              class="mt-6 max-w-lg break-words rounded-3 border border-border/80 bg-background/55 px-4 py-3 text-sm text-foreground shadow-1 backdrop-blur"
+              aria-live="polite"
+            >
+              “{{ realtime.liveTranscript.value }}”
+            </div>
+
+            <div class="mb-auto"></div>
+          </div>
           <div
-            v-if="realtime.liveTranscript.value"
-            class="mt-6 max-w-lg rounded-3 border border-border/80 bg-background/55 px-4 py-3 text-sm text-foreground shadow-1 backdrop-blur"
-            aria-live="polite"
+            class="relative flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border bg-surface px-2 py-4"
           >
-            “{{ realtime.liveTranscript.value }}”
-          </div>
-
-          <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
             <AppButton
               v-if="!realtime.callActive.value"
               variant="accent"
@@ -328,83 +336,89 @@
               </AppButton>
             </template>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section class="grid gap-4 lg:grid-cols-[1fr_auto]">
-        <div class="halo-surface min-h-[150px] p-4 sm:p-5">
-          <div class="mb-4 flex items-center justify-between gap-3">
-            <div>
-              <p
-                class="font-mono text-[10px] uppercase tracking-[0.12em] text-subtle-foreground"
-              >
-                Call transcript
-              </p>
-              <p class="mt-1 text-sm text-muted-foreground">
-                The latest turns from this conversation
-              </p>
-            </div>
-            <RouterLink
-              :to="{ name: 'chat' }"
-              class="halo-focus rounded-md px-2 py-1 text-xs font-medium text-accent hover:bg-surface-muted"
-            >
-              Open in Chat
-            </RouterLink>
-          </div>
-
-          <div
-            v-if="!realtime.recentMessages.value.length"
-            class="rounded-3 border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground"
-          >
-            Start speaking and your conversation will appear here.
-          </div>
-          <ol v-else class="space-y-3" aria-label="Recent voice turns">
-            <li
-              v-for="message in realtime.recentMessages.value"
-              :key="message.id"
-              class="flex gap-3"
-            >
-              <span
-                class="mt-0.5 min-w-16 font-mono text-[10px] uppercase tracking-[0.1em]"
-                :class="
-                  message.role === 'user'
-                    ? 'text-[rgb(var(--data))]'
-                    : 'text-accent'
-                "
-              >
-                {{ message.role === "user" ? "You" : "Manifold" }}
-              </span>
-              <p class="min-w-0 flex-1 text-sm leading-6 text-foreground">
-                {{ message.content || (message.streaming ? "…" : "") }}
-                <span
-                  v-if="message.interrupted"
-                  class="ml-2 font-mono text-[10px] uppercase tracking-wide text-warning"
-                >
-                  interrupted
-                </span>
-              </p>
-            </li>
-          </ol>
-        </div>
-
-        <aside
-          class="halo-surface-2 flex min-w-[220px] flex-col justify-center gap-3 p-4 text-xs text-muted-foreground"
-          aria-label="Realtime privacy and backend information"
+        <section
+          v-show="transcriptOpen"
+          class="flex min-h-0 min-w-0 flex-col gap-3"
         >
-          <div class="flex items-center gap-2">
-            <span class="h-2 w-2 rounded-full bg-success"></span>
-            Audio stays on this Manifold host
+          <div class="halo-surface flex min-h-0 flex-1 flex-col">
+            <div
+              class="flex items-center justify-between gap-2 border-b border-border px-4 py-3"
+            >
+              <h2 class="text-sm font-semibold">Call transcript</h2>
+              <RouterLink
+                :to="{ name: 'chat' }"
+                class="halo-focus rounded-md px-2 py-1 text-xs font-medium text-accent hover:bg-surface-muted"
+              >
+                Open in Chat
+              </RouterLink>
+            </div>
+
+            <div
+              v-if="!realtime.recentMessages.value.length"
+              class="m-auto max-w-xs px-4 py-5 text-center text-sm text-muted-foreground"
+            >
+              Your latest turns will appear here. Pause to send a turn.
+            </div>
+            <ol
+              v-else
+              ref="turns"
+              class="space-y-4 overflow-auto p-4"
+              aria-label="Recent voice turns"
+              @scroll="trackTranscript"
+            >
+              <li
+                v-for="message in realtime.recentMessages.value"
+                :key="message.id"
+                class="min-w-0 break-words"
+              >
+                <span
+                  class="text-xs font-semibold"
+                  :class="
+                    message.role === 'user'
+                      ? 'text-[rgb(var(--data))]'
+                      : 'text-accent'
+                  "
+                >
+                  {{ message.role === "user" ? "You" : "Manifold" }}
+                </span>
+                <p class="min-w-0 flex-1 text-sm leading-6 text-foreground">
+                  {{ message.content || (message.streaming ? "…" : "") }}
+                  <span
+                    v-if="message.interrupted"
+                    class="ml-2 font-mono text-[10px] uppercase tracking-wide text-warning"
+                  >
+                    interrupted
+                  </span>
+                </p>
+              </li>
+            </ol>
           </div>
-          <div class="flex items-center gap-2">
-            <span class="h-2 w-2 rounded-full bg-accent"></span>
-            WebGPU preferred automatically
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="h-2 w-2 rounded-full bg-warning"></span>
-            CPU fallback remains available
-          </div>
-          <div class="my-1 h-px bg-border"></div>
-          <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2">
+        </section>
+      </div>
+      <aside
+        class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-2 py-2 text-xs text-muted-foreground"
+        aria-label="Realtime privacy and backend information"
+      >
+        <div class="flex items-center gap-2">
+          <span class="h-2 w-2 rounded-full bg-success"></span>
+          Audio stays on this Manifold host
+        </div>
+        <span>Moonshine STT · Supertonic TTS</span>
+        <AppButton
+          variant="ghost"
+          size="xs"
+          :aria-expanded="detailsOpen"
+          @click="detailsOpen = !detailsOpen"
+          >Audio details</AppButton
+        >
+        <div v-show="detailsOpen" class="w-full">
+          WebGPU is preferred automatically. CPU fallback is available. Speech
+          during playback starts the next turn after the current sentence.
+        </div>
+        <dl class="flex w-full flex-wrap items-baseline gap-x-2 gap-y-1">
+          <template v-if="detailsOpen">
             <dt class="text-subtle-foreground">Input</dt>
             <dd class="truncate text-right text-foreground">
               {{ realtime.selectedInputLabel.value }}
@@ -413,60 +427,81 @@
             <dd class="truncate text-right text-foreground">
               {{ realtime.selectedResponderLabel.value }}
             </dd>
-            <dt class="text-subtle-foreground">Isolation</dt>
+          </template>
+          <dt class="text-subtle-foreground">Isolation</dt>
+          <dd class="text-right text-foreground">
+            {{ voiceIsolationLabel }}
+          </dd>
+          <dt class="text-subtle-foreground">RNNoise</dt>
+          <dd class="text-right text-foreground">
+            {{ denoiserLabel }}
+          </dd>
+          <template v-if="realtime.callActive.value">
+            <dt class="text-subtle-foreground">Direction</dt>
             <dd class="text-right text-foreground">
-              {{ voiceIsolationLabel }}
+              {{
+                realtime.audioMetrics.value.beamforming
+                  ? "Array focus"
+                  : "Selected mic"
+              }}
             </dd>
-            <dt class="text-subtle-foreground">RNNoise</dt>
-            <dd class="text-right text-foreground">
-              {{ denoiserLabel }}
+            <dt class="text-subtle-foreground">Voice</dt>
+            <dd class="text-right font-mono text-foreground">
+              {{
+                Math.round(realtime.audioMetrics.value.speechProbability * 100)
+              }}%
             </dd>
-            <template v-if="realtime.callActive.value">
-              <dt class="text-subtle-foreground">Direction</dt>
-              <dd class="text-right text-foreground">
-                {{
-                  realtime.audioMetrics.value.beamforming
-                    ? "Array focus"
-                    : "Selected mic"
-                }}
-              </dd>
-              <dt class="text-subtle-foreground">Voice</dt>
-              <dd class="text-right font-mono text-foreground">
-                {{
-                  Math.round(
-                    realtime.audioMetrics.value.speechProbability * 100,
-                  )
-                }}%
-              </dd>
-              <dt class="text-subtle-foreground">SNR</dt>
-              <dd class="text-right font-mono text-foreground">
-                {{ realtime.audioMetrics.value.snrDb.toFixed(1) }} dB
-              </dd>
-              <dt class="text-subtle-foreground">Noise blocked</dt>
-              <dd class="text-right font-mono text-foreground">
-                {{ realtime.audioMetrics.value.rejectedNoiseEvents }}
-              </dd>
-            </template>
-          </dl>
-        </aside>
-      </section>
+            <dt class="text-subtle-foreground">SNR</dt>
+            <dd class="text-right font-mono text-foreground">
+              {{ realtime.audioMetrics.value.snrDb.toFixed(1) }} dB
+            </dd>
+            <dt class="text-subtle-foreground">Noise blocked</dt>
+            <dd class="text-right font-mono text-foreground">
+              {{ realtime.audioMetrics.value.rejectedNoiseEvents }}
+            </dd>
+          </template>
+        </dl>
+      </aside>
     </div>
   </main>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import RealtimeIcon from "@/components/icons/Realtime.vue";
 import SolarMicrophone3Bold from "@/components/icons/SolarMicrophone3Bold.vue";
 import SolarPause from "@/components/icons/SolarPause.vue";
 import SolarStopBold from "@/components/icons/SolarStopBold.vue";
 import AppButton from "@/components/ui/AppButton.vue";
-import MBadge from "@/components/ui/MBadge.vue";
+
 import { useRealtimeConversation } from "@/composables/realtime/useRealtimeConversation";
 import type { NoiseSuppressionMode } from "@/lib/realtime/settings";
 
 const realtime = useRealtimeConversation();
+const audioOpen = ref(true);
+const transcriptOpen = ref(true);
+const detailsOpen = ref(false);
+const turns = ref<HTMLOListElement>();
+let following = true;
+function trackTranscript() {
+  const el = turns.value;
+  if (el) following = el.scrollHeight - el.scrollTop - el.clientHeight < 36;
+}
+watch(
+  () => realtime.activeSessionId.value,
+  () => {
+    following = true;
+  },
+);
+watch(
+  [() => realtime.recentMessages.value.at(-1)?.content, turns, transcriptOpen],
+  () => {
+    if (following && turns.value && transcriptOpen.value)
+      turns.value.scrollTop = turns.value.scrollHeight;
+  },
+  { flush: "post" },
+);
 
 const responderUnavailable = computed(() => {
   const target = realtime.selectedResponder.value;
@@ -557,6 +592,14 @@ function toggleAutoGain(event: Event) {
 </script>
 
 <style scoped>
+@media (max-width: 1023px) {
+  main.native-view > div {
+    height: auto;
+  }
+  [aria-label="Recent voice turns"] {
+    max-height: 22rem;
+  }
+}
 .realtime-stage {
   isolation: isolate;
 }

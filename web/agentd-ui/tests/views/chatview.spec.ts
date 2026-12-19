@@ -271,8 +271,26 @@ describe("ChatView", () => {
 
     expect(await findByRole("heading", { name: "Conversation" })).toBeTruthy();
     expect(getByText("Specialists Execution Timeline")).toBeTruthy();
-    expect(getByText("Run Inspector")).toBeTruthy();
-    expect(getByText("Participants")).toBeTruthy();
+    const timeline = getByText("Specialists Execution Timeline").closest(
+      "section",
+    )!;
+    expect(timeline.style.display).toBe("none");
+    await fireEvent.click(getByText("Timeline"));
+    expect(timeline.style.display).not.toBe("none");
+    const inspector = document.querySelector<HTMLElement>(
+      ".chat-participants-panel",
+    )!;
+    if (inspector.style.display === "none") {
+      await fireEvent.click(
+        await findByRole("button", { name: "Run details" }),
+      );
+    }
+    await fireEvent.click(
+      await findByRole("button", { name: "Close run details" }),
+    );
+    expect(inspector.style.display).toBe("none");
+    await fireEvent.click(await findByRole("button", { name: "Run details" }));
+    expect(inspector.style.display).not.toBe("none");
   });
 
   it("renders execution activity as a time grid", async () => {

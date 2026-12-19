@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from "vue";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/vue-query";
+import AppButton from "@/components/ui/AppButton.vue";
 import DropdownSelect from "@/components/DropdownSelect.vue";
 import GlassCard from "@/components/ui/GlassCard.vue";
 import Pill from "@/components/ui/Pill.vue";
@@ -127,6 +128,37 @@ const {
   queryKey: ["pulse-tasks"],
   queryFn: listPulseTasks,
   refetchInterval: computed(() => (fastTaskPolling.value ? 2_000 : 10_000)),
+});
+
+const filters = [
+  { label: "All", matches: () => true },
+  {
+    label: "Failed",
+    matches: (task: PulseTask) =>
+      !isPulseRunActive(task) && task.lastRunStatus === "failed",
+  },
+  { label: "Active", matches: isPulseRunActive },
+  {
+    label: "Due",
+    matches: (task: PulseTask) => taskStateLabel(task) === "due",
+  },
+  {
+    label: "Upcoming",
+    matches: (task: PulseTask) =>
+      task.enabled &&
+      !task.due &&
+      !isPulseRunActive(task) &&
+      Number.isFinite(Date.parse(task.nextRunAt ?? "")),
+  },
+  { label: "Paused", matches: (task: PulseTask) => !task.enabled },
+];
+const filter = ref("All");
+const visibleTasks = computed(() => {
+  const selected = filters.find((item) => item.label === filter.value);
+  const matches = (tasks.value ?? []).filter((task) => selected?.matches(task));
+  if (filter.value === "Upcoming")
+    matches.sort((a, b) => Date.parse(a.nextRunAt!) - Date.parse(b.nextRunAt!));
+  return matches;
 });
 
 watch(
@@ -456,16 +488,32 @@ async function doDelete(id: string) {
 
 <template>
   <section class="native-view flex h-full min-h-0 flex-col overflow-hidden">
-    <header class="shrink-0 border-b border-border/40 px-6 py-3">
-      <h2 class="text-sm font-semibold text-foreground">Scheduled tasks</h2>
+    <header class="workspace-toolbar">
+      <h2 class="text-base font-semibold">Scheduled tasks</h2>
+      <div
+        class="flex flex-wrap gap-1"
+        role="group"
+        aria-label="Filter scheduled tasks"
+      >
+        <AppButton
+          v-for="item in filters"
+          :key="item.label"
+          size="xs"
+          variant="ghost"
+          :pressed="filter === item.label"
+          :aria-pressed="filter === item.label"
+          @click="filter = item.label"
+        >
+          {{ item.label }} {{ tasks?.filter(item.matches).length ?? 0 }}
+        </AppButton>
+      </div>
       <p class="mt-1 text-xs text-subtle-foreground">
         Closing the window keeps schedules running. Disable a task to pause it.
         Quit Manifold to stop all work.
       </p>
     </header>
-
     <div class="flex min-h-0 flex-1">
-      <div class="scrollbar-inset min-w-0 flex-1 overflow-y-auto px-6 py-4">
+      <div class="scrollbar-inset min-w-0 flex-1 overflow-y-auto px-2 py-4">
         <!-- error banner -->
         <div
           v-if="mutErr"
@@ -647,6 +695,12 @@ async function doDelete(id: string) {
           schedule.
         </p>
 
+        <p
+          v-else-if="!visibleTasks.length"
+          class="text-sm text-subtle-foreground"
+        >
+          No scheduled tasks match this filter.
+        </p>
         <!-- Cards are double width (one per row, two when the detail pane is
            closed and there is room), so a card can carry its own summary. -->
         <div
@@ -657,7 +711,7 @@ async function doDelete(id: string) {
           ]"
         >
           <GlassCard
-            v-for="task in tasks"
+            v-for="task in visibleTasks"
             :key="task.id"
             :padded="false"
             role="group"

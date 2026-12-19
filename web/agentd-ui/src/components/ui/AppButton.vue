@@ -1,6 +1,6 @@
 <template>
   <button
-    v-bind="forwardedAttrs"
+    v-bind="forwardedAttrs()"
     :type="resolvedType"
     :disabled="isDisabled"
     :aria-busy="loading ? 'true' : undefined"
@@ -65,10 +65,10 @@ const resolvedType = computed<ButtonType>(() => {
   return "button";
 });
 
-const forwardedAttrs = computed(() => {
+function forwardedAttrs() {
   const { class: _class, type: _type, disabled: _disabled, ...rest } = attrs;
   return rest;
-});
+}
 
 const classes = computed(() => {
   const base = [

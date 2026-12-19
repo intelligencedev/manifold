@@ -53,6 +53,26 @@ export interface ChatErrorEvent extends ChatEventBase {
   type: "error";
   data?: string;
   error?: string;
+  /** Set when the server classified the failure. */
+  code?: string;
+  reason?: string;
+  kind?: string;
+  tries?: number;
+}
+
+/** What the run is doing between visible outputs. Carries no content. */
+export interface ChatRunStatusEvent extends ChatEventBase {
+  type: "run_status";
+  phase: string;
+  step?: number;
+  try?: number;
+  max_tries?: number;
+  attempt?: number;
+  interrupted?: number;
+  strategy?: string;
+  kind?: string;
+  reason?: string;
+  at?: string;
 }
 
 /** Fields shared by tool frames of the assistant and of delegated agents. */
@@ -191,6 +211,7 @@ export type ChatStreamEvent =
   | ChatThoughtSummaryEvent
   | ChatRunStartedEvent
   | ChatErrorEvent
+  | ChatRunStatusEvent
   | ChatToolEvent
   | ChatMediaEvent
   | ChatAudioEvent
@@ -250,7 +271,30 @@ const schemas: Record<Exclude<ChatStreamEventType, "unrecognized">, Schema> = {
   delta_rollback: { required: { count: "natural" } },
   thought_summary: { optional: { data: "string" } },
   run_started: { required: { run_id: "string" } },
-  error: { optional: { data: "string", error: "string" } },
+  error: {
+    optional: {
+      data: "string",
+      error: "string",
+      code: "string",
+      reason: "string",
+      kind: "string",
+      tries: "natural",
+    },
+  },
+  run_status: {
+    required: { phase: "string" },
+    optional: {
+      step: "natural",
+      try: "natural",
+      max_tries: "natural",
+      attempt: "natural",
+      interrupted: "natural",
+      strategy: "string",
+      kind: "string",
+      reason: "string",
+      at: "string",
+    },
+  },
   tool_start: { optional: toolFields },
   tool_result: { optional: toolFields },
   image: {

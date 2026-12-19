@@ -1,8 +1,10 @@
 <template>
   <section class="native-view flex h-full min-h-0 flex-col">
-    <MTabs v-model="activeTab" :tabs="tabs" />
+    <header class="workspace-toolbar">
+      <MTabs v-model="activeTab" :tabs="tabs" />
+    </header>
 
-    <div class="min-h-0 flex-1 overflow-hidden pt-5">
+    <div class="min-h-0 flex-1 overflow-hidden pt-3">
       <RouterView />
     </div>
   </section>

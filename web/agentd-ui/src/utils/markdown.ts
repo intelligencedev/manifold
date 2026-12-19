@@ -214,7 +214,9 @@ function splitIncompleteStreamingTableRow(
 function splitStreamingTail(
   value: string,
 ): { stable: string; pending: string } | null {
-  if (!value || value.endsWith("\n") || value.endsWith(" ")) return null;
+  // A space is still part of the pending line. Switching to fully formatted
+  // Markdown at each word boundary makes lists and headings jump as we type.
+  if (!value || value.endsWith("\n")) return null;
 
   // Never treat the closing fence of a code block as a pending tail: the
   // fence line must stay attached to the block it closes.

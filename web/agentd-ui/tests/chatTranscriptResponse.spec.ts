@@ -51,7 +51,7 @@ describe("ChatTranscript response activity", () => {
 
     const streamingStatus = wrapper.find(".text-live");
     const warning = wrapper.find(".context-summary-warning");
-    expect(streamingStatus.text()).toContain("Streaming");
+    expect(streamingStatus.text()).toContain("Working");
     expect(warning.text()).toContain("Context summarized");
     expect(warning.classes()).toContain("text-warning");
     expect(

@@ -151,20 +151,36 @@ export default defineComponent({
       required: true,
     },
   },
-  setup(props) {
+  emits: ["close"],
+  setup(props, { emit }) {
     return () => {
       const model = props.model;
+      const involved: Participant[] = [];
+      const available: Participant[] = [];
+      for (const participant of model.participantList) {
+        const participating =
+          participant.kind === "team_orchestrator" ||
+          participant.routeName.toLowerCase() === "orchestrator" ||
+          model.participantStatusLabel(participant) !== "Idle" ||
+          model.participantActivityGroupsFor(participant).length > 0;
+        (participating ? involved : available).push(participant);
+      }
       return (
         <aside
           aria-label="Conversation inspector"
           class="chat-participants-panel flex h-full min-h-0 flex-col text-sm text-subtle-foreground chat-side"
         >
           <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <header class="border-b border-border px-3 py-3">
-              <p class="chat-panel-kicker">Run Inspector</p>
-              <h2 class="mt-1 text-sm font-semibold text-foreground">
-                Participants
-              </h2>
+            <header class="flex items-center justify-between border-b border-border px-3 py-3">
+              <h2 class="text-sm font-semibold text-foreground">Run details</h2>
+              <button
+                type="button"
+                class="h-7 w-7 rounded hover:bg-surface-muted focus-visible:shadow-outline"
+                aria-label="Close run details"
+                onClick={() => emit("close")}
+              >
+                ✕
+              </button>
             </header>
             <div class="participant-team-select">
               <DropdownSelect
@@ -183,11 +199,27 @@ export default defineComponent({
                   No specialists available
                 </div>
               ) : (
-                <ul class="participant-list">
-                  {model.participantList.map((participant) =>
-                    renderParticipant(participant, model),
+                <>
+                  {involved.length > 0 && (
+                    <ul class="participant-list">
+                      {involved.map((participant) =>
+                        renderParticipant(participant, model),
+                      )}
+                    </ul>
                   )}
-                </ul>
+                  {available.length > 0 && (
+                    <details>
+                      <summary class="cursor-pointer px-3 py-3 text-xs font-medium focus-visible:shadow-outline">
+                        Available specialists ({available.length})
+                      </summary>
+                      <ul class="participant-list">
+                        {available.map((participant) =>
+                          renderParticipant(participant, model),
+                        )}
+                      </ul>
+                    </details>
+                  )}
+                </>
               )}
             </div>
           </div>

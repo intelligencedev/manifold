@@ -24,7 +24,9 @@
       <h1
         class="truncate text-[13px] font-semibold leading-tight text-foreground"
       >
-        {{ title }}
+        <span v-if="workspace" class="mr-2 font-medium text-subtle-foreground"
+          >{{ workspace }} <span class="ml-2" aria-hidden="true">/</span></span
+        >{{ title }}
       </h1>
       <p
         v-if="scope"
@@ -43,7 +45,12 @@
 import MIconButton from "./MIconButton.vue";
 
 withDefaults(
-  defineProps<{ title: string; scope?: string; showSidebarToggle?: boolean }>(),
+  defineProps<{
+    title: string;
+    workspace?: string;
+    scope?: string;
+    showSidebarToggle?: boolean;
+  }>(),
   {
     showSidebarToggle: true,
   },

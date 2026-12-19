@@ -5,8 +5,8 @@
   >
     <!-- Header / Summary -->
     <section class="space-y-2">
-      <div class="flex items-center justify-between">
-        <div>
+      <div class="workspace-toolbar">
+        <div class="min-w-0 flex-1">
           <h1 class="text-xl font-semibold">{{ experiment.name }}</h1>
           <p class="text-sm text-subtle-foreground">
             Dataset: {{ experiment.datasetId }} · Variants:
@@ -14,6 +14,12 @@
             {{ runnerLabel(experiment.execution) }}
           </p>
         </div>
+        <AppButton
+          size="sm"
+          :aria-expanded="runsOpen"
+          @click="runsOpen = !runsOpen"
+          >Variants and runs</AppButton
+        >
         <RouterLink
           to="/playground/experiments"
           class="text-sm text-accent hover:underline"
@@ -27,10 +33,16 @@
 
     <!-- Two-column content area -->
     <div
-      class="grid min-h-0 flex-1 grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-6"
+      class="grid min-h-0 flex-1 gap-4"
+      :class="
+        runsOpen ? 'grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]' : 'grid-cols-1'
+      "
     >
       <!-- Left column: Variants + Runs list (scrollable) -->
-      <div class="flex min-h-0 flex-col gap-6 overflow-hidden">
+      <div
+        v-show="runsOpen"
+        class="flex min-h-0 flex-col gap-6 overflow-hidden"
+      >
         <!-- Variants -->
         <section class="space-y-3">
           <header class="flex items-center justify-between">
@@ -432,6 +444,7 @@ import {
   type RunExportFormat,
 } from "@/lib/playgroundRunExport";
 
+const runsOpen = ref(true);
 const route = useRoute();
 const router = useRouter();
 const store = usePlaygroundStore();

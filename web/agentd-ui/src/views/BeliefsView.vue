@@ -2,21 +2,20 @@
   <section
     class="native-view flex h-full min-h-0 flex-col gap-3 overflow-hidden"
   >
-    <header
-      class="flex items-end justify-between gap-4 border-b border-border/70 pb-3"
-    >
+    <header class="workspace-toolbar">
       <div class="min-w-0">
-        <p
-          class="text-xs font-semibold uppercase tracking-[0.14em] text-subtle-foreground"
-        >
-          Shared Belief Memory
-        </p>
-        <h1 class="mt-1 text-2xl font-semibold leading-tight text-foreground">
+        <h1 class="text-base font-semibold leading-tight text-foreground">
           Belief operations
         </h1>
       </div>
+      <AppButton
+        size="sm"
+        :aria-expanded="panelOpen"
+        @click="panelOpen = !panelOpen"
+        >Results</AppButton
+      >
       <form
-        class="flex min-w-[640px] items-center gap-2"
+        class="flex min-w-0 flex-wrap items-center gap-2"
         @submit.prevent="loadSearch"
       >
         <input
@@ -50,9 +49,15 @@
     </header>
 
     <div
-      class="grid min-h-0 flex-1 grid-cols-[minmax(360px,0.95fr)_minmax(520px,1.25fr)] gap-3 overflow-hidden"
+      class="grid min-h-0 flex-1 gap-3 overflow-hidden"
+      :class="
+        panelOpen
+          ? 'grid-cols-[clamp(245px,28%,380px)_minmax(0,1fr)]'
+          : 'grid-cols-1'
+      "
     >
       <aside
+        v-show="panelOpen"
         class="min-h-0 overflow-hidden rounded-lg border border-border/70 bg-surface"
       >
         <div
@@ -378,6 +383,7 @@
 </template>
 
 <script setup lang="ts">
+import AppButton from "@/components/ui/AppButton.vue";
 import { onMounted, ref } from "vue";
 import {
   acceptBeliefCandidate,
@@ -397,6 +403,7 @@ import {
 import DropdownSelect from "@/components/DropdownSelect.vue";
 import type { DropdownOption } from "@/types/dropdown";
 
+const panelOpen = ref(true);
 const statusOptions: DropdownOption[] = [
   { id: "active", label: "Active", value: "active" },
   { id: "superseded", label: "Superseded", value: "superseded" },

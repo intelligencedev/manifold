@@ -1,16 +1,11 @@
 <template>
   <section class="native-view flex h-full min-h-0 flex-col overflow-hidden">
-    <header class="flex items-start justify-between gap-6 px-6 py-3">
+    <header class="workspace-toolbar mb-3">
       <div class="flex min-w-0 items-start gap-3">
         <AppButton size="sm" variant="ghost" @click="goBack"> Back </AppButton>
         <div class="min-w-0">
-          <p
-            class="text-[10px] font-semibold uppercase tracking-[0.24em] text-subtle-foreground"
-          >
-            Durable Task
-          </p>
           <h1
-            class="mt-1 truncate text-2xl font-semibold leading-tight text-foreground"
+            class="truncate text-base font-semibold leading-tight text-foreground"
           >
             {{ task?.name ?? taskId }}
           </h1>

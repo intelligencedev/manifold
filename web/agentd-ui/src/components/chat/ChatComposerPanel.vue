@@ -22,8 +22,15 @@
           model.chromeError
         }}</span>
       </div>
-      <div v-if="!model.sessionActive" class="flex items-center justify-center gap-3 pb-3">
-        <span v-if="model.creationFailed" role="alert" class="text-sm text-danger">
+      <div
+        v-if="!model.sessionActive"
+        class="flex items-center justify-center gap-3 pb-3"
+      >
+        <span
+          v-if="model.creationFailed"
+          role="alert"
+          class="text-sm text-danger"
+        >
           Could not start a session. Try again.
         </span>
         <button
@@ -35,7 +42,20 @@
           {{ model.creatingSession ? "Starting…" : "Start chat" }}
         </button>
       </div>
-      <div class="halo-surface chat-prompt-input relative p-1.5">
+      <div class="flex flex-wrap items-center gap-1 px-1 text-xs">
+        <span
+          v-if="model.sessionActive && model.commandPolicyAllowAllActive"
+          class="font-medium text-warning"
+          >All commands allowed</span
+        >
+        <span
+          v-if="contextLabel !== 'Unknown'"
+          class="ml-auto text-subtle-foreground"
+          :title="contextLabel"
+          >{{ contextLabel }} · {{ contextPercent }}% context used</span
+        >
+      </div>
+      <div class="halo-surface chat-prompt-input relative p-2">
         <div
           v-if="model.slashMenuOpen"
           class="absolute bottom-full left-3 z-20 mb-1.5 w-80 overflow-hidden rounded-4 border border-border bg-surface ring-1 ring-border/50"
@@ -111,34 +131,14 @@
           </div>
         </div>
 
-        <div class="flex items-center gap-2">
-          <div class="relative min-w-0 flex-1 px-1.5">
-            <div
-              v-if="!model.draft"
-              class="pointer-events-none absolute inset-y-0 left-1.5 right-1.5 flex items-center text-sm leading-5"
-              aria-hidden="true"
-            >
-              <span class="truncate">
-                <span class="text-faint-foreground">{{
-                  model.composerPlaceholder
-                }}</span>
-                <span
-                  v-if="
-                    model.commandPolicyAllowAllActive &&
-                    model.sessionActive &&
-                    !model.hasPendingInputRequest
-                  "
-                  class="text-warning/70"
-                  >&nbsp;WARNING: All commands allowed.</span
-                >
-              </span>
-            </div>
+        <div class="flex flex-col gap-1">
+          <div class="min-w-0 px-2">
             <textarea
               :ref="model.setComposerRef"
               :value="model.draft"
               rows="1"
               aria-label="Message"
-              class="w-full min-w-0 resize-none bg-transparent py-1 text-sm leading-5 text-foreground outline-none placeholder:text-transparent"
+              class="w-full min-w-0 resize-none bg-transparent py-1 text-sm leading-5 text-foreground outline-none placeholder:text-subtle-foreground"
               :placeholder="model.composerPlaceholder"
               :disabled="!model.sessionActive || model.hasPendingInputRequest"
               @keydown="model.handleComposerKeydown"
@@ -155,7 +155,7 @@
             ></textarea>
           </div>
 
-          <div class="flex shrink-0 items-center gap-0.5">
+          <div class="flex flex-wrap items-center gap-1">
             <input
               :ref="model.setFileInputRef"
               type="file"
@@ -326,50 +326,29 @@
               <Camera class="h-4 w-4" />
             </button>
 
-            <button
-              type="button"
-              class="inline-flex h-7 w-7 items-center justify-center rounded-3 transition focus-visible:shadow-outline"
-              :class="[
-                model.isStreaming
-                  ? 'border border-danger/60 text-foreground/80 hover:text-danger'
-                  : 'bg-accent text-accent-foreground hover:bg-accent/90',
-              ]"
-              :title="
-                model.isStreaming &&
-                !model.hasPendingInputRequest &&
-                (model.draft.trim() || model.pendingAttachments.length)
-                  ? 'Send message'
-                  : model.isStreaming
-                    ? 'Stop generating'
-                    : 'Send message'
-              "
-              :aria-label="
-                model.isStreaming &&
-                !model.hasPendingInputRequest &&
-                (model.draft.trim() || model.pendingAttachments.length)
-                  ? 'Send message'
-                  : model.isStreaming
-                    ? 'Stop generating'
-                    : 'Send message'
-              "
-              :disabled="
-                !model.isStreaming &&
-                (!model.sessionActive ||
-                  (!model.draft.trim() && !model.pendingAttachments.length))
-              "
-              @click="
-                model.isStreaming &&
-                !model.hasPendingInputRequest &&
-                (model.draft.trim() || model.pendingAttachments.length)
-                  ? model.sendCurrentPrompt()
-                  : model.isStreaming
-                    ? model.stopStreaming()
-                    : model.sendCurrentPrompt()
-              "
+            <span class="flex-1"></span>
+            <AppButton
+              v-if="model.isStreaming"
+              size="xs"
+              variant="danger"
+              aria-label="Stop generating"
+              @click="model.stopStreaming()"
             >
-              <SolarStopBold v-if="model.isStreaming" class="h-3.5 w-3.5" />
-              <SolarArrowToTopLeftBold v-else class="h-3.5 w-3.5" />
-            </button>
+              <SolarStopBold class="h-3.5 w-3.5" /> Stop
+            </AppButton>
+            <AppButton
+              size="xs"
+              variant="accent"
+              aria-label="Send message"
+              :disabled="
+                !model.sessionActive ||
+                model.hasPendingInputRequest ||
+                (!model.draft.trim() && !model.pendingAttachments.length)
+              "
+              @click="model.sendCurrentPrompt()"
+            >
+              Send <SolarArrowToTopLeftBold class="h-3.5 w-3.5" />
+            </AppButton>
           </div>
         </div>
       </div>
@@ -440,6 +419,7 @@
 </template>
 
 <script setup lang="ts">
+import AppButton from "@/components/ui/AppButton.vue";
 import LockedBold from "@/components/icons/LockedBold.vue";
 import UnlockedBold from "@/components/icons/UnlockedBold.vue";
 import SolarArrowToTopLeftBold from "@/components/icons/SolarArrowToTopLeftBold.vue";
@@ -451,5 +431,7 @@ import type { ChatComposerPanelModel } from "@/composables/chat/useChatViewContr
 
 defineProps<{
   model: ChatComposerPanelModel;
+  contextPercent: number;
+  contextLabel: string;
 }>();
 </script>

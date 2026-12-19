@@ -19,7 +19,8 @@
     <template #topbar>
       <AppToolbar
         :title="sectionTitle"
-        :scope="sectionCrumb"
+        :workspace="workspace"
+        :scope="workspace || route.name === 'chat' ? undefined : sectionCrumb"
         @toggle-sidebar="toggleSidebar"
       >
         <template #actions>
@@ -92,6 +93,9 @@ const metaSource = computed(() => {
   return matched?.meta ?? route.meta;
 });
 
+const workspace = computed(() =>
+  typeof route.meta.workspace === "string" ? route.meta.workspace : undefined,
+);
 const sectionTitle = computed(() =>
   String(metaSource.value.title ?? metaSource.value.label ?? "Manifold"),
 );

@@ -396,6 +396,9 @@ export function createChatStreamActions(
       runId: trimmedRunId,
       streaming: true,
       error: undefined,
+      runFailure: undefined,
+      runStatus: undefined,
+      lastProgressAt: Date.now(),
     }));
     const lease = state.openStream(sessionId, {
       assistantId,

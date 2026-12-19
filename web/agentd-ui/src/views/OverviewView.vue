@@ -2,8 +2,8 @@
   <section
     class="overview native-view mx-auto flex min-h-full min-w-0 max-w-[1728px] flex-col gap-4 p-5 min-[1200px]:p-6"
   >
-    <header class="flex min-h-14 flex-wrap items-center gap-4">
-      <h1 class="text-xl font-semibold">Overview</h1>
+    <header class="workspace-toolbar min-h-14">
+      <h1 class="text-base font-semibold">Overview</h1>
       <p
         v-if="dashboard"
         class="flex items-center gap-2 text-xs text-muted-foreground"
@@ -24,11 +24,11 @@
           v-for="tab in sections"
           :key="tab.id"
           type="button"
-          class="halo-focus border-b-2 py-2 text-sm font-medium"
+          class="halo-focus rounded-md border px-3 py-1.5 text-sm font-medium"
           :class="
             tab.id === section
-              ? 'border-accent text-foreground'
-              : 'border-transparent text-muted-foreground'
+              ? 'border-accent/30 bg-accent/10 text-foreground'
+              : 'border-transparent text-muted-foreground hover:bg-surface-muted'
           "
           :aria-pressed="tab.id === section"
           @click="selectSection(tab.id)"
@@ -216,9 +216,14 @@
         <section data-panel="queue" class="halo-surface">
           <h2>Queue and memory</h2>
           <p v-if="snapshot?.queue">
-            {{ num(snapshot.queue.queued) }} queued ·
-            {{ num(snapshot.queue.running) }} running ·
-            {{ num(snapshot.queue.waiting) }} waiting
+            <template v-for="status in queueStatuses" :key="status">
+              <span v-if="status !== 'queued'" aria-hidden="true"> · </span>
+              <RouterLink
+                class="halo-focus hover:text-accent hover:underline"
+                :to="{ path: '/durable', query: { status } }"
+                >{{ num(snapshot.queue[status]) }} {{ status }}</RouterLink
+              >
+            </template>
           </p>
           <p v-else>Queue status unavailable</p>
           <p class="text-sm text-subtle-foreground">
@@ -277,6 +282,7 @@ import BrowserActivity from "@/components/overview/BrowserActivity.vue";
 import DiagnosticPanels from "@/components/overview/DiagnosticPanels.vue";
 import DurableView from "@/views/DurableView.vue";
 
+const queueStatuses = ["queued", "running", "waiting"] as const;
 const sections = [
   { id: "dashboard", label: "Dashboard" },
   { id: "memory", label: "Memory" },

@@ -36,7 +36,7 @@ export default defineConfig({
       name: "webkit",
       use: { ...devices["Desktop Safari"] },
       testMatch:
-        /(?:wkwebview-routes|overview|feature-operations|first-chat)\.spec\.ts/,
+        /(?:wkwebview-routes|overview|feature-operations|first-chat|chat-pacing)\.spec\.ts/,
     },
   ],
   webServer: {

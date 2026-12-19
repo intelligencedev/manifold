@@ -167,6 +167,57 @@ describe("PulseView running depiction", () => {
     expect(pulseApiMocks.runPulseTaskNow).not.toHaveBeenCalled();
   });
 
+  it("orders upcoming schedules by next run and excludes paused or due tasks", async () => {
+    pulseApiMocks.listPulseTasks.mockResolvedValue([
+      taskFixture({
+        id: "later",
+        title: "Later",
+        nextRunAt: "2030-06-11T12:00:00Z",
+      }),
+      taskFixture({ id: "paused", title: "Paused", enabled: false }),
+      taskFixture({ id: "due", title: "Due", due: true }),
+      taskFixture({
+        id: "first",
+        title: "First",
+        nextRunAt: "2030-06-10T12:00:00Z",
+      }),
+    ]);
+    renderPulseView();
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Upcoming 2" }),
+    );
+    expect(
+      screen
+        .getByText("First")
+        .compareDocumentPosition(screen.getByText("Later")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("filters failed schedules without losing the full list", async () => {
+    pulseApiMocks.listPulseTasks.mockResolvedValue([
+      taskFixture({
+        id: "failed",
+        title: "Failed sync",
+        lastRunStatus: "failed",
+      }),
+      taskFixture({
+        id: "running",
+        title: "Retry in progress",
+        lastRunStatus: "failed",
+        activeRunId: "run",
+        activeRunStatus: "running",
+      }),
+    ]);
+    renderPulseView();
+    await screen.findByText("Retry in progress");
+    await fireEvent.click(screen.getByRole("button", { name: "Failed 1" }));
+    expect(screen.queryByText("Retry in progress")).toBeNull();
+    expect(screen.getByText("Failed sync")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "All 2" }));
+    expect(screen.getByText("Retry in progress")).toBeInTheDocument();
+  });
+
   it("flips the clicked card to running without disabling the other cards", async () => {
     const idle = taskFixture({ id: "idle", title: "Idle task" });
     const target = taskFixture({ id: "target", title: "Target task" });

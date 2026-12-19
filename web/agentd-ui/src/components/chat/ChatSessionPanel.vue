@@ -7,9 +7,6 @@
       <div class="flex items-center gap-2">
         <div class="min-w-0 flex-1">
           <h2 class="chat-panel-kicker">Conversations</h2>
-          <p class="mt-0.5 font-mono text-[9px] text-faint-foreground">
-            {{ model.sessions.length }} total
-          </p>
         </div>
         <button
           type="button"
@@ -23,12 +20,13 @@
         </button>
         <button
           type="button"
-          class="session-icon-button session-icon-button--new"
+          class="session-icon-button session-icon-button--new gap-1"
+          style="width: auto; padding-inline: 0.4rem"
           title="Start a new session"
           aria-label="Start a new session"
           @click="model.createSession()"
         >
-          <SolarChatSquareAddBoldIcon class="h-3.5 w-3.5" />
+          <SolarChatSquareAddBoldIcon class="h-3.5 w-3.5" /> New
         </button>
       </div>
 
@@ -74,7 +72,7 @@
       <div
         v-for="session in orderedSessions"
         :key="session.id"
-        class="conversation-session-row group mb-0.5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 rounded-[var(--r-control)] border px-1 py-1 transition-colors"
+        class="conversation-session-row relative group mb-0.5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 rounded-[var(--r-control)] border px-1 py-1 transition-colors"
         :class="
           session.id === model.activeSessionId
             ? 'border-accent/25 bg-accent/10'
@@ -121,8 +119,16 @@
         <button
           v-else
           type="button"
-          class="min-w-0 px-1 py-0.5 text-left"
-          :title="session.name"
+          class="min-w-0 px-1 py-1.5 text-left"
+          :title="
+            [
+              session.name,
+              session.lastMessagePreview,
+              messageCountLabel(session.id),
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          "
           :aria-current="
             session.id === model.activeSessionId ? 'page' : undefined
           "
@@ -142,12 +148,12 @@
               {{ session.name }}
             </strong>
           </span>
-          <span class="mt-0.5 block truncate text-[10px] text-faint-foreground">
+          <span class="sr-only">
             {{ session.lastMessagePreview || "No messages yet" }}
           </span>
         </button>
 
-        <div class="flex items-center">
+        <div class="session-actions flex items-center">
           <span
             class="mr-0.5 whitespace-nowrap font-mono text-[9px] text-faint-foreground"
           >
@@ -204,10 +210,9 @@
         >
           Export
         </button>
-        <span class="min-w-0 flex-1"></span>
-        <span class="font-mono text-[9px] text-faint-foreground">
-          {{ model.cockpitContextLabel }} · {{ model.cockpitContextPercent }}%
-        </span>
+        <span class="ml-auto text-xs text-subtle-foreground"
+          >{{ model.sessions.length }} total</span
+        >
       </div>
     </div>
   </aside>
@@ -225,7 +230,9 @@ const props = defineProps<{
   model: ChatSessionPanelModel;
 }>();
 
-const orderedSessions = computed(() => sortChatSessions([...props.model.sessions]));
+const orderedSessions = computed(() =>
+  sortChatSessions([...props.model.sessions]),
+);
 
 function messageCountLabel(sessionId: string) {
   const count = props.model.messageCountFor?.(sessionId) ?? 0;
@@ -239,3 +246,15 @@ function handleBulkDelete() {
   props.model.closeSessionDropdown();
 }
 </script>
+
+<style scoped>
+@media (hover: hover) {
+  .conversation-session-row:not(:hover):not(:focus-within) .session-actions {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+</style>

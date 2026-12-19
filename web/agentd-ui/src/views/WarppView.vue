@@ -40,7 +40,12 @@
       >
         Run
       </button>
-      <button @click="showTimeline = !showTimeline">Timeline</button>
+      <button
+        :aria-expanded="showTimeline"
+        @click="showTimeline = !showTimeline"
+      >
+        Timeline
+      </button>
       <button
         class="warpp-view__danger"
         :disabled="busy || !editor.doc || editor.dirty || run.busy"
@@ -49,6 +54,20 @@
       >
         Delete
       </button>
+      <div class="ml-auto flex gap-1">
+        <button
+          :aria-expanded="catalogOpen"
+          @click="catalogOpen = !catalogOpen"
+        >
+          Catalog
+        </button>
+        <button
+          :aria-expanded="inspectorOpen"
+          @click="inspectorOpen = !inspectorOpen"
+        >
+          Inspector
+        </button>
+      </div>
       <span v-if="editor.dirty" class="warpp-view__dirty">● unsaved</span>
     </header>
     <p v-if="error" class="px-3 py-2 text-sm text-danger" role="alert">
@@ -70,7 +89,11 @@
     </div>
 
     <div class="warpp-view__body">
-      <aside class="warpp-view__catalog">
+      <aside
+        v-show="catalogOpen"
+        aria-label="Node catalog"
+        class="warpp-view__catalog"
+      >
         <CatalogPanel @add="onAdd" />
       </aside>
       <main class="warpp-view__canvas">
@@ -79,7 +102,11 @@
           Create or open a workflow to begin.
         </div>
       </main>
-      <aside class="warpp-view__inspector">
+      <aside
+        v-show="inspectorOpen"
+        aria-label="Node inspector"
+        class="warpp-view__inspector"
+      >
         <InspectorPanel />
       </aside>
     </div>
@@ -231,6 +258,8 @@ async function transfer(exporting: boolean) {
   );
 }
 
+const catalogOpen = ref(true);
+const inspectorOpen = ref(true);
 const newId = ref("");
 const showRun = ref(false);
 const showTimeline = ref(false);
@@ -352,6 +381,8 @@ async function onDelete(): Promise<void> {
   height: 100%;
 }
 .warpp-view__toolbar {
+  flex-wrap: wrap;
+  font-size: 0.8125rem;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -388,9 +419,19 @@ async function onDelete(): Promise<void> {
 }
 .warpp-view__body {
   flex: 1;
-  display: grid;
-  grid-template-columns: 220px 1fr 280px;
+  display: flex;
   min-height: 0;
+}
+.warpp-view__toolbar button[aria-expanded="true"],
+.warpp-view__toolbar button:enabled:hover {
+  border-color: rgb(var(--color-accent));
+  background: rgb(var(--color-accent) / 0.1);
+}
+.warpp-view__toolbar button:disabled {
+  opacity: 0.5;
+}
+.warpp-view__catalog {
+  width: clamp(180px, 18%, 250px);
 }
 .warpp-view__catalog,
 .warpp-view__inspector {
@@ -398,10 +439,13 @@ async function onDelete(): Promise<void> {
   overflow: auto;
 }
 .warpp-view__inspector {
+  width: clamp(240px, 26%, 360px);
   border-right: none;
   border-left: 1px solid rgb(var(--color-border));
 }
 .warpp-view__canvas {
+  flex: 1;
+  min-width: 0;
   position: relative;
   min-height: 0;
 }

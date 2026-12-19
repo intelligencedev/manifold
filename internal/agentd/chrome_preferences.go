@@ -85,7 +85,7 @@ func (a *app) chromePreferences(w http.ResponseWriter, r *http.Request) {
 		revision = *input.Revision
 		next = chromePreferences{Enabled: *p.Enabled, Restricted: *p.Restricted, Origins: *p.Origins, Drafts: *p.Drafts}
 		if !next.valid() {
-			writeError(w, 400, errors.New("check the list of exact HTTPS sites and draft settings"))
+			writeError(w, 400, errors.New("check the list of exact HTTPS sites or local addresses and draft settings"))
 			return
 		}
 	default:

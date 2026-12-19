@@ -33,7 +33,7 @@ func TestChromeManifestMatchesPairingAuthority(t *testing.T) {
 	require.Equal(t, 3, manifest.Format)
 	require.Equal(t, chromebundle.Version(), manifest.Version)
 	require.ElementsMatch(t, []string{"activeTab", "scripting", "tabGroups"}, manifest.Permissions)
-	require.Equal(t, []string{"https://*/*"}, manifest.OptionalHosts)
+	require.Equal(t, []string{"https://*/*", "http://127.0.0.1/*", "http://localhost/*"}, manifest.OptionalHosts)
 	require.Equal(t, "not_allowed", manifest.Incognito)
 	require.Equal(t, "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:*", manifest.CSP.Pages)
 	var fields map[string]json.RawMessage

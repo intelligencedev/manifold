@@ -197,10 +197,23 @@ func (s *Service) Run(ctx context.Context, b Binding, call string, c Command) (r
 		return empty, Invalid
 	}
 	if b.Origin == ChromeWide {
-		if l, ok := s.driver.(*chromeLink); !ok || l.site != ChromeWide || c.write() || c.URL != "" && !chromeSiteAllowed(b.Origin, origin(c.URL)) {
+		if l, ok := s.driver.(*chromeLink); !ok || l.site != ChromeWide || c.write() {
 			return empty, Denied
 		}
-	} else if c.URL != "" && origin(c.URL) != b.Origin || c.write() && !b.Write {
+		if c.URL != "" && !chromeSiteAllowed(b.Origin, origin(c.URL)) {
+			if chromeLocalSite(origin(c.URL)) {
+				return empty, chromeLocalNotShared
+			}
+			return empty, Denied
+		}
+	} else if c.URL != "" && origin(c.URL) != b.Origin {
+		// The user chose this site, so naming it tells the model nothing new
+		// and stops it guessing other addresses.
+		if _, ok := s.driver.(*chromeLink); ok {
+			return empty, chromeFailure("chrome_outside_site: this chat shares only " + b.Origin + ". Open URLs on that exact origin, or tell the user which other site to connect")
+		}
+		return empty, Denied
+	} else if c.write() && !b.Write {
 		return empty, Denied
 	}
 	l, e := s.get(b)

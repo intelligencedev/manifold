@@ -1,5 +1,5 @@
 import { inspect } from "./page.js";
-import { siteFor, wideScope, allowedSite } from "./protocol.js";
+import { siteFor, wideScope, allowedSite, grantPattern } from "./protocol.js";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const requireState = (ok) => {
@@ -74,7 +74,9 @@ export function driver(api, site, windowId, blocked = []) {
     );
     if (!loading)
       requireState(!t.pendingUrl && allowed(t.url) && t.status === "complete");
-    requireState(await api.permissions.contains({ origins: [site + "/*"] }));
+    requireState(
+      await api.permissions.contains({ origins: [grantPattern(site)] }),
+    );
     live(l);
     return t;
   }

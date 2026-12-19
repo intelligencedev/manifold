@@ -44,8 +44,11 @@ type Chrome struct {
 const ChromeWide = "https://*"
 
 // ValidChromeOrigin accepts one public HTTPS site using the same
-// exclusions as the read-only research scope. Wildcards are not sites.
-func ValidChromeOrigin(site string) bool { return chromeSiteAllowed(ChromeWide, site) }
+// exclusions as the read-only research scope, or one exact loopback address.
+// Wildcards are not sites.
+func ValidChromeOrigin(site string) bool {
+	return chromeLocalSite(site) || chromeSiteAllowed(ChromeWide, site)
+}
 
 func chromeSiteAllowed(scope, site string) bool {
 	if scope != ChromeWide {
@@ -75,7 +78,8 @@ func chromeSiteAllowed(scope, site string) bool {
 const extensionOrigin = "chrome-extension://nhkblffhcjkeehcjgcmojakgeofgjcoi"
 
 // NewChrome creates an idle broker. An empty allowlist permits the user to choose
-// a single HTTPS site in the extension popup, never in a model tool call.
+// a single HTTPS site or loopback address in the extension popup, never in a
+// model tool call.
 func NewChrome(ctx context.Context, db *sql.DB, sites []string, drafts bool) *Chrome {
 	return &Chrome{recorder: signals.RecorderFrom(ctx), db: db, sites: append([]string(nil), sites...), drafts: drafts}
 }
@@ -340,7 +344,7 @@ func (c *Chrome) accept(ln net.Listener, key []byte, conn *websocket.Conn) {
 		c.pairingIssue(ln, issue)
 		_ = l.send(chromePacket{Type: "rejected", Status: issue})
 	}
-	if !allowed || !(siteName.MatchString(hello.Origin) || hello.Origin == ChromeWide && len(c.sites) == 0) {
+	if !allowed || !(siteName.MatchString(hello.Origin) || chromeLocalSite(hello.Origin) || hello.Origin == ChromeWide && len(c.sites) == 0) {
 		reject("site")
 		return
 	}
@@ -429,8 +433,15 @@ type chromeFailure string
 
 func (e chromeFailure) Error() string { return string(e) }
 func (e chromeFailure) Is(target error) bool {
+	if target == Denied {
+		return strings.HasPrefix(string(e), "chrome_outside_site") || e == chromeLocalNotShared
+	}
 	return target == Stale && (strings.HasPrefix(string(e), "chrome_missing") || strings.HasPrefix(string(e), "chrome_reference"))
 }
+
+// chromeLocalNotShared is a refused local address under the wide scope. Only
+// the user can share one, so the model is told what to ask for.
+const chromeLocalNotShared = chromeFailure("chrome_local_not_shared: Chrome is connected to All HTTPS websites, which never includes local addresses. Tell the user to disconnect, open the local page in Chrome, choose This site only in the Manifold extension, and pair again")
 
 var chromeFailures = map[string]chromeFailure{
 	"reference":  "chrome_reference_expired: chrome_observe this tab without document, then use fresh refs",

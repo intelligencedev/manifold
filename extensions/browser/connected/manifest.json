@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Manifold for Chrome",
-  "description": "Share HTTPS websites with Manifold in separate background tab groups for each approved chat.",
-  "version": "0.7.0",
+  "description": "Share HTTPS websites, or one local address, with Manifold in separate background tab groups for each approved chat.",
+  "version": "0.8.1",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyo+j3UKlx7W+P2fkgaL4E3/pmOb4xNP6LSaP/VxyAzHceEv63ll/OI9MQLLKmoY8SBr5ZhamI8plIoA4b61vVmBXwblp/qTeLjCk2u1vWdEQj123aAv7x1sBOJxMmYLkztqUI6OvC27vQmJVj86WDmm1E4eQL/xwdl0u5S2dMrWPQxYKsuro2r6Fa2Ky2qpZKrUOQcgNEmOLWKFyjuzSGl/rHqNCS5cOF0+9Wd4wfq7fDEr1/kj2HjJQXzT5PqPUEhJlW32Yqdm8e7T5J/evqpM7k2n7AErxYvMjSXNPgmZgXJKofLgdwxgvrbEk41kO/iw8wZ0A4DpaJyZfyofX0QIDAQAB",
   "action": {
@@ -12,7 +12,11 @@
   "background": { "service_worker": "worker.js", "type": "module" },
   "incognito": "not_allowed",
   "permissions": ["activeTab", "scripting", "tabGroups"],
-  "optional_host_permissions": ["https://*/*"],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:*"
   }

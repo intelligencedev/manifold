@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -163,6 +164,23 @@ type Status struct {
 
 var siteName = regexp.MustCompile(`^https://[a-z0-9]([a-z0-9.-]{0,250}[a-z0-9])?$`)
 
+var localSiteName = regexp.MustCompile(`^http://(127\.0\.0\.1|localhost)(:[1-9][0-9]{0,4})?$`)
+
+// chromeLocalSite reports an exact loopback origin on this computer. Only the
+// user can choose one, from its own tab in the extension popup. The wide
+// scope never includes it, and neither does the isolated browser.
+func chromeLocalSite(site string) bool {
+	match := localSiteName.FindStringSubmatch(site)
+	if match == nil {
+		return false
+	}
+	if match[2] == "" {
+		return true
+	}
+	port, err := strconv.Atoi(match[2][1:])
+	return err == nil && port <= 65535
+}
+
 func NewChat(s *Service, sites []string) (*Chat, error) {
 	return NewManagedChat(s, sites, false)
 }
@@ -172,6 +190,9 @@ func NewManagedChat(s *Service, sites []string, edits bool) (*Chat, error) {
 	}
 	for _, site := range sites {
 		if l, ok := s.driver.(*chromeLink); ok && site == ChromeWide && l.site == ChromeWide && !edits {
+			continue
+		}
+		if _, ok := s.driver.(*chromeLink); ok && chromeLocalSite(site) && origin(site) == site {
 			continue
 		}
 		u, e := url.Parse(site)

@@ -1,4 +1,10 @@
-import { siteFor, parseInvitation, wideScope } from "./protocol.js";
+import {
+  siteFor,
+  parseInvitation,
+  wideScope,
+  grantPattern,
+  localSite,
+} from "./protocol.js";
 
 const $ = (s) => document.querySelector(s);
 const form = $("form"),
@@ -38,7 +44,7 @@ mode.onchange = async () => {
   origin = mode.value === "wide" ? wideScope : siteFor(tab?.url);
   await render({});
 };
-const permission = () => ({ origins: [origin + "/*"] });
+const permission = () => ({ origins: [grantPattern(origin)] });
 async function render(info) {
   const connected = !!info.site;
   const allowed =
@@ -134,6 +140,9 @@ stop.onclick = async () => {
 };
 try {
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  // All HTTPS websites never includes a local address, so offer the open
+  // local page itself. The user can still switch back.
+  if (localSite(tab?.url)) mode.value = "single";
   origin = mode.value === "wide" ? wideScope : siteFor(tab?.url);
   await render(await send({ type: "status" }));
 } catch {

@@ -1,4 +1,10 @@
-import { channel, siteFor, parseInvitation, wideScope } from "./protocol.js";
+import {
+  channel,
+  siteFor,
+  parseInvitation,
+  wideScope,
+  grantPattern,
+} from "./protocol.js";
 import { driver } from "./driver.js";
 
 let current;
@@ -39,7 +45,7 @@ async function connect({ tab, origin, code, blocked = [] }) {
     (origin !== wideScope && siteFor(t.url) !== origin)
   )
     return { error: "changed" };
-  if (!(await chrome.permissions.contains({ origins: [origin + "/*"] })))
+  if (!(await chrome.permissions.contains({ origins: [grantPattern(origin)] })))
     return { error: "permission" };
   const { port, key } = parsed;
   const crypt = await channel(key);
@@ -97,7 +103,12 @@ async function connect({ tab, origin, code, blocked = [] }) {
         if (current !== s) return;
         if (!challenged && p.type === "challenge" && p.id) {
           challenged = true;
-          send({ type: "hello", id: p.id, origin, version: chrome.runtime.getManifest().version });
+          send({
+            type: "hello",
+            id: p.id,
+            origin,
+            version: chrome.runtime.getManifest().version,
+          });
         } else if (
           challenged &&
           !s.site &&
@@ -144,7 +155,7 @@ chrome.permissions.onRemoved.addListener(async () => {
   const s = current;
   if (
     s?.site &&
-    !(await chrome.permissions.contains({ origins: [s.site + "/*"] }))
+    !(await chrome.permissions.contains({ origins: [grantPattern(s.site)] }))
   )
     disconnect(s, "permission");
 });

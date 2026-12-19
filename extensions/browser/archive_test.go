@@ -14,7 +14,10 @@ import (
 )
 
 // Released versions are immutable. Add an entry after bumping the manifest.
-var releases = map[string]string{"0.7.0": "3618403ecbd7d4543c107705d351210fa9d62a23b9a2adb368c62f72e8cd2f66"}
+var releases = map[string]string{
+	"0.7.0": "3618403ecbd7d4543c107705d351210fa9d62a23b9a2adb368c62f72e8cd2f66",
+	"0.8.1": "7224757c7051b66e6c10335830cc17deb3bc6761dc889f9c96027c16b2136756",
+}
 
 func TestVersionedPayload(t *testing.T) {
 	t.Parallel()

@@ -1,3 +1,27 @@
+// A loopback address on this computer, with its port. The user selects one
+// from its own tab. The wide scope never covers it.
+export function localSite(raw) {
+  try {
+    const u = new URL(raw);
+    if (
+      u.protocol === "http:" &&
+      !u.username &&
+      !u.password &&
+      (u.hostname === "127.0.0.1" || u.hostname === "localhost")
+    )
+      return u.origin;
+  } catch {}
+  return "";
+}
+
+// Chrome grants host access by scheme and host. A pattern without a port
+// covers every port, so the port is left out.
+export function grantPattern(site) {
+  if (site === wideScope) return site + "/*";
+  const u = new URL(site);
+  return u.protocol + "//" + u.hostname + "/*";
+}
+
 export function siteFor(raw) {
   try {
     const u = new URL(raw);
@@ -11,7 +35,7 @@ export function siteFor(raw) {
     )
       return u.origin;
   } catch {}
-  return "";
+  return localSite(raw);
 }
 
 export const wideScope = "https://*";

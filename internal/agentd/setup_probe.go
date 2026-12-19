@@ -65,6 +65,8 @@ func probeTransportError(err error) error {
 		return &probeFailure{signals.ErrProviderTimeout, "Connection timed out. Check the endpoint and retry."}
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return &probeFailure{signals.ErrProviderUnavailable, "Connection refused. Start the model server and check its port."}
+	case llm.LocalNetworkBlocked(err):
+		return &probeFailure{signals.ErrNetworkUnreachable, "Could not reach the server. " + llm.LocalNetworkAdvice}
 	default:
 		return &probeFailure{signals.ErrNetworkUnreachable, "Could not connect. Check your network, endpoint and certificate."}
 	}

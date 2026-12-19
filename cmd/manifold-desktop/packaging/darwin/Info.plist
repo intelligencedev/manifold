@@ -39,6 +39,8 @@
     <string>11.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Manifold connects to model servers and other services that you add on your local network.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026 Intelligence</string>
     <key>NSMicrophoneUsageDescription</key>

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -171,5 +172,35 @@ func TestBrowserAllowed(t *testing.T) {
 		if got := BrowserAllowed(tc.names); got != tc.want {
 			t.Errorf("BrowserAllowed(%v) = %v", tc.names, got)
 		}
+	}
+}
+
+type fakeActiveRegistry struct {
+	Registry
+	active map[string]bool
+}
+
+func (f fakeActiveRegistry) IsActive(name string) bool { return f.active[name] }
+
+func TestAppendDiscoveryCatalogWithActiveExcludesLiveTools(t *testing.T) {
+	t.Parallel()
+	catalog := NewRegistry()
+	catalog.Register(promptCatalogTool{name: "alpha"})
+	catalog.Register(promptCatalogTool{name: "beta"})
+	catalog.Register(promptCatalogTool{name: "gamma", origin: ToolOriginMCP})
+
+	active := fakeActiveRegistry{Registry: catalog, active: map[string]bool{"beta": true, "gamma": true}}
+	overlay := NewOverlayRegistry(active, promptCatalogTool{name: "alpha"})
+	// Even though static selected list is empty, live active+overlay state excludes alpha, beta, and gamma.
+	if prompt := AppendDiscoveryCatalogWithActive("base", catalog, overlay, []string{"only_other"}); prompt != "base" {
+		t.Fatalf("expected all active/overlay tools excluded from catalog, got:\n%s", prompt)
+	}
+
+	// Only inactive tools appear when some are inactive.
+	active2 := fakeActiveRegistry{Registry: catalog, active: map[string]bool{"beta": true}}
+	prompt := AppendDiscoveryCatalogWithActive("base", catalog, active2, []string{"alpha", "beta", "gamma"})
+	names := DiscoveryCatalogNames(prompt)
+	if !slices.Equal(names, []string{"alpha", "gamma"}) {
+		t.Fatalf("expected [alpha gamma], got %v", names)
 	}
 }

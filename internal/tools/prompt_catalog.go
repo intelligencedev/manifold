@@ -51,6 +51,14 @@ func BrowserAllowed(selected []string) bool {
 // Appending is idempotent: a prompt that already carries a catalog is returned
 // unchanged.
 func AppendDiscoveryCatalog(systemPrompt string, registry Registry, selected []string) string {
+	return AppendDiscoveryCatalogWithActive(systemPrompt, registry, nil, selected)
+}
+
+// AppendDiscoveryCatalogWithActive behaves like AppendDiscoveryCatalog, except
+// that when active implements IsActive(string) bool (or registry itself does),
+// it excludes tools that are currently active in that registry rather than
+// relying only on the static selected allow-list.
+func AppendDiscoveryCatalogWithActive(systemPrompt string, registry Registry, active Registry, selected []string) string {
 	if registry == nil || strings.Contains(systemPrompt, discoveryCatalogClose) {
 		return systemPrompt
 	}
@@ -62,13 +70,22 @@ func AppendDiscoveryCatalog(systemPrompt string, registry Registry, selected []s
 	allowAny := len(selectedNames) == 0
 	browserAllowed := BrowserAllowed(selected)
 
+	checker := activeChecker(active)
+	if checker == nil {
+		checker = activeChecker(registry)
+	}
+
 	undiscovered := make([]string, 0)
 	for _, schema := range registry.Schemas() {
 		name := strings.TrimSpace(schema.Name)
 		if name == "" || (name == "browser" && !browserAllowed) {
 			continue
 		}
-		if selectedNames[name] || (allowAny && Origin(registry, name) != ToolOriginMCP) {
+		if checker != nil {
+			if checker(name) {
+				continue
+			}
+		} else if selectedNames[normalizeToolName(name)] || (allowAny && Origin(registry, name) != ToolOriginMCP) {
 			continue
 		}
 		undiscovered = append(undiscovered, name)
@@ -88,6 +105,37 @@ func AppendDiscoveryCatalog(systemPrompt string, registry Registry, selected []s
 		return catalog
 	}
 	return base + "\n\n" + catalog
+}
+
+func activeChecker(reg Registry) func(string) bool {
+	if reg == nil {
+		return nil
+	}
+	switch r := reg.(type) {
+	case interface{ IsActive(string) bool }:
+		return r.IsActive
+	case *overlayRegistry:
+		base := activeChecker(r.base)
+		if base == nil {
+			return nil
+		}
+		return func(name string) bool {
+			if r.extra[name] != nil {
+				return true
+			}
+			return base(name)
+		}
+	case *filteredRegistry:
+		base := activeChecker(r.base)
+		if base == nil {
+			return nil
+		}
+		return func(name string) bool {
+			return r.allowed(normalizeToolName(name)) && base(name)
+		}
+	default:
+		return nil
+	}
 }
 
 // DiscoveryCatalogNames reads the published names back out of a composed

@@ -15,14 +15,15 @@ func (t *AskAgentTool) JSONSchema() map[string]any {
 			"properties": map[string]any{
 				"to": map[string]any{
 					"type":        "string",
-					"description": "Specialist name from list_active_specialists.",
+					"description": "Specialist name from list_active_specialists. If omitted, routes to the default agent.",
 				},
 				"prompt": map[string]any{
 					"type":        "string",
 					"description": "Prompt to send to the target agent.",
 				},
-				"history":    historySchema(),
-				"timeout_ms": timeoutSchema(),
+				"history":         historySchema(),
+				"timeout_ms":      timeoutSchema(),
+				"timeout_seconds": timeoutSecondsSchema(),
 			},
 			"required": []string{"prompt"},
 		},
@@ -47,6 +48,13 @@ func historySchema() map[string]any {
 func timeoutSchema() map[string]any {
 	return map[string]any{
 		"type":        "integer",
-		"description": "Optional timeout in milliseconds.",
+		"description": "Optional timeout in milliseconds. Cannot extend the parent run deadline. If timeout_seconds is also set, the shorter one applies.",
+	}
+}
+
+func timeoutSecondsSchema() map[string]any {
+	return map[string]any{
+		"type":        "integer",
+		"description": "Optional timeout in seconds. Cannot extend the parent run deadline. If timeout_ms is also set, the shorter one applies.",
 	}
 }

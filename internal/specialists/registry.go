@@ -354,7 +354,7 @@ func (r *Registry) rebuildLocked() {
 		specialistSystem := prompts.DefaultSystemPromptForMode(r.workdir, r.sandboxMode, sc.System, r.promptOverrides)
 		if sc.EnableTools && resolvedAutoDiscover {
 			specialistSystem = prompts.EnsureToolDiscoveryInstructions(specialistSystem, r.promptOverrides)
-			specialistSystem = tools.AppendDiscoveryCatalog(specialistSystem, r.toolsReg, sc.AllowTools)
+			specialistSystem = tools.AppendDiscoveryCatalogWithActive(specialistSystem, r.toolsReg, toolsView, sc.AllowTools)
 		}
 		if sc.EnableTools && resolvedRequestInfo {
 			specialistSystem = prompts.EnsureRequestInfoInstructions(specialistSystem)

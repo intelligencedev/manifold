@@ -141,7 +141,18 @@ func (r *DiscoverableRegistry) Dispatch(ctx context.Context, name string, raw js
 		return payload, nil
 	}
 	canonical := r.ResolveToolName(name)
-	if !r.canDiscover(canonical) || ((canonical == "ask_agent" || canonical == "agent_call" || canonical == "delegate_to_team") && !r.IsActive(canonical)) {
+	if !r.canDiscover(canonical) {
+		return []byte(`{"error":"tool not allowed"}`), nil
+	}
+	if (canonical == "ask_agent" || canonical == "agent_call" || canonical == "delegate_to_team") && !r.IsActive(canonical) {
+		if r.index != nil {
+			if _, ok := r.index.Lookup(canonical); ok {
+				payload, _ := json.Marshal(map[string]any{
+					"error": "tool not active; call tool_search with names: [\"" + canonical + "\"] to load it first",
+				})
+				return payload, nil
+			}
+		}
 		return []byte(`{"error":"tool not allowed"}`), nil
 	}
 	return r.base.Dispatch(ctx, canonical, raw)

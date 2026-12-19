@@ -70,6 +70,7 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 		AutoDiscover: autoDiscover,
 		RequestInfo:  requestInfo,
 		ToolCatalog:  d.BaseToolRegistry,
+		ActiveTools:  eng.Tools,
 		AllowTools:   allowTools,
 	}
 	eng.System = ComposeSystemPrompt(d.Cfg, eng.System, layers)
@@ -77,7 +78,7 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 	eng.Tools, eng.System = applySkillsMode(d, eng.Tools, eng.System, projectDir, enableTools, autoDiscover)
 	applySkillStateMode(d, eng, projectDir, req.SkillID)
 	eng.Tools = withInputRequestTool(eng.Tools, enableTools && requestInfo)
-	eng.Tools = withSpecialistCatalogTool(eng.Tools, d.specialistLister(ctx, req.Owner), enableTools)
+	eng.Tools = withSpecialistCatalogTool(eng.Tools, d.specialistLister(ctx, req.Owner), NewTeamLister(d.TeamStore, req.Owner), enableTools)
 	eng.UserPromptContext = ComposeUserPromptContext(d.Cfg, eng.UserPromptContext, layers)
 	return BuildResult{Engine: eng, ModelLabel: eng.Model}
 }
@@ -115,10 +116,13 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 		AutoDiscover: sp.AutoDiscover,
 		RequestInfo:  sp.RequestInfoEnabled,
 		ToolCatalog:  d.BaseToolRegistry,
+		ActiveTools:  toolReg,
 		AllowTools:   sp.AllowTools,
 	}
 	systemPrompt = ComposeSystemPrompt(d.Cfg, systemPrompt, layers)
 	toolReg, systemPrompt = applySkillsMode(d, toolReg, systemPrompt, d.projectDir(ctx, nil), sp.EnableTools, sp.AutoDiscover)
+	// The registry's own view cannot list teams, which delegate_to_team needs.
+	toolReg = withSpecialistCatalogTool(toolReg, reg, NewTeamLister(d.TeamStore, req.Owner), sp.EnableTools)
 	harnessCfg := HarnessOverrideConfig(d.Cfg.Harness, sp.Harness)
 	eng := &agent.Engine{
 		LLM:                          prov,
@@ -217,6 +221,7 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 		AutoDiscover: sp.AutoDiscover,
 		RequestInfo:  sp.RequestInfoEnabled,
 		ToolCatalog:  d.BaseToolRegistry,
+		ActiveTools:  toolReg,
 		AllowTools:   sp.AllowTools,
 	}
 	systemPrompt := ComposeSystemPrompt(d.Cfg, sp.System, layers)
@@ -224,7 +229,7 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 	// The orchestrator specialist comes from the user registry, so its tool view
 	// lists every specialist the user owns. A team run must see its members and
 	// nothing else, so re-scope the catalog to teamReg.
-	toolReg = withSpecialistCatalogTool(toolReg, teamReg, sp.EnableTools)
+	toolReg = withSpecialistCatalogTool(toolReg, teamReg, nil, sp.EnableTools)
 	harnessCfg := HarnessOverrideConfig(d.Cfg.Harness, sp.Harness)
 	eng := &agent.Engine{
 		LLM:                          userLLM,

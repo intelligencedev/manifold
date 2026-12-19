@@ -57,6 +57,14 @@ func (a *app) promptPreviewHandler() http.HandlerFunc {
 	}
 }
 
+// previewToolRegistry is the tool view a new orchestrator run would start with.
+func (a *app) previewToolRegistry(enableTools bool) tools.Registry {
+	if a.baseToolRegistry == nil {
+		return nil
+	}
+	return a.chatToolRegistry(enableTools, a.cfg.ToolAllowList, nil)
+}
+
 func (a *app) composePromptPreview() promptPreview {
 	overrides := a.cfg.PromptOverrides
 	memoryEnabled := a.cfg.Memory.Enabled
@@ -70,6 +78,7 @@ func (a *app) composePromptPreview() promptPreview {
 		AutoDiscover: autoDiscover,
 		RequestInfo:  requestInfo,
 		ToolCatalog:  a.baseToolRegistry,
+		ActiveTools:  a.previewToolRegistry(enableTools),
 		AllowTools:   a.cfg.ToolAllowList,
 	}
 	discoveryActive := enableTools && autoDiscover

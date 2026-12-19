@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -11,6 +12,8 @@ import (
 	"manifold/internal/agent/skillstate"
 	"manifold/internal/config"
 	"manifold/internal/llm"
+	"manifold/internal/observability"
+	"manifold/internal/persistence"
 	"manifold/internal/skills"
 	"manifold/internal/tools"
 	inputrequesttool "manifold/internal/tools/inputrequest"
@@ -55,6 +58,9 @@ type PromptLayers struct {
 	// the prompt: appending it anywhere else is how a run and the settings
 	// preview end up disagreeing about what the model receives.
 	ToolCatalog tools.Registry
+	// ActiveTools is the run's own tool view. Names it already loaded are left
+	// out of the published catalog.
+	ActiveTools tools.Registry
 	AllowTools  []string
 }
 
@@ -86,7 +92,7 @@ func ensureToolCatalog(systemPrompt string, layers PromptLayers) string {
 	if !layers.EnableTools || !layers.AutoDiscover || layers.ToolCatalog == nil {
 		return systemPrompt
 	}
-	return tools.AppendDiscoveryCatalog(systemPrompt, layers.ToolCatalog, layers.AllowTools)
+	return tools.AppendDiscoveryCatalogWithActive(systemPrompt, layers.ToolCatalog, layers.ActiveTools, layers.AllowTools)
 }
 
 // ComposeUserPromptContext appends the per-turn blocks to the user-turn context,
@@ -249,14 +255,45 @@ func withInputRequestTool(reg tools.Registry, enabled bool) tools.Registry {
 // instance; overlaying here is what makes a per-user run list that user's
 // specialists and a team run list only that team's members. Dispatch resolves
 // the overlay first, so the scoped lister wins.
-func withSpecialistCatalogTool(reg tools.Registry, lister specialistcatalog.Lister, enabled bool) tools.Registry {
+func withSpecialistCatalogTool(reg tools.Registry, lister specialistcatalog.Lister, teamLister specialistcatalog.TeamLister, enabled bool) tools.Registry {
 	if !enabled || lister == nil {
 		return reg
 	}
 	if reg == nil {
 		reg = tools.NewRegistry()
 	}
-	return tools.NewOverlayRegistry(reg, specialistcatalog.New(lister))
+	return tools.NewOverlayRegistry(reg, specialistcatalog.New(lister).WithTeamLister(teamLister))
+}
+
+// teamCatalogAdapter lists one owner's teams from the team store.
+type teamCatalogAdapter struct {
+	store  persistence.SpecialistTeamsStore
+	userID int64
+}
+
+func (l teamCatalogAdapter) ActiveTeams(ctx context.Context) []specialistcatalog.Team {
+	teams, err := l.store.List(ctx, l.userID)
+	if err != nil {
+		observability.LoggerWithTrace(ctx).Warn().Err(err).Msg("team_catalog_list_failed")
+		return nil
+	}
+	out := make([]specialistcatalog.Team, 0, len(teams))
+	for _, team := range teams {
+		out = append(out, specialistcatalog.Team{
+			Name:        team.Name,
+			Description: team.Description,
+		})
+	}
+	return out
+}
+
+// NewTeamLister lists owner's teams for list_active_specialists. It returns nil
+// without a store, which leaves teams out of the tool's description and result.
+func NewTeamLister(store persistence.SpecialistTeamsStore, owner int64) specialistcatalog.TeamLister {
+	if store == nil {
+		return nil
+	}
+	return teamCatalogAdapter{store: store, userID: owner}
 }
 
 func modelLabel(name, model string) string {

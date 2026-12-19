@@ -105,3 +105,29 @@ func TestJSONSchemaDeclaresNoRequiredArguments(t *testing.T) {
 		t.Fatalf("zero-argument tool must not require anything: %#v", params)
 	}
 }
+
+type stubTeamLister struct {
+	teams []Team
+}
+
+func (s stubTeamLister) ActiveTeams(context.Context) []Team { return s.teams }
+
+func TestCallReportsTeamsWhenTeamListerAttached(t *testing.T) {
+	t.Parallel()
+
+	tool := New(stubLister{list: []Specialist{{Name: "alpha", Description: "first"}}}).
+		WithTeamLister(stubTeamLister{teams: []Team{{Name: "research", Description: "research team"}}})
+
+	payload := decode(t, tool, json.RawMessage(`{}`))
+	if payload["ok"] != true || payload["count"] != float64(1) || payload["team_count"] != float64(1) {
+		t.Fatalf("unexpected payload: %#v", payload)
+	}
+	teams, _ := payload["teams"].([]any)
+	if len(teams) != 1 {
+		t.Fatalf("expected 1 team, got %#v", payload["teams"])
+	}
+	first, _ := teams[0].(map[string]any)
+	if first["name"] != "research" || first["description"] != "research team" {
+		t.Fatalf("unexpected first team: %#v", first)
+	}
+}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"manifold/internal/agentd/chat"
 	"manifold/internal/config"
 	"manifold/internal/mcpclient"
 	"manifold/internal/persistence"
@@ -43,7 +44,7 @@ func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	specReg.SetRequestInfoEnabled(config.RequestInfoEnabled(cfg.RequestInfoEnabled))
 	specReg.SetSandboxMode(cfg.Exec.Sandbox.EffectiveMode())
 	local := &localDelegation{}
-	agentCallTool := registerSpecialistTools(cfg, local, tooling.registry, specReg, wsMgr)
+	agentCallTool := registerSpecialistTools(cfg, local, tooling.registry, specReg, chat.NewTeamLister(mgr.SpecialistTeams, systemUserID), wsMgr)
 
 	mcpMgr := registerSharedMCPServers(ctx, cfg, mgr, tooling.baseRegistry)
 	initMCPPool(ctx, mcpPool, tooling.baseRegistry)
@@ -61,7 +62,7 @@ func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	}
 }
 
-func registerSpecialistTools(cfg *config.Config, local *localDelegation, toolRegistry tools.Registry, specReg *specialists.Registry, wsMgr workspaces.WorkspaceManager) *agenttools.AgentCallTool {
+func registerSpecialistTools(cfg *config.Config, local *localDelegation, toolRegistry tools.Registry, specReg *specialists.Registry, teams specialistcatalog.TeamLister, wsMgr workspaces.WorkspaceManager) *agenttools.AgentCallTool {
 	agentCallTool := agenttools.NewAgentCallTool(toolRegistry, specReg, wsMgr)
 	agentCallTool.SetDefaultMaxSteps(cfg.MaxSteps)
 	agentCallTool.SetDefaultTimeoutSeconds(cfg.AgentRunTimeoutSeconds)
@@ -74,7 +75,7 @@ func registerSpecialistTools(cfg *config.Config, local *localDelegation, toolReg
 
 	// The server-wide registry is the fallback lister. Per-user and per-team
 	// runs overlay a scoped instance of the same tool, which wins on dispatch.
-	toolRegistry.Register(specialistcatalog.New(specReg))
+	toolRegistry.Register(specialistcatalog.New(specReg).WithTeamLister(teams))
 	return agentCallTool
 }
 

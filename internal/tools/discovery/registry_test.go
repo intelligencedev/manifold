@@ -145,6 +145,25 @@ func TestDiscoverableRegistryForgetsAnUnregisteredTool(t *testing.T) {
 	require.Empty(t, reg.ToolOrigin("tool_search"))
 }
 
+func TestDiscoverableRegistryGuidesInactiveDelegationToToolSearch(t *testing.T) {
+	t.Parallel()
+	base := tools.NewRegistry()
+	base.Register(&fakeTool{name: "file_read", description: "Read files"})
+	base.Register(&fakeTool{name: "ask_agent", description: "Ask another specialist"})
+	base.Register(&fakeTool{name: "browser", description: "Control browser"})
+	index := NewToolIndex(base.Schemas())
+
+	reg := NewDiscoverableRegistry(base, index, []string{"file_read"}, 5)
+	payload, err := reg.Dispatch(context.Background(), "ask_agent", json.RawMessage(`{}`))
+	require.NoError(t, err)
+	require.Contains(t, string(payload), "tool_search")
+	require.Contains(t, string(payload), "ask_agent")
+
+	payload, err = reg.Dispatch(context.Background(), "browser", json.RawMessage(`{}`))
+	require.NoError(t, err)
+	require.JSONEq(t, `{"error":"tool not allowed"}`, string(payload))
+}
+
 type aliasedTool struct {
 	*fakeTool
 	aliases []string

@@ -218,7 +218,7 @@ func (a *app) serveChatRunEvents(w http.ResponseWriter, r *http.Request, userID 
 				http.Error(w, "run not found", http.StatusNotFound)
 				return
 			}
-			for _, event := range events {
+			for _, event := range latestThoughts(events) {
 				if event.Sequence > seq {
 					seq = event.Sequence
 				}
@@ -252,7 +252,7 @@ func (a *app) serveChatRunEvents(w http.ResponseWriter, r *http.Request, userID 
 		return
 	}
 	payloads := make([]map[string]any, 0, len(events))
-	for _, event := range events {
+	for _, event := range latestThoughts(events) {
 		payloads = append(payloads, durableChatStreamPayload(runID, event))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"run_id": runID, "status": status, "events": payloads})

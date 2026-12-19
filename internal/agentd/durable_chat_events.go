@@ -28,10 +28,12 @@ type durableChatEventWriter struct {
 	mu        sync.Mutex
 	nextKey   int64
 	prior     map[[sha256.Size]byte]struct{}
+	thoughts  []*thoughtStream
+	now       func() time.Time
 }
 
 func newDurableChatEventWriter(ctx context.Context, taskID, sessionID string) *durableChatEventWriter {
-	writer := &durableChatEventWriter{ctx: ctx, taskID: strings.TrimSpace(taskID), sessionID: strings.TrimSpace(sessionID), prior: map[[sha256.Size]byte]struct{}{}}
+	writer := &durableChatEventWriter{ctx: ctx, taskID: strings.TrimSpace(taskID), sessionID: strings.TrimSpace(sessionID), prior: map[[sha256.Size]byte]struct{}{}, now: time.Now}
 	tc, hasTask := durable.FromContext(ctx)
 	if hasTask && tc.Store != nil {
 		events, _, _, err := tc.Store.ListTaskEvents(ctx, tc.Task.UserID, tc.Task.ID, 0)
@@ -118,15 +120,25 @@ func (w *durableChatEventWriter) Write(payload any) {
 	if strings.TrimSpace(w.taskID) != "" {
 		eventPayload["run_id"] = w.taskID
 	}
+	// Keep sequence allocation and insertion in the same order.
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if text, ok := chatThoughtText(eventPayload); ok {
+		w.writeThought(eventPayload, text)
+		return
+	}
+	w.endThoughts(eventPayload)
+	w.record(eventPayload)
+}
+
+// record stores one event. The caller holds w.mu.
+func (w *durableChatEventWriter) record(eventPayload map[string]any) {
 	typ := durableChatPayloadString(eventPayload, "type")
 	name := "chat.event"
 	if typ != "" {
 		name = "chat." + typ
 	}
-	// Keep sequence allocation and insertion in the same order. Distinct
-	// deltas can have identical content and must never be coalesced.
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	// Distinct deltas can have identical content and must never be coalesced.
 	var fingerprint [sha256.Size]byte
 	if typ != "delta" {
 		fingerprint = durableChatEventFingerprint(eventPayload)

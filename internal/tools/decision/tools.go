@@ -67,13 +67,13 @@ func (t *searchTool) JSONSchema() map[string]any {
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"query":    map[string]any{"type": "string"},
-				"scopeIds": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-				"statuses": map[string]any{"type": "array", "items": map[string]any{
+				"query":    map[string]any{"type": "string", "description": "Free-text search query matching decision titles, statements, or rationale."},
+				"scopeIds": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional list of project or workspace scope IDs to filter by."},
+				"statuses": map[string]any{"type": "array", "description": "Filter by lifecycle status.", "items": map[string]any{
 					"type": "string",
 					"enum": []any{"proposed", "active", "stale", "superseded", "revoked"},
 				}},
-				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
+				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum number of decisions to return (1-50)."},
 			},
 		},
 	}
@@ -87,11 +87,11 @@ func (t *reconstructTool) JSONSchema() map[string]any {
 			"type":     "object",
 			"required": []string{"query"},
 			"properties": map[string]any{
-				"query":        map[string]any{"type": "string"},
-				"scopeIds":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-				"includeStale": map[string]any{"type": "boolean"},
-				"maxDecisions": map[string]any{"type": "integer", "minimum": 1, "maximum": 10},
-				"asOf":         map[string]any{"type": "string", "format": "date-time"},
+				"query":        map[string]any{"type": "string", "description": "Topic or question used to locate relevant decisions."},
+				"scopeIds":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional list of scope IDs to restrict the search."},
+				"includeStale": map[string]any{"type": "boolean", "description": "Include stale or superseded decisions in the reconstruction."},
+				"maxDecisions": map[string]any{"type": "integer", "minimum": 1, "maximum": 10, "description": "Maximum number of decisions to reconstruct (1-10)."},
+				"asOf":         map[string]any{"type": "string", "format": "date-time", "description": "Optional RFC3339 timestamp to reconstruct state as of that moment."},
 			},
 		},
 	}
@@ -105,25 +105,25 @@ func (t *recordTool) JSONSchema() map[string]any {
 			"type":     "object",
 			"required": []string{"scopeId", "statement"},
 			"properties": map[string]any{
-				"scopeId":     map[string]any{"type": "string"},
-				"episodeId":   map[string]any{"type": "string"},
-				"title":       map[string]any{"type": "string"},
-				"statement":   map[string]any{"type": "string"},
-				"rationale":   map[string]any{"type": "string"},
+				"scopeId":     map[string]any{"type": "string", "description": "Project or domain scope ID owning this decision."},
+				"episodeId":   map[string]any{"type": "string", "description": "Optional run or conversation episode ID associated with this decision."},
+				"title":       map[string]any{"type": "string", "description": "Short human-readable summary title."},
+				"statement":   map[string]any{"type": "string", "description": "Clear, declarative statement of what was decided."},
+				"rationale":   map[string]any{"type": "string", "description": "Reasoning explaining why this decision was chosen."},
 				"status":      decisionStatusSchema(),
 				"reviewState": reviewStateSchema(),
-				"confidence":  map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+				"confidence":  map[string]any{"type": "number", "minimum": 0, "maximum": 1, "description": "Confidence score from 0.0 to 1.0."},
 				"evidence":    evidenceArraySchema(),
 				"assumptions": assumptionArraySchema(),
-				"alternatives": map[string]any{"type": "array", "items": map[string]any{
+				"alternatives": map[string]any{"type": "array", "description": "Rejected alternatives considered.", "items": map[string]any{
 					"type":     "object",
 					"required": []string{"statement"},
 					"properties": map[string]any{
-						"statement":       map[string]any{"type": "string"},
-						"rejectionReason": map[string]any{"type": "string"},
+						"statement":       map[string]any{"type": "string", "description": "Alternative option that was considered."},
+						"rejectionReason": map[string]any{"type": "string", "description": "Why this alternative was not chosen."},
 					},
 				}},
-				"metadata": map[string]any{"type": "object"},
+				"metadata": map[string]any{"type": "object", "description": "Optional free-form key/value metadata."},
 			},
 		},
 	}
@@ -138,14 +138,15 @@ func (t *reviewTool) JSONSchema() map[string]any {
 			"required": []string{"action"},
 			"properties": map[string]any{
 				"action": map[string]any{
-					"type": "string",
-					"enum": []any{"accept_candidate", "reject_candidate", "reaffirm", "revoke", "mark_stale", "needs_review", "supersede"},
+					"type":        "string",
+					"description": "Lifecycle or review operation to perform.",
+					"enum":        []any{"accept_candidate", "reject_candidate", "reaffirm", "revoke", "mark_stale", "needs_review", "supersede"},
 				},
-				"candidateId":  map[string]any{"type": "string"},
-				"decisionId":   map[string]any{"type": "string"},
-				"reason":       map[string]any{"type": "string"},
-				"triggerId":    map[string]any{"type": "string"},
-				"supersededBy": map[string]any{"type": "string"},
+				"candidateId":  map[string]any{"type": "string", "description": "Candidate ID for accept_candidate or reject_candidate."},
+				"decisionId":   map[string]any{"type": "string", "description": "Existing decision ID for lifecycle transitions."},
+				"reason":       map[string]any{"type": "string", "description": "Explanation recorded with the review or transition."},
+				"triggerId":    map[string]any{"type": "string", "description": "Optional ID of the event or finding that triggered this review."},
+				"supersededBy": map[string]any{"type": "string", "description": "ID of the replacing decision when action is supersede."},
 				"replacement":  decisionReplacementSchema(),
 			},
 		},

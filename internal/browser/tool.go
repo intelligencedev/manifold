@@ -24,10 +24,19 @@ func (b BrowserTool) JSONSchema() map[string]any {
 	m := map[string]any{"name": "browser", "title": "Use an approved browser", "parameters": Schema(), "description": ""}
 	actions := []string{}
 	if b.Isolated != nil {
-		m = b.Isolated.JSONSchema()
-		actions = m["parameters"].(map[string]any)["properties"].(map[string]any)["action"].(map[string]any)["enum"].([]string)
+		src := b.Isolated.JSONSchema()
+		m = cloneSchemaMap(src)
+		if params, ok := m["parameters"].(map[string]any); ok {
+			if props, ok := params["properties"].(map[string]any); ok {
+				if actionProp, ok := props["action"].(map[string]any); ok {
+					if enum, ok := actionProp["enum"].([]string); ok {
+						actions = append(actions, enum...)
+					}
+				}
+			}
+		}
 	}
-	desc := m["description"].(string)
+	desc, _ := m["description"].(string)
 	if b.Safari != nil {
 		actions = append(actions, "safari_count_tabs", "safari_count_windows")
 		desc += " Count normal tabs or windows only with Safari approval. Never request a code in chat."
@@ -45,31 +54,65 @@ func (b BrowserTool) JSONSchema() map[string]any {
 	m["parameters"].(map[string]any)["properties"].(map[string]any)["action"].(map[string]any)["enum"] = actions
 	return m
 }
+
+func cloneSchemaMap(src map[string]any) map[string]any {
+	dst := make(map[string]any, len(src))
+	for k, v := range src {
+		dst[k] = cloneSchemaValue(v)
+	}
+	return dst
+}
+
+func cloneSchemaValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		return cloneSchemaMap(x)
+	case []string:
+		out := make([]string, len(x))
+		copy(out, x)
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, elem := range x {
+			out[i] = cloneSchemaValue(elem)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
 func (b BrowserTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	if len(raw) > 64<<10 {
 		return nil, Invalid
 	}
-	var compact bytes.Buffer
-	if json.Compact(&compact, raw) != nil {
+	var envelope struct {
+		Action string `json:"action"`
+	}
+	if json.Unmarshal(raw, &envelope) != nil {
 		return nil, Invalid
 	}
-	for _, action := range []string{"safari_count_tabs", "safari_count_windows"} {
-		if compact.String() == `{"action":"`+action+`"}` && b.Safari != nil {
-			return b.Safari.call(ctx, action)
+	if envelope.Action == "safari_count_tabs" || envelope.Action == "safari_count_windows" {
+		if b.Safari == nil {
+			return nil, Invalid
 		}
-	}
-	if b.Chrome != nil {
-		var envelope struct {
+		var strict struct {
 			Action string `json:"action"`
 		}
-		if json.Unmarshal(raw, &envelope) == nil && strings.HasPrefix(envelope.Action, "chrome_") {
-			chat := b.Chrome.Chat()
-			if chat == nil {
-				activity(ctx, signals.BrowserChrome, signals.BrowserCheck, time.Now(), Denied)
-				return nil, Denied
-			}
-			return chat.Call(ctx, raw)
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&strict) != nil {
+			return nil, Invalid
 		}
+		return b.Safari.call(ctx, strict.Action)
+	}
+	if b.Chrome != nil && strings.HasPrefix(envelope.Action, "chrome_") {
+		chat := b.Chrome.Chat()
+		if chat == nil {
+			activity(ctx, signals.BrowserChrome, signals.BrowserCheck, time.Now(), Denied)
+			return nil, Denied
+		}
+		return chat.Call(ctx, raw)
 	}
 	if b.Isolated != nil {
 		return b.Isolated.Call(ctx, raw)

@@ -21,7 +21,6 @@ import (
 	ragservice "manifold/internal/rag/service"
 	"manifold/internal/tools"
 	"manifold/internal/tools/cli"
-	codeevolvetool "manifold/internal/tools/codeevolve"
 	decisiontools "manifold/internal/tools/decision"
 	"manifold/internal/tools/filetool"
 	"manifold/internal/tools/imagetool"
@@ -109,7 +108,6 @@ func initAppTooling(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 		runtimeRAGService.StartMagmaBackgroundWorkers(ctx)
 	}
 
-	toolRegistry.Register(codeevolvetool.New(cfg, llm))
 	transitSvc := initTransitService(cfg, mgr, runtimeRAGService, toolRegistry)
 	registerDecisionTools(cfg, mgr, toolRegistry)
 	var imageKey string

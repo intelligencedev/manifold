@@ -463,8 +463,8 @@ llm_client:
 	if cfg.Exec.MaxTerminalSessions != 8 {
 		t.Fatalf("expected default terminal session limit, got %d", cfg.Exec.MaxTerminalSessions)
 	}
-	if cfg.Exec.MaxTerminalRuntimeSeconds != cfg.Exec.MaxCommandSeconds {
-		t.Fatalf("expected default terminal runtime to match command timeout, got %d", cfg.Exec.MaxTerminalRuntimeSeconds)
+	if cfg.Exec.MaxTerminalRuntimeSeconds != 1800 {
+		t.Fatalf("expected default terminal runtime 1800, got %d", cfg.Exec.MaxTerminalRuntimeSeconds)
 	}
 	if cfg.Exec.TerminalIdleTTLSeconds != 1800 {
 		t.Fatalf("expected default terminal idle TTL, got %d", cfg.Exec.TerminalIdleTTLSeconds)

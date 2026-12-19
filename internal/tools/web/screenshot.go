@@ -42,8 +42,8 @@ func (t *screenshotTool) JSONSchema() map[string]any {
 			"type": "object",
 			"properties": map[string]any{
 				"url":             map[string]any{"type": "string", "description": "Absolute URL to capture (http or https)."},
-				"width":           map[string]any{"type": "integer", "minimum": 1920, "maximum": 8192, "default": defaultScreenshotWidth},
-				"height":          map[string]any{"type": "integer", "minimum": 1080, "maximum": 8192, "default": defaultScreenshotHeight},
+				"width":           map[string]any{"type": "integer", "minimum": 320, "maximum": 8192, "default": defaultScreenshotWidth},
+				"height":          map[string]any{"type": "integer", "minimum": 240, "maximum": 8192, "default": defaultScreenshotHeight},
 				"wait_seconds":    map[string]any{"type": "integer", "minimum": 0, "maximum": 30, "description": "Allow this many seconds for animation or rendering after page load, within the timeout."},
 				"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 120, "default": 15},
 				"full_page":       map[string]any{"type": "boolean", "description": "If true (default), capture full page; otherwise capture viewport area."},

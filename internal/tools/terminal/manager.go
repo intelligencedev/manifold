@@ -20,7 +20,7 @@ const (
 	defaultMaxTerminalSessions       = 8
 	defaultTerminalIdleTTLSeconds    = 1800
 	defaultTerminalOutputBufferBytes = 256 * 1024
-	defaultTerminalRuntimeSeconds    = 30
+	defaultTerminalRuntimeSeconds    = 1800
 	defaultInitialOutputWait         = 250 * time.Millisecond
 	defaultStopGrace                 = 2 * time.Second
 	outputDrainLimit                 = 250 * time.Millisecond

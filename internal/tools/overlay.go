@@ -112,7 +112,7 @@ func (r *overlayRegistry) Schemas() []llm.ToolSchema {
 }
 
 func overlaySchema(name string, extra Tool) llm.ToolSchema {
-	schema := addCommonWarppIO(EnsureToolSchemaTitle(extra.JSONSchema(), name))
+	schema := EnsureToolSchemaTitle(extra.JSONSchema(), name)
 	return llm.ToolSchema{
 		Name:        name,
 		Title:       strFrom(schema["title"]),

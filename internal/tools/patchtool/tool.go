@@ -53,7 +53,7 @@ func (t *Tool) Name() string { return "apply_patch" }
 func (t *Tool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "OpenAI models only. Apply one or more unified diff patches to files. " + sandbox.SchemaPathHint() + " Supports add, delete, update, and move semantics.",
+		"description": "Apply one or more Codex-format patches (*** Begin Patch / *** Add File: / *** Update File: / *** Delete File: / *** Move to: / *** End Patch) to files. " + sandbox.SchemaPathHint() + " Supports add, delete, update, and move semantics.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{

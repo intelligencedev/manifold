@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"manifold/internal/persistence/databases"
@@ -13,9 +14,18 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+const (
+	defaultFetchCacheTTL = time.Hour
+	maxFetchRedirects    = 1024
+)
+
 type fetchTool struct {
-	f      *Fetcher
-	search databases.FullTextSearch // optional; if nil, indexing is disabled
+	f         *Fetcher
+	search    databases.FullTextSearch // optional; if nil, indexing is disabled
+	cacheTTL  time.Duration
+	now       func() time.Time
+	mu        sync.RWMutex
+	redirects map[string]string // inputURL -> finalURL
 }
 
 type fetchToolArgs struct {
@@ -28,6 +38,7 @@ type fetchToolArgs struct {
 	PreferReadable bool     `json:"prefer_readable"`
 	UserAgent      string   `json:"user_agent"`
 	MaxRedirects   int      `json:"max_redirects"`
+	ForceRefresh   bool     `json:"force_refresh"`
 }
 
 type fetchToolResult struct {
@@ -47,7 +58,13 @@ type fetchToolResult struct {
 // NewFetchTool constructs the web_fetch tool. If a FullTextSearch backend is
 // provided, successfully fetched content will be indexed by default.
 func NewFetchTool(search databases.FullTextSearch) *fetchTool {
-	return &fetchTool{f: NewFetcher(), search: search}
+	return &fetchTool{
+		f:         NewFetcher(),
+		search:    search,
+		cacheTTL:  defaultFetchCacheTTL,
+		now:       time.Now,
+		redirects: make(map[string]string),
+	}
 }
 
 func (t *fetchTool) Name() string { return "web_fetch" }
@@ -68,6 +85,7 @@ func (t *fetchTool) JSONSchema() map[string]any {
 				"prefer_readable": map[string]any{"type": "boolean", "description": "Extract main article content when available."},
 				"user_agent":      map[string]any{"type": "string", "description": "Override User-Agent header."},
 				"max_redirects":   map[string]any{"type": "integer", "minimum": 1, "maximum": 20, "description": "Maximum redirects to follow."},
+				"force_refresh":   map[string]any{"type": "boolean", "description": "Fetch again instead of reusing a copy from the last hour. Use when checking a page that just changed."},
 			},
 			// allow either url or urls
 		},
@@ -83,14 +101,14 @@ func (t *fetchTool) Call(ctx context.Context, raw json.RawMessage) (any, error) 
 	f := NewFetcher(fetchOptions(args)...)
 	index := shouldIndex(args)
 	if isSingleURLFetch(args) {
-		return t.fetchSingle(ctx, f, args.URL, index), nil
+		return t.fetchSingle(ctx, f, args.URL, index, args.ForceRefresh), nil
 	}
 
 	urls := requestedURLs(args)
 	if len(urls) == 0 {
 		return map[string]any{"ok": false, "error": "missing url(s)"}, nil
 	}
-	results := t.fetchMany(ctx, f, urls, concurrency(args), index)
+	results := t.fetchMany(ctx, f, urls, concurrency(args), index, args.ForceRefresh)
 	return map[string]any{"ok": true, "results": results}, nil
 }
 
@@ -163,9 +181,11 @@ func concurrency(args fetchToolArgs) int {
 	return conc
 }
 
-func (t *fetchTool) fetchSingle(ctx context.Context, f *Fetcher, url string, index bool) map[string]any {
-	if cached, ok := t.cachedResult(ctx, url); ok {
-		return fetchResultMap(cached)
+func (t *fetchTool) fetchSingle(ctx context.Context, f *Fetcher, url string, index, refresh bool) map[string]any {
+	if !refresh {
+		if cached, ok := t.cachedResult(ctx, url); ok {
+			return fetchResultMap(cached)
+		}
 	}
 	res, err := f.FetchMarkdown(ctx, url)
 	if err != nil {
@@ -175,13 +195,13 @@ func (t *fetchTool) fetchSingle(ctx context.Context, f *Fetcher, url string, ind
 	return fetchResultMap(resultToOutput(res))
 }
 
-func (t *fetchTool) fetchMany(ctx context.Context, f *Fetcher, urls []string, conc int, index bool) []fetchToolResult {
+func (t *fetchTool) fetchMany(ctx context.Context, f *Fetcher, urls []string, conc int, index, refresh bool) []fetchToolResult {
 	results := make([]fetchToolResult, len(urls))
 	var g errgroup.Group
 	g.SetLimit(conc)
 	for i, u := range urls {
 		g.Go(func() error {
-			results[i] = t.fetchOne(ctx, f, u, index)
+			results[i] = t.fetchOne(ctx, f, u, index, refresh)
 			return nil
 		})
 	}
@@ -189,9 +209,11 @@ func (t *fetchTool) fetchMany(ctx context.Context, f *Fetcher, urls []string, co
 	return results
 }
 
-func (t *fetchTool) fetchOne(ctx context.Context, f *Fetcher, url string, index bool) fetchToolResult {
-	if cached, ok := t.cachedResult(ctx, url); ok {
-		return cached
+func (t *fetchTool) fetchOne(ctx context.Context, f *Fetcher, url string, index, refresh bool) fetchToolResult {
+	if !refresh {
+		if cached, ok := t.cachedResult(ctx, url); ok {
+			return cached
+		}
 	}
 	res, err := f.FetchMarkdown(ctx, url)
 	if err != nil {
@@ -205,7 +227,11 @@ func (t *fetchTool) cachedResult(ctx context.Context, url string) (fetchToolResu
 	if t.search == nil {
 		return fetchToolResult{}, false
 	}
-	cached, ok, _ := t.search.GetByID(ctx, url)
+	cacheID := url
+	if mapped := t.redirectTarget(url); mapped != "" {
+		cacheID = mapped
+	}
+	cached, ok, _ := t.search.GetByID(ctx, cacheID)
 	if !ok {
 		return fetchToolResult{}, false
 	}
@@ -217,6 +243,17 @@ func (t *fetchTool) cachedResult(ctx context.Context, url string) (fetchToolResu
 		return fetchToolResult{}, false
 	}
 	fetchedAt := parseFetchedAt(cached.Metadata["fetched_at"])
+	ttl := t.cacheTTL
+	if ttl <= 0 {
+		ttl = defaultFetchCacheTTL
+	}
+	now := time.Now
+	if t.now != nil {
+		now = t.now
+	}
+	if fetchedAt.IsZero() || now().Sub(fetchedAt) > ttl {
+		return fetchToolResult{}, false
+	}
 	return fetchToolResult{
 		OK:           true,
 		InputURL:     url,
@@ -229,6 +266,37 @@ func (t *fetchTool) cachedResult(ctx context.Context, url string) (fetchToolResu
 		UsedReadable: cached.Metadata["used_readable"] == "true",
 		FetchedAt:    fetchedAt,
 	}, true
+}
+
+func (t *fetchTool) redirectTarget(inputURL string) string {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.redirects[inputURL]
+}
+
+// recordRedirect remembers where inputURL led. The map is only a shortcut to the
+// cached page, so when it is full an arbitrary entry makes room.
+func (t *fetchTool) recordRedirect(inputURL, finalURL string) {
+	if inputURL == "" || finalURL == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if inputURL == finalURL {
+		// The URL stopped redirecting; drop where it used to lead.
+		delete(t.redirects, inputURL)
+		return
+	}
+	if t.redirects == nil {
+		t.redirects = make(map[string]string)
+	}
+	if _, known := t.redirects[inputURL]; !known && len(t.redirects) >= maxFetchRedirects {
+		for victim := range t.redirects {
+			delete(t.redirects, victim)
+			break
+		}
+	}
+	t.redirects[inputURL] = finalURL
 }
 
 func parseFetchedAt(value string) time.Time {
@@ -246,7 +314,9 @@ func (t *fetchTool) indexResult(ctx context.Context, res *Result, index bool) {
 	if !index || t.search == nil || !succeeded(res.Status) {
 		return
 	}
-	_ = t.search.Index(ctx, idFor(res), res.Markdown, resultMetadata(res))
+	id := idFor(res)
+	t.recordRedirect(res.InputURL, id)
+	_ = t.search.Index(ctx, id, res.Markdown, resultMetadata(res))
 }
 
 func succeeded(status int) bool { return status >= 200 && status < 300 }

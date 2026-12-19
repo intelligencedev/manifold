@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	"image/color"
 	_ "image/gif"
 	"image/jpeg"
 	"image/png"
@@ -156,8 +157,16 @@ func readImageFile(full string) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("invalid image dimensions")
 	}
 	if width, height := describeImageTargetSize(w, h); width != w || height != h {
+		// Bilinear sampling reads only four pixels, so past a 2x reduction it
+		// would skip some. Halving first averages every pixel in.
+		for w/2 >= width && h/2 >= height {
+			w, h = w/2, h/2
+			half := image.NewRGBA(image.Rect(0, 0, w, h))
+			bilinearScale(half, img)
+			img = half
+		}
 		dst := image.NewRGBA(image.Rect(0, 0, width, height))
-		nearestNeighborScale(dst, img)
+		bilinearScale(dst, img)
 		img = dst
 	}
 	// Re-encode even small images. Never send source metadata or trailing bytes.
@@ -170,7 +179,7 @@ func readImageFile(full string) ([]byte, string, error) {
 	return buf.Bytes(), "image/png", err
 }
 func describeImageTargetSize(width, height int) (int, int) {
-	scale := min(1.0, 512.0/float64(min(width, height)), 2048.0/float64(max(width, height)))
+	scale := min(1.0, 1024.0/float64(min(width, height)), 2048.0/float64(max(width, height)))
 	return max(1, int(float64(width)*scale)), max(1, int(float64(height)*scale))
 }
 
@@ -194,27 +203,66 @@ func (t *DescribeTool) provider(ctx context.Context) llm.Provider {
 	return t.Provider
 }
 
-// nearestNeighborScale scales src into dst using nearest-neighbor sampling.
-// dst must already be allocated with the target bounds.
-func nearestNeighborScale(dst *image.RGBA, src image.Image) {
-	sw := src.Bounds().Dx()
-	sh := src.Bounds().Dy()
+// bilinearScale scales src into dst using bilinear interpolation so text and
+// edges stay legible when downscaling screenshots or diagrams.
+func bilinearScale(dst *image.RGBA, src image.Image) {
+	sb := src.Bounds()
+	sw := sb.Dx()
+	sh := sb.Dy()
 	dw := dst.Bounds().Dx()
 	dh := dst.Bounds().Dy()
-
+	if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 {
+		return
+	}
+	xRatio := float64(sw) / float64(dw)
+	yRatio := float64(sh) / float64(dh)
 	for y := range dh {
-		// compute source y
-		sy := int(float64(y) * float64(sh) / float64(dh))
-		if sy >= sh {
-			sy = sh - 1
+		sy := (float64(y)+0.5)*yRatio - 0.5
+		if sy < 0 {
+			sy = 0
 		}
+		y0 := int(sy)
+		y1 := min(y0+1, sh-1)
+		fy := sy - float64(y0)
 		for x := range dw {
-			sx := int(float64(x) * float64(sw) / float64(dw))
-			if sx >= sw {
-				sx = sw - 1
+			sx := (float64(x)+0.5)*xRatio - 0.5
+			if sx < 0 {
+				sx = 0
 			}
-			c := src.At(src.Bounds().Min.X+sx, src.Bounds().Min.Y+sy)
-			dst.Set(x+dst.Bounds().Min.X, y+dst.Bounds().Min.Y, c)
+			x0 := int(sx)
+			x1 := min(x0+1, sw-1)
+			fx := sx - float64(x0)
+
+			c00 := colorRGBAFloat(src.At(sb.Min.X+x0, sb.Min.Y+y0))
+			c10 := colorRGBAFloat(src.At(sb.Min.X+x1, sb.Min.Y+y0))
+			c01 := colorRGBAFloat(src.At(sb.Min.X+x0, sb.Min.Y+y1))
+			c11 := colorRGBAFloat(src.At(sb.Min.X+x1, sb.Min.Y+y1))
+
+			w00 := (1 - fx) * (1 - fy)
+			w10 := fx * (1 - fy)
+			w01 := (1 - fx) * fy
+			w11 := fx * fy
+
+			off := dst.PixOffset(x+dst.Bounds().Min.X, y+dst.Bounds().Min.Y)
+			dst.Pix[off+0] = clampByte(c00[0]*w00 + c10[0]*w10 + c01[0]*w01 + c11[0]*w11)
+			dst.Pix[off+1] = clampByte(c00[1]*w00 + c10[1]*w10 + c01[1]*w01 + c11[1]*w11)
+			dst.Pix[off+2] = clampByte(c00[2]*w00 + c10[2]*w10 + c01[2]*w01 + c11[2]*w11)
+			dst.Pix[off+3] = clampByte(c00[3]*w00 + c10[3]*w10 + c01[3]*w01 + c11[3]*w11)
 		}
 	}
+}
+
+func colorRGBAFloat(c color.Color) [4]float64 {
+	r, g, b, a := c.RGBA()
+	return [4]float64{float64(r >> 8), float64(g >> 8), float64(b >> 8), float64(a >> 8)}
+}
+
+func clampByte(v float64) uint8 {
+	if v <= 0 {
+		return 0
+	}
+	if v >= 255 {
+		return 255
+	}
+	return uint8(v + 0.5)
 }

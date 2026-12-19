@@ -385,11 +385,11 @@ func ApplyExecDefaults(execCfg *ExecConfig) {
 	if execCfg.MaxTerminalSessions <= 0 {
 		execCfg.MaxTerminalSessions = 8
 	}
-	if execCfg.MaxTerminalRuntimeSeconds <= 0 {
-		execCfg.MaxTerminalRuntimeSeconds = execCfg.MaxCommandSeconds
-	}
 	if execCfg.TerminalIdleTTLSeconds <= 0 {
 		execCfg.TerminalIdleTTLSeconds = 1800
+	}
+	if execCfg.MaxTerminalRuntimeSeconds <= 0 {
+		execCfg.MaxTerminalRuntimeSeconds = max(execCfg.MaxCommandSeconds, execCfg.TerminalIdleTTLSeconds)
 	}
 	if execCfg.TerminalOutputBufferBytes <= 0 {
 		execCfg.TerminalOutputBufferBytes = 256 * 1024

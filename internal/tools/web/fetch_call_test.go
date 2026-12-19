@@ -2,10 +2,12 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -94,4 +96,84 @@ func TestFetchToolDoesNotKeepErrorPages(t *testing.T) {
 	require.Equal(t, http.StatusOK, got["status"])
 	require.Contains(t, got["markdown"], "release notes")
 	require.Contains(t, fetch()["markdown"], "release notes")
+}
+
+func TestFetchToolRedirectCacheAndTTL(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /old", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/new", http.StatusFound)
+	})
+	mux.HandleFunc("GET /new", func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte("canonical body"))
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	now := time.Now()
+	tool := NewFetchTool(databases.NewMemorySearch())
+	tool.cacheTTL = 30 * time.Minute
+	tool.now = func() time.Time { return now }
+
+	call := func() map[string]any {
+		t.Helper()
+		res, err := tool.Call(t.Context(), json.RawMessage(`{"url":"`+server.URL+`/old"}`))
+		require.NoError(t, err)
+		return res.(map[string]any)
+	}
+
+	first := call()
+	require.Equal(t, true, first["ok"])
+	require.Equal(t, server.URL+"/new", first["final_url"])
+	require.Equal(t, int32(1), hits.Load())
+
+	// Second fetch via redirect URL hits cache without re-fetching.
+	second := call()
+	require.Equal(t, server.URL+"/new", second["final_url"])
+	require.Equal(t, int32(1), hits.Load())
+
+	// Advance clock past TTL: cache expires and re-fetches.
+	now = now.Add(31 * time.Minute)
+	third := call()
+	require.Equal(t, server.URL+"/new", third["final_url"])
+	require.Equal(t, int32(2), hits.Load())
+}
+
+func TestFetchToolForceRefreshSkipsTheCache(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte("body"))
+	}))
+	t.Cleanup(server.Close)
+	tool := NewFetchTool(databases.NewMemorySearch())
+	for _, args := range []string{
+		`{"url":"` + server.URL + `/a"}`,
+		`{"url":"` + server.URL + `/a"}`,
+		`{"url":"` + server.URL + `/a","force_refresh":true}`,
+		`{"urls":["` + server.URL + `/a"],"force_refresh":true}`,
+	} {
+		_, err := tool.Call(t.Context(), json.RawMessage(args))
+		require.NoError(t, err)
+	}
+	require.Equal(t, int32(3), hits.Load())
+}
+
+func TestFetchToolRedirectMapIsBoundedAndForgets(t *testing.T) {
+	t.Parallel()
+	tool := NewFetchTool(nil)
+	for i := range maxFetchRedirects + 50 {
+		tool.recordRedirect(fmt.Sprintf("https://example.com/%d", i), "https://example.com/final")
+	}
+	require.Len(t, tool.redirects, maxFetchRedirects)
+
+	tool.recordRedirect("https://example.com/x", "https://example.com/y")
+	require.Equal(t, "https://example.com/y", tool.redirectTarget("https://example.com/x"))
+	tool.recordRedirect("https://example.com/x", "https://example.com/x")
+	require.Empty(t, tool.redirectTarget("https://example.com/x"))
 }

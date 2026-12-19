@@ -56,9 +56,6 @@ func (t *Tool) JSONSchema() map[string]any {
 			"properties": map[string]any{
 				"prompt":                  map[string]any{"type": "string", "description": "Prompt to send to each parallel completion call."},
 				"model":                   map[string]any{"type": "string", "description": "Model name for the completions endpoint. Defaults to configured model."},
-				"endpoint":                map[string]any{"type": "string", "description": "Full completions URL (for example http://host:port/v1/completions). Overrides base_url."},
-				"base_url":                map[string]any{"type": "string", "description": "Base URL for an OpenAI-compatible endpoint. /v1/completions is appended automatically."},
-				"api_key":                 map[string]any{"type": "string", "description": "Optional bearer token. Leave empty for local endpoints that require no key."},
 				"parallel_requests":       map[string]any{"type": "integer", "minimum": 1, "maximum": maxParallelRequests, "description": "Total number of same-prompt completions to run."},
 				"batch_size":              map[string]any{"type": "integer", "minimum": 1, "maximum": maxParallelRequests, "description": "Maximum in-flight completion calls (concurrency limit)."},
 				"max_tokens":              map[string]any{"type": "integer", "minimum": 1, "description": "Ignored by this tool; max_tokens is fixed at 16000 for every completion request."},
@@ -80,9 +77,6 @@ func (t *Tool) JSONSchema() map[string]any {
 type callArgs struct {
 	Prompt                 string         `json:"prompt"`
 	Model                  string         `json:"model"`
-	Endpoint               string         `json:"endpoint"`
-	BaseURL                string         `json:"base_url"`
-	APIKey                 string         `json:"api_key"`
 	ParallelRequests       int            `json:"parallel_requests"`
 	BatchSize              int            `json:"batch_size"`
 	MaxTokens              int            `json:"max_tokens"`
@@ -153,7 +147,7 @@ func (t *Tool) prepareRunConfig(raw json.RawMessage) (runConfig, error) {
 		return runConfig{}, fmt.Errorf("prompt is required")
 	}
 
-	endpoint := t.resolveEndpoint(args)
+	endpoint := t.resolveEndpoint()
 	if endpoint == "" {
 		return runConfig{}, fmt.Errorf("endpoint is required (or configure openai.baseURL)")
 	}
@@ -165,10 +159,7 @@ func (t *Tool) prepareRunConfig(raw json.RawMessage) (runConfig, error) {
 		return runConfig{}, fmt.Errorf("model is required (or configure openai.model)")
 	}
 
-	apiKey := strings.TrimSpace(args.APIKey)
-	if apiKey == "" {
-		apiKey = t.defaultAPIKey
-	}
+	apiKey := t.defaultAPIKey
 
 	total := args.ParallelRequests
 	if total <= 0 {
@@ -349,15 +340,8 @@ func successResponse(finalText, method string, candidates []candidate, errorsOut
 	}
 }
 
-func (t *Tool) resolveEndpoint(args callArgs) string {
-	if ep := strings.TrimSpace(args.Endpoint); ep != "" {
-		return ep
-	}
-	base := strings.TrimSpace(args.BaseURL)
-	if base == "" {
-		base = t.defaultBaseURL
-	}
-	base = strings.TrimRight(base, "/")
+func (t *Tool) resolveEndpoint() string {
+	base := strings.TrimRight(strings.TrimSpace(t.defaultBaseURL), "/")
 	if base == "" {
 		return ""
 	}

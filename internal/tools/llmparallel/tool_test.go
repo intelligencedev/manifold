@@ -244,3 +244,40 @@ func TestParallelCompletionsForcesMaxTokensTo16000(t *testing.T) {
 		t.Fatalf("expected forced max_tokens 16000, got %d", gotMaxTokens)
 	}
 }
+
+func TestParallelCompletionsDisallowsEndpointAndAPIKeyOverrides(t *testing.T) {
+	t.Parallel()
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"choices":[{"text":"ok"}]}`))
+	}))
+	defer srv.Close()
+
+	tool := New(srv.Client(), srv.URL, "test-model", "configured-key")
+	props := tool.JSONSchema()["parameters"].(map[string]any)["properties"].(map[string]any)
+	for _, forbidden := range []string{"endpoint", "base_url", "api_key"} {
+		if _, exists := props[forbidden]; exists {
+			t.Fatalf("schema must not expose %q", forbidden)
+		}
+	}
+
+	raw, _ := json.Marshal(map[string]any{
+		"prompt":            "hi",
+		"endpoint":          "http://127.0.0.1:1/should-not-be-called",
+		"base_url":          "http://127.0.0.1:1",
+		"api_key":           "attacker-key",
+		"parallel_requests": 1,
+		"aggregate":         false,
+	})
+	outAny, err := tool.Call(context.Background(), raw)
+	if err != nil {
+		t.Fatalf("Call() unexpected error: %v", err)
+	}
+	if outAny.(map[string]any)["ok"] != true {
+		t.Fatalf("expected call to use configured endpoint, got %#v", outAny)
+	}
+	if gotAuth != "Bearer configured-key" {
+		t.Fatalf("expected configured API key, got %q", gotAuth)
+	}
+}

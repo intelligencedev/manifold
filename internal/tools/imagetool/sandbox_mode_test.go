@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -70,8 +71,33 @@ func TestDescribeImageRejectsUntrustedInput(t *testing.T) {
 	require.Error(t, err)
 }
 func TestDescribeImageDimensions(t *testing.T) {
-	for _, tc := range [][4]int{{2, 3, 2, 3}, {4096, 2048, 1024, 512}, {1, 100000, 1, 2048}, {100000, 1, 2048, 1}} {
+	for _, tc := range [][4]int{{2, 3, 2, 3}, {4096, 2048, 2048, 1024}, {1, 100000, 1, 2048}, {100000, 1, 2048, 1}} {
 		w, h := describeImageTargetSize(tc[0], tc[1])
 		require.Equal(t, tc[2:], []int{w, h})
 	}
+}
+
+// A thin line must fade when reduced 4x, not vanish between sampled pixels.
+func TestDescribeImageDownscaleKeepsThinLines(t *testing.T) {
+	src := image.NewGray(image.Rect(0, 0, 4000, 4000))
+	for y := range 4000 {
+		src.SetGray(1000, y, color.Gray{Y: 255})
+	}
+	path := filepath.Join(t.TempDir(), "line.png")
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	require.NoError(t, png.Encode(f, src))
+	require.NoError(t, f.Close())
+
+	data, _, err := readImageFile(path)
+	require.NoError(t, err)
+	out, err := png.Decode(bytes.NewReader(data))
+	require.NoError(t, err)
+	require.Equal(t, 1024, out.Bounds().Dx())
+	var total uint32
+	for x := range out.Bounds().Dx() {
+		r, _, _, _ := out.At(x, 500).RGBA()
+		total += r >> 8
+	}
+	require.Greater(t, total, uint32(40))
 }

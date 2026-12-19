@@ -163,7 +163,17 @@ type getTool struct{ service *Service }
 
 func (t *getTool) Name() string { return "workflow_get" }
 func (t *getTool) JSONSchema() map[string]any {
-	return map[string]any{"name": t.Name(), "description": "Get a saved WARPP workflow document by id.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}}, "required": []string{"id"}}}
+	return map[string]any{
+		"name":        t.Name(),
+		"description": "Get a saved WARPP workflow document by id.",
+		"parameters": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"id": map[string]any{"type": "string", "description": "Saved workflow identifier."},
+			},
+			"required": []string{"id"},
+		},
+	}
 }
 func (t *getTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	var args struct {
@@ -184,7 +194,18 @@ type saveTool struct{ service *Service }
 
 func (t *saveTool) Name() string { return "workflow_save" }
 func (t *saveTool) JSONSchema() map[string]any {
-	return map[string]any{"name": t.Name(), "description": "Validate and save a WARPP workflow document. Returns diagnostics on failure.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"document": map[string]any{"type": "object"}, "canvas": map[string]any{"type": "object"}}, "required": []string{"document"}}}
+	return map[string]any{
+		"name":        t.Name(),
+		"description": "Validate and save a WARPP workflow document. Returns diagnostics on failure.",
+		"parameters": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"document": map[string]any{"type": "object", "description": "WARPP workflow document (id, name, version, inputs, outputs, nodes, edges)."},
+				"canvas":   map[string]any{"type": "object", "description": "Optional UI layout metadata (node positions, viewport, annotations)."},
+			},
+			"required": []string{"document"},
+		},
+	}
 }
 func (t *saveTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	var args struct {
@@ -213,7 +234,18 @@ type runTool struct{ service *Service }
 
 func (t *runTool) Name() string { return "workflow_run" }
 func (t *runTool) JSONSchema() map[string]any {
-	return map[string]any{"name": t.Name(), "description": "Run a saved WARPP workflow by id and return its declared outputs.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}, "input": map[string]any{"type": "object"}}, "required": []string{"id"}}}
+	return map[string]any{
+		"name":        t.Name(),
+		"description": "Run a saved WARPP workflow by id and return its declared outputs.",
+		"parameters": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"id":    map[string]any{"type": "string", "description": "Saved workflow identifier to execute."},
+				"input": map[string]any{"type": "object", "description": "Input values keyed by the workflow's declared input port names."},
+			},
+			"required": []string{"id"},
+		},
+	}
 }
 func (t *runTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	var args struct {

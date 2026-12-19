@@ -73,19 +73,19 @@ func (t *ParallelTool) Name() string { return ToolName }
 func (t *ParallelTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Run multiple function tools concurrently when their work is independent. This is Manifold's multi_tool_use.parallel tool. Each entry in tool_uses MUST have shape {\"recipient_name\":\"functions.<tool>\",\"parameters\":{...tool args...}}. Example fanning out to two specialists via ask_agent: {\"tool_uses\":[{\"recipient_name\":\"functions.ask_agent\",\"parameters\":{\"to\":\"researcher\",\"prompt\":\"...\"}},{\"recipient_name\":\"functions.ask_agent\",\"parameters\":{\"to\":\"writer\",\"prompt\":\"...\"}}]}.",
+		"description": "Run multiple independent tool calls concurrently. Each entry in tool_uses has shape {\"recipient_name\":\"<tool>\",\"parameters\":{...tool args...}}. Legacy \"functions.<tool>\" recipient names and the multi_tool_use.parallel alias are still accepted. Example: {\"tool_uses\":[{\"recipient_name\":\"ask_agent\",\"parameters\":{\"to\":\"researcher\",\"prompt\":\"...\"}},{\"recipient_name\":\"web_fetch\",\"parameters\":{\"url\":\"https://example.com\"}}]}.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"tool_uses": map[string]any{
 					"type":        "array",
-					"description": "List of tool invocations to execute in parallel. Every item must nest tool arguments inside a parameters object.",
+					"description": "List of tool invocations to execute in parallel. Nest tool arguments inside a parameters object.",
 					"items": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
 							"recipient_name": map[string]any{
 								"type":        "string",
-								"description": "Tool identifier, e.g. functions.ask_agent or functions.web_fetch.",
+								"description": "Tool name, e.g. ask_agent or web_fetch. Legacy functions.<tool> prefix is also accepted.",
 							},
 							"parameters": map[string]any{
 								"type":        "object",

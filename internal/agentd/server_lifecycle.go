@@ -30,6 +30,7 @@ func (a *app) close() {
 			log.Warn().Err(err).Msg("close durable worker")
 		}
 	}
+	a.awake.close()
 	if a.engine != nil && a.engine.EvolvingMemory != nil {
 		a.engine.EvolvingMemory.Close()
 	}

@@ -13,16 +13,19 @@ const (
 	ErrProviderRejected    ErrorCode = "provider_rejected"
 	ErrModelNotFound       ErrorCode = "model_not_found"
 	ErrContextOverflow     ErrorCode = "context_overflow"
-	ErrNetworkUnreachable  ErrorCode = "network_unreachable"
-	ErrSettingsInvalid     ErrorCode = "settings_invalid"
-	ErrCredentialMissing   ErrorCode = "credential_missing"
-	ErrCredentialStore     ErrorCode = "credential_store_unavailable"
-	ErrStorageUnavailable  ErrorCode = "storage_unavailable"
-	ErrStorageBusy         ErrorCode = "storage_busy"
-	ErrStorageCorrupt      ErrorCode = "storage_corrupt"
-	ErrMigrationFailed     ErrorCode = "migration_failed"
-	ErrDiskFull            ErrorCode = "disk_full"
-	ErrLogUnavailable      ErrorCode = "log_unavailable"
+	// ErrOutputLimit means a generation stopped at the provider's
+	// output-token limit before it was complete.
+	ErrOutputLimit        ErrorCode = "output_limit"
+	ErrNetworkUnreachable ErrorCode = "network_unreachable"
+	ErrSettingsInvalid    ErrorCode = "settings_invalid"
+	ErrCredentialMissing  ErrorCode = "credential_missing"
+	ErrCredentialStore    ErrorCode = "credential_store_unavailable"
+	ErrStorageUnavailable ErrorCode = "storage_unavailable"
+	ErrStorageBusy        ErrorCode = "storage_busy"
+	ErrStorageCorrupt     ErrorCode = "storage_corrupt"
+	ErrMigrationFailed    ErrorCode = "migration_failed"
+	ErrDiskFull           ErrorCode = "disk_full"
+	ErrLogUnavailable     ErrorCode = "log_unavailable"
 	// ErrInterrupted means the process stopped before the work ended.
 	ErrInterrupted ErrorCode = "interrupted"
 	// ErrInternal is a defect in Manifold.
@@ -60,6 +63,7 @@ var errorCodes = []struct {
 	{ErrProviderRejected, RecoverOpenModelSettings},
 	{ErrModelNotFound, RecoverOpenModelSettings},
 	{ErrContextOverflow, RecoverStartNewChat},
+	{ErrOutputLimit, RecoverOpenModelSettings},
 	{ErrNetworkUnreachable, RecoverCheckNetwork},
 	{ErrSettingsInvalid, RecoverOpenSettings},
 	{ErrCredentialMissing, RecoverOpenProviderSettings},

@@ -106,6 +106,15 @@ func (s *Server) SetSystemSleeping(sleeping bool) {
 	defer s.requests.Done()
 	a.power.transition.Lock()
 	defer a.power.transition.Unlock()
+	// Stop model requests and tools before the process is suspended. A run
+	// left executing cannot renew its claim, and a request left open across
+	// sleep is billed and then lost. Dark wakes send no wake notification, so
+	// the worker stays paused until the user's session is back.
+	if sleeping {
+		a.durableWorker.Pause()
+	} else {
+		a.durableWorker.Resume()
+	}
 	event := a.power.observe(time.Now().UTC(), sleeping)
 	if event == nil {
 		return

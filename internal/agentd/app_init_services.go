@@ -221,9 +221,11 @@ func newAppShell(deps appShellDeps) *app {
 		local.engine = a.cloneEngine
 	}
 	a.registerDurableHandlers()
+	a.awake = newIdleSleepGuard(a.cfg != nil && a.cfg.KeepAwakeDuringRuns)
 	a.durableWorker = durable.NewWorker(deps.mgr.Durable, deps.durableClient, deps.durableRegistry, durable.WorkerOptions{
 		PriorTiming:  a.priorChatTiming,
 		OnTransition: a.observeDurableChat,
+		OnInterrupt:  a.observeDurableInterrupt,
 		WorkerID:     fmt.Sprintf("agentd-%d", os.Getpid()),
 		Lease:        5 * time.Minute,
 		PollInterval: 500 * time.Millisecond,

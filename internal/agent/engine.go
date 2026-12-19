@@ -205,7 +205,12 @@ type Engine struct {
 	TokenizationFallbackToHeuristic bool
 	// Checkpointer persists completed model/tool boundaries for resumable runs.
 	Checkpointer RunCheckpointer
-	toolCallSeq  uint64
+	// OnInferenceStatus observes what the current model step is doing:
+	// waiting, generating, recovering from an output limit, or exhausted.
+	OnInferenceStatus func(InferenceStatus)
+	// ledgers holds recovery state when the checkpointer cannot overwrite.
+	ledgers     map[int]*stepLedger
+	toolCallSeq uint64
 
 	toolErrorStreaks map[string]int
 	// toolErrorMu is a pointer (not a value) so Engine remains copyable by

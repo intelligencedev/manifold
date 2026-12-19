@@ -250,3 +250,93 @@ var browserActions = []BrowserAction{BrowserNavigate, BrowserRead, BrowserWait, 
 
 // Valid reports whether a belongs to the bounded action catalog.
 func (a BrowserAction) Valid() bool { return slices.Contains(browserActions, a) }
+
+// TerminalEvent is how a streamed provider response ended.
+type TerminalEvent string
+
+const (
+	TerminalCompleted  TerminalEvent = "completed"
+	TerminalIncomplete TerminalEvent = "incomplete"
+	TerminalFailed     TerminalEvent = "failed"
+	TerminalError      TerminalEvent = "error"
+	// TerminalNone means the stream closed without a terminal event.
+	TerminalNone TerminalEvent = "none"
+)
+
+var terminalEvents = []TerminalEvent{TerminalCompleted, TerminalIncomplete, TerminalFailed, TerminalError, TerminalNone}
+
+// Valid reports whether t is a known terminal event.
+func (t TerminalEvent) Valid() bool { return slices.Contains(terminalEvents, t) }
+
+// StopReason is why a provider response stopped. A reason that is not listed
+// is StopOther; provider text never becomes a value.
+type StopReason string
+
+const (
+	StopCompleted       StopReason = "completed"
+	StopMaxOutputTokens StopReason = "max_output_tokens"
+	StopContentFilter   StopReason = "content_filter"
+	StopCancelled       StopReason = "cancelled"
+	StopDeadline        StopReason = "deadline_exceeded"
+	StopStreamError     StopReason = "stream_error"
+	StopMissingTerminal StopReason = "missing_terminal_event"
+	StopProviderFailed  StopReason = "provider_failed"
+	StopOther           StopReason = "other"
+)
+
+var stopReasons = []StopReason{StopCompleted, StopMaxOutputTokens, StopContentFilter, StopCancelled, StopDeadline, StopStreamError, StopMissingTerminal, StopProviderFailed, StopOther}
+
+// Valid reports whether r is a known stop reason.
+func (r StopReason) Valid() bool { return slices.Contains(stopReasons, r) }
+
+// OutputLimitKind is what a generation spent its output allowance on.
+type OutputLimitKind string
+
+const (
+	LimitReasoning     OutputLimitKind = "reasoning"
+	LimitToolArguments OutputLimitKind = "tool_arguments"
+	LimitText          OutputLimitKind = "text"
+	LimitUnknown       OutputLimitKind = "unknown"
+)
+
+var outputLimitKinds = []OutputLimitKind{LimitReasoning, LimitToolArguments, LimitText, LimitUnknown}
+
+// Valid reports whether k is a known kind.
+func (k OutputLimitKind) Valid() bool { return slices.Contains(outputLimitKinds, k) }
+
+// RecoveryStrategy is how a provider request was changed after an earlier
+// request of the same step reached the output limit.
+type RecoveryStrategy string
+
+const (
+	StrategyConcise         RecoveryStrategy = "concise"
+	StrategyReduceReasoning RecoveryStrategy = "reduce_reasoning"
+	StrategySplitToolCalls  RecoveryStrategy = "split_tool_calls"
+	StrategyContinueText    RecoveryStrategy = "continue_text"
+	StrategyMinimalStep     RecoveryStrategy = "minimal_step"
+	StrategyAcceptCompleted RecoveryStrategy = "accept_completed"
+)
+
+var recoveryStrategies = []RecoveryStrategy{StrategyConcise, StrategyReduceReasoning, StrategySplitToolCalls, StrategyContinueText, StrategyMinimalStep, StrategyAcceptCompleted}
+
+// Valid reports whether s is a known strategy.
+func (s RecoveryStrategy) Valid() bool { return slices.Contains(recoveryStrategies, s) }
+
+// InterruptReason is why a worker stopped executing a run that has not ended.
+type InterruptReason string
+
+const (
+	// InterruptLeaseExpired means the worker did not renew its claim in time
+	// and the run was claimed again.
+	InterruptLeaseExpired InterruptReason = "lease_expired"
+	// InterruptWorkerStopped means the process that held the claim is gone.
+	InterruptWorkerStopped InterruptReason = "worker_stopped"
+	// InterruptSystemSleep means the run was paused because the computer
+	// is going to sleep.
+	InterruptSystemSleep InterruptReason = "system_sleep"
+)
+
+var interruptReasons = []InterruptReason{InterruptLeaseExpired, InterruptWorkerStopped, InterruptSystemSleep}
+
+// Valid reports whether r is a known reason.
+func (r InterruptReason) Valid() bool { return slices.Contains(interruptReasons, r) }

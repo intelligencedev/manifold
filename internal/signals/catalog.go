@@ -78,6 +78,7 @@ const (
 	DimBilling       Dimension = "billing"
 	DimCategory      Dimension = "category"
 	DimCurrency      Dimension = "currency"
+	DimInterrupt     Dimension = "interrupt_reason"
 )
 
 // Request estimate categories. They are the keys of request_token_estimates
@@ -129,6 +130,8 @@ func (d Dimension) Values() []string {
 			CategoryImages, CategoryToolSchemas, CategoryToolArguments,
 			CategoryFreshToolResults, CategoryReplayedToolResults, CategorySavedToolResults,
 		}
+	case DimInterrupt:
+		return stringsOf(interruptReasons)
 	case DimCurrency:
 		return []string{}
 	}
@@ -173,7 +176,7 @@ var names = []Name{
 	NameLaunchStarted, NameLaunchPhaseEnded, NameLaunchEnded, NameSleepStarted, NameWakeObserved,
 	NameWindowHidden, NameWindowShown, NameLaunchForwarded, NameTrayUnavailable, NameShutdownStarted,
 	NameSetupStepEnded,
-	NameRunStarted, NameRunStateChanged, NameRunFirstVisible, NameRunEnded,
+	NameRunStarted, NameRunStateChanged, NameRunFirstVisible, NameRunEnded, NameRunInterrupted,
 	NameAttemptStarted, NameAttemptFirstContent, NameAttemptEnded, NameToolEnded, NameBrowserEnded,
 }
 
@@ -241,6 +244,13 @@ var catalog = []Signal{
 		Producer: producerHost, Point: "host begins releasing the main window",
 		Unit: UnitCount, Aggregation: AggCounter, Retention: RetainRollup, Privacy: PrivacyAggregate,
 		Consumer: "Diagnostics", Rule: "Count at most once per process. This does not assert that shutdown completed.",
+	}, {
+		Name: "run_interruptions_total", Event: NameRunInterrupted,
+		Producer: producerChat, Point: "a worker stops executing a run that has not ended",
+		Unit: UnitCount, Aggregation: AggCounter, Dimensions: []Dimension{DimInterrupt},
+		Retention: RetainRollup, Privacy: PrivacyAggregate,
+		Consumer: "Diagnostics; run detail",
+		Rule:     "Count each lost claim, stopped worker and pause for system sleep once. The run stays active.",
 	}, {
 		Name: "app_sleep_started_total", Event: NameSleepStarted,
 		Producer: producerHost, Point: "system suspend notification",

@@ -58,7 +58,11 @@ func addClaimTiming(ctx context.Context, task durable.Task, event *signals.RunEn
 // The durable store owns terminality. The handler's return alone cannot
 // distinguish a successful commit from suspension, retry or a lost lease.
 func (a *app) observeDurableChat(ctx context.Context, task durable.Task, status durable.TaskStatus) {
-	if a.recorder == nil || !isDesktopChatRoot(task) {
+	if !isDesktopChatRoot(task) {
+		return
+	}
+	a.awake.track(task.ID, status == durable.TaskStatusRunning)
+	if a.recorder == nil {
 		return
 	}
 	c := signals.CorrelationFrom(ctx)
@@ -78,6 +82,11 @@ func (a *app) observeDurableChat(ctx context.Context, task durable.Task, status 
 		if event, ok := durableChatEnd(status, time.Since(task.CreatedAt)); ok {
 			// An input reply or retry advances the attempt number in the same
 			// process. Only a task accepted before this runtime crossed a restart.
+			if status == durable.TaskStatusFailed && a.durableStore != nil {
+				if latest, found, err := a.durableStore.GetTask(context.WithoutCancel(ctx), task.UserID, task.ID); err == nil && found && isOutputLimitFailure(latest.Error) {
+					event.Error = signals.ErrOutputLimit
+				}
+			}
 			event.Resumed = !task.CreatedAt.IsZero() && task.CreatedAt.Before(a.runtimeStarted)
 			a.power.annotate(task.CreatedAt, &event)
 			if !event.Resumed {

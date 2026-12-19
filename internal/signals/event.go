@@ -28,6 +28,7 @@ const (
 	NameRunStateChanged     Name = "run.state.changed"
 	NameRunFirstVisible     Name = "run.first_visible"
 	NameRunEnded            Name = "run.ended"
+	NameRunInterrupted      Name = "run.interrupted"
 	NameAttemptStarted      Name = "provider.attempt.started"
 	NameAttemptFirstContent Name = "provider.attempt.first_content"
 	NameAttemptEnded        Name = "provider.attempt.ended"
@@ -169,6 +170,37 @@ type RunEnded struct {
 	Interrupted time.Duration
 }
 
+// RunInterrupted is recorded when a worker stops executing a run that has not
+// ended: its claim expired, its process is gone, or the computer is going to
+// sleep. The run stays active and is claimed again later.
+type RunInterrupted struct {
+	Reason InterruptReason
+}
+
+// AttemptDetail describes the shape of one provider request and its response
+// in sizes and fixed categories. It never holds generated text, reasoning,
+// prompts or tool arguments. The zero value means the producer had no detail.
+type AttemptDetail struct {
+	// Step is the 1-based model step of the run, or zero when unknown.
+	Step int
+	// StepTry is the 1-based request for that step, counted across task
+	// attempts and restarts, or zero when unknown.
+	StepTry int
+	// VisibleChars is the length of the answer text received.
+	VisibleChars int64
+	// PendingToolCalls is the number of tool calls left unfinished.
+	PendingToolCalls int64
+	// ToolArgumentBytes is the size of all tool arguments received.
+	ToolArgumentBytes int64
+	Terminal          TerminalEvent
+	Stop              StopReason
+	// Limit is set when the response stopped at the output limit.
+	Limit    OutputLimitKind
+	Recovery RecoveryStrategy
+	// Idle is the time between the last provider event and the end.
+	Idle time.Duration
+}
+
 // AttemptRef identifies one provider request. Call is an opaque identifier
 // made once per model call with [NewID]; Try is the 1-based try of that call.
 // Usage is counted once per (Call, Try). A replay of a stored result either
@@ -216,6 +248,7 @@ type AttemptEnded struct {
 	Duration    time.Duration
 	Usage       Usage
 	Composition Composition
+	Detail      AttemptDetail
 }
 
 func (LaunchStarted) Name() Name       { return NameLaunchStarted }
@@ -226,6 +259,7 @@ func (RunStarted) Name() Name          { return NameRunStarted }
 func (RunStateChanged) Name() Name     { return NameRunStateChanged }
 func (RunFirstVisible) Name() Name     { return NameRunFirstVisible }
 func (RunEnded) Name() Name            { return NameRunEnded }
+func (RunInterrupted) Name() Name      { return NameRunInterrupted }
 func (AttemptStarted) Name() Name      { return NameAttemptStarted }
 func (AttemptFirstContent) Name() Name { return NameAttemptFirstContent }
 func (AttemptEnded) Name() Name        { return NameAttemptEnded }

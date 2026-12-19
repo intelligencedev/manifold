@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -123,4 +124,80 @@ func TestDirectProviderAPI(t *testing.T) {
 		req := httptest.NewRequest("POST", tc.target, nil)
 		require.Equal(t, tc.direct, directProviderAPI(req, tc.family), tc.target)
 	}
+}
+
+// The incident's failures were recorded as "unknown" with no shape. An
+// output-limit failure now has its own code, its usage and its sizes.
+func TestAttemptRecordsOutputLimitDetail(t *testing.T) {
+	t.Parallel()
+	rec := signalstest.New(t, nil)
+	root := signals.Correlation{RunID: "root", Operation: signals.OperationChat}.ChildSpan()
+	ctx := signals.WithRecorder(signals.WithCorrelation(t.Context(), root), rec)
+	ctx = WithInferenceRecovery(ctx, &InferenceRecovery{Step: 14, StepTry: 3})
+	ctx, span := StartRequestSpan(ctx, "OpenAI Responses ChatStream", "model", 2, 5)
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	client := ObserveClient(server.Client(), signals.ProviderOpenAI)
+	send := func() {
+		req, err := http.NewRequestWithContext(ctx, "POST", server.URL+"/v1/responses", nil)
+		require.NoError(t, err)
+		res, err := client.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, res.Body.Close())
+	}
+
+	send()
+	limit := &OutputLimitError{Kind: OutputLimitToolArguments, OutputTokens: 16384, ReasoningTokens: 900, ReasoningKnown: true}
+	RecordAttemptDetail(ctx, span, AttemptReport{
+		Try: 1, InputTokens: 31645, OutputTokens: 16384, ReasoningTokens: 900, ReasoningKnown: true,
+		ToolArgBytes: 61000, PendingToolCalls: 1, TerminalEvent: "response.incomplete", StopReason: "max_output_tokens",
+		SinceLastEvent: 2 * time.Second, OutputLimit: limit, Err: limit, WillRetry: true,
+	})
+	span.RecordError(limit)
+	send()
+	RecordAttemptDetail(ctx, span, AttemptReport{Try: 2, Strategy: RecoverySplitToolCalls, TerminalEvent: "response.completed", StopReason: "completed", TextChars: 12})
+	RecordTokenAttributes(span, 31700, 300, 32000)
+	span.End()
+
+	ends := signalstest.Of[signals.AttemptEnded](rec)
+	require.Len(t, ends, 2)
+	failed := ends[0]
+	require.Equal(t, signals.OutcomeFailed, failed.Outcome)
+	require.Equal(t, signals.ErrOutputLimit, failed.Error)
+	require.Equal(t, signals.RecoverOpenModelSettings, failed.Error.RecoveryAction())
+	require.Equal(t, signals.Usage{State: signals.UsageMeasured, Input: 31645, Output: 16384, Reasoning: 900}, failed.Usage)
+	require.Equal(t, signals.AttemptDetail{
+		Step: 15, StepTry: 3, PendingToolCalls: 1, ToolArgumentBytes: 61000,
+		Terminal: signals.TerminalIncomplete, Stop: signals.StopMaxOutputTokens,
+		Limit: signals.LimitToolArguments, Idle: 2 * time.Second,
+	}, failed.Detail)
+	recovered := ends[1]
+	require.Equal(t, signals.OutcomeSuccess, recovered.Outcome)
+	require.Equal(t, signals.StrategySplitToolCalls, recovered.Detail.Recovery)
+	require.Equal(t, 4, recovered.Detail.StepTry)
+	require.EqualValues(t, 12, recovered.Detail.VisibleChars)
+	require.EqualValues(t, 300, recovered.Usage.Output)
+	// Provider wording never becomes a value.
+	require.Equal(t, signals.StopOther, stopReason("some provider sentence"))
+	require.Empty(t, terminalEvent("response.unknown"))
+}
+
+func TestAttemptNamesDialFailure(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.NotFoundHandler())
+	url := server.URL
+	server.Close()
+	rec := signalstest.New(t, nil)
+	ctx, span := StartRequestSpan(signals.WithRecorder(t.Context(), rec), "OpenAI ChatStream", "model", 0, 1)
+	req, err := http.NewRequestWithContext(ctx, "POST", url+"/v1/responses", nil)
+	require.NoError(t, err)
+	res, err := ObserveClient(&http.Client{}, signals.ProviderOpenAI).Do(req)
+	if res != nil {
+		res.Body.Close()
+	}
+	require.Error(t, err)
+	span.End()
+	end := signalstest.Of[signals.AttemptEnded](rec)
+	require.Len(t, end, 1)
+	require.Equal(t, signals.ErrProviderUnavailable, end[0].Error)
 }

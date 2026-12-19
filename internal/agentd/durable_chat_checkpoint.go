@@ -38,6 +38,24 @@ func (durableRunCheckpointer) Save(ctx context.Context, key string, value any) e
 	return err
 }
 
+// Replace overwrites a value that changes during the run, such as the
+// recovery ledger of a model step. The store checks the writer's claim.
+func (durableRunCheckpointer) Replace(ctx context.Context, key string, value any) error {
+	tc, ok := durable.FromContext(ctx)
+	if !ok || tc.Store == nil {
+		return nil
+	}
+	replacer, ok := tc.Store.(durable.CheckpointReplacer)
+	if !ok {
+		return nil
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return replacer.ReplaceCheckpoint(ctx, tc.Task.ID, key, raw)
+}
+
 type durableCheckpointMessageCompat struct {
 	Role             string                        `json:"role"`
 	Content          string                        `json:"content"`

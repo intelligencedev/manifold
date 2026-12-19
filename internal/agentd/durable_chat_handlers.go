@@ -336,6 +336,11 @@ func (a *app) resumeOrAttachDurableChatRun(ctx context.Context, userID int64, ru
 	switch task.Status {
 	case durable.TaskStatusFailed, durable.TaskStatusCancelled:
 		retried, err := a.durableClient.Retry(ctx, userID, runID, false)
+		if err == nil {
+			// An explicit resume is the user's decision to spend more on a
+			// step whose automatic recovery ran out.
+			a.grantRecoveryBudget(ctx, runID)
+		}
 		return retried, true, err
 	default:
 		return task, false, nil

@@ -86,6 +86,7 @@ type app struct {
 	durableClient           *durable.Client
 	durableRegistry         *durable.Registry
 	durableWorker           *durable.Worker
+	awake                   *idleSleepGuard
 	warpp                   *warppservice.Service
 	localWorkflows          localWorkflows
 	warppPublishedToolNames []string

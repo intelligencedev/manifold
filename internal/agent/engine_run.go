@@ -29,6 +29,7 @@ func (template *Engine) invoke(ctx context.Context, userInput string, history []
 	e := &local
 	e.Tools = tools.ForRun(template.Tools)
 	e.toolErrorStreaks = nil
+	e.ledgers = nil
 	e.toolErrorMu = &sync.Mutex{}
 	e.toolCallSeq = 0
 	if history != nil {

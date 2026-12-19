@@ -606,6 +606,10 @@ func TestResponsesStreamCapturesEncryptedReasoningSignature(t *testing.T) {
 	state := newResponsesStreamState()
 	handler := &testStreamHandler{}
 	state.handleOutputItemDone(event, handler)
+	if len(handler.signatures) != 0 {
+		t.Fatal("signature published before response completion")
+	}
+	state.captureCompletedReasoning(rs.ResponseCompletedEvent{}, handler)
 	if len(handler.signatures) != 1 {
 		t.Fatalf("thought signatures = %d, want 1", len(handler.signatures))
 	}

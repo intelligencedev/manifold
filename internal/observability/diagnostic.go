@@ -72,6 +72,18 @@ type logRecord struct {
 	Slot      signals.ModelSlot      `json:"model_slot,omitempty"`
 	Call      string                 `json:"call_id,omitempty"`
 	Try       int                    `json:"provider_try,omitempty"`
+	// Attempt detail: sizes and fixed categories only.
+	LogicalStep  int                      `json:"logical_step,omitempty"`
+	StepTry      int                      `json:"step_try,omitempty"`
+	VisibleChars int64                    `json:"visible_chars,omitempty"`
+	PendingCalls int64                    `json:"pending_tool_calls,omitempty"`
+	ArgBytes     int64                    `json:"tool_argument_bytes,omitempty"`
+	Terminal     signals.TerminalEvent    `json:"terminal_event,omitempty"`
+	Stop         signals.StopReason       `json:"stop_reason,omitempty"`
+	Limit        signals.OutputLimitKind  `json:"output_limit_kind,omitempty"`
+	Strategy     signals.RecoveryStrategy `json:"recovery_strategy,omitempty"`
+	Idle         *float64                 `json:"provider_idle_ms,omitempty"`
+	Reason       signals.InterruptReason  `json:"interrupt_reason,omitempty"`
 }
 
 var (
@@ -133,6 +145,7 @@ var descriptions = map[signals.Name]description{
 	signals.NameRunStateChanged:     {"agent", "Run state changed."},
 	signals.NameRunFirstVisible:     {"ui", "First response displayed."},
 	signals.NameRunEnded:            {"agent", "Run ended."},
+	signals.NameRunInterrupted:      {"agent", "Run interrupted; it will continue from its last checkpoint."},
 	signals.NameAttemptStarted:      {"llm", "Provider request sent."},
 	signals.NameAttemptFirstContent: {"llm", "First provider content received."},
 	signals.NameAttemptEnded:        {"llm", "Provider attempt ended."},
@@ -279,6 +292,9 @@ func signalRecord(ctx context.Context, e signals.Event) (logRecord, bool) {
 		r.finish(event.Outcome, event.Error, event.Retryable, event.Duration)
 	case signals.RunStateChanged:
 		r.State = event.State
+	case signals.RunInterrupted:
+		r.Reason = event.Reason
+		r.Level = "warn"
 	case signals.RunFirstVisible:
 		r.elapsed(event.Duration)
 	case signals.RunEnded:
@@ -304,6 +320,13 @@ func signalRecord(ctx context.Context, e signals.Event) (logRecord, bool) {
 		r.Input, r.Output = event.Usage.Input, event.Usage.Output
 		r.Cached, r.Reasoning = event.Usage.Cached, event.Usage.Reasoning
 		r.Request = newRequestEstimate(event.Composition)
+		d := event.Detail
+		r.LogicalStep, r.StepTry = d.Step, d.StepTry
+		r.VisibleChars, r.PendingCalls, r.ArgBytes = d.VisibleChars, d.PendingToolCalls, d.ToolArgumentBytes
+		r.Terminal, r.Stop, r.Limit, r.Strategy = d.Terminal, d.Stop, d.Limit, d.Recovery
+		if d.Idle > 0 {
+			r.Idle = new(float64(d.Idle) / float64(time.Millisecond))
+		}
 		r.provider(event.Attempt)
 		r.finish(event.Outcome, event.Error, event.Retryable, event.Duration)
 	}
@@ -404,6 +427,29 @@ func SanitizeLogLine(line []byte) []byte {
 	}
 	if !r.Slot.Valid() {
 		r.Slot = ""
+	}
+	const maxDetail = 1 << 40
+	if r.Event != signals.NameAttemptEnded || r.LogicalStep < 0 || r.StepTry < 0 || r.VisibleChars < 0 || r.PendingCalls < 0 || r.ArgBytes < 0 ||
+		r.LogicalStep > maxDetail || r.StepTry > maxDetail || r.VisibleChars > maxDetail || r.PendingCalls > maxDetail || r.ArgBytes > maxDetail {
+		r.LogicalStep, r.StepTry, r.VisibleChars, r.PendingCalls, r.ArgBytes = 0, 0, 0, 0, 0
+	}
+	if r.Event != signals.NameAttemptEnded || !r.Terminal.Valid() {
+		r.Terminal = ""
+	}
+	if r.Event != signals.NameAttemptEnded || !r.Stop.Valid() {
+		r.Stop = ""
+	}
+	if r.Event != signals.NameAttemptEnded || !r.Limit.Valid() {
+		r.Limit = ""
+	}
+	if r.Event != signals.NameAttemptEnded || !r.Strategy.Valid() {
+		r.Strategy = ""
+	}
+	if r.Event != signals.NameAttemptEnded || r.Idle != nil && (*r.Idle < 0 || *r.Idle > 1e13) {
+		r.Idle = nil
+	}
+	if r.Event != signals.NameRunInterrupted || !r.Reason.Valid() {
+		r.Reason = ""
 	}
 	if r.Duration != nil && (*r.Duration < 0 || *r.Duration > 1e13) {
 		r.Duration = nil

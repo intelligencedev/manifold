@@ -128,7 +128,7 @@ func catalogDocument() string {
 	line("|---|---|")
 	for _, d := range []Dimension{
 		DimOperation, DimOutcome, DimPhase, DimStep, DimRunState, DimResponseMode,
-		DimProvider, DimModelSlot, DimUsageState, DimBilling, DimCategory, DimErrorCode,
+		DimProvider, DimModelSlot, DimUsageState, DimBilling, DimCategory, DimInterrupt, DimErrorCode,
 	} {
 		line("| `%s` | %s |", d, code(d.Values()))
 	}

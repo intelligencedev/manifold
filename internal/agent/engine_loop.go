@@ -40,15 +40,20 @@ func (e *Engine) runLoop(ctx context.Context, msgs []llm.Message) (string, error
 		} else if found {
 			log.Info().Int("step", step).Msg("engine_step_replay_assistant_checkpoint")
 		} else {
-			providerMsgs, est := e.providerToolView(ctx, msgs, schemas)
-			requestID := e.emitLLMRequest(ctx, providerMsgs, schemas, e.model())
-			msg, err = e.LLM.Chat(withComposition(ctx, est), providerMsgs, schemas, e.model())
-			if next, ok := e.recoverOverflow(ctx, msgs, err); ok {
-				msgs = next
-				providerMsgs, est = e.providerToolView(ctx, msgs, schemas)
+			var requestID string
+			err = e.withInferenceRecovery(ctx, step, func(ctx context.Context) error {
+				providerMsgs, est := e.providerToolView(ctx, msgs, schemas)
 				requestID = e.emitLLMRequest(ctx, providerMsgs, schemas, e.model())
+				var err error
 				msg, err = e.LLM.Chat(withComposition(ctx, est), providerMsgs, schemas, e.model())
-			}
+				if next, ok := e.recoverOverflow(ctx, msgs, err); ok {
+					msgs = next
+					providerMsgs, est = e.providerToolView(ctx, msgs, schemas)
+					requestID = e.emitLLMRequest(ctx, providerMsgs, schemas, e.model())
+					msg, err = e.LLM.Chat(withComposition(ctx, est), providerMsgs, schemas, e.model())
+				}
+				return err
+			})
 			if err != nil {
 				log.Error().Err(err).Int("step", step).Msg("engine_step_error")
 				return "", err
@@ -141,17 +146,21 @@ func (e *Engine) runStreamStep(ctx context.Context, msgs []llm.Message, step int
 	} else if found {
 		log.Info().Int("step", step).Msg("engine_stream_step_replay_assistant_checkpoint")
 	} else {
-		providerMsgs, est := e.providerToolView(ctx, msgs, schemas)
-		requestID := e.emitLLMRequest(ctx, providerMsgs, schemas, e.model())
-		err := e.LLM.ChatStream(withComposition(ctx, est), providerMsgs, schemas, e.model(), acc.handler())
-		if !acc.started {
-			if next, ok := e.recoverOverflow(ctx, msgs, err); ok {
-				msgs = next
-				providerMsgs, est = e.providerToolView(ctx, msgs, schemas)
-				requestID = e.emitLLMRequest(ctx, providerMsgs, schemas, e.model())
-				err = e.LLM.ChatStream(withComposition(ctx, est), providerMsgs, schemas, e.model(), acc.handler())
+		var requestID string
+		err := e.withInferenceRecovery(ctx, step, func(ctx context.Context) error {
+			providerMsgs, est := e.providerToolView(ctx, msgs, schemas)
+			requestID = e.emitLLMRequest(ctx, providerMsgs, schemas, e.model())
+			err := e.LLM.ChatStream(withComposition(ctx, est), providerMsgs, schemas, e.model(), acc.handler())
+			if !acc.started {
+				if next, ok := e.recoverOverflow(ctx, msgs, err); ok {
+					msgs = next
+					providerMsgs, est = e.providerToolView(ctx, msgs, schemas)
+					requestID = e.emitLLMRequest(ctx, providerMsgs, schemas, e.model())
+					err = e.LLM.ChatStream(withComposition(ctx, est), providerMsgs, schemas, e.model(), acc.handler())
+				}
 			}
-		}
+			return err
+		})
 		if err != nil {
 			log.Error().Err(err).Int("step", step).Msg("engine_stream_step_error")
 			return nil, "", false, err

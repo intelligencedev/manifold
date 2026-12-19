@@ -14,6 +14,9 @@ import (
 type Worker struct {
 	priorTiming      func(context.Context, TaskContext) *PriorTiming
 	onTransition     func(context.Context, Task, TaskStatus)
+	onInterrupt      func(context.Context, Task, string)
+	paused           bool
+	pausedRuns       map[string]bool
 	store            Store
 	client           *Client
 	registry         *Registry
@@ -32,7 +35,11 @@ type WorkerOptions struct {
 	// PriorTiming optionally prepares diagnostics at resume, outside the claim transaction.
 	PriorTiming func(context.Context, TaskContext) *PriorTiming
 	// OnTransition observes committed changes only. It must not block.
-	OnTransition     func(context.Context, Task, TaskStatus)
+	OnTransition func(context.Context, Task, TaskStatus)
+	// OnInterrupt observes a run that stopped without ending its task: a
+	// pause for system sleep, or the lost claim of the run before a reclaim.
+	// The reason is one of the RunError constants. It must not block.
+	OnInterrupt      func(context.Context, Task, string)
 	WorkerID         string
 	Lease            time.Duration
 	PollInterval     time.Duration
@@ -62,7 +69,7 @@ func NewWorker(store Store, client *Client, registry *Registry, opts WorkerOptio
 		poll = 500 * time.Millisecond
 	}
 	return &Worker{
-		priorTiming: opts.PriorTiming, onTransition: opts.OnTransition,
+		priorTiming: opts.PriorTiming, onTransition: opts.OnTransition, onInterrupt: opts.OnInterrupt,
 		store: store, client: client, registry: registry,
 		workerID: workerID, lease: lease, poll: poll,
 		queueConcurrency: normalizeQueueConcurrency(opts.QueueConcurrency),
@@ -164,7 +171,7 @@ func (w *Worker) runOnce(ctx context.Context, queues []string) error {
 		return nil
 	}
 	_, _ = w.store.FireDueTimers(ctx, time.Now().UTC(), 100)
-	if len(queues) == 0 {
+	if len(queues) == 0 || w.Paused() {
 		return nil
 	}
 	task, run, ok, err := w.store.ClaimNext(ctx, queues, w.workerID, w.lease)
@@ -179,6 +186,7 @@ func (w *Worker) runOnce(ctx context.Context, queues []string) error {
 		tc.Prior = w.priorTiming(ctx, tc)
 	}
 	observed := WithTaskContext(ctx, tc)
+	w.reportReclaim(observed, task)
 	if w.onTransition != nil {
 		w.onTransition(observed, task, TaskStatusRunning)
 	}
@@ -201,6 +209,10 @@ func (w *Worker) runOnce(ctx context.Context, queues []string) error {
 	}
 	runCtx, cancelTask := context.WithCancel(observed)
 	unregister := w.registerActive(task.ID, run.ID, cancelTask)
+	// Pause may have run between the claim and the registration above.
+	if w.pauseClaimed(run.ID) {
+		cancelTask()
+	}
 	defer unregister()
 	defer cancelTask()
 	result, runErr := func() (map[string]any, error) {
@@ -210,6 +222,11 @@ func (w *Worker) runOnce(ctx context.Context, queues []string) error {
 	}()
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if paused := w.takePaused(run.ID); paused && runErr != nil && !w.taskWasCancelled(ctx, task) {
+		if w.release(ctx, task, run) {
+			return transition(TaskStatusQueued, nil)
+		}
 	}
 	if runErr != nil {
 		if errors.Is(runErr, ErrSuspended) {

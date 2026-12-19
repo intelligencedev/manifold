@@ -184,6 +184,15 @@ func (s *attemptSpan) fail(err error) {
 	default:
 		s.result.Outcome = signals.OutcomeFailed
 		s.result.Error = signals.ErrUnknown
+		if code := TransportErrorCode(err); code != "" {
+			s.result.Error = code
+			if code == signals.ErrProviderTimeout {
+				s.result.Outcome = signals.OutcomeTimeout
+			}
+		}
+		if _, ok := AsOutputLimit(err); ok {
+			s.result.Error = signals.ErrOutputLimit
+		}
 	}
 }
 
@@ -309,4 +318,74 @@ func (s *attemptSpan) received(try int) {
 	if try == s.ref.Try && s.result.Duration == 0 {
 		s.result.Duration = time.Since(s.started)
 	}
+}
+
+// RecordAttemptDetail attaches the sizes and fixed categories of one finished
+// request to its attempt record. It records no generated content.
+func RecordAttemptDetail(ctx context.Context, span trace.Span, report AttemptReport) {
+	s, ok := span.(*attemptSpan)
+	if !ok {
+		return
+	}
+	d := signals.AttemptDetail{
+		VisibleChars: int64(report.TextChars), PendingToolCalls: int64(report.PendingToolCalls),
+		ToolArgumentBytes: int64(report.ToolArgBytes), Idle: max(0, report.SinceLastEvent),
+		Terminal: terminalEvent(report.TerminalEvent), Stop: stopReason(report.StopReason),
+	}
+	if strategy := signals.RecoveryStrategy(report.Strategy); strategy.Valid() {
+		d.Recovery = strategy
+	}
+	if report.OutputLimit != nil {
+		if kind := signals.OutputLimitKind(report.OutputLimit.Kind); kind.Valid() {
+			d.Limit = kind
+		}
+	}
+	if rec := InferenceRecoveryFrom(ctx); rec != nil && rec.StepTry > 0 {
+		d.Step, d.StepTry = rec.Step+1, rec.StepTry+report.Try-1
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ended {
+		return
+	}
+	s.result.Detail = d
+	// The stream reports usage on failed requests too. Count it with the
+	// attempt that spent it, before a retry seals this try.
+	if report.Err != nil && s.result.Usage.State == "" && (report.InputTokens > 0 || report.OutputTokens > 0) {
+		s.result.Usage = signals.Usage{State: signals.UsageMeasured, Input: int64(report.InputTokens), Output: int64(report.OutputTokens)}
+	}
+	if u := &s.result.Usage; report.ReasoningKnown && u.State == signals.UsageMeasured && int64(report.ReasoningTokens) <= u.Output {
+		u.Reasoning = int64(report.ReasoningTokens)
+	}
+}
+
+func terminalEvent(event string) signals.TerminalEvent {
+	switch event {
+	case "response.completed":
+		return signals.TerminalCompleted
+	case "response.incomplete":
+		return signals.TerminalIncomplete
+	case "response.failed":
+		return signals.TerminalFailed
+	case "error":
+		return signals.TerminalError
+	case "":
+		return signals.TerminalNone
+	}
+	return ""
+}
+
+func stopReason(reason string) signals.StopReason {
+	switch reason {
+	case "":
+		return ""
+	case "canceled":
+		return signals.StopCancelled
+	case "provider_error":
+		return signals.StopProviderFailed
+	}
+	if r := signals.StopReason(reason); r.Valid() {
+		return r
+	}
+	return signals.StopOther
 }

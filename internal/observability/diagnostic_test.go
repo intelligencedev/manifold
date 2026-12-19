@@ -255,6 +255,45 @@ func TestSleepTimingRecords(t *testing.T) {
 	require.Equal(t, new(1000.0), event.Interrupted)
 }
 
+func TestAttemptDetailAndInterruptRecords(t *testing.T) {
+	t.Parallel()
+	ctx := signals.WithCorrelation(t.Context(), signals.Correlation{RunID: "root", Operation: signals.OperationChat})
+	attempt := signals.AttemptRef{Call: signals.NewID("call"), Try: 2, Provider: signals.ProviderOther, Slot: signals.SlotPrimary, Billing: signals.BillingUnknown}
+	record, ok := signalRecord(ctx, signals.AttemptEnded{
+		Attempt: attempt, Outcome: signals.OutcomeFailed, Error: signals.ErrOutputLimit, Duration: 134 * time.Second,
+		Usage: signals.Usage{State: signals.UsageMeasured, Input: 31645, Output: 16384, Reasoning: 16000},
+		Detail: signals.AttemptDetail{Step: 15, StepTry: 2, PendingToolCalls: 1, ToolArgumentBytes: 4096, Terminal: signals.TerminalIncomplete,
+			Stop: signals.StopMaxOutputTokens, Limit: signals.LimitReasoning, Recovery: signals.StrategyReduceReasoning, Idle: time.Second},
+	})
+	require.True(t, ok)
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(SanitizeLogLine(record.line()), &got))
+	for key, want := range map[string]any{
+		"error_code": "output_limit", "recovery_action": "open_model_settings", "logical_step": 15., "step_try": 2.,
+		"pending_tool_calls": 1., "tool_argument_bytes": 4096., "terminal_event": "incomplete", "stop_reason": "max_output_tokens",
+		"output_limit_kind": "reasoning", "recovery_strategy": "reduce_reasoning", "provider_idle_ms": 1000., "reasoning_tokens": 16000.,
+	} {
+		require.Equal(t, want, got[key], key)
+	}
+	// Free text and detail on other events do not survive the projection.
+	for _, raw := range []string{
+		`{"event":"provider.attempt.ended","stop_reason":"the model said something private","terminal_event":"x","output_limit_kind":"y","recovery_strategy":"z","tool_argument_bytes":-1}`,
+		`{"event":"run.ended","stop_reason":"max_output_tokens","logical_step":3,"provider_idle_ms":5,"interrupt_reason":"lease_expired"}`,
+	} {
+		line := string(SanitizeLogLine([]byte(raw)))
+		for _, key := range []string{"stop_reason", "terminal_event", "output_limit_kind", "recovery_strategy", "tool_argument_bytes", "logical_step", "provider_idle_ms", "interrupt_reason", "private"} {
+			require.NotContains(t, line, key)
+		}
+	}
+	interrupted, ok := signalRecord(ctx, signals.RunInterrupted{Reason: signals.InterruptLeaseExpired})
+	require.True(t, ok)
+	require.NoError(t, json.Unmarshal(SanitizeLogLine(interrupted.line()), &got))
+	require.Equal(t, "lease_expired", got["interrupt_reason"])
+	require.Equal(t, "run.interrupted", got["event"])
+	_, ok = signalRecord(ctx, signals.RunInterrupted{Reason: "because"})
+	require.False(t, ok)
+}
+
 func TestWindowSignalsHaveStableDiagnostics(t *testing.T) {
 	t.Parallel()
 	for _, e := range []signals.Event{signals.WindowHidden{}, signals.WindowShown{}, signals.LaunchForwarded{}, signals.TrayUnavailable{}, signals.ShutdownStarted{}} {

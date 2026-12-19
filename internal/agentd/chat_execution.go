@@ -183,6 +183,9 @@ func configureCommonStreamCallbacks(eng *agent.Engine, stream chatpkg.StreamWrit
 	eng.OnContextMetrics = func(metrics agent.ContextMetrics) {
 		stream.Write(buildChatContextMetricsPayload(metrics))
 	}
+	eng.OnInferenceStatus = func(status agent.InferenceStatus) {
+		stream.Write(buildChatRunStatusPayload(status))
+	}
 	eng.OnSkillState = func(transition agent.SkillStateTransition) {
 		stream.Write(buildChatSkillStatePayload(transition))
 	}

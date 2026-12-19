@@ -93,7 +93,7 @@ func (u *unfinishedChatText) observe(payload map[string]any) {
 		if count, ok := payload["count"].(float64); ok {
 			u.units = max(0, u.units-int(count))
 		}
-	case "thought_summary", "agent_thought_summary", "run_started", "memory_context":
+	case "thought_summary", "agent_thought_summary", "run_started", "memory_context", chatRunStatusEvent:
 	case "context_metrics":
 		if durableChatPayloadString(payload, "phase") == agent.ContextMetricPhaseAssistantAdded {
 			u.units = 0

@@ -20,7 +20,7 @@ func Validate(e Entry) error {
 	switch e.Event.(type) {
 	case WindowHidden, WindowShown, LaunchForwarded, TrayUnavailable, ShutdownStarted,
 		SleepStarted, WakeObserved, LaunchStarted, LaunchPhaseEnded, LaunchEnded, SetupStepEnded,
-		RunStarted, RunStateChanged, RunFirstVisible, RunEnded,
+		RunStarted, RunStateChanged, RunFirstVisible, RunEnded, RunInterrupted,
 		AttemptStarted, AttemptFirstContent, AttemptEnded, ToolEnded, BrowserEnded:
 	default:
 		return errors.New("signals: expected a catalog event value")
@@ -113,6 +113,29 @@ func (e RunStateChanged) check(c Correlation) error {
 	return checkRun(c)
 }
 
+func (e RunInterrupted) check(c Correlation) error {
+	if !e.Reason.Valid() {
+		return errors.New("interrupt reason is unknown")
+	}
+	return checkRun(c)
+}
+
+func (d AttemptDetail) check() error {
+	switch {
+	case d.Step < 0 || d.StepTry < 0 || d.VisibleChars < 0 || d.PendingToolCalls < 0 || d.ToolArgumentBytes < 0 || d.Idle < 0:
+		return errors.New("attempt detail is negative")
+	case d.Terminal != "" && !d.Terminal.Valid():
+		return errors.New("terminal event is unknown")
+	case d.Stop != "" && !d.Stop.Valid():
+		return errors.New("stop reason is unknown")
+	case d.Limit != "" && !d.Limit.Valid():
+		return errors.New("output limit kind is unknown")
+	case d.Recovery != "" && !d.Recovery.Valid():
+		return errors.New("recovery strategy is unknown")
+	}
+	return nil
+}
+
 func (e RunFirstVisible) check(c Correlation) error {
 	switch {
 	case e.Duration < 0:
@@ -172,6 +195,9 @@ func (e AttemptEnded) check(Correlation) error {
 		return err
 	}
 	if err := e.Usage.check(); err != nil {
+		return err
+	}
+	if err := e.Detail.check(); err != nil {
 		return err
 	}
 	return e.Composition.check()

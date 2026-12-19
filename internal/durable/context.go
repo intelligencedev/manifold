@@ -44,6 +44,12 @@ func WithTaskContext(ctx context.Context, tc TaskContext) context.Context {
 	return context.WithValue(ctx, taskContextKey{}, tc)
 }
 
+// WithoutTaskContext returns ctx with no claim attached. A write made with it
+// is checked as a manual control event rather than as the run in ctx.
+func WithoutTaskContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, taskContextKey{}, nil)
+}
+
 func FromContext(ctx context.Context) (TaskContext, bool) {
 	tc, ok := ctx.Value(taskContextKey{}).(TaskContext)
 	return tc, ok

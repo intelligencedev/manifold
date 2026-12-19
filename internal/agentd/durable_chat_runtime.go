@@ -192,7 +192,7 @@ func (a *app) handleDurableChatRunError(exec durableChatExecution, err error) (m
 		return nil, err
 	}
 	logChatRunError(err)
-	exec.writer.Write(map[string]any{"type": "error", "data": "(error) " + err.Error(), "recoverable": true})
+	exec.writer.Write(chatRunErrorPayload(err))
 	a.cancelOpenDurableChatInputRequests(context.WithoutCancel(exec.runCtx), exec.task.UserID, exec.task.ID, "Run failed")
 	a.runs.updateStatus(exec.task.ID, "failed", 0)
 	req := exec.prepared.exec.RunRequest

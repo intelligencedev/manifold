@@ -64,8 +64,11 @@ type Config struct {
 	MaxSteps int `yaml:"maxSteps" json:"maxSteps"`
 	// MaxToolParallelism controls how many tool calls may run concurrently within a single step.
 	// <= 0 means unbounded (run all tools in parallel); 1 forces sequential execution.
-	MaxToolParallelism int           `yaml:"maxToolParallelism" json:"maxToolParallelism"`
-	Harness            HarnessConfig `yaml:"harness" json:"harness"`
+	MaxToolParallelism int `yaml:"maxToolParallelism" json:"maxToolParallelism"`
+	// KeepAwakeDuringRuns asks macOS not to idle-sleep while a chat run is
+	// executing. Closing the lid or choosing Sleep still sleeps. Off by default.
+	KeepAwakeDuringRuns bool          `yaml:"keepAwakeDuringRuns" json:"keepAwakeDuringRuns"`
+	Harness             HarnessConfig `yaml:"harness" json:"harness"`
 	// SkillState bounds the SKILL.state execution loop for skills that opt in.
 	SkillState    SkillStateConfig `yaml:"skillState" json:"skillState"`
 	LogPath       string           `yaml:"logPath" json:"logPath"`

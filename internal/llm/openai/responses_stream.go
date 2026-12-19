@@ -124,7 +124,16 @@ func (c *Client) runResponsesStreamAttempts(
 	span trace.Span,
 ) (bool, error) {
 	var lastErr error
-	for attempt := range responsesStreamMaxAttempts {
+	rec := llm.InferenceRecoveryFrom(ctx)
+	plan := newOutputRecoveryPlan(rec, params)
+	maxAttempts := responsesStreamMaxAttempts
+	if rec != nil && rec.Attempts > 0 {
+		maxAttempts = min(maxAttempts, rec.Attempts)
+	}
+	// An earlier task attempt already failed at this step. Start from the
+	// strategy it had reached instead of repeating the same request.
+	strategy := plan.resume(&params)
+	for attempt := range maxAttempts {
 		if attempt > 0 {
 			if err := waitResponsesStreamRetry(ctx, time.Second<<uint(attempt-1)); err != nil {
 				state := newResponsesStreamState()
@@ -136,7 +145,15 @@ func (c *Client) runResponsesStreamAttempts(
 				return false, err
 			}
 		}
-		state, err, dur := c.runResponsesStreamOnce(ctx, params, h)
+		switch {
+		case strategy != llm.RecoveryNone:
+			rec.Phase(llm.PhaseRecoveringOutput)
+		case attempt > 0:
+			rec.Phase(llm.PhaseRetrying)
+		default:
+			rec.Phase(llm.PhaseWaitingProvider)
+		}
+		state, err, dur := c.runResponsesStreamOnce(ctx, params, h, rec)
 		state.recordOutcome(span)
 		span.SetAttributes(attribute.Int("llm.stream.retry_count", attempt))
 		span.AddEvent("responses_stream_attempt", trace.WithAttributes(
@@ -144,17 +161,60 @@ func (c *Client) runResponsesStreamAttempts(
 			attribute.String("response_id", state.responseID),
 			attribute.String("stop_reason", state.stopReason),
 			attribute.String("last_event", state.lastEvent),
+			attribute.String("recovery_strategy", string(strategy)),
 			attribute.Int64("duration_ms", dur.Milliseconds()),
 		))
 		base := state.logger(log, effectiveModel, len(tools), dur)
-		base = base.With().Int("attempt", attempt+1).Int("max_attempts", responsesStreamMaxAttempts).Logger()
+		base = base.With().Int("attempt", attempt+1).Int("max_attempts", maxAttempts).Str("recovery_strategy", string(strategy)).Logger()
+		report := state.report(attempt+1, strategy, plan.level, dur)
 		if err != nil {
 			lastErr = err
 			llm.RecordTokenMetricsFromContext(ctx, effectiveModel, state.promptTokens, state.completionTokens)
-			if state.shouldRetryStream(ctx, attempt, err) {
+			if state.outputLimited() {
+				limit := state.outputLimitError(plan.textChars, c.outputLimitUnset())
+				// Complete tool calls were already delivered. Keep them and let
+				// the next step produce whatever the cut-off remainder held.
+				if state.sawToolCall {
+					report.Strategy = llm.RecoveryAcceptCompleted
+					report.OutputLimit = limit
+					rec.Report(report)
+					llm.RecordAttemptDetail(ctx, span, report)
+					c.recordResponsesStreamSuccess(ctx, span, managedMsgs, effectiveModel, state)
+					span.SetAttributes(attribute.Bool("llm.stream.recovered", true), attribute.Bool("llm.stream.truncated_accepted", true))
+					base.Warn().Msg("responses_stream_output_limit_accepted_completed_calls")
+					return true, nil
+				}
+				lastErr = limit
+				next, ok := plan.next(limit, state.assistantContent.String())
+				retry := ok && attempt+1 < maxAttempts && ctx.Err() == nil
+				report.OutputLimit, report.Err, report.WillRetry = limit, limit, retry
+				if retry {
+					report.NextStrategy = next
+				}
+				rec.Report(report)
+				llm.RecordAttemptDetail(ctx, span, report)
+				span.RecordError(limit)
+				if retry {
+					strategy = next
+					params = plan.apply(c, next, managedMsgs, tools, effectiveModel, policy)
+					base.Warn().Err(limit).Str("output_limit_kind", string(limit.Kind)).Str("next_strategy", string(next)).Msg("responses_stream_output_limit_retry")
+					continue
+				}
+				base.Error().Err(limit).Str("output_limit_kind", string(limit.Kind)).Msg("responses_stream_output_limit")
+				span.SetStatus(codes.Error, limit.Error())
+				return false, limit
+			}
+			report.Err = err
+			if attempt+1 < maxAttempts && state.shouldRetryStream(ctx, attempt, err) {
+				report.WillRetry, report.NextStrategy = true, strategy
+				rec.Report(report)
+				llm.RecordAttemptDetail(ctx, span, report)
+				span.RecordError(err)
 				base.Warn().Err(err).Dur("retry_delay", time.Second<<uint(attempt)).Msg("responses_stream_retry")
 				continue
 			}
+			rec.Report(report)
+			llm.RecordAttemptDetail(ctx, span, report)
 			if policy.Enabled && isContextLengthExceededErr(err) {
 				base.Warn().Err(err).Int("overflow_attempt", overflowAttempt+1).Msg("responses_stream_context_overflow")
 				return false, err
@@ -164,6 +224,8 @@ func (c *Client) runResponsesStreamAttempts(
 			span.SetStatus(codes.Error, err.Error())
 			return false, err
 		}
+		rec.Report(report)
+		llm.RecordAttemptDetail(ctx, span, report)
 		c.recordResponsesStreamSuccess(ctx, span, managedMsgs, effectiveModel, state)
 		span.SetAttributes(attribute.Bool("llm.stream.recovered", attempt > 0))
 		base.Debug().Msg("responses_stream_ok")
@@ -185,9 +247,11 @@ func (d responsesDataDecoder) Next() bool {
 	return false
 }
 
-func (c *Client) runResponsesStreamOnce(ctx context.Context, params rs.ResponseNewParams, h llm.StreamHandler) (*responsesStreamState, error, time.Duration) {
+func (c *Client) runResponsesStreamOnce(ctx context.Context, params rs.ResponseNewParams, h llm.StreamHandler, rec *llm.InferenceRecovery) (*responsesStreamState, error, time.Duration) {
 	start := time.Now()
 	state := newResponsesStreamState()
+	state.recovery = rec
+	state.lastEventAt = start
 	var raw *http.Response
 	_, err := c.sdk.Responses.New(ctx, params, option.WithJSONSet("stream", true), option.WithResponseBodyInto(&raw))
 	err = normalizeOverflowError(err)
@@ -213,7 +277,13 @@ type responsesStreamCallAcc struct {
 	done bool
 }
 
+type deferredArguments struct {
+	index int64
+	args  string
+}
+
 type responsesStreamState struct {
+	deferred              []deferredArguments
 	acc                   map[int64]*responsesStreamCallAcc
 	promptTokens          int
 	completionTokens      int
@@ -238,6 +308,9 @@ type responsesStreamState struct {
 	eventTypes            map[string]int
 	reasoningTokens       int
 	reasoningTokensKnown  bool
+	recovery              *llm.InferenceRecovery
+	phase                 llm.InferencePhase
+	lastEventAt           time.Time
 }
 
 func newResponsesStreamState() *responsesStreamState {
@@ -248,12 +321,14 @@ func (s *responsesStreamState) handleEvent(ev rs.ResponseStreamEventUnion, h llm
 	s.eventCount++
 	s.eventTypes[ev.Type]++
 	s.lastEvent = ev.Type
+	s.lastEventAt = time.Now()
 	switch v := ev.AsAny().(type) {
 	case rs.ResponseCreatedEvent:
 		s.captureResponse(v.Response)
 	case rs.ResponseTextDeltaEvent:
 		s.handleTextDelta(v, h)
 	case rs.ResponseReasoningTextDeltaEvent:
+		s.enter(llm.PhaseReasoning)
 		if v.Delta != "" && !s.sawSummary {
 			if v.OutputIndex != s.reasoningOutputIndex || v.ContentIndex != s.reasoningContentIndex {
 				s.reasoningText.Reset()
@@ -272,10 +347,12 @@ func (s *responsesStreamState) handleEvent(ev rs.ResponseStreamEventUnion, h llm
 	case rs.ResponseOutputItemDoneEvent:
 		s.handleOutputItemDone(v, h)
 	case rs.ResponseFunctionCallArgumentsDeltaEvent:
+		s.enter(llm.PhaseGeneratingToolArg)
 		s.callAcc(v.OutputIndex).args.WriteString(v.Delta)
 	case rs.ResponseFunctionCallArgumentsDoneEvent:
-		s.finishToolCall(v.OutputIndex, v.Arguments, h)
+		s.finishFunctionCall(v.OutputIndex, v.Arguments, h)
 	case rs.ResponseCustomToolCallInputDeltaEvent:
+		s.enter(llm.PhaseGeneratingToolArg)
 		s.callAcc(v.OutputIndex).args.WriteString(v.Delta)
 	case rs.ResponseCustomToolCallInputDoneEvent:
 		s.finishToolCall(v.OutputIndex, v.Input, h)
@@ -284,6 +361,9 @@ func (s *responsesStreamState) handleEvent(ev rs.ResponseStreamEventUnion, h llm
 		s.stopReason = "completed"
 		s.captureResponse(v.Response)
 		s.captureCompletedReasoning(v, h)
+		for _, call := range s.deferred {
+			s.finishToolCall(call.index, call.args, h)
+		}
 	case rs.ResponseFailedEvent:
 		s.terminalEvent = ev.Type
 		s.captureResponse(v.Response)
@@ -360,30 +440,36 @@ func (s *responsesStreamState) recordOutcome(span trace.Span) {
 func (s *responsesStreamState) handleOutputItemDone(v rs.ResponseOutputItemDoneEvent, h llm.StreamHandler) {
 	switch v.Item.Type {
 	case "reasoning":
-		s.emitReasoningSignature(v.Item.AsReasoning(), h)
+		s.captureReasoningSignature(v.Item.AsReasoning())
 	case "function_call":
 		fn := v.Item.AsFunctionCall()
 		if fn.Status != "completed" {
 			return
 		}
 		s.startToolCall(v.OutputIndex, fn.Name, firstNonEmpty(fn.CallID, fn.ID), "")
-		s.finishToolCall(v.OutputIndex, fn.Arguments, h)
+		s.finishFunctionCall(v.OutputIndex, fn.Arguments, h)
 	}
 }
 
 func (s *responsesStreamState) captureCompletedReasoning(v rs.ResponseCompletedEvent, h llm.StreamHandler) {
-	if s.reasoningSignature != "" {
-		return
-	}
-	for _, item := range v.Response.Output {
-		if item.Type == "reasoning" {
-			s.emitReasoningSignature(item.AsReasoning(), h)
-			return
+	// A signature belongs only to the accepted attempt. An incomplete
+	// generation must not attach its signature to the next assistant turn.
+	if s.reasoningSignature == "" {
+		for _, item := range v.Response.Output {
+			if item.Type == "reasoning" {
+				s.captureReasoningSignature(item.AsReasoning())
+				if s.reasoningSignature != "" {
+					break
+				}
+			}
 		}
+	}
+	if s.reasoningSignature != "" {
+		h.OnThoughtSignature(s.reasoningSignature)
 	}
 }
 
-func (s *responsesStreamState) emitReasoningSignature(reasoning rs.ResponseReasoningItem, h llm.StreamHandler) {
+func (s *responsesStreamState) captureReasoningSignature(reasoning rs.ResponseReasoningItem) {
 	if s.reasoningSignature != "" || strings.TrimSpace(reasoning.EncryptedContent) == "" {
 		return
 	}
@@ -392,7 +478,6 @@ func (s *responsesStreamState) emitReasoningSignature(reasoning rs.ResponseReaso
 		return
 	}
 	s.reasoningSignature = raw
-	h.OnThoughtSignature(raw)
 }
 
 func (s *responsesStreamState) handleTextDelta(v rs.ResponseTextDeltaEvent, h llm.StreamHandler) {
@@ -400,11 +485,13 @@ func (s *responsesStreamState) handleTextDelta(v rs.ResponseTextDeltaEvent, h ll
 		return
 	}
 	s.sawDelta = true
+	s.enter(llm.PhaseGeneratingText)
 	h.OnDelta(v.Delta)
 	s.assistantContent.WriteString(v.Delta)
 }
 
 func (s *responsesStreamState) handleSummaryDelta(v rs.ResponseReasoningSummaryTextDeltaEvent, h llm.StreamHandler) {
+	s.enter(llm.PhaseReasoning)
 	if s.summaryIndex != v.SummaryIndex {
 		s.summaryIndex = v.SummaryIndex
 		s.summaryText.Reset()
@@ -430,7 +517,10 @@ func (s *responsesStreamState) handleSummaryDone(v rs.ResponseReasoningSummaryTe
 
 func (s *responsesStreamState) handleOutputItemAdded(v rs.ResponseOutputItemAddedEvent) {
 	switch v.Item.Type {
+	case "reasoning":
+		s.enter(llm.PhaseReasoning)
 	case "function_call":
+		s.enter(llm.PhaseGeneratingToolArg)
 		fn := v.Item.AsFunctionCall()
 		s.startToolCall(v.OutputIndex, fn.Name, firstNonEmpty(fn.CallID, fn.ID), fn.Arguments)
 	case "mcp_call":
@@ -455,6 +545,24 @@ func (s *responsesStreamState) callAcc(outputIndex int64) *responsesStreamCallAc
 		s.acc[outputIndex] = ca
 	}
 	return ca
+}
+
+// Some providers end the argument stream even when the response itself is
+// truncated. Keep invalid JSON local until a corrected item arrives or the
+// provider confirms completion, when normal tool validation should handle it.
+func (s *responsesStreamState) finishFunctionCall(index int64, args string, h llm.StreamHandler) {
+	call := s.acc[index]
+	if call == nil || call.done {
+		return
+	}
+	if args == "" {
+		args = call.args.String()
+	}
+	if !json.Valid([]byte(args)) {
+		s.deferred = append(s.deferred, deferredArguments{index: index, args: args})
+		return
+	}
+	s.finishToolCall(index, args, h)
 }
 
 func (s *responsesStreamState) finishToolCall(outputIndex int64, args string, h llm.StreamHandler) {
@@ -494,18 +602,16 @@ func (s *responsesStreamState) logger(log *zerolog.Logger, model string, toolCou
 }
 
 func (s *responsesStreamState) shouldRetryStream(ctx context.Context, attempt int, err error) bool {
-	// Retry only this inference request, before anything has reached the caller.
-	// Partial tool arguments remain local to this attempt and can be discarded;
-	// emitted text, reasoning, signatures, or tool calls cannot be replayed safely.
+	// Never replay an answer or tool call delivered to the caller. Output
+	// limits are handled before this, with their own strategies.
 	if attempt+1 >= responsesStreamMaxAttempts || ctx.Err() != nil || err == nil ||
-		s.sawDelta || s.sawToolCall || s.sawSummary || s.reasoningText.Len() > 0 || s.reasoningSignature != "" {
+		s.sawDelta || s.sawToolCall || s.terminalEvent != "" {
 		return false
 	}
-	if s.terminalEvent == "response.incomplete" {
-		return s.stopReason == "max_output_tokens"
+	if s.sawSummary || s.reasoningText.Len() > 0 || s.reasoningSignature != "" {
+		return false
 	}
-	return s.terminalEvent == "" &&
-		(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || isConnectionReset(err))
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || isConnectionReset(err)
 }
 
 func waitResponsesStreamRetry(ctx context.Context, delay time.Duration) error {

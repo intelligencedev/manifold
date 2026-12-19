@@ -157,6 +157,7 @@ func registerBaseTools(opts baseToolOptions) {
 	opts.toolRegistry.Register(patchtool.New(opts.cfg.Workdir))
 	allowedRoots := []string{opts.cfg.Workdir}
 	opts.toolRegistry.Register(filetool.NewListTool(allowedRoots))
+	opts.toolRegistry.Register(filetool.NewSearchTool(allowedRoots))
 	opts.toolRegistry.Register(filetool.NewReadTool(allowedRoots, opts.cfg.OutputTruncateByte))
 	opts.toolRegistry.Register(filetool.NewWriteTool(allowedRoots, 0))
 	opts.toolRegistry.Register(filetool.NewEditTool(allowedRoots, 0))

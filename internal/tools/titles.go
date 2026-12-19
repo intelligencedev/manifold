@@ -19,6 +19,7 @@ var friendlyToolTitles = map[string]string{
 	"file_patch":               "Editing a legacy line range in a file",
 	"file_list":                "Listing project files",
 	"file_read":                "Reading project files for context",
+	"file_search":              "Searching file contents",
 	"file_write":               "Writing a file to the workspace",
 	"llm_parallel_completions": "Asking several models at once",
 	"magma_lifecycle":          "Tending the MAGMA knowledge graph",

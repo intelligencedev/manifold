@@ -24,6 +24,7 @@ const (
 	defaultInitialOutputWait         = 250 * time.Millisecond
 	defaultStopGrace                 = 2 * time.Second
 	outputDrainLimit                 = 250 * time.Millisecond
+	maxReadWaitMS                    = 25000
 )
 
 type StartRequest struct {
@@ -40,6 +41,7 @@ type ReadRequest struct {
 	TerminalID string `json:"terminal_id"`
 	SinceSeq   int64  `json:"since_seq,omitempty"`
 	MaxBytes   int    `json:"max_bytes,omitempty"`
+	WaitMS     int    `json:"wait_ms,omitempty"`
 }
 
 type WriteRequest struct {
@@ -152,6 +154,7 @@ type session struct {
 	exitCode  *int
 	exitError string
 	buffer    *outputBuffer
+	notify    chan struct{}
 	done      chan struct{}
 	stopOnce  sync.Once
 }
@@ -274,7 +277,20 @@ func (m *Manager) Read(ctx context.Context, req ReadRequest) (ReadResult, error)
 	if err != nil {
 		return ReadResult{}, err
 	}
-	snap, info := s.snapshot(req.SinceSeq, req.MaxBytes)
+	snap, info, notify := s.snapshotWithNotify(req.SinceSeq, req.MaxBytes)
+	if req.WaitMS > 0 && len(snap.Chunks) == 0 && info.Running {
+		waitMS := min(req.WaitMS, maxReadWaitMS)
+		timer := time.NewTimer(time.Duration(waitMS) * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-notify:
+		case <-s.done:
+		case <-ctx.Done():
+			return ReadResult{}, ctx.Err()
+		case <-timer.C:
+		}
+		snap, info, _ = s.snapshotWithNotify(req.SinceSeq, req.MaxBytes)
+	}
 	return ReadResult{
 		OK:         true,
 		TerminalID: s.id,
@@ -551,14 +567,23 @@ func (s *session) appendOutput(data []byte) {
 	defer s.mu.Unlock()
 	if s.endedAt == nil {
 		s.buffer.append(data, now)
+		if s.notify != nil {
+			close(s.notify)
+			s.notify = make(chan struct{})
+		}
 	}
 }
 
 func (s *session) snapshot(sinceSeq int64, maxBytes int) (outputSnapshot, SessionInfo) {
+	snap, info, _ := s.snapshotWithNotify(sinceSeq, maxBytes)
+	return snap, info
+}
+
+func (s *session) snapshotWithNotify(sinceSeq int64, maxBytes int) (outputSnapshot, SessionInfo, <-chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastUsed = time.Now().UTC()
-	return s.buffer.snapshot(sinceSeq, maxBytes), s.infoLocked()
+	return s.buffer.snapshot(sinceSeq, maxBytes), s.infoLocked(), s.notify
 }
 
 func (s *session) isRunning() bool {

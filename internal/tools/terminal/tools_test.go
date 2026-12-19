@@ -81,3 +81,23 @@ func TestTerminalToolsReportBadArguments(t *testing.T) {
 		require.ErrorContains(t, err, "invalid arguments")
 	}
 }
+
+func TestTerminalReadWaitMSReturnsOnNewOutput(t *testing.T) {
+	t.Parallel()
+	manager := NewManager(managerTestConfig(config.ExecConfig{}, "sh"), t.TempDir())
+	t.Cleanup(func() { _ = manager.Close() })
+	start, err := manager.Start(t.Context(), StartRequest{
+		Command: "sh",
+		Args:    []string{"-c", "sleep 0.5; echo ready"},
+	})
+	require.NoError(t, err)
+	require.True(t, start.Running)
+
+	res, err := manager.Read(t.Context(), ReadRequest{
+		TerminalID: start.TerminalID,
+		SinceSeq:   start.NextSeq - 1,
+		WaitMS:     5000,
+	})
+	require.NoError(t, err)
+	require.Contains(t, res.Output, "ready")
+}

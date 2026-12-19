@@ -34,6 +34,8 @@ type readArgs struct {
 	Paths       []string `json:"paths"`
 	OffsetBytes int64    `json:"offset_bytes"`
 	MaxBytes    int      `json:"max_bytes"`
+	StartLine   int      `json:"start_line"`
+	EndLine     int      `json:"end_line"`
 }
 
 type readFileEntry struct {
@@ -45,6 +47,8 @@ type readFileEntry struct {
 	Offset     int64  `json:"offset_bytes,omitempty"`
 	NextOffset int64  `json:"next_offset_bytes,omitempty"`
 	BytesRead  int    `json:"bytes_read,omitempty"`
+	StartLine  int    `json:"start_line,omitempty"`
+	EndLine    int    `json:"end_line,omitempty"`
 	Truncated  bool   `json:"truncated,omitempty"`
 	SHA256     string `json:"sha256,omitempty"`
 	LineCount  int    `json:"line_count,omitempty"`
@@ -61,6 +65,8 @@ type readResult struct {
 	Offset     int64           `json:"offset_bytes,omitempty"`
 	NextOffset int64           `json:"next_offset_bytes,omitempty"`
 	BytesRead  int             `json:"bytes_read,omitempty"`
+	StartLine  int             `json:"start_line,omitempty"`
+	EndLine    int             `json:"end_line,omitempty"`
 	Truncated  bool            `json:"truncated,omitempty"`
 	SHA256     string          `json:"sha256,omitempty"`
 	LineCount  int             `json:"line_count,omitempty"`
@@ -93,6 +99,8 @@ func (t *readTool) JSONSchema() map[string]any {
 				"path":         map[string]any{"type": "string", "description": "Single file path."},
 				"paths":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Multiple file paths."},
 				"offset_bytes": map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based byte offset to begin reading. Use next_offset_bytes from a prior response to page through a large file."},
+				"start_line":   map[string]any{"type": "integer", "minimum": 1, "description": "Optional 1-based start line (inclusive). Cannot be combined with offset_bytes."},
+				"end_line":     map[string]any{"type": "integer", "minimum": 1, "description": "Optional 1-based end line (inclusive). Defaults to EOF (bounded by max_bytes). If truncated, continue with offset_bytes set to next_offset_bytes."},
 				"max_bytes":    map[string]any{"type": "integer", "minimum": 1, "maximum": maxReadBytes, "description": "Maximum bytes to read per file (defaults to output truncation limit)."},
 			},
 		},
@@ -111,6 +119,15 @@ func (t *readTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	if args.OffsetBytes < 0 {
 		return readResult{OK: false, Error: "offset_bytes must not be negative"}, nil
 	}
+	if args.StartLine < 0 || args.EndLine < 0 {
+		return readResult{OK: false, Error: "start_line and end_line must not be negative"}, nil
+	}
+	if args.StartLine > 0 && args.EndLine > 0 && args.EndLine < args.StartLine {
+		return readResult{OK: false, Error: "end_line must be >= start_line"}, nil
+	}
+	if (args.StartLine > 0 || args.EndLine > 0) && args.OffsetBytes > 0 {
+		return readResult{OK: false, Error: "cannot combine start_line/end_line with offset_bytes"}, nil
+	}
 
 	base, err := t.guard.baseDir(ctx)
 	if err != nil {
@@ -122,7 +139,12 @@ func (t *readTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	results := make([]readFileEntry, 0, len(paths))
 	anyOK := false
 	for _, p := range paths {
-		entry := readOneFile(ctx, t.guard, base, p, args.OffsetBytes, maxBytes)
+		var entry readFileEntry
+		if args.StartLine > 0 || args.EndLine > 0 {
+			entry = readOneFileLines(ctx, t.guard, base, p, args.StartLine, args.EndLine, maxBytes)
+		} else {
+			entry = readOneFile(ctx, t.guard, base, p, args.OffsetBytes, maxBytes)
+		}
 		results = append(results, entry)
 		anyOK = anyOK || entry.OK
 	}
@@ -139,6 +161,8 @@ func (t *readTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 			Offset:     entry.Offset,
 			NextOffset: entry.NextOffset,
 			BytesRead:  entry.BytesRead,
+			StartLine:  entry.StartLine,
+			EndLine:    entry.EndLine,
 			Truncated:  entry.Truncated,
 			SHA256:     entry.SHA256,
 			LineCount:  entry.LineCount,
@@ -221,6 +245,111 @@ func readOneFile(ctx context.Context, guard rootGuard, base, path string, offset
 	entry.Offset = offset
 	entry.NextOffset = offset + int64(len(data))
 	entry.BytesRead = len(data)
+	entry.Truncated = truncated
+	entry.SHA256 = sha256
+	entry.LineCount = lineCount
+	return entry
+}
+
+func readOneFileLines(ctx context.Context, guard rootGuard, base, path string, startLine, endLine, maxBytes int) readFileEntry {
+	entry := readFileEntry{Path: strings.TrimSpace(path)}
+	rel, full, err := guard.resolvePath(ctx, base, path)
+	if err != nil {
+		entry.Error = fmt.Sprintf("invalid path: %v", err)
+		return entry
+	}
+	info, err := os.Lstat(full)
+	if err != nil {
+		entry.Error = err.Error()
+		return entry
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		entry.Error = "refusing to read symlink"
+		return entry
+	}
+	if info.IsDir() {
+		entry.Error = "path is a directory"
+		return entry
+	}
+	if startLine <= 0 {
+		startLine = 1
+	}
+	unlock := filelock.Lock(full)
+	defer unlock()
+
+	f, err := os.Open(full)
+	if err != nil {
+		entry.Error = err.Error()
+		return entry
+	}
+	defer f.Close()
+
+	reader := bufio.NewReader(f)
+	var out strings.Builder
+	lineNum := 0
+	actualStart := 0
+	actualEnd := 0
+	truncated := false
+	var position, startOffset int64
+	for {
+		line, readErr := reader.ReadString('\n')
+		if len(line) > 0 {
+			lineNum++
+			if lineNum >= startLine && (endLine <= 0 || lineNum <= endLine) {
+				if out.Len()+len(line) > maxBytes {
+					remaining := maxBytes - out.Len()
+					if out.Len() == 0 && remaining > 0 {
+						out.WriteString(line[:remaining])
+						actualStart = lineNum
+						actualEnd = lineNum
+						startOffset = position
+					}
+					truncated = true
+					break
+				}
+				if actualStart == 0 {
+					actualStart = lineNum
+					startOffset = position
+				}
+				out.WriteString(line)
+				actualEnd = lineNum
+			} else if endLine > 0 && lineNum > endLine {
+				break
+			}
+			position += int64(len(line))
+		}
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			entry.Error = readErr.Error()
+			return entry
+		}
+	}
+
+	sha256, lineCount, err := fileSHA256AndLineCount(full)
+	if err != nil {
+		entry.Error = err.Error()
+		return entry
+	}
+	data := []byte(out.String())
+	if truncated {
+		_, data = alignUTF8Window(data, true)
+	}
+	content, encoding := encodeContent(data)
+	entry.Path = rel
+	entry.OK = true
+	entry.Content = content
+	entry.Encoding = encoding
+	entry.Bytes = info.Size()
+	entry.BytesRead = len(data)
+	if actualStart > 0 {
+		// A cut inside a line can only be continued by byte offset.
+		entry.Offset = startOffset
+		entry.NextOffset = startOffset + int64(len(data))
+	}
+	entry.StartLine = actualStart
+	entry.EndLine = actualEnd
 	entry.Truncated = truncated
 	entry.SHA256 = sha256
 	entry.LineCount = lineCount

@@ -90,6 +90,12 @@ func readSchema(manager *Manager) map[string]any {
 					"maximum":     maxBytes,
 					"description": "Maximum output bytes to return.",
 				},
+				"wait_ms": map[string]any{
+					"type":        "integer",
+					"minimum":     0,
+					"maximum":     maxReadWaitMS,
+					"description": "Optional milliseconds to wait for new output or process exit when no new chunks are available yet.",
+				},
 			},
 			"required": []string{"terminal_id"},
 		},

@@ -117,6 +117,7 @@ func (m *Manager) startSessionLocked(prepared preparedStart, req StartRequest, n
 		startedAt:        now,
 		lastUsed:         now,
 		buffer:           newOutputBuffer(m.bufferBytes),
+		notify:           make(chan struct{}),
 		done:             make(chan struct{}),
 	}
 	m.watchSession(s, slave, prepared.timeout)

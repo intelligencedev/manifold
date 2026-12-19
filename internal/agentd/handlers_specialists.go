@@ -74,7 +74,7 @@ func (a *app) specialistDefaultsHandler() http.HandlerFunc {
 		out := map[string]persist.Specialist{}
 		for _, p := range config.KnownProviders() {
 			model, baseURL, apiKey, headers, params := a.providerDefaults(p)
-			out[p] = specialistForResponse(persist.Specialist{
+			out[p] = a.specialistForResponse(persist.Specialist{
 				Provider:     p,
 				BaseURL:      baseURL,
 				APIKey:       apiKey,

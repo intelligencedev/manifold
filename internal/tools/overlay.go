@@ -138,8 +138,17 @@ func (r *overlayRegistry) ToolOrigin(name string) ToolOrigin {
 	return Origin(r.base, name)
 }
 
+func (r *overlayRegistry) ResolveToolName(name string) string {
+	if r.extra[name] != nil {
+		return name
+	}
+	return ResolveToolName(r.base, name)
+}
+
 func (r *overlayRegistry) Dispatch(ctx context.Context, name string, raw json.RawMessage) ([]byte, error) {
 	ctx = WithDispatchRegistry(ctx, r)
+	// Resolve first so a legacy alias still reaches the overlaid tool.
+	name = r.ResolveToolName(name)
 	if extra := r.extra[name]; extra != nil {
 		val, err := Call(ctx, extra, raw)
 		if err != nil {

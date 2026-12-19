@@ -47,7 +47,8 @@ func NewDiscoverableRegistry(base tools.Registry, index *ToolIndex, bootstrapNam
 			}
 		} else {
 			for _, name := range bootstrapNames {
-				if result, ok := index.Lookup(name); ok {
+				// Saved allow-lists may still hold a legacy alias.
+				if result, ok := index.Lookup(tools.ResolveToolName(base, name)); ok {
 					reg.active[result.Name] = true
 				}
 			}
@@ -80,6 +81,7 @@ func (r *DiscoverableRegistry) Register(t tools.Tool) {
 }
 
 func (r *DiscoverableRegistry) Unregister(name string) {
+	name = r.ResolveToolName(name)
 	r.base.Unregister(name)
 	r.mu.Lock()
 	delete(r.active, name)
@@ -111,10 +113,7 @@ func (r *DiscoverableRegistry) ToolTitle(name string) string {
 	if name == r.searchTool.Name() {
 		return schemaString(tools.EnsureToolSchemaTitle(r.searchTool.JSONSchema(), name)["title"])
 	}
-	r.mu.RLock()
-	active := r.active[name]
-	r.mu.RUnlock()
-	if !active {
+	if !r.IsActive(name) {
 		return ""
 	}
 	return tools.ToolTitle(r.base, name)
@@ -141,10 +140,15 @@ func (r *DiscoverableRegistry) Dispatch(ctx context.Context, name string, raw js
 		payload, _ := json.Marshal(result)
 		return payload, nil
 	}
-	if !r.canDiscover(name) || ((name == "ask_agent" || name == "agent_call" || name == "delegate_to_team") && !r.IsActive(name)) {
+	canonical := r.ResolveToolName(name)
+	if !r.canDiscover(canonical) || ((canonical == "ask_agent" || canonical == "agent_call" || canonical == "delegate_to_team") && !r.IsActive(canonical)) {
 		return []byte(`{"error":"tool not allowed"}`), nil
 	}
-	return r.base.Dispatch(ctx, name, raw)
+	return r.base.Dispatch(ctx, canonical, raw)
+}
+
+func (r *DiscoverableRegistry) ResolveToolName(name string) string {
+	return tools.ResolveToolName(r.base, name)
 }
 
 func (r *DiscoverableRegistry) canDiscover(name string) bool {
@@ -156,6 +160,7 @@ func (r *DiscoverableRegistry) Promote(names []string) []string {
 	defer r.mu.Unlock()
 	promoted := make([]string, 0, len(names))
 	for _, name := range names {
+		name = tools.ResolveToolName(r.base, name)
 		if !r.canDiscover(name) {
 			continue
 		}
@@ -182,7 +187,9 @@ func (r *DiscoverableRegistry) Promote(names []string) []string {
 	return promoted
 }
 
+// IsActive reports whether name, or the tool a legacy alias names, is loaded.
 func (r *DiscoverableRegistry) IsActive(name string) bool {
+	name = r.ResolveToolName(name)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if name == r.searchTool.Name() {

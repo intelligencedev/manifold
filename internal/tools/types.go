@@ -79,6 +79,43 @@ type ToolOriginResolver interface {
 	ToolOrigin(name string) ToolOrigin
 }
 
+// ToolAliasProvider is implemented by tools that should remain callable and
+// allow-listable under legacy names without emitting duplicate schemas.
+type ToolAliasProvider interface {
+	Aliases() []string
+}
+
+// ToolNameResolver maps a tool name or legacy alias to its canonical name.
+type ToolNameResolver interface {
+	ResolveToolName(name string) string
+}
+
+// ResolveToolName resolves a tool name or legacy alias against reg.
+func ResolveToolName(reg Registry, name string) string {
+	name = normalizeToolName(name)
+	if reg == nil {
+		return name
+	}
+	if resolver, ok := reg.(ToolNameResolver); ok {
+		return resolver.ResolveToolName(name)
+	}
+	return name
+}
+
+// ToolLookup is implemented by registries that can return a registered tool.
+type ToolLookup interface {
+	LookupTool(name string) (Tool, bool)
+}
+
+// LookupTool returns the tool that owns name, whether as its canonical name or
+// as a legacy alias.
+func LookupTool(reg Registry, name string) (Tool, bool) {
+	if lookup, ok := reg.(ToolLookup); ok {
+		return lookup.LookupTool(name)
+	}
+	return nil, false
+}
+
 // Origin returns a tool's origin, or the empty value for built-in and
 // workflow tools.
 func Origin(reg Registry, name string) ToolOrigin {
@@ -131,6 +168,7 @@ func NestedToolDispatcherFromContext(ctx context.Context) NestedToolDispatcher {
 type defaultRegistry struct {
 	mu      sync.RWMutex
 	byName  map[string]Tool
+	aliases map[string]string
 	origins map[string]ToolOrigin
 	order   []string
 }
@@ -165,7 +203,12 @@ func normalizeToolName(name string) string {
 
 // NewRegistry returns a basic in-memory registry.
 func NewRegistry() Registry {
-	return &defaultRegistry{byName: make(map[string]Tool), origins: make(map[string]ToolOrigin), order: make([]string, 0, 64)}
+	return &defaultRegistry{
+		byName:  make(map[string]Tool),
+		aliases: make(map[string]string),
+		origins: make(map[string]ToolOrigin),
+		order:   make([]string, 0, 64),
+	}
 }
 
 // ApplyTopLevelPolicy returns the registry view exposed to the orchestrator
@@ -216,44 +259,96 @@ func (r *defaultRegistry) Register(t Tool) {
 	if provider, ok := t.(ToolOriginProvider); ok {
 		origin = provider.ToolOrigin()
 	}
+	var aliases []string
+	if provider, ok := t.(ToolAliasProvider); ok {
+		aliases = provider.Aliases()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, exists := r.byName[name]; !exists {
 		r.order = append(r.order, name)
+	} else {
+		r.deleteAliasesLocked(name)
 	}
 	r.byName[name] = t
 	r.origins[name] = origin
+	delete(r.aliases, name)
+	for _, rawAlias := range aliases {
+		alias := normalizeToolName(rawAlias)
+		if alias == "" || alias == name {
+			continue
+		}
+		if _, isCanonical := r.byName[alias]; isCanonical {
+			continue
+		}
+		r.aliases[alias] = name
+	}
+}
+
+func (r *defaultRegistry) deleteAliasesLocked(canonical string) {
+	for alias, target := range r.aliases {
+		if target == canonical {
+			delete(r.aliases, alias)
+		}
+	}
+}
+
+func (r *defaultRegistry) resolveLocked(name string) string {
+	name = normalizeToolName(name)
+	if _, ok := r.byName[name]; ok {
+		return name
+	}
+	if canonical, ok := r.aliases[name]; ok {
+		return canonical
+	}
+	return name
+}
+
+func (r *defaultRegistry) ResolveToolName(name string) string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.resolveLocked(name)
 }
 
 func (r *defaultRegistry) ToolOrigin(name string) ToolOrigin {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.origins[normalizeToolName(name)]
+	return r.origins[r.resolveLocked(name)]
 }
 
 func (r *defaultRegistry) lookup(name string) Tool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.byName[name]
+	return r.byName[r.resolveLocked(name)]
+}
+
+// LookupTool returns the tool registered under name or a legacy alias of it.
+func (r *defaultRegistry) LookupTool(name string) (Tool, bool) {
+	tool := r.lookup(name)
+	return tool, tool != nil
 }
 
 func (r *defaultRegistry) ToolTitle(name string) string {
-	name = normalizeToolName(name)
-	tool := r.lookup(name)
+	r.mu.RLock()
+	resolved := r.resolveLocked(name)
+	tool := r.byName[resolved]
+	r.mu.RUnlock()
 	if tool == nil {
 		return ""
 	}
-	return strFrom(EnsureToolSchemaTitle(tool.JSONSchema(), name)["title"])
+	return strFrom(EnsureToolSchemaTitle(tool.JSONSchema(), resolved)["title"])
 }
 
 func (r *defaultRegistry) Unregister(name string) {
 	name = normalizeToolName(name)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, exists := r.byName[name]; exists {
-		delete(r.byName, name)
-		delete(r.origins, name)
-		r.order = slices.DeleteFunc(r.order, func(entry string) bool { return entry == name })
+	resolved := r.resolveLocked(name)
+	if _, exists := r.byName[resolved]; exists {
+		delete(r.byName, resolved)
+		delete(r.origins, resolved)
+		r.deleteAliasesLocked(resolved)
+		r.order = slices.DeleteFunc(r.order, func(entry string) bool { return entry == resolved })
 	}
 }
 
@@ -298,6 +393,26 @@ func (f *filteredRegistry) Unregister(name string) {
 	f.base.Unregister(name)
 }
 
+func (f *filteredRegistry) allowed(name string) bool {
+	if len(f.allow) == 0 {
+		return true
+	}
+	canonical := ResolveToolName(f.base, name)
+	if f.allow[name] || f.allow[canonical] {
+		return true
+	}
+	for entry := range f.allow {
+		if ResolveToolName(f.base, entry) == canonical {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *filteredRegistry) ResolveToolName(name string) string {
+	return ResolveToolName(f.base, name)
+}
+
 func (f *filteredRegistry) Schemas() []llm.ToolSchema {
 	// If allow map is empty, expose all
 	if len(f.allow) == 0 {
@@ -306,7 +421,7 @@ func (f *filteredRegistry) Schemas() []llm.ToolSchema {
 	src := f.base.Schemas()
 	out := make([]llm.ToolSchema, 0, len(src))
 	for _, s := range src {
-		if f.allow[s.Name] {
+		if f.allowed(s.Name) {
 			out = append(out, s)
 		}
 	}
@@ -315,7 +430,7 @@ func (f *filteredRegistry) Schemas() []llm.ToolSchema {
 
 func (f *filteredRegistry) ToolTitle(name string) string {
 	name = normalizeToolName(name)
-	if len(f.allow) != 0 && !f.allow[name] {
+	if !f.allowed(name) {
 		return ""
 	}
 	return ToolTitle(f.base, name)
@@ -323,7 +438,7 @@ func (f *filteredRegistry) ToolTitle(name string) string {
 
 func (f *filteredRegistry) ToolOrigin(name string) ToolOrigin {
 	name = normalizeToolName(name)
-	if len(f.allow) != 0 && !f.allow[name] {
+	if !f.allowed(name) {
 		return ""
 	}
 	return Origin(f.base, name)
@@ -331,11 +446,11 @@ func (f *filteredRegistry) ToolOrigin(name string) ToolOrigin {
 
 func (f *filteredRegistry) Dispatch(ctx context.Context, name string, raw json.RawMessage) ([]byte, error) {
 	name = normalizeToolName(name)
-	if len(f.allow) != 0 && !f.allow[name] {
+	if !f.allowed(name) {
 		observability.LoggerWithTrace(ctx).Error().Str("tool", name).Msg("tool_not_allowed")
 		return []byte(`{"error":"tool not allowed"}`), nil
 	}
-	return f.base.Dispatch(WithDispatchRegistry(ctx, f), name, raw)
+	return f.base.Dispatch(WithDispatchRegistry(ctx, f), ResolveToolName(f.base, name), raw)
 }
 
 func (r *defaultRegistry) Dispatch(ctx context.Context, name string, raw json.RawMessage) ([]byte, error) {
@@ -393,7 +508,7 @@ func AllowsDelegation(reg Registry, name string) bool {
 	for {
 		switch r := reg.(type) {
 		case *filteredRegistry:
-			if len(r.allow) > 0 && !r.allow[name] {
+			if !r.allowed(name) {
 				return false
 			}
 			reg = r.base

@@ -144,3 +144,35 @@ func TestDiscoverableRegistryForgetsAnUnregisteredTool(t *testing.T) {
 	require.ElementsMatch(t, []string{"file_read", "tool_search"}, tools.SchemaNames(reg), "a replacement must be discovered again")
 	require.Empty(t, reg.ToolOrigin("tool_search"))
 }
+
+type aliasedTool struct {
+	*fakeTool
+	aliases []string
+}
+
+func (t aliasedTool) Aliases() []string { return t.aliases }
+
+// Allow-lists saved before MCP names were shortened still hold the old names.
+func TestDiscoverableRegistryAcceptsLegacyAliases(t *testing.T) {
+	t.Parallel()
+	const name, alias = "brave_web_search", "brave_brave_web_search"
+	base := tools.NewRegistry()
+	base.Register(&fakeTool{name: "file_read", description: "Read files"})
+	base.Register(aliasedTool{&fakeTool{name: name, description: "Search"}, []string{alias}})
+	index := NewToolIndex(base.Schemas())
+
+	saved := NewDiscoverableRegistry(base, index, []string{alias}, 5)
+	require.Contains(t, tools.SchemaNames(saved), name, "a saved alias must still load its tool")
+	require.True(t, saved.IsActive(alias))
+	require.Equal(t, saved.ToolTitle(name), saved.ToolTitle(alias))
+	require.True(t, tools.AllowsDelegation(saved, alias))
+
+	fresh := NewDiscoverableRegistry(base, index, []string{"file_read"}, 5)
+	require.False(t, fresh.IsActive(alias))
+	_, err := fresh.Dispatch(context.Background(), "tool_search", json.RawMessage(`{"names":["`+alias+`"]}`))
+	require.NoError(t, err)
+	require.True(t, fresh.IsActive(name))
+
+	fresh.Unregister(alias)
+	require.False(t, fresh.IsActive(name))
+}

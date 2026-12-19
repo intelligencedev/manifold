@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"manifold/internal/defaultprompt"
 	"manifold/internal/observability"
 	persist "manifold/internal/persistence"
 	"manifold/internal/specialists"
+	"manifold/internal/tools"
 )
 
 var errOrchestratorDelete = errors.New("cannot delete orchestrator")
@@ -33,7 +35,7 @@ func (a *app) listSpecialistsForUser(ctx context.Context, userID int64) ([]persi
 		}
 	}
 	for i := range out {
-		out[i] = specialistForResponse(out[i])
+		out[i] = a.specialistForResponse(out[i])
 	}
 	return out, nil
 }
@@ -46,17 +48,17 @@ func (a *app) getSpecialistForUser(ctx context.Context, userID int64, name strin
 	if name == specialists.OrchestratorName {
 		sp := a.orchestratorSpecialist(ctx, userID)
 		sp.Teams = a.teamMembershipsForUser(ctx, userID)[sp.Name]
-		return specialistForResponse(sp), true, nil
+		return a.specialistForResponse(sp), true, nil
 	}
 	sp, ok, err := a.specStore.GetForDisplay(ctx, userID, name)
 	if err != nil || !ok {
 		return sp, ok, err
 	}
 	sp.Teams = a.teamMembershipsForUser(ctx, userID)[sp.Name]
-	return specialistForResponse(sp), true, nil
+	return a.specialistForResponse(sp), true, nil
 }
 
-func specialistForResponse(sp persist.Specialist) persist.Specialist {
+func (a *app) specialistForResponse(sp persist.Specialist) persist.Specialist {
 	if sp.APIKey != "" || strings.TrimSpace(sp.APIKeySecret) != "" {
 		sp.APIKey = observability.RedactedValue
 	}
@@ -64,7 +66,25 @@ func specialistForResponse(sp persist.Specialist) persist.Specialist {
 	if redacted, ok := observability.RedactValue(sp.ExtraParams).(map[string]any); ok {
 		sp.ExtraParams = redacted
 	}
+	sp.AllowTools = canonicalToolNames(a.baseToolRegistry, sp.AllowTools)
 	return sp
+}
+
+// canonicalToolNames replaces legacy aliases in a saved allow-list. The editor
+// matches entries against current tool names, so an alias left in place could
+// not be seen or unchecked there. Names no tool claims are kept: their MCP
+// server may only be offline.
+func canonicalToolNames(reg tools.Registry, names []string) []string {
+	if len(names) == 0 {
+		return names
+	}
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if name = tools.ResolveToolName(reg, name); !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func redactSpecialistHeaders(headers map[string]string) map[string]string {
@@ -112,7 +132,7 @@ func (a *app) createSpecialistForUser(ctx context.Context, userID int64, sp pers
 		return updated, httpStatusCreated, err
 	}
 	saved, err := a.saveSpecialistForUser(ctx, userID, name, sp)
-	return specialistForResponse(saved), httpStatusCreated, err
+	return a.specialistForResponse(saved), httpStatusCreated, err
 }
 
 func (a *app) updateSpecialistForUser(ctx context.Context, userID int64, name string, sp persist.Specialist) (persist.Specialist, error) {
@@ -128,7 +148,7 @@ func (a *app) updateSpecialistForUser(ctx context.Context, userID int64, name st
 		return a.saveUserOrchestratorOverlay(ctx, userID, sp)
 	}
 	saved, err := a.saveSpecialistForUser(ctx, userID, name, sp)
-	return specialistForResponse(saved), err
+	return a.specialistForResponse(saved), err
 }
 
 func (a *app) deleteSpecialistForUser(ctx context.Context, userID int64, name string) error {
@@ -160,7 +180,7 @@ func (a *app) saveSpecialistForUser(ctx context.Context, userID int64, name stri
 	}
 	saved.Teams = sp.Teams
 	a.invalidateSpecialistsCache(ctx)
-	return specialistForResponse(saved), nil
+	return a.specialistForResponse(saved), nil
 }
 
 func (a *app) saveUserOrchestratorOverlay(ctx context.Context, userID int64, sp persist.Specialist) (persist.Specialist, error) {

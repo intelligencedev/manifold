@@ -189,19 +189,28 @@ func (m *Manager) registerOne(ctx context.Context, reg tools.Registry, srv confi
 	// List all tools and register wrappers
 	// Use iterator to fetch all pages.
 	log.Debug().Str("server", srv.Name).Msg("mcp_listing_tools")
-	var tNames []string
+	var discovered []*mcppkg.Tool
 	for tool, err := range session.Tools(ctx, nil) {
 		if err != nil {
 			log.Debug().Err(err).Str("server", srv.Name).Msg("mcp_tool_iteration_error")
 			break
 		}
+		discovered = append(discovered, tool)
+	}
+	keepLegacy := legacyNamedTools(reg, srv.Name, discovered)
+	var tNames []string
+	for _, tool := range discovered {
 		t := &mcpTool{
-			server:        srv.Name,
-			safariCapture: runtime.GOOS == "darwin" && filepath.Base(srv.Command) == "safaridriver" && slices.Contains(srv.Args, "--mcp") && tool.Name == "screenshot",
-			session:       session,
-			tool:          tool,
-			workdir:       strings.TrimSpace(srv.Workdir),
-			defaults:      srv.ToolDefaults[tool.Name],
+			server:         srv.Name,
+			keepLegacyName: keepLegacy[tool.Name],
+			safariCapture:  runtime.GOOS == "darwin" && filepath.Base(srv.Command) == "safaridriver" && slices.Contains(srv.Args, "--mcp") && tool.Name == "screenshot",
+			session:        session,
+			tool:           tool,
+			workdir:        strings.TrimSpace(srv.Workdir),
+			defaults:       srv.ToolDefaults[tool.Name],
+		}
+		if other, taken := toolOwnedElsewhere(reg, srv.Name, t.Name()); taken {
+			log.Warn().Str("server", srv.Name).Str("tool", t.Name()).Str("owner", other).Msg("mcp_tool_name_replaces_existing_tool")
 		}
 		reg.Register(t)
 		tNames = append(tNames, t.Name())
@@ -242,18 +251,89 @@ func (m *Manager) RemoveOne(name string, reg tools.Registry) {
 
 // mcpTool adapts an MCP tool to the local tools.Tool interface.
 type mcpTool struct {
-	safariCapture bool
-	server        string
-	session       *mcppkg.ClientSession
-	tool          *mcppkg.Tool
-	workdir       string
-	defaults      map[string]any
+	safariCapture  bool
+	keepLegacyName bool
+	server         string
+	session        *mcppkg.ClientSession
+	tool           *mcppkg.Tool
+	workdir        string
+	defaults       map[string]any
 }
 
 func (t *mcpTool) ToolOrigin() tools.ToolOrigin { return tools.ToolOriginMCP }
 
 func (t *mcpTool) Name() string {
-	return sanitizeName(t.server + "_" + t.tool.Name)
+	canonical, legacy := dedupeMCPToolName(t.server, t.tool.Name)
+	if t.keepLegacyName && legacy != "" {
+		return legacy
+	}
+	return canonical
+}
+
+func (t *mcpTool) Aliases() []string {
+	if t.keepLegacyName {
+		return nil
+	}
+	canonical, legacy := dedupeMCPToolName(t.server, t.tool.Name)
+	if legacy == "" || legacy == canonical {
+		return nil
+	}
+	return []string{legacy}
+}
+
+// legacyNamedTools returns the tools that must keep their doubled
+// <server>_<server>_ name because the shorter one already means something else:
+// another tool on this server (by its current or legacy name), another server's
+// tool, or a built-in. Without this a server called "file" offering "file_read"
+// would replace the built-in file_read.
+func legacyNamedTools(reg tools.Registry, server string, discovered []*mcppkg.Tool) map[string]bool {
+	claims := make(map[string]int, len(discovered))
+	for _, tool := range discovered {
+		canonical, legacy := dedupeMCPToolName(server, tool.Name)
+		claims[canonical]++
+		if legacy != "" {
+			claims[legacy]++
+		}
+	}
+	keep := make(map[string]bool)
+	for _, tool := range discovered {
+		canonical, legacy := dedupeMCPToolName(server, tool.Name)
+		if legacy == "" {
+			continue
+		}
+		_, taken := toolOwnedElsewhere(reg, server, canonical)
+		if taken || claims[canonical] > 1 {
+			keep[tool.Name] = true
+		}
+	}
+	return keep
+}
+
+// toolOwnedElsewhere names the owner of a registered tool that does not belong
+// to server. The same server can be registered by both the profile and the
+// database, so its own earlier tools are not a conflict.
+func toolOwnedElsewhere(reg tools.Registry, server, name string) (string, bool) {
+	existing, ok := tools.LookupTool(reg, name)
+	if !ok {
+		return "", false
+	}
+	if other, ok := existing.(*mcpTool); ok {
+		return other.server, other.server != server
+	}
+	return "built-in", true
+}
+
+// dedupeMCPToolName drops a tool's redundant leading server prefix. legacy is
+// the doubled name it used to have, or empty when nothing was dropped.
+func dedupeMCPToolName(server, toolName string) (canonical, legacy string) {
+	cleanServer := sanitizeName(server)
+	cleanTool := sanitizeName(toolName)
+	legacy = sanitizeName(server + "_" + toolName)
+	prefix := cleanServer + "_"
+	if cleanServer != "" && len(cleanTool) > len(prefix) && strings.EqualFold(cleanTool[:len(prefix)], prefix) {
+		return cleanServer + "_" + cleanTool[len(prefix):], legacy
+	}
+	return legacy, ""
 }
 
 func (t *mcpTool) Title() string {

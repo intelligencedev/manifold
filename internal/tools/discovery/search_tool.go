@@ -14,6 +14,7 @@ type promoter interface {
 	canDiscover(name string) bool
 	Promote(names []string) []string
 	IsActive(name string) bool
+	ResolveToolName(name string) string
 }
 
 type searchTool struct {
@@ -93,7 +94,7 @@ func (t *searchTool) Call(ctx context.Context, raw json.RawMessage) (any, error)
 			continue
 		}
 		valid = true
-		if result, ok := t.index.Lookup(name); ok {
+		if result, ok := t.index.Lookup(t.registry.ResolveToolName(name)); ok {
 			add(result)
 		}
 	}

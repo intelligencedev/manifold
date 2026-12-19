@@ -20,12 +20,27 @@ prose.addHook("uponSanitizeAttribute", (_node, data) => {
   if (data.attrName === "href") {
     data.keepAttr = /^(?:https?:\/\/|mailto:|#)/i.test(data.attrValue.trim());
   }
+  // An inline drawing may paint from its own gradients and markers only.
+  if (
+    /url\s*\(/i.test(data.attrValue) &&
+    !/^url\(#[\w:.-]+\)$/.test(data.attrValue.trim())
+  ) {
+    data.keepAttr = false;
+  }
 });
 
 export function sanitizeProse(html: string): string {
   return prose.sanitize(html, {
-    USE_PROFILES: { html: true },
+    // Inline SVG is a drawing, never a document: no embedded HTML, no
+    // fetched or referenced content, no animation of attributes.
+    USE_PROFILES: { html: true, svg: true, svgFilters: true },
     FORBID_TAGS: [
+      "foreignObject",
+      "image",
+      "feImage",
+      "use",
+      "animate",
+      "set",
       "style",
       "form",
       "input",
@@ -51,6 +66,7 @@ export function sanitizeProse(html: string): string {
       "autofocus",
       "target",
       "download",
+      "xlink:href",
     ],
   });
 }

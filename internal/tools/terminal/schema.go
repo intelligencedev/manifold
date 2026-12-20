@@ -19,10 +19,11 @@ func startSchema(manager *Manager) map[string]any {
 	}
 	return map[string]any{
 		"name":        "terminal_start",
-		"description": "Start a policy-controlled PTY-backed terminal in the current project workspace. " + sandboxSchemaCommandHint() + " Use run_cli for short foreground commands.",
+		"description": "Start a policy-controlled PTY-backed terminal in the current project workspace. " + sandboxSchemaCommandHint() + " For a long-running build or test, keep the command in the foreground and set wait_for_exit=true. Check running, timed_out and exit_code before reporting success.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"wait_for_exit": map[string]any{"type": "boolean", "description": "Return the final output and process exit status once the command exits. Defaults to false for interactive terminals."},
 				"command": map[string]any{
 					"type":        "string",
 					"description": commandHint,
@@ -71,7 +72,7 @@ func readSchema(manager *Manager) map[string]any {
 	}
 	return map[string]any{
 		"name":        "terminal_read",
-		"description": "Read buffered output from a terminal session. Pass since_seq from the previous response to poll incrementally.",
+		"description": "Read buffered output from a terminal session. For a long-running foreground command set wait_for_exit=true and pass the previous next_seq as since_seq. The runtime waits until exit or the call deadline. Check running and exit_code for the command outcome.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -79,6 +80,7 @@ func readSchema(manager *Manager) map[string]any {
 					"type":        "string",
 					"description": "Terminal session ID returned by terminal_start or terminal_list.",
 				},
+				"wait_for_exit": map[string]any{"type": "boolean", "description": "Wait for process completion before reading. Defaults to false."},
 				"since_seq": map[string]any{
 					"type":        "integer",
 					"minimum":     0,

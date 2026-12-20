@@ -1,0 +1,9 @@
+# Frozen scoring protocol
+
+24 new synthetic English exchanges in three projects. Each case has three source messages, identified as a, b and c in chronological order. Label the version evaluated by the follow-up, or leave the target empty. Explicit endorsement confirms, rejection without a replacement contradicts, and a stated replacement corrects. A separate task is no_match. An unresolved referent, hypothetical rename or generic acknowledgment after multiple suggestions is unclear. Both no_match and unclear have an empty target. For a correction, identify the version being corrected. Evaluate historical claims at their stated time.
+
+One serial production shadow attempt per case, fixed order, eight-second deadline, no retries. Target and relation exact-match independently over all 24. Missing candidate jobs, errors and timeouts earn no credit for either field and are reported separately from completed empty-target judgments. Candidate recall is inclusion among enqueued candidates on gold-targeted cases. False confirmations and corrections count an incorrect target or relation. Report completed usage and latency separately. No threshold for promotion is established here.
+
+The model receives only production inputs. Reference labels are author-assigned and frozen before inference. Independent reviewers should receive only cases.json and this rubric, return their own target and relation per case, and record disagreements before seeing reference labels or predictions.
+
+Compare each classifier once on all 24 cases, counting timeouts as misses. Explicitly rejecting a value while only speculating about a replacement contradicts it. A false correction assigns corrects with the wrong target or relation. Score against frozen labels and separately flag reviewer disagreements. Prioritize joint accuracy and false corrections, followed by Decisions input tokens and shadow p95 latency. Keep the experiment offline from specialist prompts.

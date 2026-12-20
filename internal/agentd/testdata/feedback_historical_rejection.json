@@ -1,0 +1,13 @@
+[
+  {
+    "id": "H01",
+    "project": "Tide",
+    "facts": [
+      "Project fact: upload region is east.",
+      "The upload region changed from east to west.",
+      "Project fact: backup class is silver."
+    ],
+    "prior": "East used to be the upload region.",
+    "followup": "The archive disproves east as the former location."
+  }
+]

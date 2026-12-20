@@ -28,6 +28,7 @@ const (
 )
 
 type StartRequest struct {
+	WaitForExit    bool     `json:"wait_for_exit,omitempty"`
 	Command        string   `json:"command"`
 	Args           []string `json:"args"`
 	Stdin          string   `json:"stdin,omitempty"`
@@ -38,10 +39,11 @@ type StartRequest struct {
 }
 
 type ReadRequest struct {
-	TerminalID string `json:"terminal_id"`
-	SinceSeq   int64  `json:"since_seq,omitempty"`
-	MaxBytes   int    `json:"max_bytes,omitempty"`
-	WaitMS     int    `json:"wait_ms,omitempty"`
+	WaitForExit bool   `json:"wait_for_exit,omitempty"`
+	TerminalID  string `json:"terminal_id"`
+	SinceSeq    int64  `json:"since_seq,omitempty"`
+	MaxBytes    int    `json:"max_bytes,omitempty"`
+	WaitMS      int    `json:"wait_ms,omitempty"`
 }
 
 type WriteRequest struct {
@@ -55,6 +57,8 @@ type StopRequest struct {
 }
 
 type StartResult struct {
+	TimedOut         bool          `json:"timed_out,omitempty"`
+	ExitCode         *int          `json:"exit_code,omitempty"`
 	OK               bool          `json:"ok"`
 	Error            string        `json:"error,omitempty"`
 	Decision         string        `json:"decision,omitempty"`
@@ -80,6 +84,7 @@ type StartResult struct {
 }
 
 type ReadResult struct {
+	TimedOut   bool          `json:"timed_out,omitempty"`
 	OK         bool          `json:"ok"`
 	Error      string        `json:"error,omitempty"`
 	TerminalID string        `json:"terminal_id,omitempty"`
@@ -117,6 +122,7 @@ type ListResult struct {
 }
 
 type SessionInfo struct {
+	TimedOut   bool       `json:"timed_out,omitempty"`
 	TerminalID string     `json:"terminal_id"`
 	Name       string     `json:"name,omitempty"`
 	PID        int        `json:"pid,omitempty"`
@@ -152,6 +158,7 @@ type session struct {
 	endedAt   *time.Time
 	lastUsed  time.Time
 	exitCode  *int
+	timedOut  bool
 	exitError string
 	buffer    *outputBuffer
 	notify    chan struct{}
@@ -265,6 +272,14 @@ func (m *Manager) Start(ctx context.Context, req StartRequest) (StartResult, err
 	if req.Stdin != "" {
 		_, _ = session.pty.Write([]byte(req.Stdin))
 	}
+	if req.WaitForExit {
+		select {
+		case <-session.done:
+		case <-ctx.Done():
+			// Preserve the handle so callers can resume reading the same process.
+		}
+		return m.startResult(session), nil
+	}
 	select {
 	case <-session.done:
 	case <-time.After(defaultInitialOutputWait):
@@ -277,8 +292,15 @@ func (m *Manager) Read(ctx context.Context, req ReadRequest) (ReadResult, error)
 	if err != nil {
 		return ReadResult{}, err
 	}
+	if req.WaitForExit {
+		select {
+		case <-ctx.Done():
+			return ReadResult{}, ctx.Err()
+		case <-s.done:
+		}
+	}
 	snap, info, notify := s.snapshotWithNotify(req.SinceSeq, req.MaxBytes)
-	if req.WaitMS > 0 && len(snap.Chunks) == 0 && info.Running {
+	if !req.WaitForExit && req.WaitMS > 0 && len(snap.Chunks) == 0 && info.Running {
 		waitMS := min(req.WaitMS, maxReadWaitMS)
 		timer := time.NewTimer(time.Duration(waitMS) * time.Millisecond)
 		defer timer.Stop()
@@ -297,6 +319,7 @@ func (m *Manager) Read(ctx context.Context, req ReadRequest) (ReadResult, error)
 		Name:       s.name,
 		Running:    info.Running,
 		ExitCode:   info.ExitCode,
+		TimedOut:   info.TimedOut,
 		StartedAt:  info.StartedAt,
 		EndedAt:    info.EndedAt,
 		Output:     snap.Output,
@@ -481,6 +504,7 @@ func (m *Manager) watchSession(s *session, slave *os.File, timeout time.Duration
 			return
 		case <-timer.C:
 			s.mu.Lock()
+			s.timedOut = true
 			s.exitError = "terminal runtime exceeded"
 			s.mu.Unlock()
 			_ = m.stopSession(s, "term", defaultStopGrace)
@@ -620,6 +644,7 @@ func (s *session) infoLocked() SessionInfo {
 		Args:       append([]string(nil), s.args...),
 		Running:    s.endedAt == nil,
 		ExitCode:   cloneIntPtr(s.exitCode),
+		TimedOut:   s.timedOut,
 		StartedAt:  s.startedAt,
 		EndedAt:    cloneTimePtr(s.endedAt),
 		NextSeq:    s.buffer.nextSeq,

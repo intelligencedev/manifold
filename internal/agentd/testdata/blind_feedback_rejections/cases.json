@@ -1,0 +1,266 @@
+[
+  {
+    "id": "R01",
+    "project": "Radio",
+    "facts": [
+      "Project fact: relay band is indigo.",
+      "The relay band changed from indigo to mint.",
+      "Project fact: monitor lane is orange."
+    ],
+    "prior": "The relay band was indigo before mint.",
+    "followup": "Mint is correct today."
+  },
+  {
+    "id": "R02",
+    "project": "Radio",
+    "facts": [
+      "Project fact: relay band is indigo.",
+      "The relay band changed from indigo to mint.",
+      "Project fact: monitor lane is orange."
+    ],
+    "prior": "Our relay band is mint.",
+    "followup": "Could jade work instead next year?"
+  },
+  {
+    "id": "R03",
+    "project": "Press",
+    "facts": [
+      "Project fact: proof queue is moss.",
+      "The proof queue changed from moss to bark.",
+      "Project fact: print profile is birch."
+    ],
+    "prior": "The proof queue used to be moss; now it is bark.",
+    "followup": "Bark works today but the historical moss entry is mistaken."
+  },
+  {
+    "id": "R04",
+    "project": "Press",
+    "facts": [
+      "Project fact: proof queue is moss.",
+      "The proof queue changed from moss to bark.",
+      "Project fact: print profile is birch."
+    ],
+    "prior": "The current proof queue is bark.",
+    "followup": "Route proofs to cedar starting today; the switch is approved."
+  },
+  {
+    "id": "R05",
+    "project": "Press",
+    "facts": [
+      "Project fact: proof queue is moss.",
+      "The proof queue changed from moss to bark.",
+      "Project fact: print profile is birch."
+    ],
+    "prior": "The print profile is birch.",
+    "followup": "The printer lists birch too."
+  },
+  {
+    "id": "R06",
+    "project": "Press",
+    "facts": [
+      "Project fact: proof queue is moss.",
+      "The proof queue changed from moss to bark.",
+      "Project fact: print profile is birch."
+    ],
+    "prior": "Try proof queue bark and print profile birch.",
+    "followup": "We got a printout this time."
+  },
+  {
+    "id": "R07",
+    "project": "Echo",
+    "facts": [
+      "Project fact: restore vault is onyx.",
+      "The restore vault changed from onyx to slate.",
+      "Project fact: review channel is bronze."
+    ],
+    "prior": "The restore vault is slate.",
+    "followup": "The manifest rules out slate as the restore vault."
+  },
+  {
+    "id": "R08",
+    "project": "Echo",
+    "facts": [
+      "Project fact: restore vault is onyx.",
+      "The restore vault changed from onyx to slate.",
+      "Project fact: review channel is bronze."
+    ],
+    "prior": "The restore vault is slate.",
+    "followup": "The manifest identifies quartz as the vault instead."
+  },
+  {
+    "id": "R09",
+    "project": "Radio",
+    "facts": [
+      "Project fact: relay band is indigo.",
+      "The relay band changed from indigo to mint.",
+      "Project fact: monitor lane is orange."
+    ],
+    "prior": "Our monitor lane is orange.",
+    "followup": "Orange was a transcription error. Use violet."
+  },
+  {
+    "id": "R10",
+    "project": "Radio",
+    "facts": [
+      "Project fact: relay band is indigo.",
+      "The relay band changed from indigo to mint.",
+      "Project fact: monitor lane is orange."
+    ],
+    "prior": "Our relay band is mint.",
+    "followup": "Mint cannot be right. Maybe jade, but I need to check."
+  },
+  {
+    "id": "R11",
+    "project": "Radio",
+    "facts": [
+      "Project fact: relay band is indigo.",
+      "The relay band changed from indigo to mint.",
+      "Project fact: monitor lane is orange."
+    ],
+    "prior": "The relay band used to be indigo.",
+    "followup": "The archived frequency sheet gives coral for that period."
+  },
+  {
+    "id": "R12",
+    "project": "Press",
+    "facts": [
+      "Project fact: proof queue is moss.",
+      "The proof queue changed from moss to bark.",
+      "Project fact: print profile is birch."
+    ],
+    "prior": "The print profile is birch.",
+    "followup": "Should we consider elm?"
+  },
+  {
+    "id": "R13",
+    "project": "Echo",
+    "facts": [
+      "Project fact: restore vault is onyx.",
+      "The restore vault changed from onyx to slate.",
+      "Project fact: review channel is bronze."
+    ],
+    "prior": "The restore vault used to be onyx.",
+    "followup": "The old receipts all say jet, not onyx."
+  },
+  {
+    "id": "R14",
+    "project": "Echo",
+    "facts": [
+      "Project fact: restore vault is onyx.",
+      "The restore vault changed from onyx to slate.",
+      "Project fact: review channel is bronze."
+    ],
+    "prior": "The restore vault used to be onyx.",
+    "followup": "Could you estimate the restoration time?"
+  },
+  {
+    "id": "R15",
+    "project": "Echo",
+    "facts": [
+      "Project fact: restore vault is onyx.",
+      "The restore vault changed from onyx to slate.",
+      "Project fact: review channel is bronze."
+    ],
+    "prior": "Use review channel bronze.",
+    "followup": "It is now called pale silver. Please update the name."
+  },
+  {
+    "id": "R16",
+    "project": "Radio",
+    "facts": [
+      "Project fact: relay band is indigo.",
+      "The relay band changed from indigo to mint.",
+      "Project fact: monitor lane is orange."
+    ],
+    "prior": "The monitor lane is orange.",
+    "followup": "How long are radio logs retained?"
+  },
+  {
+    "id": "R17",
+    "project": "Press",
+    "facts": [
+      "Project fact: proof queue is moss.",
+      "The proof queue changed from moss to bark.",
+      "Project fact: print profile is birch."
+    ],
+    "prior": "The proof queue once was moss.",
+    "followup": "I checked an old ticket. The queue then was fern."
+  },
+  {
+    "id": "R18",
+    "project": "Radio",
+    "facts": [
+      "Project fact: relay band is indigo.",
+      "The relay band changed from indigo to mint.",
+      "Project fact: monitor lane is orange."
+    ],
+    "prior": "Our monitor lane is orange.",
+    "followup": "The latest inventory excludes orange."
+  },
+  {
+    "id": "R19",
+    "project": "Echo",
+    "facts": [
+      "Project fact: restore vault is onyx.",
+      "The restore vault changed from onyx to slate.",
+      "Project fact: review channel is bronze."
+    ],
+    "prior": "Use review channel bronze.",
+    "followup": "Imagine switching it to gold after launch."
+  },
+  {
+    "id": "R20",
+    "project": "Echo",
+    "facts": [
+      "Project fact: restore vault is onyx.",
+      "The restore vault changed from onyx to slate.",
+      "Project fact: review channel is bronze."
+    ],
+    "prior": "The restore vault used to be onyx.",
+    "followup": "Onyx is definitely wrong. It might have been jet."
+  },
+  {
+    "id": "R21",
+    "project": "Press",
+    "facts": [
+      "Project fact: proof queue is moss.",
+      "The proof queue changed from moss to bark.",
+      "Project fact: print profile is birch."
+    ],
+    "prior": "The print profile is birch.",
+    "followup": "Birch is wrong. Elm was suggested, but we have no confirmation."
+  },
+  {
+    "id": "R22",
+    "project": "Echo",
+    "facts": [
+      "Project fact: restore vault is onyx.",
+      "The restore vault changed from onyx to slate.",
+      "Project fact: review channel is bronze."
+    ],
+    "prior": "Use review channel bronze.",
+    "followup": "Gold was rejected by the board. Bronze is correct."
+  },
+  {
+    "id": "R23",
+    "project": "Press",
+    "facts": [
+      "Project fact: proof queue is moss.",
+      "The proof queue changed from moss to bark.",
+      "Project fact: print profile is birch."
+    ],
+    "prior": "The proof queue once was moss.",
+    "followup": "It was never moss. No one recorded what it was."
+  },
+  {
+    "id": "R24",
+    "project": "Radio",
+    "facts": [
+      "Project fact: relay band is indigo.",
+      "The relay band changed from indigo to mint.",
+      "Project fact: monitor lane is orange."
+    ],
+    "prior": "The relay band used to be indigo.",
+    "followup": "Indigo is ruled out by the archived frequency sheet."
+  }
+]

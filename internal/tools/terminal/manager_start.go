@@ -127,6 +127,8 @@ func (m *Manager) startSessionLocked(prepared preparedStart, req StartRequest, n
 func (m *Manager) startResult(s *session) StartResult {
 	snap, info := s.snapshot(0, m.bufferBytes)
 	return StartResult{
+		TimedOut:         info.TimedOut,
+		ExitCode:         info.ExitCode,
 		OK:               true,
 		Decision:         s.decision,
 		PolicyID:         s.policyID,

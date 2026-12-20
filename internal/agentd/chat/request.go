@@ -10,6 +10,7 @@ import (
 // RunRequest is the protocol-neutral chat run payload shared by live and
 // durable execution.
 type RunRequest struct {
+	DesktopLocal       bool   `json:"-"`
 	Prompt             string `json:"prompt"`
 	ChromeOnly         bool   `json:"chrome_only,omitempty"`
 	DisplayPrompt      string `json:"-"`

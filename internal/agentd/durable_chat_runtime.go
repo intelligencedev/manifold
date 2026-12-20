@@ -47,7 +47,7 @@ func (a *app) spawnDurableChatRun(ctx context.Context, req durableChatSpawnReque
 		RecordRun: func(task durable.Task, request chatpkg.RunRequest) {
 			a.runs.createWithID(task.ID, request.Prompt, task.CreatedAt)
 		},
-	}, chatpkg.DurableSpawnRequest{Request: req.Request, Target: req.Target, Endpoint: req.Endpoint, Owner: req.Owner, UserID: req.UserID})
+	}, chatpkg.DurableSpawnRequest{DesktopTicket: a.desktopControl.issue(req.Request), Request: req.Request, Target: req.Target, Endpoint: req.Endpoint, Owner: req.Owner, UserID: req.UserID})
 }
 
 func (a *app) persistDurableChatUserMessage(ctx context.Context, userID *int64, req chatRunRequest) error {
@@ -122,6 +122,10 @@ func (a *app) newDurableChatExecution(ctx context.Context, params map[string]any
 	writer := newDurableChatEventWriter(ctx, tc.Task.ID, prepared.exec.RunRequest.SessionID)
 	activityCollector := a.newStreamActivityCollector(prepared.exec.RunRequest, tc.Task.ID, prepared.exec.UserID)
 	a.configureDurableChatEngine(tc.Task, prepared, writer, activityCollector)
+	ticket, _ := params["desktop_ticket"].(string)
+	req := prepared.exec.RunRequest
+	req.DesktopLocal = a.desktopControl.claim(ticket, req.SessionID) && parsed.Target.Team == ""
+	a.desktopControl.attach(prepared.exec.Engine, req)
 	runCtx := a.durableChatRunContext(tc.Task.ID, prepared, writer)
 	runCtx = signals.WithRecorder(signals.WithCorrelation(runCtx, signals.CorrelationFrom(ctx)), a.recorder)
 	collector := newChatTurnCollector(sandbox.ResolveBaseDir(runCtx, a.cfg.Workdir), prepared.exec.RunRequest.ProjectID, writer)

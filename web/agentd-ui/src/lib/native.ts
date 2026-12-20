@@ -14,6 +14,7 @@ export {
   Backups,
   Browser,
   ChatAttachments,
+  ComputerUse,
   DesktopNavigation,
   DesktopNotifications,
   Diagnostics,

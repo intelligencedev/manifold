@@ -1,0 +1,365 @@
+// Package controller runs autonomous multi-turn desktop operations for native
+// chat tools and the desktop panel. The cua-driver handle stays inside this package.
+package controller
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	cu "manifold/internal/computeruse"
+	"manifold/internal/computeruse/provider"
+	"manifold/internal/persistence/sqlite"
+	"manifold/internal/procsup"
+)
+
+// Routes come from the native runtime. No endpoint or credential is model-supplied.
+type Routes struct {
+	Project                              string
+	Vision                               provider.OpenAICompat
+	Selector, SelectorModel, SelectorKey string
+}
+
+// Lookup resolves active chat model credentials and project scope.
+type Lookup func(ctx context.Context, chat string, credentials bool) (Routes, error)
+
+// DispatchedEffect records one irreversible action actually accepted/dispatched
+// by the driver (never an action refused prior to dispatch).
+type DispatchedEffect struct {
+	Step   int    `json:"step"`
+	Action string `json:"action"`
+	Tool   string `json:"tool"`
+	Target string `json:"target,omitempty"`
+	Effect string `json:"effect,omitempty"`
+}
+
+// Status reports the live or terminal state of a desktop operation.
+type Status struct {
+	SubmissionAttempted bool
+	Bundle              string
+	Plans, Images       int
+	Enabled, Ready      bool
+	Active, Verified    bool
+	Operation, Chat     string
+	Phase, Target       string
+	Preview, Approval   string
+	Case, Vision        string
+	Step, Steps         int
+	Expires, Deadline   int64
+	DispatchedEffects   []DispatchedEffect
+}
+
+// DirectChat reports whether the local profile opts into unattended action execution.
+func (d *Desktop) DirectChat() bool { return d.directChat }
+
+// Desktop coordinates exclusive local desktop operations, lease fencing, and audit journaling.
+type Desktop struct {
+	directChat bool
+	mu         sync.Mutex
+	db         *sql.DB
+	lookup     Lookup
+	review     func()
+	gm         *cu.GrantManager
+	sup        *procsup.Supervisor
+	current    *operation
+	view       Status
+	closed     bool
+	wg         sync.WaitGroup
+}
+
+type operation struct {
+	id         string
+	grant      cu.Grant
+	scope      *cu.TaskScope
+	target     cu.Target
+	route      routing
+	ctx        context.Context
+	cancel     context.CancelFunc
+	done       chan Status
+	step       int
+	plans      int
+	images     int
+	dispatched []DispatchedEffect
+	pending    *effect
+	approved   bool
+	decision   chan bool
+	session    interface{ Stop() cu.CancellationTimings }
+}
+
+type effect struct {
+	nonce        string
+	action       string
+	tool         string
+	target       string
+	irreversible bool
+	approval     string
+	preview      string
+	expiry       int64
+}
+
+var errDesktop = errors.New("desktop operation unavailable or stale")
+
+func randomID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func displayRoute(endpoint, model string) string {
+	u, e := url.Parse(endpoint)
+	if e != nil || model == "" || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	return model + " · " + u.String()
+}
+
+// Open opens the desktop operation journal under the profile lock and reconciles
+// any interrupted in-flight records from a prior run.
+func Open(ctx context.Context, path string, enabled bool, lookup Lookup, review func()) (*Desktop, error) {
+	if !enabled {
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+	}
+	db, e := sqlite.Open(ctx, sqlite.Config{Path: path, WAL: true, BusyTimeoutMs: 900})
+	if e != nil {
+		return nil, e
+	}
+	pref, _ := os.ReadFile(filepath.Join(filepath.Dir(path), "desktop-chat-mode"))
+	d := &Desktop{
+		directChat: string(pref) == "direct\n",
+		db:         db,
+		lookup:     lookup,
+		review:     review,
+		gm:         cu.NewGrantManager(nil),
+		sup:        procsup.New(db, 400*time.Millisecond),
+		view:       Status{Enabled: enabled, Phase: "idle"},
+	}
+	if e = sqlite.RunMigration(ctx, db, "desktop_children", procsup.Migrate); e == nil {
+		e = sqlite.RunMigration(ctx, db, "desktop_operations", migrateDesktop)
+	}
+	if e == nil {
+		_, e = d.sup.Reap(ctx)
+	}
+	if e == nil {
+		e = d.recover(ctx)
+	}
+	if e != nil || !enabled {
+		db.Close()
+		return nil, e
+	}
+	return d, nil
+}
+
+// EnableStop marks desktop control ready once the emergency stop hotkey is installed.
+func (d *Desktop) EnableStop() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.view.Ready = !d.closed
+}
+
+// Close stops any active operation, shuts down driver children, and closes the journal.
+func (d *Desktop) Close() {
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		return
+	}
+	d.closed = true
+	d.view.Ready = false
+	d.mu.Unlock()
+	d.Stop()
+	d.wg.Wait()
+	d.sup.StopAll()
+	d.db.Close()
+}
+
+// Status returns a chat-scoped snapshot of the current desktop operation state.
+func (d *Desktop) Status(ctx context.Context, chat string) Status {
+	d.mu.Lock()
+	v := d.view
+	d.mu.Unlock()
+	if v.Chat != "" && v.Chat != chat {
+		v.Case = ""
+		v.Target = ""
+		v.Preview = ""
+		v.Approval = ""
+		if !v.Active {
+			v.Verified = false
+			v.Phase = "idle"
+		}
+	}
+	if v.Active {
+		if v.Chat != chat {
+			v.Preview = ""
+			v.Approval = ""
+			v.Target = ""
+		}
+		return v
+	}
+	v.Vision = ""
+	if chat != "" && d.lookup != nil {
+		if routes, e := d.lookup(ctx, chat, false); e == nil {
+			v.Vision = displayRoute(routes.Vision.BaseURL, routes.Vision.DefaultModel)
+		}
+	}
+	return v
+}
+
+// StartDesktop launches a natural-language desktop operation from the native panel.
+func (d *Desktop) StartDesktop(ctx context.Context, chat, request, _ string, _ bool) error {
+	scope, err := cu.ParseTask(request)
+	if err != nil {
+		return err
+	}
+	return d.start(ctx, chat, scope, nil)
+}
+
+func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, done chan Status) error {
+	if d.lookup == nil || chat == "" || scope == nil {
+		return errDesktop
+	}
+	routes, e := d.lookup(ctx, chat, true)
+	if e != nil {
+		return errDesktop
+	}
+	vision := displayRoute(routes.Vision.BaseURL, routes.Vision.DefaultModel)
+	if vision == "" {
+		return errors.New("configure a chat model for desktop control")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.view.Ready || d.current != nil || d.closed {
+		return errDesktop
+	}
+	runID := randomID()
+	opID := randomID()
+	g, e := d.gm.MintLocal(cu.MintRequest{
+		UserID:       "local",
+		SessionID:    chat,
+		ProjectID:    routes.Project,
+		RunID:        runID,
+		ApprovedApps: []string{scope.Bundle},
+		Ceiling:      cu.EffectReviewedButton,
+	})
+	if e != nil {
+		return errDesktop
+	}
+	if _, e := d.db.ExecContext(ctx, `INSERT INTO cu_operations(id,run_id,strategy,scope,target,status,step,epoch,created,updated) VALUES(?,?,?,?,?,'running',0,0,unixepoch(),unixepoch())`, opID, runID, "vision_v2", scope.Bundle, scope.Bundle); e != nil {
+		d.gm.Revoke(g.ID)
+		return e
+	}
+	parent := context.Background()
+	if done != nil {
+		parent = ctx
+	}
+	opCtx, cancel := context.WithDeadline(parent, g.ExpiresAt)
+	o := &operation{
+		id:       opID,
+		grant:    g,
+		scope:    scope,
+		target:   cu.Target{Bundle: scope.Bundle},
+		ctx:      opCtx,
+		cancel:   cancel,
+		done:     done,
+		decision: make(chan bool, 1),
+		route: routing{
+			directChat: done != nil && d.directChat,
+			model:      routes.Vision,
+			session:    opID,
+			expires:    g.ExpiresAt,
+		},
+	}
+	d.current = o
+	d.view = Status{
+		Enabled:   true,
+		Ready:     true,
+		Active:    true,
+		Phase:     "starting",
+		Chat:      chat,
+		Bundle:    scope.Bundle,
+		Case:      scope.Bundle,
+		Operation: opID,
+		Steps:     cu.DefaultMaxSteps,
+		Deadline:  g.ExpiresAt.UnixMilli(),
+		Vision:    vision,
+	}
+	d.wg.Add(1)
+	go d.run(o)
+	return nil
+}
+
+// Stop cancels the currently running desktop operation and fences its driver session.
+func (d *Desktop) Stop() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if o := d.current; o != nil && o.ctx.Err() == nil {
+		d.view.Phase = "stopping"
+		o.cancel()
+		d.gm.Revoke(o.grant.ID)
+		if o.session != nil {
+			go o.session.Stop()
+		}
+	}
+}
+
+// Decide approves or denies a pending irreversible action review prompt.
+func (d *Desktop) Decide(chat, id string, allow bool) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	o := d.current
+	if o == nil || id == "" || d.view.Phase != "waiting" || d.view.Approval != id || chat != o.grant.SessionID || o.ctx.Err() != nil || time.Now().UnixMilli() >= d.view.Expires {
+		return errDesktop
+	}
+	d.view.Phase = "resuming"
+	d.view.Approval = ""
+	d.view.Preview = ""
+	o.decision <- allow
+	return nil
+}
+
+func (d *Desktop) phase(o *operation, phase string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.current == o && o.ctx.Err() == nil {
+		d.view.Phase = phase
+		d.view.Step = o.step
+		d.view.Plans = o.plans
+		d.view.Images = o.images
+	}
+}
+
+func (d *Desktop) awaitApproval(o *operation, f *effect) (bool, string) {
+	d.mu.Lock()
+	if o.ctx.Err() != nil {
+		d.mu.Unlock()
+		return false, "stopped"
+	}
+	o.pending = f
+	d.view.Phase = "waiting"
+	d.view.Approval = f.approval
+	d.view.Preview = f.preview
+	d.view.Expires = f.expiry
+	d.mu.Unlock()
+	if d.review != nil {
+		d.review()
+	}
+	select {
+	case <-o.ctx.Done():
+		return false, "stopped"
+	case <-time.After(time.Until(time.UnixMilli(f.expiry))):
+		return false, "expired"
+	case allow := <-o.decision:
+		if !allow {
+			return false, "denied"
+		}
+		return true, ""
+	}
+}

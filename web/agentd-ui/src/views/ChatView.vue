@@ -46,6 +46,11 @@
             </AppButton>
           </template>
           <template #terminal>
+            <ChatDesktop
+              v-if="hasTerminal && headerPanel.activeSession"
+              :key="headerPanel.activeSession.id"
+              :chat="headerPanel.activeSession.id"
+            />
             <ChatBrowserControls
               v-if="headerPanel.activeSession"
               :chat="headerPanel.activeSession.id"
@@ -140,6 +145,7 @@ import { isDesktop } from "@/lib/native";
 import "highlight.js/styles/github-dark-dimmed.css";
 import "@/components/chat/chat.css";
 import ChatApprovalDock from "@/components/chat/ChatApprovalDock.vue";
+import ChatDesktop from "@/components/chat/ChatDesktop.vue";
 import ChatBrowserControls from "@/components/chat/ChatBrowserControls.vue";
 import ChatComposerPanel from "@/components/chat/ChatComposerPanel.vue";
 import ContextInspectorDrawer from "@/components/chat/ContextInspectorDrawer.vue";

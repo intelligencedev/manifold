@@ -1,0 +1,29 @@
+package controller
+
+import (
+	"context"
+	"errors"
+
+	cu "manifold/internal/computeruse"
+)
+
+// RunChat executes one autonomous multi-turn desktop operation for a chat tool call.
+// Only the active chat vision model is required; Decisions is no longer on the critical path.
+func (d *Desktop) RunChat(ctx context.Context, chat, model, goal string) (Status, error) {
+	scope, err := cu.ParseTask(goal)
+	if err != nil {
+		return Status{}, err
+	}
+	routes, err := d.lookup(ctx, chat, false)
+	if err != nil || (model != "" && model != routes.Vision.DefaultModel) {
+		return Status{}, errors.New("active chat model changed or unavailable")
+	}
+	if displayRoute(routes.Vision.BaseURL, routes.Vision.DefaultModel) == "" {
+		return Status{}, errors.New("configure a vision-capable chat model for desktop control")
+	}
+	done := make(chan Status, 1)
+	if err := d.start(ctx, chat, scope, done); err != nil {
+		return Status{}, err
+	}
+	return <-done, nil
+}

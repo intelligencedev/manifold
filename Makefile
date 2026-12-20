@@ -40,7 +40,7 @@ export GOFLAGS := $(strip $(shell go env GOFLAGS) -tags=purego)
 TEST_PACKAGES := $$(go list ./... | grep -v '/cmd/manifold-desktop$$')
 endif
 
-.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-adapters test-forge-harness test-extension test-managed-browser modernize modernize-diff ci build tools clean frontend
+.PHONY: all help fmt fmt-check imports-check tidy-check vet lint test test-adapters test-forge-harness test-extension test-managed-browser modernize modernize-diff ci build manifold build-manifold tools clean frontend
 .PHONY: sonar sonar-up sonar-down sonar-scan
 .PHONY: dev-desktop build-desktop-app build-desktop-app-macos build-desktop-app-sidebyside build-desktop-app-windows build-desktop-app-universal package-desktop-dmg package-desktop-windows release-desktop-macos
 
@@ -69,6 +69,7 @@ help:
 	@echo "  make sonar               # alias for sonar-scan"
 	@echo "  make sonar-down          # stop local SonarQube stack"
 	@echo "  make build              # package the desktop app for the current OS (same as build-desktop-app)"
+	@echo "  make build manifold     # alias for building Manifold with embedded CuaDriver.app"
 	@echo "  make build-desktop      # build the desktop app as dist/manifold-desktop, unpackaged"
 	@echo "  make bindings           # regenerate the UI's typed calls to native services"
 	@echo "  make bindings-check     # check that those calls match the Go services"
@@ -207,6 +208,8 @@ ci: tidy-check fmt-check imports-check vet lint bindings-check test test-adapter
 	@echo "CI checks passed"
 
 build: build-desktop-app
+manifold: build-desktop-app
+build-manifold: build-desktop-app
 
 # Ensure dist exists
 $(DIST):

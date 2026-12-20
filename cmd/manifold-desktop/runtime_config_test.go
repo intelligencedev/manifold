@@ -35,7 +35,12 @@ func TestDesktopEnvironment(t *testing.T) {
 		t.Setenv(key, "decoy")
 	}
 	path := os.Getenv("PATH")
-	require.NoError(t, configureDesktopRuntime())
+	const flag = "MANIFOLD_FEATURE_COMPUTER_USE"
+	t.Setenv(flag, "1")
+	enabled, err := configureDesktopRuntime()
+	require.NoError(t, err)
+	require.True(t, enabled)
+	require.Empty(t, os.Getenv(flag))
 	require.Equal(t, home, os.Getenv("HOME"))
 	require.Equal(t, home, os.Getenv("USERPROFILE"))
 	require.Equal(t, path, os.Getenv("PATH"))

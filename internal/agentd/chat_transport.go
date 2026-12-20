@@ -2,6 +2,7 @@ package agentd
 
 import (
 	"encoding/json"
+	"manifold/internal/desktopauth"
 	"net/http"
 
 	"github.com/rs/zerolog/log"
@@ -34,6 +35,7 @@ func prepareChatTransport(w http.ResponseWriter, r *http.Request, opts chatTrans
 		return chatRunRequest{}, false
 	}
 	req.Normalize()
+	req.DesktopLocal = desktopauth.Verified(r) && r.Header.Get("Sec-Fetch-Site") != "cross-site" && resolveChatDispatchTarget(r.URL.Query()).TeamName == ""
 	if err := validateChromeOnly(req, resolveChatDispatchTarget(r.URL.Query()).TeamName); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return chatRunRequest{}, false

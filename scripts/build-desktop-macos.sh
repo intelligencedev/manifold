@@ -49,6 +49,12 @@ mkdir -p "$contents/MacOS" "$contents/Resources"
 minimum="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$packaging/darwin/Info.plist")"
 export MACOSX_DEPLOYMENT_TARGET="$minimum" CGO_ENABLED=1
 export CGO_LDFLAGS="${CGO_LDFLAGS:-} -mmacosx-version-min=$minimum -framework UniformTypeIdentifiers"
+pilot_sign="${MANIFOLD_PILOT_SIGN_ID:-}"
+if [[ -n "$pilot_sign" ]]; then
+  [[ "$app_name" == "Manifold Refactor" && "$architecture" == arm64 ]] || {
+    echo "Use the arm64 sidebyside target for the desktop pilot" >&2; exit 1;
+  }
+fi
 binaries=()
 for arch in "${architectures[@]}"; do
   echo "Building Manifold for darwin/$arch"
@@ -76,6 +82,36 @@ if [[ "$app_name" != Manifold ]]; then
 fi
 plutil -lint "$contents/Info.plist"
 cp "$chrome" "$contents/Resources/"
+# Bundle the unmodified, signed CuaDriver.app for embedded mode (inherits Manifold's TCC grants).
+cua_driver_app="${MANIFOLD_CUA_DRIVER_APP:-}"
+if [[ -z "$cua_driver_app" ]]; then
+  for candidate in \
+    "vendor/cua-driver/CuaDriver.app" \
+    "/Applications/CuaDriver.app" \
+    "dist/desktop-pilot/Manifold Refactor.app/Contents/Helpers/CuaDriver.app"; do
+    if [[ -d "$candidate" ]]; then
+      cua_driver_app="$candidate"
+      break
+    fi
+  done
+fi
+if [[ -n "$cua_driver_app" && -d "$cua_driver_app" ]]; then
+  mkdir -p "$contents/Helpers"
+  ditto "$cua_driver_app" "$contents/Helpers/CuaDriver.app"
+  echo "Bundled embedded CuaDriver.app from $cua_driver_app"
+else
+  echo "warning: CuaDriver.app not found; building without embedded computer-use driver" >&2
+fi
+if [[ -n "$pilot_sign" ]]; then
+  codesign --force --options runtime --entitlements "$packaging/darwin/Manifold.entitlements" --sign "$pilot_sign" "$work/$app_name.app"
+  codesign --verify --strict --deep "$work/$app_name.app"
+  target="dist/desktop-pilot"
+  mkdir -p "$target"
+  ditto "$work/$app_name.app" "$target/$app_name.app"
+  cp cmd/manifold-desktop/pilot/Launch.command "$target/Launch.command"
+  echo "Built $target/$app_name.app $version ($architecture)"
+  exit 0
+fi
 codesign --force --sign - "$work/$app_name.app"
 
 rm -rf "dist/$app_name.app"

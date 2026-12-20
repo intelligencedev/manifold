@@ -18,6 +18,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"manifold/internal/agentd"
+	"manifold/internal/computeruse"
+	"manifold/internal/computeruse/controller"
 	"manifold/internal/config"
 	"manifold/internal/credentials"
 	"manifold/internal/desktop"
@@ -103,10 +105,11 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 	if err := lock.ActivateDesktop(); err != nil {
 		return err
 	}
-	if err := configureDesktopRuntime(); err != nil {
+	pilotEnabled, err := configureDesktopRuntime()
+	if err != nil {
 		return err
 	}
-	h := &host{lock: lock, shell: newNativeShell(loadWindowState())}
+	h := &host{pilotEnabled: pilotEnabled, lock: lock, shell: newNativeShell(loadWindowState())}
 	h.navigation = desktop.NewDesktopNavigation(h.emit)
 	defer h.stop()
 	// The app comes before the backend: creating it ends this process if an
@@ -128,7 +131,7 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 		h.app.Event.RegisterApplicationEventHook(events.Common.SystemWillSleep, powerHook(true, backend.SetSystemSleeping, h.emit))
 		h.app.Event.RegisterApplicationEventHook(events.Common.SystemDidWake, powerHook(false, backend.SetSystemSleeping, h.emit))
 	}
-	h.shell.installTray(h.app, runtime.GOOS)
+	h.shell.installTray(h.app, runtime.GOOS, h.pilot)
 	h.app.Menu.SetApplicationMenu(applicationMenu(h.emit, h.shell.activate, h.app.Quit))
 	if runtime.GOOS == "darwin" {
 		h.app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { h.shell.activate() })
@@ -140,6 +143,28 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 	})
 	h.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		window := h.shell.open(h.app, runtime.GOOS)
+		if h.pilot != nil {
+			application.InvokeAsync(func() {
+				if !computeruse.InstallStop() {
+					return
+				}
+				h.pilot.EnableStop()
+				go func() {
+					ticker := time.NewTicker(25 * time.Millisecond)
+					defer ticker.Stop()
+					for {
+						select {
+						case <-h.app.Context().Done():
+							return
+						case <-ticker.C:
+							if computeruse.TakeStop() {
+								h.pilot.Stop()
+							}
+						}
+					}
+				}()
+			})
+		}
 		desktop.MountDroppedFolders(h.app.Context(), window, h.mounts)
 		// The window exists and Wails holds its single-instance lock, so later
 		// launches can hand over from here on.
@@ -197,15 +222,17 @@ func loadWindowState() (*desktop.WindowStateStore, desktop.WindowState) {
 
 // host holds what the running app owns and has to stop.
 type host struct {
-	revoke     context.CancelFunc
-	lock       *profile.Lock
-	app        *application.App
-	shell      *nativeShell
-	navigation *desktop.DesktopNavigation
-	mounts     *desktop.ProjectMounts
-	backend    *agentd.Server
-	handler    http.Handler // set by connect, before Run serves any request
-	stopOnce   sync.Once
+	pilotEnabled bool
+	revoke       context.CancelFunc
+	lock         *profile.Lock
+	app          *application.App
+	shell        *nativeShell
+	navigation   *desktop.DesktopNavigation
+	mounts       *desktop.ProjectMounts
+	pilot        *controller.Desktop
+	backend      *agentd.Server
+	handler      http.Handler // set by connect, before Run serves any request
+	stopOnce     sync.Once
 }
 
 // emit sends an event to the UI. The UI connects only once the app is running.
@@ -319,6 +346,22 @@ func (h *host) connect(backendURL, accessToken string) error {
 		h.app.RegisterService(service)
 	}
 	if h.backend != nil {
+		if runtime.GOOS == "darwin" {
+			if dir, e := profile.Directory(); e == nil {
+				d, e := controller.Open(context.Background(), filepath.Join(dir, "desktop-operations.db"), h.pilotEnabled, h.backend.DesktopRoutes, h.shell.activate)
+				if e != nil {
+					log.Print("desktop pilot unavailable: recovery failed")
+				} else {
+					h.pilot = d
+					h.backend.BindDesktop(d)
+					if d != nil {
+						ax, screen := computeruse.HostAccess()
+						log.Printf("desktop pilot preflight accessibility=%t screenRecording=%t", ax, screen)
+					}
+				}
+			}
+		}
+		h.app.RegisterService(application.NewService(desktop.NewComputerUse(h.pilot)))
 		h.app.RegisterService(application.NewService(h.backend.ChatTerminals()))
 		h.app.RegisterService(application.NewService(desktop.NewDiagnostics(h.app, h.backend.LocalDiagnostics())))
 	}
@@ -334,6 +377,9 @@ func (h *host) stop() {
 		}
 		if err := h.lock.MarkClosing(); err != nil {
 			log.Printf("stop accepting later launches: %v", err)
+		}
+		if h.pilot != nil {
+			h.pilot.Close()
 		}
 		h.shell.close()
 		if h.backend == nil {

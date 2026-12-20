@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"manifold/internal/computeruse/controller"
 	"manifold/internal/desktop"
 	"manifold/internal/signals"
 
@@ -25,8 +26,12 @@ func addLifecycleMenu(menu *application.Menu, show, quit func(), keys bool) {
 	}
 }
 
-func (s *nativeShell) installTray(app *application.App, goos string) {
+func (s *nativeShell) installTray(app *application.App, goos string, pilot *controller.Desktop) {
 	menu := application.NewMenu()
+	if pilot != nil {
+		menu.Add("Stop desktop task").OnClick(func(*application.Context) { pilot.Stop() })
+		menu.AddSeparator()
+	}
 	addLifecycleMenu(menu, s.activate, app.Quit, false)
 	tray := app.SystemTray.New()
 	tray.SetTooltip(appName)

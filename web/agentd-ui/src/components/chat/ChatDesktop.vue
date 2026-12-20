@@ -1,0 +1,208 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import { ComputerUse } from "@/lib/native";
+import AppButton from "@/components/ui/AppButton.vue";
+
+const props = defineProps<{ chat: string }>();
+const panel = ref<HTMLDialogElement>();
+const state = ref<Awaited<ReturnType<typeof ComputerUse.Status>>>();
+const error = ref("");
+const busy = ref(false);
+const request = ref("");
+const now = ref(Date.now());
+
+const remaining = computed(() =>
+  Math.max(0, Math.ceil(((state.value?.Expires ?? 0) - now.value) / 1000)),
+);
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+let disposed = false;
+let generation = 0;
+
+function receive(e: Event) {
+  const { chat, request: text } = (e as CustomEvent).detail || {};
+  if (
+    chat !== props.chat ||
+    typeof text !== "string" ||
+    !state.value?.Ready ||
+    state.value.Active ||
+    busy.value
+  ) {
+    return;
+  }
+  e.preventDefault();
+  request.value = text;
+  error.value = "";
+  open();
+}
+
+function startDesktop() {
+  const text = request.value.trim();
+  if (!text || busy.value) return;
+  void act(() =>
+    ComputerUse.StartDesktop(
+      props.chat,
+      text,
+      state.value?.Vision ?? "",
+      true,
+    ),
+  );
+}
+
+async function refresh() {
+  const ticket = ++generation;
+  clearTimeout(timer);
+  try {
+    const result = await ComputerUse.Status(props.chat);
+    if (disposed || ticket !== generation) return;
+    state.value = result;
+    now.value = Date.now();
+    if (!result?.Enabled) return;
+    if (
+      result.Active &&
+      result.Phase === "waiting" &&
+      result.Chat === props.chat &&
+      !panel.value?.open
+    ) {
+      panel.value?.showModal();
+    }
+  } catch {
+    if (state.value) {
+      error.value = "Status unavailable. Use Stop desktop task in the menu bar.";
+    }
+  }
+  if (!disposed && ticket === generation && state.value?.Enabled) {
+    timer = setTimeout(
+      refresh,
+      panel.value?.open || state.value.Active ? 300 : 2000,
+    );
+  }
+}
+
+function open() {
+  panel.value?.showModal();
+  void refresh();
+}
+
+async function act(action: () => Promise<unknown>) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    await action();
+  } catch {
+    error.value =
+      "Request refused. Check the app name, task format (App: task), and active chat model.";
+  } finally {
+    busy.value = false;
+    await refresh();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener("manifold:desktop-request", receive);
+  void refresh();
+});
+
+onUnmounted(() => {
+  window.removeEventListener("manifold:desktop-request", receive);
+  disposed = true;
+  clearTimeout(timer);
+  if (state.value?.Active && state.value.Chat === props.chat) {
+    void ComputerUse.Stop();
+  }
+});
+</script>
+
+<template>
+  <div v-if="state?.Enabled">
+    <AppButton size="xs" @click="open">{{
+      state.Active ? "Desktop · " + state.Phase : "Desktop"
+    }}</AppButton>
+    <dialog
+      ref="panel"
+      class="m-auto w-[min(31rem,92vw)] rounded-lg border border-border bg-surface p-5 text-sm text-foreground shadow-xl backdrop:bg-black/40"
+      aria-label="Desktop Control"
+    >
+      <header class="mb-3 flex items-center justify-between">
+        <strong>Desktop control</strong>
+        <AppButton size="xs" variant="ghost" @click="panel?.close()"
+          >Close</AppButton
+        >
+      </header>
+
+      <p v-if="error" role="alert" class="mb-2 text-red-500">{{ error }}</p>
+
+      <p aria-live="polite" class="mb-2 text-muted-foreground">
+        {{ state.Phase }}
+        <span v-if="state.Verified && state.Case">
+          · {{ state.Case }} ({{ state.Step }} steps)
+        </span>
+      </p>
+
+      <p v-if="state.Plans && state.Chat === chat" class="mb-3 text-xs text-muted-foreground">
+        Steps {{ state.Step }} · Vision calls {{ state.Plans }} · Images {{ state.Images }}
+      </p>
+
+      <p v-if="!state.Ready">
+        Desktop control is locked. Make sure the emergency stop shortcut
+        (⌃⌥⌘ Esc) is registered.
+      </p>
+
+      <div v-else-if="state.Active" class="space-y-3">
+        <p>
+          {{ state.Case }} · {{ state.Step }}/{{ state.Steps }} steps ·
+          {{ Math.max(0, Math.ceil((state.Deadline - now) / 1000)) }}s left
+        </p>
+        <p class="break-all text-xs text-muted-foreground">{{ state.Target }}</p>
+        <div
+          v-if="state.Phase === 'waiting' && state.Chat === chat"
+          class="space-y-3 rounded border border-border p-3"
+        >
+          <p class="whitespace-pre-wrap break-words">{{ state.Preview }}</p>
+          <AppButton
+            size="sm"
+            :disabled="busy || !remaining"
+            @click="act(() => ComputerUse.Decide(chat, state!.Approval, true))"
+            >Approve once · {{ remaining }}s</AppButton
+          >
+          <AppButton
+            size="sm"
+            class="ml-2"
+            @click="act(() => ComputerUse.Decide(chat, state!.Approval, false))"
+            >Deny</AppButton
+          >
+        </div>
+        <AppButton size="sm" @click="ComputerUse.Stop()"
+          >Stop · ⌃⌥⌘ Esc</AppButton
+        >
+      </div>
+
+      <div v-else class="space-y-3">
+        <p class="text-xs text-muted-foreground">
+          Enter a task as <code>App: natural language goal</code>. Actions run
+          in the background using your active vision-capable chat model.
+        </p>
+        <textarea
+          v-model="request"
+          aria-label="Desktop instruction"
+          rows="3"
+          class="w-full rounded border border-border bg-surface p-2"
+          placeholder="Safari: Research settings for Meta Muse Glimmer on Reddit"
+        />
+        <p v-if="state.Vision" class="break-words text-xs text-muted-foreground">
+          Model · {{ state.Vision }}
+        </p>
+        <p v-else class="text-xs text-muted-foreground">
+          Configure a vision-capable chat model to run desktop tasks.
+        </p>
+        <AppButton
+          size="sm"
+          :disabled="busy || !request.trim() || !state.Vision"
+          @click="startDesktop"
+          >Run on Mac</AppButton
+        >
+      </div>
+    </dialog>
+  </div>
+</template>

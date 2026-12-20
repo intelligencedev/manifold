@@ -106,3 +106,12 @@ export function resetNative(host: "web" | "desktop") {
     .forEach((method) => method.mockReset().mockResolvedValue(undefined));
   onNativeEvent.mockClear();
 }
+
+export const ComputerUse = {
+  Status: vi.fn().mockResolvedValue({ Enabled: false }),
+  Start: vi.fn(),
+  StartDesktop: vi.fn(),
+  Decide: vi.fn(),
+  Resolve: vi.fn(),
+  Stop: vi.fn(),
+};

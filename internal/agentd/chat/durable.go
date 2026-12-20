@@ -84,11 +84,12 @@ func RunDurableTask(ctx context.Context, params map[string]any, build func(conte
 // DurableSpawnRequest describes a live chat request to enqueue on the durable
 // chat worker. It deliberately contains no HTTP server types.
 type DurableSpawnRequest struct {
-	Request  RunRequest
-	Target   DispatchTarget
-	Endpoint string
-	Owner    int64
-	UserID   *int64
+	DesktopTicket string
+	Request       RunRequest
+	Target        DispatchTarget
+	Endpoint      string
+	Owner         int64
+	UserID        *int64
 }
 
 // DurableSpawnDeps are the infrastructure hooks needed to enqueue a chat
@@ -140,7 +141,7 @@ func SpawnDurableRun(ctx context.Context, deps DurableSpawnDeps, request Durable
 		Queue:  deps.Queue,
 		Name:   deps.TaskName,
 		UserID: userID,
-		Params: map[string]any{"request": requestMap, "target": map[string]any{
+		Params: map[string]any{"desktop_ticket": request.DesktopTicket, "request": requestMap, "target": map[string]any{
 			"specialist": request.Target.SpecialistName,
 			"team":       request.Target.TeamName,
 		}, "endpoint": strings.TrimSpace(request.Endpoint), "owner": request.Owner},

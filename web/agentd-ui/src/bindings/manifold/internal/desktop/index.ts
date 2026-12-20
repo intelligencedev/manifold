@@ -4,6 +4,7 @@
 import * as Backups from "./backups.js";
 import * as Browser from "./browser.js";
 import * as ChatAttachments from "./chatattachments.js";
+import * as ComputerUse from "./computeruse.js";
 import * as DesktopNavigation from "./desktopnavigation.js";
 import * as DesktopNotifications from "./desktopnotifications.js";
 import * as Diagnostics from "./diagnostics.js";
@@ -19,6 +20,7 @@ export {
     Backups,
     Browser,
     ChatAttachments,
+    ComputerUse,
     DesktopNavigation,
     DesktopNotifications,
     Diagnostics,

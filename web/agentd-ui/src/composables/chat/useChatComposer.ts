@@ -480,6 +480,26 @@ export function useChatComposer({
 
   async function sendCurrentPrompt() {
     if (hasPendingInputRequest.value) return;
+    // Local only. Never fall through to an ordinary model prompt, even when disabled.
+    const desktop = /^\/desktop(?:\s+([\s\S]*))?$/i.exec(draft.value.trim());
+    if (desktop) {
+      const event = new CustomEvent("manifold:desktop-request", {
+        cancelable: true,
+        detail: { chat: activeSessionId.value, request: desktop[1] || "" },
+      });
+      if (
+        chromeOnly.value ||
+        pendingAttachments.value.length ||
+        window.dispatchEvent(event)
+      ) {
+        chromeError.value =
+          "Desktop unavailable. Use a local chat without attachments or Chrome-only mode.";
+      } else {
+        chromeError.value = "";
+        draft.value = "";
+      }
+      return;
+    }
     const command = resolveCompletedSlashCommand(draft.value);
     if (command) {
       await executeSlashCommand(command);

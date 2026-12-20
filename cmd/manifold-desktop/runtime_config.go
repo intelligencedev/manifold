@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 
+	"manifold/internal/computeruse"
 	"manifold/internal/desktop"
 )
 
@@ -15,7 +16,9 @@ import (
 //
 // MCP servers themselves are configured in the Settings UI and stored in the
 // encrypted database; there is no config file to discover.
-func configureDesktopRuntime() error {
+func configureDesktopRuntime() (bool, error) {
+	// Capture the host-only opt-in before removing it from child environments.
+	pilotEnabled := computeruse.FeatureEnabled()
 	// SDK clients read environment defaults internally, even with explicit
 	// options. Start with only platform discovery data, before opening the
 	// WebView, running a login shell or creating background clients. Child
@@ -26,13 +29,13 @@ func configureDesktopRuntime() error {
 			continue
 		}
 		if err := os.Unsetenv(name); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if err := desktop.EnrichProcessPATH(); err != nil {
 		log.Printf("enrich desktop PATH: %v", err)
 	}
-	return nil
+	return pilotEnabled, nil
 }
 
 func platformVariable(name string) bool {

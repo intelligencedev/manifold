@@ -43,6 +43,7 @@ const (
 )
 
 type app struct {
+	desktopControl         desktopHost
 	power                  systemPower
 	liveChats              atomic.Int64
 	frame                  *frameObserver

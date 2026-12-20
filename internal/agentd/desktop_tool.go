@@ -50,7 +50,7 @@ func (h *desktopHost) attach(eng *agent.Engine, req chatRunRequest) {
 		return
 	}
 	eng.Tools = tools.NewOverlayRegistry(eng.Tools, &desktopTool{chat: req.SessionID, model: eng.Model, run: d.RunChat})
-	eng.System += "\nFor user requests to operate Mac apps, use desktop_control directly with the complete user request for one app, including verification. Do not issue separate preliminary inspection calls unless the user requested inspection alone. Never substitute shell, scripts or other tools for desktop actions. Never repeat a dispatched irreversible action unless visual evidence proves it did not take effect. Report the verified step count and summary returned by desktop_control."
+	eng.System += "\nPrefer Chrome DevTools MCP or Manifold browser tools for general web browsing, DOM reading, and web forms in Chrome. For user requests to operate native Mac apps (or when the user explicitly names a Mac app to control), use desktop_control directly with the complete user request for one app, including verification. Do not issue separate preliminary inspection calls unless the user requested inspection alone. Never substitute shell, scripts or other tools for desktop actions. Never repeat a dispatched irreversible action unless visual evidence proves it did not take effect. Report the verified step count and summary returned by desktop_control."
 	if d.DirectChat() {
 		eng.System += " Desktop actions execute immediately without a confirmation prompt. Act on the user's request directly and preserve any draft-only or stop-before-submission constraints."
 	} else {

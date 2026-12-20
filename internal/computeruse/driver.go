@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"manifold/internal/procsup"
@@ -198,10 +199,35 @@ type DriverCaller interface {
 	Stop() CancellationTimings
 }
 
+// VirtualDisplay describes an off-screen virtual display owned by this session.
+type VirtualDisplay struct {
+	ID     int     `json:"display_id"`
+	Name   string  `json:"name,omitempty"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
 // DriverSession is a thin, general adapter around unmodified cua-driver 0.76.8.
 type DriverSession struct {
 	caller     DriverCaller
 	webHandler bool
+	foreground bool
+	vdEnabled  bool
+	vdMu       sync.Mutex
+	virtual    *VirtualDisplay
+}
+
+// SetForeground configures opt-in watch mode, which calls bring_to_front once
+// when binding a target app window. Action delivery_mode remains "background".
+func (s *DriverSession) SetForeground(enabled bool) {
+	s.foreground = enabled
+}
+
+// Foreground reports whether opt-in watch mode is enabled for this session.
+func (s *DriverSession) Foreground() bool {
+	return s.foreground
 }
 
 // NewDriverSession wraps an existing MCP transport caller (useful for testing).
@@ -232,7 +258,7 @@ func OpenDriver(ctx context.Context, sup *procsup.Supervisor, l Lease, check fun
 		c.Stop()
 		return nil, err
 	}
-	s := &DriverSession{caller: c}
+	s := &DriverSession{caller: c, foreground: ForegroundMode(), vdEnabled: VirtualDisplayMode()}
 	var perms struct {
 		Accessibility bool `json:"accessibility"`
 	}
@@ -243,8 +269,12 @@ func OpenDriver(ctx context.Context, sup *procsup.Supervisor, l Lease, check fun
 	return s, nil
 }
 
-// Stop terminates the underlying MCP transport and driver child process.
+// Stop removes any session-scoped virtual display and terminates the underlying
+// MCP transport and driver child process.
 func (s *DriverSession) Stop() CancellationTimings {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = s.RemoveVirtualDisplay(ctx)
 	return s.caller.Stop()
 }
 
@@ -317,7 +347,7 @@ func (s *DriverSession) resolvePID(ctx context.Context, bundle string) (int, err
 		if app.Bundle != bundle || app.PID <= 0 {
 			continue
 		}
-		if pid != 0 || app.PID == os.Getpid() {
+		if pid != 0 || (!AllowSelfMode() && app.PID == os.Getpid()) {
 			return 0, ErrMismatch
 		}
 		if strings.HasPrefix(strings.ToLower(bundle), "com.apple.") && app.Path != "" && !isAllowedAppleAppPath(app.Path) {
@@ -424,6 +454,11 @@ func (s *DriverSession) BindApp(ctx context.Context, bundle string) (Target, err
 			}
 		} else if w, ok := pickWindow(ws); ok {
 			t.Window = w.ID
+			if s.foreground {
+				_ = s.BringToFront(ctx, t)
+			} else if s.vdEnabled {
+				_, _ = s.MoveToVirtualDisplay(ctx, t)
+			}
 			return t, nil
 		}
 		if err := sleepCtx(ctx, 150*time.Millisecond); err != nil {
@@ -431,6 +466,112 @@ func (s *DriverSession) BindApp(ctx context.Context, bundle string) (Target, err
 		}
 	}
 	return t, ErrNoWindow
+}
+
+// BringToFront asks cua-driver to raise the target window for user visibility
+// (opt-in watch mode). It refuses denied bundles and invalid targets.
+func (s *DriverSession) BringToFront(ctx context.Context, t Target) error {
+	if deniedBundle(t.Bundle) || t.PID <= 0 || t.Window == 0 {
+		return ErrPrivacyDenied
+	}
+	_, err := s.callStructured(ctx, "bring_to_front", map[string]any{
+		"pid":       t.PID,
+		"window_id": t.Window,
+	}, nil)
+	return err
+}
+
+// EnsureVirtualDisplay creates (or reuses) a session-scoped off-screen virtual
+// display via agent_display so windows can be moved off the user's screen.
+// Any display created here is automatically removed on Stop().
+func (s *DriverSession) EnsureVirtualDisplay(ctx context.Context, width, height int, name string) (VirtualDisplay, error) {
+	s.vdMu.Lock()
+	if s.virtual != nil {
+		vd := *s.virtual
+		s.vdMu.Unlock()
+		return vd, nil
+	}
+	s.vdMu.Unlock()
+
+	if width <= 0 {
+		width = 1920
+	}
+	if height <= 0 {
+		height = 1080
+	}
+	if strings.TrimSpace(name) == "" {
+		name = "Agent Desktop"
+	}
+	var resp VirtualDisplay
+	if _, err := s.callStructured(ctx, "agent_display", map[string]any{
+		"action": "create",
+		"width":  width,
+		"height": height,
+		"name":   name,
+	}, &resp); err != nil {
+		return VirtualDisplay{}, err
+	}
+	if resp.ID <= 0 || resp.Width <= 0 || resp.Height <= 0 {
+		return VirtualDisplay{}, errors.New("computeruse: agent_display returned invalid display metadata")
+	}
+	if resp.Name == "" {
+		resp.Name = name
+	}
+	s.vdMu.Lock()
+	s.virtual = &resp
+	s.vdMu.Unlock()
+	return resp, nil
+}
+
+// RemoveVirtualDisplay removes the session-scoped virtual display if one exists.
+func (s *DriverSession) RemoveVirtualDisplay(ctx context.Context) error {
+	s.vdMu.Lock()
+	vd := s.virtual
+	s.virtual = nil
+	s.vdMu.Unlock()
+	if vd == nil || vd.ID <= 0 {
+		return nil
+	}
+	_, err := s.callStructured(ctx, "agent_display", map[string]any{
+		"action":     "remove",
+		"display_id": vd.ID,
+	}, nil)
+	return err
+}
+
+// SetWindowFrame repositions and resizes an exact top-level window in desktop coordinates.
+func (s *DriverSession) SetWindowFrame(ctx context.Context, t Target, x, y, width, height float64) error {
+	if deniedBundle(t.Bundle) || t.PID <= 0 || t.Window == 0 {
+		return ErrPrivacyDenied
+	}
+	if width < 1 || height < 1 {
+		return errors.New("computeruse: window width and height must be at least 1")
+	}
+	_, err := s.callStructured(ctx, "set_window_frame", map[string]any{
+		"pid":       t.PID,
+		"window_id": t.Window,
+		"x":         x,
+		"y":         y,
+		"width":     width,
+		"height":    height,
+	}, nil)
+	return err
+}
+
+// MoveToVirtualDisplay creates or reuses the session's virtual display and moves
+// the target window onto it using set_window_frame.
+func (s *DriverSession) MoveToVirtualDisplay(ctx context.Context, t Target) (VirtualDisplay, error) {
+	if deniedBundle(t.Bundle) || t.PID <= 0 || t.Window == 0 {
+		return VirtualDisplay{}, ErrPrivacyDenied
+	}
+	vd, err := s.EnsureVirtualDisplay(ctx, 1920, 1080, "Agent Desktop")
+	if err != nil {
+		return VirtualDisplay{}, err
+	}
+	if err := s.SetWindowFrame(ctx, t, vd.X, vd.Y, vd.Width, vd.Height); err != nil {
+		return vd, err
+	}
+	return vd, nil
 }
 
 // Snapshot reads the target window's AX tree and optional full screenshot,
@@ -622,7 +763,7 @@ func (s *DriverSession) Zoom(ctx context.Context, t Target, x1, y1, x2, y2 float
 // Dispatch executes one validated background action via cua-driver 0.76.8 and returns
 // its structured receipt without treating refusals as dispatched side effects.
 func (s *DriverSession) Dispatch(ctx context.Context, t Target, req ActionRequest) (ActionReceipt, error) {
-	if deniedBundle(t.Bundle) || t.PID <= 0 || t.Window == 0 || t.PID == os.Getpid() {
+	if deniedBundle(t.Bundle) || t.PID <= 0 || t.Window == 0 || (!AllowSelfMode() && t.PID == os.Getpid()) {
 		return ActionReceipt{Code: "denied"}, ErrPrivacyDenied
 	}
 	tool, args, err := s.buildDriverCall(t, req)

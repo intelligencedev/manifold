@@ -145,3 +145,195 @@ func TestRunnerMultiTurnRefusalRecoveryAndIrreversibleTracking(t *testing.T) {
 	require.Empty(t, o.dispatched, "refused irreversible action must not be recorded as dispatched")
 	require.Len(t, ds.dispatched, 2)
 }
+
+func actionJSON(fields string) string {
+	base := map[string]any{
+		"thought":       "step",
+		"action":        "done",
+		"element_token": "",
+		"x":             0,
+		"y":             0,
+		"from_x":        0,
+		"from_y":        0,
+		"to_x":          0,
+		"to_y":          0,
+		"x1":            0,
+		"y1":            0,
+		"x2":            0,
+		"y2":            0,
+		"from_zoom":     false,
+		"button":        "",
+		"ax_action":     "",
+		"text":          "",
+		"key":           "",
+		"keys":          []string{},
+		"modifiers":     []string{},
+		"direction":     "",
+		"by":            "",
+		"amount":        0,
+		"menu_path":     []string{},
+		"url":           "",
+		"query":         "",
+		"window_id":     0,
+		"wait_ms":       0,
+		"irreversible":  false,
+		"summary":       "",
+	}
+	var over map[string]any
+	_ = json.Unmarshal([]byte(fields), &over)
+	for k, v := range over {
+		base[k] = v
+	}
+	raw, _ := json.Marshal(base)
+	return string(raw)
+}
+
+func newTestRunnerOp(t *testing.T, baseURL string, directChat bool) (*Desktop, *operation) {
+	t.Helper()
+	d := testDesktop(t, filepath.Join(t.TempDir(), "runner.db"))
+	d.directChat = directChat
+	opID := randomID()
+	runID := randomID()
+	_, err := d.db.Exec(`INSERT INTO cu_operations(id,run_id,strategy,scope,target,status,step,epoch,created,updated) VALUES(?,?,?,?,?,'running',0,0,unixepoch(),unixepoch())`, opID, runID, "vision_v2", "com.apple.Safari", "com.apple.Safari")
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	o := &operation{
+		id:       opID,
+		grant:    cu.Grant{ID: "g", ExpiresAt: time.Now().Add(time.Minute)},
+		scope:    &cu.TaskScope{App: "Safari", Bundle: "com.apple.Safari", Goal: "Safari: test"},
+		target:   cu.Target{Bundle: "com.apple.Safari", PID: 123, Window: 10},
+		ctx:      ctx,
+		cancel:   cancel,
+		decision: make(chan bool, 1),
+		route: routing{
+			directChat: directChat,
+			model:      provider.OpenAICompat{BaseURL: baseURL + "/v1", DefaultModel: "vision"},
+			session:    opID,
+			expires:    time.Now().Add(time.Minute),
+		},
+	}
+	return d, o
+}
+
+func scriptModelServer(t *testing.T, responses []string) *httptest.Server {
+	t.Helper()
+	var step atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		i := int(step.Add(1)) - 1
+		if i >= len(responses) {
+			i = len(responses) - 1
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]string{"content": responses[i]}}},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestRunnerZoomInspectSwitchWindowCoordClickAndCommit(t *testing.T) {
+	srv := scriptModelServer(t, []string{
+		actionJSON(`{"action":"inspect","query":"search"}`),
+		actionJSON(`{"action":"zoom","x1":10,"y1":20,"x2":110,"y2":120}`),
+		actionJSON(`{"action":"switch_window","window_id":10}`),
+		actionJSON(`{"action":"click","x":55,"y":65,"from_zoom":true}`),
+		actionJSON(`{"action":"invoke_menu","menu_path":["File","New Window"],"irreversible":true}`),
+		actionJSON(`{"action":"done","summary":"completed all steps"}`),
+	})
+	d, o := newTestRunnerOp(t, srv.URL, true)
+	ds := &fakeDesktopDriver{
+		webHandler: true,
+		snaps: []cu.WindowSnapshot{
+			{Title: "Safari", CaptureID: "cap1", UITreeRevision: 7, ScreenshotWidth: 1000, ScreenshotHeight: 700, PNG: []byte{1}, TreeMarkdown: "[1] AXTextField"},
+		},
+	}
+	status, summary, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
+	require.Equal(t, "verified", status)
+	require.True(t, verified)
+	require.Equal(t, "completed all steps", summary)
+	require.Len(t, ds.dispatched, 2)
+	require.Equal(t, "click", ds.dispatched[0].Action)
+	require.NotNil(t, ds.dispatched[0].X)
+	require.Equal(t, 55.0, *ds.dispatched[0].X)
+	require.Equal(t, "cap1", ds.dispatched[0].CaptureID)
+	require.True(t, ds.dispatched[0].FromZoom)
+	require.Equal(t, "invoke_menu", ds.dispatched[1].Action)
+	require.Equal(t, []string{"File", "New Window"}, ds.dispatched[1].MenuPath)
+	require.Len(t, o.dispatched, 1)
+	require.Equal(t, "invoke_menu", o.dispatched[0].Action)
+}
+
+func TestRunnerBlockedAndInvalidStreakAndCancellation(t *testing.T) {
+	t.Run("blocked", func(t *testing.T) {
+		srv := scriptModelServer(t, []string{actionJSON(`{"action":"blocked","summary":"login required"}`)})
+		d, o := newTestRunnerOp(t, srv.URL, true)
+		ds := &fakeDesktopDriver{snaps: []cu.WindowSnapshot{{Title: "Safari", PNG: []byte{1}}}}
+		status, summary, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
+		require.Equal(t, "blocked", status)
+		require.False(t, verified)
+		require.Equal(t, "login required", summary)
+	})
+
+	t.Run("invalid json fails during structured inference", func(t *testing.T) {
+		srv := scriptModelServer(t, []string{"{not-json", "{still-bad", "{nope"})
+		d, o := newTestRunnerOp(t, srv.URL, true)
+		ds := &fakeDesktopDriver{snaps: []cu.WindowSnapshot{{Title: "Safari", PNG: []byte{1}}}}
+		status, _, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
+		require.Equal(t, "model error", status)
+		require.False(t, verified)
+	})
+
+	t.Run("takeover check", func(t *testing.T) {
+		srv := scriptModelServer(t, []string{actionJSON(`{"action":"done","summary":"should not reach"}`)})
+		d, o := newTestRunnerOp(t, srv.URL, true)
+		ds := &fakeDesktopDriver{snaps: []cu.WindowSnapshot{{Title: "Safari", PNG: []byte{1}}}}
+		status, _, verified := d.runDriverLoop(o, ds, func(uint64) error { return cu.ErrTakeover }, 1)
+		require.Equal(t, "paused • user input detected", status)
+		require.False(t, verified)
+	})
+
+	t.Run("approval denied", func(t *testing.T) {
+		srv := scriptModelServer(t, []string{actionJSON(`{"action":"click","element_token":"s1:1","irreversible":true}`)})
+		d, o := newTestRunnerOp(t, srv.URL, false)
+		o.decision <- false
+		ds := &fakeDesktopDriver{snaps: []cu.WindowSnapshot{{Title: "Safari", PNG: []byte{1}}}}
+		status, _, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
+		require.Equal(t, "denied", status)
+		require.False(t, verified)
+		require.Empty(t, ds.dispatched)
+	})
+}
+
+func TestFormatObservationAndHelpers(t *testing.T) {
+	t.Parallel()
+	snap := cu.WindowSnapshot{
+		Target:           cu.Target{Bundle: "com.apple.Safari", PID: 42, Window: 9},
+		Title:            "Reddit",
+		ScreenshotWidth:  1440,
+		ScreenshotHeight: 900,
+		UITreeRevision:   3,
+		RedactedCount:    2,
+		Truncated:        true,
+		TruncationReason: "max_elements",
+		Degraded:         true,
+		DegradedReason:   "slow",
+		Windows:          []cu.WindowInfo{{ID: 9, Title: "Reddit"}, {ID: 10, Title: "Docs"}},
+		TreeMarkdown:     string(make([]byte, 17000)),
+	}
+	out := formatObservation(snap, "Research", true, 2, &cu.ActionReceipt{Tool: "click", Dispatched: true}, "note here")
+	require.Contains(t, out, "Redacted 2 visible secure/password control(s).")
+	require.Contains(t, out, "AX tree truncated (max_elements)")
+	require.Contains(t, out, "AX tree degraded (slow)")
+	require.Contains(t, out, "App windows: 9:\"Reddit\", 10:\"Docs\"")
+	require.Contains(t, out, "Last action receipt:")
+	require.Contains(t, out, "Note: note here")
+	require.Contains(t, out, "AX markdown truncated for context")
+
+	require.Equal(t, "paused • user input detected", takeoverOrAccess(cu.ErrTakeover))
+	require.Equal(t, "paused • desktop permissions changed", takeoverOrAccess(cu.ErrHostAccess))
+	require.Equal(t, "stopped", takeoverOrAccess(context.Canceled))
+	require.Equal(t, "expired", takeoverOrAccess(context.DeadlineExceeded))
+	require.Equal(t, "b", firstNonEmpty("", "  ", "b", "c"))
+	require.Equal(t, "", firstNonEmpty("", " "))
+}

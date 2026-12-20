@@ -15,6 +15,19 @@ import (
 // strictly to "1". It is disabled by default.
 const EnvFeatureComputerUse = "MANIFOLD_FEATURE_COMPUTER_USE"
 
+// EnvComputerUseForeground enables opt-in watch mode when set strictly to "1",
+// calling bring_to_front once when binding a target app window while keeping
+// action delivery_mode set to "background".
+const EnvComputerUseForeground = "MANIFOLD_COMPUTER_USE_FOREGROUND"
+
+// EnvComputerUseVirtualDisplay enables session-scoped off-screen virtual
+// display isolation (agent_display + set_window_frame) when set strictly to "1".
+const EnvComputerUseVirtualDisplay = "MANIFOLD_COMPUTER_USE_VIRTUAL_DISPLAY"
+
+// EnvComputerUseAllowSelf permits Manifold to drive itself (including its own
+// PID) when set strictly to "1". Off by default.
+const EnvComputerUseAllowSelf = "MANIFOLD_COMPUTER_USE_ALLOW_SELF"
+
 // Operational budgets and limits for native computer use.
 const (
 	StoppingBudget           = 100 * time.Millisecond
@@ -52,6 +65,21 @@ const (
 // FeatureEnabled reports whether MANIFOLD_FEATURE_COMPUTER_USE is explicitly "1".
 func FeatureEnabled() bool {
 	return os.Getenv(EnvFeatureComputerUse) == "1"
+}
+
+// ForegroundMode reports whether MANIFOLD_COMPUTER_USE_FOREGROUND is explicitly "1".
+func ForegroundMode() bool {
+	return os.Getenv(EnvComputerUseForeground) == "1"
+}
+
+// VirtualDisplayMode reports whether MANIFOLD_COMPUTER_USE_VIRTUAL_DISPLAY is explicitly "1".
+func VirtualDisplayMode() bool {
+	return os.Getenv(EnvComputerUseVirtualDisplay) == "1"
+}
+
+// AllowSelfMode reports whether MANIFOLD_COMPUTER_USE_ALLOW_SELF is explicitly "1".
+func AllowSelfMode() bool {
+	return os.Getenv(EnvComputerUseAllowSelf) == "1"
 }
 
 // DriverTrustConfig pins the helper binary location and integrity requirements.

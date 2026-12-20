@@ -188,7 +188,7 @@ onUnmounted(() => {
           aria-label="Desktop instruction"
           rows="3"
           class="w-full rounded border border-border bg-surface p-2"
-          placeholder="Safari: Research settings for Meta Muse Glimmer on Reddit"
+          placeholder="Calculator: Calculate 148 * 27"
         />
         <p v-if="state.Vision" class="break-words text-xs text-muted-foreground">
           Model · {{ state.Vision }}

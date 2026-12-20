@@ -275,3 +275,134 @@ func TestResolveDriverConfigFallback(t *testing.T) {
 	require.Equal(t, PinnedReleaseDriverPath, cfg.PinnedPath)
 	require.Equal(t, PinnedReleaseDriverSHA256, cfg.ExpectedSHA256)
 }
+
+func TestForegroundWatchModeAndBringToFront(t *testing.T) {
+	t.Setenv(EnvComputerUseForeground, "")
+	require.False(t, ForegroundMode())
+	t.Setenv(EnvComputerUseForeground, "1")
+	require.True(t, ForegroundMode())
+	t.Setenv(EnvComputerUseForeground, "true")
+	require.False(t, ForegroundMode())
+
+	newFake := func() *fakeDriverCaller {
+		return &fakeDriverCaller{
+			respond: func(name string, args map[string]any) (json.RawMessage, error) {
+				switch name {
+				case "list_apps":
+					return json.RawMessage(`{"structuredContent":{"apps":[{"pid":42,"bundle_id":"com.apple.Safari","launch_path":"/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"}]}}`), nil
+				case "list_windows":
+					return json.RawMessage(`{"structuredContent":{"windows":[{"window_id":7,"pid":42,"title":"Safari","is_on_screen":true,"on_current_space":true,"bounds":{"x":0,"y":0,"width":1000,"height":700}}]}}`), nil
+				case "bring_to_front":
+					require.Equal(t, 42, args["pid"])
+					require.Equal(t, uint64(7), args["window_id"])
+					return json.RawMessage(`{"structuredContent":{}}`), nil
+				default:
+					return json.RawMessage(`{}`), nil
+				}
+			},
+		}
+	}
+	callNames := func(fc *fakeDriverCaller) []string {
+		names := make([]string, 0, len(fc.calls))
+		for _, c := range fc.calls {
+			names = append(names, c.name)
+		}
+		return names
+	}
+
+	// Default (foreground off): BindApp does not call bring_to_front.
+	fcOff := newFake()
+	sOff := NewDriverSession(fcOff)
+	require.False(t, sOff.Foreground())
+	target, err := sOff.BindApp(t.Context(), "com.apple.Safari")
+	require.NoError(t, err)
+	require.Equal(t, Target{Bundle: "com.apple.Safari", PID: 42, Window: 7}, target)
+	require.NotContains(t, callNames(fcOff), "bring_to_front")
+
+	// Foreground on: BindApp calls bring_to_front once.
+	fcOn := newFake()
+	sOn := NewDriverSession(fcOn)
+	sOn.SetForeground(true)
+	require.True(t, sOn.Foreground())
+	target, err = sOn.BindApp(t.Context(), "com.apple.Safari")
+	require.NoError(t, err)
+	require.Equal(t, Target{Bundle: "com.apple.Safari", PID: 42, Window: 7}, target)
+	require.Contains(t, callNames(fcOn), "bring_to_front")
+
+	// BringToFront refuses denied bundles and invalid targets.
+	require.ErrorIs(t, sOn.BringToFront(t.Context(), Target{Bundle: "com.intelligence.manifold", PID: 42, Window: 7}), ErrPrivacyDenied)
+	require.ErrorIs(t, sOn.BringToFront(t.Context(), Target{Bundle: "com.apple.Safari", PID: 0, Window: 7}), ErrPrivacyDenied)
+	require.ErrorIs(t, sOn.BringToFront(t.Context(), Target{Bundle: "com.apple.Safari", PID: 42, Window: 0}), ErrPrivacyDenied)
+}
+
+func TestVirtualDisplayLifecycleAndSetWindowFrame(t *testing.T) {
+	t.Setenv(EnvComputerUseVirtualDisplay, "")
+	require.False(t, VirtualDisplayMode())
+	t.Setenv(EnvComputerUseVirtualDisplay, "1")
+	require.True(t, VirtualDisplayMode())
+	t.Setenv(EnvComputerUseVirtualDisplay, "yes")
+	require.False(t, VirtualDisplayMode())
+
+	created := 0
+	removed := 0
+	framed := 0
+	fc := &fakeDriverCaller{
+		respond: func(name string, args map[string]any) (json.RawMessage, error) {
+			switch name {
+			case "agent_display":
+				switch args["action"] {
+				case "create":
+					created++
+					require.Equal(t, 1920, args["width"])
+					require.Equal(t, 1080, args["height"])
+					require.Equal(t, "Agent Desktop", args["name"])
+					return json.RawMessage(`{"structuredContent":{"display_id":99,"x":2560,"y":0,"width":1920,"height":1080}}`), nil
+				case "remove":
+					removed++
+					require.Equal(t, 99, args["display_id"])
+					return json.RawMessage(`{"structuredContent":{}}`), nil
+				}
+			case "set_window_frame":
+				framed++
+				require.Equal(t, 42, args["pid"])
+				require.Equal(t, uint64(7), args["window_id"])
+				require.Equal(t, 2560.0, args["x"])
+				require.Equal(t, 0.0, args["y"])
+				require.Equal(t, 1920.0, args["width"])
+				require.Equal(t, 1080.0, args["height"])
+				return json.RawMessage(`{"structuredContent":{}}`), nil
+			}
+			return json.RawMessage(`{}`), nil
+		},
+	}
+
+	s := NewDriverSession(fc)
+	target := Target{Bundle: "com.apple.Safari", PID: 42, Window: 7}
+
+	// Refusals before creating a display.
+	_, err := s.MoveToVirtualDisplay(t.Context(), Target{Bundle: "com.intelligence.manifold", PID: 42, Window: 7})
+	require.ErrorIs(t, err, ErrPrivacyDenied)
+	require.Error(t, s.SetWindowFrame(t.Context(), target, 0, 0, 0, 100))
+	require.ErrorIs(t, s.SetWindowFrame(t.Context(), Target{Bundle: "com.apple.Safari", PID: 0, Window: 7}, 0, 0, 100, 100), ErrPrivacyDenied)
+
+	// First move creates the display and positions the window.
+	vd, err := s.MoveToVirtualDisplay(t.Context(), target)
+	require.NoError(t, err)
+	require.Equal(t, 99, vd.ID)
+	require.Equal(t, "Agent Desktop", vd.Name)
+	require.Equal(t, 1, created)
+	require.Equal(t, 1, framed)
+
+	// Second move reuses the existing virtual display.
+	vd2, err := s.MoveToVirtualDisplay(t.Context(), target)
+	require.NoError(t, err)
+	require.Equal(t, vd, vd2)
+	require.Equal(t, 1, created)
+	require.Equal(t, 2, framed)
+
+	// Stop removes the virtual display automatically, and only once.
+	_ = s.Stop()
+	require.Equal(t, 1, removed)
+	_ = s.Stop()
+	require.Equal(t, 1, removed)
+}

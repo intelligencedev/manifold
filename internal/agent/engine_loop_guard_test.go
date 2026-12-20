@@ -84,3 +84,21 @@ func TestClippedSearchResumesWithLoadedTools(t *testing.T) {
 	require.True(t, found)
 	require.True(t, fresh.IsActive("create_tab"))
 }
+
+func TestRecordRepeatedToolResultNudgesAtThreshold(t *testing.T) {
+	e := &Engine{}
+	tc := llm.ToolCall{Name: "terminal", Args: []byte(`{"command":"ls","timeout_seconds":10}`)}
+	res := `{"ok":true,"exit_code":0,"stdout":"README.md\n"}`
+
+	require.Empty(t, e.recordRepeatedToolResult(tc, res))
+	require.Empty(t, e.recordRepeatedToolResult(tc, res))
+	note := e.recordRepeatedToolResult(tc, res)
+	require.Contains(t, note, "Loop detected")
+	require.Contains(t, note, "terminal")
+	require.Contains(t, note, "3 times")
+
+	// Changing output does not trigger the nudge.
+	require.Empty(t, e.recordRepeatedToolResult(tc, `{"ok":true,"exit_code":0,"stdout":"a.txt\n"}`))
+	// Error payloads are handled by recordToolOutcome, not the success nudge.
+	require.Empty(t, e.recordRepeatedToolResult(tc, `{"error":"boom"}`))
+}

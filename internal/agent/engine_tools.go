@@ -69,7 +69,10 @@ func (e *Engine) nextToolCallID() string {
 	return fmt.Sprintf("engine-call-%d", seq)
 }
 
-const defaultMaxRepeatedToolErrors = 6
+const (
+	defaultMaxRepeatedToolErrors = 6
+	defaultRepeatedCallNudge     = 3
+)
 
 func (e *Engine) repeatedToolErrorLimit() int {
 	if e.MaxRepeatedToolErrors == 0 {
@@ -125,6 +128,33 @@ func (e *Engine) recordToolOutcome(tc llm.ToolCall, content string) error {
 	return nil
 }
 
+// recordRepeatedToolResult counts identical non-error (tool, args, result)
+// invocations and returns a steering note once the streak reaches
+// defaultRepeatedCallNudge so the model can break out and continue the task.
+func (e *Engine) recordRepeatedToolResult(tc llm.ToolCall, content string) string {
+	if isToolErrorPayload(content) {
+		return ""
+	}
+	sig := tc.Name + "\x00" + string(tc.Args) + "\x00" + content
+	if e.toolErrorMu == nil {
+		e.toolErrorMu = &sync.Mutex{}
+	}
+	e.toolErrorMu.Lock()
+	defer e.toolErrorMu.Unlock()
+	if e.toolRepeatStreaks == nil {
+		e.toolRepeatStreaks = make(map[string]int)
+	}
+	e.toolRepeatStreaks[sig]++
+	count := e.toolRepeatStreaks[sig]
+	if count < defaultRepeatedCallNudge {
+		return ""
+	}
+	return fmt.Sprintf(
+		"Loop detected: you called %s with the exact same arguments %d times and received the identical result each time. Do not repeat this call again. Use the information you already have, change your approach or tool, or provide your final answer.",
+		tc.Name, count,
+	)
+}
+
 // dispatchToolsAtStep executes a batch of tool calls, appending their tool
 // messages to msgs and invoking the appropriate callbacks/logging. A negative
 // step disables tool checkpoints. On error (a durable suspension or the
@@ -173,9 +203,15 @@ func (e *Engine) dispatchToolsAtStep(ctx context.Context, msgs []llm.Message, to
 	if firstErr != nil {
 		return msgs, firstErr
 	}
+	// Record repeated identical successful tool calls (same name, args, and result)
+	// and inject a steering user note to break the model out without aborting the run.
+	var nudges []string
 	for i, tc := range toolCalls {
 		if guardErr := e.recordToolOutcome(tc, results[i].Content); guardErr != nil {
 			return msgs, guardErr
+		}
+		if note := e.recordRepeatedToolResult(tc, results[i].Content); note != "" {
+			nudges = append(nudges, note)
 		}
 	}
 	// Invoke OnTurnMessage for each tool response message
@@ -184,7 +220,14 @@ func (e *Engine) dispatchToolsAtStep(ctx context.Context, msgs []llm.Message, to
 			e.OnTurnMessage(browserSafeEvent(toolMsg))
 		}
 	}
-	return append(msgs, results...), nil
+	msgs = append(msgs, results...)
+	if len(nudges) > 0 {
+		msgs = append(msgs, llm.Message{
+			Role:    "user",
+			Content: strings.Join(nudges, "\n"),
+		})
+	}
+	return msgs, nil
 }
 
 func (e *Engine) toolDispatchParallelism(toolCount int) int {

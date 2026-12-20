@@ -107,6 +107,9 @@ func LabelDigest(s string) string {
 
 func deniedBundle(id string) bool {
 	bundle := strings.ToLower(strings.TrimSpace(id))
+	if AllowSelfMode() && strings.HasPrefix(bundle, "com.intelligence.manifold") {
+		return false
+	}
 	return DeniedBundles[bundle] ||
 		strings.HasPrefix(bundle, "com.intelligence.manifold") ||
 		strings.HasPrefix(bundle, "com.agilebits.onepassword") ||

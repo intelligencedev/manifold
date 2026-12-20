@@ -86,7 +86,7 @@ cp "$chrome" "$contents/Resources/"
 cua_driver_app="${MANIFOLD_CUA_DRIVER_APP:-}"
 if [[ -z "$cua_driver_app" ]]; then
   for candidate in \
-    "vendor/cua-driver/CuaDriver.app" \
+    ".cua-driver/CuaDriver.app" \
     "/Applications/CuaDriver.app" \
     "dist/desktop-pilot/Manifold Refactor.app/Contents/Helpers/CuaDriver.app"; do
     if [[ -d "$candidate" ]]; then

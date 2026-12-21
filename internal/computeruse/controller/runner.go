@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -37,36 +38,37 @@ func (r *routing) grant() *provider.EgressGrant {
 }
 
 type modelAction struct {
-	Thought      string   `json:"thought"`
-	Action       string   `json:"action"`
-	ElementToken string   `json:"element_token"`
-	X            float64  `json:"x"`
-	Y            float64  `json:"y"`
-	FromX        float64  `json:"from_x"`
-	FromY        float64  `json:"from_y"`
-	ToX          float64  `json:"to_x"`
-	ToY          float64  `json:"to_y"`
-	X1           float64  `json:"x1"`
-	Y1           float64  `json:"y1"`
-	X2           float64  `json:"x2"`
-	Y2           float64  `json:"y2"`
-	FromZoom     bool     `json:"from_zoom"`
-	Button       string   `json:"button"`
-	AXAction     string   `json:"ax_action"`
-	Text         string   `json:"text"`
-	Key          string   `json:"key"`
-	Keys         []string `json:"keys"`
-	Modifiers    []string `json:"modifiers"`
-	Direction    string   `json:"direction"`
-	By           string   `json:"by"`
-	Amount       int      `json:"amount"`
-	MenuPath     []string `json:"menu_path"`
-	URL          string   `json:"url"`
-	Query        string   `json:"query"`
-	WindowID     uint64   `json:"window_id"`
-	WaitMs       int      `json:"wait_ms"`
-	Irreversible bool     `json:"irreversible"`
-	Summary      string   `json:"summary"`
+	Thought      string     `json:"thought"`
+	Action       string     `json:"action"`
+	ElementToken string     `json:"element_token"`
+	X            float64    `json:"x"`
+	Y            float64    `json:"y"`
+	FromX        float64    `json:"from_x"`
+	FromY        float64    `json:"from_y"`
+	ToX          float64    `json:"to_x"`
+	ToY          float64    `json:"to_y"`
+	Points       []cu.Point `json:"points"`
+	X1           float64    `json:"x1"`
+	Y1           float64    `json:"y1"`
+	X2           float64    `json:"x2"`
+	Y2           float64    `json:"y2"`
+	FromZoom     bool       `json:"from_zoom"`
+	Button       string     `json:"button"`
+	AXAction     string     `json:"ax_action"`
+	Text         string     `json:"text"`
+	Key          string     `json:"key"`
+	Keys         []string   `json:"keys"`
+	Modifiers    []string   `json:"modifiers"`
+	Direction    string     `json:"direction"`
+	By           string     `json:"by"`
+	Amount       int        `json:"amount"`
+	MenuPath     []string   `json:"menu_path"`
+	URL          string     `json:"url"`
+	Query        string     `json:"query"`
+	WindowID     uint64     `json:"window_id"`
+	WaitMs       int        `json:"wait_ms"`
+	Irreversible bool       `json:"irreversible"`
+	Summary      string     `json:"summary"`
 }
 
 var fixedActionSchema = map[string]any{
@@ -74,13 +76,13 @@ var fixedActionSchema = map[string]any{
 	"additionalProperties": false,
 	"required": []string{
 		"thought", "action", "element_token", "x", "y", "from_x", "from_y", "to_x", "to_y",
-		"x1", "y1", "x2", "y2", "from_zoom", "button", "ax_action", "text", "key", "keys",
+		"points", "x1", "y1", "x2", "y2", "from_zoom", "button", "ax_action", "text", "key", "keys",
 		"modifiers", "direction", "by", "amount", "menu_path", "url", "query", "window_id",
 		"wait_ms", "irreversible", "summary",
 	},
 	"properties": map[string]any{
 		"thought":       map[string]any{"type": "string"},
-		"action":        map[string]any{"type": "string", "enum": []string{"click", "double_click", "right_click", "type_text", "set_value", "press_key", "hotkey", "scroll", "drag", "invoke_menu", "open_url", "inspect", "zoom", "switch_window", "wait", "done", "blocked"}},
+		"action":        map[string]any{"type": "string", "enum": []string{"click", "double_click", "right_click", "type_text", "set_value", "press_key", "hotkey", "scroll", "drag", "draw_path", "invoke_menu", "open_url", "inspect", "zoom", "switch_window", "wait", "done", "blocked"}},
 		"element_token": map[string]any{"type": "string"},
 		"x":             map[string]any{"type": "number"},
 		"y":             map[string]any{"type": "number"},
@@ -88,27 +90,39 @@ var fixedActionSchema = map[string]any{
 		"from_y":        map[string]any{"type": "number"},
 		"to_x":          map[string]any{"type": "number"},
 		"to_y":          map[string]any{"type": "number"},
-		"x1":            map[string]any{"type": "number"},
-		"y1":            map[string]any{"type": "number"},
-		"x2":            map[string]any{"type": "number"},
-		"y2":            map[string]any{"type": "number"},
-		"from_zoom":     map[string]any{"type": "boolean"},
-		"button":        map[string]any{"type": "string", "enum": []string{"", "left", "right", "middle"}},
-		"ax_action":     map[string]any{"type": "string"},
-		"text":          map[string]any{"type": "string"},
-		"key":           map[string]any{"type": "string"},
-		"keys":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-		"modifiers":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-		"direction":     map[string]any{"type": "string", "enum": []string{"", "up", "down", "left", "right"}},
-		"by":            map[string]any{"type": "string", "enum": []string{"", "line", "page"}},
-		"amount":        map[string]any{"type": "integer"},
-		"menu_path":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-		"url":           map[string]any{"type": "string"},
-		"query":         map[string]any{"type": "string"},
-		"window_id":     map[string]any{"type": "integer"},
-		"wait_ms":       map[string]any{"type": "integer"},
-		"irreversible":  map[string]any{"type": "boolean"},
-		"summary":       map[string]any{"type": "string"},
+		"points": map[string]any{
+			"type": "array",
+			"items": map[string]any{
+				"type":                 "object",
+				"additionalProperties": false,
+				"required":             []string{"x", "y"},
+				"properties": map[string]any{
+					"x": map[string]any{"type": "number"},
+					"y": map[string]any{"type": "number"},
+				},
+			},
+		},
+		"x1":           map[string]any{"type": "number"},
+		"y1":           map[string]any{"type": "number"},
+		"x2":           map[string]any{"type": "number"},
+		"y2":           map[string]any{"type": "number"},
+		"from_zoom":    map[string]any{"type": "boolean"},
+		"button":       map[string]any{"type": "string", "enum": []string{"", "left", "right", "middle"}},
+		"ax_action":    map[string]any{"type": "string"},
+		"text":         map[string]any{"type": "string"},
+		"key":          map[string]any{"type": "string"},
+		"keys":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"modifiers":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"direction":    map[string]any{"type": "string", "enum": []string{"", "up", "down", "left", "right"}},
+		"by":           map[string]any{"type": "string", "enum": []string{"", "line", "page"}},
+		"amount":       map[string]any{"type": "integer"},
+		"menu_path":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"url":          map[string]any{"type": "string"},
+		"query":        map[string]any{"type": "string"},
+		"window_id":    map[string]any{"type": "integer"},
+		"wait_ms":      map[string]any{"type": "integer"},
+		"irreversible": map[string]any{"type": "boolean"},
+		"summary":      map[string]any{"type": "string"},
 	},
 }
 
@@ -119,6 +133,7 @@ Action guidelines:
 - Prefer element_token (from the AX tree markdown, e.g. "<snapshot_id>:<row>") when a control is clearly listed.
 - Use window-local screenshot pixel coordinates (x, y) matching the reported screenshot dimensions for custom-drawn widgets, canvas/SVG elements, unlabeled icons, or when the AX tree is truncated.
 - For web/Safari/editor text inputs, prefer type_text (WebKit ignores set_value / AXValue writes). Use set_value for native AppKit popups, HTML <select>, sliders, or native fields.
+- Use draw_path with points ([{x, y}, ...], 2..128 window-local screenshot pixels) for continuous freehand curves or shapes on drawing canvases (e.g. Freeform, Sketch, Preview).
 - Use invoke_menu (e.g. ["File", "New Tab"]) for native menu bar items and hotkey (e.g. ["cmd", "l"]) for shortcuts.
 - Use open_url when can_open_url is true and you want to navigate directly to an http/https URL.
 - Use inspect with query (e.g. "search|submit") when the AX tree is truncated, or zoom(x1,y1,x2,y2) to read small text or icons closely.
@@ -225,8 +240,8 @@ func formatObservation(snap cu.WindowSnapshot, goal string, webHandler bool, ste
 		fmt.Fprintf(&b, "Note: %s\n", note)
 	}
 	md := snap.TreeMarkdown
-	if len(md) > 16000 {
-		md = md[:16000] + "\n... [AX markdown truncated for context; use inspect(query) to search]"
+	if len(md) > 10000 {
+		md = md[:10000] + "\n... [AX markdown truncated for context; use inspect(query) to search]"
 	}
 	if md != "" {
 		b.WriteString("\nAX Tree:\n")
@@ -382,10 +397,12 @@ type desktopDriver interface {
 	ListWindows(ctx context.Context, pid int) ([]cu.WindowInfo, error)
 	Snapshot(ctx context.Context, t cu.Target, opts cu.SnapshotOpts) (cu.WindowSnapshot, error)
 	Zoom(ctx context.Context, t cu.Target, x1, y1, x2, y2 float64) ([]byte, string, error)
+	DrawPath(ctx context.Context, t cu.Target, snap cu.WindowSnapshot, pts []cu.Point, durationMs int) (cu.ActionReceipt, error)
 	Dispatch(ctx context.Context, t cu.Target, req cu.ActionRequest) (cu.ActionReceipt, error)
 }
 
 func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint64) error, epoch uint64) (string, string, bool) {
+	defer cu.ClearOverlay()
 	ctx := o.ctx
 	history := []provider.MultimodalMessage{
 		{Role: "system", Text: systemPrompt},
@@ -395,18 +412,30 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 	var nextZoomPNG []byte
 	var nextQuery string
 	invalidStreak := 0
+	var lastActionSig string
+	repeatActionStreak := 0
 
 	for o.step < cu.DefaultMaxSteps {
 		if err := check(epoch); err != nil {
 			return takeoverOrAccess(err), err.Error(), false
+		}
+		if steered := drainSteer(o.steer); len(steered) > 0 {
+			joined := "Live user steering: " + strings.Join(steered, " | ")
+			if nextNote != "" {
+				nextNote += "\n" + joined
+			} else {
+				nextNote = joined
+			}
 		}
 		d.phase(o, "observing")
 		snapOpts := cu.SnapshotOpts{IncludeScreenshot: true}
 		if nextQuery != "" {
 			snapOpts.Query = nextQuery
 			snapOpts.MaxElements = 1000
+			snapOpts.IncludeScreenshot = false
 			nextQuery = ""
 		}
+		snapStart := time.Now()
 		snap, err := ds.Snapshot(ctx, o.target, snapOpts)
 		if err != nil {
 			// Window may have closed or switched; try re-picking a live window for the same PID once.
@@ -418,6 +447,7 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 				return "observation failed", err.Error(), false
 			}
 		}
+		snapshotMs := time.Since(snapStart).Milliseconds()
 
 		parts := []provider.ContentPart{
 			provider.TextPart(formatObservation(snap, o.scope.Goal, ds.WebHandler(), o.step+1, lastReceipt, nextNote)),
@@ -436,7 +466,9 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 		pruneHistoryImages(history, cu.DefaultSlidingImages)
 
 		d.phase(o, "planning")
+		modelStart := time.Now()
 		resp, err := o.route.complete(ctx, history)
+		modelMs := time.Since(modelStart).Milliseconds()
 		if err != nil {
 			return "model error", err.Error(), false
 		}
@@ -451,6 +483,31 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			}
 			nextNote = "Invalid JSON response: " + err.Error()
 			continue
+		}
+
+		// Detect repeated identical actions (e.g. clicking the same button on an unchanged screen).
+		if act.Action != "done" && act.Action != "blocked" && act.Action != "wait" {
+			sig := actionSignature(act)
+			if sig == lastActionSig {
+				repeatActionStreak++
+			} else {
+				lastActionSig = sig
+				repeatActionStreak = 1
+			}
+			if repeatActionStreak >= 4 {
+				return "blocked", fmt.Sprintf("Stopped after repeating identical action %q %d times without progress.", act.Action, repeatActionStreak), false
+			}
+			if repeatActionStreak >= 2 {
+				warn := fmt.Sprintf("Loop warning: you already tried this exact %q action %d times. Do not repeat it again — try a different control, coordinates, method, or return done/blocked.", act.Action, repeatActionStreak)
+				if nextNote != "" {
+					nextNote += "\n" + warn
+				} else {
+					nextNote = warn
+				}
+			}
+		} else {
+			lastActionSig = ""
+			repeatActionStreak = 0
 		}
 
 		switch act.Action {
@@ -539,9 +596,45 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 		if err := check(epoch); err != nil {
 			return takeoverOrAccess(err), err.Error(), false
 		}
+		dryRun := cu.DryRunMode()
+		if dryRun || cu.ForegroundMode() {
+			previewActionOverlay(act, snap, dryRun)
+		}
+		if dryRun {
+			if repeatActionStreak >= 2 {
+				return "verified", fmt.Sprintf("Dry-run preview completed (stopped repeating %q).", act.Action), true
+			}
+			d.phase(o, "dry-run • "+act.Action)
+			receipt := cu.ActionReceipt{
+				Tool:       act.Action,
+				Dispatched: false,
+				Effect:     "dry_run",
+				Code:       "dry_run",
+				Message:    "previewed on visual overlay without dispatching OS input",
+			}
+			lastReceipt = &receipt
+			nextNote = "Dry-run preview mode is active: your action was shown on the overlay without modifying the app, so the screen will NOT change. Do not retry the same action; either preview the next planned step or return action=\"done\" with your summary."
+			o.step++
+			select {
+			case <-ctx.Done():
+				return "stopped", "", false
+			case <-time.After(350 * time.Millisecond):
+			}
+			continue
+		}
+
 		d.phase(o, "acting • "+act.Action)
-		req := toActionRequest(act, snap)
-		receipt, err := ds.Dispatch(ctx, o.target, req)
+		dispatchStart := time.Now()
+		var receipt cu.ActionReceipt
+		if act.Action == "draw_path" {
+			receipt, err = ds.DrawPath(ctx, o.target, snap, act.Points, act.WaitMs)
+		} else {
+			req := toActionRequest(act, snap)
+			receipt, err = ds.Dispatch(ctx, o.target, req)
+		}
+		dispatchMs := time.Since(dispatchStart).Milliseconds()
+		log.Printf("computeruse step=%d action=%s snapshot_ms=%d model_ms=%d dispatch_ms=%d png_bytes=%d ax_bytes=%d dispatched=%t",
+			o.step+1, act.Action, snapshotMs, modelMs, dispatchMs, len(snap.PNG), len(snap.TreeMarkdown), receipt.Dispatched)
 		if err != nil {
 			invalidStreak++
 			lastReceipt = &receipt
@@ -579,11 +672,11 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			})
 		}
 		o.step++
-		// Brief settle time before observing the result of the action.
+		// Adaptive settle time: fast AX/token actions need less wait than navigation or typing.
 		select {
 		case <-ctx.Done():
 			return "stopped", "", false
-		case <-time.After(250 * time.Millisecond):
+		case <-time.After(settleDelay(act)):
 		}
 	}
 	return "step limit", "Reached maximum desktop step limit without finishing.", false
@@ -602,6 +695,99 @@ func takeoverOrAccess(err error) string {
 	default:
 		return "stopped"
 	}
+}
+
+func actionSignature(act modelAction) string {
+	raw, _ := json.Marshal(struct {
+		Action       string     `json:"a"`
+		ElementToken string     `json:"t,omitempty"`
+		X            float64    `json:"x,omitempty"`
+		Y            float64    `json:"y,omitempty"`
+		FromX        float64    `json:"fx,omitempty"`
+		FromY        float64    `json:"fy,omitempty"`
+		ToX          float64    `json:"tx,omitempty"`
+		ToY          float64    `json:"ty,omitempty"`
+		Points       []cu.Point `json:"pts,omitempty"`
+		Text         string     `json:"txt,omitempty"`
+		Key          string     `json:"k,omitempty"`
+		Keys         []string   `json:"ks,omitempty"`
+		Direction    string     `json:"d,omitempty"`
+		MenuPath     []string   `json:"m,omitempty"`
+		URL          string     `json:"u,omitempty"`
+		Query        string     `json:"q,omitempty"`
+		WindowID     uint64     `json:"w,omitempty"`
+	}{
+		Action:       act.Action,
+		ElementToken: strings.TrimSpace(act.ElementToken),
+		X:            act.X,
+		Y:            act.Y,
+		FromX:        act.FromX,
+		FromY:        act.FromY,
+		ToX:          act.ToX,
+		ToY:          act.ToY,
+		Points:       act.Points,
+		Text:         act.Text,
+		Key:          act.Key,
+		Keys:         act.Keys,
+		Direction:    act.Direction,
+		MenuPath:     act.MenuPath,
+		URL:          act.URL,
+		Query:        act.Query,
+		WindowID:     act.WindowID,
+	})
+	return string(raw)
+}
+
+func drainSteer(ch chan string) []string {
+	if ch == nil {
+		return nil
+	}
+	var out []string
+	for {
+		select {
+		case msg := <-ch:
+			if strings.TrimSpace(msg) != "" {
+				out = append(out, msg)
+			}
+		default:
+			return out
+		}
+	}
+}
+
+func previewActionOverlay(act modelAction, snap cu.WindowSnapshot, dryRun bool) {
+	label := act.Action
+	if dryRun {
+		label = "dry-run: " + act.Action
+	}
+	switch act.Action {
+	case "draw_path":
+		if pts, ok := cu.ScreenshotPathToScreen(act.Points, snap); ok {
+			cu.ShowPathOverlay(pts, label, dryRun)
+		}
+	case "drag":
+		if pts, ok := cu.ScreenshotPathToScreen([]cu.Point{{X: act.FromX, Y: act.FromY}, {X: act.ToX, Y: act.ToY}}, snap); ok {
+			cu.ShowPathOverlay(pts, label, dryRun)
+		}
+	default:
+		if act.X != 0 || act.Y != 0 {
+			if pt, ok := cu.ScreenshotToScreen(cu.Point{X: act.X, Y: act.Y}, snap); ok {
+				cu.ShowClickOverlay(pt, label, dryRun)
+			}
+		}
+	}
+}
+
+func settleDelay(act modelAction) time.Duration {
+	switch act.Action {
+	case "set_value", "press_key", "hotkey", "invoke_menu":
+		return 80 * time.Millisecond
+	case "click", "double_click", "right_click":
+		if strings.TrimSpace(act.ElementToken) != "" {
+			return 80 * time.Millisecond
+		}
+	}
+	return 250 * time.Millisecond
 }
 
 func firstNonEmpty(vals ...string) string {

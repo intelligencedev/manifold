@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -90,6 +91,7 @@ type operation struct {
 	pending    *effect
 	approved   bool
 	decision   chan bool
+	steer      chan string
 	session    interface{ Stop() cu.CancellationTimings }
 }
 
@@ -270,6 +272,7 @@ func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, d
 		cancel:   cancel,
 		done:     done,
 		decision: make(chan bool, 1),
+		steer:    make(chan string, 8),
 		route: routing{
 			directChat: done != nil && d.directChat,
 			model:      routes.Vision,
@@ -307,6 +310,34 @@ func (d *Desktop) Stop() {
 		if o.session != nil {
 			go o.session.Stop()
 		}
+	}
+}
+
+// Steer queues a live user instruction to be injected into the active desktop
+// operation on its next turn without aborting the run.
+func (d *Desktop) Steer(chat, message string) error {
+	if d == nil {
+		return errDesktop
+	}
+	msg := strings.TrimSpace(message)
+	if msg == "" {
+		return errors.New("steering message is empty")
+	}
+	if len(msg) > 1000 {
+		msg = msg[:1000]
+	}
+	d.mu.Lock()
+	o := d.current
+	activeChat := d.view.Chat
+	d.mu.Unlock()
+	if o == nil || o.steer == nil || (chat != "" && activeChat != "" && activeChat != chat) {
+		return errDesktop
+	}
+	select {
+	case o.steer <- msg:
+		return nil
+	default:
+		return errors.New("steering queue is full")
 	}
 }
 

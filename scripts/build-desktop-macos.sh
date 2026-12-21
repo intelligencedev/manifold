@@ -112,7 +112,23 @@ if [[ -n "$pilot_sign" ]]; then
   echo "Built $target/$app_name.app $version ($architecture)"
   exit 0
 fi
-codesign --force --sign - "$work/$app_name.app"
+sign_id="${MANIFOLD_SIGN_ID:-}"
+if [[ -z "$sign_id" ]]; then
+  detected_id="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n 1 || true)"
+  if [[ -n "$detected_id" ]]; then
+    sign_id="$detected_id"
+  else
+    sign_id="-"
+  fi
+fi
+if [[ "$sign_id" != "-" ]]; then
+  echo "Signing $app_name.app with: $sign_id"
+  codesign --force --options runtime --entitlements "$packaging/darwin/Manifold.entitlements" --sign "$sign_id" "$work/$app_name.app"
+  codesign --verify --strict --deep "$work/$app_name.app"
+else
+  echo "warning: no Apple Development identity found; ad-hoc signing (macOS TCC grants will reset on rebuild)" >&2
+  codesign --force --sign - "$work/$app_name.app"
+fi
 
 rm -rf "dist/$app_name.app"
 ditto "$work/$app_name.app" "dist/$app_name.app"

@@ -20,6 +20,7 @@ type fakeDesktopDriver struct {
 	snaps      []cu.WindowSnapshot
 	snapCalls  int
 	dispatched []cu.ActionRequest
+	drawnPaths [][]cu.Point
 	receiptFn  func(cu.ActionRequest) (cu.ActionReceipt, error)
 }
 
@@ -42,6 +43,11 @@ func (f *fakeDesktopDriver) Snapshot(_ context.Context, t cu.Target, opts cu.Sna
 
 func (f *fakeDesktopDriver) Zoom(_ context.Context, _ cu.Target, _, _, _, _ float64) ([]byte, string, error) {
 	return []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}, "image/png", nil
+}
+
+func (f *fakeDesktopDriver) DrawPath(_ context.Context, _ cu.Target, _ cu.WindowSnapshot, pts []cu.Point, _ int) (cu.ActionReceipt, error) {
+	f.drawnPaths = append(f.drawnPaths, pts)
+	return cu.ActionReceipt{Tool: "draw_path", Dispatched: true, Effect: "ok"}, nil
 }
 
 func (f *fakeDesktopDriver) Dispatch(_ context.Context, _ cu.Target, req cu.ActionRequest) (cu.ActionReceipt, error) {
@@ -116,6 +122,7 @@ func TestRunnerMultiTurnRefusalRecoveryAndIrreversibleTracking(t *testing.T) {
 		ctx:      ctx,
 		cancel:   cancel,
 		decision: make(chan bool, 1),
+		steer:    make(chan string, 8),
 		route: routing{
 			directChat: true,
 			model:      provider.OpenAICompat{BaseURL: srv.URL + "/v1", DefaultModel: "vision"},
@@ -157,6 +164,7 @@ func actionJSON(fields string) string {
 		"from_y":        0,
 		"to_x":          0,
 		"to_y":          0,
+		"points":        []cu.Point{},
 		"x1":            0,
 		"y1":            0,
 		"x2":            0,
@@ -206,6 +214,7 @@ func newTestRunnerOp(t *testing.T, baseURL string, directChat bool) (*Desktop, *
 		ctx:      ctx,
 		cancel:   cancel,
 		decision: make(chan bool, 1),
+		steer:    make(chan string, 8),
 		route: routing{
 			directChat: directChat,
 			model:      provider.OpenAICompat{BaseURL: baseURL + "/v1", DefaultModel: "vision"},
@@ -336,4 +345,69 @@ func TestFormatObservationAndHelpers(t *testing.T) {
 	require.Equal(t, "expired", takeoverOrAccess(context.DeadlineExceeded))
 	require.Equal(t, "b", firstNonEmpty("", "  ", "b", "c"))
 	require.Equal(t, "", firstNonEmpty("", " "))
+}
+
+func TestRunnerDrawPathLiveSteeringAndDryRun(t *testing.T) {
+	t.Cleanup(cu.ResetRuntimeFlags)
+
+	t.Run("draw_path and live steering", func(t *testing.T) {
+		cu.ResetRuntimeFlags()
+		srv := scriptModelServer(t, []string{
+			actionJSON(`{"action":"draw_path","points":[{"x":100,"y":100},{"x":140,"y":140},{"x":180,"y":100}]}`),
+			actionJSON(`{"action":"done","summary":"drew smile"}`),
+		})
+		d, o := newTestRunnerOp(t, srv.URL, true)
+		d.current = o
+		d.view.Chat = "chat-1"
+		require.NoError(t, d.Steer("chat-1", "make the smile bigger"))
+
+		ds := &fakeDesktopDriver{
+			snaps: []cu.WindowSnapshot{
+				{Title: "Freeform", Bounds: cu.Rect{X: 0, Y: 0, W: 800, H: 600}, ScreenshotWidth: 800, ScreenshotHeight: 600, PNG: []byte{1}},
+			},
+		}
+		status, summary, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
+		require.Equal(t, "verified", status)
+		require.True(t, verified)
+		require.Equal(t, "drew smile", summary)
+		require.Len(t, ds.drawnPaths, 1)
+		require.Len(t, ds.drawnPaths[0], 3)
+	})
+
+	t.Run("dry_run previews without dispatching", func(t *testing.T) {
+		cu.ApplyRuntimeFlags(cu.Settings{DryRun: true})
+		defer cu.ResetRuntimeFlags()
+		srv := scriptModelServer(t, []string{
+			actionJSON(`{"action":"click","x":120,"y":80}`),
+			actionJSON(`{"action":"done","summary":"dry run complete"}`),
+		})
+		d, o := newTestRunnerOp(t, srv.URL, true)
+		ds := &fakeDesktopDriver{
+			snaps: []cu.WindowSnapshot{
+				{Title: "Calculator", Bounds: cu.Rect{X: 0, Y: 0, W: 400, H: 500}, ScreenshotWidth: 400, ScreenshotHeight: 500, PNG: []byte{1}},
+			},
+		}
+		status, summary, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
+		require.Equal(t, "verified", status)
+		require.True(t, verified)
+		require.Equal(t, "dry run complete", summary)
+		require.Empty(t, ds.dispatched, "dry run must not dispatch OS actions")
+	})
+
+	t.Run("repeated identical action stops cleanly as blocked", func(t *testing.T) {
+		cu.ResetRuntimeFlags()
+		sameClick := actionJSON(`{"action":"click","x":120,"y":80}`)
+		srv := scriptModelServer(t, []string{sameClick, sameClick, sameClick, sameClick})
+		d, o := newTestRunnerOp(t, srv.URL, true)
+		ds := &fakeDesktopDriver{
+			snaps: []cu.WindowSnapshot{
+				{Title: "Calculator", Bounds: cu.Rect{X: 0, Y: 0, W: 400, H: 500}, ScreenshotWidth: 400, ScreenshotHeight: 500, PNG: []byte{1}},
+			},
+		}
+		status, summary, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
+		require.Equal(t, "blocked", status)
+		require.False(t, verified)
+		require.Contains(t, summary, "repeating identical action")
+		require.Len(t, ds.dispatched, 3)
+	})
 }

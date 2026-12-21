@@ -361,7 +361,11 @@ func (h *host) connect(backendURL, accessToken string) error {
 				}
 			}
 		}
-		h.app.RegisterService(application.NewService(desktop.NewComputerUse(h.pilot)))
+		cuService := desktop.NewComputerUse(h.pilot)
+		if dir, e := profile.Directory(); e == nil {
+			cuService.SetSettingsPath(filepath.Join(dir, computeruse.SettingsFileName), h.pilotEnabled)
+		}
+		h.app.RegisterService(application.NewService(cuService))
 		h.app.RegisterService(application.NewService(h.backend.ChatTerminals()))
 		h.app.RegisterService(application.NewService(desktop.NewDiagnostics(h.app, h.backend.LocalDiagnostics())))
 	}

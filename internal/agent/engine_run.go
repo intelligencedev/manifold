@@ -30,6 +30,7 @@ func (template *Engine) invoke(ctx context.Context, userInput string, history []
 	e.Tools = tools.ForRun(template.Tools)
 	e.toolErrorStreaks = nil
 	e.toolRepeatStreaks = nil
+	e.toolArgStreaks = nil
 	e.ledgers = nil
 	e.toolErrorMu = &sync.Mutex{}
 	e.toolCallSeq = 0

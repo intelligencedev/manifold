@@ -1711,6 +1711,13 @@
         <ChromePreferences v-if="appHost === 'desktop'" @saved="executionSaved" />
       </div>
 
+      <div
+        v-if="activeSection === 'computerUse' && appHost === 'desktop'"
+        class="space-y-8"
+      >
+        <ComputerUseSettingsPanel />
+      </div>
+
       <!-- Integrations -->
       <template v-if="activeSection === 'integrations'">
         <fieldset class="space-y-4">
@@ -1790,6 +1797,7 @@ import ExecutionPolicyEditor from "@/components/settings/ExecutionPolicyEditor.v
 import ChromePreferences from "@/components/settings/ChromePreferences.vue";
 import ChromeConnection from "@/components/settings/ChromeConnection.vue";
 import BrowserSettingsPanel from "@/components/settings/BrowserSettingsPanel.vue";
+import ComputerUseSettingsPanel from "@/components/settings/ComputerUseSettingsPanel.vue";
 import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
 import EmbeddingSettings from "@/components/settings/EmbeddingSettings.vue";
@@ -2151,6 +2159,7 @@ type SectionKey =
   | "databases"
   | "runtime"
   | "browser"
+  | "computerUse"
   | "decisions"
   | "integrations"
   | "mcp"
@@ -2176,6 +2185,9 @@ const sections: { key: SectionKey; label: string }[] = [
   ...(appHost === "desktop" ? [] : [{ key: "databases" as const, label: "Databases" }]),
   { key: "runtime", label: "Runtime & Tools" },
   { key: "browser", label: "Browser" },
+  ...(appHost === "desktop"
+    ? [{ key: "computerUse" as const, label: "Computer Use" }]
+    : []),
   { key: "decisions", label: "Decisions" },
   { key: "integrations", label: "Integrations" },
   { key: "mcp", label: "MCP Servers" },
@@ -2401,7 +2413,7 @@ const matchingSections = computed(() => {
 const sectionGroups: { label: string; keys: SectionKey[] }[] = [
   { label: "Application", keys: ["general", "workspace", "secrets"] },
   { label: "Models and memory", keys: ["llm", "memory", "prompts", "summarization", "lexminify", "embeddings", "decisions"] },
-  { label: "Connections", keys: ["browser", "web", "integrations", "mcp"] },
+  { label: "Connections", keys: ["browser", "computerUse", "web", "integrations", "mcp"] },
   { label: "System", keys: ["runtime", "timeouts", "diagnostics", "observability", "databases"] },
 ];
 const visibleGroups = computed(() => sectionGroups.map(({ label, keys }) => ({

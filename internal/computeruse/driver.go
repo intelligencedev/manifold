@@ -269,9 +269,10 @@ func OpenDriver(ctx context.Context, sup *procsup.Supervisor, l Lease, check fun
 	return s, nil
 }
 
-// Stop removes any session-scoped virtual display and terminates the underlying
-// MCP transport and driver child process.
+// Stop removes any session-scoped virtual display, clears visual overlays, and
+// terminates the underlying MCP transport and driver child process.
 func (s *DriverSession) Stop() CancellationTimings {
+	ClearOverlay()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	_ = s.RemoveVirtualDisplay(ctx)
@@ -760,6 +761,30 @@ func (s *DriverSession) Zoom(ctx context.Context, t Target, x1, y1, x2, y2 float
 	return nil, "", errors.New("computeruse: zoom returned no image")
 }
 
+// DrawPath executes a continuous multi-point freehand stroke in window-local
+// screenshot coordinates using native macOS CGEvents. It raises the target
+// window first so Metal/PencilKit canvases receive the drag sequence.
+func (s *DriverSession) DrawPath(ctx context.Context, t Target, snap WindowSnapshot, pts []Point, durationMs int) (ActionReceipt, error) {
+	if deniedBundle(t.Bundle) || t.PID <= 0 || t.Window == 0 || (!AllowSelfMode() && t.PID == os.Getpid()) {
+		return ActionReceipt{Tool: "draw_path", Code: "denied"}, ErrPrivacyDenied
+	}
+	screenPts, ok := ScreenshotPathToScreen(pts, snap)
+	if !ok {
+		return ActionReceipt{Tool: "draw_path", Code: "invalid_action", Message: "draw_path requires at least 2 points and valid window bounds"}, errors.New("draw_path requires at least 2 points and valid window bounds")
+	}
+	_ = s.BringToFront(ctx, t)
+	ShowPathOverlay(screenPts, "draw_path", false)
+	if err := DrawScreenPath(ctx, screenPts, durationMs); err != nil {
+		return ActionReceipt{Tool: "draw_path", Code: "dispatch_error", Message: err.Error()}, err
+	}
+	return ActionReceipt{
+		Tool:       "draw_path",
+		Dispatched: true,
+		Effect:     "ok",
+		Message:    fmt.Sprintf("drew %d-point stroke", len(screenPts)),
+	}, nil
+}
+
 // Dispatch executes one validated background action via cua-driver 0.76.8 and returns
 // its structured receipt without treating refusals as dispatched side effects.
 func (s *DriverSession) Dispatch(ctx context.Context, t Target, req ActionRequest) (ActionReceipt, error) {
@@ -991,7 +1016,11 @@ func (s *DriverSession) buildDriverCall(t Target, req ActionRequest) (string, ma
 		if len(req.Modifiers) > 0 {
 			args["modifier"] = req.Modifiers
 		}
-		args["delivery_mode"] = "background"
+		if s.foreground {
+			args["delivery_mode"] = "foreground"
+		} else {
+			args["delivery_mode"] = "background"
+		}
 		addRevision()
 		return "drag", args, nil
 

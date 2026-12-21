@@ -3,10 +3,12 @@ package main
 import (
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"manifold/internal/computeruse"
 	"manifold/internal/desktop"
+	"manifold/internal/profile"
 )
 
 // configureDesktopRuntime prepares the process environment before the embedded
@@ -17,8 +19,35 @@ import (
 // MCP servers themselves are configured in the Settings UI and stored in the
 // encrypted database; there is no config file to discover.
 func configureDesktopRuntime() (bool, error) {
-	// Capture the host-only opt-in before removing it from child environments.
-	pilotEnabled := computeruse.FeatureEnabled()
+	// Capture host-only computer-use opt-in flags before removing them from child environments.
+	envFlags := computeruse.Settings{
+		Enabled:        computeruse.FeatureEnabled(),
+		Foreground:     computeruse.ForegroundMode(),
+		VirtualDisplay: computeruse.VirtualDisplayMode(),
+		AllowSelf:      computeruse.AllowSelfMode(),
+		DryRun:         computeruse.DryRunMode(),
+	}
+	var saved computeruse.Settings
+	if dir, err := profile.Directory(); err == nil {
+		if loaded, loadErr := computeruse.LoadSettings(filepath.Join(dir, computeruse.SettingsFileName)); loadErr == nil {
+			saved = loaded
+		} else {
+			log.Printf("load computer-use settings: %v", loadErr)
+		}
+	}
+	effective := computeruse.Settings{
+		Enabled:        saved.Enabled || envFlags.Enabled,
+		Foreground:     saved.Foreground || envFlags.Foreground,
+		VirtualDisplay: saved.VirtualDisplay || envFlags.VirtualDisplay,
+		AllowSelf:      saved.AllowSelf || envFlags.AllowSelf,
+		DryRun:         saved.DryRun || envFlags.DryRun,
+	}
+	effective, conflict := computeruse.ResolveSettingsConflict(effective)
+	if conflict != "" {
+		log.Printf("computer-use flag conflict: %s", conflict)
+	}
+	computeruse.ApplyRuntimeFlags(effective)
+	pilotEnabled := effective.Enabled
 	// SDK clients read environment defaults internally, even with explicit
 	// options. Start with only platform discovery data, before opening the
 	// WebView, running a login shell or creating background clients. Child

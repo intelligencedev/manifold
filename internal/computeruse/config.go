@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,6 +29,10 @@ const EnvComputerUseVirtualDisplay = "MANIFOLD_COMPUTER_USE_VIRTUAL_DISPLAY"
 // PID) when set strictly to "1". Off by default.
 const EnvComputerUseAllowSelf = "MANIFOLD_COMPUTER_USE_ALLOW_SELF"
 
+// EnvComputerUseDryRun enables visual dry-run preview mode (shows click/path
+// overlays without dispatching mutating OS input) when set strictly to "1".
+const EnvComputerUseDryRun = "MANIFOLD_COMPUTER_USE_DRY_RUN"
+
 // Operational budgets and limits for native computer use.
 const (
 	StoppingBudget           = 100 * time.Millisecond
@@ -35,13 +40,13 @@ const (
 	DefaultMaxElements       = 500
 	DefaultMaxNodes          = 4096
 	DefaultAXTimeoutMs       = 3000
-	DefaultMaxImageDimension = 1440
+	DefaultMaxImageDimension = 1280
 	DefaultObserveTimeout    = 5 * time.Second
 	DefaultMaxSteps          = 45
 	DefaultOperationTimeout  = 5 * time.Minute
 	DefaultApprovalExpiry    = 60 * time.Second
 	DefaultMaxFrameBytes     = 24 << 20 // 24 MiB per JSON-RPC frame (accommodates screenshots + AX trees)
-	DefaultSlidingImages     = 3
+	DefaultSlidingImages     = 2
 )
 
 // Pinned release metadata for the unmodified cua-driver 0.76.8 binary on macOS.
@@ -62,24 +67,77 @@ const (
 	ModeHybrid            Mode = "hybrid"
 )
 
+var (
+	runtimeForeground     atomic.Pointer[bool]
+	runtimeVirtualDisplay atomic.Pointer[bool]
+	runtimeAllowSelf      atomic.Pointer[bool]
+	runtimeDryRun         atomic.Pointer[bool]
+)
+
 // FeatureEnabled reports whether MANIFOLD_FEATURE_COMPUTER_USE is explicitly "1".
 func FeatureEnabled() bool {
 	return os.Getenv(EnvFeatureComputerUse) == "1"
 }
 
-// ForegroundMode reports whether MANIFOLD_COMPUTER_USE_FOREGROUND is explicitly "1".
+// ForegroundMode reports whether opt-in foreground watch mode is active
+// (via Settings override or MANIFOLD_COMPUTER_USE_FOREGROUND=1).
 func ForegroundMode() bool {
+	if p := runtimeForeground.Load(); p != nil {
+		return *p
+	}
 	return os.Getenv(EnvComputerUseForeground) == "1"
 }
 
-// VirtualDisplayMode reports whether MANIFOLD_COMPUTER_USE_VIRTUAL_DISPLAY is explicitly "1".
+// VirtualDisplayMode reports whether session-scoped virtual display isolation
+// is active (via Settings override or MANIFOLD_COMPUTER_USE_VIRTUAL_DISPLAY=1).
 func VirtualDisplayMode() bool {
+	if p := runtimeVirtualDisplay.Load(); p != nil {
+		return *p
+	}
 	return os.Getenv(EnvComputerUseVirtualDisplay) == "1"
 }
 
-// AllowSelfMode reports whether MANIFOLD_COMPUTER_USE_ALLOW_SELF is explicitly "1".
+// AllowSelfMode reports whether self-control is active
+// (via Settings override or MANIFOLD_COMPUTER_USE_ALLOW_SELF=1).
 func AllowSelfMode() bool {
+	if p := runtimeAllowSelf.Load(); p != nil {
+		return *p
+	}
 	return os.Getenv(EnvComputerUseAllowSelf) == "1"
+}
+
+// DryRunMode reports whether visual dry-run preview mode is active
+// (via Settings override or MANIFOLD_COMPUTER_USE_DRY_RUN=1).
+func DryRunMode() bool {
+	if p := runtimeDryRun.Load(); p != nil {
+		return *p
+	}
+	return os.Getenv(EnvComputerUseDryRun) == "1"
+}
+
+// ApplyRuntimeFlags updates the in-process runtime flag overrides for new
+// desktop operations (Foreground, VirtualDisplay, AllowSelf, and DryRun).
+func ApplyRuntimeFlags(s Settings) {
+	fg := s.Foreground
+	vd := s.VirtualDisplay
+	if fg && vd {
+		// Foreground watch mode takes precedence when both are set.
+		vd = false
+	}
+	self := s.AllowSelf
+	dry := s.DryRun
+	runtimeForeground.Store(&fg)
+	runtimeVirtualDisplay.Store(&vd)
+	runtimeAllowSelf.Store(&self)
+	runtimeDryRun.Store(&dry)
+}
+
+// ResetRuntimeFlags clears in-process overrides so flags fall back to env vars.
+func ResetRuntimeFlags() {
+	runtimeForeground.Store(nil)
+	runtimeVirtualDisplay.Store(nil)
+	runtimeAllowSelf.Store(nil)
+	runtimeDryRun.Store(nil)
 }
 
 // DriverTrustConfig pins the helper binary location and integrity requirements.

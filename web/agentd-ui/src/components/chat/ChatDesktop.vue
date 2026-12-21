@@ -9,6 +9,8 @@ const state = ref<Awaited<ReturnType<typeof ComputerUse.Status>>>();
 const error = ref("");
 const busy = ref(false);
 const request = ref("");
+const steerText = ref("");
+const steerNotice = ref("");
 const now = ref(Date.now());
 
 const remaining = computed(() =>
@@ -47,6 +49,20 @@ function startDesktop() {
       true,
     ),
   );
+}
+
+async function sendSteer() {
+  const text = steerText.value.trim();
+  if (!text || busy.value) return;
+  steerNotice.value = "";
+  error.value = "";
+  try {
+    await ComputerUse.Steer(props.chat, text);
+    steerText.value = "";
+    steerNotice.value = "Queued for next step.";
+  } catch {
+    error.value = "Could not queue steering instruction.";
+  }
 }
 
 async function refresh() {
@@ -173,6 +189,21 @@ onUnmounted(() => {
             >Deny</AppButton
           >
         </div>
+        <form class="flex gap-2" @submit.prevent="sendSteer">
+          <input
+            v-model="steerText"
+            type="text"
+            aria-label="Steer active desktop task"
+            class="min-w-0 flex-1 rounded border border-border bg-surface px-2 py-1 text-xs"
+            placeholder="Steer active task without stopping…"
+          />
+          <AppButton size="xs" type="submit" :disabled="busy || !steerText.trim()"
+            >Steer</AppButton
+          >
+        </form>
+        <p v-if="steerNotice" role="status" class="text-xs text-muted-foreground">
+          {{ steerNotice }}
+        </p>
         <AppButton size="sm" @click="ComputerUse.Stop()"
           >Stop · ⌃⌥⌘ Esc</AppButton
         >

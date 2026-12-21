@@ -214,6 +214,7 @@ type Engine struct {
 
 	toolErrorStreaks  map[string]int
 	toolRepeatStreaks map[string]int
+	toolArgStreaks    map[string]int
 	// toolErrorMu is a pointer (not a value) so Engine remains copyable by
 	// value; internal/agentd.cloneEngine shallow-copies *Engine per run, and
 	// an embedded sync.Mutex value would trip go vet's copylocks check there.

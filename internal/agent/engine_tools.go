@@ -72,6 +72,7 @@ func (e *Engine) nextToolCallID() string {
 const (
 	defaultMaxRepeatedToolErrors = 6
 	defaultRepeatedCallNudge     = 3
+	defaultRepeatedArgsNudge     = 4
 )
 
 func (e *Engine) repeatedToolErrorLimit() int {
@@ -129,13 +130,15 @@ func (e *Engine) recordToolOutcome(tc llm.ToolCall, content string) error {
 }
 
 // recordRepeatedToolResult counts identical non-error (tool, args, result)
-// invocations and returns a steering note once the streak reaches
-// defaultRepeatedCallNudge so the model can break out and continue the task.
+// invocations (nudging at defaultRepeatedCallNudge) as well as identical
+// (tool, args) calls whose output varies slightly such as image descriptions
+// or timestamped screenshots (nudging at defaultRepeatedArgsNudge).
 func (e *Engine) recordRepeatedToolResult(tc llm.ToolCall, content string) string {
 	if isToolErrorPayload(content) {
 		return ""
 	}
-	sig := tc.Name + "\x00" + string(tc.Args) + "\x00" + content
+	argSig := tc.Name + "\x00" + string(tc.Args)
+	fullSig := argSig + "\x00" + content
 	if e.toolErrorMu == nil {
 		e.toolErrorMu = &sync.Mutex{}
 	}
@@ -144,15 +147,26 @@ func (e *Engine) recordRepeatedToolResult(tc llm.ToolCall, content string) strin
 	if e.toolRepeatStreaks == nil {
 		e.toolRepeatStreaks = make(map[string]int)
 	}
-	e.toolRepeatStreaks[sig]++
-	count := e.toolRepeatStreaks[sig]
-	if count < defaultRepeatedCallNudge {
-		return ""
+	if e.toolArgStreaks == nil {
+		e.toolArgStreaks = make(map[string]int)
 	}
-	return fmt.Sprintf(
-		"Loop detected: you called %s with the exact same arguments %d times and received the identical result each time. Do not repeat this call again. Use the information you already have, change your approach or tool, or provide your final answer.",
-		tc.Name, count,
-	)
+	e.toolRepeatStreaks[fullSig]++
+	e.toolArgStreaks[argSig]++
+	fullCount := e.toolRepeatStreaks[fullSig]
+	argCount := e.toolArgStreaks[argSig]
+	if fullCount >= defaultRepeatedCallNudge {
+		return fmt.Sprintf(
+			"Loop detected: you called %s with the exact same arguments %d times and received the identical result each time. Do not repeat this call again. Use the information you already have, change your approach or tool, or provide your final answer.",
+			tc.Name, fullCount,
+		)
+	}
+	if argCount >= defaultRepeatedArgsNudge {
+		return fmt.Sprintf(
+			"Loop detected: you called %s with the exact same arguments %d times. Do not repeat this call again. Use the information you already received, change your approach or tool, or provide your final answer.",
+			tc.Name, argCount,
+		)
+	}
+	return ""
 }
 
 // dispatchToolsAtStep executes a batch of tool calls, appending their tool

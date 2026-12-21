@@ -97,8 +97,17 @@ func TestRecordRepeatedToolResultNudgesAtThreshold(t *testing.T) {
 	require.Contains(t, note, "terminal")
 	require.Contains(t, note, "3 times")
 
-	// Changing output does not trigger the nudge.
-	require.Empty(t, e.recordRepeatedToolResult(tc, `{"ok":true,"exit_code":0,"stdout":"a.txt\n"}`))
+	// Changing output does not trigger the identical-result nudge on call 4 until args threshold is hit.
+	e2 := &Engine{}
+	imgCall := llm.ToolCall{Name: "describe_image", Args: []byte(`{"path":"shot.png"}`)}
+	require.Empty(t, e2.recordRepeatedToolResult(imgCall, `{"description":"v1"}`))
+	require.Empty(t, e2.recordRepeatedToolResult(imgCall, `{"description":"v2"}`))
+	require.Empty(t, e2.recordRepeatedToolResult(imgCall, `{"description":"v3"}`))
+	argNote := e2.recordRepeatedToolResult(imgCall, `{"description":"v4"}`)
+	require.Contains(t, argNote, "Loop detected")
+	require.Contains(t, argNote, "describe_image")
+	require.Contains(t, argNote, "4 times")
+
 	// Error payloads are handled by recordToolOutcome, not the success nudge.
 	require.Empty(t, e.recordRepeatedToolResult(tc, `{"error":"boom"}`))
 }

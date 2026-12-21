@@ -4,8 +4,8 @@ import type {
   AgentTraceEntry,
   ChatMessage,
   ChatSessionMeta,
-  SpecialistActivityEntry,
-  SpecialistActivityRecord,
+  AgentActivityEntry,
+  AgentActivityRecord,
   ChatLLMRequestContext,
   ChatLLMRequestSummary,
 } from "@/types/chat";
@@ -95,7 +95,7 @@ export async function updateChatSessionCommandPolicyAllowAll(
 
 export async function updateChatSessionActiveTarget(
   id: string,
-  target: { activeSpecialist: string; activeTeam: string },
+  target: { activeAgent: string; activeTeam: string },
 ): Promise<ChatSessionMeta> {
   const { data } = await apiClient.patch<ChatSessionMeta>(
     `/chat/sessions/${encodeURIComponent(id)}`,
@@ -135,7 +135,7 @@ export interface ChatCompactResult {
 }
 
 export type CompactChatSessionOptions = {
-  specialist?: string;
+  agent?: string;
   team?: string;
 };
 
@@ -144,9 +144,9 @@ export async function compactChatSession(
   options: CompactChatSessionOptions = {},
 ): Promise<ChatCompactResult> {
   const params: Record<string, string> = {};
-  const specialist = (options.specialist || "").trim();
+  const agent = (options.agent || "").trim();
   const team = (options.team || "").trim();
-  if (specialist) params.specialist = specialist;
+  if (agent) params.agent = agent;
   if (team) params.team = team;
   const { data } = await apiClient.post<ChatCompactResult>(
     `/chat/sessions/${encodeURIComponent(sessionId)}/compact`,
@@ -209,7 +209,7 @@ export async function fetchLLMRequestContext(
 export async function fetchChatActivities(
   sessionId: string,
 ): Promise<AgentThread[]> {
-  const { data } = await apiClient.get<SpecialistActivityRecord[]>(
+  const { data } = await apiClient.get<AgentActivityRecord[]>(
     `/chat/sessions/${encodeURIComponent(sessionId)}/activities`,
   );
   return (data || [])
@@ -279,7 +279,7 @@ export async function answerChatInputRequest(
 }
 
 function mapActivityRecordToThread(
-  record: SpecialistActivityRecord,
+  record: AgentActivityRecord,
 ): AgentThread {
   return {
     callId: record.callId,
@@ -300,7 +300,7 @@ function mapActivityRecordToThread(
   };
 }
 
-function mapActivityEntry(entry: SpecialistActivityEntry): AgentTraceEntry {
+function mapActivityEntry(entry: AgentActivityEntry): AgentTraceEntry {
   const kind =
     entry.type === "error"
       ? "error"

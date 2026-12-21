@@ -28,7 +28,7 @@ cannot pass the integration gate. Do not use a personal browser profile.
 
 ### Private adapter coverage
 
-Run `make test-adapters` to measure the durable, fleet, MCP, specialist and
+Run `make test-adapters` to measure the durable, fleet, MCP, agent and
 team handlers through both their unit tests and the private router. Each
 package must cover at least 80% of statements. The final table combines
 test binaries and counts each statement once. The percentages printed by

@@ -83,7 +83,7 @@ func TestAppendDiscoveryCatalog_OmitsBlockWhenEverythingIsLoaded(t *testing.T) {
 	}
 }
 
-// Specialists carry a catalog baked into their stored system prompt, and the
+// Agents carry a catalog baked into their stored system prompt, and the
 // engine builders layer one on too. Without idempotency that agent would ship
 // the block twice on every request.
 func TestAppendDiscoveryCatalog_DoesNotAppendTwice(t *testing.T) {

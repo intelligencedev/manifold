@@ -42,7 +42,7 @@ func TestExperimentSpecExecutionRoundTrip(t *testing.T) {
 		DatasetID: "dataset-1",
 		Variants:  []Variant{{ID: "variant-1", PromptVersionID: "prompt-1"}},
 		Execution: &ExecutionConfig{
-			SpecialistName: "researcher",
+			AgentName: "researcher",
 		},
 	}
 
@@ -52,18 +52,18 @@ func TestExperimentSpecExecutionRoundTrip(t *testing.T) {
 	var decoded ExperimentSpec
 	require.NoError(t, json.Unmarshal(data, &decoded))
 	require.NotNil(t, decoded.Execution)
-	require.Equal(t, "researcher", decoded.Execution.SpecialistName)
+	require.Equal(t, "researcher", decoded.Execution.AgentName)
 }
 
 func TestExecutionConfigNormalizeAndClone(t *testing.T) {
 	t.Parallel()
 
 	require.Nil(t, NormalizeExecution(nil))
-	require.Nil(t, NormalizeExecution(&ExecutionConfig{SpecialistName: "  "}))
+	require.Nil(t, NormalizeExecution(&ExecutionConfig{AgentName: "  "}))
 
-	normalized := NormalizeExecution(&ExecutionConfig{SpecialistName: "  researcher  "})
+	normalized := NormalizeExecution(&ExecutionConfig{AgentName: "  researcher  "})
 	require.NotNil(t, normalized)
-	require.Equal(t, "researcher", normalized.SpecialistName)
+	require.Equal(t, "researcher", normalized.AgentName)
 
 	clone := CloneExecution(normalized)
 	require.NotSame(t, normalized, clone)

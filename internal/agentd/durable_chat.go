@@ -21,8 +21,8 @@ type durableChatTaskParams struct {
 }
 
 type durableChatTargetPayload struct {
-	Specialist string `json:"specialist,omitempty"`
-	Team       string `json:"team,omitempty"`
+	Agent string `json:"agent,omitempty"`
+	Team  string `json:"team,omitempty"`
 }
 
 type durableChatPreparedRun struct {

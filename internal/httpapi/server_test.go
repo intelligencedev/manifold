@@ -47,7 +47,7 @@ func TestPlaygroundRoutes(t *testing.T) {
 	check("POST", "prompts/p/versions", "{", 400, "")
 	check("PUT", "datasets/d", "{", 400, "")
 	check("PUT", "datasets/missing", `{"dataset":{"name":"changed"}}`, 404, "not found")
-	check("POST", "experiments", `{"execution":{"specialistName":"unavailable"}}`, 503, "unavailable")
+	check("POST", "experiments", `{"execution":{"agentName":"unavailable"}}`, 503, "unavailable")
 	check("POST", "prompts", `{"id":"p","name":"example"}`, 201, "example")
 	check("GET", "prompts", "", 200, "example")
 	check("POST", "prompts", `{"name":"generated"}`, 201, "generated")
@@ -75,8 +75,8 @@ func TestPlaygroundRoutes(t *testing.T) {
 func TestStatusFromError(t *testing.T) {
 	t.Parallel()
 	for err, want := range map[error]int{
-		registry.ErrPromptExists: 409, playground.ErrSpecialistNotFound: 404,
-		playground.ErrSpecialistPaused: 400, playground.ErrSpecialistRunnerUnavailable: 503,
+		registry.ErrPromptExists: 409, playground.ErrAgentNotFound: 404,
+		playground.ErrAgentPaused: 400, playground.ErrAgentRunnerUnavailable: 503,
 		playground.ErrActiveRun: 500,
 	} {
 		require.Equal(t, want, statusFromError(err))

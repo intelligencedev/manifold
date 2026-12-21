@@ -34,8 +34,8 @@ vi.mock("@/api/client", () => ({
   }),
   updateAgentdSettings: vi.fn(),
   fetchPromptPreview: vi.fn(),
-  listSpecialists: vi.fn().mockResolvedValue([]),
-  listSpecialistDefaults: vi.fn().mockResolvedValue({
+  listAgents: vi.fn().mockResolvedValue([]),
+  listAgentDefaults: vi.fn().mockResolvedValue({
     openai: { baseURL: "https://api.openai.com/v1" },
     anthropic: { baseURL: "https://api.anthropic.com" },
   }),
@@ -238,7 +238,7 @@ describe("SettingsView", () => {
     expect(wrapper.findAll("#summary-url")).toHaveLength(1);
   });
 
-  it("offers the specialist provider list and a secret picker for summarization", async () => {
+  it("offers the agent provider list and a secret picker for summarization", async () => {
     const wrapper = mount(SettingsView);
     await flushPromises();
 

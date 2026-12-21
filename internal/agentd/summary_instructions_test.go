@@ -27,7 +27,7 @@ func TestSavedSummaryInstructionsReachNextCompaction(t *testing.T) {
 	a := &app{cfg: cfg}
 	store := databases.NewSQLiteChatStore(openAgentdTestSQLite(t))
 	provider := &recordingProvider{resp: llm.Message{Role: "assistant", Content: "condensed handoff"}}
-	require.NoError(t, a.initChatMemory(cfg, databases.Manager{Chat: store, SpecialistActivity: databases.NewMemorySpecialistActivityStore(), LLMRequests: databases.NewMemoryLLMRequestStore(store)}, provider, "test"))
+	require.NoError(t, a.initChatMemory(cfg, databases.Manager{Chat: store, AgentActivity: databases.NewMemoryAgentActivityStore(), LLMRequests: databases.NewMemoryLLMRequestStore(store)}, provider, "test"))
 	session, err := store.CreateSession(ctx, nil, "summary instructions")
 	require.NoError(t, err)
 	manager := a.chatMemory

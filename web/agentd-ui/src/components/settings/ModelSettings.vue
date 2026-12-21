@@ -116,7 +116,7 @@ async function disconnect() {
       </button>
     </div>
     <p class="text-xs text-subtle-foreground">
-      Changing the primary model updates chat after verification. Specialists
+      Changing the primary model updates chat after verification. Agents
       can use their own providers. Image descriptions use the calling model by
       default.
     </p>

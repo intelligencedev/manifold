@@ -34,10 +34,10 @@ type RunRequest struct {
 	ZeroMemEnabled        *bool  `json:"zero_mem_enabled,omitempty"`
 }
 
-// DispatchTarget identifies an optional specialist or team target.
+// DispatchTarget identifies an optional agent or team target.
 type DispatchTarget struct {
-	SpecialistName string
-	TeamName       string
+	AgentName string
+	TeamName  string
 }
 
 func (req *RunRequest) UnmarshalJSON(data []byte) error {

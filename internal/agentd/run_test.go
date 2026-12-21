@@ -3,8 +3,8 @@ package agentd
 import (
 	"testing"
 
+	"manifold/internal/agents"
 	"manifold/internal/config"
-	"manifold/internal/specialists"
 )
 
 func TestResolveEvolvingMemoryLLMUsesModelOverrideAndInstructions(t *testing.T) {
@@ -45,16 +45,16 @@ func TestResolveEvolvingMemoryLLMUsesModelOverrideAndInstructions(t *testing.T) 
 	}
 }
 
-func TestResolveMemorySpecialistJobMissingSpecialistErrors(t *testing.T) {
-	_, err := resolveMemorySpecialistJob("missing-specialist", "override", nil)
+func TestResolveMemoryAgentJobMissingAgentErrors(t *testing.T) {
+	_, err := resolveMemoryAgentJob("missing-agent", "override", nil)
 	if err != nil {
-		// nil registry is treated as "no specialist available" without error;
-		// missing specialist only errors when a registry is present.
+		// nil registry is treated as "no agent available" without error;
+		// missing agent only errors when a registry is present.
 		t.Fatalf("expected nil error with nil registry, got %v", err)
 	}
 }
 
-func TestResolveMemorySpecialistJobInstructionOverridesSpecialistSystem(t *testing.T) {
+func TestResolveMemoryAgentJobInstructionOverridesAgentSystem(t *testing.T) {
 	base := config.LLMClientConfig{
 		Provider: "openai",
 		OpenAI: config.OpenAIConfig{
@@ -63,40 +63,40 @@ func TestResolveMemorySpecialistJobInstructionOverridesSpecialistSystem(t *testi
 			Model:   "base-model",
 		},
 	}
-	reg := specialists.NewRegistry(base, []config.SpecialistConfig{{
+	reg := agents.NewRegistry(base, []config.AgentConfig{{
 		Name:   "mem-worker",
-		System: "specialist system text",
-		Model:  "specialist-model",
+		System: "agent system text",
+		Model:  "agent-model",
 	}}, nil, nil)
 
-	job, err := resolveMemorySpecialistJob("mem-worker", "memory system override", reg)
+	job, err := resolveMemoryAgentJob("mem-worker", "memory system override", reg)
 	if err != nil {
-		t.Fatalf("resolveMemorySpecialistJob() error: %v", err)
+		t.Fatalf("resolveMemoryAgentJob() error: %v", err)
 	}
-	if job.Model != "specialist-model" {
-		t.Fatalf("expected specialist model, got %q", job.Model)
+	if job.Model != "agent-model" {
+		t.Fatalf("expected agent model, got %q", job.Model)
 	}
 	if job.SystemPrompt != "memory system override" {
 		t.Fatalf("expected memory instructions to win, got %q", job.SystemPrompt)
 	}
 
-	job, err = resolveMemorySpecialistJob("mem-worker", "", reg)
+	job, err = resolveMemoryAgentJob("mem-worker", "", reg)
 	if err != nil {
-		t.Fatalf("resolveMemorySpecialistJob() error: %v", err)
+		t.Fatalf("resolveMemoryAgentJob() error: %v", err)
 	}
-	if job.SystemPrompt != "specialist system text" {
-		t.Fatalf("expected specialist system when no override, got %q", job.SystemPrompt)
+	if job.SystemPrompt != "agent system text" {
+		t.Fatalf("expected agent system when no override, got %q", job.SystemPrompt)
 	}
 
-	if _, err := resolveMemorySpecialistJob("nope", "", reg); err == nil {
-		t.Fatal("expected missing specialist error")
+	if _, err := resolveMemoryAgentJob("nope", "", reg); err == nil {
+		t.Fatal("expected missing agent error")
 	}
 }
 
 // The orchestrator is the default memory assignment but has no registry entry,
 // so it must resolve to the primary llm_client instead of erroring, and it must
 // not donate its agent system prompt to the memory job.
-func TestResolveMemorySpecialistJobOrchestratorUsesPrimaryClient(t *testing.T) {
+func TestResolveMemoryAgentJobOrchestratorUsesPrimaryClient(t *testing.T) {
 	t.Parallel()
 
 	base := config.LLMClientConfig{
@@ -107,28 +107,28 @@ func TestResolveMemorySpecialistJobOrchestratorUsesPrimaryClient(t *testing.T) {
 			Model:   "base-model",
 		},
 	}
-	reg := specialists.NewRegistry(base, []config.SpecialistConfig{{
+	reg := agents.NewRegistry(base, []config.AgentConfig{{
 		Name:   "mem-worker",
-		System: "specialist system text",
-		Model:  "specialist-model",
+		System: "agent system text",
+		Model:  "agent-model",
 	}}, nil, nil)
 
-	for _, name := range []string{config.DefaultMemorySpecialist, "Orchestrator", "  orchestrator  ", ""} {
-		job, err := resolveMemorySpecialistJob(name, "", reg)
+	for _, name := range []string{config.DefaultMemoryAgent, "Orchestrator", "  orchestrator  ", ""} {
+		job, err := resolveMemoryAgentJob(name, "", reg)
 		if err != nil {
-			t.Fatalf("resolveMemorySpecialistJob(%q) error: %v", name, err)
+			t.Fatalf("resolveMemoryAgentJob(%q) error: %v", name, err)
 		}
 		if job.Provider != nil {
-			t.Fatalf("resolveMemorySpecialistJob(%q): expected fallback to primary client, got a specialist provider", name)
+			t.Fatalf("resolveMemoryAgentJob(%q): expected fallback to primary client, got a agent provider", name)
 		}
 		if job.SystemPrompt != "" {
-			t.Fatalf("resolveMemorySpecialistJob(%q): expected built-in prompt, got %q", name, job.SystemPrompt)
+			t.Fatalf("resolveMemoryAgentJob(%q): expected built-in prompt, got %q", name, job.SystemPrompt)
 		}
 	}
 
-	job, err := resolveMemorySpecialistJob(config.DefaultMemorySpecialist, "memory override", reg)
+	job, err := resolveMemoryAgentJob(config.DefaultMemoryAgent, "memory override", reg)
 	if err != nil {
-		t.Fatalf("resolveMemorySpecialistJob() error: %v", err)
+		t.Fatalf("resolveMemoryAgentJob() error: %v", err)
 	}
 	if job.SystemPrompt != "memory override" {
 		t.Fatalf("expected instruction override to apply, got %q", job.SystemPrompt)
@@ -136,7 +136,7 @@ func TestResolveMemorySpecialistJobOrchestratorUsesPrimaryClient(t *testing.T) {
 }
 
 // Every memory resolver must survive the default orchestrator assignment even
-// when the specialist registry is fully populated.
+// when the agent registry is fully populated.
 func TestResolveMemoryLLMDefaultsToOrchestratorClient(t *testing.T) {
 	t.Parallel()
 
@@ -150,14 +150,14 @@ func TestResolveMemoryLLMDefaultsToOrchestratorClient(t *testing.T) {
 			},
 		},
 		Memory: config.MemoryConfig{
-			Specialists: config.MemorySpecialistsConfig{
-				Evolving:           config.DefaultMemorySpecialist,
-				BeliefDistillation: config.DefaultMemorySpecialist,
-				MagmaConsolidation: config.DefaultMemorySpecialist,
+			Agents: config.MemoryAgentsConfig{
+				Evolving:           config.DefaultMemoryAgent,
+				BeliefDistillation: config.DefaultMemoryAgent,
+				MagmaConsolidation: config.DefaultMemoryAgent,
 			},
 		},
 	}
-	reg := specialists.NewRegistry(cfg.LLMClient, nil, nil, nil)
+	reg := agents.NewRegistry(cfg.LLMClient, nil, nil, nil)
 
 	evolving, err := resolveEvolvingMemoryLLM(cfg, nil, nil, "", nil, reg)
 	if err != nil {
@@ -179,8 +179,8 @@ func TestResolveMemoryLLMDefaultsToOrchestratorClient(t *testing.T) {
 		if job.ProviderName != "openai" {
 			t.Fatalf("%s: expected provider openai, got %q", name, job.ProviderName)
 		}
-		if job.Specialist != config.DefaultMemorySpecialist {
-			t.Fatalf("%s: expected specialist %q, got %q", name, config.DefaultMemorySpecialist, job.Specialist)
+		if job.Agent != config.DefaultMemoryAgent {
+			t.Fatalf("%s: expected agent %q, got %q", name, config.DefaultMemoryAgent, job.Agent)
 		}
 		if job.SystemPrompt != "" {
 			t.Fatalf("%s: expected built-in system prompt, got %q", name, job.SystemPrompt)
@@ -189,10 +189,10 @@ func TestResolveMemoryLLMDefaultsToOrchestratorClient(t *testing.T) {
 }
 
 // App-level guard: memory init must not fail when the default orchestrator
-// assignment is resolved against a populated specialist registry. The
+// assignment is resolved against a populated agent registry. The
 // orchestrator has no registry entry, so a registry lookup here would abort
 // newApp and leave the app unable to start.
-func TestInitBeliefMemoryWithDefaultOrchestratorSpecialist(t *testing.T) {
+func TestInitBeliefMemoryWithDefaultOrchestratorAgent(t *testing.T) {
 	t.Parallel()
 
 	cfg := &config.Config{
@@ -210,15 +210,15 @@ func TestInitBeliefMemoryWithDefaultOrchestratorSpecialist(t *testing.T) {
 			Distillation:       config.BeliefMemoryDistillationConfig{Mode: "llm"},
 		},
 		Memory: config.MemoryConfig{
-			Specialists: config.MemorySpecialistsConfig{
-				BeliefDistillation: config.DefaultMemorySpecialist,
+			Agents: config.MemoryAgentsConfig{
+				BeliefDistillation: config.DefaultMemoryAgent,
 			},
 		},
 	}
-	a := &app{specRegistry: specialists.NewRegistry(cfg.LLMClient, []config.SpecialistConfig{{
+	a := &app{specRegistry: agents.NewRegistry(cfg.LLMClient, []config.AgentConfig{{
 		Name:   "mem-worker",
-		System: "specialist system text",
-		Model:  "specialist-model",
+		System: "agent system text",
+		Model:  "agent-model",
 	}}, nil, nil)}
 
 	if err := a.initBeliefMemory(cfg, nil, nil); err != nil {

@@ -42,7 +42,7 @@ func (p *shadowPromptRecorder) Chat(_ context.Context, msgs []llm.Message, _ []l
 	return llm.Message{Role: "assistant", Content: "RUN signed-build"}, nil
 }
 
-func TestShadowWriteDoesNotChangeSpecialistPrompt(t *testing.T) {
+func TestShadowWriteDoesNotChangeAgentPrompt(t *testing.T) {
 	ctx := t.Context()
 	db, err := sqlitep.Open(ctx, sqlitep.Config{Path: filepath.Join(t.TempDir(), "pilot.db"), WAL: true, MaxOpenConns: 2})
 	require.NoError(t, err)

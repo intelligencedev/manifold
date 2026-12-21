@@ -9,13 +9,13 @@ func (t *AskAgentTool) Name() string { return "ask_agent" }
 func (t *AskAgentTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Ask another specialist in the current scope. Use list_active_specialists to discover valid targets.",
+		"description": "Ask another agent in the current scope. Use list_active_agents to discover valid targets.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"to": map[string]any{
 					"type":        "string",
-					"description": "Specialist name from list_active_specialists. If omitted, routes to the default agent.",
+					"description": "Agent name from list_active_agents. If omitted, routes to the default agent.",
 				},
 				"prompt": map[string]any{
 					"type":        "string",

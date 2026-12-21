@@ -20,7 +20,7 @@ export async function useDesktop(
 }> {
   const openedURLs: string[] = [];
   await page.route(`**${path}`, async (route) => {
-    // A page like /specialists also matches the suffix of /api/specialists.
+    // A page like /agents also matches the suffix of /api/agents.
     // Only rewrite navigation documents. Leave all API requests to the fixture.
     if (
       !route.request().isNavigationRequest() ||

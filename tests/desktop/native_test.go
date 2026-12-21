@@ -132,7 +132,7 @@ func TestNative(t *testing.T) {
 		require.NoError(t, a.waitFor(Heading, "Chrome pairing on next launch", readyTimeout))
 		for _, view := range []struct{ link, role, name string }{
 			{"Projects", Button, "Mount folder"},
-			{"Specialists", Heading, "Specialists & Teams"},
+			{"Agents", Heading, "Agents & Teams"},
 			{"Pulse", Heading, "Scheduled tasks"},
 			{"Flow", Button, "Import template"},
 			{"Beliefs", Heading, "Belief operations"},
@@ -144,7 +144,7 @@ func TestNative(t *testing.T) {
 		require.Zero(t, p.served())
 	})
 
-	t.Run("a specialist answers without host discovery", func(t *testing.T) {
+	t.Run("a agent answers without host discovery", func(t *testing.T) {
 		p := newProvider(step{Delegate: true}, step{Text: "editor response"}, step{Text: scriptedReply})
 		t.Cleanup(p.Close)
 		a := start(t, desktoptest.Delegation, p)

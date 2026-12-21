@@ -13,8 +13,8 @@ func TestOrchestratorSeedDefaults(t *testing.T) {
 	cfg.LLMClient.Provider = "openai"
 	a := &app{cfg: cfg, specStore: nil}
 
-	// specStore is nil; orchestratorSpecialist tolerates a missing store (no overlay).
-	sp := a.orchestratorSpecialist(context.Background(), systemUserID)
+	// specStore is nil; orchestratorAgent tolerates a missing store (no overlay).
+	sp := a.orchestratorAgent(context.Background(), systemUserID)
 
 	if !sp.EnableTools {
 		t.Errorf("expected EnableTools=true for a freshly-seeded orchestrator")
@@ -38,7 +38,7 @@ func TestOrchestratorSeedRespectsConfiguredAllowList(t *testing.T) {
 	cfg.ToolAllowList = []string{"only_this_tool"}
 	a := &app{cfg: cfg}
 
-	sp := a.orchestratorSpecialist(context.Background(), systemUserID)
+	sp := a.orchestratorAgent(context.Background(), systemUserID)
 	if !slices.Equal(sp.AllowTools, []string{"only_this_tool"}) {
 		t.Errorf("expected configured allow-list to be preserved, got %v", sp.AllowTools)
 	}

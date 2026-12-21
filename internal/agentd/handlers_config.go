@@ -62,7 +62,7 @@ type agentdSettings struct {
 	// the focused advanced editors without requiring an operator to edit YAML.
 	ConfigPatch map[string]any `json:"configPatch"`
 
-	// Primary LLM (propagates to chat/summary/specialists by default).
+	// Primary LLM (propagates to chat/summary/agents by default).
 	LLMProvider string `json:"llmProvider"`
 	LLMAPIKey   string `json:"llmApiKey"`
 	LLMModel    string `json:"llmModel"`
@@ -97,7 +97,7 @@ type agentdSettings struct {
 	SummaryTokenBudget                  int    `json:"summaryTokenBudget"`
 	// RequestInfoEnabled reports the effective global state. Read-only: the
 	// global gate is retired (always on) and request_info is disabled per
-	// specialist, so a value sent here is ignored.
+	// agent, so a value sent here is ignored.
 	RequestInfoEnabled bool `json:"requestInfoEnabled"`
 
 	PromptBaseSystem                string `json:"promptBaseSystem"`
@@ -468,7 +468,7 @@ func (a *app) handleUpdateAgentdConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("could not prepare the summary provider"))
 		return
 	}
-	if a.mgr != nil && (a.mgr.Chat == nil || a.mgr.SpecialistActivity == nil || a.mgr.LLMRequests == nil) {
+	if a.mgr != nil && (a.mgr.Chat == nil || a.mgr.AgentActivity == nil || a.mgr.LLMRequests == nil) {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("chat storage is unavailable"))
 		return
 	}

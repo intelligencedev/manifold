@@ -100,7 +100,7 @@ func TestSetupCompleteSeedsAllDependentLLMClients(t *testing.T) {
 	if !strings.Contains(contents, "summary:") {
 		t.Fatalf("expected summary client in persisted config:\n%s", contents)
 	}
-	// Memory jobs bind specialists at runtime; onboarding must not reintroduce
+	// Memory jobs bind agents at runtime; onboarding must not reintroduce
 	// dedicated memory llmClients blocks.
 	if strings.Contains(contents, "llmClients:") {
 		t.Fatalf("did not expect legacy memory llmClients in persisted config:\n%s", contents)

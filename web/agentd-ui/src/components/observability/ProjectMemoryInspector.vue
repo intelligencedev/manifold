@@ -103,7 +103,7 @@
       </details>
       <details open>
         <summary class="cursor-pointer font-medium">
-          Evidence in final specialist requests
+          Evidence in final agent requests
         </summary>
         <p v-if="!data.Answers?.length" class="py-2">
           No recorded requests for this session yet.

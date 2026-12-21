@@ -47,7 +47,7 @@ type ReMemConfig struct {
 	LLM    llm.Provider
 	Model  string
 	// SystemPrompt overrides the built-in ReMem system text when non-empty.
-	// Used for memory-system instruction overrides and specialist system text.
+	// Used for memory-system instruction overrides and agent system text.
 	SystemPrompt  string
 	MaxInnerSteps int // default 5
 

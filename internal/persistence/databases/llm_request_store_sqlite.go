@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS llm_requests (
 	parent_user_message_id TEXT NOT NULL DEFAULT '',
 	call_id TEXT NOT NULL DEFAULT '',
 	parent_call_id TEXT NOT NULL DEFAULT '',
-	specialist_id TEXT NOT NULL DEFAULT '',
+	agent_id TEXT NOT NULL DEFAULT '',
 	provider TEXT NOT NULL DEFAULT '',
 	model TEXT NOT NULL DEFAULT '',
 	input_tokens INTEGER NOT NULL DEFAULT 0,
@@ -71,11 +71,11 @@ func (s *sqliteLLMRequestStore) AppendLLMRequest(ctx context.Context, req persis
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO llm_requests (
 	id, session_id, user_id, run_id, message_id, parent_user_message_id,
-	call_id, parent_call_id, specialist_id, provider, model, input_tokens,
+	call_id, parent_call_id, agent_id, provider, model, input_tokens,
 	output_tokens, max_context_tokens, payload_json, redacted, created_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, req.SessionID, nullableInt64Value(req.UserID), req.RunID, req.MessageID,
-		req.ParentUserMessageID, req.CallID, req.ParentCallID, req.SpecialistID,
+		req.ParentUserMessageID, req.CallID, req.ParentCallID, req.AgentID,
 		req.Provider, req.Model, req.InputTokens, req.OutputTokens, req.MaxContextTokens,
 		payload, req.Redacted, createdAt,
 	)
@@ -112,7 +112,7 @@ func (s *sqliteLLMRequestStore) ListLLMRequestsForMessage(ctx context.Context, u
 		return nil, err
 	}
 	out, err := s.queryLLMRequests(ctx, `SELECT id, session_id, user_id, run_id, message_id,
-	parent_user_message_id, call_id, parent_call_id, specialist_id, provider, model,
+	parent_user_message_id, call_id, parent_call_id, agent_id, provider, model,
 	input_tokens, output_tokens, max_context_tokens, payload_json, redacted, created_at
 	FROM llm_requests WHERE session_id = ? AND message_id = ? ORDER BY created_at ASC, id ASC`, sessionID, messageID)
 	if err != nil || len(out) > 0 {
@@ -126,7 +126,7 @@ func (s *sqliteLLMRequestStore) ListLLMRequestsForMessage(ctx context.Context, u
 		return out, nil
 	}
 	return s.queryLLMRequests(ctx, `SELECT id, session_id, user_id, run_id, message_id,
-	parent_user_message_id, call_id, parent_call_id, specialist_id, provider, model,
+	parent_user_message_id, call_id, parent_call_id, agent_id, provider, model,
 	input_tokens, output_tokens, max_context_tokens, payload_json, redacted, created_at
 	FROM llm_requests WHERE session_id = ? AND message_id = '' AND parent_user_message_id = ? ORDER BY created_at ASC, id ASC`, sessionID, parentUserMessageID)
 }
@@ -153,7 +153,7 @@ func (s *sqliteLLMRequestStore) GetLLMRequest(ctx context.Context, userID *int64
 		return persistence.LLMRequest{}, err
 	}
 	row := s.db.QueryRowContext(ctx, `SELECT id, session_id, user_id, run_id, message_id,
-	parent_user_message_id, call_id, parent_call_id, specialist_id, provider, model,
+	parent_user_message_id, call_id, parent_call_id, agent_id, provider, model,
 	input_tokens, output_tokens, max_context_tokens, payload_json, redacted, created_at
 	FROM llm_requests WHERE id = ?`, id)
 	req, err := scanSQLiteLLMRequest(row)
@@ -191,7 +191,7 @@ func scanSQLiteLLMRequest(scanner interface{ Scan(dest ...any) error }) (persist
 	var createdAt sqliteTime
 	if err := scanner.Scan(
 		&req.ID, &req.SessionID, &uid, &req.RunID, &req.MessageID,
-		&req.ParentUserMessageID, &req.CallID, &req.ParentCallID, &req.SpecialistID,
+		&req.ParentUserMessageID, &req.CallID, &req.ParentCallID, &req.AgentID,
 		&req.Provider, &req.Model, &req.InputTokens, &req.OutputTokens,
 		&req.MaxContextTokens, &payload, &req.Redacted, &createdAt,
 	); err != nil {

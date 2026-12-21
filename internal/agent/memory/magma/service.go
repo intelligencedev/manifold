@@ -55,7 +55,7 @@ func NewServiceWithConfig(graph databases.GraphDB, vector databases.VectorStore,
 }
 
 // ConfigureLLM updates the consolidation/intent LLM binding and optional prompt
-// overrides after construction (e.g. once specialists are loaded).
+// overrides after construction (e.g. once agents are loaded).
 func (s *Service) ConfigureLLM(provider llm.Provider, model string, prompts PromptConfig) {
 	if s == nil {
 		return

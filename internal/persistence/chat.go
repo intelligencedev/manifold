@@ -29,12 +29,12 @@ type ChatSession struct {
 	BeliefMemoryEnabled   bool      `json:"beliefMemoryEnabled"`
 	ZeroMemEnabled        bool      `json:"zeroMemEnabled"`
 	CommandPolicyAllowAll bool      `json:"commandPolicyAllowAll"`
-	ActiveSpecialist      string    `json:"activeSpecialist,omitempty"`
+	ActiveAgent           string    `json:"activeAgent,omitempty"`
 	ActiveTeam            string    `json:"activeTeam,omitempty"`
 	Pinned                bool      `json:"pinned"`
 }
 
-// ProjectEvidence identifies a selected version and its rendered specialist excerpt.
+// ProjectEvidence identifies a selected version and its rendered agent excerpt.
 type ProjectEvidence struct {
 	Excerpt string
 	Version string
@@ -80,7 +80,7 @@ type ChatStore interface {
 	RenameSession(ctx context.Context, userID *int64, id, name string) (ChatSession, error)
 	SetSessionProject(ctx context.Context, userID *int64, id, projectID string) (ChatSession, error)
 	SetSessionMemorySettings(ctx context.Context, userID *int64, id string, memoryEnabled bool, evolvingMemoryEnabled bool, beliefMemoryEnabled bool, zeroMemEnabled bool) (ChatSession, error)
-	SetSessionActiveTarget(ctx context.Context, userID *int64, id string, activeSpecialist string, activeTeam string) (ChatSession, error)
+	SetSessionActiveTarget(ctx context.Context, userID *int64, id string, activeAgent string, activeTeam string) (ChatSession, error)
 	SetSessionPinned(ctx context.Context, userID *int64, id string, pinned bool) (ChatSession, error)
 	DeleteSession(ctx context.Context, userID *int64, id string) error
 	ListMessages(ctx context.Context, userID *int64, sessionID string, limit int) ([]ChatMessage, error)

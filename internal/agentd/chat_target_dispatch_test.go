@@ -9,10 +9,10 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	chatpkg "manifold/internal/agentd/chat"
+	"manifold/internal/agents"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	"manifold/internal/persistence"
-	"manifold/internal/specialists"
 	"manifold/internal/testhelpers"
 	"manifold/internal/tools"
 )
@@ -27,8 +27,8 @@ func TestDispatchBuiltChatTargetMapsNotFoundBuildError(t *testing.T) {
 	handled := a.dispatchBuiltChatTarget(rec, req, chatTargetDescriptor{Build: func(context.Context) chatpkg.BuildResult {
 		return chatpkg.BuildResult{StatusCode: http.StatusNotFound, Err: context.Canceled}
 	},
-		NotFoundMessage:      "specialist not found",
-		InternalErrorMessage: "specialist registry unavailable",
+		NotFoundMessage:      "agent not found",
+		InternalErrorMessage: "agent registry unavailable",
 	}.dispatch(chatRunRequest{Prompt: "hello", SessionID: "default"}, nil))
 
 	if !handled {
@@ -37,7 +37,7 @@ func TestDispatchBuiltChatTargetMapsNotFoundBuildError(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rec.Code)
 	}
-	if body := rec.Body.String(); body != "specialist not found\n" {
+	if body := rec.Body.String(); body != "agent not found\n" {
 		t.Fatalf("unexpected body: %q", body)
 	}
 }
@@ -76,12 +76,12 @@ func TestDispatchBuiltChatTargetMapsInternalBuildError(t *testing.T) {
 	}
 }
 
-func TestDescribeChatTargetPrefersTeamOverSpecialist(t *testing.T) {
+func TestDescribeChatTargetPrefersTeamOverAgent(t *testing.T) {
 	t.Parallel()
 
 	a := &app{cfg: &config.Config{WorkflowTimeoutSeconds: 90, AgentRunTimeoutSeconds: 30}}
 	descriptor, ok := a.describeChatTarget(chatTargetDescribeRequest{
-		Target:               chatDispatchTarget{SpecialistName: "weather", TeamName: "ops"},
+		Target:               chatDispatchTarget{AgentName: "weather", TeamName: "ops"},
 		SessionID:            "sess-1",
 		SystemPromptOverride: "override",
 		Owner:                7,
@@ -104,12 +104,12 @@ func TestDescribeChatTargetPrefersTeamOverSpecialist(t *testing.T) {
 	}
 }
 
-func TestDescribeChatTargetSkipsOrchestratorSpecialistForTeam(t *testing.T) {
+func TestDescribeChatTargetSkipsOrchestratorAgentForTeam(t *testing.T) {
 	t.Parallel()
 
 	a := &app{cfg: &config.Config{WorkflowTimeoutSeconds: 90, AgentRunTimeoutSeconds: 30}}
 	descriptor, ok := a.describeChatTarget(chatTargetDescribeRequest{
-		Target:         chatDispatchTarget{SpecialistName: specialists.OrchestratorName, TeamName: "ops"},
+		Target:         chatDispatchTarget{AgentName: agents.OrchestratorName, TeamName: "ops"},
 		SessionID:      "sess-1",
 		Owner:          7,
 		MemorySettings: defaultChatMemoryRunSettings(),

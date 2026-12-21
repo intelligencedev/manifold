@@ -206,7 +206,7 @@ export interface ChatMessage {
   /** Live only: when the run last produced output or finished a tool. */
   lastProgressAt?: number;
   runFailure?: ChatRunFailure;
-  // Deprecated: thought summaries are now streamed into the Active Specialist panel.
+  // Deprecated: thought summaries are now streamed into the Active Agent panel.
   // Kept for backward compatibility with persisted sessions.
   thoughtSummary?: string;
   thoughtSummaryFading?: boolean;
@@ -237,7 +237,7 @@ export interface ChatLLMRequestSummary {
   id: string;
   provider?: string;
   model: string;
-  specialistId?: string;
+  agentId?: string;
   createdAt: string;
   inputTokens?: number;
   outputTokens?: number;
@@ -277,7 +277,7 @@ export interface ChatSessionMeta {
   beliefMemoryEnabled?: boolean;
   zeroMemEnabled?: boolean;
   commandPolicyAllowAll?: boolean;
-  activeSpecialist?: string;
+  activeAgent?: string;
   activeTeam?: string;
   pinned?: boolean;
 }
@@ -313,7 +313,7 @@ export interface AgentThread {
   error?: string;
 }
 
-export interface SpecialistActivityEntry {
+export interface AgentActivityEntry {
   id: string;
   type: string;
   title?: string;
@@ -325,7 +325,7 @@ export interface SpecialistActivityEntry {
   createdAt: string;
 }
 
-export interface SpecialistActivityRecord {
+export interface AgentActivityRecord {
   id: string;
   sessionId: string;
   userId?: number;
@@ -340,7 +340,7 @@ export interface SpecialistActivityRecord {
   depth: number;
   status: "running" | "done" | "error" | "idle";
   content?: string;
-  entries?: SpecialistActivityEntry[];
+  entries?: AgentActivityEntry[];
   thoughtSummaries?: string[];
   error?: string;
   startedAt: string;

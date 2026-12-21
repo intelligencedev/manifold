@@ -21,14 +21,14 @@ func TestLegacyDesktopSettings(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	for _, key := range []string{
-		"MANIFOLD_CONFIG", "MANIFOLD_SANDBOX_MODE", "SPECIALISTS_CONFIG", "OPENAI_API_KEY",
+		"MANIFOLD_CONFIG", "MANIFOLD_SANDBOX_MODE", "AGENTS_CONFIG", "OPENAI_API_KEY",
 		"ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "GOOGLE_LLM_API_KEY", "OPENROUTER_API_KEY",
 		"OPEN_ROUTER_API_KEY", "TYPESAFE_API_KEY", "AI_GATEWAY_API_KEY", "FIXTURE_PROVIDER_KEY",
 	} {
 		t.Setenv(key, "ambient-decoy")
 	}
 	t.Setenv("FIXTURE_WORKDIR", work)
-	for _, name := range []string{".env", "example.env", "config.yaml", "specialists.yaml"} {
+	for _, name := range []string{".env", "example.env", "config.yaml", "agents.yaml"} {
 		require.NoError(t, os.WriteFile(filepath.Join(work, name), []byte("invalid: ["), 0o600))
 	}
 	path := filepath.Join(home, ".manifold", "config.yaml")
@@ -91,8 +91,8 @@ func TestLegacyDesktopSettings(t *testing.T) {
 	assert.Equal(t, "fixture-mcp-header-value", cfg.MCP.Servers[1].Headers["X-Fixture"])
 	assert.Contains(t, cfg.Databases.DefaultDSN, "db.invalid")
 	assert.True(t, cfg.SharedAccounts)
-	require.Len(t, cfg.Specialists, 1)
-	assert.Equal(t, "openrouter", cfg.Specialists[0].Provider)
+	require.Len(t, cfg.Agents, 1)
+	assert.Equal(t, "openrouter", cfg.Agents[0].Provider)
 	original, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, data, original)

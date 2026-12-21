@@ -94,7 +94,7 @@ func TestProceduralOverlapHoldout(t *testing.T) {
 }
 
 // Omitting source linkage reproduces the previous combined prompt while using
-// the same writer, database, retrieval policy and live specialist.
+// the same writer, database, retrieval policy and live agent.
 type unlinkedPilotEvidence struct{ memory.ZeroMemRetriever }
 
 func (u unlinkedPilotEvidence) RetrieveZeroMemEvidence(ctx context.Context, req memory.ZeroMemRequest) (memory.ZeroMemContext, error) {

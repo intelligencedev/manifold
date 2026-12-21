@@ -608,9 +608,9 @@ func (c *Chrome) BindTurn(ctx context.Context) {
 	c.bindTurn(ctx, false)
 }
 
-// BindSpecialistTurn is for tool-enabled specialists selected directly in chat.
+// BindAgentTurn is for tool-enabled agents selected directly in chat.
 // Delegated calls must still inherit the live parent grant.
-func (c *Chrome) BindSpecialistTurn(ctx context.Context) {
+func (c *Chrome) BindAgentTurn(ctx context.Context) {
 	c.bindTurn(ctx, true)
 }
 

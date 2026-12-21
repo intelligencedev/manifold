@@ -17,12 +17,12 @@ func (c pilotChat) GetSession(context.Context, *int64, string) (persistence.Chat
 	return c.s, nil
 }
 
-type pilotSpecs struct{ persistence.SpecialistsStore }
+type pilotSpecs struct{ persistence.AgentsStore }
 
-func (pilotSpecs) GetForDisplay(context.Context, int64, string) (persistence.Specialist, bool, error) {
-	return persistence.Specialist{BaseURL: "http://localhost:9999/v1", Model: "local"}, true, nil
+func (pilotSpecs) GetForDisplay(context.Context, int64, string) (persistence.Agent, bool, error) {
+	return persistence.Agent{BaseURL: "http://localhost:9999/v1", Model: "local"}, true, nil
 }
-func (p pilotSpecs) GetByName(ctx context.Context, id int64, name string) (persistence.Specialist, bool, error) {
+func (p pilotSpecs) GetByName(ctx context.Context, id int64, name string) (persistence.Agent, bool, error) {
 	v, _, _ := p.GetForDisplay(ctx, id, name)
 	v.APIKey = "private-key"
 	return v, true, nil
@@ -30,7 +30,7 @@ func (p pilotSpecs) GetByName(ctx context.Context, id int64, name string) (persi
 func TestDesktopRoutesUseLocalChatAndExistingModels(t *testing.T) {
 	a := &app{cfg: &config.Config{Decisions: config.DecisionsConfig{Endpoint: "http://127.0.0.1:8000/v1/systemone", Model: "choices"}}, specStore: pilotSpecs{}}
 	s := &Server{app: a}
-	chat := pilotChat{s: persistence.ChatSession{Kind: "chat", ID: "c", ProjectID: "proj", ActiveSpecialist: "local"}}
+	chat := pilotChat{s: persistence.ChatSession{Kind: "chat", ID: "c", ProjectID: "proj", ActiveAgent: "local"}}
 	a.chatStore = chat
 	route, e := s.DesktopRoutes(t.Context(), "c", false)
 	require.NoError(t, e)

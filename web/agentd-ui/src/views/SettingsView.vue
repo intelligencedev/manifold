@@ -277,7 +277,7 @@
                 class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
                 >Provider</label
               >
-              <!-- Same provider list as the specialist editor. The flex
+              <!-- Same provider list as the agent editor. The flex
                    wrapper keeps the inline-flex dropdown aligned with the
                    plain inputs beside it. -->
               <div class="flex">
@@ -1766,11 +1766,11 @@ import { computed, nextTick, onMounted, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   fetchPromptPreview,
-  listSpecialistDefaults,
+  listAgentDefaults,
   type PromptPreview,
-  type SpecialistProviderDefaults,
+  type AgentProviderDefaults,
 } from "@/api/client";
-import { providerNames } from "@/utils/specialists";
+import { providerNames } from "@/utils/agents";
 import VisionSettings from "@/components/settings/VisionSettings.vue";
 import ContextWindows from "@/components/settings/ContextWindows.vue";
 import ModelSettings from "@/components/settings/ModelSettings.vue";
@@ -2240,8 +2240,8 @@ const embedSecretOptions = computed(() => {
 });
 
 // Summarization offers the same provider list and secret picker as the
-// specialist editor, so the summary endpoint can run on its own provider.
-const providerDefaults = ref<Record<string, SpecialistProviderDefaults>>();
+// agent editor, so the summary endpoint can run on its own provider.
+const providerDefaults = ref<Record<string, AgentProviderDefaults>>();
 
 const summaryProviderOptions = computed(() => {
   const names = providerNames(providerDefaults.value);
@@ -2297,7 +2297,7 @@ const summaryCredentialStatus = computed(() => {
 });
 
 // onSummaryProviderChange fills the endpoint with the new provider's default,
-// as the specialist editor does, so switching providers does not keep sending
+// as the agent editor does, so switching providers does not keep sending
 // requests to the previous provider's URL.
 function clearSummaryCredential() {
   if (appHost === "desktop") agentdSettings.value.summaryApiKeySecret = "";
@@ -2311,7 +2311,7 @@ function onSummaryProviderChange(provider: string) {
 
 async function loadProviderDefaults() {
   try {
-    providerDefaults.value = await listSpecialistDefaults();
+    providerDefaults.value = await listAgentDefaults();
   } catch {
     // The fallback provider list still lets the operator choose.
     providerDefaults.value = undefined;
@@ -2372,14 +2372,14 @@ const sectionDescriptions: Record<SectionKey, string> = {
   general: "Choose a theme, manage subscription accounts and set desktop notifications.",
   llm: "Verify your chat provider and review which features use their own models.",
   secrets:
-    "Named API keys and credentials encrypted at rest. Select them on specialists instead of pasting raw keys.",
+    "Named API keys and credentials encrypted at rest. Select them on agents instead of pasting raw keys.",
   memory:
-    "Assign specialists to memory jobs, override system instructions, tune retrieval, and configure decision archaeology.",
+    "Assign agents to memory jobs, override system instructions, tune retrieval, and configure decision archaeology.",
   summarization: "Control conversation summarization cadence and retention.",
   lexminify:
     "Deterministic provider-path context densification. Default fully off.",
   prompts:
-    "Override built-in prompt blocks while keeping custom orchestrator and specialist instructions additive.",
+    "Override built-in prompt blocks while keeping custom orchestrator and agent instructions additive.",
   embeddings:
     "Single embedding endpoint. Memory is one consumer; it applies whether or not memory is on.",
   timeouts: "Global execution time limits and shell safety. Restart to apply changes.",

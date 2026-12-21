@@ -36,10 +36,10 @@ func TestTeamRoutesStatusAndErrorBodies(t *testing.T) {
 		{"create over one mebibyte", http.MethodPost, list, big, badRequest},
 		{"create without a name", http.MethodPost, list, `{"orchestratorName":"alpha","members":["alpha"]}`, refused("name required")},
 		{"create without an orchestrator", http.MethodPost, list, `{"name":"night"}`, refused("team orchestrator is required")},
-		{"create led by the reserved orchestrator", http.MethodPost, list, `{"name":"night","orchestratorName":"Orchestrator","members":["orchestrator"]}`, refused("team orchestrator must be a persisted specialist, not the reserved orchestrator")},
+		{"create led by the reserved orchestrator", http.MethodPost, list, `{"name":"night","orchestratorName":"Orchestrator","members":["orchestrator"]}`, refused("team orchestrator must be a persisted agent, not the reserved orchestrator")},
 		{"create led by a non-member", http.MethodPost, list, `{"name":"night","orchestratorName":"alpha","members":["beta"]}`, refused("team orchestrator must be a team member")},
-		{"create led by an unknown specialist", http.MethodPost, list, `{"name":"night","orchestratorName":"ghost","members":["ghost"]}`, refused("team orchestrator specialist not found: ghost")},
-		{"create led by another account's specialist", http.MethodPost, list, `{"name":"night","orchestratorName":"foreign","members":["foreign"]}`, refused("team orchestrator specialist not found: foreign")},
+		{"create led by an unknown agent", http.MethodPost, list, `{"name":"night","orchestratorName":"ghost","members":["ghost"]}`, refused("team orchestrator agent not found: ghost")},
+		{"create led by another account's agent", http.MethodPost, list, `{"name":"night","orchestratorName":"foreign","members":["foreign"]}`, refused("team orchestrator agent not found: foreign")},
 		{"list with a trailing slash is the detail route without a name", http.MethodGet, list + "/", "", notFound},
 
 		{"detail", http.MethodGet, list + "/ops", "", routeWant{status: http.StatusOK, contentType: jsonType}},
@@ -55,11 +55,11 @@ func TestTeamRoutesStatusAndErrorBodies(t *testing.T) {
 
 		{"member GET", http.MethodGet, list + "/ops/members/beta", "", methodNotAllowed},
 		{"member POST", http.MethodPost, list + "/ops/members/beta", "", methodNotAllowed},
-		{"member without a specialist", http.MethodPut, list + "/ops/members/", "", notFound},
+		{"member without a agent", http.MethodPut, list + "/ops/members/", "", notFound},
 		{"member without a team", http.MethodPut, list + "/%20/members/beta", "", notFound},
 		{"member of an unknown team", http.MethodPut, list + "/missing/members/beta", "", notFound},
 		{"member of another account's team", http.MethodPut, list + "/elsewhere/members/beta", "", notFound},
-		// Removing the specialist that leads the team is refused by the app, but
+		// Removing the agent that leads the team is refused by the app, but
 		// the adapter knows only "not found" and reports everything else as 500.
 		{"remove the team's orchestrator", http.MethodDelete, list + "/ops/members/alpha", "", routeWant{http.StatusInternalServerError, plainText, "internal server error\n"}},
 		// "members" alone is an ordinary team name.
@@ -83,7 +83,7 @@ func TestTeamRoutesBodies(t *testing.T) {
 
 	t.Run("the list holds only the owner's teams", func(t *testing.T) {
 		response := routeCall(f.router, http.MethodGet, "/api/teams", "")
-		got := decodeBody[[]persistence.SpecialistTeam](t, response.Body.String())
+		got := decodeBody[[]persistence.AgentTeam](t, response.Body.String())
 		require.Len(t, got, 1)
 		assert.Equal(t, "ops", got[0].Name)
 		assert.ElementsMatch(t, []string{"alpha", "beta"}, got[0].Members)
@@ -91,7 +91,7 @@ func TestTeamRoutesBodies(t *testing.T) {
 
 	t.Run("detail is the team itself", func(t *testing.T) {
 		response := routeCall(f.router, http.MethodGet, "/api/teams/ops", "")
-		got := decodeBody[persistence.SpecialistTeam](t, response.Body.String())
+		got := decodeBody[persistence.AgentTeam](t, response.Body.String())
 		assert.Equal(t, "ops", got.Name)
 		assert.Equal(t, "alpha", got.OrchestratorName)
 		assert.Equal(t, "keeps things running", got.Description)
@@ -106,7 +106,7 @@ func TestTeamRoutesWrites(t *testing.T) {
 		f := newAgentRouteFixture(t)
 		response := routeCall(f.router, http.MethodPost, "/api/teams", `{"name":" night ","userId":7,"orchestratorName":" beta ","members":["beta"]}`)
 		assertRoute(t, response, routeWant{status: http.StatusCreated, contentType: jsonType})
-		got := decodeBody[persistence.SpecialistTeam](t, response.Body.String())
+		got := decodeBody[persistence.AgentTeam](t, response.Body.String())
 		assert.Equal(t, "night", got.Name)
 		assert.Equal(t, "beta", got.OrchestratorName)
 		_, found, err := f.app.teamStore.GetByName(t.Context(), systemUserID, "night")
@@ -119,7 +119,7 @@ func TestTeamRoutesWrites(t *testing.T) {
 		f := newAgentRouteFixture(t)
 		response := routeCall(f.router, http.MethodPut, "/api/teams/ops", `{"name":"renamed","description":"new","orchestratorName":"beta","members":["beta"]}`)
 		assertRoute(t, response, routeWant{status: http.StatusOK, contentType: jsonType})
-		got := decodeBody[persistence.SpecialistTeam](t, response.Body.String())
+		got := decodeBody[persistence.AgentTeam](t, response.Body.String())
 		assert.Equal(t, "ops", got.Name)
 		assert.Equal(t, "new", got.Description)
 		assert.Equal(t, []string{"beta"}, got.Members)

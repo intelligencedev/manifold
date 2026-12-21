@@ -149,7 +149,7 @@ func TestDiscoverableRegistryGuidesInactiveDelegationToToolSearch(t *testing.T) 
 	t.Parallel()
 	base := tools.NewRegistry()
 	base.Register(&fakeTool{name: "file_read", description: "Read files"})
-	base.Register(&fakeTool{name: "ask_agent", description: "Ask another specialist"})
+	base.Register(&fakeTool{name: "ask_agent", description: "Ask another agent"})
 	base.Register(&fakeTool{name: "browser", description: "Control browser"})
 	index := NewToolIndex(base.Schemas())
 

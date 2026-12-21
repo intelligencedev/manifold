@@ -9,7 +9,7 @@ go test -race -count=1 ./internal/agent ./internal/agentd ./internal/llm/openai 
 go test -race -count=1 ./tests/browserprobe
 go test -count=1 ./internal/config ./internal/tools/web ./internal/tools/cli ./internal/tools/discovery \
   ./internal/mcpclient ./internal/agent ./internal/agentd ./internal/llm ./internal/llm/openai \
-  -run '^Test(BrowserRoutesDefaultOff|ScreenshotBackgroundLaunch|ScreenshotRejectsLegacyWait|ScreenshotScrollOffsets|StitchViewportScreenshots|OsaScriptRequiresInput|SafariCapture|DiscoveryRunIsolationAndRecovery|EmptyToolSearchTripsGuard|ClippedSearchResumesWithLoadedTools|ResponsesStreamCLIArgv|ImageProviderCredentialScope|ProviderRequestTokenMetricsPayload|BrowserVisionBudget|VisionBudgetAndScreenshotReplay|VisionOverflowRecovery|VisionReopenAfterPreparedCheckpoint|VisionPartialStreamIsNotRetried|SpecialistRecoversExactError|ArchivedResultRestoredOnToolCheckpointReplay|ScreenshotFallbackAndEngineOverflow)$'
+  -run '^Test(BrowserRoutesDefaultOff|ScreenshotBackgroundLaunch|ScreenshotRejectsLegacyWait|ScreenshotScrollOffsets|StitchViewportScreenshots|OsaScriptRequiresInput|SafariCapture|DiscoveryRunIsolationAndRecovery|EmptyToolSearchTripsGuard|ClippedSearchResumesWithLoadedTools|ResponsesStreamCLIArgv|ImageProviderCredentialScope|ProviderRequestTokenMetricsPayload|BrowserVisionBudget|VisionBudgetAndScreenshotReplay|VisionOverflowRecovery|VisionReopenAfterPreparedCheckpoint|VisionPartialStreamIsNotRetried|AgentRecoversExactError|ArchivedResultRestoredOnToolCheckpointReplay|ScreenshotFallbackAndEngineOverflow)$'
 node --test extensions/browser/tests/*.test.js
 out=$(mktemp -d)
 trap 'rm -f "$out/host"; rmdir "$out"' EXIT

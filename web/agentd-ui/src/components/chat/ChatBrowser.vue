@@ -69,11 +69,11 @@
       </p>
       <p v-if="chrome" class="my-2 text-sm">
         <template v-if="state.origins.includes('https://*')"
-          >Allow the selected specialist, orchestrator and its direct delegates
+          >Allow the selected agent, orchestrator and its direct delegates
           to read signed-in pages across HTTPS websites</template
         >
         <template v-else
-          >Allow the selected specialist or orchestrator to read signed-in pages
+          >Allow the selected agent or orchestrator to read signed-in pages
           on this site</template
         >
         across turns in this chat and project. Page text goes to the model.

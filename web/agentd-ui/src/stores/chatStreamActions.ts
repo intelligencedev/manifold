@@ -33,8 +33,8 @@ type QueryInvalidator = {
 
 type SendPromptOptions = {
   echoUser?: boolean;
-  specialist?: string;
-  routingSpecialist?: string;
+  agent?: string;
+  routingAgent?: string;
   routingTargetName?: string;
   teamName?: string;
   projectId?: string;
@@ -130,8 +130,8 @@ export function createChatStreamActions(
       let promptToSend = stripLeadingChatMention(
         content,
         options.routingTargetName ||
-          options.routingSpecialist ||
-          options.specialist ||
+          options.routingAgent ||
+          options.agent ||
           options.teamName,
       );
       const textAtts = attachments.filter((a) => a.kind === "text");
@@ -177,7 +177,7 @@ export function createChatStreamActions(
           files: imageFiles,
           signal: lease.signal,
           onEvent,
-          specialist: options.specialist,
+          agent: options.agent,
           teamName: options.teamName,
           projectId: options.projectId,
           skillId: options.skillId,
@@ -194,7 +194,7 @@ export function createChatStreamActions(
           assistantMessageId: assistantId,
           signal: lease.signal,
           onEvent,
-          specialist: options.specialist,
+          agent: options.agent,
           teamName: options.teamName,
           projectId: options.projectId,
           skillId: options.skillId,
@@ -496,8 +496,8 @@ export function createChatStreamActions(
     await sessionActions.deleteMessagesAfter(sessionId, target.id, true);
     await sendPrompt(lastUser.content, [], undefined, {
       echoUser: false,
-      specialist: options.specialist,
-      routingSpecialist: options.routingSpecialist,
+      agent: options.agent,
+      routingAgent: options.routingAgent,
       routingTargetName: options.routingTargetName,
       teamName: options.teamName,
       projectId: options.projectId,

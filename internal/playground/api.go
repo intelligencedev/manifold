@@ -23,12 +23,12 @@ var (
 	ErrActiveRun = errors.New("playground: experiment already has an active run")
 	// ErrUnknownExperiment is returned when attempting to interact with an experiment that has not been registered.
 	ErrUnknownExperiment = errors.New("playground: unknown experiment")
-	// ErrSpecialistNotFound is returned when a configured specialist runner cannot be found.
-	ErrSpecialistNotFound = errors.New("playground: specialist not found")
-	// ErrSpecialistPaused is returned when a configured specialist runner is paused.
-	ErrSpecialistPaused = errors.New("playground: specialist is paused")
-	// ErrSpecialistRunnerUnavailable is returned when specialist execution is configured but no validator/runner is available.
-	ErrSpecialistRunnerUnavailable = errors.New("playground: specialist runner unavailable")
+	// ErrAgentNotFound is returned when a configured agent runner cannot be found.
+	ErrAgentNotFound = errors.New("playground: agent not found")
+	// ErrAgentPaused is returned when a configured agent runner is paused.
+	ErrAgentPaused = errors.New("playground: agent is paused")
+	// ErrAgentRunnerUnavailable is returned when agent execution is configured but no validator/runner is available.
+	ErrAgentRunnerUnavailable = errors.New("playground: agent runner unavailable")
 )
 
 // Service wires together the playground components and provides a cohesive
@@ -58,15 +58,15 @@ type RunStore interface {
 	DeleteExperiment(ctx context.Context, id string) error
 }
 
-// SpecialistValidator validates experiment specialist execution settings.
-type SpecialistValidator interface {
-	ValidateSpecialist(ctx context.Context, ownerID int64, name string) error
+// AgentValidator validates experiment agent execution settings.
+type AgentValidator interface {
+	ValidateAgent(ctx context.Context, ownerID int64, name string) error
 }
 
 // Config tunes runtime aspects of the service.
 type Config struct {
 	MaxConcurrentShards int
-	SpecialistValidator SpecialistValidator
+	AgentValidator      AgentValidator
 }
 
 type Dependencies struct {
@@ -329,10 +329,10 @@ func (s *Service) validateExecution(ctx context.Context, ownerID int64, executio
 	if execution == nil {
 		return nil
 	}
-	if s.cfg.SpecialistValidator == nil {
-		return ErrSpecialistRunnerUnavailable
+	if s.cfg.AgentValidator == nil {
+		return ErrAgentRunnerUnavailable
 	}
-	return s.cfg.SpecialistValidator.ValidateSpecialist(ctx, ownerID, execution.SpecialistName)
+	return s.cfg.AgentValidator.ValidateAgent(ctx, ownerID, execution.AgentName)
 }
 
 func (s *Service) enrichVariants(ctx context.Context, spec experiment.ExperimentSpec) (experiment.ExperimentSpec, error) {

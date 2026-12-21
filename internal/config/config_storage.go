@@ -169,8 +169,8 @@ type MagmaConfig struct {
 }
 
 type MagmaConsolidationConfig struct {
-	// Model is an optional model name override when no specialist is assigned.
-	// Prefer memory.specialists.magmaConsolidation for dedicated models.
+	// Model is an optional model name override when no agent is assigned.
+	// Prefer memory.agents.magmaConsolidation for dedicated models.
 	Model        string             `yaml:"model" json:"model"`
 	BatchSize    int                `yaml:"batchSize" json:"batchSize"`
 	MaxQueueSize int                `yaml:"maxQueueSize" json:"maxQueueSize"`
@@ -263,8 +263,8 @@ type EvolvingMemoryConfig struct {
 	MinRerankScore               float64 `yaml:"minRerankScore" json:"minRerankScore"`                             // minimum post-rerank relevance in [0,1] (0 disables)
 	ReMemEnabled                 bool    `yaml:"reMemEnabled" json:"reMemEnabled"`                                 // enable Think-Act-Refine mode
 	MaxInnerSteps                int     `yaml:"maxInnerSteps" json:"maxInnerSteps"`                               // ReMem max inner loops (default 5)
-	// Model optionally overrides the primary LLM model when no specialist is assigned.
-	// Prefer memory.specialists.evolving for dedicated models/providers.
+	// Model optionally overrides the primary LLM model when no agent is assigned.
+	// Prefer memory.agents.evolving for dedicated models/providers.
 	Model string `yaml:"model" json:"model"`
 
 	// Smart pruning options (advanced)

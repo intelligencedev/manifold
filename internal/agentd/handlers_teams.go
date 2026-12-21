@@ -14,8 +14,8 @@ func (a *app) teamsHandlerDeps() teamsapi.Deps {
 		Get:          a.getTeamForUser,
 		Update:       a.updateTeamForUser,
 		Delete:       a.deleteTeamForUser,
-		AddMember:    a.addSpecialistToTeamForUser,
-		RemoveMember: a.removeSpecialistFromTeamForUser,
+		AddMember:    a.addAgentToTeamForUser,
+		RemoveMember: a.removeAgentFromTeamForUser,
 	}
 }
 

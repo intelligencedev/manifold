@@ -7,11 +7,11 @@ import (
 
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
+	"manifold/internal/agents"
 	"manifold/internal/config"
 	persist "manifold/internal/persistence"
-	"manifold/internal/specialists"
+	"manifold/internal/tools/agentcatalog"
 	agenttools "manifold/internal/tools/agents"
-	"manifold/internal/tools/specialistcatalog"
 )
 
 func (d Deps) orchestratorToolConfig() (bool, []string, bool, bool) {
@@ -24,7 +24,7 @@ func (d Deps) orchestratorToolConfig() (bool, []string, bool, bool) {
 	return enableTools, allowTools, enableTools, requestInfo
 }
 
-func (d Deps) newTeamDelegator(eng *agent.Engine, teamReg *specialists.Registry, em *memory.EvolvingMemory) *agenttools.Delegator {
+func (d Deps) newTeamDelegator(eng *agent.Engine, teamReg *agents.Registry, em *memory.EvolvingMemory) *agenttools.Delegator {
 	delegator := agenttools.NewDelegator(eng.Tools, teamReg, d.WorkspaceManager, d.maxSteps())
 	if d.Cfg != nil {
 		delegator.SetDefaultTimeout(d.Cfg.AgentRunTimeoutSeconds)
@@ -46,35 +46,35 @@ func (d Deps) newTeamDelegator(eng *agent.Engine, teamReg *specialists.Registry,
 	return delegator
 }
 
-func newDelegator(d Deps, eng *agent.Engine, reg *specialists.Registry, em *memory.EvolvingMemory) *agenttools.Delegator {
+func newDelegator(d Deps, eng *agent.Engine, reg *agents.Registry, em *memory.EvolvingMemory) *agenttools.Delegator {
 	return d.newTeamDelegator(eng, reg, em)
 }
 
-// specialistLister resolves the owner's specialist registry for the
-// list_active_specialists tool. It returns nil when the registry is
+// agentLister resolves the owner's agent registry for the
+// list_active_agents tool. It returns nil when the registry is
 // unavailable, which leaves the run on the server-wide fallback rather than
 // failing the build.
-func (d Deps) specialistLister(ctx context.Context, owner int64) specialistcatalog.Lister {
-	if d.SpecialistsRegistryForUser == nil {
+func (d Deps) agentLister(ctx context.Context, owner int64) agentcatalog.Lister {
+	if d.AgentsRegistryForUser == nil {
 		return nil
 	}
-	reg, err := d.SpecialistsRegistryForUser(ctx, owner)
+	reg, err := d.AgentsRegistryForUser(ctx, owner)
 	if err != nil || reg == nil {
 		return nil
 	}
 	return reg
 }
 
-func (d Deps) buildTeamRegistry(ctx context.Context, owner int64, team persist.SpecialistTeam, excludeName string) (*specialists.Registry, error) {
+func (d Deps) buildTeamRegistry(ctx context.Context, owner int64, team persist.AgentTeam, excludeName string) (*agents.Registry, error) {
 	if d.Cfg == nil || d.SpecStore == nil {
-		return nil, fmt.Errorf("specialists unavailable")
+		return nil, fmt.Errorf("agents unavailable")
 	}
 	baseRegCfg := d.Cfg.LLMClient
-	if orch, ok, _ := d.SpecStore.GetByName(ctx, owner, specialists.OrchestratorName); ok {
-		if d.ResolveSpecialistAPIKey != nil {
-			orch = d.ResolveSpecialistAPIKey(ctx, owner, orch)
+	if orch, ok, _ := d.SpecStore.GetByName(ctx, owner, agents.OrchestratorName); ok {
+		if d.ResolveAgentAPIKey != nil {
+			orch = d.ResolveAgentAPIKey(ctx, owner, orch)
 		}
-		baseRegCfg, _ = specialists.ApplyLLMClientOverride(baseRegCfg, orch)
+		baseRegCfg, _ = agents.ApplyLLMClientOverride(baseRegCfg, orch)
 	}
 	memberSet := make(map[string]struct{}, len(team.Members))
 	for _, member := range team.Members {
@@ -86,18 +86,18 @@ func (d Deps) buildTeamRegistry(ctx context.Context, owner int64, team persist.S
 	}
 	list, err := d.SpecStore.List(ctx, owner)
 	if err != nil {
-		return nil, fmt.Errorf("failed to load specialists: %w", err)
+		return nil, fmt.Errorf("failed to load agents: %w", err)
 	}
-	filtered := make([]persist.Specialist, 0, len(list))
-	for _, specialist := range list {
-		if _, ok := memberSet[strings.ToLower(strings.TrimSpace(specialist.Name))]; ok {
-			if d.ResolveSpecialistAPIKey != nil {
-				specialist = d.ResolveSpecialistAPIKey(ctx, owner, specialist)
+	filtered := make([]persist.Agent, 0, len(list))
+	for _, agent := range list {
+		if _, ok := memberSet[strings.ToLower(strings.TrimSpace(agent.Name))]; ok {
+			if d.ResolveAgentAPIKey != nil {
+				agent = d.ResolveAgentAPIKey(ctx, owner, agent)
 			}
-			filtered = append(filtered, specialist)
+			filtered = append(filtered, agent)
 		}
 	}
-	reg := specialists.NewRegistry(baseRegCfg, specialists.ConfigsFromStore(filtered), d.HTTPClient, d.BaseToolRegistry)
+	reg := agents.NewRegistry(baseRegCfg, agents.ConfigsFromStore(filtered), d.HTTPClient, d.BaseToolRegistry)
 	reg.SetAuthResolver(d.AuthResolver)
 	reg.SetMaxSteps(d.maxSteps())
 	reg.SetToolOutputTokenLimit(d.Cfg.ToolOutputTokenLimit)
@@ -107,15 +107,15 @@ func (d Deps) buildTeamRegistry(ctx context.Context, owner int64, team persist.S
 	return reg, nil
 }
 
-// Team and specialist runs need a live registry. The optional catalog in
+// Team and agent runs need a live registry. The optional catalog in
 // ordinary chat may still be unavailable during startup.
-func (d Deps) requiredRegistry(ctx context.Context, owner int64) (*specialists.Registry, error) {
-	reg, err := d.SpecialistsRegistryForUser(ctx, owner)
+func (d Deps) requiredRegistry(ctx context.Context, owner int64) (*agents.Registry, error) {
+	reg, err := d.AgentsRegistryForUser(ctx, owner)
 	if err != nil {
-		return nil, fmt.Errorf("specialist registry unavailable: %w", err)
+		return nil, fmt.Errorf("agent registry unavailable: %w", err)
 	}
 	if reg == nil {
-		return nil, fmt.Errorf("specialist registry unavailable")
+		return nil, fmt.Errorf("agent registry unavailable")
 	}
 	return reg, nil
 }

@@ -19,13 +19,13 @@ import (
 
 	agentpkg "manifold/internal/agent"
 	"manifold/internal/agent/memory"
+	"manifold/internal/agents"
 	"manifold/internal/config"
 	llmpkg "manifold/internal/llm"
 	anthropicllm "manifold/internal/llm/anthropic"
 	googlellm "manifold/internal/llm/google"
 	openaillm "manifold/internal/llm/openai"
 	persist "manifold/internal/persistence"
-	"manifold/internal/specialists"
 )
 
 type visionClientSelection struct {
@@ -72,7 +72,7 @@ type visionRequest struct {
 	Prompt        string
 	SessionID     string
 	Files         []*multipart.FileHeader
-	Specialist    string
+	Agent         string
 	Team          string
 	Owner         int64
 	Client        visionClientSelection
@@ -128,7 +128,7 @@ func (a *app) prepareVisionRequest(w http.ResponseWriter, r *http.Request) (visi
 		SessionID:     sessionID,
 		Files:         files,
 		Images:        images,
-		Specialist:    strings.TrimSpace(r.URL.Query().Get("specialist")),
+		Agent:         strings.TrimSpace(r.URL.Query().Get("agent")),
 		Team:          visionTeamName(r),
 		AcceptsStream: r.Header.Get("Accept") == "text/event-stream",
 	}
@@ -256,7 +256,7 @@ func visionTeamName(r *http.Request) string {
 }
 
 func (a *app) prepareVisionClientData(w http.ResponseWriter, r *http.Request, req visionRequest) (visionRequest, bool) {
-	visionSel, statusCode, err := a.resolveVisionClientAndModel(r.Context(), req.Owner, req.Specialist, req.Team)
+	visionSel, statusCode, err := a.resolveVisionClientAndModel(r.Context(), req.Owner, req.Agent, req.Team)
 	if err != nil {
 		http.Error(w, err.Error(), statusCode)
 		return req, false
@@ -343,7 +343,7 @@ func visionImageFromBytes(w http.ResponseWriter, data []byte) (visionImageAttach
 }
 
 func (a *app) isMockVisionRequest(req visionRequest) bool {
-	return !a.singleUser && req.Specialist == "" && req.Team == "" && strings.EqualFold(req.Client.Provider, "openai") && a.cfg.LLMClient.OpenAI.APIKey == ""
+	return !a.singleUser && req.Agent == "" && req.Team == "" && strings.EqualFold(req.Client.Provider, "openai") && a.cfg.LLMClient.OpenAI.APIKey == ""
 }
 
 func (a *app) writeMockVisionResponseIfNeeded(w http.ResponseWriter, r *http.Request, req visionRequest) bool {
@@ -448,13 +448,13 @@ func (a *app) storeVisionTurn(r *http.Request, req visionRequest, content, logMe
 	}
 }
 
-func (a *app) resolveVisionClientAndModel(ctx context.Context, owner int64, specialistName, teamName string) (visionClientSelection, int, error) {
+func (a *app) resolveVisionClientAndModel(ctx context.Context, owner int64, agentName, teamName string) (visionClientSelection, int, error) {
 	unsupportedErr := errors.New("vision requires an OpenAI-compatible, Anthropic, or Google provider")
 	if teamName != "" {
 		return a.resolveTeamVision(ctx, owner, teamName, unsupportedErr)
 	}
-	if specialistName != "" && !strings.EqualFold(specialistName, specialists.OrchestratorName) {
-		return a.resolveSpecialistVision(ctx, owner, specialistName, unsupportedErr)
+	if agentName != "" && !strings.EqualFold(agentName, agents.OrchestratorName) {
+		return a.resolveAgentVision(ctx, owner, agentName, unsupportedErr)
 	}
 	return a.resolveOrchestratorVision(ctx, owner, unsupportedErr)
 }
@@ -470,21 +470,21 @@ func (a *app) resolveTeamVision(ctx context.Context, owner int64, teamName strin
 	if !ok {
 		return visionClientSelection{}, http.StatusNotFound, errors.New("team not found")
 	}
-	orchestrator, statusCode, err := a.resolveTeamOrchestratorSpecialist(ctx, owner, team)
+	orchestrator, statusCode, err := a.resolveTeamOrchestratorAgent(ctx, owner, team)
 	if err != nil {
 		return visionClientSelection{}, statusCode, err
 	}
-	return a.resolveSpecialistVision(ctx, owner, orchestrator.Name, unsupportedErr)
+	return a.resolveAgentVision(ctx, owner, orchestrator.Name, unsupportedErr)
 }
 
-func (a *app) resolveSpecialistVision(ctx context.Context, owner int64, specialistName string, unsupportedErr error) (visionClientSelection, int, error) {
-	reg, err := a.specialistsRegistry(ctx, owner)
+func (a *app) resolveAgentVision(ctx context.Context, owner int64, agentName string, unsupportedErr error) (visionClientSelection, int, error) {
+	reg, err := a.agentsRegistry(ctx, owner)
 	if err != nil {
-		return visionClientSelection{}, http.StatusInternalServerError, errors.New("specialist registry unavailable")
+		return visionClientSelection{}, http.StatusInternalServerError, errors.New("agent registry unavailable")
 	}
-	sp, ok := reg.Get(specialistName)
+	sp, ok := reg.Get(agentName)
 	if !ok || sp == nil {
-		return visionClientSelection{}, http.StatusNotFound, errors.New("specialist not found")
+		return visionClientSelection{}, http.StatusNotFound, errors.New("agent not found")
 	}
 	switch client := sp.Provider().(type) {
 	case *openaillm.Client:
@@ -505,10 +505,10 @@ func (a *app) resolveOrchestratorVision(ctx context.Context, owner int64, unsupp
 		provider = "openai"
 	}
 	if !a.profileOwnsPrimary() && a.specStore != nil {
-		if orch, ok, _ := a.specStore.GetByName(ctx, owner, specialists.OrchestratorName); ok {
-			orch = a.resolveSpecialistAPIKey(ctx, owner, orch)
+		if orch, ok, _ := a.specStore.GetByName(ctx, owner, agents.OrchestratorName); ok {
+			orch = a.resolveAgentAPIKey(ctx, owner, orch)
 			var resolved string
-			llmCfg, resolved = specialists.ApplyLLMClientOverride(llmCfg, orch)
+			llmCfg, resolved = agents.ApplyLLMClientOverride(llmCfg, orch)
 			if strings.TrimSpace(resolved) != "" {
 				provider = strings.ToLower(strings.TrimSpace(resolved))
 			}
@@ -718,7 +718,7 @@ func (a *app) sttEndpoint(r *http.Request, userID int64, cfg config.STTConfig) (
 	base := strings.TrimSpace(cfg.BaseURL)
 	var key string
 	if base == "" {
-		orch := a.orchestratorSpecialist(r.Context(), userID)
+		orch := a.orchestratorAgent(r.Context(), userID)
 		base, key = strings.TrimSpace(orch.BaseURL), orch.APIKey
 		if base == "" || key == "" || cfg.APIKeySecret != "" {
 			return "", "", ""

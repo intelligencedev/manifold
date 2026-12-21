@@ -10,9 +10,9 @@ import (
 
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
+	"manifold/internal/agents"
 	"manifold/internal/config"
 	"manifold/internal/llm"
-	"manifold/internal/specialists"
 	"manifold/internal/tools"
 )
 
@@ -114,7 +114,7 @@ func TestDelegatorRunUsesSharedEvolvingMemory(t *testing.T) {
 	}
 }
 
-func TestDelegatorRunImageGenerationSpecialistSendsOnlyPrompt(t *testing.T) {
+func TestDelegatorRunImageGenerationAgentSendsOnlyPrompt(t *testing.T) {
 	t.Parallel()
 
 	var gotPath string
@@ -140,7 +140,7 @@ func TestDelegatorRunImageGenerationSpecialistSendsOnlyPrompt(t *testing.T) {
 			Model:   "fallback-model",
 		},
 	}
-	registry := specialists.NewRegistry(llmConfig, []config.SpecialistConfig{{
+	registry := agents.NewRegistry(llmConfig, []config.AgentConfig{{
 		Name:            "image-maker",
 		Provider:        "openai",
 		BaseURL:         server.URL,

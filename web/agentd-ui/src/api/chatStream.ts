@@ -13,7 +13,7 @@ export interface StreamAgentRunOptions {
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
   onEvent: (event: ChatStreamEvent) => void;
-  specialist?: string;
+  agent?: string;
   teamName?: string;
   projectId?: string;
   /** Runs the named skill. A skill declaring state mode switches the run to the
@@ -62,13 +62,13 @@ const visionEndpoint = "/agent/vision";
 
 function chatTargetURL(
   endpoint: string,
-  specialist?: string,
+  agent?: string,
   teamName?: string,
 ): string {
   const params = new URLSearchParams();
-  const trimmedSpecialist = specialist?.trim();
-  if (trimmedSpecialist && trimmedSpecialist.toLowerCase() !== "orchestrator") {
-    params.set("specialist", trimmedSpecialist);
+  const trimmedAgent = agent?.trim();
+  if (trimmedAgent && trimmedAgent.toLowerCase() !== "orchestrator") {
+    params.set("agent", trimmedAgent);
   }
   const trimmedTeam = teamName?.trim();
   if (trimmedTeam) {
@@ -137,7 +137,7 @@ async function postAgentRun(
     fetchImpl,
     signal,
     onEvent,
-    specialist,
+    agent,
     teamName,
     projectId,
     memoryEnabled,
@@ -170,7 +170,7 @@ async function postAgentRun(
     fetchImpl,
     signal,
     onEvent,
-    url: chatTargetURL(endpoint, specialist, teamName),
+    url: chatTargetURL(endpoint, agent, teamName),
     init: {
       method: "POST",
       headers,
@@ -301,7 +301,7 @@ async function postAgentVisionRun(
     fetchImpl,
     signal,
     onEvent,
-    specialist,
+    agent,
     teamName,
     projectId,
   } = options;
@@ -330,7 +330,7 @@ async function postAgentVisionRun(
     signal,
     onEvent,
     keepalive: false,
-    url: chatTargetURL(visionEndpoint, specialist, teamName),
+    url: chatTargetURL(visionEndpoint, agent, teamName),
     init: {
       method: "POST",
       headers: {

@@ -9,11 +9,11 @@ import (
 	"testing"
 
 	"manifold/internal/agent"
+	"manifold/internal/agents"
 	"manifold/internal/browser"
 	"manifold/internal/config"
 	"manifold/internal/durable"
 	"manifold/internal/llm"
-	"manifold/internal/specialists"
 	"manifold/internal/tools"
 
 	"github.com/stretchr/testify/require"
@@ -38,7 +38,7 @@ func TestChromeOnlyTurn(t *testing.T) {
 			a.cfg.Harness = config.HarnessConfig{}
 			a.engine.HarnessEnabled = false
 			a.setToolViews(nil, reg)
-			a.specRegistry = specialists.NewRegistry(config.LLMClientConfig{}, nil, nil, reg)
+			a.specRegistry = agents.NewRegistry(config.LLMClientConfig{}, nil, nil, reg)
 			path := "/agent/run"
 			body := `{"prompt":"check this","session_id":"chrome","chrome_only":true}`
 			if mode == "legacy" {

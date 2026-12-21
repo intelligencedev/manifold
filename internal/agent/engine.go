@@ -106,7 +106,7 @@ type Engine struct {
 	// An empty Instructions falls back to System, and empty Actions fall back to
 	// the tool registry's schemas.
 	SkillStateSpec skillstate.Spec
-	// Delegator, when set, is used to execute nested agent calls (e.g., specialists)
+	// Delegator, when set, is used to execute nested agent calls (e.g., agents)
 	// without routing through tool implementations. This makes agent-to-agent
 	// collaboration a core engine capability and enables rich tracing.
 	Delegator Delegator

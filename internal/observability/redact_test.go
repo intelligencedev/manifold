@@ -182,7 +182,7 @@ func TestRedactValuePreservesRawJSONAsJSONContent(t *testing.T) {
 }
 
 // A secret *reference* is a name the operator picked, not a credential. The
-// settings UI has to show which secret is selected, and the specialists API
+// settings UI has to show which secret is selected, and the agents API
 // already returns these names in the clear.
 func TestRedactValue_KeepsSecretReferenceNames(t *testing.T) {
 	t.Parallel()

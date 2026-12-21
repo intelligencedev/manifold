@@ -7,7 +7,7 @@ export interface ToolCatalogEntry {
 }
 
 // fetchToolCatalog returns every registered tool schema, for building
-// specialist tool allow-lists.
+// agent tool allow-lists.
 export async function fetchToolCatalog(): Promise<ToolCatalogEntry[]> {
   const { data } = await apiClient.get<ToolCatalogEntry[]>("/tools/catalog");
   return data;

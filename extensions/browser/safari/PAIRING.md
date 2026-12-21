@@ -38,7 +38,7 @@ Version 0.2.1 build 3, guest session 4923B511-0684-470C-AFEA-17F1EA4EAC8E. Signe
 | Revoke B | Companion and B popup both unpaired |
 | Permissions and teardown | Safari reported no website access. Disabled probe separately in both profiles. Confirmed inactive in every profile. |
 
-The guest was controlled through a fullscreen VM viewer. This was an interactive foreground experiment. No remote login or host directory sharing was required. The live passing checks used native push. The pull path, private-mode handling, replay and expiry were checked in fixtures, not independently demonstrated in live Safari. No production action or specialist integration is claimed.
+The guest was controlled through a fullscreen VM viewer. This was an interactive foreground experiment. No remote login or host directory sharing was required. The live passing checks used native push. The pull path, private-mode handling, replay and expiry were checked in fixtures, not independently demonstrated in live Safari. No production action or agent integration is claimed.
 
 ## Manifold desktop health check
 

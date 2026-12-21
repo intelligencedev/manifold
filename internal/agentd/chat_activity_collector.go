@@ -17,7 +17,7 @@ type chatActivityCollector struct {
 	runID              string
 	userID             *int64
 	assistantMessageID string
-	records            map[string]persist.SpecialistActivityRecord
+	records            map[string]persist.AgentActivityRecord
 }
 
 func newChatActivityCollector(sessionID, runID string, userID *int64, assistantMessageID string) *chatActivityCollector {
@@ -26,7 +26,7 @@ func newChatActivityCollector(sessionID, runID string, userID *int64, assistantM
 		runID:              runID,
 		userID:             cloneCollectorUserID(userID),
 		assistantMessageID: strings.TrimSpace(assistantMessageID),
-		records:            map[string]persist.SpecialistActivityRecord{},
+		records:            map[string]persist.AgentActivityRecord{},
 	}
 }
 
@@ -49,11 +49,11 @@ func (c *chatActivityCollector) Handle(ev agent.AgentTrace) {
 	c.records[id] = record
 }
 
-func (c *chatActivityCollector) activityRecord(id, callID, agentName string, ev agent.AgentTrace, now time.Time) persist.SpecialistActivityRecord {
+func (c *chatActivityCollector) activityRecord(id, callID, agentName string, ev agent.AgentTrace, now time.Time) persist.AgentActivityRecord {
 	if record, ok := c.records[id]; ok {
 		return record
 	}
-	return persist.SpecialistActivityRecord{
+	return persist.AgentActivityRecord{
 		ID:                 id,
 		SessionID:          c.sessionID,
 		UserID:             cloneCollectorUserID(c.userID),
@@ -67,14 +67,14 @@ func (c *chatActivityCollector) activityRecord(id, callID, agentName string, ev 
 		Prompt:             ev.Content,
 		Depth:              ev.Depth,
 		Status:             "running",
-		Entries:            []persist.SpecialistActivityEntry{},
+		Entries:            []persist.AgentActivityEntry{},
 		ThoughtSummaries:   []string{},
 		StartedAt:          now,
 		UpdatedAt:          now,
 	}
 }
 
-func updateActivityRecordIdentity(record *persist.SpecialistActivityRecord, ev agent.AgentTrace, agentName string) {
+func updateActivityRecordIdentity(record *persist.AgentActivityRecord, ev agent.AgentTrace, agentName string) {
 	if parent := strings.TrimSpace(ev.ParentCallID); parent != "" {
 		record.ParentCallID = parent
 	}
@@ -90,7 +90,7 @@ func updateActivityRecordIdentity(record *persist.SpecialistActivityRecord, ev a
 	}
 }
 
-func applyActivityEvent(record *persist.SpecialistActivityRecord, ev agent.AgentTrace, now time.Time) {
+func applyActivityEvent(record *persist.AgentActivityRecord, ev agent.AgentTrace, now time.Time) {
 	switch ev.Type {
 	case "agent_start":
 		record.Status = "running"
@@ -109,7 +109,7 @@ func applyActivityEvent(record *persist.SpecialistActivityRecord, ev agent.Agent
 		record.FinishedAt = &finished
 	case "agent_tool_start":
 		record.Status = "running"
-		record.Entries = append(record.Entries, persist.SpecialistActivityEntry{
+		record.Entries = append(record.Entries, persist.AgentActivityEntry{
 			ID:        entryID(ev.ToolID, now),
 			Type:      "tool",
 			Title:     ev.Title,
@@ -118,7 +118,7 @@ func applyActivityEvent(record *persist.SpecialistActivityRecord, ev agent.Agent
 		})
 	case "agent_tool_result":
 		record.Status = "running"
-		record.Entries = append(record.Entries, persist.SpecialistActivityEntry{
+		record.Entries = append(record.Entries, persist.AgentActivityEntry{
 			ID:        entryID(ev.ToolID, now),
 			Type:      "tool",
 			Title:     ev.Title,
@@ -129,7 +129,7 @@ func applyActivityEvent(record *persist.SpecialistActivityRecord, ev agent.Agent
 	case "agent_error":
 		record.Status = "error"
 		record.Error = ev.Error
-		record.Entries = append(record.Entries, persist.SpecialistActivityEntry{
+		record.Entries = append(record.Entries, persist.AgentActivityEntry{
 			ID:        entryID("error", now),
 			Type:      "error",
 			Content:   ev.Error,
@@ -143,7 +143,7 @@ func applyActivityEvent(record *persist.SpecialistActivityRecord, ev agent.Agent
 	case "llm_request":
 		record.Status = "running"
 		if ev.LLMRequestID != "" {
-			record.Entries = append(record.Entries, persist.SpecialistActivityEntry{
+			record.Entries = append(record.Entries, persist.AgentActivityEntry{
 				ID:        entryID(ev.LLMRequestID, now),
 				Type:      "llm_request",
 				Title:     "LLM request",
@@ -154,11 +154,11 @@ func applyActivityEvent(record *persist.SpecialistActivityRecord, ev agent.Agent
 	}
 }
 
-func (c *chatActivityCollector) Snapshot() []persist.SpecialistActivityRecord {
+func (c *chatActivityCollector) Snapshot() []persist.AgentActivityRecord {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	out := make([]persist.SpecialistActivityRecord, 0, len(c.records))
+	out := make([]persist.AgentActivityRecord, 0, len(c.records))
 	for _, record := range c.records {
 		out = append(out, cloneCollectorRecord(record))
 	}
@@ -171,7 +171,7 @@ func (c *chatActivityCollector) Snapshot() []persist.SpecialistActivityRecord {
 	return out
 }
 
-func appendThoughtSummary(record *persist.SpecialistActivityRecord, summary string) {
+func appendThoughtSummary(record *persist.AgentActivityRecord, summary string) {
 	summary = strings.TrimSpace(summary)
 	if summary == "" {
 		return
@@ -209,11 +209,11 @@ func cloneCollectorUserID(userID *int64) *int64 {
 	return &v
 }
 
-func cloneCollectorRecord(record persist.SpecialistActivityRecord) persist.SpecialistActivityRecord {
+func cloneCollectorRecord(record persist.AgentActivityRecord) persist.AgentActivityRecord {
 	clone := record
 	clone.UserID = cloneCollectorUserID(record.UserID)
 	if len(record.Entries) > 0 {
-		clone.Entries = append([]persist.SpecialistActivityEntry(nil), record.Entries...)
+		clone.Entries = append([]persist.AgentActivityEntry(nil), record.Entries...)
 	}
 	if len(record.ThoughtSummaries) > 0 {
 		clone.ThoughtSummaries = append([]string(nil), record.ThoughtSummaries...)

@@ -40,7 +40,7 @@ func TestApplicationMenuContainsNativeCommands(t *testing.T) {
 		{menu: "View", label: "Zoom Out", accelerator: "CmdOrCtrl+-"},
 		{menu: "Go", label: "Chat", accelerator: "CmdOrCtrl+1"},
 		{menu: "Go", label: "Projects", accelerator: "CmdOrCtrl+2"},
-		{menu: "Go", label: "Specialists", accelerator: "CmdOrCtrl+3"},
+		{menu: "Go", label: "Agents", accelerator: "CmdOrCtrl+3"},
 		{menu: "Go", label: "Pulse", accelerator: "CmdOrCtrl+4"},
 		{menu: "Go", label: "Settings…", accelerator: "CmdOrCtrl+,"},
 	}

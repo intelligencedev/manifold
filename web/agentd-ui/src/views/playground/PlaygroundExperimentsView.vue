@@ -86,7 +86,7 @@
             <div>
               <h3 class="text-sm font-semibold">New Experiment</h3>
               <p class="text-xs text-subtle-foreground">
-                Pair a dataset with a prompt version and a model or specialist
+                Pair a dataset with a prompt version and a model or agent
                 to compare outputs.
               </p>
             </div>
@@ -200,18 +200,18 @@
 
           <label class="flex flex-col gap-1.5 text-sm">
             <span class="text-xs font-medium text-subtle-foreground"
-              >Specialist runner</span
+              >Agent runner</span
             >
             <DropdownSelect
-              v-model="form.specialistName"
-              aria-label="Specialist runner"
+              v-model="form.agentName"
+              aria-label="Agent runner"
               class="w-full"
               :options="[
                 { id: 'direct', label: 'Direct LLM', value: '' },
-                ...activeSpecialists.map((specialist) => ({
-                  id: specialist.name,
-                  label: `${specialist.name}${specialist.model ? ` · ${specialist.model}` : ''}`,
-                  value: specialist.name,
+                ...activeAgents.map((agent) => ({
+                  id: agent.name,
+                  label: `${agent.name}${agent.model ? ` · ${agent.model}` : ''}`,
+                  value: agent.name,
                 })),
               ]"
             />
@@ -223,14 +223,14 @@
             >
             <input
               v-model="form.model"
-              :required="!form.specialistName"
-              :disabled="Boolean(form.specialistName)"
+              :required="!form.agentName"
+              :disabled="Boolean(form.agentName)"
               :placeholder="
-                form.specialistName ? 'Specialist model is used' : 'gpt-4o'
+                form.agentName ? 'Agent model is used' : 'gpt-4o'
               "
               :class="[
                 fieldClass,
-                form.specialistName ? 'cursor-not-allowed opacity-55' : '',
+                form.agentName ? 'cursor-not-allowed opacity-55' : '',
               ]"
             />
           </label>
@@ -323,7 +323,7 @@
           <p class="text-sm font-semibold">No experiments yet</p>
           <p class="mx-auto mt-1 max-w-sm text-sm text-subtle-foreground">
             Pair a dataset with a prompt version, run it against a model or
-            specialist, and compare the outputs.
+            agent, and compare the outputs.
           </p>
         </div>
         <AppButton variant="accent" size="sm" @click="openCreate"
@@ -519,7 +519,7 @@ import { usePlaygroundStore } from "@/stores/playground";
 import DropdownSelect from "@/components/DropdownSelect.vue";
 import AppButton from "@/components/ui/AppButton.vue";
 import GlassCard from "@/components/ui/GlassCard.vue";
-import { listSpecialists, type Specialist } from "@/api/client";
+import { listAgents, type Agent } from "@/api/client";
 import type { ExecutionConfig } from "@/api/playground";
 import { confirmDialog } from "@/composables/dialogs";
 
@@ -530,7 +530,7 @@ const form = reactive({
   promptId: "",
   promptVersionId: "",
   model: "",
-  specialistName: "",
+  agentName: "",
   sliceExpr: "",
 });
 const createMessage = ref("");
@@ -539,7 +539,7 @@ const search = ref("");
 const showCreate = ref(false);
 const runErrors = reactive<Record<string, string>>({});
 const availableVersions = ref(store.promptVersions[form.promptId] ?? []);
-const specialists = ref<Specialist[]>([]);
+const agents = ref<Agent[]>([]);
 
 const fieldClass =
   "halo-focus w-full rounded-md border border-[rgb(var(--line-strong))] bg-surface px-[13px] py-2.5 font-sans text-sm text-foreground outline-none placeholder:text-faint-foreground";
@@ -548,12 +548,12 @@ const gridStyle = {
   gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
 };
 
-const activeSpecialists = computed(() =>
-  specialists.value
+const activeAgents = computed(() =>
+  agents.value
     .filter(
-      (specialist) =>
-        !specialist.paused &&
-        specialist.name.trim().toLowerCase() !== "orchestrator",
+      (agent) =>
+        !agent.paused &&
+        agent.name.trim().toLowerCase() !== "orchestrator",
     )
     .sort((a, b) => a.name.localeCompare(b.name)),
 );
@@ -580,7 +580,7 @@ const countLabel = computed(() => {
 onMounted(async () => {
   if (!store.prompts.length) await store.loadPrompts();
   if (!store.datasets.length) await store.loadDatasets();
-  await loadSpecialists();
+  await loadAgents();
   await store.loadExperiments();
 });
 
@@ -635,7 +635,7 @@ async function handleCreateExperiment() {
     createError.value = "Dataset and prompt version are required.";
     return;
   }
-  if (!form.specialistName && !form.model.trim()) {
+  if (!form.agentName && !form.model.trim()) {
     createError.value = "Model is required for direct LLM experiments.";
     return;
   }
@@ -651,15 +651,15 @@ async function handleCreateExperiment() {
         {
           id: variantId,
           promptVersionId: form.promptVersionId,
-          model: form.specialistName ? "" : form.model,
+          model: form.agentName ? "" : form.model,
           params: {},
         },
       ],
       evaluators: [],
       budgets: {},
       concurrency: {},
-      execution: form.specialistName
-        ? { specialistName: form.specialistName }
+      execution: form.agentName
+        ? { agentName: form.agentName }
         : undefined,
       createdAt: now,
       createdBy: "ui",
@@ -671,16 +671,16 @@ async function handleCreateExperiment() {
     form.promptId = "";
     form.promptVersionId = "";
     form.model = "";
-    form.specialistName = "";
+    form.agentName = "";
     setTimeout(() => (createMessage.value = ""), 3_000);
   } catch (err) {
     createError.value = extractErr(err);
   }
 }
 
-async function loadSpecialists() {
+async function loadAgents() {
   try {
-    specialists.value = await listSpecialists();
+    agents.value = await listAgents();
   } catch (err) {
     createError.value = extractErr(err);
   }
@@ -722,8 +722,8 @@ function formatDate(value?: string) {
 }
 
 function runnerLabel(execution?: ExecutionConfig) {
-  const name = execution?.specialistName?.trim();
-  return name ? `Specialist: ${name}` : "Direct LLM";
+  const name = execution?.agentName?.trim();
+  return name ? `Agent: ${name}` : "Direct LLM";
 }
 </script>
 

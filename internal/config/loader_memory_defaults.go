@@ -7,9 +7,9 @@ import (
 
 func applyHarnessDefaults(cfg *Config) {
 	applyHarnessConfigDefaults(&cfg.Harness)
-	for i := range cfg.Specialists {
-		if cfg.Specialists[i].Harness != nil {
-			applyHarnessConfigDefaults(cfg.Specialists[i].Harness)
+	for i := range cfg.Agents {
+		if cfg.Agents[i].Harness != nil {
+			applyHarnessConfigDefaults(cfg.Agents[i].Harness)
 		}
 	}
 }
@@ -41,10 +41,10 @@ func applyHarnessConfigDefaults(cfg *HarnessConfig) {
 func applyBeliefMemoryDefaults(cfg *Config) {
 	beliefs := &cfg.BeliefMemory
 	if beliefs.Distillation.Mode == "" {
-		// Default to LLM distillation only when a dedicated specialist is
+		// Default to LLM distillation only when a dedicated agent is
 		// assigned. The default orchestrator assignment keeps the lightweight
 		// simple path, so enabling memory does not add LLM calls on its own.
-		if DedicatedMemorySpecialist(cfg.Memory.Specialists.BeliefDistillation) != "" {
+		if DedicatedMemoryAgent(cfg.Memory.Agents.BeliefDistillation) != "" {
 			beliefs.Distillation.Mode = "llm"
 		} else {
 			beliefs.Distillation.Mode = "simple"

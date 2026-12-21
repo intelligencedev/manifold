@@ -7,7 +7,7 @@ import {
   watch,
 } from "vue";
 import type { ComputedRef, Ref } from "vue";
-import type { SpecialistTeam } from "@/api/client";
+import type { AgentTeam } from "@/api/client";
 import type {
   AgentThread,
   ChatContextMetrics,
@@ -29,7 +29,7 @@ import {
   sortActivityItems,
   timelineItems,
   type ActivityStatus,
-  type SpecialistActivityItem,
+  type AgentActivityItem,
 } from "@/lib/chat/activity";
 import type { Participant } from "./chatTargeting";
 
@@ -40,12 +40,12 @@ export type {
   CockpitTimelineLane,
   CockpitTimelineSegment,
   CockpitTimelineTick,
-  SpecialistActivityItem,
+  AgentActivityItem,
 } from "@/lib/chat/activity";
 
 export type ParticipantActivityGroup = {
   participant: Participant;
-  item: SpecialistActivityItem;
+  item: AgentActivityItem;
   children: ParticipantActivityGroup[];
   running: boolean;
   collapsed: boolean;
@@ -63,7 +63,7 @@ export type ParticipantToolCall = {
 };
 
 type AgentContext = { agentName: string; agentModel: string };
-type TeamConfig = SpecialistTeam;
+type TeamConfig = AgentTeam;
 
 const COCKPIT_TIMELINE_LIVE_UPDATE_MS = 100;
 
@@ -75,7 +75,7 @@ export function useChatActivity(params: {
   isStreaming: ComputedRef<boolean>;
   activeThoughtSummaries: ComputedRef<string[]>;
   selectedTeam: Ref<string>;
-  selectedSpecialist: Ref<string>;
+  selectedAgent: Ref<string>;
   selectedTeamConfig: ComputedRef<TeamConfig | null | undefined>;
   teamsByName: ComputedRef<Map<string, TeamConfig>>;
   participantList: ComputedRef<Participant[]>;
@@ -99,7 +99,7 @@ export function useChatActivity(params: {
     isStreaming,
     activeThoughtSummaries,
     selectedTeam,
-    selectedSpecialist,
+    selectedAgent,
     selectedTeamConfig,
     teamsByName,
     participantList,
@@ -123,7 +123,7 @@ export function useChatActivity(params: {
   );
   const lastAssistantId = computed(() => lastAssistant.value?.id || "");
 
-  function orchestratorActivityItem(): SpecialistActivityItem {
+  function orchestratorActivityItem(): AgentActivityItem {
     const { agentName, agentModel } = resolveAgentContext();
     const assistant = lastAssistant.value;
     return buildOrchestratorItem({
@@ -155,7 +155,7 @@ export function useChatActivity(params: {
     return sortActivityItems(items);
   }
 
-  const runActivityItems = computed<SpecialistActivityItem[]>(() =>
+  const runActivityItems = computed<AgentActivityItem[]>(() =>
     runActivityItemsForMessage(lastAssistantId.value),
   );
 
@@ -374,10 +374,10 @@ export function useChatActivity(params: {
         .toLowerCase();
       return `team:${teamName}:orchestrator`;
     }
-    return `specialist:${participant.routeName.trim().toLowerCase()}`;
+    return `agent:${participant.routeName.trim().toLowerCase()}`;
   }
 
-  function activityItemKey(item: SpecialistActivityItem) {
+  function activityItemKey(item: AgentActivityItem) {
     const team = (item.team || "").trim();
     const name = item.name.trim();
     const teamConfig = teamsByName.value.get(team.toLowerCase());
@@ -394,12 +394,12 @@ export function useChatActivity(params: {
     if (item.isOrchestrator && team) {
       return `team:${team.toLowerCase()}:orchestrator`;
     }
-    return `specialist:${name.toLowerCase()}`;
+    return `agent:${name.toLowerCase()}`;
   }
 
   function isChildActivityOf(
-    parent: SpecialistActivityItem,
-    child: SpecialistActivityItem,
+    parent: AgentActivityItem,
+    child: AgentActivityItem,
   ) {
     return Boolean(
       parent.callId &&
@@ -408,7 +408,7 @@ export function useChatActivity(params: {
     );
   }
 
-  function directChildActivityItems(parent: SpecialistActivityItem) {
+  function directChildActivityItems(parent: AgentActivityItem) {
     return sortActivityItems(
       runActivityItems.value.filter((candidate) =>
         isChildActivityOf(parent, candidate),
@@ -498,7 +498,7 @@ export function useChatActivity(params: {
 
   function participantActivityGroupForItem(
     participant: Participant,
-    item: SpecialistActivityItem,
+    item: AgentActivityItem,
     seen = new Set<string>(),
   ): ParticipantActivityGroup {
     seen.add(item.id);
@@ -590,7 +590,7 @@ export function useChatActivity(params: {
     selectedParticipantActivityName.value = null;
   }
 
-  function activityStatusClasses(item: SpecialistActivityItem) {
+  function activityStatusClasses(item: AgentActivityItem) {
     return {
       "activity-status--running": item.status === "running",
       "activity-status--done": item.status === "done",
@@ -599,7 +599,7 @@ export function useChatActivity(params: {
     };
   }
 
-  function activityMonitorRowClasses(item: SpecialistActivityItem) {
+  function activityMonitorRowClasses(item: AgentActivityItem) {
     return {
       "activity-monitor-row--selected":
         selectedActivityItem.value?.id === item.id,
@@ -629,21 +629,21 @@ export function useChatActivity(params: {
         liveTeam &&
         (liveAgent === liveTeamOrchestrator || liveAgent === "orchestrator")
           ? `team:${liveTeam.toLowerCase()}:orchestrator`
-          : `specialist:${(
+          : `agent:${(
               liveAgent ||
-              selectedSpecialist.value ||
+              selectedAgent.value ||
               "orchestrator"
             ).toLowerCase()}`;
 
       // During streaming, only the agent whose name matches is live.
       // Never mark orchestrator live just because runActivityCounts > 0 here —
-      // that count includes the specialist itself and causes false positives.
+      // that count includes the agent itself and causes false positives.
       return liveKey === key;
     }
 
     // No active stream: fall back to agent-thread activity counts.
     if (
-      participant.kind === "specialist" &&
+      participant.kind === "agent" &&
       participant.routeName.toLowerCase() === "orchestrator"
     ) {
       return runActivityCounts.value.running > 0;
@@ -657,7 +657,7 @@ export function useChatActivity(params: {
     const active = participantIsActive(participant);
     if (active) return "Live";
     if (
-      participant.kind === "specialist" &&
+      participant.kind === "agent" &&
       participant.routeName.toLowerCase() === "orchestrator"
     ) {
       const label = runActivityStateLabel.value;

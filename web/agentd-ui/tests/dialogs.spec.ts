@@ -52,12 +52,12 @@ describe("app dialogs", () => {
   it("resolves confirm dialogs from the host without window.confirm", async () => {
     // The desktop WKWebView never shows window.confirm(), so the host is the
     // only thing that can settle the promise.
-    const pending = confirmDialog("Delete specialist scout?", {
+    const pending = confirmDialog("Delete agent scout?", {
       confirmLabel: "Delete",
     });
     await flushPromises();
 
-    expect(activeDialog.value?.message).toBe("Delete specialist scout?");
+    expect(activeDialog.value?.message).toBe("Delete agent scout?");
     await click("Delete");
 
     await expect(pending).resolves.toBe(true);

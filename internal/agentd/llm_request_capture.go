@@ -35,7 +35,7 @@ func attachLLMRequestCapture(eng *agent.Engine, cfg llmRequestCaptureConfig) {
 		cfg:                 cfg,
 		provider:            inner,
 		providerName:        llmProviderName(inner),
-		specialistID:        firstNonEmptyString(cfg.SpecialistID, eng.AgentRole),
+		agentID:             firstNonEmptyString(cfg.AgentID, eng.AgentRole),
 		defaultModel:        eng.Model,
 		contextWindowTokens: eng.ContextWindowTokens,
 		tokenizer:           eng.Tokenizer,
@@ -106,7 +106,7 @@ type llmRequestCaptureRecorder struct {
 	cfg                 llmRequestCaptureConfig
 	provider            llm.Provider
 	providerName        string
-	specialistID        string
+	agentID             string
 	defaultModel        string
 	contextWindowTokens int
 	tokenizer           llm.Tokenizer
@@ -168,7 +168,7 @@ func (r *llmRequestCaptureRecorder) storeSnapshot(ctx context.Context, snapshot 
 		ParentUserMessageID: r.cfg.ParentUserMessageID,
 		CallID:              r.cfg.CallID,
 		ParentCallID:        r.cfg.ParentCallID,
-		SpecialistID:        r.specialistID,
+		AgentID:             r.agentID,
 		Provider:            snapshot.Provider,
 		Model:               snapshot.Model,
 		InputTokens:         snapshot.InputTokens,

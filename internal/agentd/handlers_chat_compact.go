@@ -10,13 +10,13 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"manifold/internal/agent/memory"
+	"manifold/internal/agents"
 	persist "manifold/internal/persistence"
-	"manifold/internal/specialists"
 )
 
 type chatCompactRequestBody struct {
-	Specialist string `json:"specialist,omitempty"`
-	Team       string `json:"team,omitempty"`
+	Agent string `json:"agent,omitempty"`
+	Team  string `json:"team,omitempty"`
 	// Group is accepted as an alias of team for parity with other chat routes.
 	Group string `json:"group,omitempty"`
 }
@@ -88,8 +88,8 @@ func (a *app) resolveChatCompactTarget(r *http.Request, sess persist.ChatSession
 	if err != nil {
 		return chatDispatchTarget{}, http.StatusBadRequest, err
 	}
-	if target.SpecialistName == "" {
-		target.SpecialistName = strings.TrimSpace(body.Specialist)
+	if target.AgentName == "" {
+		target.AgentName = strings.TrimSpace(body.Agent)
 	}
 	if target.TeamName == "" {
 		target.TeamName = strings.TrimSpace(body.Team)
@@ -99,16 +99,16 @@ func (a *app) resolveChatCompactTarget(r *http.Request, sess persist.ChatSession
 	}
 
 	// Fall back to the session's last active target so /compact follows the
-	// currently selected orchestrator/specialist/team in the chat UI.
-	if target.SpecialistName == "" {
-		target.SpecialistName = strings.TrimSpace(sess.ActiveSpecialist)
+	// currently selected orchestrator/agent/team in the chat UI.
+	if target.AgentName == "" {
+		target.AgentName = strings.TrimSpace(sess.ActiveAgent)
 	}
 	if target.TeamName == "" {
 		target.TeamName = strings.TrimSpace(sess.ActiveTeam)
 	}
-	if strings.EqualFold(target.SpecialistName, specialists.OrchestratorName) {
-		// Empty specialist means orchestrator build path via describeChatTarget fallback.
-		target.SpecialistName = ""
+	if strings.EqualFold(target.AgentName, agents.OrchestratorName) {
+		// Empty agent means orchestrator build path via describeChatTarget fallback.
+		target.AgentName = ""
 	}
 	return target, 0, nil
 }

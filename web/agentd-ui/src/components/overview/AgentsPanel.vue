@@ -1,7 +1,7 @@
 <template>
   <div class="halo-surface flex h-full flex-col overflow-hidden p-5">
     <header class="flex items-center justify-between gap-2">
-      <h2 class="text-base font-semibold">Specialist configuration</h2>
+      <h2 class="text-base font-semibold">Agent configuration</h2>
       <MBadge v-if="!message" tone="neutral"
         >{{ agents.length.toLocaleString() }} total</MBadge
       >
@@ -10,7 +10,7 @@
       v-if="message || !agents.length"
       class="mt-4 text-sm text-muted-foreground"
     >
-      {{ message || "No specialists configured." }}
+      {{ message || "No agents configured." }}
     </p>
 
     <div v-else class="mt-4 overflow-auto rounded-lg border border-border">
@@ -45,11 +45,11 @@
 </template>
 
 <script setup lang="ts">
-import type { Specialist } from "@/api/client";
+import type { Agent } from "@/api/client";
 import MBadge from "@/components/ui/MBadge.vue";
 import MRow from "@/components/ui/MRow.vue";
 
-defineProps<{ agents: Specialist[]; message: string }>();
+defineProps<{ agents: Agent[]; message: string }>();
 
 const initials = (value: string) => {
   return value

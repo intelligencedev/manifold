@@ -9,7 +9,7 @@ import type {
 } from "@/types/chat";
 
 export type ActivityStatus = "running" | "done" | "stopped" | "error" | "idle";
-export type SpecialistActivityItem = {
+export type AgentActivityItem = {
   id: string;
   assistantMessageId?: string;
   callId?: string;
@@ -183,7 +183,7 @@ export function activityDescriptionForThread(thread: AgentThread) {
 
 export function activityItemFromThread(
   thread: AgentThread,
-): SpecialistActivityItem {
+): AgentActivityItem {
   const name = (thread.agent || "Delegated agent").trim() || "Delegated agent";
   const status = thread.status as ActivityStatus;
   const team = (thread.team || "").trim() || undefined;
@@ -221,7 +221,7 @@ export function orchestratorActivityItem(input: {
   thoughtSummaries: string[];
   elapsedMs: number;
   now: number;
-}): SpecialistActivityItem {
+}): AgentActivityItem {
   const { agentName, agentModel, assistant, thoughtSummaries, now } = input;
   // A reply the user stopped is not a failure, even though it carries the
   // "Generation stopped" notice in its error field.
@@ -273,7 +273,7 @@ export function orchestratorActivityItem(input: {
 }
 
 /** Running items first, then most recently updated. Sorts in place. */
-export function sortActivityItems(items: SpecialistActivityItem[]) {
+export function sortActivityItems(items: AgentActivityItem[]) {
   return items.sort((a, b) => {
     if (a.status === "running" && b.status !== "running") return -1;
     if (a.status !== "running" && b.status === "running") return 1;
@@ -281,12 +281,12 @@ export function sortActivityItems(items: SpecialistActivityItem[]) {
   });
 }
 
-export function activityStartMs(item: SpecialistActivityItem, now: number) {
+export function activityStartMs(item: AgentActivityItem, now: number) {
   return safeTimestampMs(item.startedAt) || item.updatedAt || now;
 }
 
 function activityEndMs(
-  item: SpecialistActivityItem,
+  item: AgentActivityItem,
   fallbackEndMs: number,
   now: number,
 ) {
@@ -299,7 +299,7 @@ function activityEndMs(
   return Math.max(start, fallbackEndMs, item.updatedAt || 0);
 }
 
-function timelineFallbackEndMs(item: SpecialistActivityItem, now: number) {
+function timelineFallbackEndMs(item: AgentActivityItem, now: number) {
   if (item.status === "running") return now;
   const latestEntry = Math.max(
     0,
@@ -326,13 +326,13 @@ function percentBetween(value: number, start: number, span: number) {
 }
 
 /** The earliest-started items, at most five, in start order. */
-export function timelineItems(items: SpecialistActivityItem[], now: number) {
+export function timelineItems(items: AgentActivityItem[], now: number) {
   return [...items]
     .sort((a, b) => activityStartMs(a, now) - activityStartMs(b, now))
     .slice(0, COCKPIT_TIMELINE_MAX_LANES);
 }
 
-function timelineWindow(items: SpecialistActivityItem[], now: number) {
+function timelineWindow(items: AgentActivityItem[], now: number) {
   if (!items.length) {
     return {
       startMs: roundedTimelineStart(now),
@@ -359,7 +359,7 @@ function timelineWindow(items: SpecialistActivityItem[], now: number) {
 
 /** Seven evenly spaced ticks and one lane per item for the given clock. */
 export function cockpitTimeline(
-  items: SpecialistActivityItem[],
+  items: AgentActivityItem[],
   now: number,
 ): { ticks: CockpitTimelineTick[]; lanes: CockpitTimelineLane[] } {
   const window = timelineWindow(items, now);

@@ -376,7 +376,7 @@ tokenization:
 		t.Fatalf("unexpected tool config: enabled=%v allow=%v", cfg.EnableTools, cfg.ToolAllowList)
 	}
 	// The global request_info gate is retired: the config above sets it false,
-	// but Load forces it on because opting out is a per-specialist decision.
+	// but Load forces it on because opting out is a per-agent decision.
 	if !RequestInfoEnabled(cfg.RequestInfoEnabled) {
 		t.Fatal("expected the global requestInfoEnabled gate to be forced on")
 	}
@@ -620,7 +620,7 @@ memory:
     maxTokensPerPrompt: 1800
     timeoutMs: 500
     includeRecent: true
-  specialists:
+  agents:
     evolving: mem-evolving
     beliefDistillation: mem-belief
     magmaConsolidation: mem-magma
@@ -672,8 +672,8 @@ memory:
 	if cfg.Magma.Retrieval.DefaultHops != 2 || cfg.Magma.Retrieval.DefaultMaxNodes != 10 || cfg.Magma.Retrieval.IntentClassification != "hybrid" {
 		t.Fatalf("unexpected magma alias config: %+v", cfg.Magma.Retrieval)
 	}
-	if cfg.Memory.Specialists.Evolving != "mem-evolving" || cfg.Memory.Specialists.BeliefDistillation != "mem-belief" || cfg.Memory.Specialists.MagmaConsolidation != "mem-magma" {
-		t.Fatalf("unexpected memory specialists: %+v", cfg.Memory.Specialists)
+	if cfg.Memory.Agents.Evolving != "mem-evolving" || cfg.Memory.Agents.BeliefDistillation != "mem-belief" || cfg.Memory.Agents.MagmaConsolidation != "mem-magma" {
+		t.Fatalf("unexpected memory agents: %+v", cfg.Memory.Agents)
 	}
 	if cfg.Memory.Instructions.Evolving != "Evolving system override" || cfg.Memory.Instructions.BeliefDistillation != "Belief system override" || cfg.Memory.Instructions.MagmaConsolidation != "Magma system override" {
 		t.Fatalf("unexpected memory instructions: %+v", cfg.Memory.Instructions)
@@ -750,7 +750,7 @@ llm_client:
 	}
 }
 
-func TestLoad_MemorySpecialistsDefaultToOrchestrator(t *testing.T) {
+func TestLoad_MemoryAgentsDefaultToOrchestrator(t *testing.T) {
 	tmpDir := profileDir(t)
 
 	configText := `workdir: .
@@ -762,7 +762,7 @@ llm_client:
     api: completions
 memory:
   enabled: true
-  specialists:
+  agents:
     beliefDistillation: mem-belief
 `
 
@@ -774,24 +774,24 @@ memory:
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if cfg.Memory.Specialists.Evolving != DefaultMemorySpecialist {
-		t.Fatalf("expected evolving to default to %q, got %q", DefaultMemorySpecialist, cfg.Memory.Specialists.Evolving)
+	if cfg.Memory.Agents.Evolving != DefaultMemoryAgent {
+		t.Fatalf("expected evolving to default to %q, got %q", DefaultMemoryAgent, cfg.Memory.Agents.Evolving)
 	}
-	if cfg.Memory.Specialists.MagmaConsolidation != DefaultMemorySpecialist {
-		t.Fatalf("expected magmaConsolidation to default to %q, got %q", DefaultMemorySpecialist, cfg.Memory.Specialists.MagmaConsolidation)
+	if cfg.Memory.Agents.MagmaConsolidation != DefaultMemoryAgent {
+		t.Fatalf("expected magmaConsolidation to default to %q, got %q", DefaultMemoryAgent, cfg.Memory.Agents.MagmaConsolidation)
 	}
 	// An explicit assignment is never overwritten by the default.
-	if cfg.Memory.Specialists.BeliefDistillation != "mem-belief" {
-		t.Fatalf("expected explicit belief specialist to survive, got %q", cfg.Memory.Specialists.BeliefDistillation)
+	if cfg.Memory.Agents.BeliefDistillation != "mem-belief" {
+		t.Fatalf("expected explicit belief agent to survive, got %q", cfg.Memory.Agents.BeliefDistillation)
 	}
-	// A dedicated belief specialist still opts into LLM distillation.
+	// A dedicated belief agent still opts into LLM distillation.
 	if cfg.BeliefMemory.Distillation.Mode != "llm" {
-		t.Fatalf("expected llm distillation for dedicated specialist, got %q", cfg.BeliefMemory.Distillation.Mode)
+		t.Fatalf("expected llm distillation for dedicated agent, got %q", cfg.BeliefMemory.Distillation.Mode)
 	}
 }
 
 // The injected orchestrator default must not silently switch belief
-// distillation to the LLM path; only a dedicated specialist does that.
+// distillation to the LLM path; only a dedicated agent does that.
 func TestLoad_DefaultOrchestratorKeepsSimpleBeliefDistillation(t *testing.T) {
 	tmpDir := profileDir(t)
 
@@ -814,8 +814,8 @@ memory:
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if cfg.Memory.Specialists.BeliefDistillation != DefaultMemorySpecialist {
-		t.Fatalf("expected belief specialist default %q, got %q", DefaultMemorySpecialist, cfg.Memory.Specialists.BeliefDistillation)
+	if cfg.Memory.Agents.BeliefDistillation != DefaultMemoryAgent {
+		t.Fatalf("expected belief agent default %q, got %q", DefaultMemoryAgent, cfg.Memory.Agents.BeliefDistillation)
 	}
 	if cfg.BeliefMemory.Distillation.Mode != "simple" {
 		t.Fatalf("expected simple distillation under the default assignment, got %q", cfg.BeliefMemory.Distillation.Mode)
@@ -1063,7 +1063,7 @@ harness:
 	}
 }
 
-func TestLoad_SpecialistHarnessOverride(t *testing.T) {
+func TestLoad_AgentHarnessOverride(t *testing.T) {
 	tmpDir := profileDir(t)
 
 	if err := os.WriteFile(filepath.Join(tmpDir, "config.yaml"), []byte(`workdir: .
@@ -1071,7 +1071,7 @@ llm_client:
   provider: openai
   openai:
     apiKey: "dummy"
-specialists:
+agents:
   - name: planner
     model: gpt-4.1-mini
     harness:
@@ -1098,18 +1098,18 @@ specialists:
 	if err != nil {
 		t.Fatalf("Load() error: %v", err)
 	}
-	if len(cfg.Specialists) != 1 || cfg.Specialists[0].Harness == nil {
-		t.Fatalf("expected specialist harness override, got %+v", cfg.Specialists)
+	if len(cfg.Agents) != 1 || cfg.Agents[0].Harness == nil {
+		t.Fatalf("expected agent harness override, got %+v", cfg.Agents)
 	}
-	got := cfg.Specialists[0].Harness
+	got := cfg.Agents[0].Harness
 	if !got.Enabled || got.Mode != "workflow" || got.MaxRetriesPerStep != 6 || got.MaxToolErrors != 3 {
-		t.Fatalf("unexpected specialist harness config: %+v", got)
+		t.Fatalf("unexpected agent harness config: %+v", got)
 	}
 	if got.ToolPrerequisites["fetch"][0].Tool != "search" || got.ToolPrerequisites["fetch"][0].MatchArg != "query" {
-		t.Fatalf("unexpected specialist prerequisites: %+v", got.ToolPrerequisites)
+		t.Fatalf("unexpected agent prerequisites: %+v", got.ToolPrerequisites)
 	}
 	if !got.Compact.Enabled || got.Compact.KeepRecentSteps != 5 || !reflect.DeepEqual(got.Compact.PhaseThresholds, []float64{0.55, 0.8}) {
-		t.Fatalf("unexpected specialist compact config: %+v", got.Compact)
+		t.Fatalf("unexpected agent compact config: %+v", got.Compact)
 	}
 }
 
@@ -1128,15 +1128,15 @@ func TestLoadIgnoresWorkingDirectoryAndEnvironment(t *testing.T) {
 	dir := profileDir(t)
 	wd, err := os.Getwd()
 	require.NoError(t, err)
-	for _, name := range []string{".env", "example.env", "config.yaml", "config.yml", "specialists.yaml"} {
+	for _, name := range []string{".env", "example.env", "config.yaml", "config.yml", "agents.yaml"} {
 		require.NoError(t, os.WriteFile(filepath.Join(wd, name), []byte("invalid: ["), 0o600))
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("OPENAI_API_KEY=decoy\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "specialists.yaml"), []byte("specialists:\n  - name: external\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "agents.yaml"), []byte("agents:\n  - name: external\n"), 0o600))
 	elsewhere := filepath.Join(t.TempDir(), "config.yaml")
 	require.NoError(t, os.WriteFile(elsewhere, []byte("llm_client: {provider: anthropic}\n"), 0o600))
 	t.Setenv("MANIFOLD_CONFIG", elsewhere)
-	t.Setenv("SPECIALISTS_CONFIG", filepath.Join(dir, "specialists.yaml"))
+	t.Setenv("AGENTS_CONFIG", filepath.Join(dir, "agents.yaml"))
 	t.Setenv("MANIFOLD_SANDBOX_MODE", "off")
 	t.Setenv("OPENAI_API_KEY", "")
 
@@ -1145,7 +1145,7 @@ func TestLoadIgnoresWorkingDirectoryAndEnvironment(t *testing.T) {
 	assert.Equal(t, filepath.Join(dir, "config.yaml"), cfg.ConfigPath)
 	assert.Equal(t, "openai", cfg.LLMClient.Provider)
 	assert.Empty(t, cfg.LLMClient.OpenAI.APIKey)
-	assert.Empty(t, cfg.Specialists)
+	assert.Empty(t, cfg.Agents)
 	assert.Equal(t, SandboxModeEnforced, cfg.Exec.Sandbox.Resolution.Mode)
 	assert.Equal(t, SandboxSourceDefault, cfg.Exec.Sandbox.Resolution.Source)
 	assert.Empty(t, os.Getenv("OPENAI_API_KEY"))

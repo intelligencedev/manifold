@@ -22,16 +22,16 @@ import (
 func TestPulseRuntimePollOnceEnqueuesDurableTaskAndWorkerCompletesWithoutPostingFinalReply(t *testing.T) {
 	t.Parallel()
 
-	specialistServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	agentServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"specialist response","tool_calls":[]}}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"agent response","tool_calls":[]}}]}`))
 	}))
-	defer specialistServer.Close()
+	defer agentServer.Close()
 
-	a := newSpecialistTestApp(t, specialistServer.URL, []config.SpecialistConfig{{
+	a := newAgentTestApp(t, agentServer.URL, []config.AgentConfig{{
 		Name:        "weather",
-		Description: "Weather specialist",
-		System:      "Respond as the weather specialist.",
+		Description: "Weather agent",
+		System:      "Respond as the weather agent.",
 		Model:       "spec-model",
 	}})
 	store := databases.NewMemoryPulseStore()
@@ -87,7 +87,7 @@ func TestPulseRuntimePollOnceEnqueuesDurableTaskAndWorkerCompletesWithoutPosting
 	if err != nil {
 		t.Fatalf("GetRoom() error = %v", err)
 	}
-	if updatedRoom.LastPulseSummary != "specialist response" {
+	if updatedRoom.LastPulseSummary != "agent response" {
 		t.Fatalf("expected stored pulse summary, got %q", updatedRoom.LastPulseSummary)
 	}
 	if updatedRoom.LastPulseError != "" {
@@ -105,7 +105,7 @@ func TestPulseRuntimePollOnceEnqueuesDurableTaskAndWorkerCompletesWithoutPosting
 	if got := storeMessages[len(storeMessages)-2].Content; got != "Pulse run: Check updates" {
 		t.Fatalf("expected readable Pulse run label, got %q", got)
 	}
-	if got := storeMessages[len(storeMessages)-1].Content; got != "specialist response" {
+	if got := storeMessages[len(storeMessages)-1].Content; got != "agent response" {
 		t.Fatalf("expected stored pulse assistant response, got %q", got)
 	}
 	completedTasks, err := store.ListTasks(ctx, room.RoomID, room.RouteTarget)
@@ -117,14 +117,14 @@ func TestPulseRuntimePollOnceEnqueuesDurableTaskAndWorkerCompletesWithoutPosting
 	}
 }
 
-func TestPulseRuntimeRunsSameSpecialistTasksSeparatelyAndSequentially(t *testing.T) {
+func TestPulseRuntimeRunsSameAgentTasksSeparatelyAndSequentially(t *testing.T) {
 	t.Parallel()
 
 	var mu sync.Mutex
 	var active int
 	var overlapped bool
 	var requestBodies []string
-	specialistServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	agentServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -146,14 +146,14 @@ func TestPulseRuntimeRunsSameSpecialistTasksSeparatelyAndSequentially(t *testing
 		mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"specialist response","tool_calls":[]}}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"agent response","tool_calls":[]}}]}`))
 	}))
-	defer specialistServer.Close()
+	defer agentServer.Close()
 
-	a := newSpecialistTestApp(t, specialistServer.URL, []config.SpecialistConfig{{
+	a := newAgentTestApp(t, agentServer.URL, []config.AgentConfig{{
 		Name:        "weather",
-		Description: "Weather specialist",
-		System:      "Respond as the weather specialist.",
+		Description: "Weather agent",
+		System:      "Respond as the weather agent.",
 		Model:       "spec-model",
 	}})
 	store := databases.NewMemoryPulseStore()
@@ -209,10 +209,10 @@ func TestPulseRuntimeRunsSameSpecialistTasksSeparatelyAndSequentially(t *testing
 	mu.Unlock()
 
 	if gotOverlap {
-		t.Fatalf("expected tasks assigned to one specialist to run sequentially")
+		t.Fatalf("expected tasks assigned to one agent to run sequentially")
 	}
 	if len(bodies) != 2 {
-		t.Fatalf("expected two separate specialist requests, got %d", len(bodies))
+		t.Fatalf("expected two separate agent requests, got %d", len(bodies))
 	}
 	if !strings.Contains(bodies[0], "First pulse task") || strings.Contains(bodies[0], "Second pulse task") {
 		t.Fatalf("expected first request to contain only first task, got %s", bodies[0])
@@ -234,12 +234,12 @@ func TestPulseRuntimeRunsSameSpecialistTasksSeparatelyAndSequentially(t *testing
 	}
 }
 
-func TestPulseRuntimeEnqueuesDifferentSpecialistTasks(t *testing.T) {
+func TestPulseRuntimeEnqueuesDifferentAgentTasks(t *testing.T) {
 	t.Parallel()
 
 	var mu sync.Mutex
 	var requestBodies []string
-	specialistServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	agentServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -251,21 +251,21 @@ func TestPulseRuntimeEnqueuesDifferentSpecialistTasks(t *testing.T) {
 		mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"specialist response","tool_calls":[]}}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"agent response","tool_calls":[]}}]}`))
 	}))
-	defer specialistServer.Close()
+	defer agentServer.Close()
 
-	a := newSpecialistTestApp(t, specialistServer.URL, []config.SpecialistConfig{
+	a := newAgentTestApp(t, agentServer.URL, []config.AgentConfig{
 		{
 			Name:        "weather",
-			Description: "Weather specialist",
-			System:      "Respond as the weather specialist.",
+			Description: "Weather agent",
+			System:      "Respond as the weather agent.",
 			Model:       "weather-model",
 		},
 		{
 			Name:        "planner",
-			Description: "Planner specialist",
-			System:      "Respond as the planner specialist.",
+			Description: "Planner agent",
+			System:      "Respond as the planner agent.",
 			Model:       "planner-model",
 		},
 	})
@@ -328,7 +328,7 @@ func TestPulseRuntimeEnqueuesDifferentSpecialistTasks(t *testing.T) {
 	mu.Unlock()
 
 	if len(bodies) != 2 {
-		t.Fatalf("expected two specialist requests, got %d", len(bodies))
+		t.Fatalf("expected two agent requests, got %d", len(bodies))
 	}
 }
 
@@ -358,7 +358,7 @@ func TestRunPulseScopeDoesNotIncludeScopeChatHistory(t *testing.T) {
 	t.Parallel()
 
 	var requests []map[string]any
-	specialistServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	agentServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer r.Body.Close()
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -368,12 +368,12 @@ func TestRunPulseScopeDoesNotIncludeScopeChatHistory(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"pulse response","tool_calls":[]}}]}`))
 	}))
-	defer specialistServer.Close()
+	defer agentServer.Close()
 
-	a := newSpecialistTestApp(t, specialistServer.URL, []config.SpecialistConfig{{
+	a := newAgentTestApp(t, agentServer.URL, []config.AgentConfig{{
 		Name:        "weather",
-		Description: "Weather specialist",
-		System:      "Respond as the weather specialist.",
+		Description: "Weather agent",
+		System:      "Respond as the weather agent.",
 		Model:       "spec-model",
 	}})
 	ctx := context.Background()

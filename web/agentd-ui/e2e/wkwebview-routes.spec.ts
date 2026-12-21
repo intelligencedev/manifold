@@ -8,7 +8,7 @@ const routes = [
   "/",
   "/overview",
   "/projects",
-  "/specialists",
+  "/agents",
   "/chat",
   "/pulse",
   "/realtime",
@@ -79,7 +79,7 @@ test.describe("every route renders in this engine", () => {
   }
 });
 
-// Regression guard for the specialist-delete bug: WKWebView shows no dialog
+// Regression guard for the agent-delete bug: WKWebView shows no dialog
 // when the host implements no WKUIDelegate panel, so confirm() resolves false
 // and the guarded action silently never runs. Playwright's engines auto-dismiss
 // dialogs, which reproduces exactly that failure mode.
@@ -92,7 +92,7 @@ test("destructive actions do not depend on native dialogs", async ({
     return dialog.dismiss();
   });
 
-  await page.goto("/specialists", { waitUntil: "domcontentloaded" });
+  await page.goto("/agents", { waitUntil: "domcontentloaded" });
   await expect(page.locator("#app")).toBeVisible();
 
   const nativeDialogsInstalled = await page.evaluate(() => {

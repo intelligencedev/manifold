@@ -14,7 +14,7 @@ func TestUserPromptContextWithDiscoveryDirective(t *testing.T) {
 	cfg := &config.Config{}
 
 	t.Run("appended when tools and discovery are on", func(t *testing.T) {
-		got := userPromptContextWithDiscovery(cfg, "[specialists]\ncatalog\n[/specialists]", true, true)
+		got := userPromptContextWithDiscovery(cfg, "[agents]\ncatalog\n[/agents]", true, true)
 		require.Contains(t, got, "catalog")
 		require.Contains(t, got, "[tool_discovery_directive]")
 	})

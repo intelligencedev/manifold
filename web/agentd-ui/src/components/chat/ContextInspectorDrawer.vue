@@ -54,7 +54,7 @@
                 @click="$emit('select-request', request.id)"
               >
                 <span class="block truncate font-medium text-foreground">
-                  {{ request.specialistId || "orchestrator" }}
+                  {{ request.agentId || "orchestrator" }}
                 </span>
                 <span class="block truncate font-mono text-[11px]">{{
                   request.model
@@ -97,9 +97,9 @@
                 <div
                   class="rounded-4 border border-border bg-surface-muted/40 p-3"
                 >
-                  <p class="text-faint-foreground">Specialist</p>
+                  <p class="text-faint-foreground">Agent</p>
                   <p class="font-mono text-foreground">
-                    {{ selectedContext.specialistId || "orchestrator" }}
+                    {{ selectedContext.agentId || "orchestrator" }}
                   </p>
                 </div>
                 <div

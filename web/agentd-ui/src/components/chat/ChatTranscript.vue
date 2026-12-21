@@ -173,7 +173,7 @@
               class="text-xs font-medium text-accent focus-visible:shadow-outline"
               @click="$emit('inspect')"
             >
-              View specialist activity ›
+              View agent activity ›
             </button>
             <details
               :key="String(message.streaming)"

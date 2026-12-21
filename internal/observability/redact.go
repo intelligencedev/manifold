@@ -140,7 +140,7 @@ func jsonFieldName(field reflect.StructField) (string, bool) {
 
 // secretReferenceSuffixes mark keys that name a stored secret rather than hold
 // one (apiKeySecret, embedApiKeySecret, …). The value is a label the operator
-// chose in the Secrets UI, and the specialists API already returns it in the
+// chose in the Secrets UI, and the agents API already returns it in the
 // clear; redacting it leaves the settings UI unable to show which secret is
 // selected. The credential itself lives under apiKey and stays redacted.
 var secretReferenceSuffixes = []string{"apikeysecret", "api_key_secret"}

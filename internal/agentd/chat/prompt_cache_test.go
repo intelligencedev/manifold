@@ -99,7 +99,7 @@ func TestUserTurnCarriesOnlyThePerTurnDirective(t *testing.T) {
 	require.Nil(t, tools.DiscoveryCatalogNames(userTurn))
 }
 
-// A specialist's stored prompt already carries its catalog; layering must not
+// A agent's stored prompt already carries its catalog; layering must not
 // add a second one.
 func TestComposeSystemPromptDoesNotDoubleTheCatalog(t *testing.T) {
 	t.Parallel()

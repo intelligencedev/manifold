@@ -17,22 +17,22 @@ import (
 
 type runKey struct{}
 type callKey struct{}
-type specialistKey struct{}
+type agentKey struct{}
 
-// ForSpecialist offers one read-only child invocation the current turn.
+// ForAgent offers one read-only child invocation the current turn.
 // Merely carrying the parent context (for example to a team) is insufficient.
-func ForSpecialist(ctx context.Context) context.Context {
+func ForAgent(ctx context.Context) context.Context {
 	parent, _ := ctx.Value(runKey{}).(*turn)
 	offer := new(atomic.Pointer[turn])
 	offer.Store(parent)
-	return context.WithValue(ctx, specialistKey{}, offer)
+	return context.WithValue(ctx, agentKey{}, offer)
 }
 
 type turn struct {
 	scope        Scope
 	wide         func() bool
 	directChrome bool
-	// Bound successive unproductive reads for a direct specialist. This is
+	// Bound successive unproductive reads for a direct agent. This is
 	// turn-local so a new user request can retry after the page changes.
 	stalledReads int
 	chromeParent *turn
@@ -47,11 +47,11 @@ type turn struct {
 func StartTurn(ctx context.Context, user int64, chat, project, agent string) (context.Context, func()) {
 
 	t := &turn{scope: Scope{user, chat, project, rand.Text(), agent}, results: make(map[string]func(context.Context) ([]byte, []byte))}
-	// Only a direct specialist call descended from the live, approved
+	// Only a direct agent call descended from the live, approved
 	// orchestrator may use its Chrome binding. Do not inherit Safari,
 	// isolated browser access, receipts, or an unrelated chat's grant.
 	parent, _ := ctx.Value(runKey{}).(*turn)
-	offer, _ := ctx.Value(specialistKey{}).(*atomic.Pointer[turn])
+	offer, _ := ctx.Value(agentKey{}).(*atomic.Pointer[turn])
 	if agent == "delegated" && parent != nil && offer != nil && offer.Swap(nil) == parent && ctx.Err() == nil {
 		parent.mu.Lock()
 		s := parent.scope

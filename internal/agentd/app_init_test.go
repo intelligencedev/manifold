@@ -32,9 +32,9 @@ func TestNewAppReleasesDatabaseOnFailure(t *testing.T) {
 				cfg.BeliefMemory.Enabled = true
 				cfg.BeliefMemory.EnableDistillation = true
 				cfg.BeliefMemory.Distillation.Mode = "llm"
-				cfg.Memory.Specialists.BeliefDistillation = "missing-specialist"
+				cfg.Memory.Agents.BeliefDistillation = "missing-agent"
 			},
-			want: `memory specialist "missing-specialist" not found`,
+			want: `memory agent "missing-agent" not found`,
 		},
 	}
 	for name, test := range tests {

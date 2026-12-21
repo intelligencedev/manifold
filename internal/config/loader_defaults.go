@@ -24,7 +24,7 @@ func applyDefaults(cfg *Config) {
 	applyEmbeddingAndRerankingDefaults(cfg)
 	applyMCPAndDatabaseDefaults(cfg)
 	applyTransitDefaults(cfg)
-	applyMemorySpecialistDefaults(cfg)
+	applyMemoryAgentDefaults(cfg)
 	applyZeroMemDefaults(cfg)
 	syncUnifiedMemoryConfig(cfg)
 }
@@ -92,23 +92,23 @@ func applyZeroMemDefaults(cfg *Config) {
 	}
 }
 
-// applyMemorySpecialistDefaults assigns the orchestrator to every memory job
+// applyMemoryAgentDefaults assigns the orchestrator to every memory job
 // the operator left unset, so each lane has an explicit owner. The orchestrator
-// is a sentinel rather than a registry specialist: it resolves to the primary
+// is a sentinel rather than a registry agent: it resolves to the primary
 // llm_client, which is what an unset assignment already did.
-func applyMemorySpecialistDefaults(cfg *Config) {
+func applyMemoryAgentDefaults(cfg *Config) {
 	if cfg == nil {
 		return
 	}
-	specs := &cfg.Memory.Specialists
+	specs := &cfg.Memory.Agents
 	if strings.TrimSpace(specs.Evolving) == "" {
-		specs.Evolving = DefaultMemorySpecialist
+		specs.Evolving = DefaultMemoryAgent
 	}
 	if strings.TrimSpace(specs.BeliefDistillation) == "" {
-		specs.BeliefDistillation = DefaultMemorySpecialist
+		specs.BeliefDistillation = DefaultMemoryAgent
 	}
 	if strings.TrimSpace(specs.MagmaConsolidation) == "" {
-		specs.MagmaConsolidation = DefaultMemorySpecialist
+		specs.MagmaConsolidation = DefaultMemoryAgent
 	}
 }
 
@@ -368,8 +368,8 @@ func applyRuntimeDefaults(cfg *Config) {
 	if cfg.MaxDiscoveredTools <= 0 {
 		cfg.MaxDiscoveredTools = 20
 	}
-	// request_info is always available globally; opting out is a per-specialist
-	// decision (SpecialistConfig.RequestInfoEnabled). The global gate is retired,
+	// request_info is always available globally; opting out is a per-agent
+	// decision (AgentConfig.RequestInfoEnabled). The global gate is retired,
 	// so a stale requestInfoEnabled:false from older configs no longer disables
 	// the tool everywhere with no UI left to turn it back on.
 	cfg.RequestInfoEnabled = boolPtr(true)

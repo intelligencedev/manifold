@@ -265,12 +265,12 @@ func (a *app) ttsEndpoint(ctx context.Context, userID int64, speech config.TTSCo
 	if configured != "" && validateSetupEndpoint(config.ProviderDefault{Auth: "optional"}, configured, configuredKey) != nil {
 		return ttsBackend{}, "Invalid speech endpoint."
 	}
-	orchestrator := a.orchestratorSpecialist(ctx, userID)
+	orchestrator := a.orchestratorAgent(ctx, userID)
 	providerBase := strings.TrimSpace(orchestrator.BaseURL)
 	providerKey := strings.TrimSpace(orchestrator.APIKey)
 
 	if configured == "" {
-		// Require a credential before borrowing the provider. orchestratorSpecialist
+		// Require a credential before borrowing the provider. orchestratorAgent
 		// fills in a built-in base URL even when nothing is configured, so without
 		// this an install with no provider set up would fire speech requests at
 		// api.openai.com. An unauthenticated local engine needs an explicit

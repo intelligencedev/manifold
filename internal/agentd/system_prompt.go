@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"manifold/internal/agent/prompts"
+	"manifold/internal/agents"
 	"manifold/internal/config"
-	"manifold/internal/specialists"
 )
 
 func promptInstructionOverrides(cfg *config.Config) prompts.InstructionOverrides {
@@ -23,7 +23,7 @@ func promptInstructionOverrides(cfg *config.Config) prompts.InstructionOverrides
 }
 
 // composeSystemPrompt builds the stable base system prompt (including AGENTS.md,
-// if present). Dynamic specialist catalogs are inserted after the static prompt
+// if present). Dynamic agent catalogs are inserted after the static prompt
 // boundary so provider system-prompt caches remain effective.
 func (a *app) composeSystemPrompt() string {
 	systemPrompt := prompts.DefaultSystemPromptForMode(a.cfg.Workdir, a.cfg.Exec.Sandbox.EffectiveMode(), a.orchestratorSystemPrompt(), promptInstructionOverrides(a.cfg))
@@ -34,20 +34,20 @@ func (a *app) composeSystemPrompt() string {
 }
 
 // composeSystemPromptForUserWithOverride builds the stable base system prompt
-// (including AGENTS.md) around systemPrompt. Specialists are not named in any
-// prompt; agents discover them through the list_active_specialists tool.
+// (including AGENTS.md) around systemPrompt. Agents are not named in any
+// prompt; agents discover them through the list_active_agents tool.
 func (a *app) composeSystemPromptForUserWithOverride(ctx context.Context, userID int64, systemPrompt string) string {
 	return prompts.DefaultSystemPromptForMode(a.cfg.Workdir, a.cfg.Exec.Sandbox.EffectiveMode(), systemPrompt, promptInstructionOverrides(a.cfg))
 }
 
 func (a *app) orchestratorSystemPrompt() string {
 	if a == nil || a.cfg == nil {
-		return specialists.DefaultOrchestratorPrompt
+		return agents.DefaultOrchestratorPrompt
 	}
 	if prompt := strings.TrimSpace(a.cfg.SystemPrompt); prompt != "" {
 		return prompt
 	}
-	return specialists.DefaultOrchestratorPrompt
+	return agents.DefaultOrchestratorPrompt
 }
 
 // refreshEngineSystemPrompt recomputes and assigns the system prompt on the live engine.

@@ -64,7 +64,7 @@ export function useChatComposer({
   responseTimers,
   resolveAgentContext,
   selectedTeam,
-  selectedSpecialist,
+  selectedAgent,
   chatMentionTargets,
   autoScrollEnabled,
 }: {
@@ -86,7 +86,7 @@ export function useChatComposer({
   responseTimers: ResponseTimersReturn;
   resolveAgentContext: () => AgentContext;
   selectedTeam: Ref<string>;
-  selectedSpecialist: Ref<string>;
+  selectedAgent: Ref<string>;
   chatMentionTargets: ReturnType<typeof useChatTargeting>["chatMentionTargets"];
   autoScrollEnabled: Ref<boolean>;
 }) {
@@ -332,14 +332,14 @@ export function useChatComposer({
     closeSlashMenu();
 
     try {
-      const routingSpecialist =
-        (selectedSpecialist.value || "orchestrator").trim() || "orchestrator";
+      const routingAgent =
+        (selectedAgent.value || "orchestrator").trim() || "orchestrator";
       const teamName = (selectedTeam.value || "").trim();
       const result = await compactChatSession(sessionId, {
-        specialist:
-          routingSpecialist.toLowerCase() === "orchestrator"
+        agent:
+          routingAgent.toLowerCase() === "orchestrator"
             ? undefined
-            : routingSpecialist,
+            : routingAgent,
         team: teamName || undefined,
       });
       const summaryEvt = summaryEventFromCompact(result);
@@ -558,28 +558,28 @@ export function useChatComposer({
         );
       }
       let teamName = (selectedTeam.value || "").trim() || undefined;
-      let routingSpecialist =
-        (selectedSpecialist.value || "orchestrator").trim() || "orchestrator";
-      let routingTargetName = routingSpecialist;
+      let routingAgent =
+        (selectedAgent.value || "orchestrator").trim() || "orchestrator";
+      let routingTargetName = routingAgent;
       if (mentioned.kind === "team" && mentioned.name) {
         teamName = mentioned.name;
         selectedTeam.value = teamName;
-        selectedSpecialist.value = "orchestrator";
-        routingSpecialist = "orchestrator";
+        selectedAgent.value = "orchestrator";
+        routingAgent = "orchestrator";
         routingTargetName = teamName;
-      } else if (mentioned.kind === "specialist" && mentioned.name) {
-        routingSpecialist = mentioned.name;
-        selectedSpecialist.value = routingSpecialist;
-        routingTargetName = routingSpecialist;
+      } else if (mentioned.kind === "agent" && mentioned.name) {
+        routingAgent = mentioned.name;
+        selectedAgent.value = routingAgent;
+        routingTargetName = routingAgent;
       } else if (
         teamName &&
-        routingSpecialist.toLowerCase() === "orchestrator"
+        routingAgent.toLowerCase() === "orchestrator"
       ) {
         routingTargetName = teamName;
       }
-      const specialist =
-        routingSpecialist.toLowerCase() !== "orchestrator"
-          ? routingSpecialist
+      const agent =
+        routingAgent.toLowerCase() !== "orchestrator"
+          ? routingAgent
           : undefined;
       const { agentName, agentModel } = resolveAgentContext();
       await chat.sendPrompt(
@@ -589,8 +589,8 @@ export function useChatComposer({
         {
           ...options,
           chromeOnly: restrict || undefined,
-          specialist,
-          routingSpecialist,
+          agent,
+          routingAgent,
           routingTargetName,
           teamName,
           projectId: projectId || undefined,
@@ -631,15 +631,15 @@ export function useChatComposer({
   async function regenerateAssistant(message: ChatMessage) {
     if (!sessionActive.value || message.role !== "assistant" || !message.id)
       return;
-    const routingSpecialist =
-      (selectedSpecialist.value || "orchestrator").trim() || "orchestrator";
-    const specialist =
-      routingSpecialist && routingSpecialist.toLowerCase() !== "orchestrator"
-        ? routingSpecialist
+    const routingAgent =
+      (selectedAgent.value || "orchestrator").trim() || "orchestrator";
+    const agent =
+      routingAgent && routingAgent.toLowerCase() !== "orchestrator"
+        ? routingAgent
         : undefined;
     const teamName = selectedTeam.value || undefined;
     const routingTargetName =
-      teamName && !specialist ? teamName : routingSpecialist;
+      teamName && !agent ? teamName : routingAgent;
     const { agentName, agentModel } = resolveAgentContext();
     const sessionId = activeSessionId.value;
     const projectId = selectedProjectId.value.trim();
@@ -647,8 +647,8 @@ export function useChatComposer({
       await chat.updateSessionProject(sessionId, projectId);
     }
     await chat.regenerateAssistant({
-      specialist,
-      routingSpecialist,
+      agent,
+      routingAgent,
       routingTargetName,
       teamName,
       projectId,

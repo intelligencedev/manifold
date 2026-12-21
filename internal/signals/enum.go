@@ -139,15 +139,15 @@ const (
 	SlotPrimary ModelSlot = "primary"
 	// SlotSummary is the model that compacts context.
 	SlotSummary ModelSlot = "summary"
-	// SlotSpecialist is a model called by a specialist or delegated agent.
-	SlotSpecialist ModelSlot = "specialist"
+	// SlotAgent is a model called by a agent or delegated agent.
+	SlotAgent ModelSlot = "agent"
 	// SlotMemory is a model called by memory maintenance.
 	SlotMemory ModelSlot = "memory"
 	// SlotOther is any other model call.
 	SlotOther ModelSlot = "other"
 )
 
-var modelSlots = []ModelSlot{SlotPrimary, SlotSummary, SlotSpecialist, SlotMemory, SlotOther}
+var modelSlots = []ModelSlot{SlotPrimary, SlotSummary, SlotAgent, SlotMemory, SlotOther}
 
 // Valid reports whether s is a known model slot.
 func (s ModelSlot) Valid() bool { return slices.Contains(modelSlots, s) }

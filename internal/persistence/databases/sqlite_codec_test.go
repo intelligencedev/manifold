@@ -16,9 +16,9 @@ func TestSQLiteConcurrentCodecInit(t *testing.T) {
 	db := openTestSQLite(t)
 	codec := testDatabaseSecretsCodec(t)
 	for name, init := range map[string]func(context.Context) error{
-		"specialists": NewSQLiteSpecialistsStoreWithCodec(db, codec).Init,
-		"mcp":         NewSQLiteMCPStoreWithCodec(db, codec).Init,
-		"named":       NewSQLiteNamedSecretsStoreWithCodec(db, codec).Init,
+		"agents": NewSQLiteAgentsStoreWithCodec(db, codec).Init,
+		"mcp":    NewSQLiteMCPStoreWithCodec(db, codec).Init,
+		"named":  NewSQLiteNamedSecretsStoreWithCodec(db, codec).Init,
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()

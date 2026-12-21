@@ -14,7 +14,7 @@ type CaptureConfig struct {
 	RunID               string
 	MessageID           string
 	ParentUserMessageID string
-	SpecialistID        string
+	AgentID             string
 	CallID              string
 	ParentCallID        string
 }

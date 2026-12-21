@@ -24,8 +24,8 @@ func resolveChatDispatchTarget(query url.Values) chatDispatchTarget {
 		teamName = strings.TrimSpace(query.Get("group"))
 	}
 	return chatDispatchTarget{
-		SpecialistName: strings.TrimSpace(query.Get("specialist")),
-		TeamName:       teamName,
+		AgentName: strings.TrimSpace(query.Get("agent")),
+		TeamName:  teamName,
 	}
 }
 

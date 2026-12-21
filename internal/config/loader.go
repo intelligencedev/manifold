@@ -245,9 +245,9 @@ func applyDerivedConfig(cfg *Config) {
 	cfg.Summary.LLMClient.Provider = strings.ToLower(strings.TrimSpace(cfg.Summary.LLMClient.Provider))
 	cfg.Harness.Mode = strings.ToLower(strings.TrimSpace(cfg.Harness.Mode))
 	cfg.BeliefMemory.Distillation.Mode = strings.ToLower(strings.TrimSpace(cfg.BeliefMemory.Distillation.Mode))
-	cfg.Memory.Specialists.Evolving = strings.TrimSpace(cfg.Memory.Specialists.Evolving)
-	cfg.Memory.Specialists.BeliefDistillation = strings.TrimSpace(cfg.Memory.Specialists.BeliefDistillation)
-	cfg.Memory.Specialists.MagmaConsolidation = strings.TrimSpace(cfg.Memory.Specialists.MagmaConsolidation)
+	cfg.Memory.Agents.Evolving = strings.TrimSpace(cfg.Memory.Agents.Evolving)
+	cfg.Memory.Agents.BeliefDistillation = strings.TrimSpace(cfg.Memory.Agents.BeliefDistillation)
+	cfg.Memory.Agents.MagmaConsolidation = strings.TrimSpace(cfg.Memory.Agents.MagmaConsolidation)
 	cfg.Memory.Belief.Distillation.Mode = strings.ToLower(strings.TrimSpace(cfg.Memory.Belief.Distillation.Mode))
 	cfg.Memory.Magma.Retrieval.IntentClassification = strings.ToLower(strings.TrimSpace(cfg.Memory.Magma.Retrieval.IntentClassification))
 
@@ -257,12 +257,12 @@ func applyDerivedConfig(cfg *Config) {
 	if cfg.Summary.LLMClient.Provider == "local" {
 		cfg.Summary.LLMClient.OpenAI.API = "completions"
 	}
-	for i := range cfg.Specialists {
-		if strings.TrimSpace(cfg.Specialists[i].Provider) == "" {
-			cfg.Specialists[i].Provider = cfg.LLMClient.Provider
+	for i := range cfg.Agents {
+		if strings.TrimSpace(cfg.Agents[i].Provider) == "" {
+			cfg.Agents[i].Provider = cfg.LLMClient.Provider
 		}
-		if cfg.Specialists[i].Harness != nil {
-			cfg.Specialists[i].Harness.Mode = strings.ToLower(strings.TrimSpace(cfg.Specialists[i].Harness.Mode))
+		if cfg.Agents[i].Harness != nil {
+			cfg.Agents[i].Harness.Mode = strings.ToLower(strings.TrimSpace(cfg.Agents[i].Harness.Mode))
 		}
 	}
 }
@@ -317,18 +317,18 @@ func validateConfigHarnesses(cfg *Config) error {
 	if err := validateSkillStateConfig("skillState", cfg.SkillState); err != nil {
 		return err
 	}
-	for i, specialist := range cfg.Specialists {
-		name := strings.TrimSpace(specialist.Name)
+	for i, agent := range cfg.Agents {
+		name := strings.TrimSpace(agent.Name)
 		if name == "" {
 			name = fmt.Sprintf("%d", i)
 		}
-		if specialist.Harness != nil {
-			if err := validateHarnessConfig("specialists."+name+".harness", *specialist.Harness); err != nil {
+		if agent.Harness != nil {
+			if err := validateHarnessConfig("agents."+name+".harness", *agent.Harness); err != nil {
 				return err
 			}
 		}
-		if specialist.SkillState != nil {
-			if err := validateSkillStateConfig("specialists."+name+".skillState", *specialist.SkillState); err != nil {
+		if agent.SkillState != nil {
+			if err := validateSkillStateConfig("agents."+name+".skillState", *agent.SkillState); err != nil {
 				return err
 			}
 		}

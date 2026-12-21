@@ -9,37 +9,37 @@ import (
 	"manifold/internal/persistence"
 )
 
-func NewMemorySpecialistActivityStore() persistence.SpecialistActivityStore {
-	return &memSpecialistActivityStore{
-		activities: map[string]map[string]persistence.SpecialistActivityRecord{},
+func NewMemoryAgentActivityStore() persistence.AgentActivityStore {
+	return &memAgentActivityStore{
+		activities: map[string]map[string]persistence.AgentActivityRecord{},
 	}
 }
 
-type memSpecialistActivityStore struct {
+type memAgentActivityStore struct {
 	mu         sync.RWMutex
-	activities map[string]map[string]persistence.SpecialistActivityRecord
+	activities map[string]map[string]persistence.AgentActivityRecord
 }
 
-func (s *memSpecialistActivityStore) Init(context.Context) error { return nil }
+func (s *memAgentActivityStore) Init(context.Context) error { return nil }
 
-func (s *memSpecialistActivityStore) ListSessionActivities(_ context.Context, userID *int64, sessionID string) ([]persistence.SpecialistActivityRecord, error) {
+func (s *memAgentActivityStore) ListSessionActivities(_ context.Context, userID *int64, sessionID string) ([]persistence.AgentActivityRecord, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
-		return []persistence.SpecialistActivityRecord{}, nil
+		return []persistence.AgentActivityRecord{}, nil
 	}
 	byID := s.activities[sessionID]
 	if len(byID) == 0 {
-		return []persistence.SpecialistActivityRecord{}, nil
+		return []persistence.AgentActivityRecord{}, nil
 	}
-	out := make([]persistence.SpecialistActivityRecord, 0, len(byID))
+	out := make([]persistence.AgentActivityRecord, 0, len(byID))
 	for _, activity := range byID {
 		if !hasAccess(userID, activity.UserID) {
 			continue
 		}
-		out = append(out, copySpecialistActivityRecord(activity))
+		out = append(out, copyAgentActivityRecord(activity))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
@@ -50,7 +50,7 @@ func (s *memSpecialistActivityStore) ListSessionActivities(_ context.Context, us
 	return out, nil
 }
 
-func (s *memSpecialistActivityStore) UpsertSessionActivities(_ context.Context, userID *int64, sessionID string, activities []persistence.SpecialistActivityRecord) error {
+func (s *memAgentActivityStore) UpsertSessionActivities(_ context.Context, userID *int64, sessionID string, activities []persistence.AgentActivityRecord) error {
 	if len(activities) == 0 {
 		return nil
 	}
@@ -63,7 +63,7 @@ func (s *memSpecialistActivityStore) UpsertSessionActivities(_ context.Context, 
 
 	byID := s.activities[sessionID]
 	if byID == nil {
-		byID = map[string]persistence.SpecialistActivityRecord{}
+		byID = map[string]persistence.AgentActivityRecord{}
 		s.activities[sessionID] = byID
 	}
 	for _, activity := range activities {
@@ -71,7 +71,7 @@ func (s *memSpecialistActivityStore) UpsertSessionActivities(_ context.Context, 
 		if id == "" {
 			continue
 		}
-		clone := copySpecialistActivityRecord(activity)
+		clone := copyAgentActivityRecord(activity)
 		clone.SessionID = sessionID
 		if clone.UserID == nil {
 			clone.UserID = copyUserID(userID)
@@ -81,7 +81,7 @@ func (s *memSpecialistActivityStore) UpsertSessionActivities(_ context.Context, 
 	return nil
 }
 
-func (s *memSpecialistActivityStore) DeleteSessionActivities(_ context.Context, userID *int64, sessionID string) error {
+func (s *memAgentActivityStore) DeleteSessionActivities(_ context.Context, userID *int64, sessionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -100,7 +100,7 @@ func (s *memSpecialistActivityStore) DeleteSessionActivities(_ context.Context, 
 	return nil
 }
 
-func (s *memSpecialistActivityStore) DeleteRunActivities(_ context.Context, userID *int64, sessionID string, runID string) error {
+func (s *memAgentActivityStore) DeleteRunActivities(_ context.Context, userID *int64, sessionID string, runID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -127,11 +127,11 @@ func (s *memSpecialistActivityStore) DeleteRunActivities(_ context.Context, user
 	return nil
 }
 
-func copySpecialistActivityRecord(activity persistence.SpecialistActivityRecord) persistence.SpecialistActivityRecord {
+func copyAgentActivityRecord(activity persistence.AgentActivityRecord) persistence.AgentActivityRecord {
 	clone := activity
 	clone.UserID = copyUserID(activity.UserID)
 	if len(activity.Entries) > 0 {
-		clone.Entries = append([]persistence.SpecialistActivityEntry(nil), activity.Entries...)
+		clone.Entries = append([]persistence.AgentActivityEntry(nil), activity.Entries...)
 	}
 	if len(activity.ThoughtSummaries) > 0 {
 		clone.ThoughtSummaries = append([]string(nil), activity.ThoughtSummaries...)

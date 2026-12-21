@@ -13,12 +13,12 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/agent/inputrequest"
 	"manifold/internal/agent/memory"
+	"manifold/internal/agents"
 	"manifold/internal/commandexec"
 	"manifold/internal/config"
 	"manifold/internal/durable"
 	"manifold/internal/llm"
 	"manifold/internal/sandbox"
-	"manifold/internal/specialists"
 	"manifold/internal/testhelpers"
 	"manifold/internal/tools"
 	"manifold/internal/tools/cli"
@@ -41,7 +41,7 @@ func TestPrepareDurableChatRunAttachesCheckedOutWorkspaceContext(t *testing.T) {
 		},
 		llm:              provider,
 		baseToolRegistry: toolReg,
-		specRegistry:     specialists.NewRegistry(config.LLMClientConfig{}, nil, nil, toolReg),
+		specRegistry:     agents.NewRegistry(config.LLMClientConfig{}, nil, nil, toolReg),
 		engine: &agent.Engine{
 			LLM:      provider,
 			Tools:    toolReg,
@@ -210,7 +210,7 @@ func TestDurableChatRunCommandApprovalAnswerResumesRun(t *testing.T) {
 				},
 				llm:              provider,
 				baseToolRegistry: baseTools,
-				specRegistry:     specialists.NewRegistry(config.LLMClientConfig{}, nil, nil, baseTools),
+				specRegistry:     agents.NewRegistry(config.LLMClientConfig{}, nil, nil, baseTools),
 				engine: &agent.Engine{
 					LLM:      provider,
 					Tools:    baseTools,

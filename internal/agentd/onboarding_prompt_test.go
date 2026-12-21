@@ -4,12 +4,12 @@ import (
 	"context"
 	"testing"
 
+	"manifold/internal/agents"
 	"manifold/internal/config"
 	"manifold/internal/defaultprompt"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/playground"
 	"manifold/internal/playground/registry"
-	"manifold/internal/specialists"
 )
 
 type onboardingPromptStore struct {
@@ -75,7 +75,7 @@ func TestSeedOnboardingPromptIsIdempotentAndAssignsOrchestrator(t *testing.T) {
 	a := &app{
 		cfg:               &config.Config{LLMClient: config.LLMClientConfig{Provider: "openai"}},
 		playgroundService: service,
-		specStore:         databases.NewMemorySpecialistsStore(),
+		specStore:         databases.NewMemoryAgentsStore(),
 	}
 
 	for range 2 {
@@ -90,7 +90,7 @@ func TestSeedOnboardingPromptIsIdempotentAndAssignsOrchestrator(t *testing.T) {
 	if len(store.versions[promptID]) != 1 || store.versions[promptID][0].Semver != defaultprompt.Version {
 		t.Fatalf("versions = %#v, want one %s version", store.versions[promptID], defaultprompt.Version)
 	}
-	sp, ok, err := a.specStore.GetByName(ctx, 42, specialists.OrchestratorName)
+	sp, ok, err := a.specStore.GetByName(ctx, 42, agents.OrchestratorName)
 	if err != nil || !ok {
 		t.Fatalf("load orchestrator: ok=%v err=%v", ok, err)
 	}

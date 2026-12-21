@@ -43,7 +43,7 @@ type ConcurrencyConfig struct {
 
 // ExecutionConfig controls how experiment tasks are executed.
 type ExecutionConfig struct {
-	SpecialistName string `json:"specialistName,omitempty"`
+	AgentName string `json:"agentName,omitempty"`
 }
 
 // NormalizeExecution trims empty execution config down to nil.
@@ -52,9 +52,9 @@ func NormalizeExecution(execution *ExecutionConfig) *ExecutionConfig {
 		return nil
 	}
 	normalized := &ExecutionConfig{
-		SpecialistName: strings.TrimSpace(execution.SpecialistName),
+		AgentName: strings.TrimSpace(execution.AgentName),
 	}
-	if normalized.SpecialistName == "" {
+	if normalized.AgentName == "" {
 		return nil
 	}
 	return normalized

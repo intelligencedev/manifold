@@ -95,14 +95,14 @@ func TestResolveChatDispatchTargetPrefersCanonicalTeam(t *testing.T) {
 	t.Parallel()
 
 	query := make(url.Values)
-	query.Set("specialist", "writer")
+	query.Set("agent", "writer")
 	query.Set("team", "alpha")
 	query.Set("group", "legacy")
 
 	target := resolveChatDispatchTarget(query)
 
-	if target.SpecialistName != "writer" {
-		t.Fatalf("expected specialist writer, got %q", target.SpecialistName)
+	if target.AgentName != "writer" {
+		t.Fatalf("expected agent writer, got %q", target.AgentName)
 	}
 	if target.TeamName != "alpha" {
 		t.Fatalf("expected canonical team to win, got %q", target.TeamName)

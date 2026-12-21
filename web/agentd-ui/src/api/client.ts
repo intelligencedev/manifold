@@ -65,7 +65,7 @@ export async function setActiveProject(projectId: string): Promise<void> {
   await apiClient.post("/me/preferences/project", { projectId });
 }
 
-export interface Specialist {
+export interface Agent {
   id?: number;
   name: string;
   description?: string;
@@ -89,10 +89,10 @@ export interface Specialist {
   extraParams?: Record<string, any>;
   teams?: string[];
   credentialsUnavailable?: boolean;
-  harness?: SpecialistHarness | null;
+  harness?: AgentHarness | null;
 }
 
-export interface SpecialistHarness {
+export interface AgentHarness {
   enabled: boolean;
   mode: "legacy" | "guarded_chat" | "workflow" | string;
   rescueEnabled: boolean;
@@ -100,34 +100,34 @@ export interface SpecialistHarness {
   maxToolErrors: number;
   terminalTools: string[];
   requiredSteps: string[];
-  toolPrerequisites: Record<string, SpecialistHarnessPrerequisite[]>;
-  compact: SpecialistHarnessCompact;
+  toolPrerequisites: Record<string, AgentHarnessPrerequisite[]>;
+  compact: AgentHarnessCompact;
 }
 
-export interface SpecialistHarnessPrerequisite {
+export interface AgentHarnessPrerequisite {
   tool: string;
   matchArg?: string;
 }
 
-export interface SpecialistHarnessCompact {
+export interface AgentHarnessCompact {
   enabled: boolean;
   keepRecentSteps: number;
   phaseThresholds: number[];
 }
 
-export interface SpecialistTeam {
+export interface AgentTeam {
   id?: number;
   userId?: number;
   name: string;
   description?: string;
   orchestratorName?: string;
-  orchestrator?: Specialist;
+  orchestrator?: Agent;
   members: string[];
   createdAt?: string;
   updatedAt?: string;
 }
 
-export interface SpecialistProviderDefaults {
+export interface AgentProviderDefaults {
   provider: string;
   baseURL: string;
   apiKey?: string;
@@ -136,71 +136,71 @@ export interface SpecialistProviderDefaults {
   extraParams?: Record<string, any>;
 }
 
-export async function listSpecialists(): Promise<Specialist[]> {
-  const { data } = await apiClient.get<Specialist[]>("/specialists");
+export async function listAgents(): Promise<Agent[]> {
+  const { data } = await apiClient.get<Agent[]>("/agents");
   return data;
 }
 
-export async function getSpecialist(name: string): Promise<Specialist> {
-  const { data } = await apiClient.get<Specialist>(
-    `/specialists/${encodeURIComponent(name)}`,
+export async function getAgent(name: string): Promise<Agent> {
+  const { data } = await apiClient.get<Agent>(
+    `/agents/${encodeURIComponent(name)}`,
   );
   return data;
 }
 
-export async function upsertSpecialist(sp: Specialist): Promise<Specialist> {
+export async function upsertAgent(sp: Agent): Promise<Agent> {
   if (sp.name && sp.id == null) {
-    const { data } = await apiClient.post<Specialist>("/specialists", sp);
+    const { data } = await apiClient.post<Agent>("/agents", sp);
     return data;
   }
-  const { data } = await apiClient.put<Specialist>(
-    `/specialists/${encodeURIComponent(sp.name)}`,
+  const { data } = await apiClient.put<Agent>(
+    `/agents/${encodeURIComponent(sp.name)}`,
     sp,
   );
   return data;
 }
 
-export async function setSpecialistPaused(
+export async function setAgentPaused(
   name: string,
   id: number,
   paused: boolean,
 ): Promise<void> {
-  await apiClient.patch(`/specialists/${encodeURIComponent(name)}`, { id, paused });
+  await apiClient.patch(`/agents/${encodeURIComponent(name)}`, { id, paused });
 }
 
-export async function deleteSpecialist(name: string): Promise<void> {
-  await apiClient.delete(`/specialists/${encodeURIComponent(name)}`);
+export async function deleteAgent(name: string): Promise<void> {
+  await apiClient.delete(`/agents/${encodeURIComponent(name)}`);
 }
 
-export async function listSpecialistDefaults(): Promise<
-  Record<string, SpecialistProviderDefaults>
+export async function listAgentDefaults(): Promise<
+  Record<string, AgentProviderDefaults>
 > {
   const { data } = await apiClient.get<
-    Record<string, SpecialistProviderDefaults>
-  >("/specialists/defaults");
+    Record<string, AgentProviderDefaults>
+  >("/agents/defaults");
   return data;
 }
 
-export async function listTeams(): Promise<SpecialistTeam[]> {
-  const { data } = await apiClient.get<SpecialistTeam[]>("/teams");
+export async function listTeams(): Promise<AgentTeam[]> {
+  const { data } = await apiClient.get<AgentTeam[]>("/teams");
   return data;
 }
 
-export async function getTeam(name: string): Promise<SpecialistTeam> {
-  const { data } = await apiClient.get<SpecialistTeam>(
+export async function getTeam(name: string): Promise<AgentTeam> {
+  const { data } = await apiClient.get<AgentTeam>(
     `/teams/${encodeURIComponent(name)}`,
   );
   return data;
 }
 
 export async function upsertTeam(
-  team: SpecialistTeam,
-): Promise<SpecialistTeam> {
+  team: AgentTeam,
+): Promise<AgentTeam> {
   if (team.name && (!Number.isFinite(team.id) || (team.id ?? 0) <= 0)) {
-    const { data } = await apiClient.post<SpecialistTeam>("/teams", team);
+    const { data } = await apiClient.post<AgentTeam>("/teams", team);
     return data;
   }
-  const { data } = await apiClient.put<SpecialistTeam>(
+  const { data } = await apiClient.put<AgentTeam>(
     `/teams/${encodeURIComponent(team.name)}`,
     team,
   );
@@ -213,22 +213,22 @@ export async function deleteTeam(name: string): Promise<void> {
 
 export async function addTeamMember(
   teamName: string,
-  specialistName: string,
+  agentName: string,
 ): Promise<void> {
   await apiClient.put(
     `/teams/${encodeURIComponent(teamName)}/members/${encodeURIComponent(
-      specialistName,
+      agentName,
     )}`,
   );
 }
 
 export async function removeTeamMember(
   teamName: string,
-  specialistName: string,
+  agentName: string,
 ): Promise<void> {
   await apiClient.delete(
     `/teams/${encodeURIComponent(teamName)}/members/${encodeURIComponent(
-      specialistName,
+      agentName,
     )}`,
   );
 }

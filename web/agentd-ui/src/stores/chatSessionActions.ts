@@ -538,10 +538,10 @@ function createSessionSettingsActions(state: ChatStoreState) {
       updateSessionCommandPolicyAllowAll(state, sessionId, allow),
     updateSessionActiveTarget: (
       sessionId: string,
-      activeSpecialist: string,
+      activeAgent: string,
       activeTeam: string,
     ) =>
-      updateSessionActiveTarget(state, sessionId, activeSpecialist, activeTeam),
+      updateSessionActiveTarget(state, sessionId, activeAgent, activeTeam),
     updateSessionPinned: (sessionId: string, pinned: boolean) =>
       updateSessionPinned(state, sessionId, pinned),
   };
@@ -625,23 +625,23 @@ async function updateSessionPinned(
 async function updateSessionActiveTarget(
   state: ChatStoreState,
   sessionId: string,
-  activeSpecialist: string,
+  activeAgent: string,
   activeTeam: string,
 ) {
-  const nextSpecialist = (activeSpecialist || "").trim();
+  const nextAgent = (activeAgent || "").trim();
   const nextTeam = (activeTeam || "").trim();
   const existing = findSession(state, sessionId);
-  const existingSpecialist =
-    (existing?.activeSpecialist || "orchestrator").trim() || "orchestrator";
+  const existingAgent =
+    (existing?.activeAgent || "orchestrator").trim() || "orchestrator";
   if (
     existing &&
-    existingSpecialist === (nextSpecialist || "orchestrator") &&
+    existingAgent === (nextAgent || "orchestrator") &&
     (existing.activeTeam || "") === nextTeam
   ) {
     return existing;
   }
   const updated = await apiUpdateChatSessionActiveTarget(sessionId, {
-    activeSpecialist: nextSpecialist,
+    activeAgent: nextAgent,
     activeTeam: nextTeam,
   });
   return upsertUpdatedSession(state, updated);

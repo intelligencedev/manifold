@@ -8,16 +8,16 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"manifold/internal/agentd/chat"
+	"manifold/internal/agents"
 	"manifold/internal/config"
 	"manifold/internal/mcpclient"
 	"manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/skills"
-	"manifold/internal/specialists"
 	"manifold/internal/tools"
+	"manifold/internal/tools/agentcatalog"
 	agenttools "manifold/internal/tools/agents"
 	tooldiscovery "manifold/internal/tools/discovery"
-	"manifold/internal/tools/specialistcatalog"
 	"manifold/internal/workspaces"
 )
 
@@ -25,7 +25,7 @@ type appRouting struct {
 	local            *localDelegation
 	toolRegistry     tools.Registry
 	toolIndex        *tooldiscovery.ToolIndex
-	specRegistry     *specialists.Registry
+	specRegistry     *agents.Registry
 	workspaceManager workspaces.WorkspaceManager
 	mcpManager       *mcpclient.Manager
 	mcpPool          *mcpclient.MCPServerPool
@@ -37,14 +37,14 @@ func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	wsMgr := newRuntimeWorkspaceManager(ctx, cfg, skills.InvalidateCacheForProject)
 	log.Info().Str("mode", wsMgr.Mode()).Msg("workspace_manager_initialized")
 
-	specReg := specialists.NewRegistryWithWorkdir(cfg.LLMClient, cfg.Specialists, httpClient, tooling.registry, cfg.Workdir)
+	specReg := agents.NewRegistryWithWorkdir(cfg.LLMClient, cfg.Agents, httpClient, tooling.registry, cfg.Workdir)
 	specReg.SetMaxSteps(cfg.MaxSteps)
 	specReg.SetToolOutputTokenLimit(cfg.ToolOutputTokenLimit)
 	specReg.SetPromptOverrides(promptInstructionOverrides(cfg))
 	specReg.SetRequestInfoEnabled(config.RequestInfoEnabled(cfg.RequestInfoEnabled))
 	specReg.SetSandboxMode(cfg.Exec.Sandbox.EffectiveMode())
 	local := &localDelegation{}
-	agentCallTool := registerSpecialistTools(cfg, local, tooling.registry, specReg, chat.NewTeamLister(mgr.SpecialistTeams, systemUserID), wsMgr)
+	agentCallTool := registerAgentTools(cfg, local, tooling.registry, specReg, chat.NewTeamLister(mgr.AgentTeams, systemUserID), wsMgr)
 
 	mcpMgr := registerSharedMCPServers(ctx, cfg, mgr, tooling.baseRegistry)
 	initMCPPool(ctx, mcpPool, tooling.baseRegistry)
@@ -62,7 +62,7 @@ func initAppRouting(ctx context.Context, cfg *config.Config, httpClient *http.Cl
 	}
 }
 
-func registerSpecialistTools(cfg *config.Config, local *localDelegation, toolRegistry tools.Registry, specReg *specialists.Registry, teams specialistcatalog.TeamLister, wsMgr workspaces.WorkspaceManager) *agenttools.AgentCallTool {
+func registerAgentTools(cfg *config.Config, local *localDelegation, toolRegistry tools.Registry, specReg *agents.Registry, teams agentcatalog.TeamLister, wsMgr workspaces.WorkspaceManager) *agenttools.AgentCallTool {
 	agentCallTool := agenttools.NewAgentCallTool(toolRegistry, specReg, wsMgr)
 	agentCallTool.SetDefaultMaxSteps(cfg.MaxSteps)
 	agentCallTool.SetDefaultTimeoutSeconds(cfg.AgentRunTimeoutSeconds)
@@ -75,7 +75,7 @@ func registerSpecialistTools(cfg *config.Config, local *localDelegation, toolReg
 
 	// The server-wide registry is the fallback lister. Per-user and per-team
 	// runs overlay a scoped instance of the same tool, which wins on dispatch.
-	toolRegistry.Register(specialistcatalog.New(specReg).WithTeamLister(teams))
+	toolRegistry.Register(agentcatalog.New(specReg).WithTeamLister(teams))
 	return agentCallTool
 }
 
@@ -129,7 +129,7 @@ func initMCPPool(ctx context.Context, mcpPool *mcpclient.MCPServerPool, baseTool
 	}
 }
 
-func applyToolDiscoveryPolicy(cfg *config.Config, baseToolRegistry tools.Registry, specReg *specialists.Registry) (tools.Registry, *tooldiscovery.ToolIndex) {
+func applyToolDiscoveryPolicy(cfg *config.Config, baseToolRegistry tools.Registry, specReg *agents.Registry) (tools.Registry, *tooldiscovery.ToolIndex) {
 	toolIndex := tooldiscovery.NewToolIndex(baseToolRegistry.Schemas())
 	toolRegistry := agentToolRegistry(baseToolRegistry, toolIndex, cfg.EnableTools, cfg.ToolAllowList, cfg.MaxDiscoveredTools, config.RequestInfoEnabled(cfg.RequestInfoEnabled))
 	specReg.SetToolDiscovery(toolIndex, cfg.EnableTools, cfg.MaxDiscoveredTools)

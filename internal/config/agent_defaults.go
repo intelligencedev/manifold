@@ -1,7 +1,7 @@
 package config
 
 // defaultAgentToolAllowList is the bootstrap tool allow-list applied to newly
-// created orchestrators and specialists. Keep this list focused on the core
+// created orchestrators and agents. Keep this list focused on the core
 // tools needed for a useful first run; explicit configuration can override it.
 var defaultAgentToolAllowList = []string{
 	"run_cli",
@@ -34,7 +34,7 @@ var defaultAgentToolAllowList = []string{
 }
 
 // DefaultAgentToolAllowList returns a copy of the default bootstrap allow-list
-// for newly created agents (orchestrators and specialists).
+// for newly created agents (orchestrators and agents).
 func DefaultAgentToolAllowList() []string {
 	return append([]string(nil), defaultAgentToolAllowList...)
 }

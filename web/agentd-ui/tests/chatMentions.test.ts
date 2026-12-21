@@ -1,49 +1,49 @@
 import { describe, expect, it } from "vitest";
 import {
   resolveLeadingChatMention,
-  resolveLeadingSpecialistMention,
+  resolveLeadingAgentMention,
   stripLeadingChatMention,
-  stripLeadingSpecialistMention,
+  stripLeadingAgentMention,
 } from "@/utils/chatMentions";
 
-describe("resolveLeadingSpecialistMention", () => {
-  it("resolves a leading specialist mention and strips it from the prompt", () => {
+describe("resolveLeadingAgentMention", () => {
+  it("resolves a leading agent mention and strips it from the prompt", () => {
     expect(
-      resolveLeadingSpecialistMention("@orchestrator-max write a haiku", [
+      resolveLeadingAgentMention("@orchestrator-max write a haiku", [
         "orchestrator",
         "orchestrator-max",
       ]),
     ).toEqual({
-      specialist: "orchestrator-max",
+      agent: "orchestrator-max",
       prompt: "write a haiku",
     });
   });
 
   it("matches mentions case-insensitively", () => {
     expect(
-      resolveLeadingSpecialistMention("@Orchestrator-Max write a haiku", [
+      resolveLeadingAgentMention("@Orchestrator-Max write a haiku", [
         "orchestrator-max",
       ]),
     ).toEqual({
-      specialist: "orchestrator-max",
+      agent: "orchestrator-max",
       prompt: "write a haiku",
     });
   });
 
   it("treats unknown mentions as regular prompt text", () => {
     expect(
-      resolveLeadingSpecialistMention("@unknown write a haiku", ["known"]),
+      resolveLeadingAgentMention("@unknown write a haiku", ["known"]),
     ).toEqual({
-      specialist: null,
+      agent: null,
       prompt: "@unknown write a haiku",
     });
   });
 });
 
-describe("stripLeadingSpecialistMention", () => {
+describe("stripLeadingAgentMention", () => {
   it("strips punctuation separators after the mention token", () => {
     expect(
-      stripLeadingSpecialistMention(
+      stripLeadingAgentMention(
         "@orchestrator-max: write a haiku",
         "orchestrator-max",
       ),
@@ -55,7 +55,7 @@ describe("resolveLeadingChatMention", () => {
   it("resolves a leading team mention and strips it from the prompt", () => {
     expect(
       resolveLeadingChatMention("@ops write a rollout plan", [
-        { kind: "specialist", name: "writer" },
+        { kind: "agent", name: "writer" },
         { kind: "team", name: "ops" },
       ]),
     ).toEqual({
@@ -65,10 +65,10 @@ describe("resolveLeadingChatMention", () => {
     });
   });
 
-  it("prefers teams when specialist and team names collide", () => {
+  it("prefers teams when agent and team names collide", () => {
     expect(
       resolveLeadingChatMention("@ops write a rollout plan", [
-        { kind: "specialist", name: "ops" },
+        { kind: "agent", name: "ops" },
         { kind: "team", name: "ops" },
       ]),
     ).toEqual({
@@ -92,7 +92,7 @@ describe("resolveLeadingChatMention", () => {
 });
 
 describe("stripLeadingChatMention", () => {
-  it("strips a leading team or specialist mention by target name", () => {
+  it("strips a leading team or agent mention by target name", () => {
     expect(stripLeadingChatMention("@ops: write a plan", "ops")).toBe(
       "write a plan",
     );

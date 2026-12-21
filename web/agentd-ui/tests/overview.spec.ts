@@ -12,7 +12,7 @@ vi.mock("@/api/diagnostics", () => ({
 import OverviewView from "@/views/OverviewView.vue";
 
 vi.mock("@/api/client", () => ({
-  listSpecialists: async () => [
+  listAgents: async () => [
     { name: "Primary Agent", paused: false, model: "local" },
   ],
   fetchTokenMetrics: async () => ({ source: "none", models: [] }),
@@ -134,7 +134,7 @@ describe("Overview", () => {
     ).toContain("—");
     await wrapper
       .findAll("button")
-      .find((b) => b.text() === "Specialists")!
+      .find((b) => b.text() === "Agents")!
       .trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("Primary Agent");

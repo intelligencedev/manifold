@@ -17,7 +17,7 @@ import (
 )
 
 // SanitizeImageGenerationBuild removes text-agent state before an image/video
-// specialist is invoked.
+// agent is invoked.
 func SanitizeImageGenerationBuild(build BuildResult) BuildResult {
 	if !build.ImageGeneration && !build.VideoGeneration || build.Engine == nil {
 		return build
@@ -78,15 +78,15 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 	eng.Tools, eng.System = applySkillsMode(d, eng.Tools, eng.System, projectDir, enableTools, autoDiscover)
 	applySkillStateMode(d, eng, projectDir, req.SkillID)
 	eng.Tools = withInputRequestTool(eng.Tools, enableTools && requestInfo)
-	eng.Tools = withSpecialistCatalogTool(eng.Tools, d.specialistLister(ctx, req.Owner), NewTeamLister(d.TeamStore, req.Owner), enableTools)
+	eng.Tools = withAgentCatalogTool(eng.Tools, d.agentLister(ctx, req.Owner), NewTeamLister(d.TeamStore, req.Owner), enableTools)
 	eng.UserPromptContext = ComposeUserPromptContext(d.Cfg, eng.UserPromptContext, layers)
 	return BuildResult{Engine: eng, ModelLabel: eng.Model}
 }
 
-// BuildSpecialist constructs a specialist engine from the dependency slice.
-func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult {
-	if d.Cfg == nil || d.SpecialistsRegistryForUser == nil {
-		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("specialist registry unavailable")}
+// BuildAgent constructs a agent engine from the dependency slice.
+func (d Deps) BuildAgent(ctx context.Context, req BuildRequest) BuildResult {
+	if d.Cfg == nil || d.AgentsRegistryForUser == nil {
+		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("agent registry unavailable")}
 	}
 	req.MemorySettings = NormalizeMemoryRunSettings(req.MemorySettings)
 	reg, err := d.requiredRegistry(ctx, req.Owner)
@@ -95,11 +95,11 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 	}
 	sp, ok := reg.Get(req.Name)
 	if !ok || sp == nil {
-		return BuildResult{StatusCode: http.StatusNotFound, Err: fmt.Errorf("specialist not found: %s", req.Name)}
+		return BuildResult{StatusCode: http.StatusNotFound, Err: fmt.Errorf("agent not found: %s", req.Name)}
 	}
 	prov := sp.Provider()
 	if prov == nil {
-		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("specialist not configured: %s", req.Name)}
+		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("agent not configured: %s", req.Name)}
 	}
 	toolReg := tools.ForRun(sp.ToolsRegistry())
 	if toolReg == nil || !sp.EnableTools {
@@ -122,7 +122,7 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 	systemPrompt = ComposeSystemPrompt(d.Cfg, systemPrompt, layers)
 	toolReg, systemPrompt = applySkillsMode(d, toolReg, systemPrompt, d.projectDir(ctx, nil), sp.EnableTools, sp.AutoDiscover)
 	// The registry's own view cannot list teams, which delegate_to_team needs.
-	toolReg = withSpecialistCatalogTool(toolReg, reg, NewTeamLister(d.TeamStore, req.Owner), sp.EnableTools)
+	toolReg = withAgentCatalogTool(toolReg, reg, NewTeamLister(d.TeamStore, req.Owner), sp.EnableTools)
 	harnessCfg := HarnessOverrideConfig(d.Cfg.Harness, sp.Harness)
 	eng := &agent.Engine{
 		LLM:                          prov,
@@ -178,7 +178,7 @@ func (d Deps) BuildSpecialist(ctx context.Context, req BuildRequest) BuildResult
 
 // BuildTeam constructs a team orchestrator engine from the dependency slice.
 func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
-	if d.Cfg == nil || d.TeamStore == nil || d.SpecialistsRegistryForUser == nil || d.ResolveTeamOrchestratorSpecialist == nil {
+	if d.Cfg == nil || d.TeamStore == nil || d.AgentsRegistryForUser == nil || d.ResolveTeamOrchestratorAgent == nil {
 		return BuildResult{StatusCode: http.StatusInternalServerError, Err: fmt.Errorf("teams unavailable")}
 	}
 	req.MemorySettings = NormalizeMemoryRunSettings(req.MemorySettings)
@@ -189,7 +189,7 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 	if !ok {
 		return BuildResult{StatusCode: http.StatusNotFound, Err: fmt.Errorf("team not found: %s", req.Name)}
 	}
-	orchestratorSpec, statusCode, err := d.ResolveTeamOrchestratorSpecialist(ctx, req.Owner, team)
+	orchestratorSpec, statusCode, err := d.ResolveTeamOrchestratorAgent(ctx, req.Owner, team)
 	if err != nil {
 		return BuildResult{StatusCode: statusCode, Err: err}
 	}
@@ -204,7 +204,7 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 	}
 	sp, ok := reg.Get(orchestratorName)
 	if !ok || sp == nil {
-		return BuildResult{StatusCode: http.StatusBadRequest, Err: fmt.Errorf("team orchestrator specialist not available: %s", orchestratorName)}
+		return BuildResult{StatusCode: http.StatusBadRequest, Err: fmt.Errorf("team orchestrator agent not available: %s", orchestratorName)}
 	}
 	userLLM := sp.Provider()
 	if userLLM == nil {
@@ -226,10 +226,10 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 	}
 	systemPrompt := ComposeSystemPrompt(d.Cfg, sp.System, layers)
 	toolReg, systemPrompt = applySkillsMode(d, toolReg, systemPrompt, d.projectDir(ctx, nil), sp.EnableTools, sp.AutoDiscover)
-	// The orchestrator specialist comes from the user registry, so its tool view
-	// lists every specialist the user owns. A team run must see its members and
+	// The orchestrator agent comes from the user registry, so its tool view
+	// lists every agent the user owns. A team run must see its members and
 	// nothing else, so re-scope the catalog to teamReg.
-	toolReg = withSpecialistCatalogTool(toolReg, teamReg, nil, sp.EnableTools)
+	toolReg = withAgentCatalogTool(toolReg, teamReg, nil, sp.EnableTools)
 	harnessCfg := HarnessOverrideConfig(d.Cfg.Harness, sp.Harness)
 	eng := &agent.Engine{
 		LLM:                          userLLM,

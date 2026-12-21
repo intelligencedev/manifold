@@ -60,9 +60,13 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/chat/input-requests/", a.chatInputRequestHandler())
 
 	mux.HandleFunc("/api/status", a.statusHandler())
-	mux.HandleFunc("/api/specialists/defaults", a.specialistDefaultsHandler())
-	mux.HandleFunc("/api/specialists", a.specialistsHandler())
-	mux.HandleFunc("/api/specialists/", a.specialistDetailHandler())
+	mux.HandleFunc("/api/agents/defaults", a.agentDefaultsHandler())
+	mux.HandleFunc("/api/agents", a.agentsHandler())
+	mux.HandleFunc("/api/agents/", a.agentDetailHandler())
+	// Legacy route aliases for backward compatibility with older callers.
+	mux.HandleFunc("/api/specialists/defaults", a.agentDefaultsHandler())
+	mux.HandleFunc("/api/specialists", a.agentsHandler())
+	mux.HandleFunc("/api/specialists/", a.agentDetailHandler())
 	mux.HandleFunc("/api/secrets", a.secretsHandler())
 	mux.HandleFunc("/api/secrets/", a.secretDetailHandler())
 	mux.HandleFunc("/api/teams", a.teamsHandler())

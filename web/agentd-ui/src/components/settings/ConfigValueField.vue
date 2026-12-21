@@ -60,7 +60,7 @@
 
     <!-- A *apiKeySecret field names a stored secret; it does not hold one. A
          masked text box hid which secret was selected and invited pasting a raw
-         credential into config.yaml, so it gets the same picker the specialist
+         credential into config.yaml, so it gets the same picker the agent
          editor uses. flex wrapper: DropdownSelect's root is inline-flex, whose
          line box would otherwise sit lower than the plain inputs beside it. -->
     <div

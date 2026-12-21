@@ -18,7 +18,7 @@ const (
 	Version = "1.1"
 )
 
-// Content is the default playground and specialist system prompt installed at onboarding.
+// Content is the default playground and agent system prompt installed at onboarding.
 //
 //go:embed manifold.txt
 var Content string

@@ -13,7 +13,7 @@ import {
   orchestratorActivityItem,
   snippet,
   sortActivityItems,
-  type SpecialistActivityItem,
+  type AgentActivityItem,
 } from "@/lib/chat/activity";
 import {
   chatExportDocument,
@@ -116,7 +116,7 @@ describe("activity items", () => {
       { id: "old", status: "done", updatedAt: 1 },
       { id: "new", status: "done", updatedAt: 5 },
       { id: "live", status: "running", updatedAt: 0 },
-    ] as SpecialistActivityItem[];
+    ] as AgentActivityItem[];
     expect(sortActivityItems(items).map((item) => item.id)).toEqual([
       "live",
       "new",

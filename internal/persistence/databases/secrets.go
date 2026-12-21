@@ -41,7 +41,11 @@ func databaseSecretCodec(codec secrets.Codec) (secrets.Codec, error) {
 	return secrets.NewStorageCodec()
 }
 
-func specialistSecretAAD(userID int64, name, field string) string {
+func agentSecretAAD(userID int64, name, field string) string {
+	return fmt.Sprintf("agents/%d/%s/%s", userID, name, field)
+}
+
+func legacyAgentSecretAAD(userID int64, name, field string) string {
 	return fmt.Sprintf("specialists/%d/%s/%s", userID, name, field)
 }
 
@@ -148,30 +152,38 @@ func IsSecretMapKey(key string) bool {
 	return isSecretMapKey(key)
 }
 
-func encryptSpecialistForStore(codec secrets.Codec, userID int64, sp persistence.Specialist) (persistence.Specialist, error) {
+func encryptAgentForStore(codec secrets.Codec, userID int64, sp persistence.Agent) (persistence.Agent, error) {
 	out := sp
 	var err error
-	out.APIKey, err = sealSecretString(codec, sp.APIKey, specialistSecretAAD(userID, sp.Name, "api_key"), "specialist api_key")
+	out.APIKey, err = sealSecretString(codec, sp.APIKey, agentSecretAAD(userID, sp.Name, "api_key"), "agent api_key")
 	if err != nil {
-		return persistence.Specialist{}, err
+		return persistence.Agent{}, err
 	}
-	out.ExtraHeaders, err = sealAllStringMap(codec, sp.ExtraHeaders, specialistSecretAAD(userID, sp.Name, "extra_headers"), "specialist extra_headers")
+	out.ExtraHeaders, err = sealAllStringMap(codec, sp.ExtraHeaders, agentSecretAAD(userID, sp.Name, "extra_headers"), "agent extra_headers")
 	if err != nil {
-		return persistence.Specialist{}, err
+		return persistence.Agent{}, err
 	}
 	return out, nil
 }
 
-func decryptSpecialistFromStore(codec secrets.Codec, sp persistence.Specialist) (persistence.Specialist, error) {
+func decryptAgentFromStore(codec secrets.Codec, sp persistence.Agent) (persistence.Agent, error) {
 	out := sp
 	var err error
-	out.APIKey, err = openSecretString(codec, sp.APIKey, specialistSecretAAD(sp.UserID, sp.Name, "api_key"), "specialist api_key")
+	out.APIKey, err = openSecretString(codec, sp.APIKey, agentSecretAAD(sp.UserID, sp.Name, "api_key"), "agent api_key")
 	if err != nil {
-		return persistence.Specialist{}, err
+		if legacyKey, lerr := openSecretString(codec, sp.APIKey, legacyAgentSecretAAD(sp.UserID, sp.Name, "api_key"), "agent api_key"); lerr == nil {
+			out.APIKey = legacyKey
+		} else {
+			return persistence.Agent{}, err
+		}
 	}
-	out.ExtraHeaders, err = openAllStringMap(codec, sp.ExtraHeaders, specialistSecretAAD(sp.UserID, sp.Name, "extra_headers"), "specialist extra_headers")
+	out.ExtraHeaders, err = openAllStringMap(codec, sp.ExtraHeaders, agentSecretAAD(sp.UserID, sp.Name, "extra_headers"), "agent extra_headers")
 	if err != nil {
-		return persistence.Specialist{}, err
+		if legacyHeaders, lerr := openAllStringMap(codec, sp.ExtraHeaders, legacyAgentSecretAAD(sp.UserID, sp.Name, "extra_headers"), "agent extra_headers"); lerr == nil {
+			out.ExtraHeaders = legacyHeaders
+		} else {
+			return persistence.Agent{}, err
+		}
 	}
 	return out, nil
 }

@@ -30,8 +30,8 @@ func TestSQLiteChatStoreScansTextTimestamps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SetSessionActiveTarget: %v", err)
 	}
-	if targetSession.ActiveSpecialist != "planner" || targetSession.ActiveTeam != "ops" {
-		t.Fatalf("unexpected active target: specialist=%q team=%q", targetSession.ActiveSpecialist, targetSession.ActiveTeam)
+	if targetSession.ActiveAgent != "planner" || targetSession.ActiveTeam != "ops" {
+		t.Fatalf("unexpected active target: agent=%q team=%q", targetSession.ActiveAgent, targetSession.ActiveTeam)
 	}
 
 	sessions, err := store.ListSessions(ctx, nil)
@@ -44,8 +44,8 @@ func TestSQLiteChatStoreScansTextTimestamps(t *testing.T) {
 	if sessions[0].MessageCount != 0 {
 		t.Fatalf("expected listed message count 0 before append, got %d", sessions[0].MessageCount)
 	}
-	if sessions[0].ActiveSpecialist != "planner" || sessions[0].ActiveTeam != "ops" {
-		t.Fatalf("expected listed active target to round trip, got specialist=%q team=%q", sessions[0].ActiveSpecialist, sessions[0].ActiveTeam)
+	if sessions[0].ActiveAgent != "planner" || sessions[0].ActiveTeam != "ops" {
+		t.Fatalf("expected listed active target to round trip, got agent=%q team=%q", sessions[0].ActiveAgent, sessions[0].ActiveTeam)
 	}
 
 	now := time.Now().UTC()

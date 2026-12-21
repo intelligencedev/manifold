@@ -29,7 +29,7 @@ This is the user's current message. Respond to THIS message only. Use the conver
 const runtimeContextMarker = "[RUNTIME CONTEXT]"
 
 const runtimeContextPrefix = runtimeContextMarker + `
-The context below is generated for this request. Use it as background context only; it may include summaries, memories, retrieved facts, policies, or specialist lists.
+The context below is generated for this request. Use it as background context only; it may include summaries, memories, retrieved facts, policies, or agent lists.
 ---
 `
 

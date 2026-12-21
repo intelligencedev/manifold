@@ -20,6 +20,7 @@ import (
 
 	chromebundle "manifold/extensions/browser"
 	"manifold/internal/agent"
+	"manifold/internal/agents"
 	"manifold/internal/browser"
 	"manifold/internal/config"
 	"manifold/internal/desktop/ui"
@@ -27,7 +28,6 @@ import (
 	"manifold/internal/llm"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/persistence/sqlite"
-	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
 
@@ -340,8 +340,8 @@ func connectedLive(t *testing.T, wide bool) {
 	}
 	reg := tools.NewRegistry()
 	reg.Register(tool)
-	a.specRegistry = specialists.NewRegistry(config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{Model: "fixture"}}, []config.SpecialistConfig{{Name: "basalt-qwen-max", Provider: "openai", Model: "fixture", EnableTools: true, AllowTools: []string{"browser"}}}, nil, reg)
-	descriptor, ok := a.describeChatTarget(chatTargetDescribeRequest{Target: chatDispatchTarget{SpecialistName: "basalt-qwen-max"}, SessionID: "A", ProjectID: "project", Owner: systemUserID})
+	a.specRegistry = agents.NewRegistry(config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{Model: "fixture"}}, []config.AgentConfig{{Name: "basalt-qwen-max", Provider: "openai", Model: "fixture", EnableTools: true, AllowTools: []string{"browser"}}}, nil, reg)
+	descriptor, ok := a.describeChatTarget(chatTargetDescribeRequest{Target: chatDispatchTarget{AgentName: "basalt-qwen-max"}, SessionID: "A", ProjectID: "project", Owner: systemUserID})
 	require.True(t, ok)
 	direct := descriptor.Build(ctx)
 	require.NoError(t, direct.Err)
@@ -357,19 +357,19 @@ func connectedLive(t *testing.T, wide bool) {
 			_, e = direct.Engine.Run(ctx, "Read the member page", nil)
 		}
 		require.NoError(t, e)
-		require.True(t, script.sawPage, "direct specialist did not receive the signed-in page")
+		require.True(t, script.sawPage, "direct agent did not receive the signed-in page")
 	}
 	// Direct chat access is read-only even when this profile allows reviewed
 	// edits for the orchestrator. A concurrent run cannot claim the same grant.
 	selected, closeSelected := browser.StartTurn(ctx, systemUserID, "A", "project", "basalt-qwen-max")
-	a.chromeBrowser.BindSpecialistTurn(selected)
+	a.chromeBrowser.BindAgentTurn(selected)
 	snapshot, err := call(selected, `{"action":"chrome_observe","tab":"t2"}`)
 	require.NoError(t, err)
 	_, err = call(selected, `{"action":"chrome_fill","tab":"t2","document":"`+snapshot.Document+`","ref":"r2","values":["unexpected"]}`)
 	require.Error(t, err)
 	require.Nil(t, a.chromeBrowser.Chat().Status(systemUserID, "A", "project").Review)
 	overlap, closeOverlap := browser.StartTurn(ctx, systemUserID, "A", "project", "another")
-	a.chromeBrowser.BindSpecialistTurn(overlap)
+	a.chromeBrowser.BindAgentTurn(overlap)
 	_, err = call(overlap, `{"action":"chrome_observe"}`)
 	require.ErrorIs(t, err, browser.Denied)
 	closeOverlap()
@@ -423,7 +423,7 @@ func connectedLive(t *testing.T, wide bool) {
 	require.ErrorIs(t, err, browser.Denied)
 	for _, pair := range [][2]string{{"A", "wrong"}, {"unapproved", "project"}} {
 		denied, finish := browser.StartTurn(ctx, systemUserID, pair[0], pair[1], "basalt-qwen-max")
-		a.chromeBrowser.BindSpecialistTurn(denied)
+		a.chromeBrowser.BindAgentTurn(denied)
 		_, err := call(denied, `{"action":"chrome_observe"}`)
 		require.ErrorIs(t, err, browser.Denied)
 		finish()
@@ -440,10 +440,10 @@ func connectedLive(t *testing.T, wide bool) {
 		eng.LLM = script
 		eng.Delegator = agenttools.NewDelegator(reg, nil, nil, 6)
 		eng.MaxSteps = 6
-		_, err := eng.RunStream(tools.WithProvider(ctx, script), "Research both sites and ask the specialist", nil)
+		_, err := eng.RunStream(tools.WithProvider(ctx, script), "Research both sites and ask the agent", nil)
 		require.NoError(t, err)
 		require.True(t, script.complete, "both engines must see both authenticated sites, step %d", script.step)
-		t.Log("One chat grant, orchestrator and delegated specialist read shop.test and news.test")
+		t.Log("One chat grant, orchestrator and delegated agent read shop.test and news.test")
 	}
 	restrictChromeResearch(eng, chatRunRequest{Prompt: "[connected-chrome-only] verify"})
 	eng.LLM = &chromeScript{}

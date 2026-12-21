@@ -45,19 +45,19 @@ func (a *app) init(ctx context.Context, cfg *config.Config, startup appStartupDe
 	if a.providerAuth != nil {
 		a.specRegistry.SetAuthResolver(a.providerAuth)
 	}
-	// Specialists must load before memory LLM binding so memory jobs can resolve
-	// assigned specialists for provider/model/system instructions.
-	if err := a.initSpecialists(ctx); err != nil {
+	// Agents must load before memory LLM binding so memory jobs can resolve
+	// assigned agents for provider/model/system instructions.
+	if err := a.initAgents(ctx); err != nil {
 		return err
 	}
-	a.rebindMagmaMemorySpecialist(cfg, startup.llm, startup.httpClient)
+	a.rebindMagmaMemoryAgent(cfg, startup.llm, startup.httpClient)
 	a.initEvolvingSessionJanitor(ctx, cfg)
 	if err := a.initAgentRuntime(startup.agentRuntimeDeps(ctx, cfg)); err != nil {
 		return err
 	}
 	// The orchestrator overlay mutates the live engine, so it binds only after
 	// the agent runtime exists.
-	a.bindSpecialistsToEngine(ctx)
+	a.bindAgentsToEngine(ctx)
 
 	if err := a.initChatMemory(cfg, startup.mgr, startup.summaryLLM, startup.summaryModel); err != nil {
 		return err

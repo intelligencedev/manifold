@@ -31,11 +31,11 @@ func TestSQLiteStoresInitAfterCanceledFirstCall(t *testing.T) {
 		"named secrets": func(t *testing.T) func(context.Context) error {
 			return NewSQLiteNamedSecretsStoreWithCodec(openTestSQLite(t), codec).Init
 		},
-		"specialists": func(t *testing.T) func(context.Context) error {
-			return NewSQLiteSpecialistsStoreWithCodec(openTestSQLite(t), codec).Init
+		"agents": func(t *testing.T) func(context.Context) error {
+			return NewSQLiteAgentsStoreWithCodec(openTestSQLite(t), codec).Init
 		},
 		"teams": func(t *testing.T) func(context.Context) error {
-			return NewSQLiteSpecialistTeamsStore(openTestSQLite(t)).Init
+			return NewSQLiteAgentTeamsStore(openTestSQLite(t)).Init
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

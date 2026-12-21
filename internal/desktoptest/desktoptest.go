@@ -34,7 +34,7 @@ const (
 	FirstRun = "first-run"
 	// Chat starts with the scripted provider configured and must show chat.
 	Chat = "chat"
-	// Delegation adds a scripted specialist for the private chat contract.
+	// Delegation adds a scripted agent for the private chat contract.
 	Delegation = "delegation"
 	// Recovery starts with settings this version refuses, so the app cannot
 	// start and must say why.
@@ -55,7 +55,7 @@ var scenarios = map[string]func(provider string) (string, error){
 		if err != nil {
 			return "", err
 		}
-		return cfg + fmt.Sprintf(`specialists:
+		return cfg + fmt.Sprintf(`agents:
   - name: editor
     provider: local
     baseURL: %q

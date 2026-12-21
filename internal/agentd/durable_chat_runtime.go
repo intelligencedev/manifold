@@ -153,7 +153,7 @@ func (a *app) configureDurableChatEngine(task durable.Task, prepared durableChat
 			RunID:               task.ID,
 			MessageID:           prepared.exec.RunRequest.AssistantMessageID,
 			ParentUserMessageID: prepared.exec.RunRequest.UserMessageID,
-			SpecialistID:        streamAgentName(prepared.exec.Engine),
+			AgentID:             streamAgentName(prepared.exec.Engine),
 		},
 		Fleet: fleetCallbackRequest{
 			RunID:       task.ID,
@@ -323,7 +323,7 @@ func withCheckedOutWorkspaceContext(ctx context.Context, req chatRunRequest, ws 
 }
 
 func (a *app) durableChatDescriptor(params durableChatTaskParams, prepared durableChatPreparedRequest, memorySettings chatMemoryRunSettings, workspace *workspaces.Workspace) chatTargetDescriptor {
-	target := chatDispatchTarget{SpecialistName: params.Target.Specialist, TeamName: params.Target.Team}
+	target := chatDispatchTarget{AgentName: params.Target.Agent, TeamName: params.Target.Team}
 	descriptor, ok := a.describeChatTarget(chatTargetDescribeRequest{
 		Target:               target,
 		SessionID:            prepared.req.SessionID,

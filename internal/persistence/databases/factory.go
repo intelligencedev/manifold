@@ -110,16 +110,16 @@ func buildGraphStore(backend string, db *sql.DB) GraphDB {
 func buildChatStores(ctx context.Context, m *Manager, backend string, db *sql.DB) error {
 	if backend == backendSQLite {
 		m.Chat = NewSQLiteChatStore(db)
-		m.SpecialistActivity = NewSQLiteSpecialistActivityStore(db)
+		m.AgentActivity = NewSQLiteAgentActivityStore(db)
 		m.LLMRequests = NewSQLiteLLMRequestStore(db, m.Chat)
 	} else {
 		m.Chat = newMemoryChatStore()
-		m.SpecialistActivity = NewMemorySpecialistActivityStore()
+		m.AgentActivity = NewMemoryAgentActivityStore()
 		m.LLMRequests = NewMemoryLLMRequestStore(m.Chat)
 	}
 	return initStores(ctx, []namedStore{
 		{"chat store", m.Chat},
-		{"specialist activity store", m.SpecialistActivity},
+		{"agent activity store", m.AgentActivity},
 		{"llm request store", m.LLMRequests},
 	})
 }
@@ -143,8 +143,8 @@ func buildSQLiteStores(ctx context.Context, m *Manager, cfg config.DBConfig, db 
 	}
 	m.Warpp = NewSQLiteWarppStore(db)
 	m.Durable = durable.NewSQLiteStore(db)
-	m.Specialists = NewSQLiteSpecialistsStoreWithCodec(db, codec)
-	m.SpecialistTeams = NewSQLiteSpecialistTeamsStore(db)
+	m.Agents = NewSQLiteAgentsStoreWithCodec(db, codec)
+	m.AgentTeams = NewSQLiteAgentTeamsStore(db)
 	m.NamedSecrets = NewSQLiteNamedSecretsStoreWithCodec(db, codec)
 	m.MCP = NewSQLiteMCPStoreWithCodec(db, codec)
 	m.Projects = NewSQLiteProjectsStore(db)
@@ -163,8 +163,8 @@ func buildSQLiteStores(ctx context.Context, m *Manager, cfg config.DBConfig, db 
 func buildMemoryStores(m *Manager) {
 	m.Warpp = NewMemoryWarppStore()
 	m.Durable = durable.NewMemoryStore()
-	m.Specialists = NewMemorySpecialistsStore()
-	m.SpecialistTeams = NewMemorySpecialistTeamsStore()
+	m.Agents = NewMemoryAgentsStore()
+	m.AgentTeams = NewMemoryAgentTeamsStore()
 	m.NamedSecrets = NewMemoryNamedSecretsStore()
 	m.MCP = NewMemoryMCPStore()
 	m.Projects = NewMemoryProjectsStore()
@@ -181,8 +181,8 @@ func initDefaultStores(ctx context.Context, m Manager) error {
 	return initStores(ctx, []namedStore{
 		{"warpp store", m.Warpp},
 		{"durable store", m.Durable},
-		{"specialists store", m.Specialists},
-		{"specialist teams store", m.SpecialistTeams},
+		{"agents store", m.Agents},
+		{"agent teams store", m.AgentTeams},
 		{"named secrets store", m.NamedSecrets},
 		{"mcp store", m.MCP},
 		{"projects store", m.Projects},

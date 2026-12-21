@@ -123,7 +123,7 @@ func (a *app) commitWorkspace(ctx context.Context, ws *workspaces.Workspace) {
 	}
 }
 
-func logStreamContextDone(err error, r *http.Request, endpoint, sessionID, projectID, specialist string) {
+func logStreamContextDone(err error, r *http.Request, endpoint, sessionID, projectID, agent string) {
 	if err == nil {
 		return
 	}
@@ -145,8 +145,8 @@ func logStreamContextDone(err error, r *http.Request, endpoint, sessionID, proje
 	if projectID != "" {
 		event = event.Str("project_id", projectID)
 	}
-	if specialist != "" {
-		event = event.Str("specialist", specialist)
+	if agent != "" {
+		event = event.Str("agent", agent)
 	}
 	event.Msg("request_context_done")
 }

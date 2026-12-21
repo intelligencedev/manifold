@@ -65,7 +65,7 @@ vi.mock("@/api/client", () => ({
       files: 0,
     },
   ],
-  listSpecialists: async () => [{ name: "orchestrator", model: "gpt-5" }],
+  listAgents: async () => [{ name: "orchestrator", model: "gpt-5" }],
   listTeams: async () => [],
   getUserPreferences: async () => ({ activeProjectId: "proj-1" }),
   setActiveProject: async () => {},
@@ -122,10 +122,10 @@ vi.mock("@/api/chat", () => ({
   }),
   updateChatSessionActiveTarget: async (
     id: string,
-    target: { activeSpecialist: string; activeTeam: string },
+    target: { activeAgent: string; activeTeam: string },
   ) => ({
     id,
-    activeSpecialist: target.activeSpecialist,
+    activeAgent: target.activeAgent,
     activeTeam: target.activeTeam,
   }),
   updateChatSessionPinned: chatApiMocks.updateChatSessionPinned,

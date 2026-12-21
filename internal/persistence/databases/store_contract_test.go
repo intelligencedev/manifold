@@ -248,7 +248,7 @@ func TestBeliefScopeStoresAgree(t *testing.T) {
 	}
 }
 
-func TestSpecialistActivityDeletionStaysWithTheOwner(t *testing.T) {
+func TestAgentActivityDeletionStaysWithTheOwner(t *testing.T) {
 	t.Parallel()
 	db := openTestSQLite(t)
 	sqliteChat := NewSQLiteChatStore(db)
@@ -261,18 +261,18 @@ func TestSpecialistActivityDeletionStaysWithTheOwner(t *testing.T) {
 		_, err := sqliteChat.EnsureSession(t.Context(), session.owner, session.id, session.id)
 		require.NoError(t, err)
 	}
-	for name, store := range map[string]persistence.SpecialistActivityStore{
-		"memory": NewMemorySpecialistActivityStore(), "sqlite": NewSQLiteSpecialistActivityStore(db),
+	for name, store := range map[string]persistence.AgentActivityStore{
+		"memory": NewMemoryAgentActivityStore(), "sqlite": NewSQLiteAgentActivityStore(db),
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
 			require.NoError(t, store.Init(ctx))
 			at := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
-			activity := func(run string, offset time.Duration) persistence.SpecialistActivityRecord {
-				return persistence.SpecialistActivityRecord{ID: run + ":call", RunID: run, CallID: "call", Agent: "writer", StartedAt: at, UpdatedAt: at.Add(offset), ThoughtSummaries: []string{run}}
+			activity := func(run string, offset time.Duration) persistence.AgentActivityRecord {
+				return persistence.AgentActivityRecord{ID: run + ":call", RunID: run, CallID: "call", Agent: "writer", StartedAt: at, UpdatedAt: at.Add(offset), ThoughtSummaries: []string{run}}
 			}
-			require.NoError(t, store.UpsertSessionActivities(ctx, &one, "mine", []persistence.SpecialistActivityRecord{activity("r2", time.Minute), activity("r1", 0), {}}))
-			require.NoError(t, store.UpsertSessionActivities(ctx, &two, "theirs", []persistence.SpecialistActivityRecord{activity("r3", 0)}))
+			require.NoError(t, store.UpsertSessionActivities(ctx, &one, "mine", []persistence.AgentActivityRecord{activity("r2", time.Minute), activity("r1", 0), {}}))
+			require.NoError(t, store.UpsertSessionActivities(ctx, &two, "theirs", []persistence.AgentActivityRecord{activity("r3", 0)}))
 			runs := func(owner *int64, session string) []string {
 				t.Helper()
 				items, err := store.ListSessionActivities(ctx, owner, session)
@@ -338,10 +338,10 @@ func TestLLMRequestAccessFollowsTheSession(t *testing.T) {
 	}
 }
 
-func TestSpecialistTeamStoresAgree(t *testing.T) {
+func TestAgentTeamStoresAgree(t *testing.T) {
 	t.Parallel()
-	for name, store := range map[string]persistence.SpecialistTeamsStore{
-		"memory": NewMemorySpecialistTeamsStore(), "sqlite": NewSQLiteSpecialistTeamsStore(openTestSQLite(t)),
+	for name, store := range map[string]persistence.AgentTeamsStore{
+		"memory": NewMemoryAgentTeamsStore(), "sqlite": NewSQLiteAgentTeamsStore(openTestSQLite(t)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
@@ -350,7 +350,7 @@ func TestSpecialistTeamStoresAgree(t *testing.T) {
 				owner int64
 				name  string
 			}{{1, "writers"}, {1, "Builders"}, {2, "writers"}} {
-				_, err := store.Upsert(ctx, team.owner, persistence.SpecialistTeam{Name: team.name, Members: []string{"ann"}})
+				_, err := store.Upsert(ctx, team.owner, persistence.AgentTeam{Name: team.name, Members: []string{"ann"}})
 				require.NoError(t, err)
 			}
 			require.NoError(t, store.AddMember(ctx, 1, "writers", "bob"))
@@ -373,7 +373,7 @@ func TestSpecialistTeamStoresAgree(t *testing.T) {
 			require.Equal(t, []string{"ann"}, other.Members)
 
 			// A team that reuses the name must not inherit the old members.
-			_, err = store.Upsert(ctx, 1, persistence.SpecialistTeam{Name: "writers"})
+			_, err = store.Upsert(ctx, 1, persistence.AgentTeam{Name: "writers"})
 			require.NoError(t, err)
 			again, _, err := store.GetByName(ctx, 1, "writers")
 			require.NoError(t, err)

@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"manifold/internal/agent"
+	"manifold/internal/agents"
 	"manifold/internal/config"
-	"manifold/internal/specialists"
 	agenttools "manifold/internal/tools/agents"
 )
 
@@ -45,7 +45,7 @@ func TestRefreshToolOutputRuntimeUpdatesLiveComponents(t *testing.T) {
 	t.Parallel()
 
 	base := config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{APIKey: "k", Model: "m"}}
-	specReg := specialists.NewRegistry(base, []config.SpecialistConfig{{Name: "s1"}}, http.DefaultClient, nil)
+	specReg := agents.NewRegistry(base, []config.AgentConfig{{Name: "s1"}}, http.DefaultClient, nil)
 	delegator := agenttools.NewDelegator(nil, specReg, nil, 5)
 	a := &app{
 		cfg:           &config.Config{ToolOutputTokenLimit: 40_000},

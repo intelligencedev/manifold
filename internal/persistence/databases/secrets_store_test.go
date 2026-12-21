@@ -38,91 +38,91 @@ func testSecretsKey(t *testing.T) string {
 	return base64.StdEncoding.EncodeToString(key)
 }
 
-func TestSQLiteSpecialistsStoreEncryptsAndBackfillsSecrets(t *testing.T) {
+func TestSQLiteAgentsStoreEncryptsAndBackfillsSecrets(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	db := openTestSQLite(t)
 	codec := testDatabaseSecretsCodec(t)
-	store := NewSQLiteSpecialistsStoreWithCodec(db, codec)
+	store := NewSQLiteAgentsStoreWithCodec(db, codec)
 	if err := store.Init(ctx); err != nil {
 		t.Fatalf("init store: %v", err)
 	}
 
-	if _, err := store.Upsert(ctx, 7, persistence.Specialist{
+	if _, err := store.Upsert(ctx, 7, persistence.Agent{
 		Name:         "writer",
 		Provider:     "openai",
-		APIKey:       "sk-specialist",
-		ExtraHeaders: map[string]string{"Authorization": "Bearer specialist-header"},
+		APIKey:       "sk-agent",
+		ExtraHeaders: map[string]string{"Authorization": "Bearer agent-header"},
 		Model:        "gpt-5-mini",
 	}); err != nil {
-		t.Fatalf("upsert specialist: %v", err)
+		t.Fatalf("upsert agent: %v", err)
 	}
 
-	rawAPIKey, rawHeaders := rawSQLiteSpecialistSecrets(t, db, 7, "writer")
-	if !codec.IsSealed(rawAPIKey) || strings.Contains(rawAPIKey, "sk-specialist") {
+	rawAPIKey, rawHeaders := rawSQLiteAgentSecrets(t, db, 7, "writer")
+	if !codec.IsSealed(rawAPIKey) || strings.Contains(rawAPIKey, "sk-agent") {
 		t.Fatalf("expected encrypted api key, got %q", rawAPIKey)
 	}
-	if !codec.IsSealed(rawHeaders["Authorization"]) || strings.Contains(rawHeaders["Authorization"], "specialist-header") {
+	if !codec.IsSealed(rawHeaders["Authorization"]) || strings.Contains(rawHeaders["Authorization"], "agent-header") {
 		t.Fatalf("expected encrypted header, got %q", rawHeaders["Authorization"])
 	}
 
 	got, ok, err := store.GetByName(ctx, 7, "writer")
 	if err != nil {
-		t.Fatalf("get specialist: %v", err)
+		t.Fatalf("get agent: %v", err)
 	}
-	if !ok || got.APIKey != "sk-specialist" || got.ExtraHeaders["Authorization"] != "Bearer specialist-header" {
-		t.Fatalf("unexpected decrypted specialist: ok=%v got=%+v", ok, got)
+	if !ok || got.APIKey != "sk-agent" || got.ExtraHeaders["Authorization"] != "Bearer agent-header" {
+		t.Fatalf("unexpected decrypted agent: ok=%v got=%+v", ok, got)
 	}
 
 	if err := store.Init(ctx); err != nil {
 		t.Fatalf("re-init store: %v", err)
 	}
-	afterAPIKey, afterHeaders := rawSQLiteSpecialistSecrets(t, db, 7, "writer")
+	afterAPIKey, afterHeaders := rawSQLiteAgentSecrets(t, db, 7, "writer")
 	if afterAPIKey != rawAPIKey || afterHeaders["Authorization"] != rawHeaders["Authorization"] {
-		t.Fatalf("already encrypted specialist row was modified by backfill")
+		t.Fatalf("already encrypted agent row was modified by backfill")
 	}
 
 	if _, err := db.ExecContext(ctx, `
-INSERT INTO specialists(user_id, name, api_key, extra_headers)
-VALUES(?, ?, ?, ?)`, 7, "legacy", "legacy-specialist-key", `{"Authorization":"Bearer legacy-header"}`); err != nil {
-		t.Fatalf("insert legacy specialist row: %v", err)
+INSERT INTO agents(user_id, name, api_key, extra_headers)
+VALUES(?, ?, ?, ?)`, 7, "legacy", "legacy-agent-key", `{"Authorization":"Bearer legacy-header"}`); err != nil {
+		t.Fatalf("insert legacy agent row: %v", err)
 	}
-	legacyStore := NewSQLiteSpecialistsStoreWithCodec(db, codec)
+	legacyStore := NewSQLiteAgentsStoreWithCodec(db, codec)
 	if err := legacyStore.Init(ctx); err != nil {
-		t.Fatalf("backfill legacy specialist: %v", err)
+		t.Fatalf("backfill legacy agent: %v", err)
 	}
-	legacyAPIKey, legacyHeaders := rawSQLiteSpecialistSecrets(t, db, 7, "legacy")
+	legacyAPIKey, legacyHeaders := rawSQLiteAgentSecrets(t, db, 7, "legacy")
 	if !codec.IsSealed(legacyAPIKey) || !codec.IsSealed(legacyHeaders["Authorization"]) {
-		t.Fatalf("expected legacy specialist row to be encrypted, api=%q headers=%+v", legacyAPIKey, legacyHeaders)
+		t.Fatalf("expected legacy agent row to be encrypted, api=%q headers=%+v", legacyAPIKey, legacyHeaders)
 	}
 	legacy, ok, err := legacyStore.GetByName(ctx, 7, "legacy")
 	if err != nil {
-		t.Fatalf("get legacy specialist: %v", err)
+		t.Fatalf("get legacy agent: %v", err)
 	}
-	if !ok || legacy.APIKey != "legacy-specialist-key" || legacy.ExtraHeaders["Authorization"] != "Bearer legacy-header" {
-		t.Fatalf("unexpected legacy specialist after backfill: ok=%v got=%+v", ok, legacy)
+	if !ok || legacy.APIKey != "legacy-agent-key" || legacy.ExtraHeaders["Authorization"] != "Bearer legacy-header" {
+		t.Fatalf("unexpected legacy agent after backfill: ok=%v got=%+v", ok, legacy)
 	}
 }
 
-func TestSQLiteSpecialistsStoreListsLegacyKeyRecordsForRecovery(t *testing.T) {
+func TestSQLiteAgentsStoreListsLegacyKeyRecordsForRecovery(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	db := openTestSQLite(t)
 	legacyCodec := testDatabaseSecretsCodec(t)
-	legacyStore := NewSQLiteSpecialistsStoreWithCodec(db, legacyCodec)
+	legacyStore := NewSQLiteAgentsStoreWithCodec(db, legacyCodec)
 	if err := legacyStore.Init(ctx); err != nil {
 		t.Fatalf("init legacy store: %v", err)
 	}
-	if _, err := legacyStore.Upsert(ctx, 0, persistence.Specialist{
+	if _, err := legacyStore.Upsert(ctx, 0, persistence.Agent{
 		Name:         "legacy",
 		Provider:     "openai",
 		Model:        "gpt-5",
 		APIKey:       "legacy-key",
 		ExtraHeaders: map[string]string{"Authorization": "Bearer legacy"},
 	}); err != nil {
-		t.Fatalf("seed legacy specialist: %v", err)
+		t.Fatalf("seed legacy agent: %v", err)
 	}
 
 	newKey := make([]byte, 32)
@@ -133,7 +133,7 @@ func TestSQLiteSpecialistsStoreListsLegacyKeyRecordsForRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create replacement codec: %v", err)
 	}
-	store := NewSQLiteSpecialistsStoreWithCodec(db, newCodec)
+	store := NewSQLiteAgentsStoreWithCodec(db, newCodec)
 	display, err := store.ListForDisplay(ctx, 0)
 	if err != nil {
 		t.Fatalf("list for display: %v", err)
@@ -147,13 +147,13 @@ func TestSQLiteSpecialistsStoreListsLegacyKeyRecordsForRecovery(t *testing.T) {
 	if _, err := store.List(ctx, 0); err == nil {
 		t.Fatal("expected runtime list to reject unreadable credentials")
 	}
-	rawAPIKey, rawHeaders := rawSQLiteSpecialistSecrets(t, db, 0, "legacy")
+	rawAPIKey, rawHeaders := rawSQLiteAgentSecrets(t, db, 0, "legacy")
 	moved := display[0]
 	moved.BaseURL = "https://other.invalid"
 	if _, err := store.Upsert(ctx, 0, moved); err == nil {
 		t.Fatal("reassigned unreadable credential to new endpoint")
 	}
-	updated, err := store.Upsert(ctx, 0, persistence.Specialist{
+	updated, err := store.Upsert(ctx, 0, persistence.Agent{
 		Name:         "legacy",
 		Provider:     "openai",
 		Model:        "gpt-5",
@@ -162,28 +162,28 @@ func TestSQLiteSpecialistsStoreListsLegacyKeyRecordsForRecovery(t *testing.T) {
 		ExtraParams:  map[string]any{"temperature": 0.2},
 	})
 	if err != nil {
-		t.Fatalf("update non-secret legacy specialist configuration: %v", err)
+		t.Fatalf("update non-secret legacy agent configuration: %v", err)
 	}
 	if !updated.CredentialsUnavailable || !updated.Paused || updated.ExtraParams["temperature"] != 0.2 {
 		t.Fatalf("expected display-safe update for unavailable credential, got %#v", updated)
 	}
-	afterAPIKey, afterHeaders := rawSQLiteSpecialistSecrets(t, db, 0, "legacy")
+	afterAPIKey, afterHeaders := rawSQLiteAgentSecrets(t, db, 0, "legacy")
 	if afterAPIKey != rawAPIKey || afterHeaders["Authorization"] != rawHeaders["Authorization"] {
 		t.Fatal("non-secret update must not replace unreadable credentials")
 	}
 
-	if _, err := store.Upsert(ctx, 0, persistence.Specialist{
+	if _, err := store.Upsert(ctx, 0, persistence.Agent{
 		Name:         "legacy",
 		Provider:     "openai",
 		Model:        "gpt-5",
 		APIKey:       "replacement-key",
 		ExtraHeaders: map[string]string{"Authorization": observability.RedactedValue},
 	}); err != nil {
-		t.Fatalf("restore specialist credential: %v", err)
+		t.Fatalf("restore agent credential: %v", err)
 	}
 	restored, err := store.List(ctx, 0)
 	if err != nil || len(restored) != 1 || restored[0].APIKey != "replacement-key" {
-		t.Fatalf("expected restored specialist, got %#v, %v", restored, err)
+		t.Fatalf("expected restored agent, got %#v, %v", restored, err)
 	}
 }
 
@@ -314,12 +314,12 @@ func TestManagerMemoryBackendsDoNotRequireSecretsKey(t *testing.T) {
 	defer mgr.Close()
 }
 
-func rawSQLiteSpecialistSecrets(t *testing.T, db *sql.DB, userID int64, name string) (string, map[string]string) {
+func rawSQLiteAgentSecrets(t *testing.T, db *sql.DB, userID int64, name string) (string, map[string]string) {
 	t.Helper()
 	var rawAPIKey string
 	var rawHeaders []byte
-	if err := db.QueryRow(`SELECT api_key, extra_headers FROM specialists WHERE user_id = ? AND name = ?`, userID, name).Scan(&rawAPIKey, &rawHeaders); err != nil {
-		t.Fatalf("query raw specialist row: %v", err)
+	if err := db.QueryRow(`SELECT api_key, extra_headers FROM agents WHERE user_id = ? AND name = ?`, userID, name).Scan(&rawAPIKey, &rawHeaders); err != nil {
+		t.Fatalf("query raw agent row: %v", err)
 	}
 	return rawAPIKey, decodeSecretStringMap(t, rawHeaders)
 }

@@ -178,7 +178,7 @@ func TestTTSEndpoint_FallsBackToConfiguredProvider(t *testing.T) {
 	require.True(t, backend.hosted)
 }
 
-// orchestratorSpecialist supplies a built-in base URL even when nothing is
+// orchestratorAgent supplies a built-in base URL even when nothing is
 // configured. Falling back on that would send a fresh install's speech requests
 // to api.openai.com, so an absent credential must disable the fallback.
 func TestTTSEndpoint_DoesNotBorrowUnconfiguredProvider(t *testing.T) {

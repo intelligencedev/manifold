@@ -38,7 +38,7 @@ export interface SettingField {
 const focusedFields: SettingField[] = [
   // General / app
   // requestInfoEnabled is intentionally unregistered: it is always on globally
-  // and opted out per specialist, so no settings form edits it.
+  // and opted out per agent, so no settings form edits it.
 
   // Primary LLM
   {

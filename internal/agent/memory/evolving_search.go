@@ -114,7 +114,7 @@ func (em *EvolvingMemory) searchWithScores(ctx context.Context, query string, up
 	})
 	candidates = em.validateProjectSources(ctx, candidates)
 	// Only a tool observation is reusable across sessions. Do not pass the
-	// originating assistant's explanation to a reranker or specialist as a verified procedure.
+	// originating assistant's explanation to a reranker or agent as a verified procedure.
 	for i, c := range candidates {
 		if c.Entry.Scope == MemoryScopeProject {
 			e := *c.Entry

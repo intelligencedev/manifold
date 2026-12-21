@@ -28,7 +28,6 @@ type Event struct {
 	ProjectID    string         `json:"project_id,omitempty"`
 	ObjectiveID  string         `json:"objective_id,omitempty"`
 	WorkflowID   string         `json:"workflow_id,omitempty"`
-	Specialist   string         `json:"specialist,omitempty"`
 	Agent        string         `json:"agent,omitempty"`
 	CallID       string         `json:"call_id,omitempty"`
 	ParentCallID string         `json:"parent_call_id,omitempty"`

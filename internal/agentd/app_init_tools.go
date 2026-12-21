@@ -184,8 +184,8 @@ func buildRAGOptions(ctx context.Context, cfg *config.Config, httpClient *http.C
 	magmaCfg := cfg.Magma
 	magmaLLM := llm
 	if cfg.Magma.Enabled {
-		// Specialist registry may be empty during early tooling bootstrap; callers
-		// that need specialist binding re-resolve after initSpecialists.
+		// Agent registry may be empty during early tooling bootstrap; callers
+		// that need agent binding re-resolve after initAgents.
 		job, err := resolveMagmaMemoryLLM(cfg, llm, httpClient, nil)
 		if err != nil {
 			return nil, fmt.Errorf("build magma memory llm provider: %w", err)
@@ -206,7 +206,7 @@ func buildRAGOptions(ctx context.Context, cfg *config.Config, httpClient *http.C
 			Bool("enabled", true).
 			Str("provider", job.ProviderName).
 			Str("model", job.Model).
-			Str("specialist", job.Specialist).
+			Str("agent", job.Agent).
 			Msg("magma_memory_llm_initialized")
 	}
 	ragOpts := []ragservice.Option{

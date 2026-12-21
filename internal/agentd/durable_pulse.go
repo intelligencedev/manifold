@@ -295,7 +295,7 @@ func (a *app) runDurablePulseTask(ctx context.Context, params map[string]any) (m
 	if err := durable.CheckAttempt(ctx); err != nil {
 		return nil, err
 	}
-	// A specialist may already have changed external state when its lease
+	// A agent may already have changed external state when its lease
 	// is lost. Never replay that uncertain action during reclamation.
 	if err := beginPulseEffect(ctx, tc); err != nil {
 		return nil, err

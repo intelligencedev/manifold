@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"manifold/internal/agentd/onboarding"
+	"manifold/internal/agents"
 	"manifold/internal/defaultprompt"
 	"manifold/internal/playground/registry"
-	"manifold/internal/specialists"
 )
 
 func defaultPromptIDs(userID int64) (string, string) {
@@ -61,7 +61,7 @@ func (a *app) seedOnboardingPrompt(ctx context.Context, userID int64) error {
 			_, err = a.playgroundService.CreatePrompt(ctx, registry.Prompt{
 				ID:          promptID,
 				Name:        defaultprompt.Name,
-				Description: "Default Manifold orchestrator and specialist prompt.",
+				Description: "Default Manifold orchestrator and agent prompt.",
 				Tags:        []string{"manifold", "onboarding"},
 			})
 			if err != nil && !errors.Is(err, registry.ErrPromptExists) {
@@ -98,7 +98,7 @@ func (a *app) seedOnboardingPrompt(ctx context.Context, userID int64) error {
 	if a.specStore == nil {
 		return nil
 	}
-	sp, ok, err := a.specStore.GetByName(ctx, userID, specialists.OrchestratorName)
+	sp, ok, err := a.specStore.GetByName(ctx, userID, agents.OrchestratorName)
 	if err != nil {
 		return fmt.Errorf("load orchestrator prompt config: %w", err)
 	}
@@ -106,9 +106,9 @@ func (a *app) seedOnboardingPrompt(ctx context.Context, userID int64) error {
 		return nil
 	}
 	if !ok {
-		sp = promptOverlay(a.orchestratorSpecialist(ctx, userID))
+		sp = promptOverlay(a.orchestratorAgent(ctx, userID))
 	}
-	sp.Name = specialists.OrchestratorName
+	sp.Name = agents.OrchestratorName
 	sp.PromptID = promptID
 	sp.PromptVersionID = versionID
 	sp.System = defaultprompt.Content

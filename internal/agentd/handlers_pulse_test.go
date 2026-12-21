@@ -18,7 +18,7 @@ import (
 
 func TestPulseTaskHandlersLifecycle(t *testing.T) {
 	t.Parallel()
-	a := newSpecialistTestApp(t, "http://example.test", nil)
+	a := newAgentTestApp(t, "http://example.test", nil)
 	a.pulseRuntime = newPulseRuntime(a, databases.NewMemoryPulseStore())
 
 	createReq := httptest.NewRequest(http.MethodPost, "/api/pulse/tasks", strings.NewReader(`{"title":"Daily digest","prompt":"Summarize status","intervalSeconds":900,"enabled":true}`))
@@ -94,7 +94,7 @@ func TestPulseTaskHandlersLifecycle(t *testing.T) {
 
 func TestPulseTaskReceiverChangePersists(t *testing.T) {
 	t.Parallel()
-	a := newSpecialistTestApp(t, "http://example.test", nil)
+	a := newAgentTestApp(t, "http://example.test", nil)
 	a.pulseRuntime = newPulseRuntime(a, databases.NewMemoryPulseStore())
 
 	created, err := a.upsertPulseTask(t.Context(), "", pulseTaskUpsertRequest{
@@ -103,7 +103,7 @@ func TestPulseTaskReceiverChangePersists(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create pulse task: %v", err)
 	}
-	newReceiver := "news-specialist"
+	newReceiver := "news-agent"
 	title, prompt, scheduleType, specificTime := created.Title, created.Prompt, created.ScheduleType, created.SpecificTime
 	patched, err := a.patchPulseTask(t.Context(), created.ID, pulseTaskPatchRequest{
 		RouteTarget: &newReceiver, Title: &title, Prompt: &prompt, ScheduleType: &scheduleType, SpecificTime: &specificTime,
@@ -125,7 +125,7 @@ func TestPulseTaskReceiverChangePersists(t *testing.T) {
 
 func TestPulseFailureAppearsInReservedConversation(t *testing.T) {
 	t.Parallel()
-	a := newSpecialistTestApp(t, "http://example.test", nil)
+	a := newAgentTestApp(t, "http://example.test", nil)
 	a.pulseRuntime = newPulseRuntime(a, databases.NewMemoryPulseStore())
 	ctx := t.Context()
 	if _, err := a.pulseRuntime.store.EnsureRoom(ctx, pulse.LocalRoomID, ""); err != nil {
@@ -151,7 +151,7 @@ func TestPulseFailureAppearsInReservedConversation(t *testing.T) {
 // must not leave the task pinned to an active run forever.
 func TestPulseTaskWithMissingDurableRecordIsNotReportedActive(t *testing.T) {
 	t.Parallel()
-	a := newSpecialistTestApp(t, "http://example.test", nil)
+	a := newAgentTestApp(t, "http://example.test", nil)
 	store := databases.NewMemoryPulseStore()
 	a.pulseRuntime = newPulseRuntime(a, store)
 	ctx := context.Background()
@@ -189,7 +189,7 @@ func TestPulseTaskWithMissingDurableRecordIsNotReportedActive(t *testing.T) {
 // active one — otherwise the card would keep showing it as in flight.
 func TestPulseTaskTerminalRunIsReportedAsLastRun(t *testing.T) {
 	t.Parallel()
-	a := newSpecialistTestApp(t, "http://example.test", nil)
+	a := newAgentTestApp(t, "http://example.test", nil)
 	a.pulseRuntime = newPulseRuntime(a, databases.NewMemoryPulseStore())
 	ctx := context.Background()
 
@@ -258,7 +258,7 @@ func TestPulseTaskTerminalRunIsReportedAsLastRun(t *testing.T) {
 
 func TestPulseTaskRunNowEnqueuesDurableTask(t *testing.T) {
 	t.Parallel()
-	a := newSpecialistTestApp(t, "http://example.test", nil)
+	a := newAgentTestApp(t, "http://example.test", nil)
 	a.pulseRuntime = newPulseRuntime(a, databases.NewMemoryPulseStore())
 
 	createReq := httptest.NewRequest(http.MethodPost, "/api/pulse/tasks", strings.NewReader(`{"title":"Daily digest","prompt":"Summarize status","intervalSeconds":900,"enabled":true}`))
@@ -293,7 +293,7 @@ func TestPulseTaskRunNowEnqueuesDurableTask(t *testing.T) {
 // the pointer and made the toggle look like it had done nothing.
 func TestPulseTaskListOrderIsStableAcrossToggles(t *testing.T) {
 	t.Parallel()
-	a := newSpecialistTestApp(t, "http://example.test", nil)
+	a := newAgentTestApp(t, "http://example.test", nil)
 	a.pulseRuntime = newPulseRuntime(a, databases.NewMemoryPulseStore())
 
 	create := func(title string) pulseTaskResponse {

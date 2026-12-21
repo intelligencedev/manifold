@@ -16,6 +16,7 @@ import (
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/magma"
 	chatpkg "manifold/internal/agentd/chat"
+	"manifold/internal/agents"
 	"manifold/internal/config"
 	"manifold/internal/durable"
 	"manifold/internal/embedding"
@@ -36,7 +37,6 @@ import (
 	"manifold/internal/projects"
 	"manifold/internal/providerauth"
 	ragreranker "manifold/internal/rag/reranker"
-	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
 	tooldiscovery "manifold/internal/tools/discovery"
@@ -178,7 +178,7 @@ type appShellDeps struct {
 	baseToolRegistry tools.Registry
 	toolRegistry     tools.Registry
 	toolIndex        *tooldiscovery.ToolIndex
-	specReg          *specialists.Registry
+	specReg          *agents.Registry
 }
 
 func newAppShell(deps appShellDeps) *app {
@@ -258,7 +258,7 @@ type agentRuntimeDeps struct {
 	summaryModel string
 	httpClient   *http.Client
 	toolRegistry tools.Registry
-	specReg      *specialists.Registry
+	specReg      *agents.Registry
 	wsMgr        workspaces.WorkspaceManager
 	mgr          databases.Manager
 }
@@ -309,9 +309,9 @@ func (a *app) initEngine(cfg *config.Config, llm llmpkg.Provider, toolRegistry t
 	a.engine.AttachTokenizer(llm, nil)
 }
 
-// rebindMagmaMemorySpecialist applies specialist assignment to the already-built
-// MAGMA service (created during tooling bootstrap before specialists load).
-func (a *app) rebindMagmaMemorySpecialist(cfg *config.Config, mainLLM llmpkg.Provider, httpClient *http.Client) {
+// rebindMagmaMemoryAgent applies agent assignment to the already-built
+// MAGMA service (created during tooling bootstrap before agents load).
+func (a *app) rebindMagmaMemoryAgent(cfg *config.Config, mainLLM llmpkg.Provider, httpClient *http.Client) {
 	if a == nil || cfg == nil || !cfg.Magma.Enabled || a.ragService == nil {
 		return
 	}
@@ -321,7 +321,7 @@ func (a *app) rebindMagmaMemorySpecialist(cfg *config.Config, mainLLM llmpkg.Pro
 	}
 	job, err := resolveMagmaMemoryLLM(cfg, mainLLM, httpClient, a.specRegistry)
 	if err != nil {
-		log.Warn().Err(err).Msg("magma_memory_specialist_rebind_failed")
+		log.Warn().Err(err).Msg("magma_memory_agent_rebind_failed")
 		return
 	}
 	provider := job.Provider
@@ -343,9 +343,9 @@ func (a *app) rebindMagmaMemorySpecialist(cfg *config.Config, mainLLM llmpkg.Pro
 	log.Info().
 		Str("provider", job.ProviderName).
 		Str("model", job.Model).
-		Str("specialist", job.Specialist).
+		Str("agent", job.Agent).
 		Bool("system_override", strings.TrimSpace(job.SystemPrompt) != "").
-		Msg("magma_memory_specialist_rebound")
+		Msg("magma_memory_agent_rebound")
 }
 
 func (a *app) initBeliefMemory(cfg *config.Config, llm llmpkg.Provider, httpClient *http.Client) error {
@@ -363,13 +363,13 @@ func (a *app) initBeliefMemory(cfg *config.Config, llm llmpkg.Provider, httpClie
 		Bool("enabled", true).
 		Str("provider", job.ProviderName).
 		Str("model", job.Model).
-		Str("specialist", job.Specialist).
+		Str("agent", job.Agent).
 		Bool("system_override", strings.TrimSpace(job.SystemPrompt) != "").
 		Msg("belief_memory_llm_initialized")
 	return nil
 }
 
-func (a *app) initDelegator(cfg *config.Config, toolRegistry tools.Registry, specReg *specialists.Registry, wsMgr workspaces.WorkspaceManager) {
+func (a *app) initDelegator(cfg *config.Config, toolRegistry tools.Registry, specReg *agents.Registry, wsMgr workspaces.WorkspaceManager) {
 	delegator := agenttools.NewDelegator(toolRegistry, specReg, wsMgr, cfg.MaxSteps)
 	delegator.SetDefaultTimeout(cfg.AgentRunTimeoutSeconds)
 	level, zones, currentMax := cfg.LexMinify.EngineSettings()
@@ -411,9 +411,9 @@ func (a *app) initEvolvingMemory(deps evolvingMemoryDeps) error {
 	a.engine.EvolvingMemory = memory.NewEvolvingMemory(a.evolvingCfg)
 	a.logEvolvingMemoryInitialized(cfg, memProvider, memModel)
 	log.Info().
-		Str("specialist", job.Specialist).
+		Str("agent", job.Agent).
 		Bool("system_override", strings.TrimSpace(job.SystemPrompt) != "").
-		Msg("evolving_memory_specialist_bound")
+		Msg("evolving_memory_agent_bound")
 	a.initReMemController(cfg, memLLM, memModel, job.SystemPrompt)
 	return nil
 }
@@ -515,9 +515,9 @@ func (a *app) initChatMemory(cfg *config.Config, mgr databases.Manager, summaryL
 	if a.chatStore == nil {
 		return fmt.Errorf("chat store not initialized")
 	}
-	a.activityStore = mgr.SpecialistActivity
+	a.activityStore = mgr.AgentActivity
 	if a.activityStore == nil {
-		return fmt.Errorf("specialist activity store not initialized")
+		return fmt.Errorf("agent activity store not initialized")
 	}
 	a.llmRequestStore = mgr.LLMRequests
 	if a.llmRequestStore == nil {
@@ -557,10 +557,10 @@ func (a *app) initPlaygroundServices(cfg *config.Config, mgr databases.Manager, 
 
 	playgroundPlanner := experiment.NewPlanner(experiment.PlannerConfig{MaxRowsPerShard: 32, MaxVariantsPerShard: 4})
 	playgroundProvider := provider.NewLLMAdapter(llm, cfg.LLMClient.OpenAI.Model)
-	playgroundRunner := newPlaygroundSpecialistRunner(a, worker.NewProviderRunner(playgroundProvider))
+	playgroundRunner := newPlaygroundAgentRunner(a, worker.NewProviderRunner(playgroundProvider))
 	playgroundWorker := worker.NewWorkerWithRunner(playgroundRunner, artifactStore)
 	playgroundEvals := eval.NewRunner(eval.NewRegistry(), playgroundProvider)
-	playgroundService := playground.NewService(playground.Config{MaxConcurrentShards: 4, SpecialistValidator: playgroundRunner}, playground.Dependencies{
+	playgroundService := playground.NewService(playground.Config{MaxConcurrentShards: 4, AgentValidator: playgroundRunner}, playground.Dependencies{
 		Registry: playgroundRegistry,
 		Datasets: playgroundDataset,
 

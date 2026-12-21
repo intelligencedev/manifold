@@ -8,13 +8,13 @@ import (
 	"manifold/internal/persistence"
 )
 
-func TestMemSpecialistActivityStoreUpsertAndList(t *testing.T) {
+func TestMemAgentActivityStoreUpsertAndList(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemorySpecialistActivityStore()
+	store := NewMemoryAgentActivityStore()
 	userID := int64(7)
 	now := time.Now().UTC()
-	activities := []persistence.SpecialistActivityRecord{{
+	activities := []persistence.AgentActivityRecord{{
 		ID:        "run-1:call-1",
 		SessionID: "sess-1",
 		RunID:     "run-1",
@@ -43,13 +43,13 @@ func TestMemSpecialistActivityStoreUpsertAndList(t *testing.T) {
 	}
 }
 
-func TestMemSpecialistActivityStoreDeleteRun(t *testing.T) {
+func TestMemAgentActivityStoreDeleteRun(t *testing.T) {
 	t.Parallel()
 
-	store := NewMemorySpecialistActivityStore()
+	store := NewMemoryAgentActivityStore()
 	userID := int64(9)
 	now := time.Now().UTC()
-	activities := []persistence.SpecialistActivityRecord{
+	activities := []persistence.AgentActivityRecord{
 		{ID: "run-1:call-1", SessionID: "sess-1", RunID: "run-1", CallID: "call-1", Agent: "developer", Status: "done", StartedAt: now, UpdatedAt: now},
 		{ID: "run-2:call-2", SessionID: "sess-1", RunID: "run-2", CallID: "call-2", Agent: "reviewer", Status: "done", StartedAt: now, UpdatedAt: now.Add(time.Second)},
 	}

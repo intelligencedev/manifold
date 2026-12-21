@@ -10,10 +10,10 @@ import rnnoiseWorkletPath from "@sapphi-red/web-noise-suppressor/rnnoiseWorklet.
 import rnnoiseWasmPath from "@sapphi-red/web-noise-suppressor/rnnoise.wasm?url";
 import rnnoiseWasmSimdPath from "@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url";
 import {
-  listSpecialists,
+  listAgents,
   listTeams,
-  type Specialist,
-  type SpecialistTeam,
+  type Agent,
+  type AgentTeam,
 } from "@/api/client";
 import { TranscriptionQueue } from "@/lib/realtime/transcriptionQueue";
 import { transcribeRealtimeAudio } from "@/api/realtime";
@@ -106,8 +106,8 @@ export function useRealtimeConversation() {
   const calibrating = ref(false);
   const calibrationProgress = ref(0);
   const audioMetrics = ref<RealtimeAudioMetrics>(emptyAudioMetrics());
-  const specialists = ref<Specialist[]>([]);
-  const teams = ref<SpecialistTeam[]>([]);
+  const agents = ref<Agent[]>([]);
+  const teams = ref<AgentTeam[]>([]);
   const respondersLoading = ref(false);
   const responderUpdating = ref(false);
   const responderError = ref("");
@@ -169,13 +169,13 @@ export function useRealtimeConversation() {
     );
     return selected?.label || "System microphone";
   });
-  const availableSpecialists = computed(() =>
-    specialists.value
+  const availableAgents = computed(() =>
+    agents.value
       .filter(
-        (specialist) =>
-          !specialist.paused &&
-          specialist.name.trim() &&
-          specialist.name !== "orchestrator",
+        (agent) =>
+          !agent.paused &&
+          agent.name.trim() &&
+          agent.name !== "orchestrator",
       )
       .slice()
       .sort((left, right) => left.name.localeCompare(right.name)),
@@ -189,16 +189,16 @@ export function useRealtimeConversation() {
   const selectedResponder = computed(() => {
     const team = activeSession.value?.activeTeam?.trim();
     if (team) return `team:${team}`;
-    const specialist =
-      activeSession.value?.activeSpecialist?.trim() || "orchestrator";
-    return `specialist:${specialist}`;
+    const agent =
+      activeSession.value?.activeAgent?.trim() || "orchestrator";
+    return `agent:${agent}`;
   });
   const selectedResponderLabel = computed(() => {
     const team = activeSession.value?.activeTeam?.trim();
     if (team) return `${team} (team)`;
-    const specialist =
-      activeSession.value?.activeSpecialist?.trim() || "orchestrator";
-    return specialist === "orchestrator" ? "Main orchestrator" : specialist;
+    const agent =
+      activeSession.value?.activeAgent?.trim() || "orchestrator";
+    return agent === "orchestrator" ? "Main orchestrator" : agent;
   });
   const captureCapabilityWarning = computed(() => {
     if (denoiserMessage.value) return denoiserMessage.value;
@@ -439,21 +439,21 @@ export function useRealtimeConversation() {
   async function refreshResponders() {
     respondersLoading.value = true;
     responderError.value = "";
-    const [specialistResult, teamResult] = await Promise.allSettled([
-      listSpecialists(),
+    const [agentResult, teamResult] = await Promise.allSettled([
+      listAgents(),
       listTeams(),
     ]);
-    specialists.value =
-      specialistResult.status === "fulfilled" &&
-      Array.isArray(specialistResult.value)
-        ? specialistResult.value
+    agents.value =
+      agentResult.status === "fulfilled" &&
+      Array.isArray(agentResult.value)
+        ? agentResult.value
         : [];
     teams.value =
       teamResult.status === "fulfilled" && Array.isArray(teamResult.value)
         ? teamResult.value
         : [];
     if (
-      specialistResult.status === "rejected" ||
+      agentResult.status === "rejected" ||
       teamResult.status === "rejected"
     ) {
       responderError.value = "Some responders could not be loaded.";
@@ -476,7 +476,7 @@ export function useRealtimeConversation() {
     const separator = target.indexOf(":");
     const kind = separator >= 0 ? target.slice(0, separator) : "";
     const name = separator >= 0 ? target.slice(separator + 1).trim() : "";
-    if (!name || (kind !== "specialist" && kind !== "team")) return;
+    if (!name || (kind !== "agent" && kind !== "team")) return;
 
     responderUpdating.value = true;
     responderError.value = "";
@@ -914,7 +914,7 @@ export function useRealtimeConversation() {
     await chat.sendPrompt(text, [], undefined, {
       projectId: session?.projectId,
       memoryEnabled: session?.memoryEnabled,
-      specialist: session?.activeTeam ? undefined : session?.activeSpecialist,
+      agent: session?.activeTeam ? undefined : session?.activeAgent,
       teamName: session?.activeTeam,
     });
   }
@@ -972,7 +972,7 @@ export function useRealtimeConversation() {
     calibrating,
     calibrationProgress,
     audioMetrics,
-    availableSpecialists,
+    availableAgents,
     availableTeams,
     respondersLoading,
     responderUpdating,

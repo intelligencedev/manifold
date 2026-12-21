@@ -1,4 +1,4 @@
-// Package teamsapi owns specialist-team HTTP transport.
+// Package teamsapi owns agent-team HTTP transport.
 package teamsapi
 
 import (
@@ -14,10 +14,10 @@ type Deps struct {
 	// Authorize names the account a request acts for. When it cannot, it
 	// answers the request itself and reports false.
 	Authorize    func(http.ResponseWriter, *http.Request) (int64, bool)
-	List         func(context.Context, int64) ([]persistence.SpecialistTeam, error)
-	Create       func(context.Context, int64, persistence.SpecialistTeam) (persistence.SpecialistTeam, error)
-	Get          func(context.Context, int64, string) (persistence.SpecialistTeam, bool, error)
-	Update       func(context.Context, int64, string, persistence.SpecialistTeam) (persistence.SpecialistTeam, error)
+	List         func(context.Context, int64) ([]persistence.AgentTeam, error)
+	Create       func(context.Context, int64, persistence.AgentTeam) (persistence.AgentTeam, error)
+	Get          func(context.Context, int64, string) (persistence.AgentTeam, bool, error)
+	Update       func(context.Context, int64, string, persistence.AgentTeam) (persistence.AgentTeam, error)
 	Delete       func(context.Context, int64, string) error
 	AddMember    func(context.Context, int64, string, string) error
 	RemoveMember func(context.Context, int64, string, string) error
@@ -57,7 +57,7 @@ func CollectionHandler(deps Deps) http.HandlerFunc {
 		case http.MethodPost:
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			defer r.Body.Close()
-			var team persistence.SpecialistTeam
+			var team persistence.AgentTeam
 			if err := json.NewDecoder(r.Body).Decode(&team); err != nil {
 				http.Error(w, "bad request", 400)
 				return
@@ -130,7 +130,7 @@ func DetailHandler(deps Deps) http.HandlerFunc {
 		case http.MethodPut:
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			defer r.Body.Close()
-			var team persistence.SpecialistTeam
+			var team persistence.AgentTeam
 			if err := json.NewDecoder(r.Body).Decode(&team); err != nil {
 				http.Error(w, "bad request", 400)
 				return

@@ -37,7 +37,7 @@ func (s *Server) DesktopRoutes(ctx context.Context, chat string, credentials boo
 			}
 		}
 	}
-	name := strings.TrimSpace(sess.ActiveSpecialist)
+	name := strings.TrimSpace(sess.ActiveAgent)
 	if sess.ActiveTeam != "" {
 		return out, refused
 	}
@@ -61,7 +61,7 @@ func (s *Server) DesktopRoutes(ctx context.Context, chat string, credentials boo
 		}
 		if ok && !sp.Paused {
 			if credentials {
-				sp = a.resolveSpecialistAPIKey(ctx, systemUserID, sp)
+				sp = a.resolveAgentAPIKey(ctx, systemUserID, sp)
 				if sp.APIKeySecret != "" && sp.APIKey == "" {
 					return controller.Routes{}, refused
 				}

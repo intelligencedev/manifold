@@ -48,7 +48,7 @@ func (s *sqliteChatStore) ListSessionsByKind(ctx context.Context, userID *int64,
 	kind = normalizeSessionKind(kind)
 	query := `SELECT id, name, kind, user_id, created_at, updated_at, last_message_preview,
 		(SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = chat_sessions.id) AS message_count,
-		model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned
+		model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_agent, active_team, pinned
 		FROM chat_sessions WHERE kind = ?`
 	args := []any{kind}
 	if userID != nil {
@@ -78,7 +78,7 @@ func (s *sqliteChatStore) GetSession(ctx context.Context, userID *int64, id stri
 	}
 	query := `SELECT id, name, kind, user_id, created_at, updated_at, last_message_preview,
 		(SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = chat_sessions.id) AS message_count,
-		model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_specialist, active_team, pinned
+		model, summary, summarized_count, project_id, memory_enabled, evolving_memory_enabled, belief_memory_enabled, zero_mem_enabled, active_agent, active_team, pinned
 		FROM chat_sessions WHERE id = ?`
 	args := []any{id}
 	if userID != nil {
@@ -132,8 +132,8 @@ func (s *sqliteChatStore) SetSessionMemorySettings(ctx context.Context, userID *
 	return s.updateSessionReturning(ctx, userID, id, `memory_enabled = ?, evolving_memory_enabled = ?, belief_memory_enabled = ?, zero_mem_enabled = ?, updated_at = CURRENT_TIMESTAMP`, memoryEnabled, evolvingMemoryEnabled, beliefMemoryEnabled, zeroMemEnabled)
 }
 
-func (s *sqliteChatStore) SetSessionActiveTarget(ctx context.Context, userID *int64, id string, activeSpecialist string, activeTeam string) (persistence.ChatSession, error) {
-	return s.updateSessionReturning(ctx, userID, id, `active_specialist = ?, active_team = ?`, strings.TrimSpace(activeSpecialist), strings.TrimSpace(activeTeam))
+func (s *sqliteChatStore) SetSessionActiveTarget(ctx context.Context, userID *int64, id string, activeAgent string, activeTeam string) (persistence.ChatSession, error) {
+	return s.updateSessionReturning(ctx, userID, id, `active_agent = ?, active_team = ?`, strings.TrimSpace(activeAgent), strings.TrimSpace(activeTeam))
 }
 
 func (s *sqliteChatStore) SetSessionPinned(ctx context.Context, userID *int64, id string, pinned bool) (persistence.ChatSession, error) {
@@ -248,7 +248,7 @@ func scanSQLiteChatSession(row interface {
 	var owner sql.NullInt64
 	var createdAt sqliteTime
 	var updatedAt sqliteTime
-	if err := row.Scan(&session.ID, &session.Name, &session.Kind, &owner, &createdAt, &updatedAt, &session.LastMessagePreview, &session.MessageCount, &session.Model, &session.Summary, &session.SummarizedCount, &session.ProjectID, &session.MemoryEnabled, &session.EvolvingMemoryEnabled, &session.BeliefMemoryEnabled, &session.ZeroMemEnabled, &session.ActiveSpecialist, &session.ActiveTeam, &session.Pinned); err != nil {
+	if err := row.Scan(&session.ID, &session.Name, &session.Kind, &owner, &createdAt, &updatedAt, &session.LastMessagePreview, &session.MessageCount, &session.Model, &session.Summary, &session.SummarizedCount, &session.ProjectID, &session.MemoryEnabled, &session.EvolvingMemoryEnabled, &session.BeliefMemoryEnabled, &session.ZeroMemEnabled, &session.ActiveAgent, &session.ActiveTeam, &session.Pinned); err != nil {
 		return persistence.ChatSession{}, err
 	}
 	session.CreatedAt = createdAt.Time

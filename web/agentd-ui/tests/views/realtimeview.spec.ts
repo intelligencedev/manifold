@@ -5,7 +5,7 @@ const responderMocks = vi.hoisted(() => ({
   updateTarget: vi.fn(
     async (
       id: string,
-      target: { activeSpecialist: string; activeTeam: string },
+      target: { activeAgent: string; activeTeam: string },
     ) => ({
       id,
       name: "Realtime call",
@@ -27,7 +27,7 @@ vi.mock("@/api/chat", async () => {
         name: "Realtime call",
         createdAt: "2026-07-20T00:00:00Z",
         updatedAt: "2026-07-20T00:00:00Z",
-        activeSpecialist: "orchestrator",
+        activeAgent: "orchestrator",
         activeTeam: "",
       },
     ]),
@@ -43,7 +43,7 @@ vi.mock("@/api/client", async () => {
     await vi.importActual<typeof import("@/api/client")>("@/api/client");
   return {
     ...actual,
-    listSpecialists: vi.fn(async () => [
+    listAgents: vi.fn(async () => [
       {
         name: "research",
         model: "research-model",
@@ -52,7 +52,7 @@ vi.mock("@/api/client", async () => {
         paused: false,
       },
       {
-        name: "paused-specialist",
+        name: "paused-agent",
         model: "paused-model",
         baseURL: "",
         enableTools: true,
@@ -88,7 +88,7 @@ describe("RealtimeView", () => {
     expect(wrapper.get("#realtime-responder").text()).toContain("research");
     expect(wrapper.get("#realtime-responder").text()).toContain("operations");
     expect(wrapper.get("#realtime-responder").text()).not.toContain(
-      "paused-specialist",
+      "paused-agent",
     );
     expect(wrapper.text()).toContain("Start conversation");
     expect(wrapper.text()).toContain("Moonshine STT");
@@ -98,22 +98,22 @@ describe("RealtimeView", () => {
     expect(wrapper.text()).toContain("native voice isolation");
     expect(wrapper.text()).toContain("RNNoise");
 
-    await wrapper.get("#realtime-responder").setValue("specialist:research");
+    await wrapper.get("#realtime-responder").setValue("agent:research");
     await flushPromises();
     expect(responderMocks.updateTarget).toHaveBeenLastCalledWith(
       "voice-session",
-      { activeSpecialist: "research", activeTeam: "" },
+      { activeAgent: "research", activeTeam: "" },
     );
     expect(wrapper.get("#realtime-responder").element).toHaveProperty(
       "value",
-      "specialist:research",
+      "agent:research",
     );
 
     await wrapper.get("#realtime-responder").setValue("team:operations");
     await flushPromises();
     expect(responderMocks.updateTarget).toHaveBeenLastCalledWith(
       "voice-session",
-      { activeSpecialist: "orchestrator", activeTeam: "operations" },
+      { activeAgent: "orchestrator", activeTeam: "operations" },
     );
     expect(wrapper.text()).toContain("operations (team)");
   });

@@ -65,29 +65,29 @@ type GraphDB interface {
 // Manager holds the stores resolved from configuration. SQLite is nil when no
 // store needs a database.
 type Manager struct {
-	SQLite             *sql.DB
-	Search             FullTextSearch
-	Vector             VectorStore
-	Graph              GraphDB
-	Chat               persistence.ChatStore
-	SpecialistActivity persistence.SpecialistActivityStore
-	LLMRequests        persistence.LLMRequestStore
-	Specialists        persistence.SpecialistsStore
-	SpecialistTeams    persistence.SpecialistTeamsStore
-	NamedSecrets       persistence.NamedSecretsStore
-	EvolvingMemory     memory.EvolvingMemoryStore
-	Playground         *PlaygroundStore
-	Warpp              persistence.WarppWorkflowStore
-	Durable            durable.Store
-	MCP                persistence.MCPStore
-	Projects           persistence.ProjectsStore
-	UserPreferences    persistence.UserPreferencesStore
-	CommandPolicy      persistence.CommandPolicyStore
-	Pulse              persistence.PulseStore
-	Transit            transit.Store
-	Belief             belief.Store
-	Decision           decision.Store
-	Artifact           artifact.Store
+	SQLite          *sql.DB
+	Search          FullTextSearch
+	Vector          VectorStore
+	Graph           GraphDB
+	Chat            persistence.ChatStore
+	AgentActivity   persistence.AgentActivityStore
+	LLMRequests     persistence.LLMRequestStore
+	Agents          persistence.AgentsStore
+	AgentTeams      persistence.AgentTeamsStore
+	NamedSecrets    persistence.NamedSecretsStore
+	EvolvingMemory  memory.EvolvingMemoryStore
+	Playground      *PlaygroundStore
+	Warpp           persistence.WarppWorkflowStore
+	Durable         durable.Store
+	MCP             persistence.MCPStore
+	Projects        persistence.ProjectsStore
+	UserPreferences persistence.UserPreferencesStore
+	CommandPolicy   persistence.CommandPolicyStore
+	Pulse           persistence.PulseStore
+	Transit         transit.Store
+	Belief          belief.Store
+	Decision        decision.Store
+	Artifact        artifact.Store
 }
 
 // Close closes the database every store shares. Stores only borrow it, so they

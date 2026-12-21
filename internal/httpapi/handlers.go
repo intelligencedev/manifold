@@ -277,11 +277,11 @@ func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusConflict
 		} else if errors.Is(err, playground.ErrUnknownExperiment) {
 			status = http.StatusNotFound
-		} else if errors.Is(err, playground.ErrSpecialistNotFound) {
+		} else if errors.Is(err, playground.ErrAgentNotFound) {
 			status = http.StatusNotFound
-		} else if errors.Is(err, playground.ErrSpecialistPaused) {
+		} else if errors.Is(err, playground.ErrAgentPaused) {
 			status = http.StatusBadRequest
-		} else if errors.Is(err, playground.ErrSpecialistRunnerUnavailable) {
+		} else if errors.Is(err, playground.ErrAgentRunnerUnavailable) {
 			status = http.StatusServiceUnavailable
 		}
 		respondError(w, status, err)
@@ -326,11 +326,11 @@ func statusFromError(err error) int {
 	switch {
 	case errors.Is(err, registry.ErrPromptExists):
 		return http.StatusConflict
-	case errors.Is(err, playground.ErrSpecialistNotFound):
+	case errors.Is(err, playground.ErrAgentNotFound):
 		return http.StatusNotFound
-	case errors.Is(err, playground.ErrSpecialistPaused):
+	case errors.Is(err, playground.ErrAgentPaused):
 		return http.StatusBadRequest
-	case errors.Is(err, playground.ErrSpecialistRunnerUnavailable):
+	case errors.Is(err, playground.ErrAgentRunnerUnavailable):
 		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError

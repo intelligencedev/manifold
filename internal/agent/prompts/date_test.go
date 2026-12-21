@@ -49,12 +49,12 @@ func TestDefaultSystemPromptIncludesDateWithOverrides(t *testing.T) {
 
 	for _, mode := range []config.SandboxMode{config.SandboxModeEnforced, config.SandboxModePermissive, config.SandboxModeOff} {
 		for _, base := range []string{"", "Custom base at {{workdir}}."} {
-			prompt := DefaultSystemPromptForMode("/project", mode, "Specialist instructions.", InstructionOverrides{BaseSystem: base})
+			prompt := DefaultSystemPromptForMode("/project", mode, "Agent instructions.", InstructionOverrides{BaseSystem: base})
 			require.Equal(t, 1, strings.Count(prompt, currentDateOpen))
 			require.Contains(t, prompt, "Current date: ")
-			require.Contains(t, prompt, "Specialist instructions.")
+			require.Contains(t, prompt, "Agent instructions.")
 			if base != "" {
-				require.True(t, strings.HasPrefix(prompt, "Custom base at /project.\n\nSpecialist instructions."))
+				require.True(t, strings.HasPrefix(prompt, "Custom base at /project.\n\nAgent instructions."))
 			}
 		}
 	}

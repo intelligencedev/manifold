@@ -142,8 +142,8 @@ func SpawnDurableRun(ctx context.Context, deps DurableSpawnDeps, request Durable
 		Name:   deps.TaskName,
 		UserID: userID,
 		Params: map[string]any{"desktop_ticket": request.DesktopTicket, "request": requestMap, "target": map[string]any{
-			"specialist": request.Target.SpecialistName,
-			"team":       request.Target.TeamName,
+			"agent": request.Target.AgentName,
+			"team":  request.Target.TeamName,
 		}, "endpoint": strings.TrimSpace(request.Endpoint), "owner": request.Owner},
 		IdempotencyKey: DurableIdempotencyKey(request.Request.SessionID, request.Request.Prompt, request.Request.AssistantMessageID, request.Request.UserMessageID),
 		RetryPolicy:    durable.RetryPolicy{MaxAttempts: 1, Backoff: "none"},

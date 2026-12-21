@@ -387,7 +387,7 @@ func applyProviderDefaultExtraParams(cfg *config.Config, provider string) {
 
 // seedDependentLLMClients gives every optional subsystem a complete, usable
 // client configuration during onboarding without enabling that subsystem.
-// Memory jobs no longer carry dedicated LLM clients; they bind specialists
+// Memory jobs no longer carry dedicated LLM clients; they bind agents
 // (or fall back to the primary client) at runtime.
 func seedDependentLLMClients(cfg *config.Config) {
 	if cfg == nil {
@@ -523,7 +523,7 @@ func (a *app) persistSetup(cfg *config.Config) error {
 		summary.Anthropic.APIKey = ""
 	}
 	setNestedMapValue(root, []string{"summary", "llm_client"}, summary)
-	setNestedMapValue(root, []string{"memory", "specialists"}, cfg.Memory.Specialists)
+	setNestedMapValue(root, []string{"memory", "agents"}, cfg.Memory.Agents)
 	setNestedMapValue(root, []string{"memory", "instructions"}, cfg.Memory.Instructions)
 
 	setNestedMapValue(root, []string{"memory", "enabled"}, cfg.Memory.Enabled)

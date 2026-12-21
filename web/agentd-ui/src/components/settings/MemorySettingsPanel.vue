@@ -8,7 +8,7 @@
         <h3 class="text-sm font-semibold text-foreground">Agent memory</h3>
         <p class="text-xs leading-relaxed text-subtle-foreground">
           Enabling memory activates evolving memory, beliefs and MAGMA together.
-          Each job uses the main model unless you assign a specialist.
+          Each job uses the main model unless you assign a agent.
           Disabling memory keeps previously saved records on disk.
         </p>
         <label class="inline-flex items-center gap-2 pt-1">
@@ -141,16 +141,16 @@
 
         <div class="flex flex-1 flex-col gap-4 p-4">
           <label class="space-y-1">
-            <span class="field-label">Specialist</span>
+            <span class="field-label">Agent</span>
             <select
-              v-model="draft.specialists[job.specialistKey]"
+              v-model="draft.agents[job.agentKey]"
               class="field-input"
             >
-              <option :value="DEFAULT_MEMORY_SPECIALIST">
+              <option :value="DEFAULT_MEMORY_AGENT">
                 Orchestrator (default)
               </option>
               <option
-                v-for="sp in dedicatedSpecialistOptions"
+                v-for="sp in dedicatedAgentOptions"
                 :key="sp.name"
                 :value="sp.name"
               >
@@ -158,7 +158,7 @@
               </option>
             </select>
             <p class="text-[11px] text-faint-foreground">
-              {{ specialistHint(draft.specialists[job.specialistKey]) }}
+              {{ agentHint(draft.agents[job.agentKey]) }}
             </p>
           </label>
 
@@ -183,8 +183,8 @@
             <p class="text-[11px] text-faint-foreground">
               {{
                 isBuiltinInstruction(job.instructionKey)
-                  ? "This is the built-in instruction this job runs today. Edit it to store your own; it then overrides the specialist’s system text."
-                  : "Edited from the built-in text. Saved as an override, so it wins over the specialist’s system text."
+                  ? "This is the built-in instruction this job runs today. Edit it to store your own; it then overrides the agent’s system text."
+                  : "Edited from the built-in text. Saved as an override, so it wins over the agent’s system text."
               }}
             </p>
           </label>
@@ -559,8 +559,8 @@
 import RetrievalBudget from "./RetrievalBudget.vue";
 import { computed, reactive, ref, watch } from "vue";
 import {
-  listSpecialists,
-  type Specialist,
+  listAgents,
+  type Agent,
   type AgentdSettings,
 } from "@/api/client";
 import type { NamedSecret } from "@/api/secrets";
@@ -583,11 +583,11 @@ const emit = defineEmits<{
   ];
 }>();
 
-// Mirrors config.DefaultMemorySpecialist: every memory job is assigned the
-// orchestrator unless a dedicated specialist is chosen.
-const DEFAULT_MEMORY_SPECIALIST = "orchestrator";
+// Mirrors config.DefaultMemoryAgent: every memory job is assigned the
+// orchestrator unless a dedicated agent is chosen.
+const DEFAULT_MEMORY_AGENT = "orchestrator";
 
-type SpecialistKey = "evolving" | "beliefDistillation" | "magmaConsolidation";
+type AgentKey = "evolving" | "beliefDistillation" | "magmaConsolidation";
 type InstructionKey =
   | "evolving"
   | "beliefDistillation"
@@ -601,7 +601,7 @@ type MemoryDraft = {
     includeRecent: boolean;
     excludeUserGraph: boolean;
   };
-  specialists: Record<SpecialistKey, string>;
+  agents: Record<AgentKey, string>;
   instructions: Record<InstructionKey, string>;
   evolving: Record<string, any>;
   belief: Record<string, any>;
@@ -616,7 +616,7 @@ const jobs = [
     title: "Evolving",
     description:
       "Search–synthesis–evolve loop, optional ReMem, pruning, and retrieval.",
-    specialistKey: "evolving" as SpecialistKey,
+    agentKey: "evolving" as AgentKey,
     instructionKey: "evolving" as InstructionKey,
     instructionPlaceholder:
       "Empty falls back to the built-in evolving / ReMem prompt",
@@ -626,7 +626,7 @@ const jobs = [
     title: "Belief",
     description:
       "Distill durable beliefs from runs and enforce constraints on later turns.",
-    specialistKey: "beliefDistillation" as SpecialistKey,
+    agentKey: "beliefDistillation" as AgentKey,
     instructionKey: "beliefDistillation" as InstructionKey,
     instructionPlaceholder:
       "Empty falls back to the built-in belief distillation prompt",
@@ -636,7 +636,7 @@ const jobs = [
     title: "MAGMA",
     description:
       "Multi-graph consolidation and intent classification over memory events.",
-    specialistKey: "magmaConsolidation" as SpecialistKey,
+    agentKey: "magmaConsolidation" as AgentKey,
     instructionKey: "magmaConsolidation" as InstructionKey,
     instructionPlaceholder:
       "Empty falls back to the built-in MAGMA extraction prompt",
@@ -644,7 +644,7 @@ const jobs = [
 ];
 
 const memoryEnabled = ref(false);
-const specialists = ref<Specialist[]>([]);
+const agents = ref<Agent[]>([]);
 const zeroMemBaseline = ref("");
 const draft = reactive<MemoryDraft>(emptyDraft());
 const validBudget = computed(() =>
@@ -710,8 +710,8 @@ const zeroMemSecretOptions = computed(() => {
   return options;
 });
 
-const specialistOptions = computed(() =>
-  specialists.value
+const agentOptions = computed(() =>
+  agents.value
     .filter((sp) => sp.name && !sp.paused)
     .map((sp) => ({
       name: sp.name,
@@ -724,13 +724,13 @@ const specialistOptions = computed(() =>
 );
 
 // The orchestrator is rendered as a fixed first option, so it is excluded here
-// to avoid a duplicate entry when the specialist list includes it.
-const dedicatedSpecialistOptions = computed(() =>
-  specialistOptions.value.filter((sp) => !isOrchestrator(sp.name)),
+// to avoid a duplicate entry when the agent list includes it.
+const dedicatedAgentOptions = computed(() =>
+  agentOptions.value.filter((sp) => !isOrchestrator(sp.name)),
 );
 
 function isOrchestrator(name: string): boolean {
-  return name.trim().toLowerCase() === DEFAULT_MEMORY_SPECIALIST;
+  return name.trim().toLowerCase() === DEFAULT_MEMORY_AGENT;
 }
 
 watch(
@@ -741,14 +741,14 @@ watch(
   { immediate: true, deep: true },
 );
 
-void loadSpecialists();
+void loadAgents();
 
-async function loadSpecialists() {
+async function loadAgents() {
   try {
-    specialists.value = await listSpecialists();
+    agents.value = await listAgents();
   } catch (error) {
-    console.warn("Failed to load specialists for memory settings", error);
-    specialists.value = [];
+    console.warn("Failed to load agents for memory settings", error);
+    agents.value = [];
   }
 }
 
@@ -760,10 +760,10 @@ function emptyDraft(): MemoryDraft {
       includeRecent: true,
       excludeUserGraph: false,
     },
-    specialists: {
-      evolving: DEFAULT_MEMORY_SPECIALIST,
-      beliefDistillation: DEFAULT_MEMORY_SPECIALIST,
-      magmaConsolidation: DEFAULT_MEMORY_SPECIALIST,
+    agents: {
+      evolving: DEFAULT_MEMORY_AGENT,
+      beliefDistillation: DEFAULT_MEMORY_AGENT,
+      magmaConsolidation: DEFAULT_MEMORY_AGENT,
     },
     instructions: {
       evolving: "",
@@ -875,7 +875,7 @@ function hydrate(settings: AgentdSettings) {
   );
   const transit = asObject(pickKey(server, "transit"));
   const zeroMem = asObject(pickKey(memory, "zeroMem"));
-  const specialistsCfg = asObject(memory.specialists);
+  const agentsCfg = asObject(memory.agents);
   const instructionsCfg = asObject(memory.instructions);
   const retrieval = asObject(memory.retrieval);
   const promptDefaults = asObject(settings.memoryPromptDefaults);
@@ -890,10 +890,10 @@ function hydrate(settings: AgentdSettings) {
     includeRecent: bool(retrieval.includeRecent, next.retrieval.includeRecent),
     excludeUserGraph: bool(retrieval.excludeUserGraph, false),
   };
-  next.specialists = {
-    evolving: specialistOrDefault(specialistsCfg.evolving),
-    beliefDistillation: specialistOrDefault(specialistsCfg.beliefDistillation),
-    magmaConsolidation: specialistOrDefault(specialistsCfg.magmaConsolidation),
+  next.agents = {
+    evolving: agentOrDefault(agentsCfg.evolving),
+    beliefDistillation: agentOrDefault(agentsCfg.beliefDistillation),
+    magmaConsolidation: agentOrDefault(agentsCfg.magmaConsolidation),
   };
   // Show the built-in prompt when no override is configured, so the text boxes
   // reveal what actually runs instead of sitting blank. Editing one turns it
@@ -996,7 +996,7 @@ function hydrate(settings: AgentdSettings) {
   };
 
   Object.assign(draft.retrieval, next.retrieval);
-  Object.assign(draft.specialists, next.specialists);
+  Object.assign(draft.agents, next.agents);
   Object.assign(draft.instructions, next.instructions);
   replaceObject(draft.evolving, next.evolving);
   evaluationURL.value = remoteEvaluator(asObject(pickKey(server, "decisions")).endpoint);
@@ -1015,13 +1015,13 @@ function saveAll() {
   const memoryPayload = {
     enabled: memoryEnabled.value,
     retrieval: { ...draft.retrieval },
-    specialists: {
-      evolving: specialistOrDefault(draft.specialists.evolving),
-      beliefDistillation: specialistOrDefault(
-        draft.specialists.beliefDistillation,
+    agents: {
+      evolving: agentOrDefault(draft.agents.evolving),
+      beliefDistillation: agentOrDefault(
+        draft.agents.beliefDistillation,
       ),
-      magmaConsolidation: specialistOrDefault(
-        draft.specialists.magmaConsolidation,
+      magmaConsolidation: agentOrDefault(
+        draft.agents.magmaConsolidation,
       ),
     },
     instructions: {
@@ -1077,24 +1077,24 @@ function resetInstruction(key: InstructionKey) {
   draft.instructions[key] = builtinInstruction(key);
 }
 
-function specialistOrDefault(value: unknown): string {
+function agentOrDefault(value: unknown): string {
   const trimmed = str(value).trim();
-  return trimmed || DEFAULT_MEMORY_SPECIALIST;
+  return trimmed || DEFAULT_MEMORY_AGENT;
 }
 
-function specialistHint(name: string): string {
+function agentHint(name: string): string {
   const trimmed = name.trim();
   if (!trimmed || isOrchestrator(trimmed)) {
     return "Runs on the orchestrator’s provider, model, and credentials. Built-in job instructions apply unless overridden above.";
   }
-  const sp = specialistOptions.value.find((item) => item.name === trimmed);
+  const sp = agentOptions.value.find((item) => item.name === trimmed);
   if (!sp) {
-    return `Specialist “${trimmed}” is not loaded (paused or missing).`;
+    return `Agent “${trimmed}” is not loaded (paused or missing).`;
   }
   if (sp.system) {
-    return "Specialist system text will be used unless instructions above are set.";
+    return "Agent system text will be used unless instructions above are set.";
   }
-  return "Specialist has no system text; built-in job defaults apply unless overridden.";
+  return "Agent has no system text; built-in job defaults apply unless overridden.";
 }
 
 function pickKey(obj: Record<string, any>, key: string): unknown {

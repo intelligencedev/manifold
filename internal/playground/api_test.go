@@ -15,7 +15,7 @@ import (
 	"manifold/internal/playground/worker"
 )
 
-func TestStartRunValidatesUnknownSpecialist(t *testing.T) {
+func TestStartRunValidatesUnknownAgent(t *testing.T) {
 	t.Parallel()
 
 	store := newFakePlaygroundStore()
@@ -23,10 +23,10 @@ func TestStartRunValidatesUnknownSpecialist(t *testing.T) {
 		ID:        "exp-1",
 		DatasetID: "dataset-1",
 		Variants:  []experiment.Variant{{ID: "variant-1", PromptTemplate: "Hi"}},
-		Execution: &experiment.ExecutionConfig{SpecialistName: "missing"},
+		Execution: &experiment.ExecutionConfig{AgentName: "missing"},
 	}
 	service := NewService(
-		Config{SpecialistValidator: fakeSpecialistValidator{err: ErrSpecialistNotFound}},
+		Config{AgentValidator: fakeAgentValidator{err: ErrAgentNotFound}},
 		Dependencies{
 			Datasets: dataset.NewService(fakeDatasetStore{}),
 
@@ -38,10 +38,10 @@ func TestStartRunValidatesUnknownSpecialist(t *testing.T) {
 	)
 
 	_, err := service.StartRun(context.Background(), "exp-1")
-	require.ErrorIs(t, err, ErrSpecialistNotFound)
+	require.ErrorIs(t, err, ErrAgentNotFound)
 }
 
-func TestStartRunValidatesPausedSpecialist(t *testing.T) {
+func TestStartRunValidatesPausedAgent(t *testing.T) {
 	t.Parallel()
 
 	store := newFakePlaygroundStore()
@@ -49,10 +49,10 @@ func TestStartRunValidatesPausedSpecialist(t *testing.T) {
 		ID:        "exp-1",
 		DatasetID: "dataset-1",
 		Variants:  []experiment.Variant{{ID: "variant-1", PromptTemplate: "Hi"}},
-		Execution: &experiment.ExecutionConfig{SpecialistName: "paused"},
+		Execution: &experiment.ExecutionConfig{AgentName: "paused"},
 	}
 	service := NewService(
-		Config{SpecialistValidator: fakeSpecialistValidator{err: ErrSpecialistPaused}},
+		Config{AgentValidator: fakeAgentValidator{err: ErrAgentPaused}},
 		Dependencies{
 			Datasets: dataset.NewService(fakeDatasetStore{}),
 
@@ -64,7 +64,7 @@ func TestStartRunValidatesPausedSpecialist(t *testing.T) {
 	)
 
 	_, err := service.StartRun(context.Background(), "exp-1")
-	require.ErrorIs(t, err, ErrSpecialistPaused)
+	require.ErrorIs(t, err, ErrAgentPaused)
 }
 
 func TestStartRunDirectProviderStillExecutes(t *testing.T) {
@@ -110,11 +110,11 @@ func TestStartRunDirectProviderStillExecutes(t *testing.T) {
 	require.Nil(t, result.Execution)
 }
 
-type fakeSpecialistValidator struct {
+type fakeAgentValidator struct {
 	err error
 }
 
-func (v fakeSpecialistValidator) ValidateSpecialist(context.Context, int64, string) error {
+func (v fakeAgentValidator) ValidateAgent(context.Context, int64, string) error {
 	return v.err
 }
 
@@ -355,7 +355,7 @@ func TestExperimentAdmission(t *testing.T) {
 
 type ownerRecordingValidator struct{ owners *[]int64 }
 
-func (v ownerRecordingValidator) ValidateSpecialist(_ context.Context, owner int64, _ string) error {
+func (v ownerRecordingValidator) ValidateAgent(_ context.Context, owner int64, _ string) error {
 	*v.owners = append(*v.owners, owner)
 	return nil
 }
@@ -367,7 +367,7 @@ func TestExperimentsAndRunsBelongToTheLocalOwner(t *testing.T) {
 	store := newFakePlaygroundStore()
 	prov := fakePlaygroundProvider{}
 	service := NewService(
-		Config{SpecialistValidator: ownerRecordingValidator{owners: &owners}},
+		Config{AgentValidator: ownerRecordingValidator{owners: &owners}},
 		Dependencies{
 			Datasets: dataset.NewService(fakeDatasetStore{rows: []dataset.Row{{ID: "row-1", Inputs: map[string]any{"name": "Ada"}}}}),
 			Planner:  experiment.NewPlanner(experiment.PlannerConfig{}),
@@ -380,7 +380,7 @@ func TestExperimentsAndRunsBelongToTheLocalOwner(t *testing.T) {
 	created, err := service.CreateExperiment(t.Context(), experiment.ExperimentSpec{
 		ID: "requested", DatasetID: "dataset-1", OwnerID: 99,
 		Variants:  []experiment.Variant{{ID: "v", Model: "m", PromptTemplate: "Hi"}},
-		Execution: &experiment.ExecutionConfig{SpecialistName: "writer"},
+		Execution: &experiment.ExecutionConfig{AgentName: "writer"},
 	})
 	require.NoError(t, err)
 	require.Zero(t, created.OwnerID, "a requested owner is never stored")

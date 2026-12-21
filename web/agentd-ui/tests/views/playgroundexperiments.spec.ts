@@ -7,7 +7,7 @@ const playgroundMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/api/client", () => ({
-  listSpecialists: async () => [
+  listAgents: async () => [
     { name: "orchestrator", model: "gpt-5", paused: false },
     { name: "runner", model: "special-model", paused: false },
     { name: "paused-runner", model: "special-model", paused: true },
@@ -70,7 +70,7 @@ vi.mock("@/api/playground", () => ({
       name: "Existing",
       datasetId: "dataset-1",
       variants: [{ id: "variant-0", promptVersionId: "version-1", model: "" }],
-      execution: { specialistName: "runner" },
+      execution: { agentName: "runner" },
       createdAt: "2026-05-19T00:00:00Z",
     },
   ],
@@ -99,7 +99,7 @@ describe("PlaygroundExperimentsView", () => {
     playgroundMocks.createExperiment.mockClear();
   });
 
-  it("submits a selected specialist runner and disables the direct model input", async () => {
+  it("submits a selected agent runner and disables the direct model input", async () => {
     const {
       findAllByText,
       findByLabelText,
@@ -108,7 +108,7 @@ describe("PlaygroundExperimentsView", () => {
       queryByText,
     } = render(PlaygroundExperimentsView);
 
-    expect(await findAllByText(/Specialist: runner/)).not.toHaveLength(0);
+    expect(await findAllByText(/Agent: runner/)).not.toHaveLength(0);
     expect(queryByText(/paused-runner/)).toBeNull();
 
     await fireEvent.click(
@@ -120,7 +120,7 @@ describe("PlaygroundExperimentsView", () => {
     const prompt = (await findByLabelText("Prompt")) as HTMLSelectElement;
     const model = (await findByLabelText("Model")) as HTMLInputElement;
     const runner = (await findByLabelText(
-      "Specialist runner",
+      "Agent runner",
     )) as HTMLSelectElement;
 
     expect(model).toBeRequired();
@@ -144,7 +144,7 @@ describe("PlaygroundExperimentsView", () => {
       expect(playgroundMocks.createExperiment).toHaveBeenCalledTimes(1);
     });
     const submitted = playgroundMocks.createExperiment.mock.calls[0][0];
-    expect(submitted.execution).toEqual({ specialistName: "runner" });
+    expect(submitted.execution).toEqual({ agentName: "runner" });
     expect(submitted.variants[0].model).toBe("");
   });
 });

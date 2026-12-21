@@ -56,7 +56,7 @@ func TestAttachLLMRequestCaptureStoresProviderBoundaryMessages(t *testing.T) {
 		RunID:               "run-1",
 		MessageID:           "assistant-1",
 		ParentUserMessageID: "user-1",
-		SpecialistID:        "fable",
+		AgentID:             "fable",
 	})
 
 	messages := []llm.Message{
@@ -82,8 +82,8 @@ func TestAttachLLMRequestCaptureStoresProviderBoundaryMessages(t *testing.T) {
 	if requests[0].MessageID != "assistant-1" || requests[0].ParentUserMessageID != "user-1" {
 		t.Fatalf("expected message associations, got message=%q parent=%q", requests[0].MessageID, requests[0].ParentUserMessageID)
 	}
-	if requests[0].SpecialistID != "fable" || requests[0].Model != "gpt-test" {
-		t.Fatalf("expected metadata from capture config/provider call, got specialist=%q model=%q", requests[0].SpecialistID, requests[0].Model)
+	if requests[0].AgentID != "fable" || requests[0].Model != "gpt-test" {
+		t.Fatalf("expected metadata from capture config/provider call, got agent=%q model=%q", requests[0].AgentID, requests[0].Model)
 	}
 
 	var payload struct {
@@ -133,7 +133,7 @@ func TestAttachLLMRequestCaptureDoesNotDuplicateEngineSnapshot(t *testing.T) {
 		RunID:               "run-1",
 		MessageID:           "assistant-1",
 		ParentUserMessageID: "user-1",
-		SpecialistID:        "fable",
+		AgentID:             "fable",
 	})
 
 	messages := []llm.Message{{Role: "user", Content: "same provider call"}}
@@ -182,7 +182,7 @@ func TestAttachLLMRequestCaptureReplacesPreviousTurnCapture(t *testing.T) {
 		RunID:               "run-1",
 		MessageID:           "assistant-1",
 		ParentUserMessageID: "user-1",
-		SpecialistID:        "fable",
+		AgentID:             "fable",
 	})
 	if _, err := eng.LLM.Chat(ctx, []llm.Message{{Role: "user", Content: "turn one"}}, nil, "gpt-test"); err != nil {
 		t.Fatalf("Chat turn one: %v", err)
@@ -194,7 +194,7 @@ func TestAttachLLMRequestCaptureReplacesPreviousTurnCapture(t *testing.T) {
 		RunID:               "run-2",
 		MessageID:           "assistant-2",
 		ParentUserMessageID: "user-2",
-		SpecialistID:        "fable",
+		AgentID:             "fable",
 	})
 	if _, err := eng.LLM.Chat(ctx, []llm.Message{{Role: "user", Content: "turn two"}}, nil, "gpt-test"); err != nil {
 		t.Fatalf("Chat turn two: %v", err)

@@ -78,19 +78,19 @@ func TestActivityStoreContract(t *testing.T) {
 	for _, backend := range []string{"memory", "sqlite"} {
 		t.Run(backend, func(t *testing.T) {
 			ctx := t.Context()
-			store := NewMemorySpecialistActivityStore()
+			store := NewMemoryAgentActivityStore()
 			if backend == "sqlite" {
 				db := openTestSQLite(t)
 				_, err := NewSQLiteChatStore(db).EnsureSession(ctx, nil, "s", "activity")
 				require.NoError(t, err)
-				store = NewSQLiteSpecialistActivityStore(db)
+				store = NewSQLiteAgentActivityStore(db)
 			}
 			require.NoError(t, store.Init(ctx))
 			now := time.Date(2026, 1, 1, 1, 2, 3, 111, time.UTC)
-			row := persistence.SpecialistActivityRecord{ID: "run:call", SessionID: "s", RunID: "run", CallID: "call", Agent: "editor", StartedAt: now, UpdatedAt: now, Status: "running"}
+			row := persistence.AgentActivityRecord{ID: "run:call", SessionID: "s", RunID: "run", CallID: "call", Agent: "editor", StartedAt: now, UpdatedAt: now, Status: "running"}
 			for _, status := range []string{"running", "done"} {
 				row.Status = status
-				require.NoError(t, store.UpsertSessionActivities(ctx, nil, "s", []persistence.SpecialistActivityRecord{row}))
+				require.NoError(t, store.UpsertSessionActivities(ctx, nil, "s", []persistence.AgentActivityRecord{row}))
 			}
 			got, err := store.ListSessionActivities(ctx, nil, "s")
 			require.NoError(t, err)

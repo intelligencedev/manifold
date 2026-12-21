@@ -88,7 +88,7 @@ func applyAgentdSettingsYAML(root map[string]any, settings agentdSettings) {
 func applyOtherSettingsYAML(root map[string]any, settings agentdSettings) {
 	applySummarySettingsYAML(root, settings)
 	// Always written true: the global gate is retired and request_info is opted
-	// out per specialist. Writing the constant also heals a stale false left in
+	// out per agent. Writing the constant also heals a stale false left in
 	// config.yaml by the removed Settings > General checkbox.
 	setNestedMapValue(root, []string{"requestInfoEnabled"}, true)
 	applyLexMinifySettingsYAML(root, settings)

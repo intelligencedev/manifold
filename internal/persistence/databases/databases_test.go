@@ -392,7 +392,7 @@ func TestFactory_DefaultsAndNone(t *testing.T) {
 	_ = mgr.Graph.UpsertNode(ctx, "n", nil, nil)
 }
 
-func TestFactory_DefaultSQLitePersistsSpecialistsAcrossManagers(t *testing.T) {
+func TestFactory_DefaultSQLitePersistsAgentsAcrossManagers(t *testing.T) {
 	t.Setenv("MANIFOLD_SECRETS_KEY", testSecretsKey(t))
 
 	ctx := context.Background()
@@ -402,17 +402,17 @@ func TestFactory_DefaultSQLitePersistsSpecialistsAcrossManagers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewManager error: %v", err)
 	}
-	if mgr.Specialists == nil || mgr.SpecialistTeams == nil {
-		t.Fatalf("expected sqlite specialist stores")
+	if mgr.Agents == nil || mgr.AgentTeams == nil {
+		t.Fatalf("expected sqlite agent stores")
 	}
-	_, err = mgr.Specialists.Upsert(ctx, 0, persistence.Specialist{
+	_, err = mgr.Agents.Upsert(ctx, 0, persistence.Agent{
 		Name:        "writer",
 		Provider:    "openai",
 		Model:       "gpt-5-mini",
-		Description: "durable specialist",
+		Description: "durable agent",
 	})
 	if err != nil {
-		t.Fatalf("upsert specialist: %v", err)
+		t.Fatalf("upsert agent: %v", err)
 	}
 	mgr.Close()
 
@@ -421,12 +421,12 @@ func TestFactory_DefaultSQLitePersistsSpecialistsAcrossManagers(t *testing.T) {
 		t.Fatalf("NewManager after restart error: %v", err)
 	}
 	defer restarted.Close()
-	got, ok, err := restarted.Specialists.GetByName(ctx, 0, "writer")
+	got, ok, err := restarted.Agents.GetByName(ctx, 0, "writer")
 	if err != nil {
-		t.Fatalf("get specialist after restart: %v", err)
+		t.Fatalf("get agent after restart: %v", err)
 	}
-	if !ok || got.Description != "durable specialist" || got.Model != "gpt-5-mini" {
-		t.Fatalf("specialist did not persist across manager restart: ok=%v got=%+v", ok, got)
+	if !ok || got.Description != "durable agent" || got.Model != "gpt-5-mini" {
+		t.Fatalf("agent did not persist across manager restart: ok=%v got=%+v", ok, got)
 	}
 }
 
@@ -440,15 +440,15 @@ func TestFactory_DefaultSQLitePersistsTeamsAcrossManagers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewManager error: %v", err)
 	}
-	_, err = mgr.Specialists.Upsert(ctx, 0, persistence.Specialist{
+	_, err = mgr.Agents.Upsert(ctx, 0, persistence.Agent{
 		Name:     "lead",
 		Provider: "openai",
 		Model:    "gpt-5-mini",
 	})
 	if err != nil {
-		t.Fatalf("upsert specialist: %v", err)
+		t.Fatalf("upsert agent: %v", err)
 	}
-	_, err = mgr.SpecialistTeams.Upsert(ctx, 0, persistence.SpecialistTeam{
+	_, err = mgr.AgentTeams.Upsert(ctx, 0, persistence.AgentTeam{
 		Name:             "ops",
 		Description:      "durable team",
 		OrchestratorName: "lead",
@@ -464,7 +464,7 @@ func TestFactory_DefaultSQLitePersistsTeamsAcrossManagers(t *testing.T) {
 		t.Fatalf("NewManager after restart error: %v", err)
 	}
 	defer restarted.Close()
-	got, ok, err := restarted.SpecialistTeams.GetByName(ctx, 0, "ops")
+	got, ok, err := restarted.AgentTeams.GetByName(ctx, 0, "ops")
 	if err != nil {
 		t.Fatalf("get team after restart: %v", err)
 	}
@@ -476,7 +476,7 @@ func TestFactory_DefaultSQLitePersistsTeamsAcrossManagers(t *testing.T) {
 	}
 	listCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	teams, err := restarted.SpecialistTeams.List(listCtx, 0)
+	teams, err := restarted.AgentTeams.List(listCtx, 0)
 	if err != nil {
 		t.Fatalf("list teams after restart: %v", err)
 	}
@@ -499,7 +499,7 @@ func TestSQLiteTeamStoreListDoesNotDeadlockWithSingleConnection(t *testing.T) {
 		t.Fatalf("NewManager error: %v", err)
 	}
 	defer mgr.Close()
-	_, err = mgr.SpecialistTeams.Upsert(ctx, 0, persistence.SpecialistTeam{
+	_, err = mgr.AgentTeams.Upsert(ctx, 0, persistence.AgentTeam{
 		Name:             "ops",
 		OrchestratorName: "lead",
 		Members:          []string{"lead"},
@@ -510,7 +510,7 @@ func TestSQLiteTeamStoreListDoesNotDeadlockWithSingleConnection(t *testing.T) {
 
 	listCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	teams, err := mgr.SpecialistTeams.List(listCtx, 0)
+	teams, err := mgr.AgentTeams.List(listCtx, 0)
 	if err != nil {
 		t.Fatalf("list teams: %v", err)
 	}

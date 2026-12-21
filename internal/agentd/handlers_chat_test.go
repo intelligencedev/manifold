@@ -61,7 +61,7 @@ func TestHydrateChatMessages_ToolMetadata(t *testing.T) {
 
 func TestPulseAgentConversationIsVisibleAndProtected(t *testing.T) {
 	t.Parallel()
-	a := newSpecialistTestApp(t, "http://example.test", nil)
+	a := newAgentTestApp(t, "http://example.test", nil)
 	store := a.chatStore
 	ctx := t.Context()
 	if _, err := store.CreateSession(ctx, nil, "Regular chat"); err != nil {
@@ -394,23 +394,23 @@ func TestPatchChatSessionActiveTarget(t *testing.T) {
 	}
 	a := &app{cfg: &config.Config{}, chatStore: chatStore}
 
-	req := httptest.NewRequest(http.MethodPatch, "/api/chat/sessions/sess-target-patch", strings.NewReader(`{"activeSpecialist":" planner ","activeTeam":" ops "}`))
+	req := httptest.NewRequest(http.MethodPatch, "/api/chat/sessions/sess-target-patch", strings.NewReader(`{"activeAgent":" planner ","activeTeam":" ops "}`))
 	rr := httptest.NewRecorder()
 	a.chatSessionDetailHandler().ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected status 200, got %d: %s", rr.Code, rr.Body.String())
 	}
 	updated := decodeChatSessionResponse(t, rr)
-	if updated.ActiveSpecialist != "planner" || updated.ActiveTeam != "ops" {
-		t.Fatalf("expected trimmed active target in response, got specialist=%q team=%q", updated.ActiveSpecialist, updated.ActiveTeam)
+	if updated.ActiveAgent != "planner" || updated.ActiveTeam != "ops" {
+		t.Fatalf("expected trimmed active target in response, got agent=%q team=%q", updated.ActiveAgent, updated.ActiveTeam)
 	}
 
 	session, err := chatStore.GetSession(ctx, nil, "sess-target-patch")
 	if err != nil {
 		t.Fatalf("GetSession: %v", err)
 	}
-	if session.ActiveSpecialist != "planner" || session.ActiveTeam != "ops" {
-		t.Fatalf("expected active target to persist, got specialist=%q team=%q", session.ActiveSpecialist, session.ActiveTeam)
+	if session.ActiveAgent != "planner" || session.ActiveTeam != "ops" {
+		t.Fatalf("expected active target to persist, got agent=%q team=%q", session.ActiveAgent, session.ActiveTeam)
 	}
 }
 

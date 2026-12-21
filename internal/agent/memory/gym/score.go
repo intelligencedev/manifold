@@ -11,7 +11,7 @@ import (
 // Bump this when the structure changes so Transit consumers can validate.
 const ScorecardSchemaVersion = "memgym-scorecard/v1"
 
-// JudgeModel is the frontier specialist that produces the qualitative
+// JudgeModel is the frontier agent that produces the qualitative
 // verdict attached to a scorecard. The judge NEVER participates in
 // deterministic scoring: BuildScorecard is pure Go over SuiteResult data,
 // and the judge verdict is attached afterwards as data via WithJudge.
@@ -69,7 +69,7 @@ type Guardrails struct {
 }
 
 // JudgeVerdict is the qualitative layer produced by the frontier judge
-// specialist. It is attached as data by the orchestrator; gym code never
+// agent. It is attached as data by the orchestrator; gym code never
 // calls an LLM.
 type JudgeVerdict struct {
 	Model           string             `json:"model"`

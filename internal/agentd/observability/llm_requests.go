@@ -14,7 +14,7 @@ type LLMRequestListItem struct {
 	ID                  string    `json:"id"`
 	Provider            string    `json:"provider,omitempty"`
 	Model               string    `json:"model"`
-	SpecialistID        string    `json:"specialistId,omitempty"`
+	AgentID             string    `json:"agentId,omitempty"`
 	CreatedAt           time.Time `json:"createdAt"`
 	InputTokens         int       `json:"inputTokens,omitempty"`
 	OutputTokens        int       `json:"outputTokens,omitempty"`
@@ -38,7 +38,7 @@ type LLMRequestDeps struct {
 }
 
 func item(req persist.LLMRequest) LLMRequestListItem {
-	return LLMRequestListItem{ID: req.ID, Provider: req.Provider, Model: req.Model, SpecialistID: req.SpecialistID, CreatedAt: req.CreatedAt, InputTokens: req.InputTokens, OutputTokens: req.OutputTokens, MaxContextTokens: req.MaxContextTokens, Redacted: req.Redacted, CallID: req.CallID, ParentCallID: req.ParentCallID, ParentUserMessageID: req.ParentUserMessageID}
+	return LLMRequestListItem{ID: req.ID, Provider: req.Provider, Model: req.Model, AgentID: req.AgentID, CreatedAt: req.CreatedAt, InputTokens: req.InputTokens, OutputTokens: req.OutputTokens, MaxContextTokens: req.MaxContextTokens, Redacted: req.Redacted, CallID: req.CallID, ParentCallID: req.ParentCallID, ParentUserMessageID: req.ParentUserMessageID}
 }
 
 // HandleChatLLMRequests serves stored LLM calls for one chat message.

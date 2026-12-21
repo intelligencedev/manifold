@@ -119,7 +119,7 @@ func (a *app) preparePulseHTTPRun(ctx context.Context, request chatRunRequest) (
 func (a *app) describePulseChatTarget(ctx context.Context, request chatRunRequest, workspace *workspaces.Workspace, targetName string, owner int64) chatTargetDescriptor {
 	target := chatDispatchTarget{}
 	if targetName != "" {
-		target.SpecialistName = targetName
+		target.AgentName = targetName
 	}
 	descriptor, ok := a.describeChatTarget(chatTargetDescribeRequest{
 		Target:               target,

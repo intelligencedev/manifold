@@ -31,8 +31,8 @@ func TestRunTimelineRoutes(t *testing.T) {
 		runs:          newRunStore(),
 		fleetBus:      fleet.NewBus(4),
 		inputRequests: newInputRequestBroker(),
-		specStore:     databases.NewMemorySpecialistsStore(),
-		teamStore:     databases.NewMemorySpecialistTeamsStore(),
+		specStore:     databases.NewMemoryAgentsStore(),
+		teamStore:     databases.NewMemoryAgentTeamsStore(),
 		chatStore:     databases.NewSQLiteChatStore(openAgentdTestSQLite(t)),
 	}
 	a.fleetBus.Publish(fleet.Event{Kind: fleet.EventRunStarted, UserID: systemUserID, RunID: "demo", Message: "visible"})

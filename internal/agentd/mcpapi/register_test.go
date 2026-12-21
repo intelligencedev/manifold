@@ -18,7 +18,7 @@ import (
 // an endpoint on a private network, behind a tunnel, or fronted by a proxy that
 // authenticates for it. Registration used to skip any URL server with no token,
 // which meant its tools never reached the tool registry and never appeared in
-// the specialist tool picker, while "Test connection" (a separate probe that has
+// the agent tool picker, while "Test connection" (a separate probe that has
 // no such gate) reported the server healthy and listed its tools. These pin the
 // distinction the gate is now drawn on: OAuth CONFIGURED but unfinished defers;
 // nothing else does.
@@ -129,7 +129,7 @@ func TestRegisterServerConnectsUnauthenticatedRemote(t *testing.T) {
 	if capture.registered[0].URL != server.URL {
 		t.Fatalf("registered URL = %q, want %q", capture.registered[0].URL, server.URL)
 	}
-	// The specialist tool picker reads the tool registry, so a registration
+	// The agent tool picker reads the tool registry, so a registration
 	// that never triggers the refresh leaves the tools invisible even though
 	// the client connected.
 	if capture.toolsRerun != 1 {

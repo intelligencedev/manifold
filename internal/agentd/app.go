@@ -10,6 +10,7 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/belief"
+	"manifold/internal/agents"
 	"manifold/internal/browser"
 	"manifold/internal/config"
 	"manifold/internal/durable"
@@ -24,7 +25,6 @@ import (
 	"manifold/internal/providerauth"
 	ragservice "manifold/internal/rag/service"
 	"manifold/internal/signals"
-	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
 	clitool "manifold/internal/tools/cli"
@@ -81,7 +81,7 @@ type app struct {
 	// viewsMu serializes publishers only; readers load views lock-free.
 	views                   atomic.Pointer[toolViews]
 	viewsMu                 sync.Mutex
-	specRegistry            *specialists.Registry
+	specRegistry            *agents.Registry
 	summaryLLM              llmpkg.Provider
 	durableStore            durable.Store
 	durableClient           *durable.Client
@@ -115,7 +115,7 @@ type app struct {
 	engine               *agent.Engine
 	agentCallTool        *agenttools.AgentCallTool
 	chatStore            persist.ChatStore
-	activityStore        persist.SpecialistActivityStore
+	activityStore        persist.AgentActivityStore
 	llmRequestStore      persist.LLMRequestStore
 	chatMemory           *memory.Manager
 	runs                 *runStore
@@ -125,8 +125,8 @@ type app struct {
 	projectsService      projects.ProjectService
 	workspaceManager     workspaces.WorkspaceManager
 	warppToolMu          sync.Mutex
-	specStore            persist.SpecialistsStore
-	teamStore            persist.SpecialistTeamsStore
+	specStore            persist.AgentsStore
+	teamStore            persist.AgentTeamsStore
 	namedSecretsStore    persist.NamedSecretsStore
 	mcpStore             persist.MCPStore
 	projectSelectionMu   sync.Mutex

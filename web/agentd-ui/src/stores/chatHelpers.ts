@@ -128,7 +128,7 @@ export function normalizeSessionMeta(meta: ChatSessionMeta): ChatSessionMeta {
     belief_memory_enabled?: unknown;
     zero_mem_enabled?: unknown;
     command_policy_allow_all?: unknown;
-    active_specialist?: unknown;
+    active_agent?: unknown;
     active_team?: unknown;
     pinned?: unknown;
   };
@@ -157,9 +157,9 @@ export function normalizeSessionMeta(meta: ChatSessionMeta): ChatSessionMeta {
   const rawZeroMemEnabled = wire.zeroMemEnabled ?? wire.zero_mem_enabled;
   const rawCommandPolicyAllowAll =
     wire.commandPolicyAllowAll ?? wire.command_policy_allow_all;
-  const rawActiveSpecialist = wire.activeSpecialist ?? wire.active_specialist;
-  const activeSpecialist =
-    typeof rawActiveSpecialist === "string" ? rawActiveSpecialist.trim() : "";
+  const rawActiveAgent = wire.activeAgent ?? wire.active_agent;
+  const activeAgent =
+    typeof rawActiveAgent === "string" ? rawActiveAgent.trim() : "";
   const rawActiveTeam = wire.activeTeam ?? wire.active_team;
   const activeTeam =
     typeof rawActiveTeam === "string" ? rawActiveTeam.trim() : "";
@@ -177,7 +177,7 @@ export function normalizeSessionMeta(meta: ChatSessionMeta): ChatSessionMeta {
       typeof rawCommandPolicyAllowAll === "boolean"
         ? rawCommandPolicyAllowAll
         : false,
-    activeSpecialist,
+    activeAgent,
     activeTeam,
     pinned: typeof rawPinned === "boolean" ? rawPinned : false,
   };

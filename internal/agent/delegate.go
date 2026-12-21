@@ -6,7 +6,7 @@ import (
 	"manifold/internal/llm"
 )
 
-// AgentTrace captures lifecycle events for delegated agent runs (specialists
+// AgentTrace captures lifecycle events for delegated agent runs (agents
 // or other orchestrators). UIs can use these events to render nested agent
 // interactions.
 type AgentTrace struct {

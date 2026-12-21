@@ -7,10 +7,10 @@ import (
 
 	"manifold/internal/agent/memory"
 	chatpkg "manifold/internal/agentd/chat"
+	"manifold/internal/agents"
 	"manifold/internal/llm"
 	persist "manifold/internal/persistence"
 	"manifold/internal/sandbox"
-	"manifold/internal/specialists"
 	"manifold/internal/workspaces"
 
 	"github.com/rs/zerolog/log"
@@ -85,11 +85,11 @@ func (a *app) describeChatTarget(req chatTargetDescribeRequest) (chatTargetDescr
 		}, true
 	}
 
-	if req.Target.SpecialistName != "" && !strings.EqualFold(req.Target.SpecialistName, specialists.OrchestratorName) {
+	if req.Target.AgentName != "" && !strings.EqualFold(req.Target.AgentName, agents.OrchestratorName) {
 		return chatTargetDescriptor{
 			Build: func(ctx context.Context) chatpkg.BuildResult {
-				return a.chatDeps().BuildSpecialist(ctx, chatpkg.BuildRequest{
-					Name:                 req.Target.SpecialistName,
+				return a.chatDeps().BuildAgent(ctx, chatpkg.BuildRequest{
+					Name:                 req.Target.AgentName,
 					ChatChrome:           a.chromeBrowser,
 					SystemPromptOverride: req.SystemPromptOverride,
 					SessionID:            req.SessionID,
@@ -99,8 +99,8 @@ func (a *app) describeChatTarget(req chatTargetDescribeRequest) (chatTargetDescr
 					MemorySettings:       req.MemorySettings,
 				})
 			},
-			NotFoundMessage:      "specialist not found",
-			InternalErrorMessage: "specialist registry unavailable",
+			NotFoundMessage:      "agent not found",
+			InternalErrorMessage: "agent registry unavailable",
 			Stream: chatStreamOptions{
 				Endpoint:           "/agent/run",
 				KeepAlive:          true,

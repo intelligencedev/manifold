@@ -76,7 +76,7 @@ export interface ConcurrencyConfig {
 }
 
 export interface ExecutionConfig {
-  specialistName?: string;
+  agentName?: string;
 }
 
 export interface ExperimentSpec {

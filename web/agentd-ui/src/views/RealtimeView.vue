@@ -81,7 +81,7 @@
             "
             @change="selectResponder"
           >
-            <option value="specialist:orchestrator">Main orchestrator</option>
+            <option value="agent:orchestrator">Main orchestrator</option>
             <optgroup v-if="realtime.availableTeams.value.length" label="Teams">
               <option
                 v-for="team in realtime.availableTeams.value"
@@ -92,15 +92,15 @@
               </option>
             </optgroup>
             <optgroup
-              v-if="realtime.availableSpecialists.value.length"
-              label="Specialists"
+              v-if="realtime.availableAgents.value.length"
+              label="Agents"
             >
               <option
-                v-for="specialist in realtime.availableSpecialists.value"
-                :key="`specialist:${specialist.name}`"
-                :value="`specialist:${specialist.name}`"
+                v-for="agent in realtime.availableAgents.value"
+                :key="`agent:${agent.name}`"
+                :value="`agent:${agent.name}`"
               >
-                {{ specialist.name }}
+                {{ agent.name }}
               </option>
             </optgroup>
             <option
@@ -505,14 +505,14 @@ watch(
 
 const responderUnavailable = computed(() => {
   const target = realtime.selectedResponder.value;
-  if (target === "specialist:orchestrator") return false;
+  if (target === "agent:orchestrator") return false;
   if (target.startsWith("team:")) {
     return !realtime.availableTeams.value.some(
       (team) => `team:${team.name}` === target,
     );
   }
-  return !realtime.availableSpecialists.value.some(
-    (specialist) => `specialist:${specialist.name}` === target,
+  return !realtime.availableAgents.value.some(
+    (agent) => `agent:${agent.name}` === target,
   );
 });
 

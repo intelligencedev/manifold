@@ -54,7 +54,7 @@ test.beforeEach(async ({ page }) => {
           updatedAt: new Date().toISOString(),
         },
       ],
-      "/api/specialists": [
+      "/api/agents": [
         {
           name: "Researcher",
           provider: "openai",
@@ -69,20 +69,20 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("Build keeps specialist edits when the library is hidden", async ({
+test("Build keeps agent edits when the library is hidden", async ({
   page,
 }) => {
-  await page.goto("/specialists");
-  await page.getByRole("button", { name: "New specialist" }).click();
+  await page.goto("/agents");
+  await page.getByRole("button", { name: "New agent" }).click();
   const name = page.locator("#sp-name");
   await name.fill("Reviewer");
   const toggle = page.getByRole("button", { name: "Library" });
   await toggle.click();
-  await expect(page.getByLabel("Search specialists")).toBeHidden();
+  await expect(page.getByLabel("Search agents")).toBeHidden();
   await toggle.click();
   await expect(name).toHaveValue("Reviewer");
-  await expect(page.getByLabel("Search specialists")).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath("specialists.png") });
+  await expect(page.getByLabel("Search agents")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("agents.png") });
 });
 
 test("Flow preserves workflow input while hiding either panel", async ({

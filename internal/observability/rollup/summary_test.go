@@ -238,7 +238,7 @@ func TestDelegatedAndReplayedWorkNeverMovesRootTotals(t *testing.T) {
 	c.TaskID = "t_child"
 	child := signals.WithCorrelation(root, c)
 	childRef := attempt("call_2", 1)
-	childRef.Slot = signals.SlotSpecialist
+	childRef.Slot = signals.SlotAgent
 	p.call(child, childRef, time.Second, signals.AttemptEnded{Outcome: signals.OutcomeSuccess, Usage: measured(40, 10)})
 
 	// A replayed checkpoint reports the stored result of call_1 again, and a

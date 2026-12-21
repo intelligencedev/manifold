@@ -81,11 +81,11 @@ func checkReferences(ctx context.Context, db *sql.DB, key secrets.Codec, summary
 		names[entry.Name] = true
 	}
 	summary.Secrets = len(names)
-	specialists, err := NewSQLiteSpecialistsStoreWithCodec(db, key).List(ctx, 0)
+	agents, err := NewSQLiteAgentsStoreWithCodec(db, key).List(ctx, 0)
 	if err != nil {
 		return err
 	}
-	for _, sp := range specialists {
+	for _, sp := range agents {
 		if sp.APIKeySecret != "" && !names[sp.APIKeySecret] {
 			return errors.New("missing credential reference")
 		}

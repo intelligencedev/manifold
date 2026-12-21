@@ -14,7 +14,7 @@ inspect tool requests, approve actions and follow a run through to its result.
 | --- | --- |
 | Connect a provider or change models | **Settings → Models** |
 | Give a chat a workspace | **Projects**, then **Chat** |
-| Assign a task to a specialist or team | **Specialists** |
+| Assign a task to a agent or team | **Agents** |
 | Build and validate a workflow | **Flow** |
 | Review scheduled work and its last result | **Pulse** |
 | Check progress after an interruption | **Durable tasks** and the original chat |

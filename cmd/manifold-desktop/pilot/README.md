@@ -4,7 +4,7 @@ In the signed, enabled Refactor app (`MANIFOLD_FEATURE_COMPUTER_USE=1`), ask in 
 
 ### Direct multi-turn vision execution
 
-The active multimodal chat model (specialist or primary chat model) drives the embedded `CuaDriver.app` (`0.76.8`) directly over a private stdio MCP connection using `mcp --direct --embedded`. No Decisions selector route is required.
+The active multimodal chat model (agent or primary chat model) drives the embedded `CuaDriver.app` (`0.76.8`) directly over a private stdio MCP connection using `mcp --direct --embedded`. No Decisions selector route is required.
 
 - Each turn uses the same fixed 17-action strict JSON schema (`desktop_action`) over a multi-turn conversation with a sliding window of the latest 3 screenshots.
 - Snapshots capture the full resized window PNG (`max_dimension: 1440`) alongside compact accessibility markdown and element metadata (`max_elements: 500`, `timeout_ms: 3000`). Truncated accessibility trees are passed through as metadata so the model can narrow with `inspect(query)` or use window-local `(x, y)` coordinates and `zoom`.

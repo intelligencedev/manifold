@@ -10,9 +10,9 @@ import (
 	persist "manifold/internal/persistence"
 )
 
-// resolveSpecialistAPIKey fills APIKey from a named secret when APIKeySecret is set.
+// resolveAgentAPIKey fills APIKey from a named secret when APIKeySecret is set.
 // Inline APIKey values remain for legacy configurations.
-func (a *app) resolveSpecialistAPIKey(ctx context.Context, userID int64, sp persist.Specialist) persist.Specialist {
+func (a *app) resolveAgentAPIKey(ctx context.Context, userID int64, sp persist.Agent) persist.Agent {
 	name := strings.TrimSpace(sp.APIKeySecret)
 	if name == "" {
 		return sp
@@ -130,13 +130,13 @@ func (a *app) namedSecretValue(ctx context.Context, userID int64, name string) (
 	return value, value != ""
 }
 
-func (a *app) resolveSpecialistsAPIKeys(ctx context.Context, userID int64, list []persist.Specialist) []persist.Specialist {
+func (a *app) resolveAgentsAPIKeys(ctx context.Context, userID int64, list []persist.Agent) []persist.Agent {
 	if len(list) == 0 {
 		return list
 	}
-	out := make([]persist.Specialist, len(list))
+	out := make([]persist.Agent, len(list))
 	for i, sp := range list {
-		out[i] = a.resolveSpecialistAPIKey(ctx, userID, sp)
+		out[i] = a.resolveAgentAPIKey(ctx, userID, sp)
 	}
 	return out
 }

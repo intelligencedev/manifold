@@ -108,7 +108,7 @@ func testChromePairing(t *testing.T, scope string, sites []string) {
 			ctx, finish := StartTurn(t.Context(), 0, "paired", "project", "orchestrator")
 			defer finish()
 			c.BindTurn(ctx)
-			child, stop := StartTurn(ForSpecialist(ctx), 0, "paired", "project", "delegated")
+			child, stop := StartTurn(ForAgent(ctx), 0, "paired", "project", "delegated")
 			defer stop()
 			if scope == ChromeWide {
 				require.True(t, InheritedChrome(child))
@@ -330,7 +330,7 @@ func TestChromeCloseDuringPairing(t *testing.T) {
 	require.ErrorIs(t, err, Denied)
 }
 
-func TestChromeScopeRequiresExplicitSpecialistHandoff(t *testing.T) {
+func TestChromeScopeRequiresExplicitAgentHandoff(t *testing.T) {
 	t.Parallel()
 	for _, origin := range []string{ChromeWide, "https://shop.test"} {
 		t.Run(origin, func(t *testing.T) {
@@ -350,26 +350,26 @@ func TestChromeScopeRequiresExplicitSpecialistHandoff(t *testing.T) {
 				return child
 			}
 			check(parent, 7, "A", "project", false)
-			check(ForSpecialist(parent), 7, "B", "project", false)
-			check(ForSpecialist(parent), 8, "A", "project", false)
-			check(ForSpecialist(parent), 7, "A", "other", false)
-			offered := ForSpecialist(parent)
+			check(ForAgent(parent), 7, "B", "project", false)
+			check(ForAgent(parent), 8, "A", "project", false)
+			check(ForAgent(parent), 7, "A", "other", false)
+			offered := ForAgent(parent)
 			child := check(offered, 7, "A", "project", origin == ChromeWide)
 			check(offered, 7, "A", "project", false)
-			check(ForSpecialist(child), 7, "A", "project", false)
+			check(ForAgent(child), 7, "A", "project", false)
 			// A child may never edit, even if the parent has draft privileges.
 			_, err := link.chat.claim(child, child.Value(runKey{}).(*turn), Command{Action: "fill"})
 			require.ErrorIs(t, err, Denied)
 			other, closeOther := StartTurn(t.Context(), 7, "A", "project", "orchestrator")
 			defer closeOther()
 			c.BindTurn(other)
-			check(ForSpecialist(other), 7, "A", "project", false)
-			late := ForSpecialist(parent)
+			check(ForAgent(other), 7, "A", "project", false)
+			late := ForAgent(parent)
 			link.chat.Stop(7, "A")
 			require.False(t, InheritedChrome(child))
 			check(late, 7, "A", "project", false)
 			end()
-			check(ForSpecialist(parent), 7, "A", "project", false)
+			check(ForAgent(parent), 7, "A", "project", false)
 		})
 	}
 }

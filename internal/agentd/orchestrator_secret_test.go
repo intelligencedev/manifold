@@ -5,11 +5,11 @@ import (
 	"testing"
 
 	"manifold/internal/agent"
+	"manifold/internal/agents"
 	"manifold/internal/config"
 	"manifold/internal/llm"
 	persist "manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
-	"manifold/internal/specialists"
 	"manifold/internal/testhelpers"
 	"manifold/internal/tools"
 )
@@ -19,9 +19,9 @@ func newOrchestratorSecretTestApp(t *testing.T, secretName, secretValue string) 
 
 	baseTools := tools.NewRegistry()
 	baseProvider := &testhelpers.FakeProvider{Resp: llm.Message{Role: "assistant", Content: "ok"}}
-	specStore := databases.NewMemorySpecialistsStore()
+	specStore := databases.NewMemoryAgentsStore()
 	if err := specStore.Init(context.Background()); err != nil {
-		t.Fatalf("init specialists store: %v", err)
+		t.Fatalf("init agents store: %v", err)
 	}
 	return &app{
 		cfg: &config.Config{
@@ -36,9 +36,9 @@ func newOrchestratorSecretTestApp(t *testing.T, secretName, secretValue string) 
 		baseToolRegistry:  baseTools,
 		llm:               baseProvider,
 		specStore:         specStore,
-		teamStore:         databases.NewMemorySpecialistTeamsStore(),
+		teamStore:         databases.NewMemoryAgentTeamsStore(),
 		namedSecretsStore: newTestSecretsStore(t, secretName, secretValue),
-		specRegistry:      specialists.NewRegistry(config.LLMClientConfig{Provider: "openai"}, nil, nil, baseTools),
+		specRegistry:      agents.NewRegistry(config.LLMClientConfig{Provider: "openai"}, nil, nil, baseTools),
 		engine: &agent.Engine{
 			LLM:   baseProvider,
 			Tools: baseTools,
@@ -56,8 +56,8 @@ func TestApplyOrchestratorUpdateKeepsSelectedAPIKeySecret(t *testing.T) {
 	ctx := context.Background()
 	a := newOrchestratorSecretTestApp(t, "OPENROUTER_KEY", "sk-openrouter-value")
 
-	err := a.applyOrchestratorUpdate(ctx, persist.Specialist{
-		Name:         specialists.OrchestratorName,
+	err := a.applyOrchestratorUpdate(ctx, persist.Agent{
+		Name:         agents.OrchestratorName,
 		Provider:     "openrouter",
 		Model:        "moonshotai/kimi-k2",
 		APIKeySecret: "OPENROUTER_KEY",
@@ -67,7 +67,7 @@ func TestApplyOrchestratorUpdateKeepsSelectedAPIKeySecret(t *testing.T) {
 		t.Fatalf("applyOrchestratorUpdate: %v", err)
 	}
 
-	stored, ok, err := a.specStore.GetByName(ctx, systemUserID, specialists.OrchestratorName)
+	stored, ok, err := a.specStore.GetByName(ctx, systemUserID, agents.OrchestratorName)
 	if err != nil || !ok {
 		t.Fatalf("read stored orchestrator: ok=%v err=%v", ok, err)
 	}
@@ -75,7 +75,7 @@ func TestApplyOrchestratorUpdateKeepsSelectedAPIKeySecret(t *testing.T) {
 		t.Fatalf("expected the secret reference to persist, got %q", stored.APIKeySecret)
 	}
 
-	shown := a.orchestratorSpecialist(ctx, systemUserID)
+	shown := a.orchestratorAgent(ctx, systemUserID)
 	if shown.APIKeySecret != "OPENROUTER_KEY" {
 		t.Fatalf("expected the editor to show the saved secret, got %q", shown.APIKeySecret)
 	}
@@ -95,15 +95,15 @@ func TestApplyOrchestratorUpdateDoesNotPersistResolvedSecret(t *testing.T) {
 	ctx := context.Background()
 	a := newOrchestratorSecretTestApp(t, "OPENROUTER_KEY", "sk-openrouter-value")
 
-	if err := a.applyOrchestratorUpdate(ctx, persist.Specialist{
-		Name:         specialists.OrchestratorName,
+	if err := a.applyOrchestratorUpdate(ctx, persist.Agent{
+		Name:         agents.OrchestratorName,
 		Provider:     "openrouter",
 		APIKeySecret: "OPENROUTER_KEY",
 	}); err != nil {
 		t.Fatalf("applyOrchestratorUpdate: %v", err)
 	}
 
-	stored, ok, err := a.specStore.GetByName(ctx, systemUserID, specialists.OrchestratorName)
+	stored, ok, err := a.specStore.GetByName(ctx, systemUserID, agents.OrchestratorName)
 	if err != nil || !ok {
 		t.Fatalf("read stored orchestrator: ok=%v err=%v", ok, err)
 	}

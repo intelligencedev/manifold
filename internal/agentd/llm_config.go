@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"strings"
 
+	"manifold/internal/agents"
 	"manifold/internal/config"
 	llmpkg "manifold/internal/llm"
 	llmproviders "manifold/internal/llm/providers"
-	"manifold/internal/specialists"
 )
 
 func resolveLLMClientModel(cfg config.LLMClientConfig) string {
@@ -33,15 +33,15 @@ type memoryJobLLM struct {
 	// SystemPrompt is the effective system instruction for the job.
 	// Empty means the caller should use its built-in default.
 	SystemPrompt string
-	// Specialist is the assigned specialist name when one was used.
-	Specialist string
+	// Agent is the assigned agent name when one was used.
+	Agent string
 }
 
-func resolveEvolvingMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, summaryLLM llmpkg.Provider, summaryModel string, httpClient *http.Client, specs *specialists.Registry) (memoryJobLLM, error) {
+func resolveEvolvingMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, summaryLLM llmpkg.Provider, summaryModel string, httpClient *http.Client, specs *agents.Registry) (memoryJobLLM, error) {
 	if cfg == nil {
 		return memoryJobLLM{}, nil
 	}
-	job, err := resolveMemorySpecialistJob(cfg.Memory.Specialists.Evolving, cfg.Memory.Instructions.Evolving, specs)
+	job, err := resolveMemoryAgentJob(cfg.Memory.Agents.Evolving, cfg.Memory.Instructions.Evolving, specs)
 	if err != nil {
 		return memoryJobLLM{}, err
 	}
@@ -55,7 +55,7 @@ func resolveEvolvingMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, summa
 			Model:        strings.TrimSpace(summaryModel),
 			ProviderName: "summary",
 			SystemPrompt: job.SystemPrompt,
-			Specialist:   job.Specialist,
+			Agent:        job.Agent,
 		}, nil
 	}
 	model := resolveLLMClientModel(cfg.LLMClient)
@@ -68,7 +68,7 @@ func resolveEvolvingMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, summa
 			Model:        model,
 			ProviderName: strings.ToLower(strings.TrimSpace(cfg.LLMClient.Provider)),
 			SystemPrompt: job.SystemPrompt,
-			Specialist:   job.Specialist,
+			Agent:        job.Agent,
 		}, nil
 	}
 	provider, err := llmproviders.BuildFromLLMClientConfig(cfg.LLMClient, httpClient)
@@ -80,15 +80,15 @@ func resolveEvolvingMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, summa
 		Model:        model,
 		ProviderName: strings.ToLower(strings.TrimSpace(cfg.LLMClient.Provider)),
 		SystemPrompt: job.SystemPrompt,
-		Specialist:   job.Specialist,
+		Agent:        job.Agent,
 	}, nil
 }
 
-func resolveBeliefMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, httpClient *http.Client, specs *specialists.Registry) (memoryJobLLM, error) {
+func resolveBeliefMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, httpClient *http.Client, specs *agents.Registry) (memoryJobLLM, error) {
 	if cfg == nil {
 		return memoryJobLLM{}, nil
 	}
-	job, err := resolveMemorySpecialistJob(cfg.Memory.Specialists.BeliefDistillation, cfg.Memory.Instructions.BeliefDistillation, specs)
+	job, err := resolveMemoryAgentJob(cfg.Memory.Agents.BeliefDistillation, cfg.Memory.Instructions.BeliefDistillation, specs)
 	if err != nil {
 		return memoryJobLLM{}, err
 	}
@@ -101,7 +101,7 @@ func resolveBeliefMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, httpCli
 			Model:        resolveLLMClientModel(cfg.LLMClient),
 			ProviderName: strings.ToLower(strings.TrimSpace(cfg.LLMClient.Provider)),
 			SystemPrompt: job.SystemPrompt,
-			Specialist:   job.Specialist,
+			Agent:        job.Agent,
 		}, nil
 	}
 	provider, err := llmproviders.BuildFromLLMClientConfig(cfg.LLMClient, httpClient)
@@ -113,15 +113,15 @@ func resolveBeliefMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, httpCli
 		Model:        resolveLLMClientModel(cfg.LLMClient),
 		ProviderName: strings.ToLower(strings.TrimSpace(cfg.LLMClient.Provider)),
 		SystemPrompt: job.SystemPrompt,
-		Specialist:   job.Specialist,
+		Agent:        job.Agent,
 	}, nil
 }
 
-func resolveMagmaMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, httpClient *http.Client, specs *specialists.Registry) (memoryJobLLM, error) {
+func resolveMagmaMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, httpClient *http.Client, specs *agents.Registry) (memoryJobLLM, error) {
 	if cfg == nil {
 		return memoryJobLLM{}, nil
 	}
-	job, err := resolveMemorySpecialistJob(cfg.Memory.Specialists.MagmaConsolidation, cfg.Memory.Instructions.MagmaConsolidation, specs)
+	job, err := resolveMemoryAgentJob(cfg.Memory.Agents.MagmaConsolidation, cfg.Memory.Instructions.MagmaConsolidation, specs)
 	if err != nil {
 		return memoryJobLLM{}, err
 	}
@@ -135,7 +135,7 @@ func resolveMagmaMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, httpClie
 			Model:        model,
 			ProviderName: strings.ToLower(strings.TrimSpace(cfg.LLMClient.Provider)),
 			SystemPrompt: job.SystemPrompt,
-			Specialist:   job.Specialist,
+			Agent:        job.Agent,
 		}, nil
 	}
 	provider, err := llmproviders.BuildFromLLMClientConfig(cfg.LLMClient, httpClient)
@@ -147,27 +147,27 @@ func resolveMagmaMemoryLLM(cfg *config.Config, mainLLM llmpkg.Provider, httpClie
 		Model:        model,
 		ProviderName: strings.ToLower(strings.TrimSpace(cfg.LLMClient.Provider)),
 		SystemPrompt: job.SystemPrompt,
-		Specialist:   job.Specialist,
+		Agent:        job.Agent,
 	}, nil
 }
 
-// resolveMemorySpecialistJob looks up an assigned specialist and computes the
+// resolveMemoryAgentJob looks up an assigned agent and computes the
 // effective system prompt. Memory instruction overrides always win over the
-// specialist's configured system text. When no dedicated specialist is
+// agent's configured system text. When no dedicated agent is
 // assigned, Provider is nil and only SystemPrompt may be set from the override.
 //
 // The orchestrator is the default assignment and is handled as a sentinel: it
 // has no registry entry, so it resolves to the primary llm_client and keeps the
 // job's built-in system prompt. Inheriting the orchestrator's agent prompt would
 // replace the task-specific memory instructions with a full agent runtime prompt.
-func resolveMemorySpecialistJob(specialistName, instructionOverride string, specs *specialists.Registry) (memoryJobLLM, error) {
-	name := strings.TrimSpace(specialistName)
+func resolveMemoryAgentJob(agentName, instructionOverride string, specs *agents.Registry) (memoryJobLLM, error) {
+	name := strings.TrimSpace(agentName)
 	override := strings.TrimSpace(instructionOverride)
 
-	out := memoryJobLLM{SystemPrompt: override, Specialist: name}
-	if config.DedicatedMemorySpecialist(name) == "" {
+	out := memoryJobLLM{SystemPrompt: override, Agent: name}
+	if config.DedicatedMemoryAgent(name) == "" {
 		if name == "" {
-			out.Specialist = config.DefaultMemorySpecialist
+			out.Agent = config.DefaultMemoryAgent
 		}
 		return out, nil
 	}
@@ -176,16 +176,16 @@ func resolveMemorySpecialistJob(specialistName, instructionOverride string, spec
 	}
 	agent, ok := specs.Get(name)
 	if !ok || agent == nil {
-		return memoryJobLLM{}, fmt.Errorf("memory specialist %q not found", name)
+		return memoryJobLLM{}, fmt.Errorf("memory agent %q not found", name)
 	}
 	provider := agent.Provider()
 	if provider == nil {
-		return memoryJobLLM{}, fmt.Errorf("memory specialist %q has no provider", name)
+		return memoryJobLLM{}, fmt.Errorf("memory agent %q has no provider", name)
 	}
 	out.Provider = provider
 	out.Model = strings.TrimSpace(agent.Model)
-	out.ProviderName = "specialist:" + name
-	// Memory-configured instructions override specialist system instructions.
+	out.ProviderName = "agent:" + name
+	// Memory-configured instructions override agent system instructions.
 	if out.SystemPrompt == "" {
 		if sys, ok := specs.ConfiguredSystem(name); ok {
 			out.SystemPrompt = strings.TrimSpace(sys)

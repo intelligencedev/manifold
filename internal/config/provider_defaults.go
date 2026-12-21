@@ -8,7 +8,7 @@ import (
 
 // ProviderDefault describes the built-in defaults for an LLM provider: which
 // client backs it, the default API surface and base URL, and the request
-// ExtraParams pre-populated for onboarding and new specialists.
+// ExtraParams pre-populated for onboarding and new agents.
 type ProviderDefault struct {
 	Value string
 	Label string

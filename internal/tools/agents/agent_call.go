@@ -9,22 +9,22 @@ import (
 
 	"manifold/internal/agent"
 	"manifold/internal/agent/prompts"
+	"manifold/internal/agents"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
 	"manifold/internal/sandbox"
-	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	"manifold/internal/workspaces"
 )
 
-// AgentCallTool invokes a named specialist (as a full agent) or the default agent engine
-// with the provided prompt. Unlike specialists_infer (which is single-shot), this tool
+// AgentCallTool invokes a named agent (as a full agent) or the default agent engine
+// with the provided prompt. Unlike agents_infer (which is single-shot), this tool
 // runs a full multi-step agent loop (with tools if enabled).
 type AgentCallTool struct {
-	// Optional default registry and specialists registry; the per-request registry can be
-	// overridden via specialists_tool.WithRegistry on the context in HTTP handlers.
+	// Optional default registry and agents registry; the per-request registry can be
+	// overridden via agents_tool.WithRegistry on the context in HTTP handlers.
 	reg        tools.Registry
-	specReg    *specialists.Registry
+	specReg    *agents.Registry
 	wsMgr      workspaces.WorkspaceManager
 	defaultSys string
 	// Default max steps if not provided in the call. A value of 0 is unbounded.
@@ -51,7 +51,7 @@ type agentCallArgs struct {
 	ProjectID      string        `json:"project_id"`
 }
 
-func NewAgentCallTool(reg tools.Registry, specReg *specialists.Registry, wsMgr workspaces.WorkspaceManager) *AgentCallTool {
+func NewAgentCallTool(reg tools.Registry, specReg *agents.Registry, wsMgr workspaces.WorkspaceManager) *AgentCallTool {
 	return &AgentCallTool{reg: reg, specReg: specReg, wsMgr: wsMgr, defaultSys: "You are a helpful assistant."}
 }
 
@@ -87,13 +87,13 @@ func (t *AgentCallTool) Name() string { return "agent_call" }
 func (t *AgentCallTool) JSONSchema() map[string]any {
 	return map[string]any{
 		"name":        t.Name(),
-		"description": "Invoke a specialist or the default agent. Inside an engine loop, delegation runs through the configured agent delegator; when dispatched directly, a named specialist runs single-shot inference while an empty agent_name runs a multi-step local loop. Use list_active_specialists to discover valid agent_name values.",
+		"description": "Invoke a agent or the default agent. Inside an engine loop, delegation runs through the configured agent delegator; when dispatched directly, a named agent runs single-shot inference while an empty agent_name runs a multi-step local loop. Use list_active_agents to discover valid agent_name values.",
 		"parameters": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"agent_name": map[string]any{
 					"type":        "string",
-					"description": "Optional specialist/agent name to invoke, as reported by list_active_specialists. If empty, uses the default agent.",
+					"description": "Optional agent/agent name to invoke, as reported by list_active_agents. If empty, uses the default agent.",
 				},
 				"prompt": map[string]any{
 					"type":        "string",
@@ -113,7 +113,7 @@ func (t *AgentCallTool) JSONSchema() map[string]any {
 				},
 				"enable_tools": map[string]any{
 					"type":        "boolean",
-					"description": "If true, tools will be available to the invoked agent (subject to policy). Defaults to true for specialists that enable tools.",
+					"description": "If true, tools will be available to the invoked agent (subject to policy). Defaults to true for agents that enable tools.",
 				},
 				"max_steps": map[string]any{
 					"type":        "integer",
@@ -143,7 +143,7 @@ func (t *AgentCallTool) Call(ctx context.Context, raw json.RawMessage) (any, err
 	if err != nil || response != nil {
 		return response, err
 	}
-	if response := t.callSpecialist(ctx, dispatchCtx, args); response != nil {
+	if response := t.callAgent(ctx, dispatchCtx, args); response != nil {
 		return response, nil
 	}
 	return t.callLocalAgent(ctx, dispatchCtx, args)
@@ -182,21 +182,21 @@ func workspaceCheckoutError(err error) map[string]any {
 	return map[string]any{"ok": false, "error": fmt.Sprintf("workspace checkout failed: %v", err)}
 }
 
-func (t *AgentCallTool) callSpecialist(ctx, dispatchCtx context.Context, args agentCallArgs) map[string]any {
+func (t *AgentCallTool) callAgent(ctx, dispatchCtx context.Context, args agentCallArgs) map[string]any {
 	name := args.AgentName
 	if name == "" {
 		return nil
 	}
-	// The default agent must not answer in the name of a specialist that does
+	// The default agent must not answer in the name of a agent that does
 	// not exist.
-	var a *specialists.Agent
+	var a *agents.Agent
 	if t.specReg != nil {
 		a, _ = t.specReg.Get(name)
 	}
 	if a == nil {
-		return map[string]any{"ok": false, "agent": name, "error": fmt.Sprintf("unknown agent %q; use list_active_specialists for valid names, or omit agent_name for the default agent", name)}
+		return map[string]any{"ok": false, "agent": name, "error": fmt.Sprintf("unknown agent %q; use list_active_agents for valid names, or omit agent_name for the default agent", name)}
 	}
-	observability.LoggerWithTrace(ctx).Info().Str("agent_call", name).Msg("agent_call_specialist_infer")
+	observability.LoggerWithTrace(ctx).Info().Str("agent_call", name).Msg("agent_call_agent_infer")
 	out, err := a.Inference(dispatchCtx, args.Prompt, args.History)
 	if err != nil {
 		return map[string]any{"ok": false, "agent": name, "error": err.Error()}

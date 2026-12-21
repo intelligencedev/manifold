@@ -1,12 +1,12 @@
 const LEADING_SEPARATOR_RE = /^[\s.,;:!?-]+/;
 const MENTION_BOUNDARY_RE = /[\s.,;:!?]/;
 
-export interface SpecialistMentionResolution {
-  specialist: string | null;
+export interface AgentMentionResolution {
+  agent: string | null;
   prompt: string;
 }
 
-export type ChatMentionTargetKind = "specialist" | "team";
+export type ChatMentionTargetKind = "agent" | "team";
 
 export interface ChatMentionTarget {
   kind: ChatMentionTargetKind;
@@ -48,14 +48,14 @@ function normalizeTargetCandidates(
   for (const raw of candidates) {
     const name = (raw?.name || "").trim();
     const kind = raw?.kind;
-    if (!name || (kind !== "specialist" && kind !== "team")) continue;
+    if (!name || (kind !== "agent" && kind !== "team")) continue;
     const key = `${kind}:${name.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
     normalized.push({ kind, name });
   }
   // Prefer longest names first to avoid partial collisions; for exact
-  // specialist/team collisions, teams win.
+  // agent/team collisions, teams win.
   normalized.sort((a, b) => {
     const lengthDiff = b.name.length - a.name.length;
     if (lengthDiff !== 0) return lengthDiff;
@@ -90,19 +90,19 @@ export function resolveLeadingChatMention(
   return { kind: null, name: null, prompt: input };
 }
 
-export function resolveLeadingSpecialistMention(
+export function resolveLeadingAgentMention(
   text: string,
   candidates: string[],
-): SpecialistMentionResolution {
+): AgentMentionResolution {
   const resolved = resolveLeadingChatMention(
     text,
     normalizeCandidates(candidates).map((name) => ({
-      kind: "specialist",
+      kind: "agent",
       name,
     })),
   );
   return {
-    specialist: resolved.kind === "specialist" ? resolved.name : null,
+    agent: resolved.kind === "agent" ? resolved.name : null,
     prompt: resolved.prompt,
   };
 }
@@ -112,13 +112,13 @@ export function stripLeadingChatMention(text: string, name?: string): string {
   if (!targetName) return (text || "").trim();
   return resolveLeadingChatMention(text, [
     { kind: "team", name: targetName },
-    { kind: "specialist", name: targetName },
+    { kind: "agent", name: targetName },
   ]).prompt;
 }
 
-export function stripLeadingSpecialistMention(
+export function stripLeadingAgentMention(
   text: string,
-  specialist?: string,
+  agent?: string,
 ): string {
-  return stripLeadingChatMention(text, specialist);
+  return stripLeadingChatMention(text, agent);
 }

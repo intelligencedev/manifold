@@ -34,7 +34,7 @@ func launchFixture(t *testing.T) config.Config {
 
 func TestLateStartupRecovery(t *testing.T) {
 	for _, tc := range []struct{ name, setup, repair, want string }{
-		{"specialists", "CREATE VIEW specialists AS SELECT 1 AS unrelated", "DROP VIEW specialists", "init specialists store"},
+		{"agents", "CREATE VIEW agents AS SELECT 1 AS unrelated", "DROP VIEW agents", "init agents store"},
 		{"pulse", `CREATE TRIGGER reject_pulse BEFORE INSERT ON chat_sessions WHEN NEW.kind='pulse'
  BEGIN SELECT RAISE(ABORT,'blocked pulse'); END`, "DROP TRIGGER reject_pulse", "start pulse runtime"},
 		{"shadow", "CREATE VIEW memory_shadow_jobs AS SELECT 1 AS unrelated", "DROP VIEW memory_shadow_jobs", "start shadow memory classification"},

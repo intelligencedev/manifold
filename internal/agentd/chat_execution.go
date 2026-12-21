@@ -605,7 +605,7 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 			RunID:               runID,
 			MessageID:           req.AssistantMessageID,
 			ParentUserMessageID: req.UserMessageID,
-			SpecialistID:        streamAgentName(eng),
+			AgentID:             streamAgentName(eng),
 		},
 		Fleet: fleetCallbackRequest{
 			RunID:       runID,
@@ -687,7 +687,7 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 			RunID:               runID,
 			MessageID:           req.AssistantMessageID,
 			ParentUserMessageID: req.UserMessageID,
-			SpecialistID:        streamAgentName(eng),
+			AgentID:             streamAgentName(eng),
 		},
 		Fleet: fleetCallbackRequest{
 			RunID:       runID,

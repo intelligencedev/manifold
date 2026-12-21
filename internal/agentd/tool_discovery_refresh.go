@@ -28,11 +28,11 @@ func (a *app) refreshToolDiscoveryIndex() {
 	}
 	a.settingsMu.Unlock()
 
-	a.propagateToolDiscoveryIndexToSpecialists()
+	a.propagateToolDiscoveryIndexToAgents()
 	log.Info().Int("tools", len(a.baseToolRegistry.Schemas())).Msg("tool_discovery_index_refreshed")
 }
 
-func (a *app) propagateToolDiscoveryIndexToSpecialists() {
+func (a *app) propagateToolDiscoveryIndexToAgents() {
 	if a == nil || a.cfg == nil {
 		return
 	}

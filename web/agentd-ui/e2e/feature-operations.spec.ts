@@ -224,11 +224,11 @@ test("Pulse reports failed pauses, survives reopen, and tracks a manual run by k
   );
 });
 
-test("specialist pause changes only its state and a team saves by membership", async ({
+test("agent pause changes only its state and a team saves by membership", async ({
   page,
 }) => {
-  await useDesktop(page, "/specialists");
-  const specialist = {
+  await useDesktop(page, "/agents");
+  const agent = {
     id: 14,
     name: "reviewer",
     model: "fixture",
@@ -240,17 +240,17 @@ test("specialist pause changes only its state and a team saves by membership", a
   };
   const updates: unknown[] = [];
   const teams: Record<string, unknown>[] = [];
-  await page.route("**/api/specialists", (route) =>
-    route.fulfill({ json: [specialist] }),
+  await page.route("**/api/agents", (route) =>
+    route.fulfill({ json: [agent] }),
   );
-  await page.route("**/api/specialists/defaults", (route) =>
+  await page.route("**/api/agents/defaults", (route) =>
     route.fulfill({ json: {} }),
   );
-  await page.route("**/api/specialists/reviewer", (route) => {
+  await page.route("**/api/agents/reviewer", (route) => {
     const req = route.request();
     const body = req.postDataJSON();
     updates.push([req.method(), body]);
-    specialist.paused = body.paused;
+    agent.paused = body.paused;
     return route.fulfill({ status: 204 });
   });
   let retry = true;
@@ -265,9 +265,9 @@ test("specialist pause changes only its state and a team saves by membership", a
     teams.push({ ...team, id: 7 });
     return route.fulfill({ json: teams[0] });
   });
-  await page.goto("/specialists");
-  const pause = page.getByRole("button", { name: "Pause specialist" });
-  const resume = page.getByRole("button", { name: "Resume specialist" });
+  await page.goto("/agents");
+  const pause = page.getByRole("button", { name: "Pause agent" });
+  const resume = page.getByRole("button", { name: "Resume agent" });
   await pause.press("Enter");
   await expect(resume).toBeVisible();
   expect(updates).toEqual([["PATCH", { id: 14, paused: true }]]);
@@ -303,7 +303,7 @@ test("specialist pause changes only its state and a team saves by membership", a
     members: ["reviewer"],
   });
   await page.reload();
-  await page.getByRole("tab", { name: /^Specialists/ }).press("ArrowRight");
+  await page.getByRole("tab", { name: /^Agents/ }).press("ArrowRight");
   await expect(page.getByRole("tab", { name: /^Teams/ })).toBeFocused();
   await expect(
     page.getByRole("heading", { name: "review", exact: true }),

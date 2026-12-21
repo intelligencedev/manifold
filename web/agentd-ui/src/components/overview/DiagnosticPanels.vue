@@ -55,13 +55,13 @@
         :mode="panel === 'Logs' ? 'logs' : 'calls'"
       />
       <AgentsPanel
-        v-else-if="panel === 'Specialists'"
-        :agents="specialists ?? []"
+        v-else-if="panel === 'Agents'"
+        :agents="agents ?? []"
         :message="
           pending
-            ? 'Loading specialists…'
-            : !specialists
-              ? 'Specialists unavailable'
+            ? 'Loading agents…'
+            : !agents
+              ? 'Agents unavailable'
               : ''
         "
       />
@@ -76,7 +76,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useQuery } from "@tanstack/vue-query";
-import { listSpecialists } from "@/api/client";
+import { listAgents } from "@/api/client";
 import type { HistoryWindow, Snapshot } from "@/api/diagnostics";
 import MemoryPanel from "@/components/observability/MemoryPanel.vue";
 import MemoryMetricsPanel from "@/components/observability/MemoryMetricsPanel.vue";
@@ -90,7 +90,7 @@ const panels = [
   "Logs",
   "Traces",
   "App activity",
-  "Specialists",
+  "Agents",
   "Memory metrics",
   "Memory sessions",
 ] as const;
@@ -108,10 +108,10 @@ function show(value: Panel) {
     ?.focus();
 }
 defineExpose({ show });
-const { data: specialists, isPending: pending } = useQuery({
-  queryKey: ["specialists"],
-  queryFn: listSpecialists,
-  enabled: computed(() => panel.value === "Specialists"),
+const { data: agents, isPending: pending } = useQuery({
+  queryKey: ["agents"],
+  queryFn: listAgents,
+  enabled: computed(() => panel.value === "Agents"),
   staleTime: 30000,
 });
 </script>

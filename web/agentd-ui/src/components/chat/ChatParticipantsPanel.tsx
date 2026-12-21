@@ -188,7 +188,7 @@ export default defineComponent({
                 options={model.teamOptions}
                 size="xs"
                 title="Team for this conversation"
-                aria-label="Specialist team"
+                aria-label="Agent team"
                 class="w-full"
                 onUpdate:modelValue={model.setSelectedTeamValue}
               />
@@ -196,7 +196,7 @@ export default defineComponent({
             <div class="participant-list-scroll min-h-0 flex-1 overflow-y-auto">
               {!model.participantList.length ? (
                 <div class="participant-empty-state">
-                  No specialists available
+                  No agents available
                 </div>
               ) : (
                 <>
@@ -210,7 +210,7 @@ export default defineComponent({
                   {available.length > 0 && (
                     <details>
                       <summary class="cursor-pointer px-3 py-3 text-xs font-medium focus-visible:shadow-outline">
-                        Available specialists ({available.length})
+                        Available agents ({available.length})
                       </summary>
                       <ul class="participant-list">
                         {available.map((participant) =>

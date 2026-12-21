@@ -491,7 +491,7 @@ func strFrom(v any) string         { s, _ := v.(string); return s }
 func mapFrom(v any) map[string]any { m, _ := v.(map[string]any); return m }
 
 // Context helpers for propagating an llm.Provider to tools dispatched from
-// within a specialist/agent context. Tools may choose to prefer the provider
+// within a agent/agent context. Tools may choose to prefer the provider
 // found in context when executing (so they use the same model/baseURL/apiKey
 // as the invoking agent).
 type providerCtxKey struct{}

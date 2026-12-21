@@ -52,7 +52,7 @@ func TestIsolatedDesktopProfile(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "fixture-key")
 	t.Setenv("TYPESAFE_API_KEY", "fixture-key")
 	t.Setenv("MANIFOLD_SANDBOX_MODE", "invalid")
-	t.Setenv("SPECIALISTS_CONFIG", filepath.Join(root, "config.yaml"))
+	t.Setenv("AGENTS_CONFIG", filepath.Join(root, "config.yaml"))
 	lock()
 	local := filepath.Join(root, "local-profile-v1")
 	cfg, err := config.Load()
@@ -109,7 +109,7 @@ func TestDesktopLaunchInputs(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, lock.Release()) })
 	require.NoError(t, lock.ActivateDesktop())
 	t.Setenv("MANIFOLD_CONFIG", filepath.Join(cwd, "config.yaml"))
-	t.Setenv("SPECIALISTS_CONFIG", filepath.Join(cwd, "config.yaml"))
+	t.Setenv("AGENTS_CONFIG", filepath.Join(cwd, "config.yaml"))
 	t.Setenv("OPENAI_API_KEY", "fixture")
 	t.Setenv("MANIFOLD_SANDBOX_MODE", "invalid")
 	for _, dir := range []string{root, cwd} {

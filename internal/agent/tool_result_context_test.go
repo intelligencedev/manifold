@@ -76,7 +76,7 @@ func (p *recoveryProvider) ChatStream(ctx context.Context, msgs []llm.Message, s
 	}
 	return nil
 }
-func TestSpecialistRecoversExactError(t *testing.T) {
+func TestAgentRecoversExactError(t *testing.T) {
 	for _, mode := range []string{"chat", "stream", "harness"} {
 		t.Run(mode, func(t *testing.T) {
 			reg := tools.NewRegistry()

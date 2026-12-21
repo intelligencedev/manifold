@@ -12,7 +12,7 @@ function packageFloors(target) {
     floorFor["internal/agentd/mcpapi"] = target
     floorFor["internal/agentd/observability"] = target
     floorFor["internal/agentd/onboarding"] = target
-    floorFor["internal/agentd/specialistsapi"] = target
+    floorFor["internal/agentd/agentsapi"] = target
     floorFor["internal/agentd/teamsapi"] = target
     floorFor["internal/browser"] = target
     floorFor["internal/credentials"] = target

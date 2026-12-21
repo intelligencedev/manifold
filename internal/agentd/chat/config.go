@@ -16,8 +16,8 @@ import (
 	"manifold/internal/persistence"
 	"manifold/internal/skills"
 	"manifold/internal/tools"
+	"manifold/internal/tools/agentcatalog"
 	inputrequesttool "manifold/internal/tools/inputrequest"
-	"manifold/internal/tools/specialistcatalog"
 )
 
 func promptInstructionOverrides(cfg *config.Config) prompts.InstructionOverrides {
@@ -250,36 +250,36 @@ func withInputRequestTool(reg tools.Registry, enabled bool) tools.Registry {
 	return tools.NewOverlayRegistry(reg, inputrequesttool.New())
 }
 
-// withSpecialistCatalogTool binds list_active_specialists to the registry that
+// withAgentCatalogTool binds list_active_agents to the registry that
 // actually scopes this run. The base tool registry carries a server-wide
 // instance; overlaying here is what makes a per-user run list that user's
-// specialists and a team run list only that team's members. Dispatch resolves
+// agents and a team run list only that team's members. Dispatch resolves
 // the overlay first, so the scoped lister wins.
-func withSpecialistCatalogTool(reg tools.Registry, lister specialistcatalog.Lister, teamLister specialistcatalog.TeamLister, enabled bool) tools.Registry {
+func withAgentCatalogTool(reg tools.Registry, lister agentcatalog.Lister, teamLister agentcatalog.TeamLister, enabled bool) tools.Registry {
 	if !enabled || lister == nil {
 		return reg
 	}
 	if reg == nil {
 		reg = tools.NewRegistry()
 	}
-	return tools.NewOverlayRegistry(reg, specialistcatalog.New(lister).WithTeamLister(teamLister))
+	return tools.NewOverlayRegistry(reg, agentcatalog.New(lister).WithTeamLister(teamLister))
 }
 
 // teamCatalogAdapter lists one owner's teams from the team store.
 type teamCatalogAdapter struct {
-	store  persistence.SpecialistTeamsStore
+	store  persistence.AgentTeamsStore
 	userID int64
 }
 
-func (l teamCatalogAdapter) ActiveTeams(ctx context.Context) []specialistcatalog.Team {
+func (l teamCatalogAdapter) ActiveTeams(ctx context.Context) []agentcatalog.Team {
 	teams, err := l.store.List(ctx, l.userID)
 	if err != nil {
 		observability.LoggerWithTrace(ctx).Warn().Err(err).Msg("team_catalog_list_failed")
 		return nil
 	}
-	out := make([]specialistcatalog.Team, 0, len(teams))
+	out := make([]agentcatalog.Team, 0, len(teams))
 	for _, team := range teams {
-		out = append(out, specialistcatalog.Team{
+		out = append(out, agentcatalog.Team{
 			Name:        team.Name,
 			Description: team.Description,
 		})
@@ -287,9 +287,9 @@ func (l teamCatalogAdapter) ActiveTeams(ctx context.Context) []specialistcatalog
 	return out
 }
 
-// NewTeamLister lists owner's teams for list_active_specialists. It returns nil
+// NewTeamLister lists owner's teams for list_active_agents. It returns nil
 // without a store, which leaves teams out of the tool's description and result.
-func NewTeamLister(store persistence.SpecialistTeamsStore, owner int64) specialistcatalog.TeamLister {
+func NewTeamLister(store persistence.AgentTeamsStore, owner int64) agentcatalog.TeamLister {
 	if store == nil {
 		return nil
 	}

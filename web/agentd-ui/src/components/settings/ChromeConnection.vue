@@ -27,8 +27,8 @@
     <template v-else-if="available">
       <p>
         Connect a Chrome profile. Each approved chat has its own background tab
-        group. The selected specialist, orchestrator and its delegated
-        specialists can read signed-in pages and send their text to the model.
+        group. The selected agent, orchestrator and its delegated
+        agents can read signed-in pages and send their text to the model.
       </p>
       <p class="text-sm text-subtle-foreground">
         In Manifold for Chrome, choose <strong>All HTTPS websites</strong> for

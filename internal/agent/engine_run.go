@@ -158,7 +158,7 @@ func (e *Engine) prepareRunMessages(ctx context.Context, userInput string, histo
 	return msgs, nil
 }
 
-// The specialist's tool policy stays intact. Discovery changes are local to this turn.
+// The agent's tool policy stays intact. Discovery changes are local to this turn.
 func (e *Engine) bindChromeDelegation(ctx context.Context) {
 	if !browser.InheritedChrome(ctx) {
 		return
@@ -188,5 +188,5 @@ func (e *Engine) bindChatChrome(ctx context.Context) {
 		e.ChromeBrowser.BindTurn(ctx)
 		return
 	}
-	e.ChromeBrowser.BindSpecialistTurn(ctx)
+	e.ChromeBrowser.BindAgentTurn(ctx)
 }

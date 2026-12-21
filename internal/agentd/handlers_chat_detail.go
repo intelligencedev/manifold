@@ -34,7 +34,7 @@ func (a *app) handleChatActivities(w http.ResponseWriter, r *http.Request, userI
 		return
 	}
 	if a.activityStore == nil {
-		http.Error(w, "specialist activity unavailable", http.StatusServiceUnavailable)
+		http.Error(w, "agent activity unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	if _, err := a.chatStore.GetSession(r.Context(), userID, sessionID); err != nil {
@@ -379,8 +379,8 @@ type patchChatSessionRequest struct {
 	ZeroMemEnabled              *bool   `json:"zeroMemEnabled"`
 	LegacyZeroMemEnabled        *bool   `json:"zero_mem_enabled"`
 	CommandPolicyAllowAll       *bool   `json:"commandPolicyAllowAll"`
-	ActiveSpecialist            *string `json:"activeSpecialist"`
-	LegacyActiveSpecialist      *string `json:"active_specialist"`
+	ActiveAgent                 *string `json:"activeAgent"`
+	LegacyActiveAgent           *string `json:"active_agent"`
 	ActiveTeam                  *string `json:"activeTeam"`
 	LegacyActiveTeam            *string `json:"active_team"`
 	Pinned                      *bool   `json:"pinned"`
@@ -407,15 +407,15 @@ func (b patchChatSessionRequest) normalized() (*string, *bool, *bool, *bool, *bo
 	if zeroMemEnabled == nil {
 		zeroMemEnabled = b.LegacyZeroMemEnabled
 	}
-	activeSpecialist := b.ActiveSpecialist
-	if activeSpecialist == nil {
-		activeSpecialist = b.LegacyActiveSpecialist
+	activeAgent := b.ActiveAgent
+	if activeAgent == nil {
+		activeAgent = b.LegacyActiveAgent
 	}
 	activeTeam := b.ActiveTeam
 	if activeTeam == nil {
 		activeTeam = b.LegacyActiveTeam
 	}
-	return projectID, memoryEnabled, evolvingMemoryEnabled, beliefMemoryEnabled, zeroMemEnabled, b.CommandPolicyAllowAll, activeSpecialist, activeTeam, b.Pinned
+	return projectID, memoryEnabled, evolvingMemoryEnabled, beliefMemoryEnabled, zeroMemEnabled, b.CommandPolicyAllowAll, activeAgent, activeTeam, b.Pinned
 }
 
 func (a *app) patchChatSession(
@@ -430,12 +430,12 @@ func (a *app) patchChatSession(
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	projectID, memoryEnabled, evolvingMemoryEnabled, beliefMemoryEnabled, zeroMemEnabled, commandPolicyAllowAll, activeSpecialist, activeTeam, pinned := body.normalized()
+	projectID, memoryEnabled, evolvingMemoryEnabled, beliefMemoryEnabled, zeroMemEnabled, commandPolicyAllowAll, activeAgent, activeTeam, pinned := body.normalized()
 	if sessionID == pulseAgentSessionID() && (body.Name != nil || (pinned != nil && !*pinned)) {
 		http.Error(w, "Pulse Agent conversation is reserved", http.StatusForbidden)
 		return
 	}
-	if body.Name == nil && projectID == nil && memoryEnabled == nil && evolvingMemoryEnabled == nil && beliefMemoryEnabled == nil && zeroMemEnabled == nil && commandPolicyAllowAll == nil && activeSpecialist == nil && activeTeam == nil && pinned == nil {
+	if body.Name == nil && projectID == nil && memoryEnabled == nil && evolvingMemoryEnabled == nil && beliefMemoryEnabled == nil && zeroMemEnabled == nil && commandPolicyAllowAll == nil && activeAgent == nil && activeTeam == nil && pinned == nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
@@ -459,7 +459,7 @@ func (a *app) patchChatSession(
 			return
 		}
 	}
-	if activeSpecialist != nil || activeTeam != nil {
+	if activeAgent != nil || activeTeam != nil {
 		if sess.ID == "" {
 			var err error
 			sess, err = a.chatStore.GetSession(r.Context(), userID, sessionID)
@@ -468,16 +468,16 @@ func (a *app) patchChatSession(
 				return
 			}
 		}
-		nextSpecialist := sess.ActiveSpecialist
-		if activeSpecialist != nil {
-			nextSpecialist = strings.TrimSpace(*activeSpecialist)
+		nextAgent := sess.ActiveAgent
+		if activeAgent != nil {
+			nextAgent = strings.TrimSpace(*activeAgent)
 		}
 		nextTeam := sess.ActiveTeam
 		if activeTeam != nil {
 			nextTeam = strings.TrimSpace(*activeTeam)
 		}
 		var err error
-		sess, err = a.chatStore.SetSessionActiveTarget(r.Context(), userID, sessionID, nextSpecialist, nextTeam)
+		sess, err = a.chatStore.SetSessionActiveTarget(r.Context(), userID, sessionID, nextAgent, nextTeam)
 		if err != nil {
 			writeChatDetailStoreError(w, r, err, sessionID, "set_chat_session_active_target")
 			return

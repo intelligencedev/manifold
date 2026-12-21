@@ -17,7 +17,7 @@ test("renders the dedicated realtime voice view", async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByLabel("Microphone")).toBeVisible();
   await expect(page.getByLabel("Responder")).toHaveValue(
-    "specialist:orchestrator",
+    "agent:orchestrator",
   );
   await expect(page.getByLabel("Noise suppression")).toHaveValue("automatic");
   await expect(page.getByText("RNNoise", { exact: true })).toBeVisible();

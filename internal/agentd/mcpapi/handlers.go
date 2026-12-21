@@ -261,7 +261,7 @@ func isConfigMCPServer(deps ServerHandlerDeps, name string) bool {
 // — a server on a private network or behind a tunnel, reached over plain HTTP —
 // and treating a missing token as proof that OAuth is pending skipped those
 // permanently: registration never ran, so their tools never entered the tool
-// registry and never appeared in the specialist tool picker, while the separate
+// registry and never appeared in the agent tool picker, while the separate
 // probe behind "Test connection" (ValidateHandler) connected fine and reported
 // the tool count. That gap made a working server look configured and inert.
 //

@@ -10,7 +10,7 @@ vi.mock("@/stores/theme", () => ({
 vi.mock("@/api/client", () => ({
   fetchAgentdSettings: vi.fn(() => new Promise(() => {})),
   fetchProviderOAuthAccounts: vi.fn().mockResolvedValue([]),
-  listSpecialistDefaults: vi.fn().mockResolvedValue({}),
+  listAgentDefaults: vi.fn().mockResolvedValue({}),
 }));
 vi.mock("@/api/clientCore", () => ({
   apiClient: {

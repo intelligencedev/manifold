@@ -11,12 +11,12 @@ import (
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/memory/belief"
 	"manifold/internal/agent/prompts"
+	"manifold/internal/agents"
 	"manifold/internal/browser"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
 	"manifold/internal/policy"
 	"manifold/internal/sandbox"
-	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	inputrequesttool "manifold/internal/tools/inputrequest"
 	"manifold/internal/workspaces"
@@ -27,7 +27,7 @@ import (
 // UIs can render sub-agent activity.
 type Delegator struct {
 	reg                  tools.Registry
-	specReg              *specialists.Registry
+	specReg              *agents.Registry
 	wsMgr                workspaces.WorkspaceManager
 	defaultSys           string
 	defaultMaxStep       int
@@ -68,7 +68,7 @@ type delegateRunConfig struct {
 	history              []llm.Message
 }
 
-func NewDelegator(reg tools.Registry, specReg *specialists.Registry, wsMgr workspaces.WorkspaceManager, defaultMaxSteps int) *Delegator {
+func NewDelegator(reg tools.Registry, specReg *agents.Registry, wsMgr workspaces.WorkspaceManager, defaultMaxSteps int) *Delegator {
 	return &Delegator{reg: reg, specReg: specReg, wsMgr: wsMgr, defaultSys: "You are a helpful assistant.", defaultMaxStep: defaultMaxSteps}
 }
 
@@ -173,7 +173,7 @@ func (d *Delegator) Run(ctx context.Context, req agent.DelegateRequest, tracer a
 
 	observability.LoggerWithTrace(ctx).Info().Str("agent_delegate", req.AgentName).Msg("delegated_agent_start")
 	if req.Depth == 1 && strings.TrimSpace(req.AgentName) != "" && (req.EnableTools == nil || *req.EnableTools) && !cfg.imageGeneration && !cfg.videoGeneration {
-		runCtx = browser.ForSpecialist(runCtx)
+		runCtx = browser.ForAgent(runCtx)
 	}
 	out, err := eng.RunStream(runCtx, req.Prompt, cfg.history)
 	if err != nil {
@@ -207,7 +207,7 @@ func (d *Delegator) runConfig(dispatchCtx context.Context, req agent.DelegateReq
 		maxSteps:             d.maxSteps(req.MaxSteps),
 		history:              req.History,
 	}
-	d.applySpecialistConfig(&cfg, req.AgentName)
+	d.applyAgentConfig(&cfg, req.AgentName)
 	if cfg.provider == nil {
 		cfg.provider = tools.ProviderFromContext(dispatchCtx)
 	}
@@ -218,7 +218,7 @@ func (d *Delegator) runConfig(dispatchCtx context.Context, req agent.DelegateReq
 	return cfg, nil
 }
 
-func (d *Delegator) applySpecialistConfig(cfg *delegateRunConfig, agentName string) {
+func (d *Delegator) applyAgentConfig(cfg *delegateRunConfig, agentName string) {
 	if agentName == "" || d.specReg == nil {
 		return
 	}

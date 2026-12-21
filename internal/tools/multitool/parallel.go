@@ -89,7 +89,7 @@ func (t *ParallelTool) JSONSchema() map[string]any {
 							},
 							"parameters": map[string]any{
 								"type":        "object",
-								"description": "JSON arguments object for the tool. For ask_agent use {\"to\":\"<specialist>\",\"prompt\":\"...\"}; for agent_call use {\"agent_name\":\"<specialist>\",\"prompt\":\"...\"}.",
+								"description": "JSON arguments object for the tool. For ask_agent use {\"to\":\"<agent>\",\"prompt\":\"...\"}; for agent_call use {\"agent_name\":\"<agent>\",\"prompt\":\"...\"}.",
 							},
 							"tool_call_id": map[string]any{
 								"type":        "string",

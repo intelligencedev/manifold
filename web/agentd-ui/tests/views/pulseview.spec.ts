@@ -413,17 +413,17 @@ describe("PulseView detail pane", () => {
     await fireEvent.click(card);
     const pane = await screen.findByRole("complementary");
     await fireEvent.update(
-      within(pane).getByPlaceholderText("specialist slug"),
-      "news-specialist",
+      within(pane).getByPlaceholderText("agent slug"),
+      "news-agent",
     );
     await fireEvent.click(within(pane).getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
       expect(pulseApiMocks.updatePulseTask).toHaveBeenCalledWith("digest", {
-        routeTarget: "news-specialist",
+        routeTarget: "news-agent",
       });
-      expect(within(pane).getByText("news-specialist")).toBeInTheDocument();
-      expect(within(card).getByText("→ news-specialist")).toBeInTheDocument();
+      expect(within(pane).getByText("news-agent")).toBeInTheDocument();
+      expect(within(card).getByText("→ news-agent")).toBeInTheDocument();
     });
     expect(pulseApiMocks.listPulseTasks).toHaveBeenCalledTimes(1);
   });

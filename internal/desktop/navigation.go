@@ -24,7 +24,7 @@ var desktopDeepLinkRoutes = map[string]struct{}{
 	"/pulse":                  {},
 	"/realtime":               {},
 	"/settings":               {},
-	"/specialists":            {},
+	"/agents":                 {},
 }
 
 // EventEmitter sends a named event to the UI.

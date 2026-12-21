@@ -9,7 +9,7 @@
 // Higher-level summarization (chat memory roll-ups, evolving memory) lives in
 // internal/agent/memory and runs before the engine loop. This package is the
 // last line of defense for callers that don't go through that path
-// (specialists, sub-agents, tool-driven follow-ups) or for cases where a
+// (agents, sub-agents, tool-driven follow-ups) or for cases where a
 // single tool turn returned more tokens than any prior summarization budget
 // anticipated.
 package budget

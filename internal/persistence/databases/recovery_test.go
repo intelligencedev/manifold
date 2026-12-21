@@ -21,7 +21,7 @@ func TestPrepareRecovery(t *testing.T) {
 	store := NewSQLiteNamedSecretsStoreWithCodec(db, key)
 	_, err := store.Upsert(ctx, 0, persistence.NamedSecret{Name: "secret-test"}, "marker-private")
 	require.NoError(t, err)
-	_, err = NewSQLiteSpecialistsStoreWithCodec(db, key).Upsert(ctx, 0, persistence.Specialist{Name: "test", APIKeySecret: "secret-test", Model: "model"})
+	_, err = NewSQLiteAgentsStoreWithCodec(db, key).Upsert(ctx, 0, persistence.Agent{Name: "test", APIKeySecret: "secret-test", Model: "model"})
 	require.NoError(t, err)
 	_, err = NewSQLiteMCPStoreWithCodec(db, key).Upsert(ctx, 0, persistence.MCPServer{Name: "test", Env: map[string]string{"KEY": "marker-private"}})
 	require.NoError(t, err)

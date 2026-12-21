@@ -122,15 +122,15 @@ func TestMemChatStoreLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SetSessionActiveTarget: %v", err)
 	}
-	if targetSession.ActiveSpecialist != "planner" || targetSession.ActiveTeam != "ops" {
-		t.Fatalf("unexpected active target: specialist=%q team=%q", targetSession.ActiveSpecialist, targetSession.ActiveTeam)
+	if targetSession.ActiveAgent != "planner" || targetSession.ActiveTeam != "ops" {
+		t.Fatalf("unexpected active target: agent=%q team=%q", targetSession.ActiveAgent, targetSession.ActiveTeam)
 	}
 	locked, err = store.GetSession(ctx, nil, "session-1")
 	if err != nil {
 		t.Fatalf("GetSession after active target: %v", err)
 	}
-	if locked.ActiveSpecialist != "planner" || locked.ActiveTeam != "ops" {
-		t.Fatalf("expected active target to persist, got specialist=%q team=%q", locked.ActiveSpecialist, locked.ActiveTeam)
+	if locked.ActiveAgent != "planner" || locked.ActiveTeam != "ops" {
+		t.Fatalf("expected active target to persist, got agent=%q team=%q", locked.ActiveAgent, locked.ActiveTeam)
 	}
 	pinned, err := store.SetSessionPinned(ctx, nil, "session-1", true)
 	if err != nil {

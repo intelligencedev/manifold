@@ -22,7 +22,7 @@ type Config struct {
 	ConfigDigest [32]byte `yaml:"-" json:"-"`
 	// Deprecated: systemPrompt is retained only to read older config files.
 	// New orchestrator system instructions should be configured through the
-	// persisted orchestrator specialist, and shared prompt blocks should be
+	// persisted orchestrator agent, and shared prompt blocks should be
 	// customized through PromptOverrides.
 	SystemPrompt string `yaml:"systemPrompt" json:"systemPrompt"`
 	// PromptOverrides replaces selected built-in prompt blocks.
@@ -89,12 +89,12 @@ type Config struct {
 	// the application will connect to the listed servers and expose their tools
 	// in the agent tool registry.
 	MCP MCPConfig
-	// Specialists defines additional OpenAI-compatible endpoints/models
+	// Agents defines additional OpenAI-compatible endpoints/models
 	// that can be targeted directly for inference-only requests.
-	// Each specialist may have its own base URL, API key, model, optional
+	// Each agent may have its own base URL, API key, model, optional
 	// reasoning effort, and dedicated system instructions. Tools can be
-	// disabled per specialist so the request contains no tool schema at all.
-	Specialists []SpecialistConfig `yaml:"specialists" json:"specialists"`
+	// disabled per agent so the request contains no tool schema at all.
+	Agents []AgentConfig `yaml:"agents" json:"agents"`
 	// Databases describes pluggable backends for search, vector embeddings,
 	// and graph operations. Each backend can be configured independently via
 	// YAML or environment variables.
@@ -105,8 +105,8 @@ type Config struct {
 	// missing information through request_info.
 	//
 	// Deprecated as a control: Load always forces this on. request_info is
-	// enabled globally and opted out per specialist via
-	// SpecialistConfig.RequestInfoEnabled. The field remains so existing config
+	// enabled globally and opted out per agent via
+	// AgentConfig.RequestInfoEnabled. The field remains so existing config
 	// files keep parsing and so callers can read the effective state.
 	RequestInfoEnabled *bool `yaml:"requestInfoEnabled" json:"requestInfoEnabled"`
 	// Top-level allow list of tool names to expose to the main orchestrator agent.
@@ -197,12 +197,12 @@ type MemoryConfig struct {
 	// ZeroMem configures optional Jev-assisted selection over the independent
 	// Zero-Mem evidence lane. Its mode defaults to off.
 	ZeroMem ZeroMemConfig `yaml:"zeroMem" json:"zeroMem"`
-	// Specialists assigns a named specialist to each memory LLM job. Empty
-	// falls back to the primary llm_client. The specialist supplies provider,
+	// Agents assigns a named agent to each memory LLM job. Empty
+	// falls back to the primary llm_client. The agent supplies provider,
 	// model, credentials, and (unless overridden below) system instructions.
-	Specialists MemorySpecialistsConfig `yaml:"specialists" json:"specialists"`
-	// Instructions override the assigned specialist's system instructions for
-	// that memory job. Non-empty values always win over specialist.System and
+	Agents MemoryAgentsConfig `yaml:"agents" json:"agents"`
+	// Instructions override the assigned agent's system instructions for
+	// that memory job. Non-empty values always win over agent.System and
 	// over built-in job defaults.
 	Instructions MemoryInstructionsConfig `yaml:"instructions" json:"instructions"`
 	Evolving     EvolvingMemoryConfig     `yaml:"evolving" json:"evolving"`
@@ -242,41 +242,41 @@ type MemoryRetrievalConfig struct {
 	IncludeRecent      bool `yaml:"includeRecent" json:"includeRecent"`
 }
 
-// OrchestratorSpecialistName is the reserved name of the main orchestrator
-// agent. It is not a registry-backed specialist: jobs assigned to it use the
-// orchestrator's own llm_client rather than a dedicated specialist runtime.
-const OrchestratorSpecialistName = "orchestrator"
+// OrchestratorAgentName is the reserved name of the main orchestrator
+// agent. It is not a registry-backed agent: jobs assigned to it use the
+// orchestrator's own llm_client rather than a dedicated agent runtime.
+const OrchestratorAgentName = "orchestrator"
 
-// DefaultMemorySpecialist is the specialist every memory job is assigned when
+// DefaultMemoryAgent is the agent every memory job is assigned when
 // the operator has not picked a dedicated one.
-const DefaultMemorySpecialist = OrchestratorSpecialistName
+const DefaultMemoryAgent = OrchestratorAgentName
 
-// MemorySpecialistsConfig maps each memory LLM job to a specialist name.
-// Every field defaults to DefaultMemorySpecialist.
-type MemorySpecialistsConfig struct {
+// MemoryAgentsConfig maps each memory LLM job to a agent name.
+// Every field defaults to DefaultMemoryAgent.
+type MemoryAgentsConfig struct {
 	Evolving           string `yaml:"evolving" json:"evolving"`
 	BeliefDistillation string `yaml:"beliefDistillation" json:"beliefDistillation"`
 	MagmaConsolidation string `yaml:"magmaConsolidation" json:"magmaConsolidation"`
 }
 
-// IsOrchestratorSpecialist reports whether name refers to the orchestrator.
-func IsOrchestratorSpecialist(name string) bool {
-	return strings.EqualFold(strings.TrimSpace(name), OrchestratorSpecialistName)
+// IsOrchestratorAgent reports whether name refers to the orchestrator.
+func IsOrchestratorAgent(name string) bool {
+	return strings.EqualFold(strings.TrimSpace(name), OrchestratorAgentName)
 }
 
-// DedicatedMemorySpecialist returns the assigned specialist name only when it
-// names a dedicated specialist. The orchestrator (and an unset value) yields
+// DedicatedMemoryAgent returns the assigned agent name only when it
+// names a dedicated agent. The orchestrator (and an unset value) yields
 // "", meaning the job runs on the primary llm_client.
-func DedicatedMemorySpecialist(name string) string {
+func DedicatedMemoryAgent(name string) string {
 	name = strings.TrimSpace(name)
-	if IsOrchestratorSpecialist(name) {
+	if IsOrchestratorAgent(name) {
 		return ""
 	}
 	return name
 }
 
 // MemoryInstructionsConfig holds per-job system instruction overrides.
-// When set, these replace the assigned specialist's configured system text
+// When set, these replace the assigned agent's configured system text
 // for that job (by design).
 type MemoryInstructionsConfig struct {
 	Evolving                  string `yaml:"evolving" json:"evolving"`
@@ -731,10 +731,10 @@ type GoogleContextCacheConfig struct {
 	DisplayName   string `yaml:"displayName" json:"displayName"`
 }
 
-// SpecialistConfig describes a single specialist agent bound to a specific
+// AgentConfig describes a single agent agent bound to a specific
 // OpenAI-compatible endpoint and model. It can optionally specify a different
 // API key and base URL than the default OpenAI config.
-type SpecialistConfig struct {
+type AgentConfig struct {
 	Name        string `yaml:"name" json:"name"`
 	Description string `yaml:"description" json:"description"`
 	Provider    string `yaml:"provider" json:"provider"`
@@ -742,22 +742,22 @@ type SpecialistConfig struct {
 	APIKey      string `yaml:"apiKey" json:"apiKey"`
 	Model       string `yaml:"model" json:"model"`
 	// SummaryContextWindowTokens overrides the summary context window size (in tokens)
-	// for this specialist. Zero means use the global fallback.
+	// for this agent. Zero means use the global fallback.
 	SummaryContextWindowTokens int `yaml:"summaryContextWindowTokens" json:"summaryContextWindowTokens"`
-	// API, when set, overrides which API surface to use for this specialist: "completions" or "responses".
+	// API, when set, overrides which API surface to use for this agent: "completions" or "responses".
 	API                string `yaml:"api" json:"api"`
 	EnableTools        bool   `yaml:"enableTools" json:"enableTools"`
 	RequestInfoEnabled *bool  `yaml:"requestInfoEnabled" json:"requestInfoEnabled"`
-	// ImageGeneration routes specialist chat requests through provider image generation.
+	// ImageGeneration routes agent chat requests through provider image generation.
 	ImageGeneration bool `yaml:"imageGeneration" json:"imageGeneration"`
-	// VideoGeneration routes specialist chat requests through provider video generation.
+	// VideoGeneration routes agent chat requests through provider video generation.
 	VideoGeneration bool `yaml:"videoGeneration" json:"videoGeneration"`
-	// AutoDiscover overrides the global auto-discovery setting for this specialist.
+	// AutoDiscover overrides the global auto-discovery setting for this agent.
 	// Nil means inherit the global default.
 	AutoDiscover *bool `yaml:"autoDiscover" json:"autoDiscover"`
-	// Paused specialists are ignored by the orchestrator and not exposed to tools.
+	// Paused agents are ignored by the orchestrator and not exposed to tools.
 	Paused bool `yaml:"paused" json:"paused"`
-	// AllowTools is an optional allow-list of tool names exposed to this specialist.
+	// AllowTools is an optional allow-list of tool names exposed to this agent.
 	// If empty, all tools are exposed (subject to EnableTools). If non-empty, only
 	// listed tools will be included in the tool schema and available for dispatch.
 	AllowTools      []string          `yaml:"allowTools" json:"allowTools"`
@@ -765,9 +765,9 @@ type SpecialistConfig struct {
 	System          string            `yaml:"system" json:"system"`
 	ExtraHeaders    map[string]string `yaml:"extraHeaders" json:"extraHeaders"`
 	ExtraParams     map[string]any    `yaml:"extraParams" json:"extraParams"`
-	// Harness optionally overrides the top-level Forge harness settings for this specialist.
+	// Harness optionally overrides the top-level Forge harness settings for this agent.
 	Harness *HarnessConfig `yaml:"harness,omitempty" json:"harness,omitempty"`
-	// SkillState optionally overrides the top-level SKILL.state settings for this specialist.
+	// SkillState optionally overrides the top-level SKILL.state settings for this agent.
 	SkillState *SkillStateConfig `yaml:"skillState,omitempty" json:"skillState,omitempty"`
 }
 

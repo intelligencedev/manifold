@@ -10,17 +10,17 @@ import (
 	"manifold/internal/persistence"
 )
 
-func NewSQLiteSpecialistActivityStore(db *sql.DB) persistence.SpecialistActivityStore {
-	return &sqliteSpecialistActivityStore{db: db}
+func NewSQLiteAgentActivityStore(db *sql.DB) persistence.AgentActivityStore {
+	return &sqliteAgentActivityStore{db: db}
 }
 
-type sqliteSpecialistActivityStore struct {
+type sqliteAgentActivityStore struct {
 	db *sql.DB
 }
 
-func (s *sqliteSpecialistActivityStore) Init(ctx context.Context) error {
+func (s *sqliteAgentActivityStore) Init(ctx context.Context) error {
 	if s.db == nil {
-		return errors.New("sqlite specialist activity store requires db")
+		return errors.New("sqlite agent activity store requires db")
 	}
 	_, err := s.db.ExecContext(ctx, `
 CREATE TABLE IF NOT EXISTS chat_agent_activities (
@@ -51,7 +51,7 @@ CREATE INDEX IF NOT EXISTS chat_agent_activities_run_idx ON chat_agent_activitie
 	return err
 }
 
-func (s *sqliteSpecialistActivityStore) ListSessionActivities(ctx context.Context, userID *int64, sessionID string) ([]persistence.SpecialistActivityRecord, error) {
+func (s *sqliteAgentActivityStore) ListSessionActivities(ctx context.Context, userID *int64, sessionID string) ([]persistence.AgentActivityRecord, error) {
 	if err := s.Init(ctx); err != nil {
 		return nil, err
 	}
@@ -70,9 +70,9 @@ WHERE session_id = ?`
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	out := []persistence.SpecialistActivityRecord{}
+	out := []persistence.AgentActivityRecord{}
 	for rows.Next() {
-		record, err := scanSQLiteSpecialistActivity(rows)
+		record, err := scanSQLiteAgentActivity(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -81,7 +81,7 @@ WHERE session_id = ?`
 	return out, rows.Err()
 }
 
-func (s *sqliteSpecialistActivityStore) UpsertSessionActivities(ctx context.Context, userID *int64, sessionID string, activities []persistence.SpecialistActivityRecord) error {
+func (s *sqliteAgentActivityStore) UpsertSessionActivities(ctx context.Context, userID *int64, sessionID string, activities []persistence.AgentActivityRecord) error {
 	if len(activities) == 0 {
 		return nil
 	}
@@ -142,15 +142,15 @@ ON CONFLICT(id) DO UPDATE SET
 	return tx.Commit()
 }
 
-func (s *sqliteSpecialistActivityStore) DeleteSessionActivities(ctx context.Context, userID *int64, sessionID string) error {
+func (s *sqliteAgentActivityStore) DeleteSessionActivities(ctx context.Context, userID *int64, sessionID string) error {
 	return s.deleteActivities(ctx, `session_id = ?`, []any{sessionID}, userID)
 }
 
-func (s *sqliteSpecialistActivityStore) DeleteRunActivities(ctx context.Context, userID *int64, sessionID string, runID string) error {
+func (s *sqliteAgentActivityStore) DeleteRunActivities(ctx context.Context, userID *int64, sessionID string, runID string) error {
 	return s.deleteActivities(ctx, `session_id = ? AND run_id = ?`, []any{sessionID, runID}, userID)
 }
 
-func (s *sqliteSpecialistActivityStore) deleteActivities(ctx context.Context, where string, args []any, userID *int64) error {
+func (s *sqliteAgentActivityStore) deleteActivities(ctx context.Context, where string, args []any, userID *int64) error {
 	if err := s.Init(ctx); err != nil {
 		return err
 	}
@@ -167,8 +167,8 @@ type sqliteScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanSQLiteSpecialistActivity(row sqliteScanner) (persistence.SpecialistActivityRecord, error) {
-	var record persistence.SpecialistActivityRecord
+func scanSQLiteAgentActivity(row sqliteScanner) (persistence.AgentActivityRecord, error) {
+	var record persistence.AgentActivityRecord
 	var owner sql.NullInt64
 	var entriesJSON, thoughtsJSON []byte
 	var finishedAt sql.NullTime
@@ -194,7 +194,7 @@ func scanSQLiteSpecialistActivity(row sqliteScanner) (persistence.SpecialistActi
 		&record.UpdatedAt,
 		&finishedAt,
 	); err != nil {
-		return persistence.SpecialistActivityRecord{}, err
+		return persistence.AgentActivityRecord{}, err
 	}
 	if owner.Valid {
 		v := owner.Int64
@@ -202,12 +202,12 @@ func scanSQLiteSpecialistActivity(row sqliteScanner) (persistence.SpecialistActi
 	}
 	if len(entriesJSON) > 0 {
 		if err := json.Unmarshal(entriesJSON, &record.Entries); err != nil {
-			return persistence.SpecialistActivityRecord{}, err
+			return persistence.AgentActivityRecord{}, err
 		}
 	}
 	if len(thoughtsJSON) > 0 {
 		if err := json.Unmarshal(thoughtsJSON, &record.ThoughtSummaries); err != nil {
-			return persistence.SpecialistActivityRecord{}, err
+			return persistence.AgentActivityRecord{}, err
 		}
 	}
 	if finishedAt.Valid {

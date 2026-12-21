@@ -191,7 +191,7 @@
     class="activity-modal-backdrop"
     role="dialog"
     aria-modal="true"
-    :aria-label="`${model.selectedParticipantActivity?.name || 'Specialist'} activity`"
+    :aria-label="`${model.selectedParticipantActivity?.name || 'Agent'} activity`"
     @click.self="model.closeParticipantActivity"
   >
     <div class="activity-modal">
@@ -199,7 +199,7 @@
         <div class="min-w-0">
           <p class="activity-modal-title">
             {{
-              model.selectedParticipantActivity?.name || "Specialist activity"
+              model.selectedParticipantActivity?.name || "Agent activity"
             }}
           </p>
           <p class="activity-modal-model">
@@ -209,7 +209,7 @@
         <button
           type="button"
           class="activity-modal-close"
-          aria-label="Close specialist activity"
+          aria-label="Close agent activity"
           @click="model.closeParticipantActivity"
         >
           Close
@@ -292,7 +292,7 @@
           v-if="!model.selectedParticipantActivityItems.length"
           class="activity-detail-empty"
         >
-          No specialist activity yet.
+          No agent activity yet.
         </div>
       </div>
     </div>

@@ -150,7 +150,7 @@ import ProjectsButton from "@/components/icons/ProjectsButton.vue";
 import PulseButton from "@/components/icons/PulseButton.vue";
 import Realtime from "@/components/icons/Realtime.vue";
 import SettingsButton from "@/components/icons/SettingsButton.vue";
-import SpecialistsButton from "@/components/icons/SpecialistsButton.vue";
+import AgentsButton from "@/components/icons/AgentsButton.vue";
 import MIconButton from "./MIconButton.vue";
 import SidebarItem from "./SidebarItem.vue";
 
@@ -175,7 +175,7 @@ const sections = [
   { label: "Work", names: ["chat", "realtime", "projects"] },
   {
     label: "Build",
-    names: ["specialists", "playground", "decisions", "flow"],
+    names: ["agents", "playground", "decisions", "flow"],
   },
   {
     label: "Operate",
@@ -191,7 +191,7 @@ const icons: Partial<Record<string, Component>> = {
   chat: ChatButton,
   realtime: Realtime,
   projects: ProjectsButton,
-  specialists: SpecialistsButton,
+  agents: AgentsButton,
   playground: PlaygroundButton,
   flow: FlowButton,
   overview: OverviewButton,

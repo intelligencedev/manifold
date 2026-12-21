@@ -26,14 +26,14 @@ func NewMemoryMCPStore() persistence.MCPStore {
 	return &memMCPStore{m: map[int64]map[string]persistence.MCPServer{}}
 }
 
-// NewMemorySpecialistTeamsStore returns an in-memory specialist teams store.
-func NewMemorySpecialistTeamsStore() persistence.SpecialistTeamsStore {
-	return &memTeamStore{teams: map[int64]map[string]persistence.SpecialistTeam{}, memberships: map[int64]map[string]map[string]struct{}{}}
+// NewMemoryAgentTeamsStore returns an in-memory agent teams store.
+func NewMemoryAgentTeamsStore() persistence.AgentTeamsStore {
+	return &memTeamStore{teams: map[int64]map[string]persistence.AgentTeam{}, memberships: map[int64]map[string]map[string]struct{}{}}
 }
 
-// NewMemorySpecialistsStore returns an in-memory specialists store.
-func NewMemorySpecialistsStore() persistence.SpecialistsStore {
-	return &memSpecStore{m: map[int64]map[string]persistence.Specialist{}}
+// NewMemoryAgentsStore returns an in-memory agents store.
+func NewMemoryAgentsStore() persistence.AgentsStore {
+	return &memSpecStore{m: map[int64]map[string]persistence.Agent{}}
 }
 
 // NewMemoryUserPreferencesStore returns an in-memory user preferences store.

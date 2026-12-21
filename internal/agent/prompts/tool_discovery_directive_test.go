@@ -37,7 +37,7 @@ func TestEnsureToolDiscoveryDirectiveIsIdempotent(t *testing.T) {
 }
 
 func TestEnsureToolDiscoveryDirectiveKeepsExistingContext(t *testing.T) {
-	existing := "[specialists]\ncatalog\n[/specialists]"
+	existing := "[agents]\ncatalog\n[/agents]"
 	combined := EnsureToolDiscoveryDirective(existing)
 	require.Contains(t, combined, "catalog")
 	require.Contains(t, combined, "[tool_discovery_directive]")

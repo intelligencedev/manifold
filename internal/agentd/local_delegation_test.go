@@ -16,15 +16,15 @@ import (
 )
 
 type localCallRecorder struct {
-	calls      int
-	specialist agent.DelegateRequest
-	team       agent.TeamDelegateRequest
-	deadline   time.Time
+	calls    int
+	agent    agent.DelegateRequest
+	team     agent.TeamDelegateRequest
+	deadline time.Time
 }
 
 func (r *localCallRecorder) Run(ctx context.Context, req agent.DelegateRequest, _ agent.AgentTracer) (string, error) {
 	r.calls++
-	r.specialist = req
+	r.agent = req
 	r.deadline, _ = ctx.Deadline()
 	return `{"value":"done"}`, nil
 }
@@ -40,7 +40,7 @@ func TestLocalDelegationUsesOnlyCallerScope(t *testing.T) {
 	registry := tools.NewRegistry()
 	local := &localDelegation{}
 	recorder := &localCallRecorder{}
-	registerSpecialistTools(&config.Config{}, local, registry, nil, nil, nil)
+	registerAgentTools(&config.Config{}, local, registry, nil, nil, nil)
 	parent := sandbox.WithProjectID(t.Context(), "project")
 	parent = sandbox.WithObjectiveID(parent, "objective")
 	parent = sandbox.WithSessionID(parent, "session")
@@ -70,12 +70,12 @@ func TestLocalDelegationUsesOnlyCallerScope(t *testing.T) {
 	require.Equal(t, true, got["ok"])
 	require.Equal(t, "editor", got["to"])
 	require.Equal(t, map[string]any{"result": map[string]any{"value": "done"}}, got["response"])
-	require.Equal(t, "project", recorder.specialist.ProjectID)
-	require.Equal(t, "objective", recorder.specialist.ObjectiveID)
-	require.Equal(t, "session", recorder.specialist.SessionID)
-	require.Equal(t, 3, recorder.specialist.Depth)
-	require.Len(t, recorder.specialist.History, 1)
-	require.Equal(t, "tool-call", recorder.specialist.CallID)
+	require.Equal(t, "project", recorder.agent.ProjectID)
+	require.Equal(t, "objective", recorder.agent.ObjectiveID)
+	require.Equal(t, "session", recorder.agent.SessionID)
+	require.Equal(t, 3, recorder.agent.Depth)
+	require.Len(t, recorder.agent.History, 1)
+	require.Equal(t, "tool-call", recorder.agent.CallID)
 	require.WithinDuration(t, time.Now().Add(1500*time.Millisecond), recorder.deadline, time.Second)
 	got = dispatch(ctx, "delegate_to_team", `{"team":"reviewers","prompt":"check","timeout_ms":60000}`)
 	require.Equal(t, map[string]any{"result": "team done"}, got["response"])

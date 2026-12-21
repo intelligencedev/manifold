@@ -13,7 +13,7 @@ func TestBuildRequiresDependencies(t *testing.T) {
 	t.Parallel()
 	var deps Deps
 	for _, build := range []func(context.Context, BuildRequest) BuildResult{
-		deps.BuildOrchestrator, deps.BuildSpecialist, deps.BuildTeam,
+		deps.BuildOrchestrator, deps.BuildAgent, deps.BuildTeam,
 	} {
 		result := build(t.Context(), BuildRequest{})
 		require.Error(t, result.Err)

@@ -7,10 +7,10 @@ const chatApiMocks = vi.hoisted(() => ({
   sessions: [] as Array<Record<string, unknown>>,
   messages: [] as Array<Record<string, unknown>>,
   activities: [] as Array<Record<string, unknown>>,
-  specialists: [
+  agents: [
     { name: "orchestrator", model: "gpt-5", paused: false },
     { name: "orchestrator-max", model: "gpt-5", paused: false },
-    { name: "ops", model: "gpt-specialist", paused: false },
+    { name: "ops", model: "gpt-agent", paused: false },
   ],
   teams: [
     {
@@ -82,12 +82,12 @@ const chatApiMocks = vi.hoisted(() => ({
   updateChatSessionActiveTarget: vi.fn(
     async (
       id: string,
-      target: { activeSpecialist: string; activeTeam: string },
+      target: { activeAgent: string; activeTeam: string },
     ) => ({
       id,
       name: "Session",
       projectId: "proj-1",
-      activeSpecialist: target.activeSpecialist,
+      activeAgent: target.activeAgent,
       activeTeam: target.activeTeam,
       memoryEnabled: true,
       evolvingMemoryEnabled: true,
@@ -132,7 +132,7 @@ vi.mock("@/api/client", () => ({
     requestInfoEnabled: true,
   }),
   listProjects: chatApiMocks.listProjects,
-  listSpecialists: async () => chatApiMocks.specialists,
+  listAgents: async () => chatApiMocks.agents,
   listTeams: async () => chatApiMocks.teams,
   getUserPreferences: async () => ({ activeProjectId: "proj-1" }),
   setActiveProject: async () => {},
@@ -199,10 +199,10 @@ beforeEach(() => {
   chatApiMocks.sessions = [];
   chatApiMocks.messages = [];
   chatApiMocks.activities = [];
-  chatApiMocks.specialists = [
+  chatApiMocks.agents = [
     { name: "orchestrator", model: "gpt-5", paused: false },
     { name: "orchestrator-max", model: "gpt-5", paused: false },
-    { name: "ops", model: "gpt-specialist", paused: false },
+    { name: "ops", model: "gpt-agent", paused: false },
   ];
   chatApiMocks.teams = [
     {
@@ -270,8 +270,8 @@ describe("ChatView", () => {
     await findByRole("heading", { name: "Conversations" });
 
     expect(await findByRole("heading", { name: "Conversation" })).toBeTruthy();
-    expect(getByText("Specialists Execution Timeline")).toBeTruthy();
-    const timeline = getByText("Specialists Execution Timeline").closest(
+    expect(getByText("Agents Execution Timeline")).toBeTruthy();
+    const timeline = getByText("Agents Execution Timeline").closest(
       "section",
     )!;
     expect(timeline.style.display).toBe("none");
@@ -301,7 +301,7 @@ describe("ChatView", () => {
       {
         id: "assistant-1",
         role: "assistant",
-        content: "Coordinating specialist work.",
+        content: "Coordinating agent work.",
         createdAt: "2026-01-01T00:00:00.000Z",
       },
     ];
@@ -355,7 +355,7 @@ describe("ChatView", () => {
     expect(getAllByText("2.0s").length).toBeGreaterThan(0);
   });
 
-  it("updates live specialist runtime while the run remains active", async () => {
+  it("updates live agent runtime while the run remains active", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:10.000Z"));
     chatApiMocks.sessions = [sessionMeta()];
@@ -414,7 +414,7 @@ describe("ChatView", () => {
     value: string,
   ) {
     const teamSelect = (await findByLabelText(
-      "Specialist team",
+      "Agent team",
     )) as HTMLSelectElement;
     await waitFor(() => {
       expect(
@@ -482,7 +482,7 @@ describe("ChatView", () => {
     });
   });
 
-  it("routes by leading @specialist tag and strips it from provider prompt", async () => {
+  it("routes by leading @agent tag and strips it from provider prompt", async () => {
     const { findByLabelText } = renderChatView();
 
     const input = await findComposer();
@@ -499,14 +499,14 @@ describe("ChatView", () => {
       expect(chatApiMocks.startChatRun).toHaveBeenCalled();
     });
     const args = chatApiMocks.startChatRun.mock.calls.at(-1)?.[0];
-    expect(args?.specialist).toBe("orchestrator-max");
+    expect(args?.agent).toBe("orchestrator-max");
     expect(args?.projectId).toBe("proj-1");
     expect(args?.prompt).toBe("write a haiku");
     await waitFor(() => {
       expect(chatApiMocks.updateChatSessionActiveTarget).toHaveBeenCalledWith(
         "session-1",
         {
-          activeSpecialist: "orchestrator-max",
+          activeAgent: "orchestrator-max",
           activeTeam: "",
         },
       );
@@ -528,15 +528,15 @@ describe("ChatView", () => {
     });
     const args = chatApiMocks.startChatRun.mock.calls.at(-1)?.[0];
     expect(args?.teamName).toBe("ops");
-    expect(args?.specialist).toBeUndefined();
+    expect(args?.agent).toBeUndefined();
     expect(args?.prompt).toBe("write a rollout plan");
   });
 
-  it("prefers a team when a leading mention matches a team and specialist", async () => {
+  it("prefers a team when a leading mention matches a team and agent", async () => {
     configureOpsTeam();
-    chatApiMocks.specialists = [
-      ...chatApiMocks.specialists,
-      { name: "ops", model: "gpt-specialist", paused: false },
+    chatApiMocks.agents = [
+      ...chatApiMocks.agents,
+      { name: "ops", model: "gpt-agent", paused: false },
     ];
     const { findByLabelText } = renderChatView();
 
@@ -551,7 +551,7 @@ describe("ChatView", () => {
     });
     const args = chatApiMocks.startChatRun.mock.calls.at(-1)?.[0];
     expect(args?.teamName).toBe("ops");
-    expect(args?.specialist).toBeUndefined();
+    expect(args?.agent).toBeUndefined();
     expect(args?.prompt).toBe("inspect the incident");
   });
 
@@ -572,12 +572,12 @@ describe("ChatView", () => {
     });
     let args = chatApiMocks.startChatRun.mock.calls.at(-1)?.[0];
     expect(args?.teamName).toBe("ops");
-    expect(args?.specialist).toBeUndefined();
+    expect(args?.agent).toBeUndefined();
     await waitFor(() => {
       expect(chatApiMocks.updateChatSessionActiveTarget).toHaveBeenCalledWith(
         "session-1",
         {
-          activeSpecialist: "orchestrator",
+          activeAgent: "orchestrator",
           activeTeam: "ops",
         },
       );
@@ -592,7 +592,7 @@ describe("ChatView", () => {
     });
     args = chatApiMocks.startChatRun.mock.calls.at(-1)?.[0];
     expect(args?.teamName).toBeUndefined();
-    expect(args?.specialist).toBeUndefined();
+    expect(args?.agent).toBeUndefined();
   });
 
   it("shows the selected team orchestrator instead of the default orchestrator participant", async () => {
@@ -672,8 +672,8 @@ describe("ChatView", () => {
     });
   });
 
-  it("hydrates the prompt placeholder from the persisted active specialist", async () => {
-    chatApiMocks.sessions = [sessionMeta({ activeSpecialist: "ops" })];
+  it("hydrates the prompt placeholder from the persisted active agent", async () => {
+    chatApiMocks.sessions = [sessionMeta({ activeAgent: "ops" })];
     const { findByPlaceholderText } = renderChatView();
 
     await findByPlaceholderText("Message ops...");

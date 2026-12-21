@@ -29,7 +29,7 @@ own window, its controls and a redacted log. `-artifacts` keeps these files.
 The model scenario verifies the loopback fixture in Settings, sends one
 synthetic chat, reopens the profile, schedules a disconnect and checks that
 the next launch returns to setup. The navigation scenario checks storage,
-diagnostics, execution policy, browser restrictions, projects, specialists,
+diagnostics, execution policy, browser restrictions, projects, agents,
 Pulse, Flow and Beliefs. It must generate no inference traffic. It does not pair a
 browser, authorize a site, mount a folder or execute a scheduled task.
 
@@ -106,7 +106,7 @@ Password fields never report their value.
 
 The native test build ignores external backend overrides and never writes a
 discovery record. The editor fixture requests an `ask_agent` call, observes
-the specialist's model request and checks for its tool result in the next
+the agent's model request and checks for its tool result in the next
 parent request. The UI must display the final reply while the discovery file
 is still absent. Run `go test -run TestPrivateBridge ./tests/desktop` for the
 same provider exchange with the asset proxy and backend in a disposable

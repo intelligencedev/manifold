@@ -38,26 +38,26 @@ func fakeDeps(members *[]string) Deps {
 		return nil
 	}
 	record := func(verb string) func(context.Context, int64, string, string) error {
-		return func(_ context.Context, _ int64, team, specialist string) error {
+		return func(_ context.Context, _ int64, team, agent string) error {
 			if members != nil {
-				*members = append(*members, verb+" "+team+"/"+specialist)
+				*members = append(*members, verb+" "+team+"/"+agent)
 			}
 			return fail(team)
 		}
 	}
 	return Deps{
 		Authorize: func(http.ResponseWriter, *http.Request) (int64, bool) { return 3, true },
-		List: func(_ context.Context, userID int64) ([]persistence.SpecialistTeam, error) {
-			return []persistence.SpecialistTeam{{UserID: userID, Name: "ops"}}, nil
+		List: func(_ context.Context, userID int64) ([]persistence.AgentTeam, error) {
+			return []persistence.AgentTeam{{UserID: userID, Name: "ops"}}, nil
 		},
-		Create: func(_ context.Context, userID int64, team persistence.SpecialistTeam) (persistence.SpecialistTeam, error) {
+		Create: func(_ context.Context, userID int64, team persistence.AgentTeam) (persistence.AgentTeam, error) {
 			team.UserID = userID
 			return team, fail(team.Name)
 		},
-		Get: func(_ context.Context, userID int64, name string) (persistence.SpecialistTeam, bool, error) {
-			return persistence.SpecialistTeam{UserID: userID, Name: name}, name != "missing", nil
+		Get: func(_ context.Context, userID int64, name string) (persistence.AgentTeam, bool, error) {
+			return persistence.AgentTeam{UserID: userID, Name: name}, name != "missing", nil
 		},
-		Update: func(_ context.Context, userID int64, name string, team persistence.SpecialistTeam) (persistence.SpecialistTeam, error) {
+		Update: func(_ context.Context, userID int64, name string, team persistence.AgentTeam) (persistence.AgentTeam, error) {
 			team.UserID, team.Name = userID, name
 			return team, fail(name)
 		},
@@ -100,7 +100,7 @@ func TestHandlers(t *testing.T) {
 		{"remove member", http.MethodDelete, "/api/teams/ops/members/alpha", "", http.StatusNoContent, "", ""},
 		{"member of a missing team", http.MethodPut, "/api/teams/missing/members/alpha", "", http.StatusNotFound, plain, "404 page not found\n"},
 		{"member write failing hides the cause", http.MethodDelete, "/api/teams/refused/members/alpha", "", http.StatusInternalServerError, plain, "internal server error\n"},
-		{"member without a specialist", http.MethodPut, "/api/teams/ops/members/ ", "", http.StatusNotFound, plain, "404 page not found\n"},
+		{"member without a agent", http.MethodPut, "/api/teams/ops/members/ ", "", http.StatusNotFound, plain, "404 page not found\n"},
 		{"member GET", http.MethodGet, "/api/teams/ops/members/alpha", "", http.StatusMethodNotAllowed, plain, "method not allowed\n"},
 	}
 	for _, test := range tests {

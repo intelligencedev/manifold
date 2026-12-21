@@ -17,7 +17,7 @@ type LLMDistillerConfig struct {
 	LLM   llm.Provider
 	Model string
 	// SystemPrompt overrides the built-in distiller system text when non-empty.
-	// Memory-configured instructions take precedence over specialist system text.
+	// Memory-configured instructions take precedence over agent system text.
 	SystemPrompt           string
 	MaxCandidates          int
 	MinCandidateConfidence float64

@@ -67,7 +67,7 @@ type CompactSessionResult struct {
 
 // SummaryPolicy describes the resolved budgeting inputs for a single target
 // dispatch. The target context window tracks the active orchestrator/
-// specialist/team model, while the plain-text summary context window tracks the
+// agent/team model, while the plain-text summary context window tracks the
 // dedicated summary model used for plain fallback summaries.
 type SummaryPolicy struct {
 	TargetContextWindowTokens    int

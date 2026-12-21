@@ -6,7 +6,7 @@ const routedViews = [
   "/chat",
   "/overview",
   "/projects",
-  "/specialists",
+  "/agents",
   "/realtime",
   "/pulse",
   "/playground/prompts",

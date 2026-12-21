@@ -153,7 +153,7 @@ func TestChromeLinkVerifyRefusesWithoutAuthority(t *testing.T) {
 	}
 }
 
-func TestBindSpecialistTurnOnlyForDirectSpecialists(t *testing.T) {
+func TestBindAgentTurnOnlyForDirectAgents(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		agent string
@@ -174,7 +174,7 @@ func TestBindSpecialistTurnOnlyForDirectSpecialists(t *testing.T) {
 			c := &Chrome{link: link}
 
 			ctx, end := StartTurn(t.Context(), 7, "A", "project", tc.agent)
-			c.BindSpecialistTurn(ctx)
+			c.BindAgentTurn(ctx)
 			tr := ctx.Value(runKey{}).(*turn)
 			if !tc.bind {
 				assert.Empty(t, grant.run)
@@ -187,7 +187,7 @@ func TestBindSpecialistTurnOnlyForDirectSpecialists(t *testing.T) {
 
 			// A second direct turn cannot take a grant that is in use.
 			other, endOther := StartTurn(t.Context(), 7, "A", "project", tc.agent)
-			c.BindSpecialistTurn(other)
+			c.BindAgentTurn(other)
 			assert.False(t, other.Value(runKey{}).(*turn).directChrome)
 			endOther()
 
@@ -196,13 +196,13 @@ func TestBindSpecialistTurnOnlyForDirectSpecialists(t *testing.T) {
 		})
 	}
 
-	// A specialist in another project never binds the chat's grant.
+	// A agent in another project never binds the chat's grant.
 	k := session{7, "A"}
 	grant := &permission{origin: "https://shop.test", project: "project"}
 	link := &chromeLink{site: grant.origin, done: make(chan struct{})}
 	link.chat = &Chat{svc: &Service{driver: link}, active: map[session]*permission{k: grant}}
 	ctx, end := StartTurn(t.Context(), 7, "A", "elsewhere", "researcher")
 	defer end()
-	(&Chrome{link: link}).BindSpecialistTurn(ctx)
+	(&Chrome{link: link}).BindAgentTurn(ctx)
 	assert.Empty(t, grant.run)
 }

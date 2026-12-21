@@ -68,11 +68,11 @@ browser:
 auth:
   enabled: true
   clientSecret: fixture-auth-secret
-specialists:
+agents:
   - name: fixture-helper
-    description: Synthetic specialist
+    description: Synthetic agent
     model: fixture/model-b
-    apiKey: fixture-specialist-key
+    apiKey: fixture-agent-key
 routes:
   - name: fixture-helper
     contains: [fixture]

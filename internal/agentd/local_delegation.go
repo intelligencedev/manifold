@@ -14,7 +14,7 @@ import (
 	agenttools "manifold/internal/tools/agents"
 )
 
-// localDelegation serves direct specialist and workflow registry dispatch.
+// localDelegation serves direct agent and workflow registry dispatch.
 // Chat and its composites already delegate inside the current engine.
 type localDelegation struct {
 	engine func() *agent.Engine

@@ -131,7 +131,7 @@ func (a *app) saveDesktopSummary(w http.ResponseWriter, r *http.Request, raw map
 		writeError(w, 400, errSetupInvalid)
 		return
 	}
-	if a.mgr != nil && (a.mgr.Chat == nil || a.mgr.SpecialistActivity == nil || a.mgr.LLMRequests == nil) {
+	if a.mgr != nil && (a.mgr.Chat == nil || a.mgr.AgentActivity == nil || a.mgr.LLMRequests == nil) {
 		writeError(w, 500, errSetupSave)
 		return
 	}

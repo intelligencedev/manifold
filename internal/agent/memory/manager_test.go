@@ -223,11 +223,11 @@ func (s *stubChatStore) SetSessionMemorySettings(ctx context.Context, userID *in
 	return persistence.ChatSession{}, nil
 }
 
-func (s *stubChatStore) SetSessionActiveTarget(ctx context.Context, userID *int64, id string, activeSpecialist string, activeTeam string) (persistence.ChatSession, error) {
+func (s *stubChatStore) SetSessionActiveTarget(ctx context.Context, userID *int64, id string, activeAgent string, activeTeam string) (persistence.ChatSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if sess, ok := s.sessions[id]; ok {
-		sess.ActiveSpecialist = strings.TrimSpace(activeSpecialist)
+		sess.ActiveAgent = strings.TrimSpace(activeAgent)
 		sess.ActiveTeam = strings.TrimSpace(activeTeam)
 		return *sess, nil
 	}

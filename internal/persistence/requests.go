@@ -17,7 +17,7 @@ type LLMRequest struct {
 	ParentUserMessageID string          `json:"parentUserMessageId,omitempty"`
 	CallID              string          `json:"callId,omitempty"`
 	ParentCallID        string          `json:"parentCallId,omitempty"`
-	SpecialistID        string          `json:"specialistId,omitempty"`
+	AgentID             string          `json:"agentId,omitempty"`
 	Provider            string          `json:"provider,omitempty"`
 	Model               string          `json:"model"`
 	InputTokens         int             `json:"inputTokens,omitempty"`

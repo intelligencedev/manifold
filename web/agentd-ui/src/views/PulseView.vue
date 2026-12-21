@@ -634,12 +634,12 @@ async function doDelete(id: string) {
                 Receiver
                 <span
                   class="font-normal normal-case tracking-normal text-faint-foreground"
-                  >Specialist that runs this task (optional)</span
+                  >Agent that runs this task (optional)</span
                 >
                 <input
                   v-model="draft.routeTarget"
                   type="text"
-                  placeholder="specialist slug"
+                  placeholder="agent slug"
                   class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
                 />
               </label>
@@ -1101,13 +1101,13 @@ async function doDelete(id: string) {
                 Receiver
                 <span
                   class="font-normal normal-case tracking-normal text-faint-foreground"
-                  >Specialist that runs this task. Where its output goes is up
+                  >Agent that runs this task. Where its output goes is up
                   to the prompt.</span
                 >
                 <input
                   v-model="editDraft.routeTarget"
                   type="text"
-                  placeholder="specialist slug"
+                  placeholder="agent slug"
                   class="rounded-lg border border-border/60 bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-faint-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/40"
                 />
               </label>

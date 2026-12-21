@@ -11,9 +11,9 @@ import (
 
 	"manifold/internal/agent"
 	chatpkg "manifold/internal/agentd/chat"
+	"manifold/internal/agents"
 	"manifold/internal/config"
 	"manifold/internal/persistence"
-	"manifold/internal/specialists"
 	"manifold/internal/tools"
 )
 
@@ -23,14 +23,14 @@ func (events *teamTraceLog) Trace(event agent.AgentTrace) { *events = append(*ev
 
 func teamForRun(t *testing.T) *app {
 	t.Helper()
-	a := newSpecialistTeamTestApp()
+	a := newAgentTeamTestApp()
 	a.cfg.LLMClient = config.LLMClientConfig{Provider: "local", OpenAI: config.OpenAIConfig{Model: "fixture", BaseURL: "http://127.0.0.1:1/v1"}}
 	a.cfg.MaxSteps = 3
 	for _, name := range []string{"lead", "member", "outside_fixture_z49"} {
-		_, err := a.specStore.Upsert(t.Context(), systemUserID, persistence.Specialist{Name: name, Provider: "local", Model: "fixture"})
+		_, err := a.specStore.Upsert(t.Context(), systemUserID, persistence.Agent{Name: name, Provider: "local", Model: "fixture"})
 		require.NoError(t, err)
 	}
-	_, err := a.createTeamForUser(t.Context(), systemUserID, persistence.SpecialistTeam{Name: "ops", OrchestratorName: "lead", Members: []string{"lead", "member"}})
+	_, err := a.createTeamForUser(t.Context(), systemUserID, persistence.AgentTeam{Name: "ops", OrchestratorName: "lead", Members: []string{"lead", "member"}})
 	require.NoError(t, err)
 	return a
 }
@@ -40,7 +40,7 @@ func TestDelegationNeedsLiveRegistry(t *testing.T) {
 	a := teamForRun(t)
 	a.specRegistry = nil
 	ctx := t.Context()
-	for _, build := range []func(context.Context, chatpkg.BuildRequest) chatpkg.BuildResult{a.chatDeps().BuildTeam, a.chatDeps().BuildSpecialist} {
+	for _, build := range []func(context.Context, chatpkg.BuildRequest) chatpkg.BuildResult{a.chatDeps().BuildTeam, a.chatDeps().BuildAgent} {
 		result := build(ctx, chatpkg.BuildRequest{Name: "ops", Owner: systemUserID})
 		require.ErrorContains(t, result.Err, "registry unavailable")
 		require.Equal(t, http.StatusInternalServerError, result.StatusCode)
@@ -64,7 +64,7 @@ func TestRunTeamUsesOnlyConfiguredMembers(t *testing.T) {
 	})
 	list, err := a.specStore.List(t.Context(), systemUserID)
 	require.NoError(t, err)
-	a.specRegistry = specialists.NewRegistry(a.cfg.LLMClient, specialists.ConfigsFromStore(list), a.httpClient, tools.NewRegistry())
+	a.specRegistry = agents.NewRegistry(a.cfg.LLMClient, agents.ConfigsFromStore(list), a.httpClient, tools.NewRegistry())
 	for _, tc := range []struct {
 		team, prompt string
 		user         int64

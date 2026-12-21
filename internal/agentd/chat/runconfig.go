@@ -40,7 +40,7 @@ func HarnessRunConfig(cfg config.HarnessConfig) harness.RunConfig {
 	}
 }
 
-// HarnessOverrideConfig copies a specialist override and fills its defaults.
+// HarnessOverrideConfig copies a agent override and fills its defaults.
 // A nil override keeps the base settings.
 func HarnessOverrideConfig(base config.HarnessConfig, override *config.HarnessConfig) config.HarnessConfig {
 	if override == nil {

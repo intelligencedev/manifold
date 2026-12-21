@@ -207,7 +207,7 @@ func applicationMenu(emit desktop.EventEmitter, show, quit func()) *application.
 	goMenu := menu.AddSubmenu("Go")
 	add(goMenu, "Chat", "CmdOrCtrl+1", navigateEvent, "/chat")
 	add(goMenu, "Projects", "CmdOrCtrl+2", navigateEvent, "/projects")
-	add(goMenu, "Specialists", "CmdOrCtrl+3", navigateEvent, "/specialists")
+	add(goMenu, "Agents", "CmdOrCtrl+3", navigateEvent, "/agents")
 	add(goMenu, "Pulse", "CmdOrCtrl+4", navigateEvent, "/pulse")
 	goMenu.AddSeparator()
 	add(goMenu, "Settings…", "CmdOrCtrl+,", navigateEvent, "/settings")

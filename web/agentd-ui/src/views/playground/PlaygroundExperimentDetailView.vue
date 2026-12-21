@@ -643,8 +643,8 @@ function asPrettyJSON(value: unknown) {
 }
 
 function runnerLabel(execution?: ExecutionConfig) {
-  const name = execution?.specialistName?.trim();
-  return name ? `Specialist: ${name}` : "Direct LLM";
+  const name = execution?.agentName?.trim();
+  return name ? `Agent: ${name}` : "Direct LLM";
 }
 
 watch(runs, ensureRunSelection, { immediate: true });

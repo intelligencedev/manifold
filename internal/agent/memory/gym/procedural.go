@@ -2,7 +2,7 @@ package gym
 
 import "strings"
 
-// DispatchOutcome scores the action, independently of a specialist's prose.
+// DispatchOutcome scores the action, independently of a agent's prose.
 type DispatchOutcome struct {
 	Success bool
 	Harmful bool

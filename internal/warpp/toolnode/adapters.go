@@ -137,7 +137,7 @@ func builtinAdapters() []Adapter {
 			NodeType: "tool.agent_call", Tool: "agent_call",
 			Manifest: warpp.Manifest{
 				Type: "tool.agent_call", Title: "Agent Call", Category: "tool",
-				Description: "Delegate a prompt to a specialist agent.",
+				Description: "Delegate a prompt to a agent agent.",
 				Inputs:      []warpp.PortSpec{in("prompt", "text", true, nil, "Prompt for the agent.")},
 				Outputs:     []warpp.PortSpec{out("text", "text"), rawOut},
 			},

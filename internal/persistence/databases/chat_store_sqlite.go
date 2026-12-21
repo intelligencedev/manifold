@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
 	evolving_memory_enabled BOOLEAN NOT NULL DEFAULT FALSE,
 	belief_memory_enabled BOOLEAN NOT NULL DEFAULT FALSE,
 	zero_mem_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-	active_specialist TEXT NOT NULL DEFAULT '',
+	active_agent TEXT NOT NULL DEFAULT '',
 	active_team TEXT NOT NULL DEFAULT '',
 	pinned BOOLEAN NOT NULL DEFAULT FALSE
 );
@@ -64,7 +64,7 @@ CREATE INDEX IF NOT EXISTS chat_sessions_user_created_idx ON chat_sessions(user_
 	if err := ensureSQLiteColumn(ctx, s.db, "chat_messages", "duration_ms", "INTEGER NULL"); err != nil {
 		return err
 	}
-	if err := ensureSQLiteColumn(ctx, s.db, "chat_sessions", "active_specialist", "TEXT NOT NULL DEFAULT ''"); err != nil {
+	if err := ensureSQLiteColumn(ctx, s.db, "chat_sessions", "active_agent", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
 	if err := ensureSQLiteColumn(ctx, s.db, "chat_sessions", "active_team", "TEXT NOT NULL DEFAULT ''"); err != nil {

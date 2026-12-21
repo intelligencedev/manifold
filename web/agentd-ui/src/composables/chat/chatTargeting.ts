@@ -2,12 +2,12 @@ import { computed, nextTick, ref, watch } from "vue";
 import type { Ref } from "vue";
 import type { ChatSessionMeta } from "@/types/chat";
 import type { DropdownOption } from "@/types/dropdown";
-import type { Specialist, SpecialistTeam } from "@/api/client";
+import type { Agent, AgentTeam } from "@/api/client";
 
 type RefValue<T> = Ref<T>;
 
 type ActiveChatTarget = {
-  specialist: string;
+  agent: string;
   team: string;
 };
 
@@ -20,7 +20,7 @@ export type Participant = {
   id: string;
   name: string;
   model: string;
-  kind: "specialist" | "team_orchestrator";
+  kind: "agent" | "team_orchestrator";
   routeName: string;
   mentionName: string;
   teamName?: string;
@@ -31,7 +31,7 @@ export function useChatTargeting({
   sessions,
   teams,
   teamsReady,
-  specialists,
+  agents,
   draft,
   composer,
   autoSizeComposer,
@@ -40,37 +40,37 @@ export function useChatTargeting({
 }: {
   activeSessionId: RefValue<string>;
   sessions: RefValue<ChatSessionMeta[]>;
-  teams: RefValue<SpecialistTeam[]>;
+  teams: RefValue<AgentTeam[]>;
   teamsReady: RefValue<boolean>;
-  specialists: RefValue<Specialist[]>;
+  agents: RefValue<Agent[]>;
   draft: RefValue<string>;
   composer: RefValue<HTMLTextAreaElement | null>;
   autoSizeComposer: () => void;
   sessionAgentDefaults: RefValue<AgentDefaults>;
   updateSessionActiveTarget: (
     sessionId: string,
-    specialist: string,
+    agent: string,
     team: string,
   ) => Promise<ChatSessionMeta | null | undefined>;
 }) {
   const selectedTeamBySession = ref<Record<string, string>>({});
-  const selectedSpecialistBySession = ref<Record<string, string>>({});
+  const selectedAgentBySession = ref<Record<string, string>>({});
   const mentionQuery = ref("");
   const mentionTokenStart = ref<number | null>(null);
   const mentionTokenEnd = ref<number | null>(null);
   const mentionActiveIndex = ref(0);
 
-  const specialistsByName = computed(() => {
-    const map = new Map<string, Specialist>();
-    specialists.value.forEach((specialist) => {
-      const key = specialist.name?.trim().toLowerCase();
-      if (key) map.set(key, specialist);
+  const agentsByName = computed(() => {
+    const map = new Map<string, Agent>();
+    agents.value.forEach((agent) => {
+      const key = agent.name?.trim().toLowerCase();
+      if (key) map.set(key, agent);
     });
     return map;
   });
 
   const teamsByName = computed(() => {
-    const map = new Map<string, SpecialistTeam>();
+    const map = new Map<string, AgentTeam>();
     teams.value.forEach((team) => {
       const key = team.name?.trim().toLowerCase();
       if (key) map.set(key, team);
@@ -96,7 +96,7 @@ export function useChatTargeting({
     return Object.prototype.hasOwnProperty.call(map, sessionId);
   }
 
-  function normalizeSpecialistTarget(value?: string | null) {
+  function normalizeAgentTarget(value?: string | null) {
     return (value || "orchestrator").trim() || "orchestrator";
   }
 
@@ -108,9 +108,9 @@ export function useChatTargeting({
     return sessions.value.find((session) => session.id === sessionId) || null;
   }
 
-  function persistedSpecialistForSession(sessionId: string) {
-    return normalizeSpecialistTarget(
-      sessionMetaForId(sessionId)?.activeSpecialist,
+  function persistedAgentForSession(sessionId: string) {
+    return normalizeAgentTarget(
+      sessionMetaForId(sessionId)?.activeAgent,
     );
   }
 
@@ -120,23 +120,23 @@ export function useChatTargeting({
 
   function persistedTargetForSession(sessionId: string): ActiveChatTarget {
     return {
-      specialist: persistedSpecialistForSession(sessionId),
+      agent: persistedAgentForSession(sessionId),
       team: persistedTeamForSession(sessionId),
     };
   }
 
   function targetEquals(a: ActiveChatTarget, b: ActiveChatTarget) {
-    return a.specialist === b.specialist && a.team === b.team;
+    return a.agent === b.agent && a.team === b.team;
   }
 
-  function setSelectedSpecialistOverride(
+  function setSelectedAgentOverride(
     sessionId: string,
-    specialist: string | null,
+    agent: string | null,
   ) {
-    const next = { ...selectedSpecialistBySession.value };
-    if (specialist === null) delete next[sessionId];
-    else next[sessionId] = normalizeSpecialistTarget(specialist);
-    selectedSpecialistBySession.value = next;
+    const next = { ...selectedAgentBySession.value };
+    if (agent === null) delete next[sessionId];
+    else next[sessionId] = normalizeAgentTarget(agent);
+    selectedAgentBySession.value = next;
   }
 
   function setSelectedTeamOverride(sessionId: string, team: string | null) {
@@ -148,30 +148,30 @@ export function useChatTargeting({
 
   function currentTargetForSession(sessionId: string): ActiveChatTarget {
     return {
-      specialist: hasSessionOverride(
-        selectedSpecialistBySession.value,
+      agent: hasSessionOverride(
+        selectedAgentBySession.value,
         sessionId,
       )
-        ? normalizeSpecialistTarget(
-            selectedSpecialistBySession.value[sessionId],
+        ? normalizeAgentTarget(
+            selectedAgentBySession.value[sessionId],
           )
-        : persistedSpecialistForSession(sessionId),
+        : persistedAgentForSession(sessionId),
       team: hasSessionOverride(selectedTeamBySession.value, sessionId)
         ? normalizeTeamTarget(selectedTeamBySession.value[sessionId])
         : persistedTeamForSession(sessionId),
     };
   }
 
-  const selectedSpecialist = computed({
+  const selectedAgent = computed({
     get: () => {
       const sessionId = activeSessionId.value;
       if (!sessionId) return "orchestrator";
-      return currentTargetForSession(sessionId).specialist;
+      return currentTargetForSession(sessionId).agent;
     },
     set: (value: string) => {
       const sessionId = activeSessionId.value;
       if (!sessionId) return;
-      setSelectedSpecialistOverride(sessionId, value);
+      setSelectedAgentOverride(sessionId, value);
     },
   });
 
@@ -211,47 +211,47 @@ export function useChatTargeting({
     mentionActiveIndex.value = 0;
   }
 
-  function teamOrchestratorName(team: SpecialistTeam) {
+  function teamOrchestratorName(team: AgentTeam) {
     return (team.orchestratorName || "").trim();
   }
 
-  function teamOrchestratorDisplayName(team: SpecialistTeam) {
+  function teamOrchestratorDisplayName(team: AgentTeam) {
     const orchestrator = teamOrchestratorName(team);
     if (orchestrator) return orchestrator;
     const trimmed = (team.name || "").trim();
     return trimmed ? `${trimmed} orchestrator` : "Team orchestrator";
   }
 
-  function teamOrchestratorModel(team: SpecialistTeam) {
+  function teamOrchestratorModel(team: AgentTeam) {
     const orchestrator = teamOrchestratorName(team);
     if (orchestrator) {
       return (
         (
-          specialistsByName.value.get(orchestrator.toLowerCase())?.model || ""
+          agentsByName.value.get(orchestrator.toLowerCase())?.model || ""
         ).trim() || ""
       );
     }
     return sessionAgentDefaults.value.model || "";
   }
 
-  function specialistParticipant(
+  function agentParticipant(
     name: string,
     model?: string,
   ): Participant | null {
     const trimmed = (name || "").trim();
     if (!trimmed) return null;
     return {
-      id: `specialist:${trimmed.toLowerCase()}`,
+      id: `agent:${trimmed.toLowerCase()}`,
       name: trimmed,
       model: (model || "").trim(),
-      kind: "specialist",
+      kind: "agent",
       routeName: trimmed,
       mentionName: trimmed,
     };
   }
 
   function teamOrchestratorParticipant(
-    team: SpecialistTeam,
+    team: AgentTeam,
   ): Participant | null {
     const name = (team.name || "").trim();
     if (!name) return null;
@@ -294,12 +294,12 @@ export function useChatTargeting({
       for (const name of members) {
         if (name.toLowerCase() === "orchestrator") continue;
         if (orchestrator && name.toLowerCase() === orchestrator) continue;
-        const specialist = specialistsByName.value.get(name.toLowerCase());
-        if (specialist?.paused) continue;
+        const agent = agentsByName.value.get(name.toLowerCase());
+        if (agent?.paused) continue;
         add(
-          specialistParticipant(
-            specialist?.name || name,
-            specialist?.model || "",
+          agentParticipant(
+            agent?.name || name,
+            agent?.model || "",
           ),
         );
       }
@@ -307,28 +307,28 @@ export function useChatTargeting({
     }
 
     const orchestratorModel =
-      specialistsByName.value.get("orchestrator")?.model?.trim() ||
+      agentsByName.value.get("orchestrator")?.model?.trim() ||
       sessionAgentDefaults.value.model ||
       "";
-    const orchestratorSpecialist = specialistsByName.value.get("orchestrator");
-    if (!orchestratorSpecialist?.paused) {
-      add(specialistParticipant("orchestrator", orchestratorModel));
+    const orchestratorAgent = agentsByName.value.get("orchestrator");
+    if (!orchestratorAgent?.paused) {
+      add(agentParticipant("orchestrator", orchestratorModel));
     }
-    const extras = specialists.value
-      .filter((specialist) => !specialist.paused)
-      .map((specialist) => ({
-        name: (specialist.name || "").trim(),
-        model: (specialist.model || "").trim(),
+    const extras = agents.value
+      .filter((agent) => !agent.paused)
+      .map((agent) => ({
+        name: (agent.name || "").trim(),
+        model: (agent.model || "").trim(),
       }))
       .filter(
-        (specialist) =>
-          specialist.name && specialist.name.toLowerCase() !== "orchestrator",
+        (agent) =>
+          agent.name && agent.name.toLowerCase() !== "orchestrator",
       )
       .sort((a, b) =>
         a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
       );
-    extras.forEach((specialist) =>
-      add(specialistParticipant(specialist.name, specialist.model)),
+    extras.forEach((agent) =>
+      add(agentParticipant(agent.name, agent.model)),
     );
     return dedupeParticipants(list);
   });
@@ -370,12 +370,12 @@ export function useChatTargeting({
       .map((team) => (team.name || "").trim())
       .filter(Boolean)
       .map((name) => ({ kind: "team" as const, name }));
-    const specialistTargets = specialists.value
-      .filter((specialist) => !specialist.paused)
-      .map((specialist) => (specialist.name || "").trim())
+    const agentTargets = agents.value
+      .filter((agent) => !agent.paused)
+      .map((agent) => (agent.name || "").trim())
       .filter(Boolean)
-      .map((name) => ({ kind: "specialist" as const, name }));
-    return [...teamTargets, ...specialistTargets];
+      .map((name) => ({ kind: "agent" as const, name }));
+    return [...teamTargets, ...agentTargets];
   });
 
   function updateMentionState() {
@@ -429,9 +429,9 @@ export function useChatTargeting({
 
     if (participant.kind === "team_orchestrator") {
       selectedTeam.value = participant.teamName || participant.mentionName;
-      selectedSpecialist.value = "orchestrator";
+      selectedAgent.value = "orchestrator";
     } else {
-      selectedSpecialist.value = participant.routeName || participant.name;
+      selectedAgent.value = participant.routeName || participant.name;
     }
 
     draft.value = `${before}${insert}${after}`;
@@ -454,7 +454,7 @@ export function useChatTargeting({
     try {
       const updated = await updateSessionActiveTarget(
         sessionId,
-        target.specialist,
+        target.agent,
         target.team,
       );
       const latest = currentTargetForSession(sessionId);
@@ -462,13 +462,13 @@ export function useChatTargeting({
         targetEquals(latest, target) &&
         targetEquals(
           {
-            specialist: normalizeSpecialistTarget(updated?.activeSpecialist),
+            agent: normalizeAgentTarget(updated?.activeAgent),
             team: normalizeTeamTarget(updated?.activeTeam),
           },
           target,
         )
       ) {
-        setSelectedSpecialistOverride(sessionId, null);
+        setSelectedAgentOverride(sessionId, null);
         setSelectedTeamOverride(sessionId, null);
       }
     } catch (error) {
@@ -477,7 +477,7 @@ export function useChatTargeting({
   }
 
   function resolveAgentContext() {
-    const selected = (selectedSpecialist.value || "orchestrator").trim();
+    const selected = (selectedAgent.value || "orchestrator").trim();
     const fallback = sessionAgentDefaults.value;
     const team = selectedTeamConfig.value;
     const agentName =
@@ -488,9 +488,9 @@ export function useChatTargeting({
       team && selected.toLowerCase() === "orchestrator"
         ? teamOrchestratorModel(team)
         : "";
-    const specialist = specialistsByName.value.get(agentName.toLowerCase());
+    const agent = agentsByName.value.get(agentName.toLowerCase());
     const agentModel =
-      teamModel || (specialist?.model || "").trim() || fallback.model || "";
+      teamModel || (agent?.model || "").trim() || fallback.model || "";
     return { agentName, agentModel };
   }
 
@@ -508,24 +508,24 @@ export function useChatTargeting({
   });
 
   watch(
-    [selectedTeam, selectedSpecialist, selectedTeamMembers, teamsReady],
+    [selectedTeam, selectedAgent, selectedTeamMembers, teamsReady],
     () => {
       if (!teamsReady.value) return;
       if (!selectedTeam.value) return;
-      const selected = (selectedSpecialist.value || "").trim();
+      const selected = (selectedAgent.value || "").trim();
       if (!selected || selected.toLowerCase() === "orchestrator") return;
       if (!selectedTeamMembers.value.has(selected.toLowerCase())) {
-        selectedSpecialist.value = "orchestrator";
+        selectedAgent.value = "orchestrator";
       }
     },
   );
 
   watch(
-    [activeSessionId, selectedTeam, selectedSpecialist],
-    ([sessionId, team, specialist], [previousSessionId]) => {
+    [activeSessionId, selectedTeam, selectedAgent],
+    ([sessionId, team, agent], [previousSessionId]) => {
       if (!sessionId || sessionId !== previousSessionId) return;
       const nextTarget: ActiveChatTarget = {
-        specialist: normalizeSpecialistTarget(specialist),
+        agent: normalizeAgentTarget(agent),
         team: normalizeTeamTarget(team),
       };
       const persistedTarget = persistedTargetForSession(sessionId);
@@ -540,18 +540,18 @@ export function useChatTargeting({
     (next) => {
       const keep = new Set(next.map((session) => session.id));
 
-      const specialistCurrent = selectedSpecialistBySession.value;
-      let specialistChanged = false;
-      const specialistPruned: Record<string, string> = {};
-      for (const [id, value] of Object.entries(specialistCurrent)) {
+      const agentCurrent = selectedAgentBySession.value;
+      let agentChanged = false;
+      const agentPruned: Record<string, string> = {};
+      for (const [id, value] of Object.entries(agentCurrent)) {
         if (keep.has(id)) {
-          specialistPruned[id] = value;
+          agentPruned[id] = value;
         } else {
-          specialistChanged = true;
+          agentChanged = true;
         }
       }
-      if (specialistChanged) {
-        selectedSpecialistBySession.value = specialistPruned;
+      if (agentChanged) {
+        selectedAgentBySession.value = agentPruned;
       }
 
       const teamCurrent = selectedTeamBySession.value;
@@ -574,7 +574,7 @@ export function useChatTargeting({
   return {
     teamOptions,
     teamsByName,
-    selectedSpecialist,
+    selectedAgent,
     selectedTeam,
     selectedTeamConfig,
     mentionMenuOpen,

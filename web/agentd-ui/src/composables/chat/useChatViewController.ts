@@ -2,7 +2,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { ComponentPublicInstance } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { useRoute } from "vue-router";
-import { fetchAgentdSettings, listTeams, listSpecialists } from "@/api/client";
+import { fetchAgentdSettings, listTeams, listAgents } from "@/api/client";
 import { fetchChatMessages } from "@/api/chat";
 import { renderMarkdown } from "@/utils/markdown";
 import { useChatStore } from "@/stores/chat";
@@ -137,10 +137,10 @@ export function useChatViewController() {
   const renderMode = ref<"markdown" | "html">("markdown");
   const imagePrompt = ref(false);
 
-  // --- Specialists / Teams queries ---
-  const { data: specialistsData } = useQuery({
-    queryKey: ["specialists"],
-    queryFn: listSpecialists,
+  // --- Agents / Teams queries ---
+  const { data: agentsData } = useQuery({
+    queryKey: ["agents"],
+    queryFn: listAgents,
     staleTime: 5_000,
   });
   const { data: teamsData } = useQuery({
@@ -148,7 +148,7 @@ export function useChatViewController() {
     queryFn: listTeams,
     staleTime: 5_000,
   });
-  const specialists = computed(() => specialistsData?.value || []);
+  const agents = computed(() => agentsData?.value || []);
   const teams = computed(() => teamsData?.value || []);
   const teamsReady = computed(() => Boolean(teamsData?.value));
 
@@ -228,13 +228,13 @@ export function useChatViewController() {
     sessions,
     teams,
     teamsReady,
-    specialists,
+    agents,
     draft,
     composer,
     autoSizeComposer: () => composerActions.autoSizeComposer(),
     sessionAgentDefaults,
-    updateSessionActiveTarget: (sessionId, specialist, team) =>
-      chat.updateSessionActiveTarget(sessionId, specialist, team),
+    updateSessionActiveTarget: (sessionId, agent, team) =>
+      chat.updateSessionActiveTarget(sessionId, agent, team),
   });
 
   // --- Composer (needs targeting, so we create it after targeting) ---
@@ -259,7 +259,7 @@ export function useChatViewController() {
     responseTimers,
     resolveAgentContext: targeting.resolveAgentContext,
     selectedTeam: targeting.selectedTeam,
-    selectedSpecialist: targeting.selectedSpecialist,
+    selectedAgent: targeting.selectedAgent,
     chatMentionTargets: targeting.chatMentionTargets,
     autoScrollEnabled: scroll.autoScrollEnabled,
   });
@@ -346,7 +346,7 @@ export function useChatViewController() {
     isStreaming,
     activeThoughtSummaries,
     selectedTeam: targeting.selectedTeam,
-    selectedSpecialist: targeting.selectedSpecialist,
+    selectedAgent: targeting.selectedAgent,
     selectedTeamConfig: targeting.selectedTeamConfig,
     teamsByName: targeting.teamsByName,
     participantList: targeting.participantList,

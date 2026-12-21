@@ -25,7 +25,7 @@ vi.mock("@/api/clientCore", () => ({
 vi.mock("@/api/client", () => ({
   fetchAgentdSettings: vi.fn(() => new Promise(() => {})),
   fetchProviderOAuthAccounts: vi.fn().mockResolvedValue([]),
-  listSpecialistDefaults: vi.fn().mockResolvedValue({}),
+  listAgentDefaults: vi.fn().mockResolvedValue({}),
 }));
 vi.mock("@/api/secrets", () => ({
   listNamedSecrets: vi.fn().mockResolvedValue([]),

@@ -8,11 +8,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"manifold/internal/agents"
 	"manifold/internal/config"
-	"manifold/internal/specialists"
 )
 
-func TestBuildSpecialistUsesConfiguredToolOutputTokenLimit(t *testing.T) {
+func TestBuildAgentUsesConfiguredToolOutputTokenLimit(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -27,15 +27,15 @@ func TestBuildSpecialistUsesConfiguredToolOutputTokenLimit(t *testing.T) {
 			t.Parallel()
 
 			base := config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{APIKey: "k", Model: "m"}}
-			reg := specialists.NewRegistry(base, []config.SpecialistConfig{{Name: "coder"}}, http.DefaultClient, nil)
+			reg := agents.NewRegistry(base, []config.AgentConfig{{Name: "coder"}}, http.DefaultClient, nil)
 			d := Deps{
 				Cfg: &config.Config{ToolOutputTokenLimit: tt.limit},
-				SpecialistsRegistryForUser: func(context.Context, int64) (*specialists.Registry, error) {
+				AgentsRegistryForUser: func(context.Context, int64) (*agents.Registry, error) {
 					return reg, nil
 				},
 			}
 
-			build := d.BuildSpecialist(context.Background(), BuildRequest{Name: "coder"})
+			build := d.BuildAgent(context.Background(), BuildRequest{Name: "coder"})
 			require.NoError(t, build.Err)
 			require.NotNil(t, build.Engine)
 			assert.Equal(t, tt.limit, build.Engine.ToolOutputTokenLimit)

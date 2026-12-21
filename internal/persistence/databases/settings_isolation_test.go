@@ -9,20 +9,20 @@ import (
 	"manifold/internal/persistence"
 )
 
-func TestSpecialistReadIsolation(t *testing.T) {
+func TestAgentReadIsolation(t *testing.T) {
 	ctx := t.Context()
 	db := openTestSQLite(t)
-	for name, store := range map[string]persistence.SpecialistsStore{
-		"memory": NewMemorySpecialistsStore(),
-		"sqlite": NewSQLiteSpecialistsStoreWithCodec(db, testDatabaseSecretsCodec(t)),
+	for name, store := range map[string]persistence.AgentsStore{
+		"memory": NewMemoryAgentsStore(),
+		"sqlite": NewSQLiteAgentsStoreWithCodec(db, testDatabaseSecretsCodec(t)),
 	} {
 		t.Run(name, func(t *testing.T) {
-			original := persistence.Specialist{
+			original := persistence.Agent{
 				Name: "example", Provider: "openai", APIKey: "test-key",
 				AllowTools: []string{"list"}, AutoDiscover: new(false),
 				ExtraHeaders: map[string]string{"Authorization": "test-header"},
 				ExtraParams:  map[string]any{"nested": []any{"original"}, "password": "test-value"},
-				Harness:      &persistence.SpecialistHarness{TerminalTools: []string{"list"}},
+				Harness:      &persistence.AgentHarness{TerminalTools: []string{"list"}},
 			}
 			saved, err := store.Upsert(ctx, 0, original)
 			require.NoError(t, err)
@@ -40,7 +40,7 @@ func TestSpecialistReadIsolation(t *testing.T) {
 			entry, ok, err := store.GetForDisplay(ctx, 0, original.Name)
 			require.NoError(t, err)
 			require.True(t, ok)
-			for _, v := range []persistence.Specialist{all[0], entry} {
+			for _, v := range []persistence.Agent{all[0], entry} {
 				require.Equal(t, observability.RedactedValue, v.APIKey)
 				require.NotEqual(t, "test-header", v.ExtraHeaders["Authorization"])
 				require.Equal(t, observability.RedactedValue, v.ExtraParams["password"])
@@ -91,5 +91,5 @@ func TestUnkeyedStoresRefuseDeletion(t *testing.T) {
 	db := openTestSQLite(t)
 	ctx := t.Context()
 	require.Error(t, NewSQLiteMCPStore(db).Delete(ctx, 0, "remote"))
-	require.Error(t, NewSQLiteSpecialistsStore(db).Delete(ctx, 0, "worker"))
+	require.Error(t, NewSQLiteAgentsStore(db).Delete(ctx, 0, "worker"))
 }

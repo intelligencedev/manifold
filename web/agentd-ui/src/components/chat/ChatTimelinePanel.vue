@@ -9,7 +9,7 @@
     >
       <header class="cockpit-card-header">
         <div>
-          <p class="chat-panel-kicker">Specialists Execution Timeline</p>
+          <p class="chat-panel-kicker">Agents Execution Timeline</p>
         </div>
         <div class="cockpit-card-actions">
           <span class="cockpit-card-pill">1x</span>

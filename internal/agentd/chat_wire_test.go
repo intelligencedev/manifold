@@ -15,10 +15,10 @@ import (
 
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
+	"manifold/internal/agents"
 	"manifold/internal/config"
 	"manifold/internal/durable"
 	"manifold/internal/persistence/sqlite"
-	"manifold/internal/specialists"
 	"manifold/internal/tools"
 )
 
@@ -132,7 +132,7 @@ func TestDurableRetryKeepsOneTranscript(t *testing.T) {
 	a.cfg.Harness = config.HarnessConfig{}
 	a.engine.HarnessEnabled = false
 	a.setToolViews(nil, reg)
-	a.specRegistry = specialists.NewRegistry(config.LLMClientConfig{}, nil, nil, reg)
+	a.specRegistry = agents.NewRegistry(config.LLMClientConfig{}, nil, nil, reg)
 	a.durableStore = store
 	a.durableClient = durable.NewClient(store)
 	a.durableRegistry = durable.NewRegistry()

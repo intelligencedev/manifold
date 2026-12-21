@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import type { AgentdSettings } from "@/api/client";
 vi.mock("@/api/client", () => ({
-  listSpecialists: vi.fn().mockResolvedValue([]),
+  listAgents: vi.fn().mockResolvedValue([]),
 }));
 function panel() {
   const settings = {

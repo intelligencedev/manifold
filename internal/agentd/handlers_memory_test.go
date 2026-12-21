@@ -229,18 +229,18 @@ func TestDebugMemoryTargetSupportsCompactionDefaultOrchestrator(t *testing.T) {
 	}
 }
 
-func TestDebugMemoryTargetSupportsCompactionSpecialistOverride(t *testing.T) {
+func TestDebugMemoryTargetSupportsCompactionAgentOverride(t *testing.T) {
 	t.Parallel()
 
 	app := newDebugMemoryTestApp(t)
 	ctx := context.Background()
-	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "alpha", Provider: "anthropic", Model: "claude-3-7-sonnet"})
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Agent{Name: "alpha", Provider: "anthropic", Model: "claude-3-7-sonnet"})
 	if err != nil {
-		t.Fatalf("upsert specialist: %v", err)
+		t.Fatalf("upsert agent: %v", err)
 	}
-	app.invalidateSpecialistsCache(ctx)
+	app.invalidateAgentsCache(ctx)
 
-	got, status, err := debugMemoryTargetSupportsCompaction(app, ctx, systemUserID, "sess-1", chatDispatchTarget{SpecialistName: "alpha"})
+	got, status, err := debugMemoryTargetSupportsCompaction(app, ctx, systemUserID, "sess-1", chatDispatchTarget{AgentName: "alpha"})
 	if err != nil {
 		t.Fatalf("debugMemoryTargetSupportsCompaction: %v", err)
 	}
@@ -248,7 +248,7 @@ func TestDebugMemoryTargetSupportsCompactionSpecialistOverride(t *testing.T) {
 		t.Fatalf("unexpected status: %d", status)
 	}
 	if got {
-		t.Fatal("expected anthropic specialist to skip compaction")
+		t.Fatal("expected anthropic agent to skip compaction")
 	}
 }
 
@@ -257,15 +257,15 @@ func TestDebugMemoryTargetSupportsCompactionTeamOverride(t *testing.T) {
 
 	app := newDebugMemoryTestApp(t)
 	ctx := context.Background()
-	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "lead", Provider: "anthropic", Model: "claude-3-7-sonnet"})
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Agent{Name: "lead", Provider: "anthropic", Model: "claude-3-7-sonnet"})
 	if err != nil {
 		t.Fatalf("upsert lead: %v", err)
 	}
-	_, err = app.specStore.Upsert(ctx, systemUserID, persistence.Specialist{Name: "member-a", Provider: "openai", Model: "gpt-4.1-mini"})
+	_, err = app.specStore.Upsert(ctx, systemUserID, persistence.Agent{Name: "member-a", Provider: "openai", Model: "gpt-4.1-mini"})
 	if err != nil {
-		t.Fatalf("upsert specialist: %v", err)
+		t.Fatalf("upsert agent: %v", err)
 	}
-	_, err = app.teamStore.Upsert(ctx, systemUserID, persistence.SpecialistTeam{
+	_, err = app.teamStore.Upsert(ctx, systemUserID, persistence.AgentTeam{
 		Name:             "ops",
 		OrchestratorName: "lead",
 		Members:          []string{"lead", "member-a"},
@@ -274,7 +274,7 @@ func TestDebugMemoryTargetSupportsCompactionTeamOverride(t *testing.T) {
 		t.Fatalf("upsert team: %v", err)
 	}
 
-	app.invalidateSpecialistsCache(ctx)
+	app.invalidateAgentsCache(ctx)
 	got, status, err := debugMemoryTargetSupportsCompaction(app, ctx, systemUserID, "sess-1", chatDispatchTarget{TeamName: "ops"})
 	if err != nil {
 		t.Fatalf("debugMemoryTargetSupportsCompaction: %v", err)

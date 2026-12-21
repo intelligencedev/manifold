@@ -211,7 +211,7 @@ func (s *memChatStore) SetSessionMemorySettings(ctx context.Context, userID *int
 	return s.sessionWithMessageCountLocked(sess), nil
 }
 
-func (s *memChatStore) SetSessionActiveTarget(ctx context.Context, userID *int64, id string, activeSpecialist string, activeTeam string) (persistence.ChatSession, error) {
+func (s *memChatStore) SetSessionActiveTarget(ctx context.Context, userID *int64, id string, activeAgent string, activeTeam string) (persistence.ChatSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess, ok := s.sessions[id]
@@ -221,7 +221,7 @@ func (s *memChatStore) SetSessionActiveTarget(ctx context.Context, userID *int64
 	if !hasAccess(userID, sess.UserID) {
 		return persistence.ChatSession{}, persistence.ErrForbidden
 	}
-	sess.ActiveSpecialist = strings.TrimSpace(activeSpecialist)
+	sess.ActiveAgent = strings.TrimSpace(activeAgent)
 	sess.ActiveTeam = strings.TrimSpace(activeTeam)
 	s.sessions[id] = sess
 	return s.sessionWithMessageCountLocked(sess), nil

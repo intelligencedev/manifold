@@ -120,7 +120,7 @@ func (t *Tool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
 	fullPath := resolved.Full
 
 	// Prefer provider/model from context when available so the tool matches
-	// the invoking agent/specialist configuration.
+	// the invoking agent/agent configuration.
 	p := tools.ProviderFromContext(ctx)
 	if p == nil {
 		p = t.Provider

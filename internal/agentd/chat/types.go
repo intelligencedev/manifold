@@ -7,10 +7,10 @@ import (
 	"manifold/internal/agent"
 	"manifold/internal/agent/memory"
 	"manifold/internal/agent/prompts"
+	"manifold/internal/agents"
 	"manifold/internal/browser"
 	"manifold/internal/config"
 	persist "manifold/internal/persistence"
-	"manifold/internal/specialists"
 	"manifold/internal/tools"
 	tooldiscovery "manifold/internal/tools/discovery"
 	"manifold/internal/workspaces"
@@ -63,22 +63,22 @@ type Deps struct {
 	SummaryInstructions prompts.SummaryInstructions
 	Cfg                 *config.Config
 	HTTPClient          *http.Client
-	AuthResolver        specialists.AuthResolver
+	AuthResolver        agents.AuthResolver
 	BaseToolRegistry    tools.Registry
 	ToolIndex           *tooldiscovery.ToolIndex
-	SpecStore           persist.SpecialistsStore
-	TeamStore           persist.SpecialistTeamsStore
-	// ResolveSpecialistAPIKey fills APIKey from a named secret when configured.
-	ResolveSpecialistAPIKey func(context.Context, int64, persist.Specialist) persist.Specialist
-	WorkspaceManager        workspaces.WorkspaceManager
+	SpecStore           persist.AgentsStore
+	TeamStore           persist.AgentTeamsStore
+	// ResolveAgentAPIKey fills APIKey from a named secret when configured.
+	ResolveAgentAPIKey func(context.Context, int64, persist.Agent) persist.Agent
+	WorkspaceManager   workspaces.WorkspaceManager
 
 	CloneEngineForUser                     func(context.Context, int64, string, string, string, ...MemoryRunSettings) *agent.Engine
-	SpecialistsRegistryForUser             func(context.Context, int64) (*specialists.Registry, error)
+	AgentsRegistryForUser                  func(context.Context, int64) (*agents.Registry, error)
 	ComposeSystemPromptForUserWithOverride func(context.Context, int64, string) string
 	ConfigureBeliefRunState                func(*agent.Engine, int64, string, string, string, string)
 	AttachSessionEvolvingMemory            func(*agent.Engine, int64, string, ...bool) *memory.EvolvingMemory
 	ConfigureUnifiedMemoryRuntime          func(*agent.Engine, *memory.EvolvingMemory, MemoryRunSettings)
-	ResolveTeamOrchestratorSpecialist      func(context.Context, int64, persist.SpecialistTeam) (persist.Specialist, int, error)
+	ResolveTeamOrchestratorAgent           func(context.Context, int64, persist.AgentTeam) (persist.Agent, int, error)
 	TeamDelegator                          agent.TeamDelegator
 	EvolvingConfig                         memory.EvolvingMemoryConfig
 	ReMemMaxInnerSteps                     int

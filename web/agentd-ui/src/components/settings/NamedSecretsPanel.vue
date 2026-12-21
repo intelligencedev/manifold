@@ -97,7 +97,7 @@ async function saveEdit(name: string) {
 
 async function removeSecret(name: string) {
   const ok = await confirmDialog(
-    `Delete secret “${name}”? Specialists that reference it will stop authenticating until reconfigured.`,
+    `Delete secret “${name}”? Agents that reference it will stop authenticating until reconfigured.`,
   );
   if (!ok) return;
   saving.value = true;
@@ -124,7 +124,7 @@ defineExpose({ refresh });
 <template>
   <div class="space-y-4" data-test="named-secrets-panel">
     <p class="text-sm text-subtle-foreground">
-      Store API keys and other credentials by name. Specialists reference these
+      Store API keys and other credentials by name. Agents reference these
       secrets instead of holding raw keys. Values are encrypted at rest and
       never shown again after save.
     </p>
@@ -203,7 +203,7 @@ defineExpose({ refresh });
         v-if="!loading && secrets.length === 0"
         class="rounded border border-border/60 bg-surface-muted/20 p-4 text-sm text-subtle-foreground"
       >
-        No secrets yet. Add one above, then select it on a specialist.
+        No secrets yet. Add one above, then select it on a agent.
       </div>
       <div
         v-for="secret in secrets"

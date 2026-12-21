@@ -103,7 +103,7 @@ func TestSQLitePulseStoreRetargetsTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create task: %v", err)
 	}
-	task.RouteTarget = "news-specialist"
+	task.RouteTarget = "news-agent"
 	if _, err := store.UpsertTask(ctx, task); err != nil {
 		t.Fatalf("retarget task: %v", err)
 	}
@@ -111,8 +111,8 @@ func TestSQLitePulseStoreRetargetsTask(t *testing.T) {
 	if err != nil || len(oldTasks) != 0 {
 		t.Fatalf("original room tasks = %#v, err = %v", oldTasks, err)
 	}
-	newTasks, err := store.ListTasks(ctx, "local", "news-specialist")
-	if err != nil || len(newTasks) != 1 || newTasks[0].ID != task.ID || newTasks[0].RouteTarget != "news-specialist" {
+	newTasks, err := store.ListTasks(ctx, "local", "news-agent")
+	if err != nil || len(newTasks) != 1 || newTasks[0].ID != task.ID || newTasks[0].RouteTarget != "news-agent" {
 		t.Fatalf("new room tasks = %#v, err = %v", newTasks, err)
 	}
 }

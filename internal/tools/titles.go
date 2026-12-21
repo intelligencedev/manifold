@@ -3,16 +3,16 @@ package tools
 import "strings"
 
 var friendlyToolTitles = map[string]string{
-	"agent_call":               "Delegating a task to a specialist",
+	"agent_call":               "Delegating a task to a agent",
 	"agent_response":           "Presenting the agent’s answer",
 	"apply_patch":              "Applying a targeted code change",
-	"ask_agent":                "Asking a specialist for help",
+	"ask_agent":                "Asking a agent for help",
 	"code_evolve":              "Searching for a better version of the code",
 	"decision_reconstruct":     "Reconstructing why a decision was made",
 	"decision_record":          "Recording a decision for future context",
 	"decision_review":          "Reviewing a decision’s lifecycle",
 	"decision_search":          "Looking up past decisions",
-	"delegate_to_team":         "Handing the work to a specialist team",
+	"delegate_to_team":         "Handing the work to a agent team",
 	"describe_image":           "Taking a closer look at an image",
 	"file_delete":              "Deleting a file",
 	"file_edit":                "Editing a uniquely matched section of a file",

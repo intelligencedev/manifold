@@ -73,7 +73,7 @@ func exerciseProjectTransfer(t *testing.T, chat persistence.ChatStore, store mem
 	require.NoError(t, err)
 	prompt := reader.SynthesizeScored(ctx, "build", ranked)
 	// Verify each revision stays paired with its own gate observation in
-	// the actual specialist context, including after reading persisted data.
+	// the actual agent context, including after reading persisted data.
 	var observations []map[string]string
 	for _, line := range strings.Split(prompt, "\n") {
 		if !strings.HasPrefix(line, "{") {

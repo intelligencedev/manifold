@@ -128,7 +128,7 @@ describe("useChatActivity ownership", () => {
       id: "researcher",
       name: "researcher",
       model: "",
-      kind: "specialist",
+      kind: "agent",
       routeName: "researcher",
       mentionName: "researcher",
     };
@@ -142,7 +142,7 @@ describe("useChatActivity ownership", () => {
         isStreaming: computed(() => true),
         activeThoughtSummaries: computed(() => []),
         selectedTeam: ref(""),
-        selectedSpecialist: ref(""),
+        selectedAgent: ref(""),
         selectedTeamConfig: computed(() => null),
         teamsByName: computed(() => new Map()),
         participantList: computed(() => [participant]),

@@ -60,13 +60,13 @@
           class="flex items-center gap-2 flex-wrap"
         >
           <span v-if="usesSettingsForm && hasDraftChanges" class="text-xs font-medium text-warning">Unsaved changes</span>
-          <span v-if="agentdSaveError" role="alert" class="text-xs text-danger-foreground">{{
+          <span v-if="agentdSaveError" role="alert" class="text-xs font-medium text-danger">{{
             agentdSaveError
           }}</span>
           <span
             v-else-if="agentdSuccess"
             role="status"
-            class="text-xs text-accent-foreground"
+            class="text-xs font-medium text-success"
             >{{ agentdSuccess }}</span
           >
           <button

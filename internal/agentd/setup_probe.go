@@ -39,8 +39,10 @@ func validateSetupEndpoint(p config.ProviderDefault, endpoint, key string) error
 		return errors.New("Enter the provider base URL without credentials, query parameters or a fragment.")
 	}
 	host := u.Hostname()
-	loopback := strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
-	if u.Scheme != "https" && !(u.Scheme == "http" && (loopback || p.Auth == "optional" && key == "")) {
+	ip := net.ParseIP(host)
+	loopback := strings.EqualFold(host, "localhost") || ip.IsLoopback()
+	privateLAN := ip != nil && (ip.IsPrivate() || ip.IsLinkLocalUnicast())
+	if u.Scheme != "https" && !(u.Scheme == "http" && (loopback || (p.Auth == "optional" && (key == "" || privateLAN)))) {
 		return errors.New("Use HTTPS for this endpoint, or HTTP only for a server on this computer. For a server elsewhere on your network without a key, choose llama.cpp or Local.")
 	}
 	switch p.Auth {

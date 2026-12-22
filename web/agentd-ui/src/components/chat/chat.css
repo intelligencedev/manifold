@@ -1135,6 +1135,15 @@
   line-height: 1.5;
 }
 
+.direct-activity-summary--thought {
+  height: calc(5 * 1.5em);
+  min-height: calc(5 * 1.5em);
+  max-height: calc(5 * 1.5em);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
 .memory-context-body {
   max-height: 18rem;
 }

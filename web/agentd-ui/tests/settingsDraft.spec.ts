@@ -120,24 +120,37 @@ it("submits the exact Decisions pair with its desktop revision", async () => {
   scope.stop();
 });
 
-it("edits just the changed prompt fields and preserves an unrelated unsaved edit", async () => {
+it("saves changed prompt fields and summarization fields sequentially with updated revision", async () => {
   const { scope, model } = await fixture();
   model.agentdSettings.value.summaryMinKeepLastMessages = 8;
   model.agentdSettings.value.promptMemoryInstructions = "Keep tags";
   model.agentdSettings.value.summaryInstructions = "Compact";
-  api.updateAgentdSettings.mockResolvedValueOnce({
-    settingsRevision: 5,
-    promptMemoryInstructions: "Keep tags",
-    summaryInstructions: "Compact",
-  });
+  api.updateAgentdSettings
+    .mockResolvedValueOnce({
+      settingsRevision: 5,
+      promptMemoryInstructions: "Keep tags",
+      summaryInstructions: "Compact",
+      summaryMinKeepLastMessages: 4,
+    })
+    .mockResolvedValueOnce({
+      settingsRevision: 6,
+      promptMemoryInstructions: "Keep tags",
+      summaryInstructions: "Compact",
+      summaryMinKeepLastMessages: 8,
+    });
   await model.saveAgentdSettings();
-  expect(api.updateAgentdSettings).toHaveBeenLastCalledWith({
+  expect(api.updateAgentdSettings).toHaveBeenNthCalledWith(1, {
     promptMemoryInstructions: "Keep tags",
     summaryInstructions: "Compact",
     settingsRevision: 4,
   });
+  expect(api.updateAgentdSettings).toHaveBeenNthCalledWith(2, {
+    summaryMinKeepLastMessages: 8,
+    settingsRevision: 5,
+  });
   expect(model.agentdSuccess.value).toContain("Restart");
-  expect(model.agentdSuccess.value).toContain("unsaved");
+  expect(model.agentdSuccess.value).toContain("Summarization saved");
+  expect(model.hasDraftChanges.value).toBe(false);
   expect(model.agentdSettings.value.summaryMinKeepLastMessages).toBe(8);
   scope.stop();
 });

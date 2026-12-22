@@ -176,9 +176,9 @@
               View agent activity ›
             </button>
             <details
-              :key="String(message.streaming)"
               v-if="model.shouldShowDirectActivity(message)"
               class="direct-activity-wrapper direct-activity-wrapper--sticky"
+              @toggle="onThoughtToggle"
             >
               <summary
                 class="cursor-pointer text-xs font-medium text-subtle-foreground focus-visible:shadow-outline"
@@ -191,7 +191,8 @@
               >
                 <span class="direct-activity-label">Thought summary</span>
                 <div
-                  class="chat-markdown direct-activity-summary"
+                  v-auto-scroll-bottom="message.activityThoughtSummary || ''"
+                  class="chat-markdown direct-activity-summary direct-activity-summary--thought"
                   v-html="
                     model.renderMarkdownOrHtml(
                       message.activityThoughtSummary || '',
@@ -229,8 +230,15 @@
                     >
                   </summary>
                   <div class="tool-call-group-list">
+                    <p
+                      v-if="group.tools.length > MAX_VISIBLE_TOOL_CALLS"
+                      class="px-2 py-1 text-[11px] text-subtle-foreground"
+                    >
+                      Showing latest {{ MAX_VISIBLE_TOOL_CALLS }} of
+                      {{ group.tools.length }} calls (full history in logs)
+                    </p>
                     <details
-                      v-for="tool in group.tools"
+                      v-for="tool in visibleToolCalls(group.tools)"
                       :key="tool.id"
                       class="tool-call"
                       :class="{
@@ -615,6 +623,50 @@ function runIsSuspended(message: ChatMessage) {
 /** The server prefixes stored failures; the panel has its own heading. */
 function runFailureText(text: string) {
   return text.replace(/^\(error\)\s*/, "");
+}
+
+// Cap visible tool calls in chat while preserving full history in store/logs.
+const MAX_VISIBLE_TOOL_CALLS = 5;
+function visibleToolCalls<T>(tools: T[]): T[] {
+  return tools.length > MAX_VISIBLE_TOOL_CALLS
+    ? tools.slice(-MAX_VISIBLE_TOOL_CALLS)
+    : tools;
+}
+
+// Auto-scroll thought summary to bottom on new content unless user scrolled up.
+const autoScrollSticky = new WeakMap<HTMLElement, boolean>();
+const autoScrollHandlers = new WeakMap<HTMLElement, () => void>();
+const vAutoScrollBottom = {
+  mounted(el: HTMLElement) {
+    autoScrollSticky.set(el, true);
+    const onScroll = () => {
+      const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+      autoScrollSticky.set(el, distance <= 24);
+    };
+    autoScrollHandlers.set(el, onScroll);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    el.scrollTop = el.scrollHeight;
+  },
+  updated(el: HTMLElement) {
+    if (autoScrollSticky.get(el) !== false) {
+      el.scrollTop = el.scrollHeight;
+    }
+  },
+  beforeUnmount(el: HTMLElement) {
+    const onScroll = autoScrollHandlers.get(el);
+    if (onScroll) el.removeEventListener("scroll", onScroll);
+    autoScrollHandlers.delete(el);
+    autoScrollSticky.delete(el);
+  },
+};
+
+function onThoughtToggle(event: Event) {
+  const details = event.currentTarget as HTMLDetailsElement | null;
+  if (!details?.open) return;
+  const el = details.querySelector<HTMLElement>(".direct-activity-summary--thought");
+  if (el && autoScrollSticky.get(el) !== false) {
+    el.scrollTop = el.scrollHeight;
+  }
 }
 
 const messagesPaneEl = computed({

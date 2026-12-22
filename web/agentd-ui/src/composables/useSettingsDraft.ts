@@ -34,10 +34,15 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
   const agentdSaveError = ref("");
   const agentdSuccess = ref("");
   const ttsStore = useTtsStore();
-  let saved = normalizeAgentdSettings();
-  const hasDraftChanges = computed(
-    () => Object.keys(draftChanges(saved, agentdSettings.value)).length > 0,
-  );
+  const saved = ref<AgentdSettings>(normalizeAgentdSettings());
+  const hasDraftChanges = computed(() => {
+    const diff = draftChanges(
+      saved.value,
+      normalizeAgentdSettings(agentdSettings.value),
+    );
+    delete diff.summaryTokenBudget;
+    return Object.keys(diff).length > 0;
+  });
   let disposed = false;
   onScopeDispose(() => {
     disposed = true;
@@ -54,9 +59,14 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
   // unrelated draft and any edits made while the request was outstanding.
   function accept(data: Partial<AgentdSettings>, base?: AgentdSettings) {
     const remaining = base ? draftChanges(base, agentdSettings.value) : {};
-    saved = normalizeAgentdSettings(data);
-    savedSandboxModeSelection.value = saved.sandboxModePending || "enforced";
-    agentdSettings.value = { ...structuredClone(saved), ...remaining };
+    delete remaining.summaryTokenBudget;
+    saved.value = normalizeAgentdSettings(data);
+    savedSandboxModeSelection.value =
+      saved.value.sandboxModePending || "enforced";
+    agentdSettings.value = {
+      ...(JSON.parse(JSON.stringify(saved.value)) as AgentdSettings),
+      ...remaining,
+    };
   }
   async function loadAgentdSettings() {
     if (agentdLoading.value || agentdSaving.value) return;
@@ -77,30 +87,32 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
     message: string,
     base: AgentdSettings,
     group?: string,
-  ) {
-    if (disposed || agentdLoading.value || agentdSaving.value) return;
+  ): Promise<boolean> {
+    if (disposed || agentdLoading.value || agentdSaving.value) return false;
     agentdSaving.value = true;
     agentdSaveError.value = agentdSuccess.value = "";
     try {
       const result = await updateAgentdSettings(changes);
-      if (disposed) return;
+      if (disposed) return false;
       if (result && typeof result === "object" && Object.keys(result).length) {
         accept(result, base);
       } else {
         try {
           const refreshed = await fetchAgentdSettings();
-          if (disposed) return;
+          if (disposed) return false;
           accept(refreshed, base);
         } catch {
           agentdSaveError.value =
             "Saved, but the latest values could not be loaded. Reload to verify them.";
-          return;
+          return false;
         }
       }
       agentdSuccess.value = message;
       if (group === "tts") await ttsStore.loadServerSettings();
+      return true;
     } catch (error) {
       agentdSaveError.value = saveFailure(error);
+      return false;
     } finally {
       agentdSaving.value = false;
     }
@@ -122,9 +134,9 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
         "toolDefaults",
       ].includes(group)
     )
-      patch.settingsRevision = saved.settingsRevision;
+      patch.settingsRevision = saved.value.settingsRevision;
     if (group === "providerOptions")
-      patch.providerRevision = saved.providerRevision;
+      patch.providerRevision = saved.value.providerRevision;
     const live: Record<string, string> = {
       providerOptions: "Provider options",
       tts: "Text to speech settings",
@@ -137,7 +149,7 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
     const message = live[group]
       ? live[group] + " saved and active."
       : "Settings saved. Restart required.";
-    return persist(patch, message, saved, group);
+    return persist(patch, message, saved.value, group);
   }
   function saveMemorySettings({
     configPatch,
@@ -147,7 +159,7 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
     return persist(
       appHost === "desktop"
         ? {
-            settingsRevision: saved.settingsRevision,
+            settingsRevision: saved.value.settingsRevision,
             configPatch: {
               memory: configPatch.memory,
               transit: configPatch.transit,
@@ -155,18 +167,18 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
           }
         : { configPatch },
       "Memory settings saved. Restart required.",
-      saved,
+      saved.value,
     );
   }
   function executionSaved(previous: number, revision: number) {
-    for (const data of [saved, agentdSettings.value]) {
+    for (const data of [saved.value, agentdSettings.value]) {
       if (previous === data.settingsRevision) data.settingsRevision = revision;
       if (previous && previous === data.providerRevision)
         data.providerRevision = revision;
     }
   }
   function primaryDisconnected(previous: number, revision: number) {
-    for (const data of [saved, agentdSettings.value]) {
+    for (const data of [saved.value, agentdSettings.value]) {
       if (data.providerRevision !== previous) continue;
       data.settingsRevision = revision;
       data.disconnectPending = true;
@@ -174,30 +186,51 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
       delete data.providerOptions;
     }
   }
-  function saveAgentdSettings() {
+  async function saveAgentdSettings() {
     const payload = normalizeAgentdSettings(agentdSettings.value);
-    const edited = draftChanges(saved, payload);
+    const edited = draftChanges(saved.value, payload);
     if (appHost === "desktop") {
       const prompts: Partial<AgentdSettings> = {};
       for (const { key } of promptOverrideFields) {
         if (key in edited) prompts[key] = edited[key];
       }
-      const names = Object.keys(prompts);
-      if (names.length) {
-        const restart = names.some((key) => key !== "summaryInstructions");
-        const pending = Object.keys(edited).length > names.length;
-        return persist(
-          { ...prompts, settingsRevision: saved.settingsRevision },
-          (restart
-            ? "Prompts saved. Restart to apply the instruction blocks."
-            : "Summary instructions saved and active.") +
-            (pending ? " Other edits are still unsaved." : ""),
-          { ...saved, ...prompts },
-        );
-      }
+      const promptNames = Object.keys(prompts);
       const summaryKeys = Object.keys(edited).filter(
-        (key) => key.startsWith("summary") && key !== "summaryTokenBudget",
+        (key) =>
+          key.startsWith("summary") &&
+          key !== "summaryTokenBudget" &&
+          key !== "summaryInstructions",
       ) as (keyof AgentdSettings)[];
+      if (promptNames.length) {
+        const restart = promptNames.some((key) => key !== "summaryInstructions");
+        const promptMessage = restart
+          ? "Prompts saved. Restart to apply the instruction blocks."
+          : "Summary instructions saved and active.";
+        const hasOtherPending = Object.keys(edited).some(
+          (key) => !promptNames.includes(key) && !summaryKeys.includes(key as keyof AgentdSettings),
+        );
+        const ok = await persist(
+          { ...prompts, settingsRevision: saved.value.settingsRevision },
+          promptMessage + (hasOtherPending ? " Other edits are still unsaved." : ""),
+          { ...saved.value, ...prompts },
+        );
+        if (!ok || !summaryKeys.length) return;
+        const summary: Partial<AgentdSettings> = Object.fromEntries(
+          summaryKeys.map((key) => [key, edited[key]]),
+        );
+        if ("summaryUrl" in summary || "summaryProvider" in summary) {
+          summary.summaryApiKeySecret = payload.summaryApiKeySecret || "";
+        }
+        const okSummary = await persist(
+          { ...summary, settingsRevision: saved.value.settingsRevision },
+          promptMessage +
+            " Summarization saved and active." +
+            (hasOtherPending ? " Other edits are still unsaved." : ""),
+          { ...saved.value, ...summary },
+        );
+        if (!okSummary) return;
+        return;
+      }
       if (summaryKeys.length) {
         const summary: Partial<AgentdSettings> = Object.fromEntries(
           summaryKeys.map((key) => [key, edited[key]]),
@@ -208,12 +241,13 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
         const pending = Object.keys(edited).some(
           (key) => !key.startsWith("summary"),
         );
-        return persist(
-          { ...summary, settingsRevision: saved.settingsRevision },
+        await persist(
+          { ...summary, settingsRevision: saved.value.settingsRevision },
           "Summarization saved and active." +
             (pending ? " Other edits are still unsaved." : ""),
-          { ...saved, ...summary },
+          { ...saved.value, ...summary },
         );
+        return;
       }
       const rankingKeys = Object.keys(edited).filter(
         (key) =>
@@ -234,23 +268,25 @@ export function useSettingsDraft(appHost: "desktop" | "web") {
         const pending = Object.keys(edited).some(
           (key) => !key.startsWith("rerank"),
         );
-        return persist(
-          { ...ranking, settingsRevision: saved.settingsRevision },
+        await persist(
+          { ...ranking, settingsRevision: saved.value.settingsRevision },
           "Reranking saved. Restart to apply changes." +
             (pending ? " Other edits are still unsaved." : ""),
-          { ...saved, ...ranking },
+          { ...saved.value, ...ranking },
         );
+        return;
       }
       delete edited.summaryTokenBudget;
       if (!Object.keys(edited).length) {
         agentdSuccess.value = "No unsaved changes.";
         return;
       }
-      return persist(
-        { ...edited, settingsRevision: saved.settingsRevision },
+      await persist(
+        { ...edited, settingsRevision: saved.value.settingsRevision },
         "Settings saved. Restart to apply changes.",
         payload,
       );
+      return;
     }
     const changes: Partial<AgentdSettings> =
       Object.keys(edited).length === 1 && "summaryInstructions" in edited

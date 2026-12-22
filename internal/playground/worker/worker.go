@@ -2,7 +2,10 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,9 +56,24 @@ type Executor interface {
 	ExecuteTask(ctx context.Context, task Task) (Result, error)
 }
 
+// Prompt is a rendered task prompt. System is empty when the template placed
+// every input itself, or when there is no template text.
+type Prompt struct {
+	System string
+	User   string
+}
+
+// String joins the parts for callers that take a single message.
+func (p Prompt) String() string {
+	if p.System == "" {
+		return p.User
+	}
+	return p.System + "\n\n" + p.User
+}
+
 // TaskRunner executes an already-rendered task prompt.
 type TaskRunner interface {
-	RunTask(ctx context.Context, task Task, renderedPrompt string) (provider.Response, error)
+	RunTask(ctx context.Context, task Task, prompt Prompt) (provider.Response, error)
 }
 
 // ProviderRunner executes tasks against a playground provider.
@@ -69,10 +87,11 @@ func NewProviderRunner(provider provider.Provider) *ProviderRunner {
 }
 
 // RunTask invokes the provider with the rendered prompt.
-func (r *ProviderRunner) RunTask(ctx context.Context, task Task, renderedPrompt string) (provider.Response, error) {
+func (r *ProviderRunner) RunTask(ctx context.Context, task Task, prompt Prompt) (provider.Response, error) {
 	return r.provider.Complete(ctx, provider.Request{
 		Model:  task.Variant.Model,
-		Prompt: renderedPrompt,
+		System: prompt.System,
+		Prompt: prompt.User,
 		Inputs: task.Row.Inputs,
 		Params: task.Variant.Params,
 	})
@@ -99,12 +118,12 @@ func (w *Worker) ExecuteTask(ctx context.Context, task Task) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	rendered, err := renderTemplate(task.PromptTemplate, task.Row.Inputs)
+	prompt, err := renderPrompt(task.PromptTemplate, task.Row.Inputs)
 	if err != nil {
 		return Result{}, fmt.Errorf("render template: %w", err)
 	}
 
-	resp, err := w.runner.RunTask(ctx, task, rendered)
+	resp, err := w.runner.RunTask(ctx, task, prompt)
 	if err != nil {
 		return Result{}, fmt.Errorf("provider execute: %w", err)
 	}
@@ -140,7 +159,7 @@ func (w *Worker) ExecuteTask(ctx context.Context, task Task) (Result, error) {
 		VariantID:       task.Variant.ID,
 		PromptVersionID: task.Variant.PromptVersionID,
 		Model:           model,
-		RenderedPrompt:  rendered,
+		RenderedPrompt:  prompt.String(),
 		Output:          resp.Output,
 		Tokens:          resp.Tokens,
 		Latency:         resp.Latency,
@@ -149,6 +168,48 @@ func (w *Worker) ExecuteTask(ctx context.Context, task Task) (Result, error) {
 		Artifacts:       ares,
 		Expected:        task.Row.Expected,
 	}, nil
+}
+
+// renderPrompt fills the template. Inputs the template does not mention would
+// otherwise be lost, so they become the user message and the template becomes
+// the system prompt.
+func renderPrompt(template string, inputs map[string]any) (Prompt, error) {
+	rendered, err := renderTemplate(template, inputs)
+	if err != nil {
+		return Prompt{}, err
+	}
+	var unused []string
+	for _, key := range slices.Sorted(maps.Keys(inputs)) {
+		if !strings.Contains(template, "{{"+key+"}}") {
+			unused = append(unused, key)
+		}
+	}
+	if len(unused) == 0 {
+		return Prompt{User: rendered}, nil
+	}
+	lines := make([]string, len(unused))
+	for i, key := range unused {
+		lines[i] = inputText(inputs[key])
+		if len(unused) > 1 {
+			lines[i] = key + ": " + lines[i]
+		}
+	}
+	message := strings.Join(lines, "\n")
+	if strings.TrimSpace(rendered) == "" {
+		return Prompt{User: message}, nil
+	}
+	return Prompt{System: rendered, User: message}, nil
+}
+
+func inputText(value any) string {
+	if text, ok := value.(string); ok {
+		return text
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Sprint(value)
+	}
+	return string(data)
 }
 
 func renderTemplate(template string, inputs map[string]any) (string, error) {

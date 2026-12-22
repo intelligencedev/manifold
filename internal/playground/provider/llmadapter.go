@@ -22,9 +22,12 @@ func (a *LLMAdapter) Name() string {
 	return "llm"
 }
 
-// Complete renders the prompt as a single user message and invokes the llm provider.
+// Complete sends the prompt as the user message, after the system prompt if there is one.
 func (a *LLMAdapter) Complete(ctx context.Context, req Request) (Response, error) {
 	msgs := []llm.Message{{Role: "user", Content: req.Prompt}}
+	if req.System != "" {
+		msgs = append([]llm.Message{{Role: "system", Content: req.System}}, msgs...)
+	}
 	model := req.Model
 	if model == "" {
 		model = a.model

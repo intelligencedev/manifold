@@ -15,6 +15,8 @@ import (
 	"manifold/internal/playground/worker"
 )
 
+const interruptedRunError = "interrupted: the app closed before this run finished"
+
 // localOwnerID is the single desktop owner of experiments and runs.
 const localOwnerID int64 = 0
 
@@ -301,6 +303,31 @@ func (s *Service) completeRun(ctx context.Context, spec experiment.ExperimentSpe
 		return s.failRun(ctx, run, err)
 	}
 	return run, nil
+}
+
+// FailInterruptedRuns marks runs that an earlier process left pending or
+// running as failed, so their experiments can run again. Call it only before
+// the service accepts requests.
+func (s *Service) FailInterruptedRuns(ctx context.Context) error {
+	specs, err := s.store.ListExperiments(ctx)
+	if err != nil {
+		return err
+	}
+	for _, spec := range specs {
+		runs, err := s.store.ListRuns(ctx, spec.ID)
+		if err != nil {
+			return err
+		}
+		for _, run := range runs {
+			if run.Status != RunStatusRunning && run.Status != RunStatusPending {
+				continue
+			}
+			if err := s.store.UpdateRunStatus(ctx, run.ID, RunStatusFailed, time.Now().UTC(), interruptedRunError, nil); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // ListRuns returns existing runs for an experiment.

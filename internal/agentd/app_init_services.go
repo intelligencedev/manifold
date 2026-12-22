@@ -547,7 +547,7 @@ func (a *app) initChatMemory(cfg *config.Config, mgr databases.Manager, summaryL
 	return nil
 }
 
-func (a *app) initPlaygroundServices(cfg *config.Config, mgr databases.Manager, llm llmpkg.Provider) error {
+func (a *app) initPlaygroundServices(ctx context.Context, cfg *config.Config, mgr databases.Manager, llm llmpkg.Provider) error {
 	if mgr.Playground == nil {
 		return fmt.Errorf("playground store not initialized; set databases.defaultDSN or chat DSN")
 	}
@@ -570,6 +570,9 @@ func (a *app) initPlaygroundServices(cfg *config.Config, mgr databases.Manager, 
 		Evals:   playgroundEvals,
 		Store:   mgr.Playground,
 	})
+	if err := playgroundService.FailInterruptedRuns(ctx); err != nil {
+		log.Warn().Err(err).Msg("playground_interrupted_runs_not_closed")
+	}
 	a.playgroundHandler = httpapi.NewServer(playgroundService)
 	a.playgroundService = playgroundService
 	return nil

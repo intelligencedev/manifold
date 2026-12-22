@@ -397,3 +397,27 @@ func TestExperimentsAndRunsBelongToTheLocalOwner(t *testing.T) {
 	require.Zero(t, store.runs["older"][0].OwnerID)
 	require.Equal(t, []int64{0}, owners)
 }
+
+func TestFailInterruptedRunsFreesTheExperiment(t *testing.T) {
+	t.Parallel()
+
+	store := newFakePlaygroundStore()
+	store.experiments["exp"] = experiment.ExperimentSpec{ID: "exp", DatasetID: "d", Variants: []experiment.Variant{{ID: "one", Model: "fixture", PromptTemplate: "test"}}}
+	store.runs["exp"] = []Run{
+		{ID: "running", ExperimentID: "exp", Status: RunStatusRunning},
+		{ID: "pending", ExperimentID: "exp", Status: RunStatusPending},
+		{ID: "done", ExperimentID: "exp", Status: RunStatusCompleted},
+	}
+	service := NewService(Config{}, Dependencies{Store: store})
+
+	require.NoError(t, service.FailInterruptedRuns(t.Context()))
+
+	runs := store.runs["exp"]
+	for _, run := range runs[:2] {
+		require.Equal(t, RunStatusFailed, run.Status, run.ID)
+		require.Equal(t, interruptedRunError, run.Error, run.ID)
+		require.False(t, run.EndedAt.IsZero(), run.ID)
+	}
+	require.Equal(t, RunStatusCompleted, runs[2].Status)
+	require.Empty(t, runs[2].Error)
+}

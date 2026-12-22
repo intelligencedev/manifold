@@ -124,7 +124,7 @@ func TestPlaygroundAgentRunnerUsesToolsAndIsolatedProjectContext(t *testing.T) {
 		Execution: &experiment.ExecutionConfig{
 			AgentName: "runner",
 		},
-	}, "Look up the project context")
+	}, worker.Prompt{User: "Look up the project context"})
 	require.NoError(t, err)
 	require.Equal(t, "final answer", resp.Output)
 	require.Equal(t, "agent:runner", resp.ProviderName)

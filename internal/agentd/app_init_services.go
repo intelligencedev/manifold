@@ -451,6 +451,7 @@ func (a *app) evolvingMemoryConfig(cfg *config.Config, memLLM llmpkg.Provider, m
 		MinRelevance:                 cfg.EvolvingMemory.MinRelevance,
 		Reranker:                     reranker,
 		PruneQualityFloor:            cfg.EvolvingMemory.PruneQualityFloor,
+		Derived:                      derivedForgetter{app: a},
 		ProjectReuseSetting: func() bool {
 			if v := a.projectReuseOverride.Load(); v != nil {
 				return *v

@@ -271,6 +271,12 @@ type EvolvingMemoryUserStore interface {
 	PurgeArchived(ctx context.Context, userID int64, ids []string) error
 }
 
+// DerivedForgetter withdraws what was distilled from the runs behind deleted
+// memories, such as beliefs and decisions.
+type DerivedForgetter interface {
+	ForgetDerived(ctx context.Context, userID int64, entryIDs []string) error
+}
+
 // EvolvingMemoryForgetter is an optional extension for a MAGMA sink that can
 // remove the copy it made of an entry.
 type EvolvingMemoryForgetter interface {
@@ -434,6 +440,7 @@ type EvolvingMemoryConfig struct {
 	ProjectReuse                 bool
 	ProjectReuseSetting          func() bool
 	PromotionAccessThreshold     int
+	Derived                      DerivedForgetter
 	PruneQualityFloor            int
 	JanitorInterval              time.Duration
 	Metrics                      *MemoryMetrics

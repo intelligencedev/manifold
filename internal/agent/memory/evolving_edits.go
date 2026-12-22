@@ -122,13 +122,20 @@ func (em *EvolvingMemory) Delete(ctx context.Context, ids []string) (int, error)
 	if err != nil || len(found) == 0 {
 		return 0, err
 	}
-	if userStore, ok := em.store.(EvolvingMemoryUserStore); ok {
-		var archived []string
-		for _, item := range found {
-			archived = append(archived, item.Entry.ID)
-			archived = append(archived, mergedFrom(item.Entry)...)
+	// A merged entry stands for every run folded into it.
+	var all []string
+	for _, item := range found {
+		all = append(all, item.Entry.ID)
+		all = append(all, mergedFrom(item.Entry)...)
+	}
+	// Do this first: if it fails, the entry stays listed and can be deleted again.
+	if em.config != nil && em.config.Derived != nil {
+		if err := em.config.Derived.ForgetDerived(ctx, em.userID, all); err != nil {
+			return 0, fmt.Errorf("remove what was learned from the memory: %w", err)
 		}
-		if err := userStore.PurgeArchived(ctx, em.userID, archived); err != nil {
+	}
+	if userStore, ok := em.store.(EvolvingMemoryUserStore); ok {
+		if err := userStore.PurgeArchived(ctx, em.userID, all); err != nil {
 			return 0, err
 		}
 	}

@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -146,4 +147,44 @@ func TestUserFeedbackSetsQualityAndProtection(t *testing.T) {
 	require.True(t, em.isProtectedByQualityFloor(entry(userConfirmed)))
 	require.False(t, em.isProtectedByQualityFloor(entry(userDisputed)))
 	require.False(t, em.isProtectedByQualityFloor(entry("")))
+}
+
+type fakeDerived struct {
+	err error
+	got []string
+}
+
+func (f *fakeDerived) ForgetDerived(_ context.Context, _ int64, ids []string) error {
+	f.got = ids
+	return f.err
+}
+
+func TestDeleteForgetsWhatWasDerived(t *testing.T) {
+	t.Parallel()
+	derived := &fakeDerived{err: errors.New("store offline")}
+	em := NewEvolvingMemory(EvolvingMemoryConfig{Derived: derived})
+	defer em.Close()
+	em.entries = []*MemoryEntry{{ID: "merged", Metadata: map[string]any{"merged_from": []string{"older"}}}}
+
+	_, err := em.Delete(context.Background(), []string{"merged"})
+	require.Error(t, err)
+	require.Len(t, em.ExportMemories(), 1)
+
+	derived.err = nil
+	removed, err := em.Delete(context.Background(), []string{"merged"})
+	require.NoError(t, err)
+	require.Equal(t, 1, removed)
+	require.Equal(t, []string{"merged", "older"}, derived.got)
+}
+
+func TestSmartMergeKeepsEveryStrategy(t *testing.T) {
+	t.Parallel()
+	em := NewEvolvingMemory(EvolvingMemoryConfig{EmbedFn: testEmbedFn, EnableRAG: true, EnableSmartPrune: true, PruneThreshold: 0.95})
+	defer em.Close()
+	require.NoError(t, em.EvolveEnhanced(WithEntryID(context.Background(), "a"), "same", "out", "f", nil, nil, "check the logs"))
+	require.NoError(t, em.EvolveEnhanced(WithEntryID(context.Background(), "b"), "same", "out", "f", nil, nil, "restart the pod"))
+	got := em.ExportMemories()
+	require.Len(t, got, 1)
+	require.Contains(t, got[0].StrategyCard, "check the logs")
+	require.Contains(t, got[0].StrategyCard, "restart the pod")
 }

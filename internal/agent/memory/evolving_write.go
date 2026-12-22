@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"manifold/internal/llm"
@@ -215,6 +216,7 @@ type smartMergePlan struct {
 	accessCount     int
 	mergedFrom      []string
 	mergedSummary   string
+	mergedStrategy  string
 	mergedEmbedding []float32
 }
 
@@ -261,6 +263,17 @@ func (em *EvolvingMemory) mergeCandidates(ctx context.Context, entry *MemoryEntr
 	return candidates
 }
 
+// boundedMergeText joins distinct parts. Repeated merges would grow without
+// bound, so the oldest text goes first.
+func boundedMergeText(parts []string) string {
+	text := mergeSummaryText(parts)
+	for len(parts) > 1 && len(text) > maxStoredOutputBytes {
+		parts = parts[1:]
+		text = mergeSummaryText(parts)
+	}
+	return limitUTF8Bytes(text, maxStoredOutputBytes)
+}
+
 // prepareSmartMerge plans any smart-merge operation using a snapshot of the
 // existing entries so expensive embedding work stays outside the write lock.
 func (em *EvolvingMemory) prepareSmartMerge(ctx context.Context, existingEntries []*MemoryEntry, newEntry *MemoryEntry) (*smartMergePlan, error) {
@@ -271,7 +284,7 @@ func (em *EvolvingMemory) prepareSmartMerge(ctx context.Context, existingEntries
 	}
 
 	plan := &smartMergePlan{}
-	var summaries []string
+	var summaries, strategies []string
 	for _, existing := range existingEntries {
 		if existing.ID == newEntry.ID || len(existing.Embedding) == 0 || !sameOutcome(newEntry, existing) {
 			continue
@@ -286,6 +299,9 @@ func (em *EvolvingMemory) prepareSmartMerge(ctx context.Context, existingEntries
 		if existing.Summary != "" && existing.Summary != summaryUnavailable {
 			summaries = append(summaries, existing.Summary)
 		}
+		if existing.StrategyCard != "" {
+			strategies = append(strategies, existing.StrategyCard)
+		}
 		log.Debug().
 			Str("existing_id", existing.ID).
 			Float64("similarity", sim).
@@ -299,23 +315,17 @@ func (em *EvolvingMemory) prepareSmartMerge(ctx context.Context, existingEntries
 		summaries = append(summaries, newEntry.Summary)
 	}
 
-	// Repeated merges would grow without bound, so the oldest text goes first.
-	mergedSummary := mergeSummaryText(summaries)
-	for len(summaries) > 1 && len(mergedSummary) > maxStoredOutputBytes {
-		summaries = summaries[1:]
-		mergedSummary = mergeSummaryText(summaries)
+	if newEntry.StrategyCard != "" {
+		strategies = append(strategies, newEntry.StrategyCard)
 	}
-	mergedSummary = limitUTF8Bytes(mergedSummary, maxStoredOutputBytes)
-	if mergedSummary == "" {
+	plan.mergedSummary = boundedMergeText(summaries)
+	plan.mergedStrategy = boundedMergeText(strategies)
+	summary, strategy := cmp.Or(plan.mergedSummary, newEntry.Summary), cmp.Or(plan.mergedStrategy, newEntry.StrategyCard)
+	if summary == newEntry.Summary && strategy == newEntry.StrategyCard {
 		return plan, nil
 	}
 
-	plan.mergedSummary = mergedSummary
-	if mergedSummary == newEntry.Summary {
-		return plan, nil
-	}
-
-	retrievalText := retrievalTextForMemory(newEntry.Input, newEntry.Output, newEntry.Feedback, mergedSummary, newEntry.StrategyCard)
+	retrievalText := retrievalTextForMemory(newEntry.Input, newEntry.Output, newEntry.Feedback, summary, strategy)
 	vecs, err := em.embedFn(ctx, em.embedCfg, []string{retrievalText})
 	if err != nil {
 		return nil, fmt.Errorf("embed merged summary: %w", err)
@@ -349,6 +359,9 @@ func (em *EvolvingMemory) applySmartMergePlan(ctx context.Context, plan *smartMe
 	newEntry.AccessCount += plan.accessCount
 	if plan.mergedSummary != "" {
 		newEntry.Summary = plan.mergedSummary
+	}
+	if plan.mergedStrategy != "" {
+		newEntry.StrategyCard = plan.mergedStrategy
 	}
 	if len(plan.mergedEmbedding) > 0 {
 		newEntry.Embedding = normalizeVector(plan.mergedEmbedding)

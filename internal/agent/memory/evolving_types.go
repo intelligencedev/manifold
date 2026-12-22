@@ -246,6 +246,27 @@ type EvolvingMemoryDeltaStore interface {
 	TouchAccess(ctx context.Context, ids []string, at time.Time) error
 }
 
+// StoredMemory is an entry together with the chat session that owns it.
+type StoredMemory struct {
+	SessionID string
+	Entry     *MemoryEntry
+}
+
+// EvolvingMemoryUserStore is an optional extension for stores that can act on a
+// user's memories in any chat session.
+type EvolvingMemoryUserStore interface {
+	// FindForUser returns the user's entries among ids; unknown IDs are omitted.
+	FindForUser(ctx context.Context, userID int64, ids []string) ([]StoredMemory, error)
+	// PurgeArchived removes archived copies of the user's entries.
+	PurgeArchived(ctx context.Context, userID int64, ids []string) error
+}
+
+// EvolvingMemoryForgetter is an optional extension for a MAGMA sink that can
+// remove the copy it made of an entry.
+type EvolvingMemoryForgetter interface {
+	ForgetEvolvingMemory(ctx context.Context, userID int64, sessionID string, entry *MemoryEntry) error
+}
+
 // EvolvingMemoryArchiveStore is an optional extension for stores that preserve
 // entries before pruning removes them from the hot set.
 type EvolvingMemoryArchiveStore interface {
@@ -291,7 +312,6 @@ type EvolvingMemoryReranker interface {
 type EvolvingMemory struct {
 	config    *EvolvingMemoryConfig
 	workers   *evolvingWorkers
-	writeMu   sync.Mutex
 	pending   atomic.Int64
 	mu        sync.RWMutex
 	entries   []*MemoryEntry

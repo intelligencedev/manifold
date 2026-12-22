@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -23,6 +23,9 @@ type sqliteEvolvingMemoryStore struct {
 	db           *sql.DB
 	dimensions   int
 	shadowWrites atomic.Bool
+	// ready skips schema setup and backfill after the first success.
+	initMu sync.Mutex
+	ready  atomic.Bool
 }
 
 func NewSQLiteEvolvingMemoryStore(db *sql.DB) memory.EvolvingMemoryStore {
@@ -34,6 +37,22 @@ func NewSQLiteEvolvingMemoryStoreWithDimensions(db *sql.DB, dimensions int) memo
 }
 
 func (s *sqliteEvolvingMemoryStore) Init(ctx context.Context) error {
+	if s.ready.Load() {
+		return nil
+	}
+	s.initMu.Lock()
+	defer s.initMu.Unlock()
+	if s.ready.Load() {
+		return nil
+	}
+	if err := s.initSchema(ctx); err != nil {
+		return err
+	}
+	s.ready.Store(true)
+	return nil
+}
+
+func (s *sqliteEvolvingMemoryStore) initSchema(ctx context.Context) error {
 	if s.db == nil {
 		return errors.New("sqlite evolving memory store requires db")
 	}
@@ -84,8 +103,10 @@ CREATE INDEX IF NOT EXISTS evolving_memory_archive_user_session_idx
 	if err = ensureSQLiteColumn(ctx, s.db, "evolving_memories", "project_id", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS evolving_memories_project_idx ON evolving_memories(user_id,project_id,scope)")
-	return err
+	if _, err = s.db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS evolving_memories_project_idx ON evolving_memories(user_id,project_id,scope)"); err != nil {
+		return err
+	}
+	return s.initEmbeddingBlobs(ctx)
 }
 
 func (s *sqliteEvolvingMemoryStore) Load(ctx context.Context, userID int64, sessionID string) ([]*memory.MemoryEntry, error) {
@@ -279,105 +300,14 @@ func (s *sqliteEvolvingMemoryStore) DeleteExpired(ctx context.Context, before ti
 	return rows, nil
 }
 
-func (s *sqliteEvolvingMemoryStore) SearchTopK(ctx context.Context, userID int64, sessionID string, queryVec []float32, k int) ([]memory.ScoredMemoryEntry, error) {
-	if len(queryVec) == 0 {
-		return nil, nil
-	}
-	entries, err := s.loadSearchEntries(ctx, userID, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	if k <= 0 {
-		k = 4
-	}
-	out := make([]memory.ScoredMemoryEntry, 0, len(entries))
-	for _, entry := range entries {
-		if entry == nil || len(entry.Embedding) == 0 {
-			continue
-		}
-		out = append(out, memory.ScoredMemoryEntry{Entry: entry, Score: cosineMemoryVectors(queryVec, entry.Embedding)})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Score > out[j].Score })
-	if len(out) > k {
-		out = out[:k]
-	}
-	return out, nil
-}
-
-func (s *sqliteEvolvingMemoryStore) KeywordSearch(ctx context.Context, userID int64, sessionID string, query string, k int) ([]memory.ScoredMemoryEntry, error) {
-	query = strings.TrimSpace(query)
-	if query == "" {
-		return nil, nil
-	}
-	terms := memory.KeywordQueryTerms(query)
-	if len(terms) == 0 {
-		return nil, nil
-	}
-	entries, err := s.loadSearchEntries(ctx, userID, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	if k <= 0 {
-		k = 4
-	}
-	out := make([]memory.ScoredMemoryEntry, 0, len(entries))
-	for _, entry := range entries {
-		textTerms := memory.KeywordQueryTerms(strings.Join([]string{entry.Input, entry.Summary, entry.StrategyCard}, " "))
-		if len(textTerms) == 0 {
-			continue
-		}
-		matches := 0
-		for term := range terms {
-			if _, ok := textTerms[term]; ok {
-				matches++
-			}
-		}
-		if matches == 0 {
-			continue
-		}
-		score := float64(matches) / float64(len(terms))
-		if !memory.KeywordMatchAdmitted(matches, score) {
-			continue
-		}
-		out = append(out, memory.ScoredMemoryEntry{Entry: entry, Score: score})
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Score == out[j].Score {
-			return out[i].Entry.CreatedAt.After(out[j].Entry.CreatedAt)
-		}
-		return out[i].Score > out[j].Score
-	})
-	if len(out) > k {
-		out = out[:k]
-	}
-	return out, nil
-}
-
-func (s *sqliteEvolvingMemoryStore) loadSearchEntries(ctx context.Context, userID int64, sessionID string) ([]*memory.MemoryEntry, error) {
-	if err := s.Init(ctx); err != nil {
-		return nil, err
-	}
-	sessionID = normalizeMemorySessionID(sessionID)
-	rows, err := s.db.QueryContext(ctx, sqliteEvolvingSelectSQL+`
-WHERE user_id = ?
-	AND ((session_id = ? AND scope IN ('session','project') AND (project_id='' OR project_id=?)) OR (scope='project' AND project_id<>'' AND project_id=? AND ?) OR (scope='user' AND memory_type<>'procedural' AND (project_id='' OR project_id=?)))
-	AND (expires_at IS NULL OR expires_at > ?)
-ORDER BY created_at ASC, id ASC`, userID, sessionID, memory.MemoryProject(ctx), memory.MemoryProject(ctx), memory.ProjectReuseEnabled(ctx), memory.MemoryProject(ctx), time.Now().UTC())
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	return scanSQLiteEvolvingRows(rows)
-}
-
 func (s *sqliteEvolvingMemoryStore) upsertSQLiteStoredMemoryRecord(ctx context.Context, tx *sql.Tx, userID int64, sessionID string, record storedMemoryEntry) error {
 	result, err := tx.ExecContext(ctx, `
 INSERT INTO evolving_memories (
 	id, user_id, session_id, input, output, feedback, summary, raw_trace, embedding,
 	metadata, structured_feedback, memory_type, strategy_card, scope, expires_at,
-	access_count, last_accessed_at, relevance_score, created_at,project_id
+	access_count, last_accessed_at, relevance_score, created_at,project_id,embedding_bin
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
 	user_id = excluded.user_id,
 	session_id = excluded.session_id,
@@ -387,6 +317,7 @@ ON CONFLICT(id) DO UPDATE SET
 	summary = excluded.summary,
 	raw_trace = excluded.raw_trace,
 	embedding = excluded.embedding,
+	embedding_bin = excluded.embedding_bin,
 	metadata = excluded.metadata,
 	structured_feedback = excluded.structured_feedback,
 	memory_type = excluded.memory_type,
@@ -399,7 +330,7 @@ ON CONFLICT(id) DO UPDATE SET
 	created_at = excluded.created_at WHERE evolving_memories.user_id=excluded.user_id AND evolving_memories.session_id=excluded.session_id AND evolving_memories.project_id=excluded.project_id
 `, record.ID.String(), userID, sessionID, record.Input, record.Output, record.Feedback, record.Summary, record.RawTrace, string(record.Embedding),
 		string(record.Metadata), nullableJSONText(record.StructuredFeedback), record.MemoryType, record.StrategyCard, record.Scope, record.ExpiresAt,
-		record.AccessCount, record.LastAccessedAt, record.RelevanceScore, record.CreatedAt, record.ProjectID)
+		record.AccessCount, record.LastAccessedAt, record.RelevanceScore, record.CreatedAt, record.ProjectID, embeddingBlob(record.Embedding))
 	if err != nil || !s.shadowWrites.Load() {
 		return err
 	}

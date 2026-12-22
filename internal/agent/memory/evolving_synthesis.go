@@ -78,8 +78,9 @@ func (em *EvolvingMemory) synthesizeScored(ctx context.Context, currentTask stri
 	}
 	if len(unverified) > 0 {
 		result.WriteString("## Past Tasks With Unverified Outcomes\n\n")
+		result.WriteString("Lessons here come from earlier runs and were not checked. Confirm them before relying on them.\n\n")
 		for _, item := range unverified {
-			result.WriteString(formatExperience(item.Entry))
+			result.WriteString(formatExperience(item.Entry) + "\n")
 		}
 	}
 	successes, cautions := partitionScoredRetrievedByOutcome(eligible)
@@ -163,6 +164,33 @@ func formatScoredExperience(item ScoredMemoryEntry) string {
 	return s
 }
 
+const (
+	summaryUnavailable = "(summary unavailable)"
+	// Four retrieved memories must still fit the shared runtime budget.
+	maxUnverifiedLessonBytes = 600
+)
+
+// unverifiedLessons renders what an earlier run concluded without presenting it
+// as fact. Each field stays on one line so stored text cannot open a section.
+func unverifiedLessons(entry *MemoryEntry) string {
+	label := "unverified"
+	if entry.StructuredFeedback.UserObservation == "user_disputed" {
+		label = "disputed by the user"
+	}
+	var s strings.Builder
+	for _, field := range []struct{ name, text string }{{"Lesson", entry.Summary}, {"Strategy", entry.StrategyCard}} {
+		text := strings.Join(strings.Fields(field.text), " ")
+		if text == "" || text == summaryUnavailable {
+			continue
+		}
+		if len(text) > maxUnverifiedLessonBytes {
+			text = limitUTF8Bytes(text, maxUnverifiedLessonBytes) + "..."
+		}
+		fmt.Fprintf(&s, "%s (%s): %s\n", field.name, label, text)
+	}
+	return s.String()
+}
+
 // formatExperience converts a memory entry into a structured textual block (template S from paper).
 func formatExperience(entry *MemoryEntry) string {
 	if entry.Scope == MemoryScopeProject {
@@ -178,7 +206,7 @@ func formatExperience(entry *MemoryEntry) string {
 		for _, c := range f.Checks {
 			s += fmt.Sprintf("Observed check: %s (passed=%t)\n", c.Target, c.Passed)
 		}
-		return s
+		return s + unverifiedLessons(entry)
 	}
 	s += fmt.Sprintf("**Task:** %s\n", truncate(entry.Input, 200))
 	s += fmt.Sprintf("**Outcome:** %s\n", entry.Feedback)

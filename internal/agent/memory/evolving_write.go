@@ -27,7 +27,7 @@ func (em *EvolvingMemory) EvolveEnhanced(
 	summary, err := em.generateSummary(ctx, input, output, feedback, structuredFB)
 	if err != nil {
 		log.Warn().Err(err).Msg("evolving_memory_summarize_failed")
-		summary = "(summary unavailable)"
+		summary = summaryUnavailable
 	}
 	summary = limitUTF8Bytes(redactPII(summary), maxStoredOutputBytes)
 	strategyCard = limitUTF8Bytes(redactPII(strategyCard), maxStoredOutputBytes)

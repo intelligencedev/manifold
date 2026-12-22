@@ -449,27 +449,16 @@ func (a *app) handleDebugMemoryEvolvingDelete(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	found := false
-	for _, entry := range em.ExportMemories() {
-		if entry != nil && entry.ID == entryID {
-			found = true
-			break
-		}
-	}
-	if !found {
-		log.Warn().Str("memory_id", entryID).Str("session", sessionID).Int64("user_id", userID).Msg("debug_memory_delete_evolving_not_found")
-		http.Error(w, "memory not found", http.StatusNotFound)
-		return
-	}
-
 	log.Info().Str("memory_id", entryID).Str("session", sessionID).Int64("user_id", userID).Msg("debug_memory_delete_evolving_requested")
-	if err := em.ApplyEdits(r.Context(), []memory.MemoryEditOp{{
-		Type:   "PRUNE",
-		IDs:    []string{entryID},
-		Reason: "manual delete from memory overview",
-	}}); err != nil {
+	removed, err := em.Delete(r.Context(), []string{entryID})
+	if err != nil {
 		log.Error().Err(err).Str("memory_id", entryID).Str("session", sessionID).Int64("user_id", userID).Msg("debug_memory_delete_evolving")
 		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	if removed == 0 {
+		log.Warn().Str("memory_id", entryID).Str("session", sessionID).Int64("user_id", userID).Msg("debug_memory_delete_evolving_not_found")
+		http.Error(w, "memory not found", http.StatusNotFound)
 		return
 	}
 

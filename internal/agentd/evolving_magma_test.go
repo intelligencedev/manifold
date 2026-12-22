@@ -54,6 +54,26 @@ func TestEvolvingMagmaSinkIngestsMemoryEntry(t *testing.T) {
 	}
 }
 
+func TestEvolvingMagmaSinkForgetsMemoryEntry(t *testing.T) {
+	t.Parallel()
+
+	svc := magma.NewService(databases.NewMemoryGraph(), databases.NewMemoryVector(), embedder.NewDeterministic(32, true, 0))
+	defer svc.Close()
+	sink := evolvingMagmaSink{service: svc}
+	entry := &memory.MemoryEntry{ID: "entry-1", Input: "deploy the API", CreatedAt: time.Now(),
+		StructuredFeedback: &memory.StructuredFeedback{Source: memory.OutcomeSource{ProjectID: "project-1"}}}
+	eventID, err := sink.IngestEvolvingMemory(context.Background(), 42, "session-a", entry)
+	if err != nil {
+		t.Fatalf("IngestEvolvingMemory() error = %v", err)
+	}
+	if err := sink.ForgetEvolvingMemory(context.Background(), 42, "session-a", entry); err != nil {
+		t.Fatalf("ForgetEvolvingMemory() error = %v", err)
+	}
+	if _, ok := svc.Event(context.Background(), eventID); ok {
+		t.Fatalf("expected MAGMA event %q to be removed", eventID)
+	}
+}
+
 func TestBeliefMagmaSinkIngestsBeliefEvent(t *testing.T) {
 	t.Parallel()
 

@@ -52,6 +52,7 @@ func newEvolvingMemory(cfg EvolvingMemoryConfig, workers *evolvingWorkers) *Evol
 		callbacks:                    cfg.Callbacks,
 	}
 	em.loadPersistedEntries()
+	workers.register(em)
 	return em
 }
 

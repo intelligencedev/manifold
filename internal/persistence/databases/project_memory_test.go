@@ -97,15 +97,51 @@ func exerciseProjectTransfer(t *testing.T, chat persistence.ChatStore, store mem
 	require.Equal(t, "abc123", observations[1]["revision"])
 	require.NotContains(t, prompt, result.Output)
 
-	require.NoError(t, chat.DeleteSession(ctx, nil, origin))
+	// A live chat that no longer holds the source reply withdraws the check.
+	require.NoError(t, chat.DeleteMessage(ctx, nil, origin, assistant))
 	rows, err := reader.Search(memory.WithMemoryProject(ctx, "p"), "build")
 	require.NoError(t, err)
 	require.Empty(t, rows)
-	// Simulate a delayed episode write after the originating chat was deleted.
-	// Recreating a reader must still exclude the now-orphaned procedure.
-	require.NoError(t, store.Save(ctx, 0, origin, restored))
-	rows, err = makeReader(0, true).Search(memory.WithMemoryProject(ctx, "p"), "build")
+
+	// Deleting the whole chat keeps its memories, within their project.
+	require.NoError(t, chat.DeleteSession(ctx, nil, origin))
+	rows, err = reader.Search(memory.WithMemoryProject(ctx, "p"), "build")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.True(t, reader.ProjectCheckAvailable(ctx, "p", result.ID, assistant))
+	require.False(t, reader.ProjectCheckAvailable(ctx, "p", result.ID, "another-reply"))
+	rows, err = reader.Search(memory.WithMemoryProject(ctx, "other"), "build")
 	require.NoError(t, err)
 	require.Empty(t, rows)
+}
 
+func TestLessonsCarryAcrossChats(t *testing.T) {
+	ctx := t.Context()
+	db := openTestSQLite(t)
+	store := NewSQLiteEvolvingMemoryStoreWithDimensions(db, 2)
+	require.NoError(t, NewSQLiteChatStore(db).Init(ctx))
+	lesson := &memory.MemoryEntry{ID: uuid.NewString(), Input: "configure kubernetes ingress", Summary: "set the class", Scope: memory.MemoryScopeSession, Embedding: []float32{1, 0}, CreatedAt: time.Now(), StructuredFeedback: &memory.StructuredFeedback{AssessmentVersion: 1, Source: memory.OutcomeSource{ProjectID: "p"}}}
+	require.NoError(t, store.Save(ctx, 0, "first-chat", []*memory.MemoryEntry{lesson}))
+
+	for _, tt := range []struct {
+		name    string
+		user    int64
+		project string
+		want    int
+	}{
+		{"new chat in the same project", 0, "p", 1},
+		{"new chat in another project", 0, "other", 1},
+		{"new chat outside any project", 0, "", 1},
+		{"another user", 1, "p", 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			reader := memory.NewEvolvingMemory(memory.EvolvingMemoryConfig{UserID: tt.user, SessionID: "second-chat", Store: store, EnableRAG: true, JanitorInterval: -1, EmbedFn: func(context.Context, config.EmbeddingConfig, []string) ([][]float32, error) {
+				return [][]float32{{1, 0}}, nil
+			}})
+			defer reader.Close()
+			rows, err := reader.Search(memory.WithMemoryProject(ctx, tt.project), "kubernetes ingress")
+			require.NoError(t, err)
+			require.Len(t, rows, tt.want)
+		})
+	}
 }

@@ -18,81 +18,244 @@ type MemoryEditOp struct {
 	Reason     string   `json:"reason"`      // short rationale for audit/debugging
 }
 
-// ApplyEdits applies memory editing operations (for ReMem REFINE phase).
+// ApplyEdits applies memory editing operations (for ReMem REFINE phase). Edits
+// are model-authored, so they reach the user's ordinary lessons in any chat of
+// the current project but never verified evidence.
 func (em *EvolvingMemory) ApplyEdits(ctx context.Context, ops []MemoryEditOp) error {
 	log := observability.LoggerWithTrace(ctx)
-	changed := false
-
 	for _, op := range ops {
-		em.mu.Lock()
-		if !em.editableIDs(ctx, op.IDs) {
-			em.mu.Unlock()
+		switch op.Type {
+		case "PRUNE", "MERGE", "UPDATE_TAG":
+		default:
+			log.Warn().Str("type", op.Type).Msg("evolving_memory_unknown_edit_op")
 			continue
 		}
-		switch op.Type {
-		case "PRUNE":
-			em.pruneEntries(op.IDs)
-			em.mu.Unlock()
-			changed = true
-			log.Info().Strs("ids", op.IDs).Msg("evolving_memory_pruned_entries")
-
-		case "MERGE":
-			if err := em.mergeEntries(ctx, op.IDs, op.NewSummary); err != nil {
-				em.mu.Unlock()
-				log.Error().Err(err).Msg("evolving_memory_merge_failed")
-				return err
-			}
-			em.mu.Unlock()
-			changed = true
-			log.Info().Strs("ids", op.IDs).Msg("evolving_memory_merged_entries")
-
-		case "UPDATE_TAG":
-			em.updateTag(op.IDs, op.Tag)
-			em.mu.Unlock()
-			changed = true
-			log.Info().Strs("ids", op.IDs).Str("tag", op.Tag).Msg("evolving_memory_updated_tag")
-
-		default:
-			em.mu.Unlock()
-			log.Warn().Str("type", op.Type).Msg("evolving_memory_unknown_edit_op")
+		applied, err := em.applyEdit(ctx, op)
+		if err != nil {
+			log.Error().Err(err).Str("type", op.Type).Msg("evolving_memory_edit_failed")
+			return err
 		}
+		if !applied {
+			log.Info().Str("type", op.Type).Strs("ids", op.IDs).Msg("evolving_memory_edit_refused")
+			continue
+		}
+		log.Info().Str("type", op.Type).Strs("ids", op.IDs).Msg("evolving_memory_edited")
 	}
-
-	// Persist after applying edits if backed by a store.
-	// Note: systemUserID is 0 in agentd; we still want persistence for it.
-	if changed && em.store != nil {
-		em.mu.RLock()
-		entriesCopy := em.snapshotEntriesLocked()
-		em.mu.RUnlock()
-		em.persistEntriesAsync(entriesCopy)
-	}
-
 	return nil
 }
 
-// editableIDs runs under the session lock. Unknown IDs and verified evidence
-// cannot be modified through model-authored edits.
-func (em *EvolvingMemory) editableIDs(ctx context.Context, ids []string) bool {
-	for _, id := range ids {
-		i := slices.IndexFunc(em.entries, func(e *MemoryEntry) bool { return e != nil && e.ID == id })
-		if i < 0 {
-			return false
+func (em *EvolvingMemory) applyEdit(ctx context.Context, op MemoryEditOp) (bool, error) {
+	// Embed a merged lesson before taking the write lock.
+	var merged *MemoryEntry
+	if op.Type == "MERGE" {
+		found, ok, err := em.editable(ctx, op.IDs)
+		if !ok || err != nil {
+			return false, err
 		}
-		e := em.entries[i]
-		if e.Scope != "" && e.Scope != MemoryScopeSession || e.SourceProject() != MemoryProject(ctx) || e.StructuredFeedback != nil && e.StructuredFeedback.AssessmentVersion != 0 {
-			return false
+		merged = em.mergedEntry(ctx, found, op.NewSummary)
+	}
+
+	em.workers.writeMu.Lock()
+	defer em.workers.writeMu.Unlock()
+	found, ok, err := em.editable(ctx, op.IDs)
+	if !ok || err != nil {
+		return false, err
+	}
+	switch op.Type {
+	case "PRUNE":
+		em.archiveEdited(ctx, found)
+		return true, em.removeLocked(ctx, found)
+	case "MERGE":
+		// Keep the replacement before removing what it replaces.
+		if deltaStore, ok := em.store.(EvolvingMemoryDeltaStore); ok {
+			if err := deltaStore.Upsert(ctx, em.userID, em.sessionID, []*MemoryEntry{merged}); err != nil {
+				return false, err
+			}
+		}
+		em.archiveEdited(ctx, found)
+		if err := em.removeLocked(ctx, found); err != nil {
+			return false, err
+		}
+		em.mu.Lock()
+		em.entries = append(em.entries, merged)
+		em.markDirtyLocked(merged.ID)
+		snapshot := em.snapshotEntriesLocked()
+		em.mu.Unlock()
+		em.persistEntriesAsync(snapshot)
+		return true, nil
+	default:
+		return true, em.tagLocked(ctx, found, op.Tag)
+	}
+}
+
+// editable returns the named entries if the model may change all of them.
+func (em *EvolvingMemory) editable(ctx context.Context, ids []string) ([]StoredMemory, bool, error) {
+	found, err := em.locate(ctx, ids)
+	if err != nil || len(found) == 0 || len(found) != len(uniqueIDs(ids)) {
+		return nil, false, err
+	}
+	for _, item := range found {
+		e := item.Entry
+		if e.Scope != "" && e.Scope != MemoryScopeSession || e.SourceProject() != MemoryProject(ctx) {
+			return nil, false, nil
+		}
+		if f := e.StructuredFeedback; f != nil && (len(f.Checks) > 0 || f.UserObservation != "") {
+			return nil, false, nil
 		}
 	}
-	return len(ids) > 0
+	return found, true, nil
+}
+
+// Delete removes the user's memories from any chat. It is the user's own action,
+// so none of the limits on model-authored edits apply. It reports how many
+// entries it removed.
+func (em *EvolvingMemory) Delete(ctx context.Context, ids []string) (int, error) {
+	em.workers.writeMu.Lock()
+	defer em.workers.writeMu.Unlock()
+	found, err := em.locate(ctx, ids)
+	if err != nil || len(found) == 0 {
+		return 0, err
+	}
+	if userStore, ok := em.store.(EvolvingMemoryUserStore); ok {
+		var archived []string
+		for _, item := range found {
+			archived = append(archived, item.Entry.ID)
+			archived = append(archived, mergedFrom(item.Entry)...)
+		}
+		if err := userStore.PurgeArchived(ctx, em.userID, archived); err != nil {
+			return 0, err
+		}
+	}
+	if err := em.removeLocked(ctx, found); err != nil {
+		return 0, err
+	}
+	return len(found), nil
+}
+
+// locate finds the user's entries in live caches, which may be ahead of the
+// store, and then in the store.
+func (em *EvolvingMemory) locate(ctx context.Context, ids []string) ([]StoredMemory, error) {
+	wanted := uniqueIDs(ids)
+	var found []StoredMemory
+	for _, session := range em.workers.userSessions(em.userID) {
+		session.mu.RLock()
+		for _, e := range session.entries {
+			if e != nil && wanted[e.ID] {
+				found = append(found, StoredMemory{SessionID: session.sessionID, Entry: cloneEntry(e)})
+				delete(wanted, e.ID)
+			}
+		}
+		session.mu.RUnlock()
+	}
+	userStore, ok := em.store.(EvolvingMemoryUserStore)
+	if !ok || len(wanted) == 0 {
+		return found, nil
+	}
+	missing := make([]string, 0, len(wanted))
+	for id := range wanted {
+		missing = append(missing, id)
+	}
+	stored, err := userStore.FindForUser(ctx, em.userID, missing)
+	if err != nil {
+		return nil, err
+	}
+	return append(found, stored...), nil
+}
+
+// removeLocked deletes entries from the graph mirror, the store and every live
+// cache. The caller holds the write lock. A failure leaves the entry listed, so
+// the removal can be retried.
+func (em *EvolvingMemory) removeLocked(ctx context.Context, found []StoredMemory) error {
+	ids := make([]string, 0, len(found))
+	bySession := map[string][]string{}
+	for _, item := range found {
+		if forgetter, ok := em.magmaSink.(EvolvingMemoryForgetter); ok {
+			if err := forgetter.ForgetEvolvingMemory(ctx, em.userID, item.SessionID, item.Entry); err != nil {
+				return fmt.Errorf("remove memory graph copy: %w", err)
+			}
+		}
+		ids = append(ids, item.Entry.ID)
+		bySession[item.SessionID] = append(bySession[item.SessionID], item.Entry.ID)
+	}
+	if deltaStore, ok := em.store.(EvolvingMemoryDeltaStore); ok {
+		for sessionID, sessionIDs := range bySession {
+			if err := deltaStore.Delete(ctx, em.userID, sessionID, sessionIDs); err != nil {
+				return err
+			}
+		}
+	}
+	gone := uniqueIDs(ids)
+	for _, session := range em.workers.userSessions(em.userID) {
+		session.mu.Lock()
+		before := len(session.entries)
+		session.entries = slices.DeleteFunc(session.entries, func(e *MemoryEntry) bool { return e != nil && gone[e.ID] })
+		for id := range gone {
+			delete(session.dirtyIDs, id)
+		}
+		changed := len(session.entries) != before
+		snapshot := session.snapshotEntriesLocked()
+		session.mu.Unlock()
+		// Stores without row deletes are rewritten from the cache.
+		if _, ok := session.store.(EvolvingMemoryDeltaStore); !ok && changed && session.store != nil {
+			session.persistEntriesAsync(snapshot)
+		}
+	}
+	return nil
+}
+
+// tagLocked sets a metadata tag on entries. The caller holds the write lock.
+func (em *EvolvingMemory) tagLocked(ctx context.Context, found []StoredMemory, tag string) error {
+	setTag := func(e *MemoryEntry) {
+		if e.Metadata == nil {
+			e.Metadata = make(map[string]any)
+		}
+		e.Metadata["tag"] = tag
+	}
+	deltaStore, isDelta := em.store.(EvolvingMemoryDeltaStore)
+	ids := map[string]bool{}
+	for _, item := range found {
+		ids[item.Entry.ID] = true
+		setTag(item.Entry)
+		if isDelta {
+			if err := deltaStore.Upsert(ctx, em.userID, item.SessionID, []*MemoryEntry{item.Entry}); err != nil {
+				return err
+			}
+		}
+	}
+	for _, session := range em.workers.userSessions(em.userID) {
+		session.mu.Lock()
+		changed := false
+		for _, e := range session.entries {
+			if ids[e.ID] {
+				setTag(e)
+				changed = true
+			}
+		}
+		snapshot := session.snapshotEntriesLocked()
+		session.mu.Unlock()
+		if !isDelta && changed && session.store != nil {
+			session.persistEntriesAsync(snapshot)
+		}
+	}
+	return nil
+}
+
+// archiveEdited keeps a copy of what a model edit removes.
+func (em *EvolvingMemory) archiveEdited(ctx context.Context, found []StoredMemory) {
+	archive, ok := em.store.(EvolvingMemoryArchiveStore)
+	if !ok {
+		return
+	}
+	for _, item := range found {
+		if err := archive.Archive(ctx, em.userID, item.SessionID, []*MemoryEntry{item.Entry}, "model_edit"); err != nil {
+			observability.LoggerWithTrace(ctx).Warn().Err(err).Msg("evolving_memory_archive_failed")
+		}
+	}
 }
 
 // pruneEntries removes entries by ID.
 func (em *EvolvingMemory) pruneEntries(ids []string) {
-	idSet := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		idSet[id] = true
-	}
-
+	idSet := uniqueIDs(ids)
 	filtered := make([]*MemoryEntry, 0, len(em.entries))
 	for _, e := range em.entries {
 		if !idSet[e.ID] {
@@ -103,24 +266,41 @@ func (em *EvolvingMemory) pruneEntries(ids []string) {
 	em.markDeletedLocked(ids)
 }
 
-// mergeEntries combines multiple entries into one with a new summary.
-func (em *EvolvingMemory) mergeEntries(ctx context.Context, ids []string, newSummary string) error {
-	if len(ids) == 0 {
-		return nil
+func uniqueIDs(ids []string) map[string]bool {
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
 	}
+	return set
+}
 
-	// Find entries to merge
-	var toMerge []*MemoryEntry
-	for _, e := range em.entries {
-		if slices.Contains(ids, e.ID) {
-			toMerge = append(toMerge, e)
+// mergedFrom lists the entries folded into e, as written or as reloaded.
+func mergedFrom(e *MemoryEntry) []string {
+	switch ids := e.Metadata["merged_from"].(type) {
+	case []string:
+		return ids
+	case []any:
+		out := make([]string, 0, len(ids))
+		for _, id := range ids {
+			if text, ok := id.(string); ok {
+				out = append(out, text)
+			}
 		}
+		return out
 	}
+	return nil
+}
 
-	if len(toMerge) == 0 {
-		return fmt.Errorf("no entries found to merge")
+// mergedEntry combines multiple entries into one with a new summary.
+func (em *EvolvingMemory) mergedEntry(ctx context.Context, found []StoredMemory, newSummary string) *MemoryEntry {
+	toMerge := make([]*MemoryEntry, 0, len(found))
+	var sources []string
+	for _, item := range found {
+		toMerge = append(toMerge, item.Entry)
+		sources = append(sources, item.Entry.ID)
+		sources = append(sources, mergedFrom(item.Entry)...)
 	}
-
+	newSummary = limitUTF8Bytes(redactPII(newSummary), maxStoredOutputBytes)
 	representative := selectRepresentativeEntry(toMerge)
 	structuredFeedback := bestStructuredFeedback(toMerge)
 	feedback := "merged"
@@ -143,7 +323,7 @@ func (em *EvolvingMemory) mergeEntries(ctx context.Context, ids []string, newSum
 		LastAccessedAt:     latestAccessedAt(toMerge),
 		RelevanceScore:     bestRelevanceScore(toMerge),
 		Metadata: map[string]any{
-			"merged_from": ids,
+			"merged_from": sources,
 		},
 		CreatedAt: time.Now(),
 	}
@@ -166,11 +346,7 @@ func (em *EvolvingMemory) mergeEntries(ctx context.Context, ids []string, newSum
 	}
 	merged.Metadata["has_embedding"] = len(merged.Embedding) > 0
 
-	em.pruneEntries(ids)
-	em.entries = append(em.entries, merged)
-	em.markDirtyLocked(merged.ID)
-
-	return nil
+	return merged
 }
 
 func mergedMemoryScope(entries []*MemoryEntry) MemoryScope {
@@ -298,22 +474,4 @@ func bestRelevanceScore(entries []*MemoryEntry) float64 {
 		}
 	}
 	return best
-}
-
-// updateTag modifies metadata tags on entries.
-func (em *EvolvingMemory) updateTag(ids []string, tag string) {
-	idSet := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		idSet[id] = true
-	}
-
-	for _, e := range em.entries {
-		if idSet[e.ID] {
-			if e.Metadata == nil {
-				e.Metadata = make(map[string]any)
-			}
-			e.Metadata["tag"] = tag
-			em.markDirtyLocked(e.ID)
-		}
-	}
 }

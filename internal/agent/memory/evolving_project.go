@@ -102,11 +102,9 @@ func projectVisible(ctx context.Context, e *MemoryEntry) bool {
 	if e == nil {
 		return false
 	}
-	if p := e.SourceProject(); p != "" && p != MemoryProject(ctx) {
-		return false
-	}
+	// A passing check says nothing about another project. Lessons carry over.
 	if e.Scope == MemoryScopeProject {
-		return projectCheckSummary(e.StructuredFeedback) != ""
+		return e.SourceProject() == MemoryProject(ctx) && projectCheckSummary(e.StructuredFeedback) != ""
 	}
 	if e.Scope == MemoryScopeUser && e.MemoryType == MemoryProcedural {
 		return false

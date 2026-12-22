@@ -1424,8 +1424,8 @@ func TestMergeEntriesPreservesBestSignals(t *testing.T) {
 		},
 	}
 
-	if err := em.mergeEntries(context.Background(), []string{"failure", "success"}, "merged lesson"); err != nil {
-		t.Fatalf("mergeEntries failed: %v", err)
+	if err := em.ApplyEdits(context.Background(), []MemoryEditOp{{Type: "MERGE", IDs: []string{"failure", "success"}, NewSummary: "merged lesson"}}); err != nil {
+		t.Fatalf("ApplyEdits failed: %v", err)
 	}
 
 	if len(em.entries) != 1 {

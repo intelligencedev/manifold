@@ -165,6 +165,7 @@ func formatScoredExperience(item ScoredMemoryEntry) string {
 }
 
 const (
+	// summaryUnavailable is stored by earlier builds when summarizing failed.
 	summaryUnavailable = "(summary unavailable)"
 	// Four retrieved memories must still fit the shared runtime budget.
 	maxUnverifiedLessonBytes = 600
@@ -174,7 +175,7 @@ const (
 // as fact. Each field stays on one line so stored text cannot open a section.
 func unverifiedLessons(entry *MemoryEntry) string {
 	label := "unverified"
-	if entry.StructuredFeedback.UserObservation == "user_disputed" {
+	if entry.StructuredFeedback.UserObservation == userDisputed {
 		label = "disputed by the user"
 	}
 	var s strings.Builder

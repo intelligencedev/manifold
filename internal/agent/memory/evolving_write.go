@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"manifold/internal/llm"
 	"manifold/internal/observability"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,7 +28,7 @@ func (em *EvolvingMemory) EvolveEnhanced(
 	summary, err := em.generateSummary(ctx, input, output, feedback, structuredFB)
 	if err != nil {
 		log.Warn().Err(err).Msg("evolving_memory_summarize_failed")
-		summary = summaryUnavailable
+		summary = ""
 	}
 	summary = limitUTF8Bytes(redactPII(summary), maxStoredOutputBytes)
 	strategyCard = limitUTF8Bytes(redactPII(strategyCard), maxStoredOutputBytes)
@@ -90,14 +91,18 @@ func (em *EvolvingMemory) EvolveEnhanced(
 
 	var mergePlan *smartMergePlan
 	if em.enableSmartPrune {
-		em.mu.RLock()
-		existingEntries := em.snapshotEntriesLocked()
-		em.mu.RUnlock()
-
-		mergePlan, err = em.prepareSmartMerge(ctx, existingEntries, entry)
+		mergePlan, err = em.prepareSmartMerge(ctx, em.mergeCandidates(ctx, entry), entry)
 		if err != nil {
 			log.Warn().Err(err).Msg("evolving_memory_prepare_smart_merge_failed")
 			mergePlan = nil
+		}
+	}
+
+	// Merge duplicates first, so they do not push unrelated entries out. A
+	// retried episode is already stored and must not merge itself away.
+	if mergePlan != nil && !em.holds(entry.ID) {
+		if err := em.applySmartMergePlan(ctx, mergePlan, entry); err != nil {
+			log.Warn().Err(err).Msg("evolving_memory_smart_merge_failed")
 		}
 	}
 
@@ -110,11 +115,12 @@ func (em *EvolvingMemory) EvolveEnhanced(
 	}
 	cb := em.callbacks
 
-	// Smart pruning: check for near-duplicates before adding
-	if mergePlan != nil {
-		em.applySmartMergePlan(ctx, mergePlan, entry)
+	if f := entry.StructuredFeedback; f != nil {
+		if observed, ok := em.observations[f.Source.AssistantID]; ok {
+			observed.apply(entry)
+			delete(em.observations, f.Source.AssistantID)
+		}
 	}
-
 	em.entries = append(em.entries, entry)
 	em.markDirtyLocked(entry.ID)
 
@@ -170,6 +176,12 @@ func (em *EvolvingMemory) EvolveEnhanced(
 	return nil
 }
 
+func (em *EvolvingMemory) holds(id string) bool {
+	em.mu.RLock()
+	defer em.mu.RUnlock()
+	return slices.ContainsFunc(em.entries, func(e *MemoryEntry) bool { return e.ID == id })
+}
+
 func (em *EvolvingMemory) ingestMagma(ctx context.Context, entry *MemoryEntry) {
 	if em == nil || em.magmaSink == nil || entry == nil {
 		return
@@ -200,8 +212,53 @@ func (em *EvolvingMemory) classifyMemoryType(input, output, summary, strategyCar
 
 type smartMergePlan struct {
 	mergedIDs       []string
+	accessCount     int
+	mergedFrom      []string
 	mergedSummary   string
 	mergedEmbedding []float32
+}
+
+// sameOutcome reports whether two episodes may teach one lesson: both may be
+// changed automatically, in one project, with the same kind of result.
+func sameOutcome(a, b *MemoryEntry) bool {
+	if !automaticallyEditable(a) || !automaticallyEditable(b) || a.SourceProject() != b.SourceProject() {
+		return false
+	}
+	kind := func(e *MemoryEntry) FeedbackType {
+		if e.StructuredFeedback == nil {
+			return ""
+		}
+		return e.StructuredFeedback.Type
+	}
+	return kind(a) == kind(b)
+}
+
+// mergeCandidates lists the user's lessons near a new entry, from this session's
+// cache and, when the store can search, from every other chat.
+func (em *EvolvingMemory) mergeCandidates(ctx context.Context, entry *MemoryEntry) []*MemoryEntry {
+	em.mu.RLock()
+	candidates := em.snapshotEntriesLocked()
+	em.mu.RUnlock()
+	searchStore, ok := em.store.(EvolvingMemorySearchStore)
+	if !ok {
+		return candidates
+	}
+	ctx = WithMemoryProject(ctx, entry.SourceProject())
+	nearest, err := searchStore.SearchTopK(ctx, em.userID, em.sessionID, entry.Embedding, em.searchFetchK())
+	if err != nil {
+		observability.LoggerWithTrace(ctx).Warn().Err(err).Msg("evolving_memory_duplicate_search_failed")
+		return candidates
+	}
+	seen := make(map[string]bool, len(candidates))
+	for _, c := range candidates {
+		seen[c.ID] = true
+	}
+	for _, hit := range nearest {
+		if hit.Entry != nil && !seen[hit.Entry.ID] {
+			candidates = append(candidates, hit.Entry)
+		}
+	}
+	return candidates
 }
 
 // prepareSmartMerge plans any smart-merge operation using a snapshot of the
@@ -209,38 +266,46 @@ type smartMergePlan struct {
 func (em *EvolvingMemory) prepareSmartMerge(ctx context.Context, existingEntries []*MemoryEntry, newEntry *MemoryEntry) (*smartMergePlan, error) {
 	log := observability.LoggerWithTrace(ctx)
 
-	if len(newEntry.Embedding) == 0 || (newEntry.StructuredFeedback != nil && newEntry.StructuredFeedback.AssessmentVersion > 0) {
+	if len(newEntry.Embedding) == 0 {
 		return nil, nil
 	}
 
-	var toMerge []string
-	mergedSummaries := make([]string, 0, len(existingEntries)+1)
+	plan := &smartMergePlan{}
+	var summaries []string
 	for _, existing := range existingEntries {
-		if len(existing.Embedding) == 0 || (existing.StructuredFeedback != nil && existing.StructuredFeedback.AssessmentVersion > 0) {
+		if existing.ID == newEntry.ID || len(existing.Embedding) == 0 || !sameOutcome(newEntry, existing) {
 			continue
 		}
 		sim := dotProduct(newEntry.Embedding, existing.Embedding)
-		if sim >= em.pruneThreshold {
-			toMerge = append(toMerge, existing.ID)
-			if existing.Summary != "" {
-				mergedSummaries = append(mergedSummaries, existing.Summary)
-			}
-			log.Debug().
-				Str("existing_id", existing.ID).
-				Float64("similarity", sim).
-				Msg("evolving_memory_found_duplicate")
+		if sim < em.pruneThreshold {
+			continue
 		}
+		plan.mergedIDs = append(plan.mergedIDs, existing.ID)
+		plan.mergedFrom = append(append(plan.mergedFrom, existing.ID), mergedFrom(existing)...)
+		plan.accessCount += existing.AccessCount
+		if existing.Summary != "" && existing.Summary != summaryUnavailable {
+			summaries = append(summaries, existing.Summary)
+		}
+		log.Debug().
+			Str("existing_id", existing.ID).
+			Float64("similarity", sim).
+			Msg("evolving_memory_found_duplicate")
 	}
 
-	if len(toMerge) == 0 {
+	if len(plan.mergedIDs) == 0 {
 		return nil, nil
 	}
 	if newEntry.Summary != "" {
-		mergedSummaries = append(mergedSummaries, newEntry.Summary)
+		summaries = append(summaries, newEntry.Summary)
 	}
 
-	plan := &smartMergePlan{mergedIDs: toMerge}
-	mergedSummary := mergeSummaryText(mergedSummaries)
+	// Repeated merges would grow without bound, so the oldest text goes first.
+	mergedSummary := mergeSummaryText(summaries)
+	for len(summaries) > 1 && len(mergedSummary) > maxStoredOutputBytes {
+		summaries = summaries[1:]
+		mergedSummary = mergeSummaryText(summaries)
+	}
+	mergedSummary = limitUTF8Bytes(mergedSummary, maxStoredOutputBytes)
 	if mergedSummary == "" {
 		return plan, nil
 	}
@@ -262,17 +327,26 @@ func (em *EvolvingMemory) prepareSmartMerge(ctx context.Context, existingEntries
 	return plan, nil
 }
 
-func (em *EvolvingMemory) applySmartMergePlan(ctx context.Context, plan *smartMergePlan, newEntry *MemoryEntry) {
-	if plan == nil {
-		return
+// applySmartMergePlan folds the duplicates into the new entry and removes them.
+// The new entry is stored first, so a failure leaves the duplicates in place.
+func (em *EvolvingMemory) applySmartMergePlan(ctx context.Context, plan *smartMergePlan, newEntry *MemoryEntry) error {
+	em.workers.writeMu.Lock()
+	defer em.workers.writeMu.Unlock()
+	found, err := em.locate(ctx, plan.mergedIDs)
+	if err != nil {
+		return err
 	}
+	// Feedback may have arrived since the plan was made.
+	if len(found) != len(plan.mergedIDs) || slices.ContainsFunc(found, func(item StoredMemory) bool { return !sameOutcome(newEntry, item.Entry) }) {
+		return nil
+	}
+
 	if newEntry.Metadata == nil {
 		newEntry.Metadata = make(map[string]any)
 	}
-	if len(plan.mergedIDs) > 0 {
-		newEntry.Metadata["merged_from"] = append([]string(nil), plan.mergedIDs...)
-		newEntry.Metadata["merge_count"] = len(plan.mergedIDs) + 1
-	}
+	newEntry.Metadata["merged_from"] = append([]string(nil), plan.mergedFrom...)
+	newEntry.Metadata["merge_count"] = len(plan.mergedFrom) + 1
+	newEntry.AccessCount += plan.accessCount
 	if plan.mergedSummary != "" {
 		newEntry.Summary = plan.mergedSummary
 	}
@@ -280,13 +354,22 @@ func (em *EvolvingMemory) applySmartMergePlan(ctx context.Context, plan *smartMe
 		newEntry.Embedding = normalizeVector(plan.mergedEmbedding)
 	}
 
-	em.pruneEntries(plan.mergedIDs)
+	if deltaStore, ok := em.store.(EvolvingMemoryDeltaStore); ok {
+		if err := deltaStore.Upsert(ctx, em.userID, em.sessionID, []*MemoryEntry{newEntry}); err != nil {
+			return err
+		}
+	}
+	em.archiveFound(ctx, found, "merged_duplicate")
+	if err := em.removeLocked(ctx, found); err != nil {
+		return err
+	}
 	observability.LoggerWithTrace(ctx).Info().
-		Int("merged_count", len(plan.mergedIDs)).
+		Int("merged_count", len(found)).
 		Msg("evolving_memory_smart_merged")
 	if em.metrics != nil {
-		em.metrics.RecordSmartMerge(ctx, len(plan.mergedIDs))
+		em.metrics.RecordSmartMerge(ctx, len(found))
 	}
+	return nil
 }
 
 // generateSummary keeps reported outcomes separate from observed check evidence.
@@ -330,39 +413,57 @@ func (em *EvolvingMemory) generateSummary(ctx context.Context, input, output, fe
 // RecordUserObservation attaches explicit feedback to the immediately preceding durable reply.
 // A confirmation describes the overall observed outcome. It does not verify any individual proposed fix.
 func (em *EvolvingMemory) RecordUserObservation(source OutcomeSource, assistantID, input string) bool {
-	if source.ProjectID == "" || source.UserMessageID == "" || assistantID == "" {
+	if source.UserMessageID == "" || assistantID == "" {
 		return false
 	}
-	// SQLite records untargeted replies as shadow events at durable chat append.
-	if _, ok := em.store.(interface{ StoresProjectFeedback() }); ok {
-		return false
-	}
-	var assessment string
+	observed := userObservation{project: source.ProjectID, message: source.UserMessageID}
 	switch strings.Trim(strings.ToLower(strings.TrimSpace(input)), ".!") {
 	case "that worked", "that fixed it", "it worked":
-		assessment = "user_confirmed"
+		observed.assessment = userConfirmed
 	case "that did not work", "that didn't work", "it didn't work":
-		assessment = "user_disputed"
+		observed.assessment = userDisputed
 	default:
 		return false
 	}
 	em.mu.Lock()
 	for _, entry := range em.entries {
 		f := entry.StructuredFeedback
-		if f == nil || f.Source.AssistantID != assistantID || f.Source.ProjectID != source.ProjectID || (entry.Scope != MemoryScopeSession && entry.Scope != MemoryScopeProject) || f.ObservationID != "" {
+		if f == nil || f.Source.AssistantID != assistantID {
 			continue
 		}
-		if assessment == "user_disputed" {
-			entry.Scope = MemoryScopeSession
+		if !observed.apply(entry) {
+			break
 		}
-		f.UserObservation = assessment
-		f.ObservationID = source.UserMessageID
 		em.markDirtyLocked(entry.ID)
 		snapshot := em.snapshotEntriesLocked()
 		em.mu.Unlock()
 		em.persistEntriesAsync(snapshot)
 		return true
 	}
+	// The reply's episode may still be in progress, so hold the feedback for it.
+	if em.Busy() {
+		if em.observations == nil {
+			em.observations = make(map[string]userObservation)
+		}
+		em.observations[assistantID] = observed
+	}
 	em.mu.Unlock()
 	return false
+}
+
+type userObservation struct{ project, message, assessment string }
+
+// apply records the first feedback on an entry from the same project.
+func (o userObservation) apply(entry *MemoryEntry) bool {
+	f := entry.StructuredFeedback
+	if f == nil || f.ObservationID != "" || f.Source.ProjectID != o.project ||
+		entry.Scope != "" && entry.Scope != MemoryScopeSession && entry.Scope != MemoryScopeProject {
+		return false
+	}
+	if o.assessment == userDisputed {
+		entry.Scope = MemoryScopeSession
+	}
+	f.UserObservation = o.assessment
+	f.ObservationID = o.message
+	return true
 }

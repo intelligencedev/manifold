@@ -277,7 +277,7 @@ type EvolvingMemoryConfig struct {
 	// Explicit destinations allowed to receive shadow excerpts beyond loopback and private LAN IPs.
 	ShadowWriteAllowedEndpoints []string `yaml:"shadowWriteAllowedEndpoints,omitempty" json:"shadowWriteAllowedEndpoints,omitempty"`
 	ProjectReuse                bool     `yaml:"projectReuse" json:"projectReuse"`
-	PromotionAccessThreshold    int      `yaml:"promotionAccessThreshold" json:"promotionAccessThreshold"`       // promote successful procedural memories after N accesses (default 5)
+	PromotionAccessThreshold    int      `yaml:"promotionAccessThreshold" json:"promotionAccessThreshold"`       // accepted for older configs; unused, since lessons are already shared across chats
 	StoreJanitorIntervalMinutes int      `yaml:"storeJanitorIntervalMinutes" json:"storeJanitorIntervalMinutes"` // durable expired-memory sweep cadence (default 60)
 }
 

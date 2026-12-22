@@ -63,7 +63,7 @@ func (em *EvolvingMemory) applyEdit(ctx context.Context, op MemoryEditOp) (bool,
 	}
 	switch op.Type {
 	case "PRUNE":
-		em.archiveEdited(ctx, found)
+		em.archiveFound(ctx, found, "model_edit")
 		return true, em.removeLocked(ctx, found)
 	case "MERGE":
 		// Keep the replacement before removing what it replaces.
@@ -72,7 +72,7 @@ func (em *EvolvingMemory) applyEdit(ctx context.Context, op MemoryEditOp) (bool,
 				return false, err
 			}
 		}
-		em.archiveEdited(ctx, found)
+		em.archiveFound(ctx, found, "model_edit")
 		if err := em.removeLocked(ctx, found); err != nil {
 			return false, err
 		}
@@ -95,15 +95,21 @@ func (em *EvolvingMemory) editable(ctx context.Context, ids []string) ([]StoredM
 		return nil, false, err
 	}
 	for _, item := range found {
-		e := item.Entry
-		if e.Scope != "" && e.Scope != MemoryScopeSession || e.SourceProject() != MemoryProject(ctx) {
-			return nil, false, nil
-		}
-		if f := e.StructuredFeedback; f != nil && (len(f.Checks) > 0 || f.UserObservation != "") {
+		if !automaticallyEditable(item.Entry) || item.Entry.SourceProject() != MemoryProject(ctx) {
 			return nil, false, nil
 		}
 	}
 	return found, true, nil
+}
+
+// automaticallyEditable excludes verified evidence and anything the user has
+// given feedback on. Model edits and duplicate merging share this rule.
+func automaticallyEditable(e *MemoryEntry) bool {
+	if e == nil || e.Scope != "" && e.Scope != MemoryScopeSession {
+		return false
+	}
+	f := e.StructuredFeedback
+	return f == nil || len(f.Checks) == 0 && f.UserObservation == ""
 }
 
 // Delete removes the user's memories from any chat. It is the user's own action,
@@ -240,30 +246,17 @@ func (em *EvolvingMemory) tagLocked(ctx context.Context, found []StoredMemory, t
 	return nil
 }
 
-// archiveEdited keeps a copy of what a model edit removes.
-func (em *EvolvingMemory) archiveEdited(ctx context.Context, found []StoredMemory) {
+// archiveFound keeps a copy of what a model edit or a merge removes.
+func (em *EvolvingMemory) archiveFound(ctx context.Context, found []StoredMemory, reason string) {
 	archive, ok := em.store.(EvolvingMemoryArchiveStore)
 	if !ok {
 		return
 	}
 	for _, item := range found {
-		if err := archive.Archive(ctx, em.userID, item.SessionID, []*MemoryEntry{item.Entry}, "model_edit"); err != nil {
+		if err := archive.Archive(ctx, em.userID, item.SessionID, []*MemoryEntry{item.Entry}, reason); err != nil {
 			observability.LoggerWithTrace(ctx).Warn().Err(err).Msg("evolving_memory_archive_failed")
 		}
 	}
-}
-
-// pruneEntries removes entries by ID.
-func (em *EvolvingMemory) pruneEntries(ids []string) {
-	idSet := uniqueIDs(ids)
-	filtered := make([]*MemoryEntry, 0, len(em.entries))
-	for _, e := range em.entries {
-		if !idSet[e.ID] {
-			filtered = append(filtered, e)
-		}
-	}
-	em.entries = filtered
-	em.markDeletedLocked(ids)
 }
 
 func uniqueIDs(ids []string) map[string]bool {

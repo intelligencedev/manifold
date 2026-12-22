@@ -60,7 +60,7 @@ func projectCheckSummary(f *StructuredFeedback) string {
 
 // visit receives exactly the checks that the project-eligibility rules rendered.
 func renderProjectChecks(f *StructuredFeedback, visit func(CheckEvidence, string, int)) string {
-	if f == nil || f.AssessmentVersion != 1 || f.Source.ProjectID == "" || f.Source.AssistantID == "" || f.Type == FeedbackFailure || f.Type == FeedbackPartial || f.Source.RunID == "" || f.UserObservation == "user_disputed" {
+	if f == nil || f.AssessmentVersion != 1 || f.Source.ProjectID == "" || f.Source.AssistantID == "" || f.Type == FeedbackFailure || f.Type == FeedbackPartial || f.Source.RunID == "" || f.UserObservation == userDisputed {
 		return ""
 	}
 	for _, c := range f.Checks {

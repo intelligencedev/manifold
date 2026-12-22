@@ -49,6 +49,12 @@ type MemoryCallbacks struct {
 // In production it defaults to embedding.EmbedText; in tests it can be stubbed.
 type EmbedFunc func(ctx context.Context, cfg config.EmbeddingConfig, texts []string) ([][]float32, error)
 
+// What the user said about a reply, held in StructuredFeedback.UserObservation.
+const (
+	userConfirmed = "user_confirmed"
+	userDisputed  = "user_disputed"
+)
+
 // FeedbackType represents structured feedback categories from the paper.
 type FeedbackType string
 
@@ -97,7 +103,11 @@ var (
 	emailPattern            = regexp.MustCompile(`(?i)\b[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}\b`)
 	awsAccessKeyPattern     = regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`)
 	jwtPattern              = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b`)
-	apiKeyPattern           = regexp.MustCompile(`(?i)\b(?:sk|pk|rk|ghp|gho|github_pat|xox[baprs]|AIza)[A-Za-z0-9_\-]{16,}\b`)
+	// Key prefixes need their separator, so ordinary words are left alone.
+	apiKeyPattern      = regexp.MustCompile(`\b(?:(?:sk|pk|rk)-[A-Za-z0-9_\-]{16,}|(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}|gh[opsur]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9\-]{10,}|AIza[A-Za-z0-9_\-]{30,})`)
+	bearerPattern      = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9._~+/=\-]{20,}`)
+	privateKeyPattern  = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`)
+	secretValuePattern = regexp.MustCompile(`(?i)((?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)["']?\s*[:=]\s*["']?)([^\s"',;&]{6,})`)
 )
 
 // CheckEvidence records the outcome of one observed build or test target.
@@ -356,7 +366,9 @@ type EvolvingMemory struct {
 	pendingPersist []*MemoryEntry
 	dirtyIDs       map[string]struct{}
 	deletedIDs     map[string]struct{}
-	magmaSink      EvolvingMemoryMagmaSink
+	// observations holds feedback that arrived before its episode was stored.
+	observations map[string]userObservation
+	magmaSink    EvolvingMemoryMagmaSink
 
 	callbacks *MemoryCallbacks
 }

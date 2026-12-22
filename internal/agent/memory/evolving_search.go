@@ -113,6 +113,10 @@ func (em *EvolvingMemory) searchWithScores(ctx context.Context, query string, up
 		return !projectVisible(ctx, c.Entry) || c.Entry.Scope == MemoryScopeUser && isUnverifiedCompletion(c.Entry.StructuredFeedback)
 	})
 	candidates = em.validateProjectSources(ctx, candidates)
+	hybrid := diag.Mode == "hybrid"
+	if hybrid {
+		candidates = em.scoreKeywordOnly(queryVec, candidates, &diag)
+	}
 	// Only a tool observation is reusable across sessions. Do not pass the
 	// originating assistant's explanation to a reranker or agent as a verified procedure.
 	for i, c := range candidates {
@@ -127,7 +131,7 @@ func (em *EvolvingMemory) searchWithScores(ctx context.Context, query string, up
 			candidates[i].Entry = &e
 		}
 	}
-	ranked := em.scoreMemoryCandidates(candidates)
+	ranked := em.scoreMemoryCandidates(candidates, hybrid)
 	ranked = em.rerankMemoryCandidates(ctx, query, ranked, &diag, log)
 	out := applyMMR(ranked, min(em.topK, len(ranked)), em.mmrLambda)
 	out = em.validateProjectSources(ctx, out)
@@ -242,15 +246,45 @@ func mergeMemoryCandidates(denseCandidates, keywordCandidates []ScoredMemoryEntr
 	}
 }
 
-func (em *EvolvingMemory) scoreMemoryCandidates(candidates []ScoredMemoryEntry) []ScoredMemoryEntry {
+const (
+	// keywordBonus is how much a full keyword match adds to cosine similarity.
+	keywordBonus = 0.25
+	// strongKeywordMatch admits a candidate the similarity threshold rejects,
+	// such as an exact identifier or error code.
+	strongKeywordMatch = 0.75
+)
+
+// scoreKeywordOnly gives keyword matches that dense retrieval missed a cosine
+// score, so both kinds are ranked on one scale and face the same threshold.
+func (em *EvolvingMemory) scoreKeywordOnly(queryVec []float32, candidates []ScoredMemoryEntry, diag *SearchDiagnostics) []ScoredMemoryEntry {
+	out := candidates[:0]
+	for _, c := range candidates {
+		if !c.HasDense && c.Entry != nil && len(c.Entry.Embedding) > 0 && len(queryVec) > 0 {
+			c.Dense, c.HasDense = dotProduct(queryVec, c.Entry.Embedding), true
+			if c.Dense < em.retrievalSimilarityThreshold && c.Keyword < strongKeywordMatch {
+				diag.VectorFiltered++
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// scoreMemoryCandidates ranks by relevance weighted by recency, quality and use.
+// Fusion only chooses the candidates; its rank score is not a similarity.
+func (em *EvolvingMemory) scoreMemoryCandidates(candidates []ScoredMemoryEntry, hybrid bool) []ScoredMemoryEntry {
 	now := time.Now()
 	for i, candidate := range candidates {
 		if candidate.Entry == nil {
 			continue
 		}
 		sim := candidate.Score
-		if candidate.HasDense {
+		if candidate.HasDense || hybrid {
 			sim = candidate.Dense
+			if candidate.HasKeyword {
+				sim += keywordBonus * candidate.Keyword
+			}
 		}
 		composite := em.compositeScore(sim, candidate.Entry, now)
 		candidates[i].Composite = composite

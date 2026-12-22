@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 
 	"gopkg.in/yaml.v3"
@@ -42,13 +43,17 @@ func (c *Config) UnmarshalYAML(value *yaml.Node) error {
 }
 
 // UnmarshalJSON accepts legacy "specialists" alongside "agents" inside memory config.
+// It rejects unknown fields: a custom decoder does not inherit that check from
+// its caller, and settings patches and saved profiles rely on it.
 func (m *MemoryConfig) UnmarshalJSON(data []byte) error {
 	type alias MemoryConfig
 	aux := struct {
 		*alias
 		LegacyAgents *MemoryAgentsConfig `json:"specialists"`
 	}{alias: (*alias)(m)}
-	if err := json.Unmarshal(data, &aux); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&aux); err != nil {
 		return err
 	}
 	if m.Agents == (MemoryAgentsConfig{}) && aux.LegacyAgents != nil {

@@ -18,7 +18,7 @@ func TestPlaygroundExport(t *testing.T) {
 	for _, tc := range []struct{ name, data string }{
 		{"rows.json", `[{"id":"one"}]`},
 		{"trial-1-results.json", `{"rows":[]}`},
-		{"trial-1-results.csv", "rowId,variantId,inputs,expected,renderedPrompt,output\n"},
+		{"trial-1-results.csv", "rowId,variantId,inputs,expected,renderedPrompt,output,scores,reason,error\n"},
 	} {
 		path := filepath.Join(dir, tc.name)
 		p.choose = func(name string) (string, error) { require.Equal(t, tc.name, name); return path, nil }

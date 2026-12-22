@@ -557,7 +557,7 @@ func (a *app) initPlaygroundServices(ctx context.Context, cfg *config.Config, mg
 	playgroundDataset := dataset.NewService(mgr.Playground)
 
 	playgroundPlanner := experiment.NewPlanner(experiment.PlannerConfig{MaxRowsPerShard: 32, MaxVariantsPerShard: 4})
-	playgroundProvider := provider.NewLLMAdapter(llm, cfg.LLMClient.OpenAI.Model)
+	playgroundProvider := provider.NewLLMAdapter(llm, cfg.LLMClient.ActiveModel())
 	playgroundRunner := newPlaygroundAgentRunner(a, worker.NewProviderRunner(playgroundProvider))
 	playgroundWorker := worker.NewWorkerWithRunner(playgroundRunner, artifactStore)
 	playgroundEvals := eval.NewRunner(eval.NewRegistry(), playgroundProvider)

@@ -17,6 +17,7 @@ import (
 var releases = map[string]string{
 	"0.7.0": "3618403ecbd7d4543c107705d351210fa9d62a23b9a2adb368c62f72e8cd2f66",
 	"0.8.1": "7224757c7051b66e6c10335830cc17deb3bc6761dc889f9c96027c16b2136756",
+	"0.8.2": "1cf6af31b0a17ded3b0e7737fd3288369f9be75d9ef86006b7c2ddcfbe612962",
 }
 
 func TestVersionedPayload(t *testing.T) {

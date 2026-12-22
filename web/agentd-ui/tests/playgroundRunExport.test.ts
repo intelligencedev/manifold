@@ -44,6 +44,7 @@ describe("playgroundRunExport", () => {
       expected: "Override expected",
       rendered: "Hello Alice\nIssue: billing, duplicate",
       output: 'Output with "quotes"',
+      reason: "close enough",
     },
   ];
 
@@ -68,6 +69,9 @@ describe("playgroundRunExport", () => {
           expected: "Override expected",
           renderedPrompt: "Hello Alice\nIssue: billing, duplicate",
           output: 'Output with "quotes"',
+          scores: {},
+          reason: "close enough",
+          error: "",
         },
       ],
     });
@@ -86,9 +90,9 @@ describe("playgroundRunExport", () => {
     );
     expect(serializeRunExportReport(report, "csv")).toBe(
       [
-        "rowId,variantId,inputs,expected,renderedPrompt,output",
+        "rowId,variantId,inputs,expected,renderedPrompt,output,scores,reason,error",
         'row-1,variant-a,"{""customerName"":""Alice"",""issue"":""billing, duplicate""}",Override expected,"Hello Alice',
-        'Issue: billing, duplicate","Output with ""quotes"""',
+        'Issue: billing, duplicate","Output with ""quotes""",{},close enough,',
         "",
       ].join("\n"),
     );

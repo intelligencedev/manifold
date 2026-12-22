@@ -116,3 +116,15 @@ func TestProviderRunnerSendsSystemAndUser(t *testing.T) {
 	require.Equal(t, "system", got.System)
 	require.Equal(t, "user", got.Prompt)
 }
+
+func TestFailedResultKeepsWhatWasAsked(t *testing.T) {
+	t.Parallel()
+
+	task := Task{RunID: "run", PromptTemplate: "Hi {{name}}", Row: dataset.Row{ID: "row", Inputs: map[string]any{"name": "Ada"}, Expected: "x"}}
+	res := FailedResult(task, io.ErrShortWrite)
+	require.NotEmpty(t, res.ID)
+	require.Equal(t, "row", res.RowID)
+	require.Equal(t, "Hi Ada", res.RenderedPrompt)
+	require.Equal(t, "x", res.Expected)
+	require.Equal(t, io.ErrShortWrite.Error(), res.Error)
+}

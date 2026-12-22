@@ -97,6 +97,7 @@ func (r *playgroundAgentRunner) RunTask(ctx context.Context, task worker.Task, p
 	_ = timeout
 	defer cancel()
 
+	runCtx, tokens := provider.MeterTokens(runCtx)
 	started := time.Now()
 	output, err := build.Engine.Run(runCtx, prompt.String(), nil)
 	if err != nil {
@@ -104,7 +105,7 @@ func (r *playgroundAgentRunner) RunTask(ctx context.Context, task worker.Task, p
 	}
 	return provider.Response{
 		Output:       output,
-		Tokens:       len(output) / 4,
+		Tokens:       tokens(),
 		Latency:      time.Since(started),
 		ProviderName: "agent:" + execution.AgentName,
 		Model:        build.Engine.Model,

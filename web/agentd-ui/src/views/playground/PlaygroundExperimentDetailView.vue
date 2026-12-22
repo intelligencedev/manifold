@@ -203,7 +203,7 @@
               </AppButton>
             </div>
           </header>
-          <p v-if="exportError" class="text-sm text-danger-foreground">
+          <p v-if="exportError" class="text-sm text-danger">
             {{ exportError }}
           </p>
 
@@ -284,6 +284,9 @@
                     <span>Runner: {{ runnerLabel(result.execution) }}</span>
                   </div>
                 </header>
+                <p v-if="result.error" class="break-words text-xs text-danger">
+                  Failed: {{ result.error }}
+                </p>
                 <div class="grid grid-cols-2 gap-3">
                   <div>
                     <div class="flex items-center justify-between">
@@ -356,6 +359,12 @@
                         }}
                       </li>
                     </ul>
+                    <p
+                      v-if="result.reason"
+                      class="mt-1 break-words text-xs text-subtle-foreground"
+                    >
+                      {{ result.reason }}
+                    </p>
                   </div>
                   <div v-else>
                     <h4
@@ -363,7 +372,9 @@
                     >
                       Scores
                     </h4>
-                    <p class="mt-1 text-xs text-subtle-foreground">—</p>
+                    <p class="mt-1 break-words text-xs text-subtle-foreground">
+                      {{ result.reason || "—" }}
+                    </p>
                   </div>
                 </div>
                 <div
@@ -450,7 +461,8 @@ const router = useRouter();
 const store = usePlaygroundStore();
 const experimentId = ref(route.params.experimentId as string);
 const experiment = ref<ExperimentSpec | null>(null);
-const runs = ref(store.runsByExperiment[experimentId.value] ?? []);
+// Read through to the store so that polled updates reach the page.
+const runs = computed(() => store.runsByExperiment[experimentId.value] ?? []);
 const loadingRuns = ref(false);
 const selectedRunId = ref<string | null>(null);
 const exportFormat = ref<RunExportFormat>("json");
@@ -502,7 +514,6 @@ function closeExpandedText() {
 async function refreshRuns(id: string) {
   loadingRuns.value = true;
   await store.refreshExperimentRuns(id);
-  runs.value = store.runsByExperiment[id] ?? [];
   loadingRuns.value = false;
   ensureRunSelection();
 }
@@ -539,7 +550,9 @@ async function startRun() {
 function formatDate(value?: string) {
   if (!value) return "—";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  if (Number.isNaN(date.getTime())) return value;
+  // An unfinished run has the server's zero time, in year 1.
+  return date.getUTCFullYear() <= 1 ? "—" : date.toLocaleString();
 }
 
 async function loadExperiment(id: string) {

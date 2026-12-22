@@ -3,6 +3,7 @@ package playground
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -101,7 +102,8 @@ func TestStartRunDirectProviderStillExecutes(t *testing.T) {
 
 	run, err := service.StartRun(context.Background(), "exp-1")
 	require.NoError(t, err)
-	require.Equal(t, RunStatusCompleted, run.Status)
+	service.Wait()
+	require.Equal(t, RunStatusCompleted, store.lastRun(run.ExperimentID).Status)
 	require.Len(t, store.results[run.ID], 1)
 	result := store.results[run.ID][0]
 	require.Equal(t, "Hello Ada -> direct-model", result.Output)
@@ -218,7 +220,14 @@ func (s *fakePlaygroundStore) UpdateRunStatus(_ context.Context, id string, stat
 }
 
 func (s *fakePlaygroundStore) AppendResults(_ context.Context, runID string, results []RunResult) error {
-	s.results[runID] = append(s.results[runID], results...)
+	for _, res := range results {
+		i := slices.IndexFunc(s.results[runID], func(old RunResult) bool { return old.ID != "" && old.ID == res.ID })
+		if i < 0 {
+			s.results[runID] = append(s.results[runID], res)
+		} else {
+			s.results[runID][i] = res
+		}
+	}
 	return nil
 }
 
@@ -263,94 +272,82 @@ func (f taskFunc) ExecuteTask(ctx context.Context, task worker.Task) (worker.Res
 	return f(ctx, task)
 }
 
-func TestInterruptedExperimentIsRetryable(t *testing.T) {
-	for _, mode := range []string{"cancel", "late-success", "append", "terminal"} {
+func TestFailedSaveLeavesTheExperimentRetryable(t *testing.T) {
+	for _, mode := range []string{"append", "terminal"} {
 		t.Run(mode, func(t *testing.T) {
-			store := &interruptingRunStore{fakePlaygroundStore: newFakePlaygroundStore()}
+			store := &interruptingRunStore{fakePlaygroundStore: newFakePlaygroundStore(), appendErr: errors.New("write interrupted")}
 			store.experiments["exp"] = experiment.ExperimentSpec{ID: "exp", DatasetID: "d", Variants: []experiment.Variant{{ID: "one", Model: "fixture", PromptTemplate: "test"}}}
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			calls := 0
-			provider := fakePlaygroundProvider{}
-			runErr := errors.New("write interrupted")
-			if mode == "append" || mode == "terminal" {
-				store.appendErr = runErr
-			}
 			if mode == "terminal" {
 				store.terminalErr = errors.New("status unavailable")
 			}
 			service := NewService(Config{}, Dependencies{
-				Datasets: dataset.NewService(fakeDatasetStore{rows: []dataset.Row{{ID: "a"}, {ID: "b"}}}),
-				Planner:  experiment.NewPlanner(experiment.PlannerConfig{MaxRowsPerShard: 2}),
-				Workers: taskFunc(func(ctx context.Context, task worker.Task) (worker.Result, error) {
-					calls++
-					if calls == 1 {
-						switch mode {
-						case "cancel":
-							cancel()
-							return worker.Result{}, ctx.Err()
-						case "late-success":
-							cancel()
-						}
-					}
+				Datasets: dataset.NewService(fakeDatasetStore{rows: []dataset.Row{{ID: "a"}}}),
+				Planner:  experiment.NewPlanner(experiment.PlannerConfig{}),
+				Workers: taskFunc(func(_ context.Context, task worker.Task) (worker.Result, error) {
 					return worker.Result{RowID: task.Row.ID}, nil
-				}), Evals: eval.NewRunner(eval.NewRegistry(), provider), Store: store,
+				}),
+				Evals: eval.NewRunner(eval.NewRegistry(), fakePlaygroundProvider{}), Store: store,
 			})
-			run, err := service.StartRun(ctx, "exp")
-			require.Error(t, err)
+
+			run, err := service.StartRun(t.Context(), "exp")
+			require.NoError(t, err)
+			service.Wait()
 			if mode == "terminal" {
-				require.ErrorIs(t, err, runErr)
-				require.ErrorIs(t, err, store.terminalErr)
 				return
 			}
-			require.NotEmpty(t, run.ID)
-			saved := store.runs["exp"][0]
-			if mode == "append" {
-				require.ErrorIs(t, err, runErr)
-				require.Equal(t, RunStatusFailed, saved.Status)
-			} else {
-				require.ErrorIs(t, err, context.Canceled)
-				require.Equal(t, RunStatus("cancelled"), saved.Status)
-				require.Equal(t, 1, calls)
-			}
-			require.False(t, saved.EndedAt.IsZero())
+			require.Equal(t, RunStatusFailed, store.lastRun("exp").Status)
 			require.Empty(t, store.results[run.ID])
+
 			store.appendErr = nil
-			retry, err := service.StartRun(t.Context(), "exp")
+			_, err = service.StartRun(t.Context(), "exp")
 			require.NoError(t, err)
-			require.Equal(t, RunStatusCompleted, retry.Status)
+			service.Wait()
+			require.Equal(t, RunStatusCompleted, store.lastRun("exp").Status)
 		})
 	}
 }
 
-func TestExperimentAdmission(t *testing.T) {
-	store := newFakePlaygroundStore()
+func TestRunOutlivesItsRequestAndEndsWithTheService(t *testing.T) {
+	t.Parallel()
+
+	store := &interruptingRunStore{fakePlaygroundStore: newFakePlaygroundStore()}
 	store.experiments["exp"] = experiment.ExperimentSpec{ID: "exp", DatasetID: "d", Variants: []experiment.Variant{{ID: "one", Model: "fixture", PromptTemplate: "test"}}}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	started := make(chan struct{})
+	second := make(chan struct{})
 	svc := NewService(Config{}, Dependencies{
-		Datasets: dataset.NewService(fakeDatasetStore{rows: []dataset.Row{{ID: "one"}}}), Planner: experiment.NewPlanner(experiment.PlannerConfig{}),
-		Workers: taskFunc(func(ctx context.Context, _ worker.Task) (worker.Result, error) {
-			close(started)
+		Datasets: dataset.NewService(fakeDatasetStore{rows: []dataset.Row{{ID: "a"}, {ID: "b"}}}), Planner: experiment.NewPlanner(experiment.PlannerConfig{}),
+		Workers: taskFunc(func(ctx context.Context, task worker.Task) (worker.Result, error) {
+			if task.Row.ID == "a" {
+				return worker.Result{ID: "a", RowID: "a"}, nil
+			}
+			close(second)
 			<-ctx.Done()
 			return worker.Result{}, ctx.Err()
 		}),
 		Store: store,
 	})
-	done := make(chan error, 1)
-	go func() { _, err := svc.StartRun(ctx, "exp"); done <- err }()
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("task did not start")
-	}
-	_, err := svc.StartRun(ctx, "exp")
-	require.ErrorIs(t, err, ErrActiveRun)
-	require.ErrorIs(t, svc.DeleteExperiment(ctx, "exp"), ErrActiveRun)
+	request, cancel := context.WithCancel(t.Context())
+
+	run, err := svc.StartRun(request, "exp")
+	require.NoError(t, err)
+	require.Equal(t, RunStatusRunning, run.Status)
 	cancel()
-	require.ErrorIs(t, <-done, context.Canceled)
-	require.NoError(t, svc.DeleteExperiment(t.Context(), "exp"))
+	select {
+	case <-second:
+	case <-time.After(time.Second):
+		t.Fatal("the run stopped with its request")
+	}
+	_, err = svc.StartRun(t.Context(), "exp")
+	require.ErrorIs(t, err, ErrActiveRun)
+	require.ErrorIs(t, svc.DeleteExperiment(t.Context(), "exp"), ErrActiveRun)
+
+	svc.Close()
+
+	saved := store.lastRun("exp")
+	require.Equal(t, RunStatusFailed, saved.Status)
+	require.Equal(t, interruptedRunError, saved.Error)
+	require.Len(t, store.results[run.ID], 1, "the finished row is kept")
+	_, err = svc.StartRun(t.Context(), "exp")
+	require.ErrorIs(t, err, ErrClosed)
 }
 
 type ownerRecordingValidator struct{ owners *[]int64 }
@@ -393,6 +390,7 @@ func TestExperimentsAndRunsBelongToTheLocalOwner(t *testing.T) {
 	}
 	run, err := service.StartRun(t.Context(), "older")
 	require.NoError(t, err)
+	service.Wait()
 	require.Zero(t, run.OwnerID)
 	require.Zero(t, store.runs["older"][0].OwnerID)
 	require.Equal(t, []int64{0}, owners)
@@ -420,4 +418,65 @@ func TestFailInterruptedRunsFreesTheExperiment(t *testing.T) {
 	}
 	require.Equal(t, RunStatusCompleted, runs[2].Status)
 	require.Empty(t, runs[2].Error)
+}
+
+func TestRunKeepsRowsThatSucceed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		failing    map[string]bool
+		wantStatus RunStatus
+		wantError  string
+	}{
+		{"one row fails", map[string]bool{"b": true}, RunStatusCompleted, "1 of 3 rows failed; first error: offline"},
+		{"every row fails", map[string]bool{"a": true, "b": true, "c": true}, RunStatusFailed, "all 3 rows failed; first error: offline"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			store := newFakePlaygroundStore()
+			store.experiments["exp"] = experiment.ExperimentSpec{
+				ID: "exp", DatasetID: "d",
+				Variants:   []experiment.Variant{{ID: "one", Model: "fixture", PromptTemplate: "test"}},
+				Evaluators: []experiment.EvaluatorConfig{{Name: "format"}},
+			}
+			service := NewService(Config{}, Dependencies{
+				Datasets: dataset.NewService(fakeDatasetStore{rows: []dataset.Row{{ID: "a"}, {ID: "b"}, {ID: "c"}}}),
+				Planner:  experiment.NewPlanner(experiment.PlannerConfig{}),
+				Workers: taskFunc(func(_ context.Context, task worker.Task) (worker.Result, error) {
+					if tt.failing[task.Row.ID] {
+						return worker.Result{}, errors.New("offline")
+					}
+					return worker.Result{ID: task.Row.ID, RowID: task.Row.ID, Output: "ok"}, nil
+				}),
+				Evals: eval.NewRunner(eval.NewRegistry(), fakePlaygroundProvider{}),
+				Store: store,
+			})
+
+			started, err := service.StartRun(t.Context(), "exp")
+			require.NoError(t, err)
+			service.Wait()
+			run := store.lastRun(started.ExperimentID)
+
+			require.Equal(t, tt.wantStatus, run.Status)
+			require.Equal(t, tt.wantError, run.Error)
+			results := store.results[run.ID]
+			require.Len(t, results, 3)
+			for _, res := range results {
+				if tt.failing[res.RowID] {
+					require.Equal(t, "offline", res.Error)
+					require.Empty(t, res.Scores)
+				} else {
+					require.Equal(t, "ok", res.Output)
+					require.NotEmpty(t, res.Scores)
+				}
+			}
+		})
+	}
+}
+
+func (s *fakePlaygroundStore) lastRun(experimentID string) Run {
+	runs := s.runs[experimentID]
+	return runs[len(runs)-1]
 }

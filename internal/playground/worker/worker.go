@@ -49,6 +49,31 @@ type Result struct {
 	Artifacts       map[string]string
 	Expected        any
 	Scores          map[string]float64
+	// Reason explains a score, when the evaluator gives one.
+	Reason string
+	// Error is why the task produced no output.
+	Error string
+}
+
+// FailedResult records a task that produced no output, so the rest of its run
+// can continue.
+func FailedResult(task Task, err error) Result {
+	res := Result{
+		ID:              uuid.NewString(),
+		RunID:           task.RunID,
+		ShardID:         task.ShardID,
+		RowID:           task.Row.ID,
+		VariantID:       task.Variant.ID,
+		PromptVersionID: task.Variant.PromptVersionID,
+		Model:           task.Variant.Model,
+		Execution:       experiment.CloneExecution(task.Execution),
+		Expected:        task.Row.Expected,
+		Error:           err.Error(),
+	}
+	if prompt, renderErr := renderPrompt(task.PromptTemplate, task.Row.Inputs); renderErr == nil {
+		res.RenderedPrompt = prompt.String()
+	}
+	return res
 }
 
 // Executor defines the worker behaviour required by the service.

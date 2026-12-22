@@ -48,4 +48,6 @@ type RunResult struct {
 	Artifacts       map[string]string           `json:"artifacts,omitempty"`
 	Scores          map[string]float64          `json:"scores,omitempty"`
 	Expected        any                         `json:"expected,omitempty"`
+	Reason          string                      `json:"reason,omitempty"`
+	Error           string                      `json:"error,omitempty"`
 }

@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"time"
 
 	"manifold/internal/llm"
 )
@@ -32,14 +33,16 @@ func (a *LLMAdapter) Complete(ctx context.Context, req Request) (Response, error
 	if model == "" {
 		model = a.model
 	}
+	ctx, tokens := MeterTokens(ctx)
+	started := time.Now()
 	msg, err := a.provider.Chat(ctx, msgs, nil, model)
 	if err != nil {
 		return Response{}, err
 	}
 	return Response{
 		Output:       msg.Content,
-		Tokens:       len(msg.Content) / 4,
-		Latency:      0,
+		Tokens:       tokens(),
+		Latency:      time.Since(started),
 		ProviderName: a.Name(),
 		Model:        model,
 	}, nil

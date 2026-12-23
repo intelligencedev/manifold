@@ -65,3 +65,9 @@ type moveSummary struct {
 	From string
 	To   string
 }
+
+// Adds reports whether the hunk creates its file.
+func (h Hunk) Adds() bool { return h.Kind == hunkAdd }
+
+// Deletes reports whether the hunk removes its file.
+func (h Hunk) Deletes() bool { return h.Kind == hunkDelete }

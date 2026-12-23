@@ -1,6 +1,10 @@
 package agentd
 
-import "net/http"
+import (
+	"net/http"
+
+	"manifold/internal/agentd/runindex"
+)
 
 func newRouter(a *app) *http.ServeMux {
 	mux := http.NewServeMux()
@@ -52,6 +56,9 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 
 	mux.HandleFunc("/api/runs", a.runsHandler())
 	mux.HandleFunc("/api/runs/", a.runTimelineHandler())
+	mux.HandleFunc(runindex.Prefix, a.runIndexHandler())
+	mux.HandleFunc(runindex.ChangesPath, a.fileChangesHandler())
+	mux.HandleFunc(runindex.Prefix+"/", a.runIndexHandler())
 	mux.HandleFunc("/api/chat/sessions", a.chatSessionsHandler())
 	mux.HandleFunc("/api/llm-requests/", a.llmRequestContextHandler())
 	mux.HandleFunc("/api/chat/sessions/", a.chatSessionDetailHandler())

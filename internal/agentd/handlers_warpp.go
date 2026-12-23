@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"manifold/internal/agentd/runindex"
 	"manifold/internal/durable"
 	"manifold/internal/warpp"
 	"manifold/internal/warpp/toolnode"
@@ -270,6 +271,7 @@ func (a *app) spawnDurableWarppRun(w http.ResponseWriter, ctx context.Context, u
 			"input":       cloneMap(input),
 			"project_id":  strings.TrimSpace(doc.ProjectID),
 		},
+		Headers:     map[string]any{runindex.TitleHeader: doc.Name},
 		RetryPolicy: durable.RetryPolicy{MaxAttempts: 3, Backoff: "exponential", BaseDelaySeconds: 1, MaxDelaySeconds: 30},
 	})
 	if err != nil {

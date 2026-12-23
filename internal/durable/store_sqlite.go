@@ -318,6 +318,34 @@ ORDER BY sequence ASC`, taskID, afterSequence)
 	return events, task.Status, true, rows.Err()
 }
 
+func (s *SQLiteStore) ListTaskEventsNamed(ctx context.Context, userID int64, taskID string, names []string) ([]Event, error) {
+	if len(names) == 0 {
+		return []Event{}, nil
+	}
+	if err := s.Init(ctx); err != nil {
+		return nil, err
+	}
+	inSQL, args := sqliteInClause(names)
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+SELECT e.id, COALESCE(e.task_id,''), e.queue, e.name, e.sequence, e.event_key, e.payload, e.occurred_at
+FROM durable_events e JOIN durable_tasks t ON t.id = e.task_id
+WHERE e.task_id = ? AND t.user_id = ? AND e.name IN (%s)
+ORDER BY e.sequence ASC`, inSQL), append([]any{taskID, userID}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	events := []Event{}
+	for rows.Next() {
+		event, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	return events, rows.Err()
+}
+
 func (s *SQLiteStore) ListTaskEventsPage(ctx context.Context, userID int64, taskID string, filter EventListFilter) (EventPage, error) {
 	task, ok, err := s.GetTask(ctx, userID, taskID)
 	if err != nil || !ok {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -166,6 +167,14 @@ func (s *MemoryStore) ListTaskEvents(_ context.Context, userID int64, taskID str
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Sequence < out[j].Sequence })
 	return out, task.Status, true, nil
+}
+
+func (s *MemoryStore) ListTaskEventsNamed(ctx context.Context, userID int64, taskID string, names []string) ([]Event, error) {
+	events, _, _, err := s.ListTaskEvents(ctx, userID, taskID, 0)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Concat([]Event{}, events), func(event Event) bool { return !slices.Contains(names, event.Name) }), nil
 }
 
 func (s *MemoryStore) ListTaskEventsPage(_ context.Context, userID int64, taskID string, filter EventListFilter) (EventPage, error) {

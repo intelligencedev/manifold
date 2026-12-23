@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"manifold/internal/agentd/runindex"
 	"manifold/internal/durable"
 	"manifold/internal/persistence"
 	"manifold/internal/pulse"
@@ -167,6 +168,7 @@ func (a *app) spawnPulseRunTask(ctx context.Context, run pulseRunEnvelope, room 
 			"reason":       run.reason,
 			"requested_at": run.now.Format(time.RFC3339Nano),
 		},
+		Headers:        map[string]any{runindex.TitleHeader: task.Title},
 		IdempotencyKey: pulseRunIdempotencyKey(run.reason, run.roomID, run.routeTarget, task, run.now),
 		RetryPolicy:    durable.RetryPolicy{MaxAttempts: 1},
 	})

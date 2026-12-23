@@ -13,6 +13,10 @@ type Store interface {
 	ListTasks(ctx context.Context, userID int64, filter TaskListFilter) ([]Task, error)
 	ListTasksPage(ctx context.Context, userID int64, filter TaskListFilter) (TaskListPage, error)
 	ListTaskEvents(ctx context.Context, userID int64, taskID string, afterSequence int64) ([]Event, TaskStatus, bool, error)
+	// ListTaskEventsNamed returns the events of one task that carry any of the
+	// given names, in order. A long run holds thousands of measurements, and
+	// a summary of it needs none of them.
+	ListTaskEventsNamed(ctx context.Context, userID int64, taskID string, names []string) ([]Event, error)
 	ListTaskEventsPage(ctx context.Context, userID int64, taskID string, filter EventListFilter) (EventPage, error)
 	AppendTaskEvent(ctx context.Context, taskID string, name string, payload map[string]any) (Event, error)
 	AppendTaskEventOnce(ctx context.Context, taskID string, eventKey string, name string, payload map[string]any) (Event, error)

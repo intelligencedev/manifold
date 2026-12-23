@@ -16,6 +16,7 @@ import GlassCard from "@/components/ui/GlassCard.vue";
 import Pill from "@/components/ui/Pill.vue";
 import AppButton from "@/components/ui/AppButton.vue";
 import MSegmented from "@/components/ui/MSegmented.vue";
+import ProjectChanges from "@/components/projects/ProjectChanges.vue";
 import FileTree from "@/components/FileTree.vue";
 import DropdownSelect from "@/components/DropdownSelect.vue";
 import SolarTrashIcon from "@/components/icons/SolarTrash.vue";
@@ -56,6 +57,7 @@ const editorLoading = ref(false);
 const editorSaving = ref(false);
 const editorError = ref("");
 const previewMode = ref<"raw" | "markdown">("raw");
+const changesOpen = ref(false);
 const explorerOpen = ref(true);
 const leftPaneWidth = ref(33);
 const parentFolder = computed(
@@ -558,6 +560,7 @@ function startPaneResize(event: PointerEvent) {
             >Created
             {{ new Date(current.createdAt).toLocaleDateString() }}</span
           >
+          <AppButton size="xs" :pressed="changesOpen" @click="changesOpen=!changesOpen">{{ changesOpen ? "Files" : "Changes" }}</AppButton>
           <Pill v-if="current.mounted" tone="neutral" size="sm">Mounted</Pill>
           <AppButton
             v-if="isDesktop && current.mounted"
@@ -580,8 +583,10 @@ function startPaneResize(event: PointerEvent) {
       </div>
     </Panel>
 
+    <ProjectChanges v-if="current && changesOpen" :key="current.id" :project="current.id" :root="current.rootPath" :dirty="editorDirty ? selectedFile : ''"
+      @changed="path => { if (selectedFile === path) loadEditorFile(path) }" />
     <div
-      v-if="store.currentProjectId"
+      v-else-if="store.currentProjectId"
       ref="splitPaneRef"
       class="flex min-h-0 flex-1 flex-row items-stretch gap-0 overflow-hidden"
     >

@@ -86,6 +86,13 @@ func (a *app) setupModelsHandler() http.HandlerFunc {
 			writeError(w, 400, errors.New("Invalid model list request."))
 			return
 		}
+		a.settingsMu.Lock()
+		err := a.useStoredKey(r.Context(), &req)
+		a.settingsMu.Unlock()
+		if err != nil {
+			writeError(w, 400, err)
+			return
+		}
 		p, ok := config.ProviderDefaults(req.Provider)
 		if !ok {
 			writeError(w, 400, errors.New("Choose a supported provider."))

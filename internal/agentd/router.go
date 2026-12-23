@@ -32,6 +32,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/settings/execution", a.executionSettings)
 	mux.HandleFunc("/api/settings/logging", a.loggingSettings)
 	mux.HandleFunc("/api/settings/pricing", a.pricingSettings)
+	mux.HandleFunc("/api/settings/connections", a.connectionSettings)
 	mux.HandleFunc("/api/settings/active-project", a.localProject)
 	mux.HandleFunc("/api/settings/chrome", a.chromePreferences)
 	mux.HandleFunc("/api/settings/import", a.importPreferences)

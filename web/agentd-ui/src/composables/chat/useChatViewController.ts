@@ -601,7 +601,9 @@ export function useChatViewController() {
     shouldShowDirectActivity,
     shouldShowDirectThought,
     agentNameFor: (message: any) =>
-      transcriptHelpers.agentNameFor(message, sessionAgentDefaults.value),
+      transcriptHelpers.agentNameFor(message, message.streaming
+        ? { agentName: targeting.resolveAgentContext().agentName, model: message.model }
+        : sessionAgentDefaults.value),
     hasMemoryContext,
     isMemoryContextExpanded,
     expandMemoryContext,

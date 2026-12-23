@@ -207,6 +207,13 @@
               helper="Select a provider and model. Optionally override the default endpoint."
             >
               <div class="flex flex-col gap-3">
+                <Connections @choose="connection => {
+                  draft.provider = connection.provider;
+                  onProviderChange();
+                  draft.useDefaultEndpoint = false;
+                  draft.customBaseURL = connection.address;
+                  draft.apiKeySecret = connection.key;
+                }" />
                 <div class="grid gap-3 sm:grid-cols-2">
                   <div class="flex flex-col gap-1">
                     <label
@@ -897,6 +904,7 @@
 </template>
 
 <script setup lang="ts">
+import Connections from "@/components/settings/Connections.vue";
 import { navigateTabs } from "@/lib/tabNavigation";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useQueryClient } from "@tanstack/vue-query";

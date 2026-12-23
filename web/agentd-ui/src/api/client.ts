@@ -501,6 +501,8 @@ export interface SetupStatus {
 
 export interface SetupCompleteRequest {
   useLegacyKey?: boolean;
+  keepKey?: boolean;
+  keyName?: string;
   expectedRevision?: number;
   allowInference?: boolean;
   provider: string;

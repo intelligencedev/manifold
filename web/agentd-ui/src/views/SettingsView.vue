@@ -205,6 +205,7 @@
           @section="activeSection = $event"
           @disconnected="primaryDisconnected"
         />
+        <Connections v-if="appHost === 'desktop'" :secrets="namedSecrets" />
         <ContextWindows
           :value="agentdSettings.serverConfig?.models"
           :saving="agentdSaving"
@@ -1762,6 +1763,7 @@
 </template>
 
 <script setup lang="ts">
+import Connections from "@/components/settings/Connections.vue";
 import { computed, nextTick, onMounted, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {

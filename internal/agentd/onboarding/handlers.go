@@ -39,13 +39,17 @@ type CompleteRequest struct {
 	AllowInference   bool   `json:"allowInference,omitempty"`
 	Provider         string `json:"provider"`
 	APIKey           string `json:"apiKey"`
-	Model            string `json:"model"`
-	BaseURL          string `json:"baseUrl"`
-	MemoryEnabled    *bool  `json:"memoryEnabled,omitempty"`
-	EmbedAPIKey      string `json:"embedApiKey,omitempty"`
-	EmbedBaseURL     string `json:"embedBaseUrl,omitempty"`
-	EmbedModel       string `json:"embedModel,omitempty"`
-	OAuth            bool   `json:"oauth,omitempty"`
+	// KeyName selects a stored key in place of APIKey.
+	KeyName string `json:"keyName,omitempty"`
+	// KeepKey reuses the active key, for the same provider and address only.
+	KeepKey       bool   `json:"keepKey,omitempty"`
+	Model         string `json:"model"`
+	BaseURL       string `json:"baseUrl"`
+	MemoryEnabled *bool  `json:"memoryEnabled,omitempty"`
+	EmbedAPIKey   string `json:"embedApiKey,omitempty"`
+	EmbedBaseURL  string `json:"embedBaseUrl,omitempty"`
+	EmbedModel    string `json:"embedModel,omitempty"`
+	OAuth         bool   `json:"oauth,omitempty"`
 }
 
 // Snapshot is the committed configuration and its last observed availability.

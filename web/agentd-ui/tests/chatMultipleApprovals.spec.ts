@@ -157,6 +157,11 @@ describe("approval dock", () => {
     });
 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "2" }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(toggleInputRequestChoice).not.toHaveBeenCalled();
+    expect(submitInputRequest).not.toHaveBeenCalled();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 800);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "2" }));
     expect(toggleInputRequestChoice).toHaveBeenCalledWith(
       assistant,
       request,
@@ -165,6 +170,7 @@ describe("approval dock", () => {
 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
     expect(submitInputRequest).toHaveBeenCalledWith(assistant, request);
+    clock.mockRestore();
   });
 
   it("ignores number keys while the user is typing elsewhere", () => {

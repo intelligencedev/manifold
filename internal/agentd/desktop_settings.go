@@ -54,6 +54,7 @@ type settingsDocument struct {
 	Decisions      *config.DecisionsConfig   `json:"decisions,omitempty"`
 	Memory         *config.MemoryPreferences `json:"memoryPreferences,omitempty"`
 	Prices         []observability.PriceRule `json:"prices,omitzero"`
+	Connections    []savedConnection         `json:"connections,omitzero"`
 	LogLevel       string                    `json:"logLevel,omitempty"`
 	LegacySnapshot string                    `json:"legacySnapshot,omitempty"`
 	Chrome         *chromePreferences        `json:"chrome,omitempty"`

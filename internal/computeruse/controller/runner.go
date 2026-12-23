@@ -15,6 +15,8 @@ import (
 )
 
 type routing struct {
+	selector   decisionSelector
+	shadow     bool
 	directChat bool
 	model      provider.OpenAICompat
 	session    string
@@ -430,12 +432,14 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 	invalidStreak := 0
 	var lastActionSig string
 	repeatActionStreak := 0
+	var guard selectorGuard
 
 	for o.step < cu.DefaultMaxSteps {
 		if err := check(epoch); err != nil {
 			return takeoverOrAccess(err), endWords(err, o.scope.App), false
 		}
 		if steered := drainSteer(o.steer); len(steered) > 0 {
+			guard.cooldown = 2
 			joined := "Live user steering: " + strings.Join(steered, " | ")
 			if nextNote != "" {
 				nextNote += "\n" + joined
@@ -444,7 +448,9 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			}
 		}
 		d.phase(o, "observing")
-		snapOpts := cu.SnapshotOpts{IncludeScreenshot: true}
+		eligible := o.route.selector != nil && guard.tripReason == "" && guard.cooldown == 0 && nextQuery == "" && len(nextZoomPNG) == 0 && nextNote == ""
+		fast := eligible && !o.route.shadow
+		snapOpts := cu.SnapshotOpts{IncludeScreenshot: !fast}
 		if nextQuery != "" {
 			snapOpts.Query = nextQuery
 			snapOpts.MaxElements = 1000
@@ -464,46 +470,99 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			}
 		}
 		snapshotMs := time.Since(snapStart).Milliseconds()
-		if snapOpts.IncludeScreenshot {
-			o.blind = snap.PictureProblem
-		}
-
-		parts := []provider.ContentPart{
-			provider.TextPart(formatObservation(snap, o.scope.Goal, ds.WebHandler(), o.step+1, lastReceipt, nextNote)),
-		}
-		nextNote = ""
-		if len(nextZoomPNG) > 0 {
-			parts = append(parts, provider.TextPart("Zoomed crop:"), provider.PNGImagePart(nextZoomPNG, "high"))
-			o.images++
-			nextZoomPNG = nil
-		}
-		if len(snap.PNG) > 0 {
-			parts = append(parts, provider.PNGImagePart(snap.PNG, "high"))
-			o.images++
-		}
-		history = append(history, provider.MultimodalMessage{Role: "user", Parts: parts})
-		pruneHistoryImages(history, cu.DefaultSlidingImages)
-
-		d.phase(o, "planning")
-		modelStart := time.Now()
-		resp, err := o.route.complete(ctx, history)
-		modelMs := time.Since(modelStart).Milliseconds()
-		if err != nil {
-			return "model error", err.Error(), false
-		}
-		o.plans++
-		history = append(history, provider.MultimodalMessage{Role: "assistant", Text: resp.Content})
-
+		guard.observe(snap)
 		var act modelAction
-		if err := json.Unmarshal([]byte(resp.Content), &act); err != nil {
-			invalidStreak++
-			if invalidStreak >= 3 {
-				return "invalid model output", err.Error(), false
+		var pick selectorResult
+		var modelMs int64
+		planner := "vision"
+		if eligible && guard.tripReason == "" {
+			if err := check(epoch); err != nil {
+				return takeoverOrAccess(err), endWords(err, o.scope.App), false
 			}
-			nextNote = "Invalid JSON response: " + err.Error()
-			continue
+			d.phase(o, "selecting control")
+			pick, act = guard.pick(o, snap, lastActionSig, repeatActionStreak)
+			if o.route.shadow {
+				act = modelAction{}
+			}
+			if steered := drainSteer(o.steer); len(steered) > 0 {
+				nextNote = "Live user steering: " + strings.Join(steered, " | ")
+				guard.cooldown = 2
+				pick.FallbackReason = "steer"
+				act = modelAction{}
+			}
+		} else if o.route.selector != nil {
+			pick.FallbackReason = firstNonEmpty(guard.tripReason, "cooldown")
 		}
+		if act.Action != "" {
+			planner = "decisions"
+		} else {
+			if fast {
+				if err := check(epoch); err != nil {
+					return takeoverOrAccess(err), endWords(err, o.scope.App), false
+				}
+				start := time.Now()
+				snap, err = ds.Snapshot(ctx, o.target, cu.SnapshotOpts{IncludeScreenshot: true})
+				snapshotMs += time.Since(start).Milliseconds()
+				if err != nil {
+					return "observation failed", err.Error(), false
+				}
+				snapOpts.IncludeScreenshot = true
+			}
+			if snapOpts.IncludeScreenshot {
+				o.blind = snap.PictureProblem
+			}
+			if err := check(epoch); err != nil {
+				return takeoverOrAccess(err), endWords(err, o.scope.App), false
+			}
+			var prefix string
+			if !o.route.shadow {
+				prefix = guard.handoff(pick.FallbackReason)
+			}
+			parts := []provider.ContentPart{
+				provider.TextPart(prefix + formatObservation(snap, o.scope.Goal, ds.WebHandler(), o.step+1, lastReceipt, nextNote)),
+			}
+			nextNote = ""
+			if len(nextZoomPNG) > 0 {
+				parts = append(parts, provider.TextPart("Zoomed crop:"), provider.PNGImagePart(nextZoomPNG, "high"))
+				o.images++
+				nextZoomPNG = nil
+			}
+			if len(snap.PNG) > 0 {
+				parts = append(parts, provider.PNGImagePart(snap.PNG, "high"))
+				o.images++
+			}
+			history = append(history, provider.MultimodalMessage{Role: "user", Parts: parts})
+			pruneHistoryImages(history, cu.DefaultSlidingImages)
 
+			d.phase(o, "planning")
+			modelStart := time.Now()
+			resp, err := o.route.complete(ctx, history)
+			modelMs = time.Since(modelStart).Milliseconds()
+			if err != nil {
+				return "model error", err.Error(), false
+			}
+			o.plans++
+			history = append(history, provider.MultimodalMessage{Role: "assistant", Text: resp.Content})
+
+			if err := json.Unmarshal([]byte(resp.Content), &act); err != nil {
+				invalidStreak++
+				if invalidStreak >= 3 {
+					return "invalid model output", err.Error(), false
+				}
+				nextNote = "Invalid JSON response: " + err.Error()
+				continue
+			}
+
+			if o.route.shadow && eligible {
+				agree := pick.FallbackReason == "" && act.Action == "click" && act.ElementToken == pick.TargetToken || pick.Intent == "done" && act.Action == "done"
+				log.Printf("computeruse shadow agreement=%t intent_conf=%.2f target_conf=%.2f delta_ms=%d", agree, pick.IntentConf, pick.TargetConf, modelMs-pick.LatencyMs)
+			}
+		}
+		log.Printf("computeruse step=%d planner=%s decisions_ms=%d decisions_conf=%.2f fallback_reason=%q snapshot_ms=%d model_ms=%d", o.step+1, planner, pick.LatencyMs, pick.TargetConf, pick.FallbackReason, snapshotMs, modelMs)
+		record := stepRecord{step: o.step + 1, planner: planner, action: act.Action, target: act.ElementToken, revision: snap.UITreeRevision}
+		if planner == "decisions" {
+			record.label = pick.TargetLabel
+		}
 		// Detect repeated identical actions (e.g. clicking the same button on an unchanged screen).
 		if act.Action != "done" && act.Action != "blocked" && act.Action != "wait" {
 			sig := actionSignature(act)
@@ -531,6 +590,9 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 
 		switch act.Action {
 		case "done":
+			if !o.route.shadow && pick.FallbackReason == "done" && len(snap.PNG) == 0 {
+				return "blocked", "The selector suggested completion, but no screenshot was available for visual verification.", false
+			}
 			return "verified", strings.TrimSpace(act.Summary), true
 		case "blocked":
 			return "blocked", strings.TrimSpace(act.Summary), false
@@ -550,6 +612,8 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			case <-time.After(time.Duration(ms) * time.Millisecond):
 			}
 			lastReceipt = nil
+			record.code = act.Action
+			guard.record(record)
 			o.step++
 			continue
 		case "inspect":
@@ -559,6 +623,8 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 				nextNote = "Refreshed window state."
 			}
 			lastReceipt = nil
+			record.code = act.Action
+			guard.record(record)
 			o.step++
 			continue
 		case "zoom":
@@ -570,6 +636,8 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 				nextZoomPNG = zoomPNG
 			}
 			lastReceipt = nil
+			record.code = act.Action
+			guard.record(record)
 			o.step++
 			continue
 		case "switch_window":
@@ -591,6 +659,8 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 				nextNote = fmt.Sprintf("Switched to window %d.", act.WindowID)
 			}
 			lastReceipt = nil
+			record.code = act.Action
+			guard.record(record)
 			o.step++
 			continue
 		}
@@ -632,6 +702,8 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 				Message:    "previewed on visual overlay without dispatching OS input",
 			}
 			lastReceipt = &receipt
+			record.code = receipt.Code
+			guard.record(record)
 			nextNote = "Dry-run preview mode is active: your action was shown on the overlay without modifying the app, so the screen will NOT change. Do not retry the same action; either preview the next planned step or return action=\"done\" with your summary."
 			o.step++
 			select {
@@ -654,6 +726,17 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 		dispatchMs := time.Since(dispatchStart).Milliseconds()
 		log.Printf("computeruse step=%d action=%s snapshot_ms=%d model_ms=%d dispatch_ms=%d png_bytes=%d ax_bytes=%d dispatched=%t",
 			o.step+1, act.Action, snapshotMs, modelMs, dispatchMs, len(snap.PNG), len(snap.TreeMarkdown), receipt.Dispatched)
+		record.code = firstNonEmpty(receipt.Code, receipt.Effect)
+		record.dispatched = receipt.Dispatched
+		if planner == "decisions" && act.Irreversible && receipt.Dispatched {
+			// Let Vision verify the effect before permitting another selector click.
+			guard.cooldown = max(guard.cooldown, 1)
+		}
+		if err != nil {
+			record.code = "dispatch_error"
+			record.dispatched = false
+		}
+		guard.record(record)
 		if errors.Is(err, cu.ErrMCPUnanswered) || (receipt.Code == "dispatch_error" && ctx.Err() != nil) {
 			// The action was already under way, so it counts as a step.
 			d.recordUnanswered(o, act, receipt.Tool)
@@ -830,12 +913,28 @@ func previewActionOverlay(act modelAction, snap cu.WindowSnapshot, dryRun bool) 
 			cu.ShowPathOverlay(pts, label, dryRun)
 		}
 	default:
+		if act.ElementToken != "" {
+			if pt, ok := elementCenter(snap, act.ElementToken); ok {
+				cu.ShowClickOverlay(pt, label, dryRun)
+			}
+			return
+		}
 		if act.X != 0 || act.Y != 0 {
 			if pt, ok := cu.ScreenshotToScreen(cu.Point{X: act.X, Y: act.Y}, snap); ok {
 				cu.ShowClickOverlay(pt, label, dryRun)
 			}
 		}
 	}
+}
+
+// AX frames are already expressed in macOS screen points, even without a PNG.
+func elementCenter(snap cu.WindowSnapshot, token string) (cu.Point, bool) {
+	for _, e := range snap.Elements {
+		if e.Token == token && e.Frame.W > 0 && e.Frame.H > 0 {
+			return cu.Point{X: e.Frame.X + e.Frame.W/2, Y: e.Frame.Y + e.Frame.H/2}, true
+		}
+	}
+	return cu.Point{}, false
 }
 
 func settleDelay(act modelAction) time.Duration {

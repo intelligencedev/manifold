@@ -96,6 +96,22 @@
           </span>
         </label>
 
+        <div class="space-y-2">
+          <label class="flex items-center gap-2">
+            <input v-model="form.decisionsFirst" type="checkbox" @change="form.decisionsFirst && (form.decisionsShadow = false)" />
+            <strong>Use Decisions first for clicks</strong>
+          </label>
+          <label class="flex items-center gap-2">
+            <input v-model="form.decisionsShadow" type="checkbox" :disabled="form.decisionsFirst" />
+            Compare Decisions with Vision without acting on its suggestions
+          </label>
+          <p class="text-xs text-muted-foreground">
+            Both options send the goal, window title, recent actions and visible control
+            labels and values to your Decisions endpoint. Only Vision receives screenshots.
+            Active mode takes precedence over comparison mode.
+          </p>
+        </div>
+
         <label class="flex items-start gap-2">
           <input
             v-model="form.dryRun"
@@ -146,6 +162,8 @@ interface ComputerUseSettings {
   foreground: boolean;
   virtualDisplay: boolean;
   allowSelf: boolean;
+  decisionsFirst: boolean;
+  decisionsShadow: boolean;
   dryRun: boolean;
 }
 

@@ -108,6 +108,8 @@ export function resetNative(host: "web" | "desktop") {
 }
 
 export const ComputerUse = {
+  GetSettings: vi.fn(),
+  SaveSettings: vi.fn(),
   Status: vi.fn().mockResolvedValue({ Enabled: false }),
   Start: vi.fn(),
   StartDesktop: vi.fn(),

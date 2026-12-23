@@ -101,6 +101,7 @@ func TestSnapshotRedactsOnlyVisibleSecureElementsAndAllowsTruncation(t *testing.
 					"elements": []map[string]any{
 						{"element_index": 1, "role": "AXButton", "label": "Submit", "frame": map[string]any{"x": 10, "y": 10, "w": 80, "h": 30}},
 						{"element_index": 2, "role": "AXTextField", "is_password": true, "value": "secret123", "frame": map[string]any{"x": 100, "y": 60, "w": 120, "h": 40}},
+						{"element_index": 3, "role": "AXButton", "hidden": true},
 						{"element_index": 4, "role": "AXSecureTextField", "hidden": true, "frame": map[string]any{"x": 0, "y": 0, "w": 400, "h": 200}},
 					},
 				},
@@ -116,6 +117,8 @@ func TestSnapshotRedactsOnlyVisibleSecureElementsAndAllowsTruncation(t *testing.
 	ds := NewDriverSession(fc)
 	snap, err := ds.Snapshot(t.Context(), Target{Bundle: "com.apple.Safari", PID: 123, Window: 42}, SnapshotOpts{IncludeScreenshot: true})
 	require.NoError(t, err)
+	require.Len(t, snap.Elements, 1)
+	require.Equal(t, "Submit", snap.Elements[0].Label)
 	require.True(t, snap.Truncated)
 	require.Equal(t, "max_elements", snap.TruncationReason)
 	require.Equal(t, 1, snap.RedactedCount)

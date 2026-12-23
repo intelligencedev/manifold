@@ -67,6 +67,30 @@ const (
 	ModeHybrid            Mode = "hybrid"
 )
 
+const EnvComputerUseDecisionsFirst = "MANIFOLD_COMPUTER_USE_DECISIONS_FIRST"
+
+var runtimeDecisionsFirst atomic.Pointer[bool]
+
+// DecisionsFirstMode reports the desktop selector setting for new operations.
+func DecisionsFirstMode() bool {
+	if p := runtimeDecisionsFirst.Load(); p != nil {
+		return *p
+	}
+	return os.Getenv(EnvComputerUseDecisionsFirst) == "1"
+}
+
+const EnvComputerUseDecisionsShadow = "MANIFOLD_COMPUTER_USE_DECISIONS_SHADOW"
+
+var runtimeDecisionsShadow atomic.Pointer[bool]
+
+// DecisionsShadowMode reports the desktop selector setting for new operations.
+func DecisionsShadowMode() bool {
+	if p := runtimeDecisionsShadow.Load(); p != nil {
+		return *p
+	}
+	return os.Getenv(EnvComputerUseDecisionsShadow) == "1"
+}
+
 var (
 	runtimeForeground     atomic.Pointer[bool]
 	runtimeVirtualDisplay atomic.Pointer[bool]
@@ -116,7 +140,7 @@ func DryRunMode() bool {
 }
 
 // ApplyRuntimeFlags updates the in-process runtime flag overrides for new
-// desktop operations (Foreground, VirtualDisplay, AllowSelf, and DryRun).
+// desktop operations.
 func ApplyRuntimeFlags(s Settings) {
 	fg := s.Foreground
 	vd := s.VirtualDisplay
@@ -129,6 +153,8 @@ func ApplyRuntimeFlags(s Settings) {
 	runtimeForeground.Store(&fg)
 	runtimeVirtualDisplay.Store(&vd)
 	runtimeAllowSelf.Store(&self)
+	runtimeDecisionsFirst.Store(&s.DecisionsFirst)
+	runtimeDecisionsShadow.Store(&s.DecisionsShadow)
 	runtimeDryRun.Store(&dry)
 }
 
@@ -137,6 +163,8 @@ func ResetRuntimeFlags() {
 	runtimeForeground.Store(nil)
 	runtimeVirtualDisplay.Store(nil)
 	runtimeAllowSelf.Store(nil)
+	runtimeDecisionsFirst.Store(nil)
+	runtimeDecisionsShadow.Store(nil)
 	runtimeDryRun.Store(nil)
 }
 

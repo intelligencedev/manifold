@@ -54,6 +54,8 @@ export interface Settings {
     "foreground": boolean;
     "virtualDisplay": boolean;
     "allowSelf": boolean;
+    "decisionsFirst": boolean;
+    "decisionsShadow": boolean;
     "dryRun": boolean;
 }
 

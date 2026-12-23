@@ -136,6 +136,7 @@ type SnapshotOpts struct {
 
 // WindowSnapshot holds one redacted observation of a target window.
 type WindowSnapshot struct {
+	Elements         []Element `json:"-"`
 	Target           Target
 	Title            string
 	SnapshotID       string
@@ -650,10 +651,14 @@ func (s *DriverSession) Snapshot(ctx context.Context, t Target, opts SnapshotOpt
 	}
 
 	secureIndices := map[int]bool{}
+	excluded := map[string]bool{}
 	var allElems []Element
 	allElems = append(allElems, st.Elements...)
 	allElems = append(allElems, st.Observations...)
 	for _, el := range allElems {
+		if (el.Hidden || IsSecureElement(el)) && el.Token != "" {
+			excluded[el.Token] = true
+		}
 		if IsSecureElement(el) && el.Index != nil {
 			secureIndices[*el.Index] = true
 		}
@@ -677,6 +682,12 @@ func (s *DriverSession) Snapshot(ctx context.Context, t Target, opts SnapshotOpt
 		Windows:          ws,
 	}
 
+	// The same node may appear in both elements and observations.
+	for _, el := range allElems {
+		if !el.Hidden && !IsSecureElement(el) && !excluded[el.Token] && (el.Index == nil || !secureIndices[*el.Index]) {
+			snap.Elements = append(snap.Elements, el)
+		}
+	}
 	if opts.IncludeScreenshot {
 		for _, p := range parts {
 			if p.Type == "image" && p.MimeType == "image/png" && p.Data != "" {

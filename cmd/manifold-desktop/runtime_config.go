@@ -21,11 +21,13 @@ import (
 func configureDesktopRuntime() (bool, error) {
 	// Capture host-only computer-use opt-in flags before removing them from child environments.
 	envFlags := computeruse.Settings{
-		Enabled:        computeruse.FeatureEnabled(),
-		Foreground:     computeruse.ForegroundMode(),
-		VirtualDisplay: computeruse.VirtualDisplayMode(),
-		AllowSelf:      computeruse.AllowSelfMode(),
-		DryRun:         computeruse.DryRunMode(),
+		Enabled:         computeruse.FeatureEnabled(),
+		Foreground:      computeruse.ForegroundMode(),
+		VirtualDisplay:  computeruse.VirtualDisplayMode(),
+		AllowSelf:       computeruse.AllowSelfMode(),
+		DecisionsFirst:  computeruse.DecisionsFirstMode(),
+		DecisionsShadow: computeruse.DecisionsShadowMode(),
+		DryRun:          computeruse.DryRunMode(),
 	}
 	var saved computeruse.Settings
 	if dir, err := profile.Directory(); err == nil {
@@ -36,11 +38,13 @@ func configureDesktopRuntime() (bool, error) {
 		}
 	}
 	effective := computeruse.Settings{
-		Enabled:        saved.Enabled || envFlags.Enabled,
-		Foreground:     saved.Foreground || envFlags.Foreground,
-		VirtualDisplay: saved.VirtualDisplay || envFlags.VirtualDisplay,
-		AllowSelf:      saved.AllowSelf || envFlags.AllowSelf,
-		DryRun:         saved.DryRun || envFlags.DryRun,
+		Enabled:         saved.Enabled || envFlags.Enabled,
+		Foreground:      saved.Foreground || envFlags.Foreground,
+		VirtualDisplay:  saved.VirtualDisplay || envFlags.VirtualDisplay,
+		AllowSelf:       saved.AllowSelf || envFlags.AllowSelf,
+		DecisionsFirst:  saved.DecisionsFirst || envFlags.DecisionsFirst,
+		DecisionsShadow: saved.DecisionsShadow || envFlags.DecisionsShadow,
+		DryRun:          saved.DryRun || envFlags.DryRun,
 	}
 	effective, conflict := computeruse.ResolveSettingsConflict(effective)
 	if conflict != "" {

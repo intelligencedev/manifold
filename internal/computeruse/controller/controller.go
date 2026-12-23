@@ -23,9 +23,9 @@ import (
 
 // Routes come from the native runtime. No endpoint or credential is model-supplied.
 type Routes struct {
-	Project                              string
-	Vision                               provider.OpenAICompat
-	Selector, SelectorModel, SelectorKey string
+	Project                                                string
+	Vision                                                 provider.OpenAICompat
+	Selector, SelectorProtocol, SelectorModel, SelectorKey string
 }
 
 // Lookup resolves active chat model credentials and project scope.
@@ -288,7 +288,8 @@ func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, d
 	if e != nil {
 		return errDesktop
 	}
-	if _, e := d.db.ExecContext(ctx, `INSERT INTO cu_operations(id,run_id,strategy,scope,target,status,step,epoch,created,updated) VALUES(?,?,?,?,?,'running',0,0,unixepoch(),unixepoch())`, opID, runID, "vision_v2", scope.Bundle, scope.Bundle); e != nil {
+	selector, shadow, strategy := desktopSelector(routes, opID, g.ExpiresAt)
+	if _, e := d.db.ExecContext(ctx, `INSERT INTO cu_operations(id,run_id,strategy,scope,target,status,step,epoch,created,updated) VALUES(?,?,?,?,?,'running',0,0,unixepoch(),unixepoch())`, opID, runID, strategy, scope.Bundle, scope.Bundle); e != nil {
 		d.gm.Revoke(g.ID)
 		return e
 	}
@@ -308,6 +309,7 @@ func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, d
 		decision: make(chan bool, 1),
 		steer:    make(chan string, 8),
 		route: routing{
+			selector: selector, shadow: shadow,
 			directChat: done != nil && d.directChat,
 			model:      routes.Vision,
 			session:    opID,

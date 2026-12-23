@@ -71,6 +71,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/agents/defaults", a.agentDefaultsHandler())
 	mux.HandleFunc("/api/agents", a.agentsHandler())
 	mux.HandleFunc("/api/agents/", a.agentDetailHandler())
+	mux.HandleFunc("/api/agent-trials", a.agentTrialHandler())
 	// Legacy route aliases for backward compatibility with older callers.
 	mux.HandleFunc("/api/specialists/defaults", a.agentDefaultsHandler())
 	mux.HandleFunc("/api/specialists", a.agentsHandler())

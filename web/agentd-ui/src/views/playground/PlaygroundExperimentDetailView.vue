@@ -247,6 +247,7 @@
 
           <div class="flex min-h-0 flex-col">
             <h3 class="text-sm font-semibold text-subtle-foreground mb-2">
+              <AppButton v-if="experiment.variants.length>1" size="xs" :pressed="comparing" @click="comparing=!comparing">{{comparing?'List results':'Compare variants'}}</AppButton>
               Results
             </h3>
             <p
@@ -261,6 +262,7 @@
             >
               No results recorded for this run.
             </p>
+            <VariantComparison v-else-if="comparing" :spec="experiment" :run="selectedRun" :results="runResults" />
             <div
               v-else
               class="flex-1 min-h-0 overflow-auto overscroll-contain space-y-4 pr-1"
@@ -455,6 +457,8 @@ import {
   type RunExportFormat,
 } from "@/lib/playgroundRunExport";
 
+import VariantComparison from "@/components/VariantComparison.vue";
+const comparing = ref(false);
 const runsOpen = ref(true);
 const route = useRoute();
 const router = useRouter();

@@ -8,6 +8,9 @@ import (
 const (
 	ChatSessionKindChat  = "chat"
 	ChatSessionKindPulse = "pulse"
+	// ChatSessionKindTrial marks the short-lived chat behind trying an agent
+	// that is not saved. It never shows in the chat list.
+	ChatSessionKindTrial = "trial"
 )
 
 // ChatSession represents a persisted conversation with metadata for display.

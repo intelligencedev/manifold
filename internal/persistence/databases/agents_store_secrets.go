@@ -36,6 +36,12 @@ func sameCredentialTarget(a, b persistence.Agent) bool {
 		strings.TrimSpace(a.APIKeySecret) == strings.TrimSpace(b.APIKeySecret)
 }
 
+// KeepAgentSecrets returns the incoming agent with its masked credentials
+// filled in from the existing one, by the rules a save applies.
+func KeepAgentSecrets(existing, incoming persistence.Agent) persistence.Agent {
+	return preserveExistingAgentSecrets(existing, incoming)
+}
+
 func preserveExistingAgentSecrets(existing, incoming persistence.Agent) persistence.Agent {
 	if !sameCredentialTarget(existing, incoming) {
 		existing = persistence.Agent{}

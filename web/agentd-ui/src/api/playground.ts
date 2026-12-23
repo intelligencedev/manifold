@@ -56,6 +56,8 @@ export interface ExperimentVariant {
   promptVersionId: string;
   model: string;
   params?: Record<string, any>;
+  /** In the plan of a run: the text that was used. */
+  promptTemplate?: string;
 }
 
 export interface EvaluatorConfig {

@@ -67,6 +67,7 @@
             </span>
           </div>
           <div class="flex shrink-0 items-center gap-2">
+            <button type="button" class="rounded-md border border-border px-3 py-1.5 text-sm" :aria-expanded="testing" @click="testing=!testing">{{testing?'Close test':'Test agent'}}</button>
             <button
               type="button"
               class="rounded-md border border-border/60 px-3 py-1.5 text-sm text-subtle-foreground hover:border-border"
@@ -105,6 +106,7 @@
           {{ successMsg }}
         </div>
 
+        <AgentTrial v-if="testing" :key="initial.id || initial.name" :build="buildPayloadFromDraft" />
         <!-- BASICS -->
         <div
           v-show="activeTab === 'basics'"
@@ -906,6 +908,7 @@
 <script setup lang="ts">
 import Connections from "@/components/settings/Connections.vue";
 import { navigateTabs } from "@/lib/tabNavigation";
+import AgentTrial from "./AgentTrial.vue";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useQueryClient } from "@tanstack/vue-query";
 import { RouterLink, useRouter } from "vue-router";
@@ -1298,6 +1301,7 @@ const errorsByTab = computed(() => {
   return { basics, prompt, tools: toolsTab, advanced };
 });
 
+const testing = ref(false);
 const isValid = computed(() => Object.keys(fieldErrors.value).length === 0);
 
 type AgentComparable = Omit<Agent, "id" | "apiKey">;

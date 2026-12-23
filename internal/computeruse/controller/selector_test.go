@@ -55,6 +55,28 @@ func TestSelectorCandidates(t *testing.T) {
 	}
 }
 
+func TestSelectorSeparatesReadoutsFromClickTargets(t *testing.T) {
+	t.Parallel()
+	snap := cu.WindowSnapshot{Elements: []cu.Element{
+		{Role: "AXStaticText", Label: "Edit field", Value: "7 + 5", Token: "display"},
+		{Role: "AXStaticText", Label: "secret", Value: "hidden", Hidden: true},
+		{Role: "AXStaticText", Label: "secret", Value: "secure", Secure: true},
+		{Role: "AXTextField", Label: "secret", Value: "editable", Token: "entry"},
+		{Role: "AXButton", Subrole: "AXCloseButton", Token: "close"},
+		{Role: "AXButton", Label: "Equals", Token: "current:4"},
+	}}
+	for i := range maxSelectorCandidates {
+		snap.Elements = append(snap.Elements, cu.Element{Role: "AXGroup", Label: "container", Token: fmt.Sprint(i)})
+	}
+	cs, why := extractCandidates(snap)
+	require.Empty(t, why)
+	require.Equal(t, []candidate{{"current:4", "AXButton: Equals"}}, cs)
+	require.Equal(t, "Display \"Edit field\" = \"7 + 5\"\n", selectorReadout(snap))
+	observation := formatObservation(snap, "calculate", false, 1, nil, "")
+	require.Contains(t, observation, "current:4")
+	require.NotContains(t, observation, "secret")
+}
+
 func TestSelectorThresholds(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

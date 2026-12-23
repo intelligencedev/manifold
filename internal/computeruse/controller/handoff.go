@@ -92,7 +92,8 @@ func (g *selectorGuard) pick(o *operation, s cu.WindowSnapshot, lastSig string, 
 	ctx, cancel := context.WithTimeout(o.ctx, selectorTimeout)
 	defer cancel()
 	start := time.Now()
-	r, err := o.route.selector.Select(ctx, selectorInput{o.scope.Goal, s.Title, o.scope.Bundle, g.ledger, cs})
+	o.selectorCalls++
+	r, err := o.route.selector.Select(ctx, selectorInput{goal: o.scope.Goal, title: s.Title, bundle: o.scope.Bundle, readout: selectorReadout(s), recent: g.ledger, candidates: cs})
 	r.LatencyMs = time.Since(start).Milliseconds()
 	if err != nil || ctx.Err() != nil {
 		g.tripReason = "error"

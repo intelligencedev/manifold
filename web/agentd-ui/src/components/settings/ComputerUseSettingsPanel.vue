@@ -107,7 +107,7 @@
           </label>
           <p class="text-xs text-muted-foreground">
             Both options send the goal, window title, recent actions and visible control
-            labels and values to your Decisions endpoint. Only Vision receives screenshots.
+            labels, values and short display readouts to your Decisions endpoint. Only Vision receives screenshots.
             Active mode takes precedence over comparison mode.
           </p>
         </div>

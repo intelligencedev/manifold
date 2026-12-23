@@ -481,6 +481,8 @@ func TestRunnerDecisionsFirst(t *testing.T) {
 		{"dry", []string{"click_element"}, []string{done}, []bool{false, true}, 1},
 		{"loop", []string{"click_element", "click_element"}, []string{done}, []bool{false, false, true}, 1},
 		{"blind", []string{"done"}, []string{done}, []bool{false, true}, 0},
+		{"recovered", []string{"click_element", "done"}, []string{done}, []bool{false, true, false, true}, 1},
+		{"degraded", nil, []string{key, done}, []bool{false, true, true}, 1},
 		{"truncated", nil, []string{done}, []bool{false, true}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -570,6 +572,14 @@ func TestRunnerDecisionsFirst(t *testing.T) {
 				}
 				ds.snaps = append(ds.snaps, cu.WindowSnapshot{Truncated: tc.name == "truncated", UITreeRevision: rev, Elements: []cu.Element{{Token: token, Role: "AXButton", Title: title}}, PNG: []byte{1}})
 			}
+			if tc.name == "recovered" {
+				ds.snaps[0].Degraded = true
+			}
+			if tc.name == "degraded" {
+				for i := range ds.snaps {
+					ds.snaps[i].Degraded = true
+				}
+			}
 			if tc.name == "blind" {
 				ds.snaps[1].PNG = nil
 				ds.snaps[1].PictureProblem = cu.PictureFailed
@@ -581,7 +591,18 @@ func TestRunnerDecisionsFirst(t *testing.T) {
 			}
 			status, summary, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
 			require.Equal(t, tc.shots, ds.screenshots)
+			if tc.name == "recovered" {
+				require.Equal(t, "s1:1", ds.dispatched[0].ElementToken)
+			}
 			require.Equal(t, len(tc.picks), calls)
+			require.Equal(t, calls, o.selectorCalls)
+			if tc.name == "calculator" {
+				require.Equal(t, 4, o.selectorClicks)
+				require.Equal(t, "done", o.selectorFallback)
+			}
+			if tc.name == "offline" {
+				require.Equal(t, "error", o.selectorFallback)
+			}
 			require.EqualValues(t, len(tc.vision), turns.Load())
 			require.Equal(t, tc.steps, o.step)
 			if tc.name == "blind" {

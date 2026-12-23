@@ -14,7 +14,10 @@ it("starts only after an instruction is given", async () => {
   const v = {
     Enabled: true,
     Ready: true,
-    Selector: "selector",
+    Chat: "local",
+    SelectorCalls: 3,
+    SelectorClicks: 1,
+    SelectorFallback: "low_confidence",
     Vision: "vision",
     Phase: "idle",
   };
@@ -25,6 +28,8 @@ it("starts only after an instruction is given", async () => {
   dialog.showModal = vi.fn();
   await wrapper.get("button").trigger("click");
   await flushPromises();
+  expect(wrapper.text()).toContain("Decisions calls 3 · Clicks 1");
+  expect(wrapper.text()).toContain("Last handoff low confidence");
   const buttons = wrapper.findAll("button");
   const start = buttons[buttons.length - 1]!;
   expect(start.attributes("disabled")).toBeDefined();

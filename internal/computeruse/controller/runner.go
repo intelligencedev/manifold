@@ -137,7 +137,8 @@ Action guidelines:
 - For web/Safari/editor text inputs, prefer type_text (WebKit ignores set_value / AXValue writes). Use set_value for native AppKit popups, HTML <select>, sliders, or native fields.
 - Use draw_path with points ([{x, y}, ...], 2..128 window-local screenshot pixels) for continuous freehand curves or shapes on drawing canvases (e.g. Freeform, Sketch, Preview).
 - Use invoke_menu (e.g. ["File", "New Tab"]) for native menu bar items and hotkey (e.g. ["cmd", "l"]) for shortcuts.
-- Use open_url when can_open_url is true and you want to navigate directly to an http/https URL.
+- Use open_url when can_open_url is true and you want to navigate directly to an http/https URL. For a web search prefer the search engine's HTTPS results URL with a URL-encoded query when opening a new tab is allowed. Safari autocomplete can silently replace typed queries with history suggestions. Verify the resulting page before clicking a result.
+- Only use exact element_token values from the current observation. Never guess a token from a row number. If a token click was refused, use screenshot coordinates for that control.
 - Use inspect with query (e.g. "search|submit") when the AX tree is truncated, or zoom(x1,y1,x2,y2) to read small text or icons closely.
 - Use switch_window(window_id) to move between windows belonging to the same application.
 - Set irreversible=true ONLY for actions that send messages/emails, publish, delete data, submit orders/forms, or cause other external/irreversible side effects.
@@ -244,6 +245,14 @@ func formatObservation(snap cu.WindowSnapshot, goal string, webHandler bool, ste
 	if note != "" {
 		fmt.Fprintf(&b, "Note: %s\n", note)
 	}
+	// Driver markdown can contain only row numbers. Supply exact current
+	// tokens so Vision need not invent a snapshot ID from those numbers.
+	if choices, why := extractCandidates(snap); why == "" {
+		b.WriteString("Current clickable tokens (use exactly as shown):\n")
+		for _, c := range choices {
+			fmt.Fprintf(&b, "%q %q\n", c.token, c.label)
+		}
+	}
 	md := snap.TreeMarkdown
 	if len(md) > 10000 {
 		md = md[:10000] + "\n... [AX markdown truncated for context; use inspect(query) to search]"
@@ -312,6 +321,7 @@ func (d *Desktop) run(o *operation) {
 	d.view.Active = false
 	d.view.Step = o.step
 	d.view.Plans = o.plans
+	d.view.SelectorCalls, d.view.SelectorClicks, d.view.SelectorFallback = o.selectorCalls, o.selectorClicks, o.selectorFallback
 	d.view.Images = o.images
 	d.view.PictureProblem = o.blind
 	d.view.Preview = ""
@@ -433,6 +443,7 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 	var lastActionSig string
 	repeatActionStreak := 0
 	var guard selectorGuard
+	var unstableAX bool
 
 	for o.step < cu.DefaultMaxSteps {
 		if err := check(epoch); err != nil {
@@ -450,7 +461,8 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 		d.phase(o, "observing")
 		eligible := o.route.selector != nil && guard.tripReason == "" && guard.cooldown == 0 && nextQuery == "" && len(nextZoomPNG) == 0 && nextNote == ""
 		fast := eligible && !o.route.shadow
-		snapOpts := cu.SnapshotOpts{IncludeScreenshot: !fast}
+		// When AX was unreliable, collect both views in one read until it recovers.
+		snapOpts := cu.SnapshotOpts{IncludeScreenshot: !fast || unstableAX}
 		if nextQuery != "" {
 			snapOpts.Query = nextQuery
 			snapOpts.MaxElements = 1000
@@ -468,6 +480,23 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			if err != nil {
 				return "observation failed", err.Error(), false
 			}
+		}
+		// A browser can return an empty AX tree during launch or navigation.
+		// Reuse the required fallback observation if its AX data is now healthy.
+		// No selector request has been sent yet.
+		if fast && !snapOpts.IncludeScreenshot && unreliableAX(snap) {
+			if err := check(epoch); err != nil {
+				return takeoverOrAccess(err), endWords(err, o.scope.App), false
+			}
+			snapOpts.IncludeScreenshot = true
+			snap, err = ds.Snapshot(ctx, o.target, snapOpts)
+			if err != nil {
+				return "observation failed", err.Error(), false
+			}
+		}
+		if snapOpts.IncludeScreenshot {
+			unstableAX = unreliableAX(snap)
+			o.blind = snap.PictureProblem
 		}
 		snapshotMs := time.Since(snapStart).Milliseconds()
 		guard.observe(snap)
@@ -493,10 +522,13 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 		} else if o.route.selector != nil {
 			pick.FallbackReason = firstNonEmpty(guard.tripReason, "cooldown")
 		}
+		if eligible && pick.FallbackReason != "" {
+			o.selectorFallback = pick.FallbackReason
+		}
 		if act.Action != "" {
 			planner = "decisions"
 		} else {
-			if fast {
+			if fast && !snapOpts.IncludeScreenshot {
 				if err := check(epoch); err != nil {
 					return takeoverOrAccess(err), endWords(err, o.scope.App), false
 				}
@@ -506,9 +538,7 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 				if err != nil {
 					return "observation failed", err.Error(), false
 				}
-				snapOpts.IncludeScreenshot = true
-			}
-			if snapOpts.IncludeScreenshot {
+				unstableAX = unreliableAX(snap)
 				o.blind = snap.PictureProblem
 			}
 			if err := check(epoch); err != nil {
@@ -562,6 +592,13 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 		record := stepRecord{step: o.step + 1, planner: planner, action: act.Action, target: act.ElementToken, revision: snap.UITreeRevision}
 		if planner == "decisions" {
 			record.label = pick.TargetLabel
+		} else if act.ElementToken != "" {
+			for _, el := range snap.Elements {
+				if el.Token == act.ElementToken {
+					record.label = fmt.Sprintf("%.120s", firstNonEmpty(el.Title, el.Label))
+					break
+				}
+			}
 		}
 		// Detect repeated identical actions (e.g. clicking the same button on an unchanged screen).
 		if act.Action != "done" && act.Action != "blocked" && act.Action != "wait" {
@@ -728,6 +765,9 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			o.step+1, act.Action, snapshotMs, modelMs, dispatchMs, len(snap.PNG), len(snap.TreeMarkdown), receipt.Dispatched)
 		record.code = firstNonEmpty(receipt.Code, receipt.Effect)
 		record.dispatched = receipt.Dispatched
+		if planner == "decisions" && receipt.Dispatched {
+			o.selectorClicks++
+		}
 		if planner == "decisions" && act.Irreversible && receipt.Dispatched {
 			// Let Vision verify the effect before permitting another selector click.
 			guard.cooldown = max(guard.cooldown, 1)

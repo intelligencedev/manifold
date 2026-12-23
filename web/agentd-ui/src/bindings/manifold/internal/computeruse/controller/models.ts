@@ -21,6 +21,9 @@ export interface Status {
     "Bundle": string;
     "Plans": number;
     "Images": number;
+    "SelectorCalls": number;
+    "SelectorClicks": number;
+    "SelectorFallback": string;
     "Enabled": boolean;
     "Ready": boolean;
     "Active": boolean;

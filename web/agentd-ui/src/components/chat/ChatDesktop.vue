@@ -251,11 +251,15 @@ onUnmounted(() => {
       </p>
 
       <p
-        v-if="state.Plans && state.Chat === chat"
+        v-if="(state.Plans || state.SelectorCalls || state.SelectorFallback) && state.Chat === chat"
         class="mb-3 text-xs text-muted-foreground"
       >
         Steps {{ state.Step }} · Vision calls {{ state.Plans }} · Images
         {{ state.Images }}
+        <span v-if="state.SelectorCalls || state.SelectorFallback">
+          · Decisions calls {{ state.SelectorCalls }} · Clicks {{ state.SelectorClicks }}
+          <span v-if="state.SelectorFallback">· Last handoff {{ state.SelectorFallback.replaceAll("_", " ") }}</span>
+        </span>
       </p>
 
       <p class="mb-2 text-xs text-muted-foreground">

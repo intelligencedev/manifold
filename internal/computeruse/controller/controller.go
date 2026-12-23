@@ -46,15 +46,19 @@ type Status struct {
 	SubmissionAttempted bool
 	Bundle              string
 	Plans, Images       int
-	Enabled, Ready      bool
-	Active, Verified    bool
-	Operation, Chat     string
-	Phase, Target       string
-	Preview, Approval   string
-	Case, Vision        string
-	Step, Steps         int
-	Expires, Deadline   int64
-	DispatchedEffects   []DispatchedEffect
+
+	SelectorCalls, SelectorClicks int
+	SelectorFallback              string
+
+	Enabled, Ready    bool
+	Active, Verified  bool
+	Operation, Chat   string
+	Phase, Target     string
+	Preview, Approval string
+	Case, Vision      string
+	Step, Steps       int
+	Expires, Deadline int64
+	DispatchedEffects []DispatchedEffect
 	// Missing names the system permissions that are still to be given.
 	Missing []string
 	// AppBlocked is true when the last task ended because the system does not
@@ -88,22 +92,25 @@ type Desktop struct {
 }
 
 type operation struct {
-	id         string
-	grant      cu.Grant
-	scope      *cu.TaskScope
-	target     cu.Target
-	route      routing
-	ctx        context.Context
-	cancel     context.CancelFunc
-	done       chan Status
-	step       int
-	plans      int
-	images     int
+	id     string
+	grant  cu.Grant
+	scope  *cu.TaskScope
+	target cu.Target
+	route  routing
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan Status
+	step   int
+	plans  int
+	images int
+
+	selectorCalls, selectorClicks int
+	selectorFallback              string
+
 	blind      string
 	stopped    bool
 	dispatched []DispatchedEffect
 	pending    *effect
-	approved   bool
 	decision   chan bool
 	steer      chan string
 	session    interface{ Stop() cu.CancellationTimings }
@@ -219,6 +226,7 @@ func (d *Desktop) Status(ctx context.Context, chat string) Status {
 	v.AppBlocked = !v.Active && v.Chat == chat && v.Phase == needsPermission &&
 		len(v.Missing) == 0 && !cu.AppAccess(v.Bundle)
 	if v.Chat != "" && v.Chat != chat {
+		v.SelectorCalls, v.SelectorClicks, v.SelectorFallback = 0, 0, ""
 		v.Case = ""
 		v.Target = ""
 		v.Preview = ""
@@ -414,6 +422,7 @@ func (d *Desktop) phase(o *operation, phase string) {
 		d.view.Phase = phase
 		d.view.Step = o.step
 		d.view.Plans = o.plans
+		d.view.SelectorCalls, d.view.SelectorClicks, d.view.SelectorFallback = o.selectorCalls, o.selectorClicks, o.selectorFallback
 		d.view.Images = o.images
 		d.view.PictureProblem = o.blind
 	}

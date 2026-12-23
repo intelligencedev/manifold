@@ -1071,6 +1071,20 @@ func TestService_PruneExpiresEventsAndDeletesVector(t *testing.T) {
 		t.Fatalf("new DrainConsolidation() error = %v", err)
 	}
 
+	preview, err := svc.PreviewPrune(ctx, LifecyclePolicy{EventTTL: 24 * time.Hour})
+	if err != nil {
+		t.Fatalf("PreviewPrune() error = %v", err)
+	}
+	if preview.EventsDeleted != 1 {
+		t.Fatalf("expected the preview to count one event, got %#v", preview)
+	}
+	if _, ok := svc.Event(ctx, oldResp.EventID); !ok {
+		t.Fatalf("expected the preview to delete nothing")
+	}
+	if _, err := (*Service)(nil).PreviewPrune(ctx, LifecyclePolicy{}); err == nil {
+		t.Fatal("expected an error without a service")
+	}
+
 	stats, err := svc.Prune(ctx, LifecyclePolicy{EventTTL: 24 * time.Hour})
 	if err != nil {
 		t.Fatalf("Prune() error = %v", err)

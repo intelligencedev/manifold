@@ -213,12 +213,20 @@ func (s LifecycleService) Supersede(ctx context.Context, tenantID int64, oldBeli
 	if replacement.ScopeID == "" {
 		replacement.ScopeID = oldBelief.ScopeID
 	}
+	replacement.Statement = NormalizeStatement(replacement.Statement)
+	if replacement.Statement == "" {
+		return Belief{}, Belief{}, fmt.Errorf("replacement statement is required")
+	}
 	if replacement.StatementHash == "" {
 		replacement.StatementHash = StatementHash(replacement.Statement)
+	}
+	if replacement.StatementHash == oldBelief.StatementHash && replacement.ScopeID == oldBelief.ScopeID {
+		return Belief{}, Belief{}, fmt.Errorf("replacement states the same belief")
 	}
 	if replacement.Status == "" {
 		replacement.Status = BeliefStatusActive
 	}
+	replacement = inheritBelief(replacement, oldBelief)
 	replacement.Metadata = cloneMap(replacement.Metadata)
 	replacement.Metadata["supersedesBeliefId"] = oldBelief.ID
 	replacement.Metadata["supersessionReason"] = strings.TrimSpace(reason)
@@ -237,6 +245,28 @@ func (s LifecycleService) Supersede(ctx context.Context, tenantID int64, oldBeli
 	_ = s.mirrorRelation(ctx, replacement.ID, RelationSupersedes, oldBelief.ID, map[string]any{"reason": strings.TrimSpace(reason)})
 	log.Ctx(ctx).Info().Str("belief_id", oldBelief.ID).Str("replacement_belief_id", replacement.ID).Msg("belief_lifecycle_superseded")
 	return oldBelief, replacement, nil
+}
+
+// inheritBelief keeps what the caller left out: new words do not change what
+// kind of belief it is, how binding it is or how well it is supported.
+func inheritBelief(replacement, old Belief) Belief {
+	if replacement.Kind == "" {
+		replacement.Kind = old.Kind
+	}
+	if replacement.Enforcement == "" {
+		replacement.Enforcement = old.Enforcement
+	}
+	if replacement.Confidence <= 0 {
+		replacement.Confidence = old.Confidence
+	}
+	if replacement.SourceQuality <= 0 {
+		replacement.SourceQuality = old.SourceQuality
+	}
+	if replacement.EvidenceFor == 0 && replacement.EvidenceAgainst == 0 {
+		replacement.EvidenceFor = old.EvidenceFor
+		replacement.EvidenceAgainst = old.EvidenceAgainst
+	}
+	return replacement
 }
 
 func (s LifecycleService) policy() PromotionPolicy {

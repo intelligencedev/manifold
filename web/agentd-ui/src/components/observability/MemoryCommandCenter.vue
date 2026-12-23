@@ -733,17 +733,45 @@ function actionErrorMessage(err: any, label: string) {
   return err?.message || `${label} failed.`;
 }
 
+function pruneReport(value: unknown) {
+  const stats = value as Record<string, unknown> | undefined;
+  if (stats?.MaintenanceDisabled) return "Memory maintenance is disabled.";
+  if (typeof stats?.EventsDeleted !== "number" || typeof stats.EdgesDeleted !== "number") {
+    throw new Error("Cleanup counts are unavailable.");
+  }
+  return [
+    "Delete " + stats.EventsDeleted + " events and " + stats.EdgesDeleted + " links.",
+    "Archive " + stats.EventsArchived + " events and " + stats.EdgesArchived + " links before deletion.",
+    "Flag " + stats.EdgesFlaggedReview + " links for review and skip " + stats.EdgesSkippedReview + " pending review.",
+  ].join(" ");
+}
+
 async function dryRunPrune() {
-  await runAction("Prune dry-run", () => pruneMagmaMemory({ dryRun: true }));
+  await previewPrune(false);
 }
 
 async function runPrune() {
-  const confirmed = await confirmDialog(
-    "Run MAGMA lifecycle pruning with the configured policy?",
-    { title: "Prune memory", confirmLabel: "Prune" },
-  );
-  if (!confirmed) return;
-  await runAction("Prune", () => pruneMagmaMemory({ dryRun: false }));
+  await previewPrune(true);
+}
+
+async function previewPrune(apply: boolean) {
+  if (actionBusy.value) return;
+  actionBusy.value = true;
+  actionMessage.value = "Checking cleanup policy…";
+  try {
+    const preview = await pruneMagmaMemory({ dryRun: true });
+    const report = pruneReport(preview.result);
+    actionMessage.value = "Preview · " + report;
+    if (!apply || (preview.result as {MaintenanceDisabled?:boolean}).MaintenanceDisabled) return;
+    if (!await confirmDialog(report, { title: "Prune memory?", confirmLabel: "Prune", destructive: true })) return;
+    const result = await pruneMagmaMemory({ dryRun: false });
+    actionMessage.value = result.message;
+    await refreshAll();
+  } catch (error) {
+    actionMessage.value = actionErrorMessage(error, "Prune");
+  } finally {
+    actionBusy.value = false;
+  }
 }
 
 async function drainQueue() {

@@ -129,15 +129,17 @@
                   {{ selected.belief.statement }}
                 </h2>
               </div>
+              <AppButton v-if="selected.belief.status === 'active'" size="sm" :disabled="retracting || editing" @click="editSelected">Edit</AppButton>
               <button
                 class="rounded-md border border-destructive/40 px-3 py-2 text-sm font-semibold text-destructive transition hover:bg-destructive/10 disabled:opacity-50"
                 type="button"
-                :disabled="selected.belief.status === 'retracted' || retracting"
+                :disabled="selected.belief.status === 'retracted' || retracting || editing"
                 @click="retractSelected"
               >
                 Retract
               </button>
             </div>
+            <p v-if="editError" role="alert" class="text-sm text-danger">{{editError}}</p>
             <div class="grid grid-cols-4 gap-2 text-sm">
               <div class="rounded-md bg-background/80 p-3">
                 <p class="text-xs text-subtle-foreground">Confidence</p>
@@ -203,6 +205,12 @@
               <h3 class="text-sm font-semibold">Evidence</h3>
             </div>
             <div class="h-full overflow-y-auto px-3 py-2 pb-10 text-sm">
+              <div v-for="source in detail?.sources" :key="source.episodeId" class="space-y-1 border-b border-border py-2">
+                <strong>{{source.agent || "Source run"}}</strong> · {{new Date(source.startedAt).toLocaleString()}}
+                <p class="break-all text-xs text-muted-foreground">{{source.episodeId}} · {{source.outcome}}</p>
+                <p>{{source.note}}</p>
+                <RouterLink v-if="source.sessionId" class="text-accent" :to="{name:'chat',query:{session:source.sessionId}}">Open source chat</RouterLink>
+              </div>
               <div
                 v-for="item in detail?.evidence || []"
                 :key="item.id"
@@ -219,7 +227,7 @@
                 </p>
               </div>
               <p
-                v-if="!detail?.evidence?.length"
+                v-if="!detail?.evidence?.length && !detail?.sources?.length"
                 class="py-6 text-subtle-foreground"
               >
                 No evidence loaded.
@@ -339,6 +347,8 @@
         >
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
+              <RouterLink v-if="candidate.episodeId && candidateSources.get(candidate.episodeId)?.sessionId" class="mr-2 text-accent"
+                :to="{name:'chat',query:{session:candidateSources.get(candidate.episodeId)?.sessionId}}">Source chat</RouterLink>
               <span class="font-semibold text-foreground">
                 {{ candidate.kind }} / {{ candidate.enforcement }} /
                 {{ confidence(candidate.confidence) }}
@@ -352,6 +362,7 @@
               </p>
             </div>
             <div class="flex shrink-0 items-center gap-1">
+              <AppButton v-if="!candidate.acceptedBeliefId" size="xs" :disabled="!!reviewingCandidate" @click="editCandidate(candidate)">Edit and accept</AppButton>
               <button
                 class="rounded border border-border px-2 py-1 font-semibold text-foreground transition hover:bg-surface-muted disabled:opacity-50"
                 type="button"
@@ -383,11 +394,15 @@
 </template>
 
 <script setup lang="ts">
+import { promptDialog } from "@/composables/dialogs";
 import AppButton from "@/components/ui/AppButton.vue";
 import { onMounted, ref } from "vue";
 import {
   acceptBeliefCandidate,
   fetchBeliefDetail,
+  rewordBelief,
+  fetchBeliefSources,
+  type BeliefSource,
   fetchBeliefCandidates,
   fetchBeliefInfluence,
   fetchBeliefPolicies,
@@ -448,7 +463,35 @@ async function loadSearch() {
 
 async function selectBelief(result: BeliefSearchResult) {
   selected.value = result;
-  detail.value = await fetchBeliefDetail(result.belief.id);
+  detail.value = null;
+  editError.value = "";
+  try {
+    const loaded = await fetchBeliefDetail(result.belief.id);
+    if (selected.value?.belief.id === result.belief.id) detail.value = loaded;
+  } catch {
+    if (selected.value?.belief.id === result.belief.id) editError.value = "Could not load the evidence.";
+  }
+}
+
+const editing = ref(false);
+const editError = ref("");
+async function editSelected() {
+  const original = selected.value;
+  if (!original || editing.value) return;
+  const text = await promptDialog("The earlier wording and its evidence stay in the history.", {
+    title: "Edit belief", defaultValue: original.belief.statement, confirmLabel: "Save wording",
+  });
+  if (!text?.trim() || text.trim() === original.belief.statement) return;
+  editing.value = true;
+  try {
+    const replacement = await rewordBelief(original.belief.id, text.trim());
+    if (selected.value === original) await selectBelief({...original, belief: replacement});
+    await loadSearch();
+  } catch {
+    editError.value = "Could not confirm the edit. Refresh the list to check the wording.";
+  } finally {
+    editing.value = false;
+  }
 }
 
 async function retractSelected() {
@@ -480,17 +523,28 @@ async function loadPolicies() {
   });
 }
 
+const candidateSources = ref(new Map<string, BeliefSource>());
+async function editCandidate(candidate: BeliefCandidate) {
+  const text = await promptDialog("Review the wording before adding this belief.", {
+    title: "Edit candidate", defaultValue: candidate.statement, confirmLabel: "Accept",
+  });
+  if (text?.trim()) await acceptCandidate(candidate.id, text.trim());
+}
+
 async function loadCandidates() {
   candidates.value = await fetchBeliefCandidates({
     review_state: "needs_review",
     limit: 20,
   });
+  const ids = candidates.value.flatMap(item => item.episodeId ? [item.episodeId] : []);
+  const sources = ids.length ? await fetchBeliefSources(ids).catch(() => []) : [];
+  candidateSources.value = new Map(sources.map(source => [source.episodeId, source]));
 }
 
-async function acceptCandidate(id: string) {
+async function acceptCandidate(id: string, statement?: string) {
   reviewingCandidate.value = id;
   try {
-    await acceptBeliefCandidate(id);
+    await acceptBeliefCandidate(id, statement);
     await Promise.all([loadCandidates(), loadSearch()]);
   } finally {
     reviewingCandidate.value = "";

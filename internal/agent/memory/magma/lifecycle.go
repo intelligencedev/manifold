@@ -53,6 +53,17 @@ func (s *Service) Prune(ctx context.Context, policy LifecyclePolicy) (stats Life
 	return stats, nil
 }
 
+// PreviewPrune reports what Prune would do with this policy, and changes
+// nothing.
+func (s *Service) PreviewPrune(ctx context.Context, policy LifecyclePolicy) (LifecycleStats, error) {
+	if s == nil || s.store == nil {
+		return LifecycleStats{}, errors.New("magma service is not configured")
+	}
+	preview := &Service{store: &Store{graph: s.store.graph, preview: true}, cfg: s.cfg}
+	preview.cfg.Observer = nil
+	return preview.Prune(ctx, policy)
+}
+
 func (s *Service) ReviewEdges(ctx context.Context) ([]ReviewEdge, error) {
 	if s == nil || s.store == nil {
 		return nil, errors.New("magma service is not configured")

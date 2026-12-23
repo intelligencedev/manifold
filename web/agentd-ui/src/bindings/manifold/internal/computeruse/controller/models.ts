@@ -38,4 +38,20 @@ export interface Status {
     "Expires": number;
     "Deadline": number;
     "DispatchedEffects": DispatchedEffect[] | null;
+
+    /**
+     * Missing names the system permissions that are still to be given.
+     */
+    "Missing": string[] | null;
+
+    /**
+     * AppBlocked is true when the last task ended because the system does not
+     * let Manifold control Bundle, and that is still so.
+     */
+    "AppBlocked": boolean;
+
+    /**
+     * PictureProblem says why the last look at the app came without a picture.
+     */
+    "PictureProblem": string;
 }

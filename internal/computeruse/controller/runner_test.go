@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -340,7 +341,11 @@ func TestFormatObservationAndHelpers(t *testing.T) {
 	require.Contains(t, out, "AX markdown truncated for context")
 
 	require.Equal(t, "paused • user input detected", takeoverOrAccess(cu.ErrTakeover))
-	require.Equal(t, "paused • desktop permissions changed", takeoverOrAccess(cu.ErrHostAccess))
+	require.Equal(t, needsPermission, takeoverOrAccess(cu.ErrHostAccess))
+	require.Contains(t, endWords(cu.ErrHostAccess, "Safari"), "Settings, Reach")
+	require.Equal(t, needsPermission, takeoverOrAccess(cu.ErrAppAccess))
+	require.Contains(t, endWords(cu.ErrAppAccess, "Safari"), "control Safari yet")
+	require.Equal(t, cu.ErrTakeover.Error(), endWords(cu.ErrTakeover, "Safari"))
 	require.Equal(t, "stopped", takeoverOrAccess(context.Canceled))
 	require.Equal(t, "expired", takeoverOrAccess(context.DeadlineExceeded))
 	require.Equal(t, "b", firstNonEmpty("", "  ", "b", "c"))
@@ -410,4 +415,39 @@ func TestRunnerDrawPathLiveSteeringAndDryRun(t *testing.T) {
 		require.Contains(t, summary, "repeating identical action")
 		require.Len(t, ds.dispatched, 3)
 	})
+}
+
+func TestStopCountsTheStepUnderWayAndBlocksTheNextTask(t *testing.T) {
+	srv := scriptModelServer(t, []string{actionJSON(`{"action":"click","element_token":"s1:1","irreversible":true}`)})
+	d, o := newTestRunnerOp(t, srv.URL, true)
+	d.EnableStop()
+	before := d.Stops()
+	d.current = o
+	ds := &fakeDesktopDriver{
+		snaps: []cu.WindowSnapshot{{Title: "Safari", PNG: []byte{1}}},
+		receiptFn: func(cu.ActionRequest) (cu.ActionReceipt, error) {
+			d.Stop()
+			return cu.ActionReceipt{Tool: "click", Code: "transport_error"}, fmt.Errorf("%w: %w", cu.ErrMCPUnanswered, context.Canceled)
+		},
+	}
+	status, _, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
+	require.Equal(t, "stopped", status)
+	require.False(t, verified)
+	require.Equal(t, 1, o.step)
+	require.True(t, o.stopped)
+	require.Equal(t, "outcome_unknown", o.dispatched[0].Effect)
+	var state string
+	require.NoError(t, d.db.QueryRow(`SELECT state FROM cu_effects WHERE operation=?`, o.id).Scan(&state))
+	require.Equal(t, "outcome_unknown", state)
+
+	d.current = nil
+	scope := &cu.TaskScope{App: "Safari", Bundle: "com.apple.Safari", Goal: "Safari: again"}
+	d.lookup = func(context.Context, string, bool) (Routes, error) { return Routes{Vision: o.route.model}, nil }
+	require.ErrorIs(t, d.start(t.Context(), "chat", scope, nil, before), ErrStopped)
+
+	// The keys also count between two tasks of an agent.
+	between := d.Stops()
+	d.Stop()
+	require.ErrorIs(t, d.start(t.Context(), "chat", scope, nil, between), ErrStopped)
+	require.Nil(t, d.current)
 }

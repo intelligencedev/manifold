@@ -129,6 +129,7 @@
           </span>
         </div>
       </fieldset>
+      <ScreenAccess v-if="form?.enabled" />
     </template>
   </section>
 </template>
@@ -136,6 +137,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import AppButton from "@/components/ui/AppButton.vue";
+import ScreenAccess from "./ScreenAccess.vue";
 import RestartNowButton from "@/components/settings/RestartNowButton.vue";
 import { ComputerUse, isDesktop } from "@/lib/native";
 

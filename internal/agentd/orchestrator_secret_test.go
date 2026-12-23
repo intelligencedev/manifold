@@ -57,11 +57,12 @@ func TestApplyOrchestratorUpdateKeepsSelectedAPIKeySecret(t *testing.T) {
 	a := newOrchestratorSecretTestApp(t, "OPENROUTER_KEY", "sk-openrouter-value")
 
 	err := a.applyOrchestratorUpdate(ctx, persist.Agent{
-		Name:         agents.OrchestratorName,
-		Provider:     "openrouter",
-		Model:        "moonshotai/kimi-k2",
-		APIKeySecret: "OPENROUTER_KEY",
-		EnableTools:  true,
+		Name:           agents.OrchestratorName,
+		Provider:       "openrouter",
+		Model:          "moonshotai/kimi-k2",
+		APIKeySecret:   "OPENROUTER_KEY",
+		EnableTools:    true,
+		DesktopControl: true,
 	})
 	if err != nil {
 		t.Fatalf("applyOrchestratorUpdate: %v", err)
@@ -76,6 +77,9 @@ func TestApplyOrchestratorUpdateKeepsSelectedAPIKeySecret(t *testing.T) {
 	}
 
 	shown := a.orchestratorAgent(ctx, systemUserID)
+	if !shown.DesktopControl {
+		t.Fatal("expected the editor to keep control of other apps")
+	}
 	if shown.APIKeySecret != "OPENROUTER_KEY" {
 		t.Fatalf("expected the editor to show the saved secret, got %q", shown.APIKeySecret)
 	}

@@ -99,14 +99,8 @@ func TestPulseRuntimePollOnceEnqueuesDurableTaskAndWorkerCompletesWithoutPosting
 		t.Fatalf("expected reserved pulse chat session %q to exist", scopeSessionID)
 	}
 	storeMessages := chatStore.messages[scopeSessionID]
-	if len(storeMessages) < 2 {
-		t.Fatalf("expected stored pulse chat turn in reserved session, got %#v", storeMessages)
-	}
-	if got := storeMessages[len(storeMessages)-2].Content; got != "Pulse run: Check updates" {
-		t.Fatalf("expected readable Pulse run label, got %q", got)
-	}
-	if got := storeMessages[len(storeMessages)-1].Content; got != "agent response" {
-		t.Fatalf("expected stored pulse assistant response, got %q", got)
+	if len(storeMessages) != 0 {
+		t.Fatalf("scheduled result leaked into reserved transcript: %#v", storeMessages)
 	}
 	completedTasks, err := store.ListTasks(ctx, room.RoomID, room.RouteTarget)
 	if err != nil {
@@ -403,8 +397,8 @@ func TestRunPulseScopeDoesNotIncludeScopeChatHistory(t *testing.T) {
 		t.Fatalf("expected pulse request to exclude prior scope history, got %s", string(encodedMessages))
 	}
 	store := a.chatStore.(*promptHandlerChatStore)
-	if got := store.messages[scopeSessionID][len(store.messages[scopeSessionID])-1].Content; got != "pulse response" {
-		t.Fatalf("expected pulse response to be stored in the pulse session, got %q", got)
+	if got := len(store.messages[scopeSessionID]); got != 2 {
+		t.Fatalf("expected legacy Pulse transcript to retain its two messages, got %d", got)
 	}
 }
 

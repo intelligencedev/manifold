@@ -39,6 +39,7 @@ type chatJSONOptions struct {
 	InheritImagePrompt bool
 	TimeoutSeconds     int
 	StoreModel         string
+	SkipTranscript     bool
 }
 
 const defaultImagePromptSize = "1K"
@@ -627,9 +628,10 @@ func (a *app) executeStreamChat(w http.ResponseWriter, r *http.Request, exec cha
 	collector.attach(eng)
 
 	assistantStartedAt := time.Now()
-	a.desktopControl.attach(eng, req)
+	finishDesktop := a.desktopControl.attach(eng, req)
 	restrictChromeResearch(eng, req)
 	result, err := eng.RunStream(ctx, req.Prompt, history)
+	finishDesktop()
 	durationMs := time.Since(assistantStartedAt).Milliseconds()
 	if err != nil {
 		finish("", err)
@@ -713,9 +715,10 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 	collector.attach(eng)
 
 	assistantStartedAt := time.Now()
-	a.desktopControl.attach(eng, req)
+	finishDesktop := a.desktopControl.attach(eng, req)
 	restrictChromeResearch(eng, req)
 	result, err := eng.Run(ctx, req.Prompt, history)
+	finishDesktop()
 	durationMs := time.Since(assistantStartedAt).Milliseconds()
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -736,29 +739,31 @@ func (a *app) executeInternalJSONChat(storeCtx context.Context, exec chatExecuti
 	if verificationPayload, ok := a.zeroMemAnswerVerification(ctx, usesZeroMem(eng), userID, req.Prompt, result, collector.rendered); ok {
 		payload["zero_mem_answer_verification"] = verificationPayload
 	}
-	displayPrompt := req.Prompt
-	if req.DisplayPrompt != "" {
-		displayPrompt = req.DisplayPrompt
-	}
-	if err := storeChatTurnWithHistory(storeCtx, a.chatStore, chatTurnHistoryRecord{Rendered: collector.rendered, ProjectID: req.ProjectID,
-		UserID:             userID,
-		SessionID:          req.SessionID,
-		UserMessageID:      req.UserMessageID,
-		UserContent:        displayPrompt,
-		TurnMessages:       collector.turnMessages,
-		FinalContent:       result,
-		AssistantMessageID: req.AssistantMessageID,
-		DurationMs:         &durationMs,
-		Model:              chatStoreModel(eng, opts.StoreModel),
-	}); err != nil {
-		log.Error().Err(err).Str("session", req.SessionID).Msg("store_chat_turn")
-		a.runs.updateStatus(runID, "failed", 0)
-		if a.fleetBus != nil {
-			a.fleetBus.Publish(fleet.Event{Kind: fleet.EventRunFailed, RunID: runID, SessionID: req.SessionID, ProjectID: req.ProjectID, ObjectiveID: req.ObjectiveID, UserID: derefInputUserID(userID), Message: err.Error()})
+	if !opts.SkipTranscript {
+		displayPrompt := req.Prompt
+		if req.DisplayPrompt != "" {
+			displayPrompt = req.DisplayPrompt
 		}
-		a.commitWorkspace(ctx, checkedOutWorkspace)
-		finish("", err)
-		return nil, err
+		if err := storeChatTurnWithHistory(storeCtx, a.chatStore, chatTurnHistoryRecord{Rendered: collector.rendered, ProjectID: req.ProjectID,
+			UserID:             userID,
+			SessionID:          req.SessionID,
+			UserMessageID:      req.UserMessageID,
+			UserContent:        displayPrompt,
+			TurnMessages:       collector.turnMessages,
+			FinalContent:       result,
+			AssistantMessageID: req.AssistantMessageID,
+			DurationMs:         &durationMs,
+			Model:              chatStoreModel(eng, opts.StoreModel),
+		}); err != nil {
+			log.Error().Err(err).Str("session", req.SessionID).Msg("store_chat_turn")
+			a.runs.updateStatus(runID, "failed", 0)
+			if a.fleetBus != nil {
+				a.fleetBus.Publish(fleet.Event{Kind: fleet.EventRunFailed, RunID: runID, SessionID: req.SessionID, ProjectID: req.ProjectID, ObjectiveID: req.ObjectiveID, UserID: derefInputUserID(userID), Message: err.Error()})
+			}
+			a.commitWorkspace(ctx, checkedOutWorkspace)
+			finish("", err)
+			return nil, err
+		}
 	}
 	a.runs.updateStatus(runID, "completed", 0)
 	if a.fleetBus != nil {

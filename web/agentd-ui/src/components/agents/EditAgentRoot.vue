@@ -647,12 +647,12 @@
             </PanelGroup>
 
             <PanelGroup
-              v-if="draft.toolPolicy !== 'none'"
               title="Behavior"
               helper="Control how this agent interacts with users. Tool search is available whenever tools are enabled."
             >
               <div class="flex flex-col gap-3">
                 <label
+                  v-if="draft.toolPolicy !== 'none'"
                   class="flex items-center justify-between gap-3 rounded border border-border/60 bg-surface-muted/20 px-3 py-2"
                 >
                   <span class="min-w-0">
@@ -666,6 +666,28 @@
                   <input
                     id="sp-request-info"
                     v-model="draft.requestInfoEnabled"
+                    type="checkbox"
+                    class="peer sr-only"
+                  />
+                  <span
+                    aria-hidden="true"
+                    class="relative h-6 w-11 shrink-0 rounded-full border border-border/70 bg-surface-muted transition-colors after:absolute after:left-0.5 after:top-1/2 after:h-5 after:w-5 after:-translate-y-1/2 after:rounded-full after:bg-foreground after:transition-transform peer-checked:border-accent peer-checked:bg-accent peer-checked:after:translate-x-5"
+                  ></span>
+                </label>
+                <label
+                  class="flex items-center justify-between gap-3 rounded border border-border/60 bg-surface-muted/20 px-3 py-2"
+                >
+                  <span class="min-w-0">
+                    <span class="block text-sm font-medium text-foreground">
+                      Desktop control
+                    </span>
+                    <span class="block text-xs text-subtle-foreground">
+                      Allow this agent to see and control other apps during local chats.
+                    </span>
+                  </span>
+                  <input
+                    id="sp-desktop-control"
+                    v-model="draft.desktopControl"
                     type="checkbox"
                     class="peer sr-only"
                   />
@@ -955,6 +977,7 @@ const draft = reactive({
   model: "",
   apiKeySecret: "",
   summaryContextWindowTokens: "",
+  desktopControl: false,
   imageGeneration: false,
   videoGeneration: false,
   paused: false,
@@ -1499,6 +1522,7 @@ function normalizeComparable(sp: Agent): AgentComparable {
     summaryContextWindowTokens: sp.summaryContextWindowTokens || 0,
     enableTools: !!sp.enableTools,
     requestInfoEnabled: sp.requestInfoEnabled !== false,
+    desktopControl: !!sp.desktopControl,
     imageGeneration: !!sp.imageGeneration,
     videoGeneration: !!sp.videoGeneration,
     autoDiscover: !!sp.enableTools,
@@ -1525,6 +1549,7 @@ function normalizePayload(sp: Agent): Agent {
     summaryContextWindowTokens: sp.summaryContextWindowTokens || 0,
     enableTools: !!sp.enableTools,
     requestInfoEnabled: sp.requestInfoEnabled !== false,
+    desktopControl: !!sp.desktopControl,
     imageGeneration: !!sp.imageGeneration,
     videoGeneration: !!sp.videoGeneration,
     autoDiscover: !!sp.enableTools,
@@ -1665,6 +1690,7 @@ function buildPayloadFromDraft(): Agent {
     summaryContextWindowTokens: 0,
     enableTools,
     requestInfoEnabled: !!draft.requestInfoEnabled,
+    desktopControl: !!draft.desktopControl,
     imageGeneration: !!draft.imageGeneration,
     videoGeneration: !!draft.videoGeneration,
     autoDiscover: enableTools,
@@ -2179,6 +2205,7 @@ function initFromInitial(sp: Agent, clearFeedback = true) {
   draft.provider = normalized.provider || props.providerOptions[0] || "";
   draft.model = normalized.model || "";
   draft.apiKeySecret = (normalized.apiKeySecret || "").trim();
+  draft.desktopControl = !!normalized.desktopControl;
   draft.imageGeneration = !!normalized.imageGeneration;
   draft.videoGeneration = !!normalized.videoGeneration;
   draft.paused = !!normalized.paused;

@@ -76,3 +76,12 @@ func TestDesktopNavigationEmitsRunningLink(t *testing.T) {
 		t.Fatal("OpenURL() accepted an external URL")
 	}
 }
+
+func TestShowChatEscapesTheSession(t *testing.T) {
+	t.Parallel()
+	navigation := NewDesktopNavigation(nil)
+	ShowChat(navigation, "a b&new=1")
+	if route := navigation.FrontendReady(); route != "/chat?session=a+b%26new%3D1" {
+		t.Fatalf("route = %q", route)
+	}
+}

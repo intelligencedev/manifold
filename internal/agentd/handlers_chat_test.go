@@ -10,11 +10,57 @@ import (
 	"testing"
 	"time"
 
+	"manifold/internal/agent/memory"
 	"manifold/internal/config"
 	persist "manifold/internal/persistence"
 	"manifold/internal/persistence/databases"
 	"manifold/internal/projects"
 )
+
+func TestClearPulseHistoryOnlyClearsReservedTranscript(t *testing.T) {
+	t.Parallel()
+	a := newAgentTestApp(t, "http://example.test", nil)
+	ctx := t.Context()
+	pulseID := pulseAgentSessionID()
+	if _, err := a.chatStore.EnsureSessionKind(ctx, nil, pulseID, "Pulse Agent", persist.ChatSessionKindPulse); err != nil {
+		t.Fatal(err)
+	}
+	regular, err := a.chatStore.CreateSession(ctx, nil, "Regular")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{pulseID, regular.ID} {
+		if err := a.chatStore.AppendMessages(ctx, nil, id, []persist.ChatMessage{{Role: "assistant", Content: "Saved result"}}, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		method, id string
+		status     int
+	}{
+		{http.MethodGet, pulseID, http.StatusMethodNotAllowed},
+		{http.MethodPost, regular.ID, http.StatusNotFound},
+		{http.MethodPost, pulseID, http.StatusNoContent},
+		{http.MethodPost, pulseID, http.StatusNoContent},
+	} {
+		response := httptest.NewRecorder()
+		a.chatSessionDetailHandler().ServeHTTP(response, httptest.NewRequest(tc.method, "/api/chat/sessions/"+tc.id+"/clear-pulse", nil))
+		if response.Code != tc.status {
+			t.Fatalf("%s %s status = %d, want %d", tc.method, tc.id, response.Code, tc.status)
+		}
+	}
+	list := httptest.NewRecorder()
+	a.chatSessionsHandler().ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/api/chat/sessions", nil))
+	if list.Code != http.StatusOK {
+		t.Fatalf("list sessions: %s", list.Body.String())
+	}
+	for id, want := range map[string]int{pulseID: 0, regular.ID: 1} {
+		messages, err := a.chatStore.ListMessages(ctx, nil, id, 0)
+		if err != nil || len(messages) != want {
+			t.Fatalf("session %s: got %d messages, want %d (error %v)", id, len(messages), want, err)
+		}
+	}
+}
 
 func TestHydrateChatMessages_ToolMetadata(t *testing.T) {
 	now := time.Now().UTC()
@@ -522,5 +568,40 @@ func TestPatchChatSessionProjectPreservesPreviousUserProject(t *testing.T) {
 	}
 	if !seen[previousProject.ID] || !seen[nextProject.ID] {
 		t.Fatalf("expected both user projects to remain, got %#v", userProjects)
+	}
+}
+
+func TestClearChatContextKeepsTranscriptAndDropsPriorSummary(t *testing.T) {
+	t.Parallel()
+	a := newAgentTestApp(t, "http://example.test", nil)
+	ctx := t.Context()
+	session, err := a.chatStore.CreateSession(ctx, nil, "Regular")
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendUser := func(text string) {
+		t.Helper()
+		if err := a.chatStore.AppendMessages(ctx, nil, session.ID, []persist.ChatMessage{{Role: "user", Content: text, CreatedAt: time.Now().UTC()}}, text, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendUser("before")
+	if err := a.chatStore.UpdateSummary(ctx, nil, session.ID, "old summary", 1); err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	a.chatSessionDetailHandler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/chat/sessions/"+session.ID+"/clear-context", nil))
+	if response.Code != http.StatusNoContent {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	appendUser("after")
+	manager := memory.NewManager(a.chatStore, nil, memory.Config{})
+	history, _, err := manager.BuildContextForProvider(ctx, nil, session.ID, nil, "", memory.SummaryPolicy{})
+	if err != nil || len(history) != 1 || history[0].Content != "after" {
+		t.Fatalf("history %v, err %v", history, err)
+	}
+	messages, err := a.chatStore.ListMessages(ctx, nil, session.ID, 0)
+	if err != nil || len(messages) != 3 || messages[0].Content != "before" {
+		t.Fatalf("transcript %v, err %v", messages, err)
 	}
 }

@@ -65,6 +65,12 @@ func (n *DesktopNavigation) OpenURL(rawURL string) bool {
 	return true
 }
 
+// ShowChat opens one chat, now or as soon as Vue is ready. It is a function,
+// because the UI can call the methods of a service.
+func ShowChat(n *DesktopNavigation, sessionID string) {
+	n.open(chatRoute + "?" + url.Values{"session": {sessionID}}.Encode())
+}
+
 // open shows an allowlisted route now, or as soon as Vue is ready.
 func (n *DesktopNavigation) open(route string) {
 	n.mu.Lock()

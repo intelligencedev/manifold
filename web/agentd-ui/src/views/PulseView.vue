@@ -17,6 +17,7 @@ import {
   type PulseTaskUpsertInput,
   type PulseTaskPatchInput,
 } from "@/api/pulse";
+import RunHistory from "@/components/pulse/RunHistory.vue";
 import RunResult from "@/components/pulse/RunResult.vue";
 import { isDesktop, onNativeEvent } from "@/lib/native";
 import { confirmDialog } from "@/composables/dialogs";
@@ -490,6 +491,7 @@ async function doDelete(id: string) {
   <section class="native-view flex h-full min-h-0 flex-col overflow-hidden">
     <header class="workspace-toolbar">
       <h2 class="text-base font-semibold">Scheduled tasks</h2>
+      <RouterLink class="text-xs text-accent" :to="{ name: 'chat', query: { session: 'pulse' } }">Pulse archive</RouterLink>
       <div
         class="flex flex-wrap gap-1"
         role="group"
@@ -514,6 +516,7 @@ async function doDelete(id: string) {
     </header>
     <div class="flex min-h-0 flex-1">
       <div class="scrollbar-inset min-w-0 flex-1 overflow-y-auto px-2 py-4">
+        <RunHistory :tasks="tasks ?? []" :selected="selectedTask" />
         <!-- error banner -->
         <div
           v-if="mutErr"
@@ -827,7 +830,7 @@ async function doDelete(id: string) {
                     isPulseRunActive(task)
                       ? "in progress"
                       : !task.enabled
-                        ? "paused — will not run"
+                        ? "paused — manual runs only"
                         : task.nextRunHuman || "—"
                   }}
                 </p>
@@ -894,8 +897,7 @@ async function doDelete(id: string) {
                   togglePending.has(task.id) ||
                   tasksFailed ||
                   runPending.has(task.id) ||
-                  isPulseRunActive(task) ||
-                  !task.enabled
+                  isPulseRunActive(task)
                 "
                 @click.stop="startRun(task)"
               >
@@ -1002,7 +1004,7 @@ async function doDelete(id: string) {
                   {{
                     selectedTask.enabled
                       ? selectedTask.nextRunHuman || "—"
-                      : "paused — will not run"
+                      : "paused — manual runs only"
                   }}
                 </dd>
               </div>
@@ -1132,6 +1134,7 @@ async function doDelete(id: string) {
           </section>
 
           <RunResult
+            :title="selectedTask.title"
             :selected-run-id="taskDurableRunId(selectedTask)"
             :active="isPulseRunActive(selectedTask)"
             :summary="selectedTask.lastResultSummary ?? ''"

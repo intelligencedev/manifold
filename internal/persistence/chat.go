@@ -41,6 +41,9 @@ type ProjectEvidence struct {
 	Reason  string
 }
 
+// ContextResetPrefix identifies system messages that begin a fresh model context.
+const ContextResetPrefix = "context-reset-"
+
 // ChatMessage is a single turn within a chat session.
 type ChatMessage struct {
 	ProjectEvidence []ProjectEvidence `json:"-"`

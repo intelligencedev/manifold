@@ -463,6 +463,7 @@ function createSessionCrudActions(
     state.fetchedMessageSessions.delete(normalized.id);
     state.activeSessionId.value = normalized.id;
     await loadMessagesFromServer(normalized.id, { force: true });
+    return normalized.id;
   }
 
   async function deleteSession(sessionId: string) {

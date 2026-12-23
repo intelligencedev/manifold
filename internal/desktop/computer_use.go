@@ -3,6 +3,8 @@ package desktop
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"slices"
 	"time"
 
 	"manifold/internal/computeruse"
@@ -14,14 +16,77 @@ type ComputerUse struct {
 	d              *controller.Desktop
 	settingsPath   string
 	runningEnabled bool
+	system         accessSystem
+	setup          *computeruse.Setup
 }
 
-func NewComputerUse(d *controller.Desktop) *ComputerUse { return &ComputerUse{d: d} }
+// accessSystem is what the operating system offers for its permissions.
+type accessSystem struct {
+	read          func() computeruse.Access
+	request, open func(kind string) error
+	requestApp    func(bundle string) error
+}
+
+func NewComputerUse(d *controller.Desktop) *ComputerUse {
+	return &ComputerUse{d: d, system: accessSystem{
+		read: computeruse.ReadAccess, request: computeruse.RequestAccess, open: computeruse.OpenAccess,
+		requestApp: computeruse.RequestAppAccess,
+	}}
+}
+
+// Access reports the system permissions that computer use needs, and how far
+// the person got with setting it up.
+func (b *ComputerUse) Access() computeruse.Access {
+	a := b.system.read()
+	if b.setup != nil {
+		a.Asked, a.Picture = b.setup.Asked(), b.setup.Picture()
+	}
+	a.Ready = b.d != nil && b.d.Ready()
+	return a
+}
+
+// RequestAccess has the system ask for the first missing permission that it
+// was not asked for yet. The system drops a second question while one is open.
+func (b *ComputerUse) RequestAccess() (computeruse.Access, error) {
+	a := b.Access()
+	missing := a.Missing()
+	if len(missing) == 0 || slices.Contains(a.Asked, missing[0]) {
+		return a, nil
+	}
+	if err := b.system.request(missing[0]); err != nil {
+		return a, err
+	}
+	if b.setup != nil {
+		if err := b.setup.MarkAsked(missing[0]); err != nil {
+			return a, err
+		}
+	}
+	return b.Access(), nil
+}
+
+// OpenAccess opens the system's page for one permission.
+func (b *ComputerUse) OpenAccess(kind string) error { return b.system.open(kind) }
+
+// RequestApp has the system ask whether Manifold may control one application.
+func (b *ComputerUse) RequestApp(bundle string) error { return b.system.requestApp(bundle) }
+
+// TestPicture takes one picture of the screen, the way a task does, and drops
+// it. The system may ask the person about direct capture during this.
+func (b *ComputerUse) TestPicture() (computeruse.Access, error) {
+	if b.d == nil {
+		return b.Access(), errDesktopDisabled
+	}
+	err := b.d.TestPicture(context.Background())
+	return b.Access(), err
+}
 
 // SetSettingsPath configures the persisted computer-use settings file and the
 // launch-time enabled state used to report whether a restart is required.
 func (b *ComputerUse) SetSettingsPath(path string, runningEnabled bool) {
 	b.settingsPath = path
+	if path != "" {
+		b.setup = computeruse.NewSetup(filepath.Dir(path))
+	}
 	b.runningEnabled = runningEnabled
 }
 

@@ -194,12 +194,13 @@ func TestPauseAgentPreservesConfiguration(t *testing.T) {
 			}
 			ctx := t.Context()
 			require.NoError(t, store.Init(ctx))
-			original := persistence.Agent{ID: 5, Name: "tester", Provider: "openai", APIKey: "protected", Model: "current", ExtraHeaders: map[string]string{"Authorization": "protected-header"}, AllowTools: []string{"file_read"}}
+			original := persistence.Agent{ID: 5, Name: "tester", Provider: "openai", APIKey: "protected", Model: "current", ExtraHeaders: map[string]string{"Authorization": "protected-header"}, AllowTools: []string{"file_read"}, DesktopControl: true}
 			_, err := store.Upsert(ctx, 7, original)
 			require.NoError(t, err)
 			before, ok, err := store.GetByName(ctx, 7, original.Name)
 			require.NoError(t, err)
 			require.True(t, ok)
+			require.True(t, before.DesktopControl)
 			var key string
 			var headers map[string]string
 			if driver == "sqlite" {
@@ -239,4 +240,29 @@ func TestPauseAgentPreservesConfiguration(t *testing.T) {
 			require.False(t, ok)
 		})
 	}
+}
+
+func TestSQLiteAgentsStoreAddsDesktopControlToOlderTables(t *testing.T) {
+	t.Parallel()
+	db := openTestSQLite(t)
+	codec := testDatabaseSecretsCodec(t)
+	store := NewSQLiteAgentsStoreWithCodec(db, codec)
+	require.NoError(t, store.Init(t.Context()))
+	_, err := store.Upsert(t.Context(), 7, persistence.Agent{Name: "older", Model: "m"})
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `ALTER TABLE agents DROP COLUMN desktop_control`)
+	require.NoError(t, err)
+
+	store = NewSQLiteAgentsStoreWithCodec(db, codec)
+	older, ok, err := store.GetByName(t.Context(), 7, "older")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.False(t, older.DesktopControl)
+	older.DesktopControl = true
+	saved, err := store.Upsert(t.Context(), 7, older)
+	require.NoError(t, err)
+	require.True(t, saved.DesktopControl)
+	list, err := store.List(t.Context(), 7)
+	require.NoError(t, err)
+	require.True(t, list[0].DesktopControl)
 }

@@ -1,3 +1,4 @@
+import { currentContext } from "@/stores/chatContextMetrics";
 import { computed } from "vue";
 import { sanitizeProse } from "@/utils/sanitize";
 import type { Ref } from "vue";
@@ -41,15 +42,16 @@ export function useChatTranscript({
   );
 
   const sessionContextMetrics = computed<ChatContextMetrics | undefined>(() => {
-    const latestMetrics = findLast(activeMessages.value, (message) =>
+    const messages = currentContext(activeMessages.value);
+    const latestMetrics = findLast(messages, (message) =>
       Boolean(message.contextMetrics),
     )?.contextMetrics;
-    const streamingMetrics = findLast(activeMessages.value, (message) =>
+    const streamingMetrics = findLast(messages, (message) =>
       Boolean(message.streaming && message.contextMetrics),
     )?.contextMetrics;
     if (streamingMetrics) return streamingMetrics;
     const serverMetrics = findLast(
-      activeMessages.value,
+      messages,
       (message) =>
         !!message.contextMetrics &&
         message.contextMetrics.phase !== "client_estimate",
@@ -66,7 +68,7 @@ export function useChatTranscript({
       if (summaryMetrics) return summaryMetrics;
     }
     return localContextMetricsForMessages(
-      activeMessages.value,
+      messages,
       configuredSummaryBudget.value ?? undefined,
     );
   });

@@ -152,6 +152,8 @@ type WindowSnapshot struct {
 	DegradedReason   string
 	RedactedCount    int
 	Windows          []WindowInfo
+	// PictureProblem says why a requested screenshot is missing.
+	PictureProblem string
 }
 
 // ActionRequest represents one validated driver-level desktop action.
@@ -239,7 +241,9 @@ func NewDriverSession(caller DriverCaller) *DriverSession {
 // stdio MCP pipes bound to the exclusive desktop lease. When bundled inside
 // Manifold.app/Contents/Helpers/cua-driver, it runs with --direct --embedded so
 // macOS TCC grants attach to Manifold.app directly without a separate app.
-func OpenDriver(ctx context.Context, sup *procsup.Supervisor, l Lease, check func(uint64) error, onQuarantine func(string)) (*DriverSession, error) {
+// captureConsent is set for the test picture during setup, and for tasks once
+// that picture arrived, so the system never asks in the middle of a task.
+func OpenDriver(ctx context.Context, sup *procsup.Supervisor, l Lease, check func(uint64) error, onQuarantine func(string), captureConsent bool) (*DriverSession, error) {
 	cfg, embedded := ResolveDriverConfig()
 	args := []string{"mcp"}
 	if embedded {
@@ -250,6 +254,8 @@ func OpenDriver(ctx context.Context, sup *procsup.Supervisor, l Lease, check fun
 		LeaseCheck:    check,
 		LeaseEpoch:    l.Epoch,
 		OnQuarantine:  onQuarantine,
+		// Only the embedded driver acts for Manifold.
+		CaptureConsent: captureConsent && embedded,
 	})
 	if err != nil {
 		return nil, err
@@ -623,6 +629,10 @@ func (s *DriverSession) Snapshot(ctx context.Context, t Target, opts SnapshotOpt
 		TruncationReason string       `json:"truncation_reason"`
 		Degraded         bool         `json:"degraded"`
 		DegradedReason   string       `json:"degraded_reason"`
+		ScreenshotError  struct {
+			Code   string `json:"code"`
+			Reason string `json:"reason"`
+		} `json:"screenshot_error"`
 	}
 	parts, err := s.callStructured(ctx, "get_window_state", args, &st)
 	if err != nil {
@@ -697,6 +707,9 @@ func (s *DriverSession) Snapshot(ctx context.Context, t Target, opts SnapshotOpt
 				break
 			}
 		}
+		if len(snap.PNG) == 0 {
+			snap.PictureProblem = pictureProblem(st.ScreenshotError.Code + " " + st.ScreenshotError.Reason)
+		}
 	}
 	return snap, nil
 }
@@ -719,6 +732,44 @@ func redactMarkdownSecureLines(md string, secureIndices map[int]bool) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Why a picture did not arrive.
+const (
+	// PictureConsent means the system has not asked about direct capture yet.
+	PictureConsent = "consent"
+	// PictureFailed means the capture failed for another reason.
+	PictureFailed = "failed"
+)
+
+func pictureProblem(reason string) string {
+	if strings.Contains(reason, "direct_capture_consent_required") {
+		return PictureConsent
+	}
+	return PictureFailed
+}
+
+// TestPicture captures the main display once, checks that a picture came back
+// and drops it.
+func (s *DriverSession) TestPicture(ctx context.Context) error {
+	parts, err := s.callStructured(ctx, "get_desktop_state", map[string]any{"max_image_dimension": 640}, nil)
+	if err != nil {
+		return err
+	}
+	for _, p := range parts {
+		if p.Type != "image" {
+			continue
+		}
+		data, err := base64.StdEncoding.DecodeString(p.Data)
+		if err != nil {
+			return fmt.Errorf("computeruse: invalid test picture: %w", err)
+		}
+		if _, err := png.DecodeConfig(bytes.NewReader(data)); err != nil {
+			return fmt.Errorf("computeruse: invalid test picture: %w", err)
+		}
+		return nil
+	}
+	return errors.New("computeruse: no test picture came back")
 }
 
 // Zoom captures a cropped high-detail image of a window region in screenshot pixel coordinates.

@@ -406,3 +406,58 @@ func TestVirtualDisplayLifecycleAndSetWindowFrame(t *testing.T) {
 	_ = s.Stop()
 	require.Equal(t, 1, removed)
 }
+
+func TestPictureProblemsReachTheRunner(t *testing.T) {
+	t.Parallel()
+	for reason, want := range map[string]string{
+		"direct_capture_consent_required: screen capture skipped": PictureConsent,
+		"SCScreenshotManager timed out":                           PictureFailed,
+	} {
+		caller := &fakeDriverCaller{respond: func(name string, _ map[string]any) (json.RawMessage, error) {
+			if name != "get_window_state" {
+				return json.RawMessage(`{"structuredContent":{"windows":[]}}`), nil
+			}
+			return json.Marshal(map[string]any{"structuredContent": map[string]any{
+				"screenshot_error": map[string]any{"code": "px_capture_unavailable", "reason": reason},
+			}})
+		}}
+		s := NewDriverSession(caller)
+		target := Target{Bundle: "com.apple.Safari", PID: 1, Window: 2}
+		snap, err := s.Snapshot(t.Context(), target, SnapshotOpts{IncludeScreenshot: true})
+		require.NoError(t, err)
+		require.Equal(t, want, snap.PictureProblem)
+		snap, err = s.Snapshot(t.Context(), target, SnapshotOpts{})
+		require.NoError(t, err)
+		require.Empty(t, snap.PictureProblem, "nothing is missing when no picture was asked for")
+	}
+}
+
+func TestTestPictureNeedsARealPicture(t *testing.T) {
+	t.Parallel()
+	good := base64.StdEncoding.EncodeToString(testPNG(t, 4, 4, color.RGBA{A: 255}))
+	for name, tc := range map[string]struct {
+		reply string
+		ok    bool
+	}{
+		"picture":   {`{"content":[{"type":"image","mimeType":"image/png","data":"` + good + `"}]}`, true},
+		"text only": {`{"content":[{"type":"text","text":"ok"}]}`, false},
+		"broken":    {`{"content":[{"type":"image","data":"AAAA"}]}`, false},
+		"refused":   {`{"isError":true,"content":[{"type":"text","text":"no consent"}]}`, false},
+	} {
+		caller := &fakeDriverCaller{respond: func(string, map[string]any) (json.RawMessage, error) {
+			return json.RawMessage(tc.reply), nil
+		}}
+		err := NewDriverSession(caller).TestPicture(t.Context())
+		require.Equal(t, tc.ok, err == nil, name)
+		require.Equal(t, "get_desktop_state", caller.calls[0].name)
+		require.NotContains(t, caller.calls[0].args, "screenshot_out_file", "the picture never reaches the disk")
+	}
+}
+
+func TestOnlyManifoldTurnsOnCaptureConsent(t *testing.T) {
+	t.Parallel()
+	const name = "CUA_DRIVER_ALLOW_CAPTURE_CONSENT_ALERT=1"
+	base := []string{"HOME=/home", name}
+	require.NotContains(t, driverEnv(base, false), name)
+	require.Contains(t, driverEnv(base, true), name)
+}

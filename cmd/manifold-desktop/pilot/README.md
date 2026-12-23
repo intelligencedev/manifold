@@ -1,6 +1,6 @@
 # Desktop Control Pilot for Manifold Refactor
 
-In the signed, enabled Refactor app (`MANIFOLD_FEATURE_COMPUTER_USE=1`), ask in a regular tool-enabled chat — for example “Use Calculator to work out six plus two and leave the answer on screen.” The agent can call `desktop_control` with an app and natural-language task. No slash command is required. The Desktop panel also accepts manual tasks and shows live status.
+In the signed, enabled Refactor app (`MANIFOLD_FEATURE_COMPUTER_USE=1`), turn on **Control other apps** on the agent's page (it is off for every agent at first), then ask in a regular chat with that agent — for example “Use Calculator to work out six plus two and leave the answer on screen.” The agent can call `desktop_control` with an app and natural-language task. No slash command is required. Teams, schedules and agents without the switch never get the tool. The Desktop panel also accepts manual tasks and shows live status.
 
 ### Direct multi-turn vision execution
 
@@ -8,6 +8,7 @@ The active multimodal chat model (agent or primary chat model) drives the embedd
 
 - Each turn uses the same fixed 17-action strict JSON schema (`desktop_action`) over a multi-turn conversation with a sliding window of the latest 3 screenshots.
 - Snapshots capture the full resized window PNG (`max_dimension: 1440`) alongside compact accessibility markdown and element metadata (`max_elements: 500`, `timeout_ms: 3000`). Truncated accessibility trees are passed through as metadata so the model can narrow with `inspect(query)` or use window-local `(x, y)` coordinates and `zoom`.
+- When the answer for a turn that used another app is complete, Manifold comes to the front and shows that chat. It waits for a pause in typing, and moves nothing when it is in front already.
 - Actions default to `delivery_mode: "background"`. Transient self-activation during app launch or URL opening does not abort the run; physical user input while the target app is frontmost pauses immediately.
 - Hard denylisting (`DeniedBundles`) blocks sensitive apps (Manifold itself, `cua-driver`, Keychain, password managers, System Settings, SecurityAgent, terminals). Visible `AXSecureTextField` / password control rects are redacted in PNGs and omitted from accessibility text.
 - Only actually dispatched irreversible actions are tracked as `DispatchedEffects` and recorded in `desktop-operations.db`; driver refusals do not lock the app for subsequent tasks.
@@ -22,7 +23,7 @@ Transient inference failures allow two additional attempts with 400 ms and 800 m
 
 1. Quit any running Manifold Refactor instance that owns the emergency stop hotkey.
 2. Open `dist/desktop-pilot/Launch.command`. It verifies the signature and enables `MANIFOLD_FEATURE_COMPUTER_USE=1` for this launch.
-3. In macOS Privacy & Security, enable Accessibility and Screen Recording for the signed `Manifold Refactor.app` in that directory. Because `CuaDriver.app` runs embedded inside `Contents/Helpers/CuaDriver.app`, it inherits Manifold's own macOS TCC grants — no separate standalone `CuaDriver.app` install is needed. Relaunch if macOS requests it.
+3. Turn on **Let agents control the screen** in Settings, Reach. The rows below it lead through macOS one step at a time: control of other apps, then screen recording, a restart, and a test picture. On macOS 27.3 the first page is called **System & App Protection Override**: press **+**, choose `Manifold Refactor`, then choose the apps. Manifold checks the target app before each task. The test picture is the moment macOS may ask about direct screen access. It counts only after that question is answered. Until then, tasks run without pictures and the chat says so. Because `CuaDriver.app` runs embedded inside `Contents/Helpers/CuaDriver.app`, it inherits Manifold's own macOS TCC grants — no separate standalone `CuaDriver.app` install is needed. Relaunch if macOS requests it.
 4. Use the Desktop panel or ask in a tool-enabled chat. To stop immediately, use the Stop button, the Manifold tray, or Control–Option–Command–Escape (`⌃⌥⌘ Esc`).
 
 ## Storage and recovery

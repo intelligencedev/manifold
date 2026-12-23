@@ -123,7 +123,7 @@ func TestPulseTaskReceiverChangePersists(t *testing.T) {
 	}
 }
 
-func TestPulseFailureAppearsInReservedConversation(t *testing.T) {
+func TestPulseFailureDoesNotAppendToReservedConversation(t *testing.T) {
 	t.Parallel()
 	a := newAgentTestApp(t, "http://example.test", nil)
 	a.pulseRuntime = newPulseRuntime(a, databases.NewMemoryPulseStore())
@@ -138,11 +138,14 @@ func TestPulseFailureAppearsInReservedConversation(t *testing.T) {
 		t.Fatalf("create pulse task: %v", err)
 	}
 	run := durablePulseRunParams{roomID: pulse.LocalRoomID, taskID: task.ID}
-	if err := a.recordPulseRunFailure(ctx, "run-1", run, errors.New("provider unavailable")); err != nil {
+	if _, err := ensurePulseChatSession(ctx, a.chatStore, pulse.LocalRoomID, pulseAgentSessionID()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.completeDurablePulseRun(ctx, "run-1", run, "", errors.New("provider unavailable")); err != nil {
 		t.Fatalf("record failure: %v", err)
 	}
 	messages, err := a.chatStore.ListMessages(ctx, nil, pulseAgentSessionID(), 0)
-	if err != nil || len(messages) != 1 || !strings.Contains(messages[0].Content, "Digest") || !strings.Contains(messages[0].Content, "provider unavailable") {
+	if err != nil || len(messages) != 0 {
 		t.Fatalf("Pulse Agent failure message = %#v, error = %v", messages, err)
 	}
 }
@@ -256,12 +259,12 @@ func TestPulseTaskTerminalRunIsReportedAsLastRun(t *testing.T) {
 	}
 }
 
-func TestPulseTaskRunNowEnqueuesDurableTask(t *testing.T) {
+func TestPulseTaskRunNowEnqueuesDisabledTask(t *testing.T) {
 	t.Parallel()
 	a := newAgentTestApp(t, "http://example.test", nil)
 	a.pulseRuntime = newPulseRuntime(a, databases.NewMemoryPulseStore())
 
-	createReq := httptest.NewRequest(http.MethodPost, "/api/pulse/tasks", strings.NewReader(`{"title":"Daily digest","prompt":"Summarize status","intervalSeconds":900,"enabled":true}`))
+	createReq := httptest.NewRequest(http.MethodPost, "/api/pulse/tasks", strings.NewReader(`{"title":"Daily digest","prompt":"Summarize status","intervalSeconds":900,"enabled":false}`))
 	createReq.Header.Set("Content-Type", "application/json")
 	createResp := httptest.NewRecorder()
 	a.pulseTasksHandler().ServeHTTP(createResp, createReq)
@@ -283,7 +286,7 @@ func TestPulseTaskRunNowEnqueuesDurableTask(t *testing.T) {
 	if err := json.NewDecoder(runResp.Body).Decode(&runTask); err != nil {
 		t.Fatalf("decode run response: %v", err)
 	}
-	if runTask.ActiveRunID == "" || runTask.ActiveRunStatus != string(durable.TaskStatusQueued) {
+	if runTask.Enabled || runTask.ActiveRunID == "" || runTask.ActiveRunStatus != string(durable.TaskStatusQueued) {
 		t.Fatalf("expected queued active durable run, got %#v", runTask)
 	}
 }

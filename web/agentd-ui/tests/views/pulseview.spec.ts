@@ -25,6 +25,7 @@ vi.mock("@/api/pulse", () => pulseApiMocks);
 
 const durableApiMocks = vi.hoisted(() => ({
   fetchDurableTask: vi.fn(),
+  listDurableTasksPage: vi.fn(),
 }));
 
 vi.mock("@/api/durable", () => durableApiMocks);
@@ -340,11 +341,11 @@ describe("PulseView disabled depiction", () => {
     expect(within(paused).getByText("disabled")).toBeInTheDocument();
     // The next-run slot must not imply the schedule is still going to fire.
     expect(
-      within(paused).getByText("paused — will not run"),
+      within(paused).getByText("paused — manual runs only"),
     ).toBeInTheDocument();
     expect(
       within(paused).getByRole("button", { name: "Run now" }),
-    ).toBeDisabled();
+    ).toBeEnabled();
     expect(
       within(paused).getByRole("button", { name: "Enable" }),
     ).toBeInTheDocument();
@@ -490,4 +491,19 @@ it("requires explicit review of the precise interrupted run", async () => {
   await waitFor(() =>
     expect(pulseApiMocks.runPulseTaskNow).toHaveBeenCalledWith("task", "prior"),
   );
+});
+
+it("shows historical Pulse output separately from the latest result", async () => {
+  pulseApiMocks.listPulseTasks.mockResolvedValue([taskFixture({id:"daily",title:"Daily digest"})]);
+  durableApiMocks.listDurableTasksPage.mockResolvedValue({
+    tasks: [{id:"older", params:{task_id:"daily"}, created_at:"2026-01-01T00:00:00Z",status:"completed"}],
+    has_more:false,
+  });
+  durableApiMocks.fetchDurableTask.mockResolvedValue({id:"older",status:"completed",result:{summary:"Earlier output"}});
+  renderPulseView();
+  await screen.findByText("Daily digest");
+  await fireEvent.click(screen.getByText("Scheduled run history"));
+  await fireEvent.click(await screen.findByText(/Daily digest · .* · completed/));
+  expect(await screen.findByText("Earlier output")).toBeInTheDocument();
+  expect(screen.getByText("Discuss in a new chat")).toBeInTheDocument();
 });

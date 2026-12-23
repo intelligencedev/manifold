@@ -42,7 +42,7 @@ func (*desktopTestBase) Name() string { return "base" }
 func TestDesktopNativeCall(t *testing.T) {
 	ctx := sandbox.WithSessionID(t.Context(), "chat")
 	calls := 0
-	tool := &desktopTool{chat: "chat", model: "run-model", run: func(ctx context.Context, chat, model, goal string) (controller.Status, error) {
+	tool := &desktopTool{chat: "chat", model: "run-model", stops: neverStopped, run: func(ctx context.Context, chat, model, goal string, _ uint64) (controller.Status, error) {
 		calls++
 		require.Equal(t, "run-model", model)
 		require.Equal(t, "Calculator: Calculate five plus two", goal)
@@ -63,7 +63,7 @@ func TestDesktopNativeCall(t *testing.T) {
 func TestDesktopDuplicateGuardScopedToDispatchedTask(t *testing.T) {
 	ctx := sandbox.WithSessionID(t.Context(), "chat")
 	calls := 0
-	tool := &desktopTool{chat: "chat", model: "m", run: func(ctx context.Context, chat, model, goal string) (controller.Status, error) {
+	tool := &desktopTool{chat: "chat", model: "m", stops: neverStopped, run: func(ctx context.Context, chat, model, goal string, _ uint64) (controller.Status, error) {
 		calls++
 		return controller.Status{
 			Bundle:            "com.apple.Safari",
@@ -86,4 +86,63 @@ func TestDesktopDuplicateGuardScopedToDispatchedTask(t *testing.T) {
 	_, err = tool.Call(ctx, otherTask)
 	require.NoError(t, err)
 	require.Equal(t, 2, calls)
+}
+
+func neverStopped() uint64 { return 0 }
+
+func TestDesktopStopHoldsUntilTheNextMessage(t *testing.T) {
+	ctx := sandbox.WithSessionID(t.Context(), "chat")
+	calls, stops := 0, uint64(3)
+	during := func(context.Context, string, string, string, uint64) (controller.Status, error) {
+		calls++
+		stops++
+		return controller.Status{Bundle: "com.apple.Safari", Phase: "stopped", Case: "context canceled", Step: 1}, nil
+	}
+	count := func() uint64 { return stops }
+	tool := &desktopTool{chat: "chat", stops: count, seen: stops, run: during}
+	raw := json.RawMessage(`{"app":"Safari","task":"Open the Moon article"}`)
+	res, err := tool.Call(ctx, raw)
+	require.NoError(t, err)
+	result := res.(map[string]any)
+	require.Equal(t, true, result["stopped_by_user"])
+	require.Equal(t, false, result["retry"])
+	require.Equal(t, 1, result["steps"])
+	require.Equal(t, "The user stopped this task before it finished.", result["summary"])
+	require.Contains(t, result["instruction"], "until their next message")
+
+	_, err = tool.Call(ctx, json.RawMessage(`{"app":"Safari","task":"Another way"}`))
+	require.ErrorContains(t, err, "The user stopped desktop control")
+	require.Equal(t, 1, calls)
+
+	// The next message gets a new tool.
+	next := &desktopTool{chat: "chat", stops: count, seen: stops, run: during}
+	_, err = next.Call(ctx, raw)
+	require.NoError(t, err)
+	require.Equal(t, 2, calls)
+
+	// Pressed between two tasks, with none running.
+	idle := &desktopTool{chat: "chat", stops: count, seen: stops, run: during}
+	stops++
+	_, err = idle.Call(ctx, raw)
+	require.ErrorContains(t, err, "The user stopped desktop control")
+	require.Equal(t, 2, calls)
+}
+
+func TestDesktopFinishShowsTheChatOnceAfterUse(t *testing.T) {
+	ctx := sandbox.WithSessionID(t.Context(), "chat")
+	var shown []string
+	show := func(chat string) { shown = append(shown, chat) }
+	tool := &desktopTool{chat: "chat", stops: neverStopped, run: func(context.Context, string, string, string, uint64) (controller.Status, error) {
+		return controller.Status{Phase: "blocked"}, nil
+	}}
+	tool.finish(show)
+	require.Empty(t, shown, "an answer without another app moves nothing")
+	for _, task := range []string{"one", "two"} {
+		_, err := tool.Call(ctx, json.RawMessage(`{"app":"Safari","task":"`+task+`"}`))
+		require.NoError(t, err)
+	}
+	require.Empty(t, shown, "not between two tasks")
+	tool.finish(show)
+	tool.finish(show)
+	require.Equal(t, []string{"chat"}, shown)
 }

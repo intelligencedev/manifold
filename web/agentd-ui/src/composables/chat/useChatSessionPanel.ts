@@ -11,7 +11,7 @@ import type { DropdownOption } from "@/types/dropdown";
 
 type ChatStoreActions = {
   selectSession: (sessionId: string) => void;
-  createSession: (name?: string) => Promise<void>;
+  createSession: (name?: string) => Promise<unknown>;
   renameSession: (sessionId: string, name: string) => Promise<void>;
   updateSessionPinned: (sessionId: string, pinned: boolean) => Promise<unknown>;
   deleteSession: (sessionId: string) => Promise<void>;

@@ -96,9 +96,13 @@ func (a *app) runDurableChatTask(ctx context.Context, params map[string]any) (ma
 			Flush: func() {
 				a.flushStreamActivities(context.WithoutCancel(ctx), exec.prepared.exec.RunRequest, exec.prepared.exec.UserID, exec.activityCollector)
 			},
-			Start:       func() { a.startDurableChatExecution(exec) },
-			HandleError: func(err error) (map[string]any, error) { return a.handleDurableChatRunError(exec, err) },
+			Start: func() { a.startDurableChatExecution(exec) },
+			HandleError: func(err error) (map[string]any, error) {
+				exec.finishDesktop()
+				return a.handleDurableChatRunError(exec, err)
+			},
 			Complete: func(result string, durationMs int64) (map[string]any, error) {
+				exec.finishDesktop()
 				return a.completeDurableChatRun(context.WithoutCancel(ctx), exec, result, durationMs)
 			},
 		}, nil
@@ -124,13 +128,14 @@ func (a *app) newDurableChatExecution(ctx context.Context, params map[string]any
 	a.configureDurableChatEngine(tc.Task, prepared, writer, activityCollector)
 	ticket, _ := params["desktop_ticket"].(string)
 	req := prepared.exec.RunRequest
-	req.DesktopLocal = a.desktopControl.claim(ticket, req.SessionID) && parsed.Target.Team == ""
-	a.desktopControl.attach(prepared.exec.Engine, req)
+	req.DesktopLocal = a.desktopControl.claim(ticket, req.SessionID) &&
+		a.mayControlDesktop(ctx, tc.Task.UserID, chatDispatchTarget{AgentName: parsed.Target.Agent, TeamName: parsed.Target.Team})
+	finishDesktop := a.desktopControl.attach(prepared.exec.Engine, req)
 	runCtx := a.durableChatRunContext(tc.Task.ID, prepared, writer)
 	runCtx = signals.WithRecorder(signals.WithCorrelation(runCtx, signals.CorrelationFrom(ctx)), a.recorder)
 	collector := newChatTurnCollector(sandbox.ResolveBaseDir(runCtx, a.cfg.Workdir), prepared.exec.RunRequest.ProjectID, writer)
 	collector.attach(prepared.exec.Engine)
-	return durableChatExecution{runCtx: runCtx, task: tc.Task, prepared: prepared, writer: writer, collector: collector, activityCollector: activityCollector}, nil
+	return durableChatExecution{runCtx: runCtx, task: tc.Task, prepared: prepared, writer: writer, collector: collector, activityCollector: activityCollector, finishDesktop: finishDesktop}, nil
 }
 
 func (a *app) configureDurableChatEngine(task durable.Task, prepared durableChatPreparedRun, writer *durableChatEventWriter, activityCollector *chatActivityCollector) {

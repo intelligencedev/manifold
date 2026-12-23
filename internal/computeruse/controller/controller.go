@@ -55,6 +55,13 @@ type Status struct {
 	Step, Steps         int
 	Expires, Deadline   int64
 	DispatchedEffects   []DispatchedEffect
+	// Missing names the system permissions that are still to be given.
+	Missing []string
+	// AppBlocked is true when the last task ended because the system does not
+	// let Manifold control Bundle, and that is still so.
+	AppBlocked bool
+	// PictureProblem says why the last look at the app came without a picture.
+	PictureProblem string
 }
 
 // DirectChat reports whether the local profile opts into unattended action execution.
@@ -67,11 +74,16 @@ type Desktop struct {
 	db         *sql.DB
 	lookup     Lookup
 	review     func()
+	back       comeback
 	gm         *cu.GrantManager
 	sup        *procsup.Supervisor
 	current    *operation
 	view       Status
 	closed     bool
+	endTest    context.CancelFunc
+	stops      uint64
+	grace      time.Duration
+	setup      *cu.Setup
 	wg         sync.WaitGroup
 }
 
@@ -87,6 +99,8 @@ type operation struct {
 	step       int
 	plans      int
 	images     int
+	blind      string
+	stopped    bool
 	dispatched []DispatchedEffect
 	pending    *effect
 	approved   bool
@@ -107,6 +121,10 @@ type effect struct {
 }
 
 var errDesktop = errors.New("desktop operation unavailable or stale")
+
+// ErrStopped reports that the user stopped desktop control after the caller
+// last looked, so the caller must not start another task.
+var ErrStopped = errors.New("the user stopped desktop control")
 
 func randomID() string {
 	var b [16]byte
@@ -142,6 +160,8 @@ func Open(ctx context.Context, path string, enabled bool, lookup Lookup, review 
 		review:     review,
 		gm:         cu.NewGrantManager(nil),
 		sup:        procsup.New(db, 400*time.Millisecond),
+		grace:      alertGrace,
+		setup:      cu.NewSetup(filepath.Dir(path)),
 		view:       Status{Enabled: enabled, Phase: "idle"},
 	}
 	if e = sqlite.RunMigration(ctx, db, "desktop_children", procsup.Migrate); e == nil {
@@ -167,6 +187,13 @@ func (d *Desktop) EnableStop() {
 	d.view.Ready = !d.closed
 }
 
+// Ready reports whether desktop control can start in this launch.
+func (d *Desktop) Ready() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.view.Ready
+}
+
 // Close stops any active operation, shuts down driver children, and closes the journal.
 func (d *Desktop) Close() {
 	d.mu.Lock()
@@ -188,6 +215,9 @@ func (d *Desktop) Status(ctx context.Context, chat string) Status {
 	d.mu.Lock()
 	v := d.view
 	d.mu.Unlock()
+	v.Missing = cu.ReadAccess().MissingPages()
+	v.AppBlocked = !v.Active && v.Chat == chat && v.Phase == needsPermission &&
+		len(v.Missing) == 0 && !cu.AppAccess(v.Bundle)
 	if v.Chat != "" && v.Chat != chat {
 		v.Case = ""
 		v.Target = ""
@@ -196,6 +226,7 @@ func (d *Desktop) Status(ctx context.Context, chat string) Status {
 		if !v.Active {
 			v.Verified = false
 			v.Phase = "idle"
+			v.PictureProblem = ""
 		}
 	}
 	if v.Active {
@@ -221,10 +252,10 @@ func (d *Desktop) StartDesktop(ctx context.Context, chat, request, _ string, _ b
 	if err != nil {
 		return err
 	}
-	return d.start(ctx, chat, scope, nil)
+	return d.start(ctx, chat, scope, nil, d.Stops())
 }
 
-func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, done chan Status) error {
+func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, done chan Status, stops uint64) error {
 	if d.lookup == nil || chat == "" || scope == nil {
 		return errDesktop
 	}
@@ -238,7 +269,10 @@ func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, d
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if !d.view.Ready || d.current != nil || d.closed {
+	if d.stops != stops {
+		return ErrStopped
+	}
+	if !d.view.Ready || d.current != nil || d.endTest != nil || d.closed {
 		return errDesktop
 	}
 	runID := randomID()
@@ -299,12 +333,27 @@ func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, d
 	return nil
 }
 
-// Stop cancels the currently running desktop operation and fences its driver session.
+// Stops counts how often the user stopped desktop control. A caller that acts
+// on its own reads it before it begins, and starts nothing once it changed.
+func (d *Desktop) Stops() uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.stops
+}
+
+// Stop cancels the currently running desktop operation and fences its driver
+// session. It also counts with no operation running, because an agent may be
+// about to start the next one.
 func (d *Desktop) Stop() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.stops++
+	if d.endTest != nil {
+		d.endTest()
+	}
 	if o := d.current; o != nil && o.ctx.Err() == nil {
 		d.view.Phase = "stopping"
+		o.stopped = true
 		o.cancel()
 		d.gm.Revoke(o.grant.ID)
 		if o.session != nil {
@@ -364,6 +413,7 @@ func (d *Desktop) phase(o *operation, phase string) {
 		d.view.Step = o.step
 		d.view.Plans = o.plans
 		d.view.Images = o.images
+		d.view.PictureProblem = o.blind
 	}
 }
 

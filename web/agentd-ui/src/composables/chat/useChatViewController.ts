@@ -1,7 +1,7 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { ComponentPublicInstance } from "vue";
 import { useQuery } from "@tanstack/vue-query";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { fetchAgentdSettings, listTeams, listAgents } from "@/api/client";
 import { fetchChatMessages } from "@/api/chat";
 import { renderMarkdown } from "@/utils/markdown";
@@ -39,6 +39,7 @@ export function useChatViewController() {
 
   const chat = useChatStore();
   const route = useRoute();
+  const router = useRouter();
   const proj = useProjectsStore();
   const summarySettingsQuery = useQuery({
     queryKey: ["agentd-summary-settings"],
@@ -403,14 +404,30 @@ export function useChatViewController() {
   });
 
   // --- Lifecycle ---
+  async function followSession() {
+    const requested = route.query.session;
+    if (typeof requested !== "string" || !requested) return;
+    if (requested === "pulse") await chat.refreshPulseSession();
+    if (route.query.session !== requested) return;
+    const target = chat.sessions.find((session) =>
+      requested === "pulse" ? session.kind === "pulse" : session.id === requested,
+    );
+    if (target && target.id !== activeSessionId.value) chat.selectSession(target.id);
+    if (target && chat.runDiscussion?.id === target.id) {
+      composerActions.setDraftValue(chat.runDiscussion.draft);
+      chat.runDiscussion = undefined;
+    }
+    // Consume the link so a later return to this same chat can trigger navigation.
+    void router.replace({ query: { ...route.query, session: undefined } });
+  }
+
+  watch(() => route.query.session, () => {
+    if (route.path === "/chat") void followSession();
+  });
+
   onMounted(() => {
     void proj.refresh({ includeUsage: false });
-    void chat.init().then(async () => {
-      if (route.query.session !== "pulse") return;
-      await chat.refreshPulseSession();
-      const pulse = chat.sessions.find((session) => session.kind === "pulse");
-      if (pulse) chat.selectSession(pulse.id);
-    });
+    void chat.init().then(followSession);
     nextTick(() => {
       composerActions.autoSizeComposer();
       scroll.scrollMessagesToBottom({ force: true, behavior: "auto" });
@@ -520,6 +537,10 @@ export function useChatViewController() {
   }));
 
   const headerPanel = computed(() => ({
+    desktopAllowed: !targeting.selectedTeam.value && agents.value.some(
+      (agent) => agent.desktopControl && agent.name.toLowerCase() ===
+        (targeting.selectedAgent.value || "orchestrator").toLowerCase(),
+    ),
     activeSession: activeSession.value,
     projectSaving: Boolean(
       activeSessionId.value &&

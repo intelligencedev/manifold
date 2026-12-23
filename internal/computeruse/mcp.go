@@ -19,6 +19,9 @@ import (
 var (
 	// ErrMCPClosed reports that the MCP client has been closed or fenced.
 	ErrMCPClosed = errors.New("computeruse: mcp session closed or fenced")
+	// ErrMCPUnanswered reports a call that was sent but whose reply never came,
+	// so nobody knows whether it took effect.
+	ErrMCPUnanswered = errors.New("computeruse: the driver did not answer")
 	// ErrMCPToolDenied reports a tool call outside the Stage 1 read-only allowlist.
 	ErrMCPToolDenied = errors.New("computeruse: mcp tool denied by Stage 1 read-only policy")
 	// ErrMCPFrameTooLarge reports an incoming JSON-RPC frame exceeding MaxFrameBytes.
@@ -92,6 +95,10 @@ type MCPOptions struct {
 	// LeaseCheck validates the live desktop lease and backing grant immediately
 	// before transport admission of every tool call.
 	LeaseCheck func(epoch uint64) error
+	// CaptureConsent lets a capture show the system's own consent question. The
+	// embedded driver looks for that consent under its own bundle, although the
+	// system records it for Manifold, so without this it refuses every capture.
+	CaptureConsent bool
 	// OnQuarantine is invoked when Stop/fencing ends in CancelFault so the
 	// caller can retain desktop lease quarantine.
 	OnQuarantine func(reason string)
@@ -241,7 +248,7 @@ func StartMCPProcess(ctx context.Context, sup *procsup.Supervisor, runID string,
 		return nil, rep, err
 	}
 	cmd := exec.Command(rep.CanonicalPath, args...)
-	cmd.Env = MinimalEnv(os.Environ())
+	cmd.Env = driverEnv(os.Environ(), opts.CaptureConsent)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, rep, err
@@ -353,6 +360,14 @@ func (c *MCPClient) CallTool(ctx context.Context, name string, args map[string]a
 	}, true)
 }
 
+func driverEnv(base []string, captureConsent bool) []string {
+	env := MinimalEnv(base)
+	if captureConsent {
+		env = append(env, "CUA_DRIVER_ALLOW_CAPTURE_CONSENT_ALERT=1")
+	}
+	return env
+}
+
 func validMCPArgs(args []string) bool {
 	if len(args) == 0 || args[0] != "mcp" {
 		return false
@@ -418,14 +433,14 @@ func (c *MCPClient) call(ctx context.Context, method string, params any, checkLe
 	select {
 	case resp, ok := <-ch:
 		if !ok {
-			return nil, ErrMCPClosed
+			return nil, fmt.Errorf("%w: %w", ErrMCPUnanswered, ErrMCPClosed)
 		}
 		if resp.Error != nil {
 			return nil, fmt.Errorf("computeruse: mcp error %d", resp.Error.Code)
 		}
 		return resp.Result, nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, fmt.Errorf("%w: %w", ErrMCPUnanswered, ctx.Err())
 	}
 }
 
@@ -518,8 +533,9 @@ func (c *MCPClient) writeFrameWithGen(ctx context.Context, expectedGen uint64, f
 		c.startStop(true)
 		return ErrMCPWriteTimeout
 	case <-ctx.Done():
+		// The frame may be out already.
 		c.startStop(true)
-		return ctx.Err()
+		return fmt.Errorf("%w: %w", ErrMCPUnanswered, ctx.Err())
 	}
 }
 

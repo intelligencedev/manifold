@@ -35,7 +35,7 @@
         class="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground"
       >
         <p class="text-xl font-medium text-foreground">
-          Hello there. Ready to dive in?
+          {{ readOnly ? "No archived Pulse messages." : "Hello there. Ready to dive in?" }}
         </p>
       </div>
 
@@ -44,7 +44,9 @@
         :key="message.id"
         class="group/msg relative w-full"
       >
-        <article
+        <p v-if="message.role === 'system' && message.id?.startsWith('context-reset-')"
+           class="border-t border-border pt-2 text-center text-xs text-muted-foreground">Context cleared</p>
+        <article v-else
           :class="[
             'relative min-w-0',
             message.role === 'user'
@@ -487,6 +489,7 @@
         </article>
 
         <div
+          v-if="!readOnly"
           class="mt-1 flex items-center gap-1 text-xs text-subtle-foreground opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100"
           :class="message.role === 'user' ? 'justify-end pr-1' : ''"
         >
@@ -601,6 +604,7 @@ import {
 defineEmits<{ inspect: [] }>();
 const props = defineProps<{
   model: ChatTranscriptModel;
+  readOnly?: boolean;
 }>();
 
 // A coarse clock for stall text; the response timer keeps its own.

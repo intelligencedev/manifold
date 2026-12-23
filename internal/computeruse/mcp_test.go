@@ -170,3 +170,26 @@ func TestMCPBlockedWriterFencedByWatchdog(t *testing.T) {
 		t.Fatalf("expected ErrMCPClosed after fence, got %v", err)
 	}
 }
+
+func TestMCPReportsACallThatWasSentButNotAnswered(t *testing.T) {
+	t.Parallel()
+	srvR, cliW := io.Pipe()
+	cliR, srvW := io.Pipe()
+	defer srvW.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		_, _ = bufio.NewReader(srvR).ReadBytes('\n')
+		cancel()
+	}()
+	cli := NewMCPClient(cliR, cliW, nil, MCPOptions{MaxFrameBytes: 4096})
+	defer cli.Stop()
+	_, err := cli.CallTool(ctx, "click", nil)
+	if !errors.Is(err, ErrMCPUnanswered) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("sent call = %v", err)
+	}
+	// This one never left.
+	if _, err = cli.CallTool(ctx, "click", nil); errors.Is(err, ErrMCPUnanswered) {
+		t.Fatalf("unsent call = %v", err)
+	}
+}

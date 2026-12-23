@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
 	chatpkg "manifold/internal/agentd/chat"
@@ -18,13 +19,15 @@ import (
 
 func (a *app) chatSessionDetailHandler() http.HandlerFunc {
 	return chatpkg.DetailHandler(chatpkg.DetailHandlerDeps{
-		Activities:  a.handleChatActivities,
-		Messages:    a.handleChatMessages,
-		LLMRequests: a.handleChatLLMRequests,
-		Runs:        a.handleChatSessionRuns,
-		Title:       a.handleChatTitle,
-		Compact:     a.handleChatCompact,
-		Session:     a.handleChatSession,
+		Activities:   a.handleChatActivities,
+		Messages:     a.handleChatMessages,
+		LLMRequests:  a.handleChatLLMRequests,
+		Runs:         a.handleChatSessionRuns,
+		Title:        a.handleChatTitle,
+		Compact:      a.handleChatCompact,
+		ClearPulse:   a.handleClearPulseHistory,
+		ClearContext: a.handleClearChatContext,
+		Session:      a.handleChatSession,
 	})
 }
 
@@ -267,6 +270,43 @@ func isTruthyQueryValue(value string) bool {
 	default:
 		return false
 	}
+}
+
+func (a *app) handleClearChatContext(w http.ResponseWriter, r *http.Request, userID *int64, sessionID string) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if sessionID == pulseAgentSessionID() {
+		http.NotFound(w, r)
+		return
+	}
+	marker := persist.ChatMessage{ID: persist.ContextResetPrefix + uuid.NewString(), Role: "system", Content: "Context cleared"}
+	if err := a.chatStore.AppendMessages(r.Context(), userID, sessionID, []persist.ChatMessage{marker}, marker.Content, ""); err != nil {
+		writeChatDetailStoreError(w, r, err, sessionID, "clear_chat_context")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *app) handleClearPulseHistory(w http.ResponseWriter, r *http.Request, userID *int64, sessionID string) {
+	if sessionID != pulseAgentSessionID() {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	// The reserved transcript is independent of durable schedule results.
+	err := a.chatStore.DeleteSession(r.Context(), userID, sessionID)
+	if err != nil && !errors.Is(err, persist.ErrNotFound) {
+		writeChatDetailStoreError(w, r, err, sessionID, "clear_pulse_history")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *app) handleChatTitle(w http.ResponseWriter, r *http.Request, userID *int64, sessionID string) {

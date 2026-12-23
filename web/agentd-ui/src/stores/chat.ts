@@ -1,3 +1,4 @@
+import { ref } from "vue";
 import { defineStore } from "pinia";
 import { useQueryClient } from "@tanstack/vue-query";
 import { createChatSessionActions } from "@/stores/chatSessionActions";
@@ -16,6 +17,7 @@ export const useChatStore = defineStore("chat", () => {
   );
 
   return {
+    runDiscussion: ref<{ id: string; draft: string }>(),
     sessions: state.sessions,
     messagesBySession: state.messagesBySession,
     messagePagingBySession: state.messagePagingBySession,

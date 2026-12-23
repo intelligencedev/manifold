@@ -222,6 +222,9 @@ func formatObservation(snap cu.WindowSnapshot, goal string, webHandler bool, ste
 	if snap.Degraded {
 		fmt.Fprintf(&b, "AX tree degraded (%s).\n", snap.DegradedReason)
 	}
+	if snap.PictureProblem != "" {
+		b.WriteString("No screenshot arrived. You see only the AX tree. Do not use coordinates, and do not claim to have seen anything it does not contain.\n")
+	}
 	if len(snap.Windows) > 1 {
 		b.WriteString("App windows: ")
 		for i, w := range snap.Windows {
@@ -292,6 +295,9 @@ func (d *Desktop) run(o *operation) {
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if o.stopped && !verified {
+		summary = "You stopped it before it finished."
+	}
 	if q, _, _ := d.gm.QuarantineStatus(); q {
 		status = "fault"
 		d.view.Ready = false
@@ -305,13 +311,16 @@ func (d *Desktop) run(o *operation) {
 	d.view.Step = o.step
 	d.view.Plans = o.plans
 	d.view.Images = o.images
+	d.view.PictureProblem = o.blind
 	d.view.Preview = ""
 	d.view.Approval = ""
 	d.view.SubmissionAttempted = len(o.dispatched) > 0
 	d.view.DispatchedEffects = append([]DispatchedEffect(nil), o.dispatched...)
 	d.current = nil
 	if o.done != nil {
-		o.done <- d.view
+		o.done <- d.view // The agent answers next, and comes back after that.
+	} else {
+		go d.ComeBack(d.view.Chat)
 	}
 }
 
@@ -332,6 +341,10 @@ func (d *Desktop) executeLoop(o *operation) (status, summary string, verified bo
 		}
 		if ax, sc := cu.HostAccess(); !ax || !sc {
 			return cu.ErrHostAccess
+		}
+		// Access to one app says nothing about another.
+		if !cu.AppAccess(o.scope.Bundle) {
+			return cu.ErrAppAccess
 		}
 		// Only pause if the user physically interacts while the target app is frontmost.
 		// Never abort merely because a macOS app briefly self-activated during launch/open_url.
@@ -354,10 +367,13 @@ func (d *Desktop) executeLoop(o *operation) (status, summary string, verified bo
 	}
 
 	if err := check(l.Epoch); err != nil {
-		return takeoverOrAccess(err), err.Error(), false
+		return takeoverOrAccess(err), endWords(err, o.scope.App), false
 	}
 	d.phase(o, "connecting to driver")
-	ds, err := cu.OpenDriver(ctx, d.sup, l, check, func(reason string) { gm.QuarantineLease(l, reason) })
+	ds, err := cu.OpenDriver(ctx, d.sup, l, check, func(reason string) { gm.QuarantineLease(l, reason) }, d.setup.Picture())
+	if errors.Is(err, cu.ErrHostAccess) {
+		return needsPermission, endWords(err, o.scope.App), false
+	}
 	if err != nil {
 		return "driver unavailable", err.Error(), false
 	}
@@ -417,7 +433,7 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 
 	for o.step < cu.DefaultMaxSteps {
 		if err := check(epoch); err != nil {
-			return takeoverOrAccess(err), err.Error(), false
+			return takeoverOrAccess(err), endWords(err, o.scope.App), false
 		}
 		if steered := drainSteer(o.steer); len(steered) > 0 {
 			joined := "Live user steering: " + strings.Join(steered, " | ")
@@ -448,6 +464,9 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			}
 		}
 		snapshotMs := time.Since(snapStart).Milliseconds()
+		if snapOpts.IncludeScreenshot {
+			o.blind = snap.PictureProblem
+		}
 
 		parts := []provider.ContentPart{
 			provider.TextPart(formatObservation(snap, o.scope.Goal, ds.WebHandler(), o.step+1, lastReceipt, nextNote)),
@@ -594,7 +613,7 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 		}
 
 		if err := check(epoch); err != nil {
-			return takeoverOrAccess(err), err.Error(), false
+			return takeoverOrAccess(err), endWords(err, o.scope.App), false
 		}
 		dryRun := cu.DryRunMode()
 		if dryRun || cu.ForegroundMode() {
@@ -635,6 +654,14 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 		dispatchMs := time.Since(dispatchStart).Milliseconds()
 		log.Printf("computeruse step=%d action=%s snapshot_ms=%d model_ms=%d dispatch_ms=%d png_bytes=%d ax_bytes=%d dispatched=%t",
 			o.step+1, act.Action, snapshotMs, modelMs, dispatchMs, len(snap.PNG), len(snap.TreeMarkdown), receipt.Dispatched)
+		if errors.Is(err, cu.ErrMCPUnanswered) || (receipt.Code == "dispatch_error" && ctx.Err() != nil) {
+			// The action was already under way, so it counts as a step.
+			d.recordUnanswered(o, act, receipt.Tool)
+			o.step++
+			if ctx.Err() != nil {
+				return "stopped", "", false
+			}
+		}
 		if err != nil {
 			invalidStreak++
 			lastReceipt = &receipt
@@ -682,12 +709,45 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 	return "step limit", "Reached maximum desktop step limit without finishing.", false
 }
 
+// recordUnanswered notes an action that was sent and may have taken effect.
+func (d *Desktop) recordUnanswered(o *operation, act modelAction, tool string) {
+	const unknown = "outcome_unknown"
+	target := firstNonEmpty(act.ElementToken, act.URL, act.Key)
+	_ = d.recordEffect(o, &effect{
+		nonce:        randomID(),
+		action:       act.Action,
+		tool:         tool,
+		target:       target,
+		irreversible: act.Irreversible,
+		approval:     randomID(),
+		expiry:       o.grant.ExpiresAt.UnixMilli(),
+	}, unknown, "")
+	if act.Irreversible {
+		o.dispatched = append(o.dispatched, DispatchedEffect{
+			Step: o.step + 1, Action: act.Action, Tool: tool, Target: target, Effect: unknown,
+		})
+	}
+}
+
+// needsPermission is how a task ends that macOS did not allow.
+const needsPermission = "needs permission"
+
+func endWords(err error, app string) string {
+	if errors.Is(err, cu.ErrAppAccess) {
+		return cu.ReadAccess().ExplainApp(app)
+	}
+	if errors.Is(err, cu.ErrHostAccess) {
+		return cu.ReadAccess().Explain()
+	}
+	return err.Error()
+}
+
 func takeoverOrAccess(err error) string {
 	switch {
 	case errors.Is(err, cu.ErrTakeover):
 		return "paused • user input detected"
 	case errors.Is(err, cu.ErrHostAccess):
-		return "paused • desktop permissions changed"
+		return needsPermission
 	case errors.Is(err, context.Canceled):
 		return "stopped"
 	case errors.Is(err, context.DeadlineExceeded):

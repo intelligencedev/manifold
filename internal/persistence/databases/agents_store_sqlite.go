@@ -50,6 +50,7 @@ func (s *sqliteSpecStore) Init(ctx context.Context) error {
 	summary_context_window_tokens INTEGER NOT NULL DEFAULT 0,
 	enable_tools INTEGER NOT NULL DEFAULT 0,
 	request_info_enabled INTEGER DEFAULT NULL,
+	desktop_control INTEGER NOT NULL DEFAULT 0,
 	image_generation INTEGER NOT NULL DEFAULT 0,
 	video_generation INTEGER NOT NULL DEFAULT 0,
 	auto_discover INTEGER DEFAULT NULL,
@@ -73,6 +74,9 @@ func (s *sqliteSpecStore) Init(ctx context.Context) error {
 		if err := ensureSQLiteColumn(ctx, s.db, "agents", "api_key_secret", "TEXT NOT NULL DEFAULT ''"); err != nil {
 			return err
 		}
+		if err := ensureSQLiteColumn(ctx, s.db, "agents", "desktop_control", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
 		return backfillSQLiteAgentSecrets(ctx, s.db, codec)
 	})
 }
@@ -81,7 +85,7 @@ func (s *sqliteSpecStore) List(ctx context.Context, userID int64) ([]persistence
 	if err := s.Init(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM agents WHERE user_id=? ORDER BY LOWER(name)`, userID)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,desktop_control,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM agents WHERE user_id=? ORDER BY LOWER(name)`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +111,7 @@ func (s *sqliteSpecStore) ListForDisplay(ctx context.Context, userID int64) ([]p
 	if err := s.Init(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM agents WHERE user_id=? ORDER BY LOWER(name)`, userID)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,desktop_control,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM agents WHERE user_id=? ORDER BY LOWER(name)`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +131,7 @@ func (s *sqliteSpecStore) GetByName(ctx context.Context, userID int64, name stri
 	if err := s.Init(ctx); err != nil {
 		return persistence.Agent{}, false, err
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM agents WHERE user_id=? AND name=?`, userID, name)
+	row := s.db.QueryRowContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,desktop_control,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM agents WHERE user_id=? AND name=?`, userID, name)
 	sp, err := scanSQLiteAgent(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return persistence.Agent{}, false, nil
@@ -146,7 +150,7 @@ func (s *sqliteSpecStore) GetForDisplay(ctx context.Context, userID int64, name 
 	if err := s.Init(ctx); err != nil {
 		return persistence.Agent{}, false, err
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM agents WHERE user_id=? AND name=?`, userID, name)
+	row := s.db.QueryRowContext(ctx, `SELECT id,user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,desktop_control,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider FROM agents WHERE user_id=? AND name=?`, userID, name)
 	sp, err := scanSQLiteAgent(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return persistence.Agent{}, false, nil
@@ -193,13 +197,13 @@ func (s *sqliteSpecStore) Upsert(ctx context.Context, userID int64, sp persisten
 	params, _ := json.Marshal(sp.ExtraParams)
 	harness := encodeAgentHarness(sp.Harness)
 	row := s.db.QueryRowContext(ctx, `
-INSERT INTO agents(user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+INSERT INTO agents(user_id,name,description,base_url,api_key,api_key_secret,model,summary_context_window_tokens,enable_tools,request_info_enabled,desktop_control,image_generation,video_generation,auto_discover,paused,allow_tools,reasoning_effort,system,extra_headers,extra_params,harness,provider)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(user_id, name) DO UPDATE SET
 	description=excluded.description,
 	base_url=excluded.base_url,
 	api_key=CASE
-		WHEN ?22 THEN agents.api_key
+		WHEN ?23 THEN agents.api_key
 		ELSE excluded.api_key
 	END,
 	api_key_secret=excluded.api_key_secret,
@@ -207,6 +211,7 @@ ON CONFLICT(user_id, name) DO UPDATE SET
 	summary_context_window_tokens=excluded.summary_context_window_tokens,
 	enable_tools=excluded.enable_tools,
 	request_info_enabled=excluded.request_info_enabled,
+	desktop_control=excluded.desktop_control,
 	image_generation=excluded.image_generation,
 	video_generation=excluded.video_generation,
 	auto_discover=excluded.auto_discover,
@@ -215,13 +220,13 @@ ON CONFLICT(user_id, name) DO UPDATE SET
 	reasoning_effort=excluded.reasoning_effort,
 	system=excluded.system,
 	extra_headers=CASE
-		WHEN ?22 THEN agents.extra_headers
+		WHEN ?23 THEN agents.extra_headers
 		ELSE excluded.extra_headers
 	END,
 		extra_params=excluded.extra_params,
 		harness=excluded.harness,
 		provider=excluded.provider
-	RETURNING id, api_key, api_key_secret`, userID, sp.Name, sp.Description, sp.BaseURL, toStore.APIKey, strings.TrimSpace(sp.APIKeySecret), sp.Model, sp.SummaryContextWindowTokens, sp.EnableTools, nullableBool(sp.RequestInfoEnabled), sp.ImageGeneration, sp.VideoGeneration, nullableBool(sp.AutoDiscover), sp.Paused, string(allow), sp.ReasoningEffort, sp.System, string(headers), string(params), nullableJSON(harness), sp.Provider, preserveUnavailableCredentials)
+	RETURNING id, api_key, api_key_secret`, userID, sp.Name, sp.Description, sp.BaseURL, toStore.APIKey, strings.TrimSpace(sp.APIKeySecret), sp.Model, sp.SummaryContextWindowTokens, sp.EnableTools, nullableBool(sp.RequestInfoEnabled), sp.DesktopControl, sp.ImageGeneration, sp.VideoGeneration, nullableBool(sp.AutoDiscover), sp.Paused, string(allow), sp.ReasoningEffort, sp.System, string(headers), string(params), nullableJSON(harness), sp.Provider, preserveUnavailableCredentials)
 	if err := row.Scan(&sp.ID, &sp.APIKey, &sp.APIKeySecret); err != nil {
 		return persistence.Agent{}, err
 	}
@@ -246,7 +251,7 @@ func scanSQLiteAgent(row interface{ Scan(dest ...any) error }) (persistence.Agen
 	var allow, headers, params string
 	var harness sql.NullString
 	var requestInfo, autoDiscover sql.NullBool
-	if err := row.Scan(&sp.ID, &sp.UserID, &sp.Name, &sp.Description, &sp.BaseURL, &sp.APIKey, &sp.APIKeySecret, &sp.Model, &sp.SummaryContextWindowTokens, &sp.EnableTools, &requestInfo, &sp.ImageGeneration, &sp.VideoGeneration, &autoDiscover, &sp.Paused, &allow, &sp.ReasoningEffort, &sp.System, &headers, &params, &harness, &sp.Provider); err != nil {
+	if err := row.Scan(&sp.ID, &sp.UserID, &sp.Name, &sp.Description, &sp.BaseURL, &sp.APIKey, &sp.APIKeySecret, &sp.Model, &sp.SummaryContextWindowTokens, &sp.EnableTools, &requestInfo, &sp.DesktopControl, &sp.ImageGeneration, &sp.VideoGeneration, &autoDiscover, &sp.Paused, &allow, &sp.ReasoningEffort, &sp.System, &headers, &params, &harness, &sp.Provider); err != nil {
 		return persistence.Agent{}, err
 	}
 	_ = json.Unmarshal([]byte(allow), &sp.AllowTools)

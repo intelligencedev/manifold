@@ -2387,6 +2387,7 @@ const sectionDescriptions: Record<SectionKey, string> = {
   web: "Search service integration exposed to tools/UI.",
   databases: "Primary, search, vector, and graph database connection settings.",
   runtime: "Harness, tokenization, evaluation, and agent-runtime controls.",
+  computerUse: "Manage desktop control, macOS permissions and screen capture.",
   browser: "Manage Chrome, isolated browsing and Safari for your chats.",
   decisions: "Default endpoint, model and API key for decision requests.",
   integrations: "Messaging and speech configuration.",

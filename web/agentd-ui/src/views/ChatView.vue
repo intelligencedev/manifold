@@ -10,8 +10,8 @@
       ref="grid"
       class="chat-grid grid h-full min-h-0 min-w-0 flex-1 gap-0 overflow-hidden"
       :class="{
-        'with-terminal': terminalOpen,
-        'with-inspector': inspectorOpen && !terminalOpen,
+        'with-terminal': !archive && terminalOpen,
+        'with-inspector': !archive && inspectorOpen && !terminalOpen,
       }"
       :style="{
         '--terminal-width': terminalWidth + '%',
@@ -21,8 +21,15 @@
       <section
         class="chat-pane relative flex h-full min-h-0 flex-col overflow-hidden"
       >
-        <ChatHeaderPanel :model="headerPanel">
+        <div v-if="archive" class="flex items-center justify-between border-b border-border p-3 text-sm">
+          <RouterLink class="text-accent" :to="{ name: 'pulse' }">Scheduled tasks and results</RouterLink>
+          <AppButton size="xs" :disabled="clearing || !chat.activeMessages.length" @click="clearHistory">Clear old Pulse history…</AppButton>
+        </div>
+        <ChatHeaderPanel v-else :model="headerPanel">
           <template #actions>
+            <AppButton v-if="headerPanel.activeSession" size="xs" variant="ghost"
+              :disabled="clearing || chat.isStreaming || !chat.activeMessages.length"
+              @click="clearHistory">Clear context…</AppButton>
             <AppButton
               size="xs"
               variant="ghost"
@@ -47,6 +54,8 @@
           </template>
           <template #terminal>
             <ChatDesktop
+              :dock="desktopDock"
+              :allowed="headerPanel.desktopAllowed"
               v-if="hasTerminal && headerPanel.activeSession"
               :key="headerPanel.activeSession.id"
               :chat="headerPanel.activeSession.id"
@@ -72,13 +81,15 @@
             </button>
           </template>
         </ChatHeaderPanel>
-        <ChatTimelinePanel v-show="showTimeline" :model="timelinePanel" />
-        <ChatTranscript @inspect="openInspector" :model="transcript" />
-        <ChatApprovalDock
+        <ChatTimelinePanel v-show="!archive && showTimeline" :model="timelinePanel" />
+        <p v-if="clearError" class="p-2 text-sm text-danger" role="alert">{{ clearError }}</p>
+        <ChatTranscript :read-only="archive" @inspect="openInspector" :model="transcript" />
+        <ChatApprovalDock v-if="!archive"
           :pending="transcript.pendingInputRequests"
           :model="transcript"
         />
-        <ChatComposerPanel
+        <div ref="desktopDock" class="shrink-0 empty:hidden" />
+        <ChatComposerPanel v-if="!archive && !clearing"
           :context-percent="sessionPanel.cockpitContextPercent"
           :context-label="sessionPanel.cockpitContextLabel"
           :model="composerPanel"
@@ -97,7 +108,7 @@
       </section>
 
       <div
-        v-if="terminalOpen || inspectorOpen"
+        v-if="!archive && (terminalOpen || inspectorOpen)"
         class="terminal-divider"
         :class="{ 'inspector-divider': !terminalOpen }"
         role="separator"
@@ -115,7 +126,7 @@
         @keydown.left.prevent="setWidth(panelWidth + 2)"
         @keydown.right.prevent="setWidth(panelWidth - 2)"
       />
-      <template v-if="terminalOpen">
+      <template v-if="!archive && terminalOpen">
         <ChatTerminalDock
           v-if="hasTerminal && headerPanel.activeSession"
           :key="headerPanel.activeSession.id"
@@ -127,7 +138,7 @@
       </template>
       <ChatParticipantsPanel
         v-else
-        v-show="inspectorOpen"
+        v-show="!archive && inspectorOpen"
         id="chat-inspector"
         :model="participantsPanel"
         @close="inspectorOpen = false"
@@ -139,6 +150,9 @@
 </template>
 
 <script setup lang="ts">
+import { clearChatContext } from "@/api/chat";
+import { useChatStore } from "@/stores/chat";
+import { confirmDialog } from "@/composables/dialogs";
 import AppButton from "@/components/ui/AppButton.vue";
 import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { isDesktop } from "@/lib/native";
@@ -161,6 +175,7 @@ const ChatTerminalDock = defineAsyncComponent(
   () => import("@/components/chat/ChatTerminalDock.vue"),
 );
 const hasTerminal = isDesktop();
+const desktopDock = ref<HTMLElement>();
 const terminalOpen = ref(false);
 const inspectorOpen = ref(window.innerWidth > 1320);
 const timelineOverride = ref<boolean>();
@@ -221,6 +236,39 @@ const {
   participantsPanel,
   modals,
 } = useChatViewController();
+const chat = useChatStore();
+const archive = computed(() => chat.activeSession?.kind === "pulse");
+const clearing = ref(false);
+const clearError = ref("");
+async function clearHistory() {
+  const session = chat.activeSession;
+  if (!session || clearing.value || chat.isStreaming) return;
+  const pulse = session.kind === "pulse";
+  const confirmed = await confirmDialog(
+    pulse
+      ? "Permanently delete the archived Pulse messages? Scheduled runs and projects are kept."
+      : "Start fresh in this chat? Earlier messages stay visible, but future turns skip them and their summary. Saved memories and project files are kept.",
+    {
+      title: pulse ? "Clear old Pulse history?" : "Clear chat context?",
+      confirmLabel: pulse ? "Clear history" : "Clear context",
+      destructive: pulse,
+    },
+  );
+  if (!confirmed || chat.activeSessionId !== session.id || chat.isStreaming || clearing.value) return;
+  clearing.value = true;
+  clearError.value = "";
+  try {
+    await clearChatContext(session.id, pulse);
+    chat.clearSummaryEvent(session.id);
+    chat.clearThoughtSummaries(session.id);
+    if (pulse) await chat.refreshPulseSession();
+    else await chat.loadMessagesFromServer(session.id, { force: true });
+  } catch {
+    clearError.value = "Could not confirm the change. Reload this chat to check its history.";
+  } finally {
+    clearing.value = false;
+  }
+}
 const showTimeline = computed(
   () =>
     timelineOverride.value ??
@@ -229,6 +277,7 @@ const showTimeline = computed(
 watch(
   () => headerPanel.value.activeSession?.id,
   (_, previous) => {
+    clearError.value = "";
     if (previous) timelineOverride.value = undefined;
   },
 );

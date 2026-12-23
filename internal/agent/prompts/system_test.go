@@ -13,11 +13,13 @@ func TestDefaultSystemPrompt_IncludesHTMLRenderingInstructions(t *testing.T) {
 	prompt := DefaultSystemPrompt("/tmp/workdir", "")
 
 	expected := []string{
-		"To render HTML in chat, emit raw HTML in the markdown body",
-		"Do not fence or indent renderable HTML unless the user asked for source only.",
-		"top-level div using semantic markup and inline styles.",
-		"Never emit <script>, event handlers, forms, iframes, external embeds, or HTML comments.",
-		"emit the raw HTML first, then the same markup in a fenced html block.",
+		"Default to Markdown;",
+		"mermaid (diagrams)",
+		"svg (drawings, set viewBox)",
+		"html-preview (styled layouts",
+		"html (source only)",
+		"Project images: ![alt](relative/path.png).",
+		"No scripts, forms, frames, or remote assets",
 	}
 
 	for _, want := range expected {
@@ -31,7 +33,7 @@ func TestDefaultSystemPrompt_AppendsOverrideAfterBaseInstructions(t *testing.T) 
 	override := "Custom orchestrator instructions."
 	prompt := DefaultSystemPrompt("/tmp/workdir", override)
 
-	if !strings.Contains(prompt, "To render HTML in chat") {
+	if !strings.Contains(prompt, "html-preview (styled layouts") {
 		t.Fatal("expected base HTML rendering instructions to be preserved when override is set")
 	}
 	if !strings.Contains(prompt, override) {

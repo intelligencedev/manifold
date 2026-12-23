@@ -3,6 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Blocks outside frames, images and fonts. Must not be loosened: while
+         Mermaid draws, it briefly mounts a measurement element in the main page
+         before turning the finished drawing into an <img>. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="frame-src 'none'; img-src 'self' data: blob:; font-src 'self' data:"
+    />
     <title>Manifold</title>
   </head>
   <body class="min-h-screen bg-slate-950">

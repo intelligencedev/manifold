@@ -16,6 +16,7 @@ import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 import { sanitizeProse } from "./sanitize";
+import { projectFileUrl } from "@/api/clientProjects";
 
 hljs.registerLanguage("bash", bash);
 hljs.registerLanguage("css", css);
@@ -45,7 +46,20 @@ hljs.registerAliases(["yml"], { languageName: "yaml" });
 export interface RenderMarkdownOptions {
   mermaid?: boolean;
   streaming?: boolean;
+  projectId?: string;
+  projectRoot?: string;
 }
+
+export type ResponseBlock =
+  | { type: "markdown"; key: string; html: string }
+  | { type: "mermaid" | "svg"; key: string; source: string; closed: boolean }
+  | {
+      type: "html";
+      key: string;
+      source: string;
+      closed: boolean;
+      preview: boolean;
+    };
 
 function wrapHighlighted(value: string, language?: string) {
   const languageClass = language ? ` language-${language}` : "";
@@ -126,6 +140,53 @@ md.renderer.rules.table_close = (
   env: any,
   self: any,
 ) => `${defaultTableClose(tokens, idx, options, env, self)}</div>`;
+
+const defaultImageRule =
+  md.renderer.rules.image ??
+  ((tokens: any[], idx: number, options: any, env: any, self: any) =>
+    self.renderToken(tokens, idx, options));
+
+function resolveProjectImagePath(
+  rawSrc: string,
+  projectId?: string,
+  projectRoot?: string,
+): string | null {
+  const src = rawSrc.trim();
+  if (!src) return null;
+  if (/^data:image\/(?:gif|png|jpeg|webp);base64,/i.test(src)) return src;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("//")) return null;
+  if (!projectId) return null;
+
+  let rel = src;
+  if (src.startsWith("/")) {
+    const root = projectRoot?.replace(/\/+$/, "") || "";
+    if (!root || !src.startsWith(root + "/")) return null;
+    rel = src.slice(root.length + 1);
+  }
+  if (!rel || rel.split("/").some((part) => part === "..")) return null;
+  if (!/\.(?:png|jpe?g|gif|webp|svg)$/i.test(rel)) return null;
+  return projectFileUrl(projectId, rel);
+}
+
+md.renderer.rules.image = (
+  tokens: any[],
+  idx: number,
+  options: any,
+  env: any,
+  self: any,
+) => {
+  const token = tokens[idx];
+  const src = token.attrGet("src") || "";
+  const resolved = resolveProjectImagePath(src, env?.projectId, env?.projectRoot);
+  if (!resolved) {
+    const alt = self.renderInlineAsText(token.children || [], options, env);
+    const label = alt ? `${alt} (${src})` : src;
+    return md.utils.escapeHtml(label);
+  }
+  token.attrSet("src", resolved);
+  token.attrSet("data-project-image", "true");
+  return defaultImageRule(tokens, idx, options, env, self);
+};
 
 function normalizeIndentedHtmlBlocks(value: string): string {
   const lines = value.split("\n");
@@ -249,6 +310,63 @@ function splitStreamingTail(
   const stable = value.slice(0, lineStart);
   return { stable, pending };
 }
+function balanceUnclosedFence(text: string): string {
+  const lines = text.split("\n");
+  let openChar = "";
+  let openLen = 0;
+  for (const line of lines) {
+    const match = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (!match) continue;
+    const marker = match[1];
+    const rest = match[2];
+    if (!openChar) {
+      if (marker[0] === "`" && rest.includes("`")) continue;
+      openChar = marker[0];
+      openLen = marker.length;
+    } else if (
+      marker[0] === openChar &&
+      marker.length >= openLen &&
+      rest.trim() === ""
+    ) {
+      openChar = "";
+      openLen = 0;
+    }
+  }
+  if (openChar) {
+    return `${text}\n${openChar.repeat(openLen)}`;
+  }
+  return text;
+}
+
+function isFenceClosedInSource(
+  originalLines: string[],
+  map: [number, number] | null | undefined,
+  markup: string,
+): boolean {
+  if (!map || !markup) return false;
+  const openChar = markup[0];
+  const openLen = markup.length;
+  const endIdx = map[1] - 1;
+  if (endIdx <= map[0] || endIdx >= originalLines.length) return false;
+  const line = originalLines[endIdx];
+  const match = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+  return Boolean(match && match[1][0] === openChar && match[1].length >= openLen);
+}
+
+function classifyRichFence(
+  info: string,
+):
+  | { type: "mermaid" | "svg" }
+  | { type: "html"; preview: boolean }
+  | null {
+  const lang = info.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+  if (lang === "mermaid" || lang === "mmd") return { type: "mermaid" };
+  if (lang === "svg") return { type: "svg" };
+  if (lang === "html-preview") return { type: "html", preview: true };
+  if (lang === "html") return { type: "html", preview: false };
+  return null;
+}
+
 export function renderMarkdown(
   value: string,
   options: RenderMarkdownOptions = {},
@@ -256,17 +374,11 @@ export function renderMarkdown(
   if (!value) {
     return "";
   }
-  // Keep an unfinished table row out of the table while a response is streaming.
-  // Markdown-it reparses the whole response for every delta; holding back only
-  // the current row prevents the table DOM from repeatedly changing shape.
   const tableSplit = options.streaming
     ? splitIncompleteStreamingTableRow(value)
     : null;
   const pendingTableRow = tableSplit?.pending ?? "";
 
-  // For non-table streaming text, isolate the current partial tail so the
-  // stable prefix is rendered and cached once. Falls back gracefully
-  // (whole-value render) when the tail is embedded in an open construct.
   const tailSplit = options.streaming
     ? splitStreamingTail(
         pendingTableRow ? value : (tableSplit?.stable ?? value),
@@ -275,22 +387,13 @@ export function renderMarkdown(
   const pendingTail = tailSplit?.pending ?? "";
   const baseText = tailSplit?.stable ?? value;
 
-  // During streaming, the content may include an unclosed fenced code block (```)
-  // which prevents proper formatting until the final chunk arrives. To improve
-  // UX, temporarily close an unbalanced fence before rendering.
-  let text = normalizeIndentedHtmlBlocks(baseText);
-  try {
-    const re = /(^|\n)```/g;
-    let count = 0;
-    while (re.exec(text)) count += 1;
-    if (count % 2 === 1) {
-      text += "\n```";
-    }
-  } catch {
-    // no-op: fallback to raw value
-  }
-
-  const rendered = md.render(text, { mermaid: options.mermaid === true });
+  const text = balanceUnclosedFence(normalizeIndentedHtmlBlocks(baseText));
+  const env = {
+    mermaid: options.mermaid === true,
+    projectId: options.projectId,
+    projectRoot: options.projectRoot,
+  };
+  const rendered = md.render(text, env);
 
   const pending =
     pendingTableRow || pendingTail
@@ -298,5 +401,109 @@ export function renderMarkdown(
           pendingTableRow || pendingTail,
         )}</div>`
       : rendered;
-  return sanitizeProse(pending);
+  return sanitizeProse(pending, { projectId: options.projectId });
+}
+
+/**
+ * Parses markdown once with a shared env (preserving reference links and
+ * ordered list numbering), then splits the token stream at top-level rich
+ * fences (`mermaid`/`mmd`, `svg`, `html-preview`, `html`).
+ */
+function hasUnclosedFence(text: string): boolean {
+  return balanceUnclosedFence(text) !== text;
+}
+
+export function renderBlocks(
+  value: string,
+  options: RenderMarkdownOptions = {},
+): ResponseBlock[] {
+  if (!value) return [];
+
+  const unclosedFence = hasUnclosedFence(normalizeIndentedHtmlBlocks(value));
+  const tableSplit =
+    options.streaming && !unclosedFence
+      ? splitIncompleteStreamingTableRow(value)
+      : null;
+  const pendingTableRow = tableSplit?.pending ?? "";
+  const tailSplit =
+    options.streaming && !unclosedFence
+      ? splitStreamingTail(
+          pendingTableRow ? value : (tableSplit?.stable ?? value),
+        )
+      : null;
+  const pendingTail = tailSplit?.pending ?? "";
+  const baseText = tailSplit?.stable ?? value;
+
+  const normalizedOriginal = normalizeIndentedHtmlBlocks(baseText);
+  const originalLines = normalizedOriginal.split("\n");
+  const text = balanceUnclosedFence(normalizedOriginal);
+
+  const env = {
+    mermaid: false,
+    projectId: options.projectId,
+    projectRoot: options.projectRoot,
+  };
+  const tokens = md.parse(text, env);
+  const blocks: ResponseBlock[] = [];
+  let mdChunk: any[] = [];
+  let blockIndex = 0;
+
+  const flushMarkdown = (extraPending = "") => {
+    if (mdChunk.length === 0 && !extraPending) return;
+    const rawHtml =
+      mdChunk.length > 0
+        ? md.renderer.render(mdChunk, md.options, env)
+        : "";
+    mdChunk = [];
+    const combined = extraPending
+      ? `${rawHtml}${pendingTail ? "\n" : ""}<div class="md-streaming-pending">${md.utils.escapeHtml(
+          extraPending,
+        )}</div>`
+      : rawHtml;
+    const sanitized = sanitizeProse(combined, {
+      projectId: options.projectId,
+    });
+    if (sanitized) {
+      blocks.push({
+        type: "markdown",
+        key: String(blockIndex++),
+        html: sanitized,
+      });
+    }
+  };
+
+  for (const token of tokens) {
+    if (token.type === "fence" && token.level === 0) {
+      const kind = classifyRichFence(token.info || "");
+      if (kind) {
+        flushMarkdown();
+        const closed = isFenceClosedInSource(
+          originalLines,
+          token.map,
+          token.markup,
+        );
+        if (kind.type === "html") {
+          blocks.push({
+            type: "html",
+            key: String(blockIndex++),
+            source: token.content,
+            closed,
+            preview: kind.preview,
+          });
+        } else {
+          blocks.push({
+            type: kind.type,
+            key: String(blockIndex++),
+            source: token.content,
+            closed,
+          });
+        }
+        continue;
+      }
+    }
+    mdChunk.push(token);
+  }
+
+  flushMarkdown(pendingTableRow || pendingTail);
+  return blocks;
 }

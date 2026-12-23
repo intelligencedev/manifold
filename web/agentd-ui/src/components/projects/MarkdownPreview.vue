@@ -1,86 +1,29 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { renderMarkdown } from "@/utils/markdown";
-import { sanitizeDiagram } from "@/utils/sanitize";
+import { drawMermaid, extractMermaidTitle } from "@/lib/render/mermaid";
+import { useThemeStore } from "@/stores/theme";
 const props = defineProps<{ source: string }>();
+const themeStore = useThemeStore();
 const markdownPreviewRef = ref<HTMLElement | null>(null);
 const renderedMarkdown = computed(() =>
   renderMarkdown(props.source, { mermaid: true }),
 );
-let mermaidLoad: Promise<typeof import("mermaid").default> | null = null;
 let mermaidRenderRun = 0;
+const blobUrls: string[] = [];
 
-function loadMermaid() {
-  if (!mermaidLoad) {
-    mermaidLoad = import("mermaid").then(({ default: mermaid }) => mermaid);
+function releaseBlobUrls() {
+  while (blobUrls.length) {
+    URL.revokeObjectURL(blobUrls.pop()!);
   }
-  return mermaidLoad;
 }
 
-function getThemeColor(
-  styles: CSSStyleDeclaration,
-  name: string,
-  fallback: string,
-) {
-  const value = styles.getPropertyValue(name).trim();
-  return value ? `rgb(${value})` : fallback;
-}
-
-function initializeMermaid(mermaid: typeof import("mermaid").default) {
-  const styles = getComputedStyle(document.documentElement);
-  const surface = getThemeColor(styles, "--color-surface", "#121a22");
-  const surfaceMuted = getThemeColor(
-    styles,
-    "--color-surface-muted",
-    "#18232d",
-  );
-  const foreground = getThemeColor(styles, "--color-foreground", "#f4f7f8");
-  const border = getThemeColor(styles, "--color-border", "#273542");
-  const accent = getThemeColor(styles, "--color-accent", "#3f72ff");
-
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: "strict",
-    theme: "base",
-    htmlLabels: false,
-    themeVariables: {
-      background: surface,
-      mainBkg: surfaceMuted,
-      nodeBkg: surfaceMuted,
-      primaryColor: surfaceMuted,
-      primaryTextColor: foreground,
-      nodeTextColor: foreground,
-      primaryBorderColor: border,
-      lineColor: border,
-      textColor: foreground,
-      titleColor: foreground,
-      edgeLabelBackground: surface,
-      clusterBkg: surface,
-      clusterBorder: border,
-      secondaryColor: surface,
-      secondaryTextColor: foreground,
-      secondaryBorderColor: border,
-      tertiaryColor: surface,
-      tertiaryTextColor: foreground,
-      tertiaryBorderColor: border,
-      noteBkgColor: surfaceMuted,
-      noteTextColor: foreground,
-      noteBorderColor: accent,
-      fontFamily:
-        "Hanken Grotesk, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
-    },
-    flowchart: {
-      htmlLabels: false,
-    },
-  });
-}
-
-function renderMermaidError(container: HTMLElement, source: string) {
+function renderMermaidError(container: HTMLElement, source: string, text?: string) {
   container.classList.remove("md-mermaid-loading");
   container.classList.add("md-mermaid-error");
   const message = document.createElement("div");
   message.className = "md-mermaid-error-message";
-  message.textContent = "Unable to render Mermaid diagram.";
+  message.textContent = text || "This diagram could not be drawn.";
   const pre = document.createElement("pre");
   pre.className = "md-mermaid-source";
   const code = document.createElement("code");
@@ -91,6 +34,7 @@ function renderMermaidError(container: HTMLElement, source: string) {
 
 async function renderMermaidDiagrams() {
   const run = ++mermaidRenderRun;
+  releaseBlobUrls();
 
   await nextTick();
   const root = markdownPreviewRef.value;
@@ -101,55 +45,44 @@ async function renderMermaidDiagrams() {
   );
   if (!diagrams.length) return;
 
-  diagrams.forEach((container) => {
-    container.classList.add("md-mermaid-loading");
-  });
-
-  let mermaid: typeof import("mermaid").default;
-  try {
-    mermaid = await loadMermaid();
-  } catch {
-    // Keep source visible offline and allow a later preview to retry.
-    mermaidLoad = null;
-    if (run !== mermaidRenderRun || !root.isConnected) return;
-    diagrams.forEach((container) => {
-      const source =
-        container.querySelector(".md-mermaid-source")?.textContent ?? "";
-      renderMermaidError(container, source);
-    });
-    return;
-  }
-
-  initializeMermaid(mermaid);
-
-  for (const [index, container] of diagrams.entries()) {
+  for (const container of diagrams) {
     if (run !== mermaidRenderRun || !root.contains(container)) return;
     const source =
       container.querySelector(".md-mermaid-source")?.textContent ?? "";
     if (!source.trim()) continue;
+    container.classList.add("md-mermaid-loading");
 
     try {
-      const { svg } = await mermaid.render(
-        `project-mermaid-${run}-${index}`,
-        source,
-      );
+      const result = await drawMermaid(source);
       if (run !== mermaidRenderRun || !root.contains(container)) return;
+      const blob = new Blob([result.svg], { type: "image/svg+xml" });
+      const url = URL.createObjectURL(blob);
+      blobUrls.push(url);
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = extractMermaidTitle(source);
+      img.width = result.width;
+      img.height = result.height;
+      img.className = "md-mermaid-img";
       container.classList.remove("md-mermaid-loading");
       container.classList.add("md-mermaid-rendered");
-      container.innerHTML = sanitizeDiagram(svg);
-    } catch {
+      container.replaceChildren(img);
+    } catch (err) {
       if (run !== mermaidRenderRun || !root.contains(container)) return;
-      renderMermaidError(container, source);
+      const reason = err instanceof Error ? err.message : undefined;
+      renderMermaidError(container, source, reason);
     }
   }
 }
 
-watch(renderedMarkdown, renderMermaidDiagrams, {
-  immediate: true,
-  flush: "post",
-});
+watch(
+  [renderedMarkdown, () => themeStore.resolvedThemeId],
+  renderMermaidDiagrams,
+  { immediate: true, flush: "post" },
+);
 onBeforeUnmount(() => {
   mermaidRenderRun++;
+  releaseBlobUrls();
 });
 </script>
 <template>
@@ -240,20 +173,11 @@ onBeforeUnmount(() => {
   color: rgb(var(--color-subtle-foreground));
 }
 
-.project-markdown:deep(.md-mermaid-rendered svg) {
+.project-markdown:deep(.md-mermaid-rendered img.md-mermaid-img) {
   display: block;
-  max-width: 100%;
+  max-width: none;
   height: auto;
   margin: 0 auto;
-  color: rgb(var(--color-foreground));
-}
-
-.project-markdown:deep(.md-mermaid-rendered svg text),
-.project-markdown:deep(.md-mermaid-rendered svg .label),
-.project-markdown:deep(.md-mermaid-rendered svg .nodeLabel),
-.project-markdown:deep(.md-mermaid-rendered svg .edgeLabel) {
-  color: rgb(var(--color-foreground)) !important;
-  fill: rgb(var(--color-foreground)) !important;
 }
 
 .project-markdown:deep(.md-mermaid-error) {

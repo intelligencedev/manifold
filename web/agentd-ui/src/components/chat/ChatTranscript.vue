@@ -413,6 +413,18 @@
                 )
               "
               :render="model.renderMarkdownOrHtml"
+              :render-blocks="model.renderResponseBlocks"
+              :raw-html="model.rawHtml"
+              @open-image="
+                (src, alt) =>
+                  model.openImageModal({
+                    id: src,
+                    name: alt || 'Image',
+                    kind: 'image',
+                    size: 0,
+                    previewUrl: src,
+                  })
+              "
               @progress="model.followResponse"
             />
             <div

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { ref } from "vue";
 import { useChatTranscript } from "@/composables/chat/useChatTranscript";
-import { sanitizeDiagram } from "@/utils/sanitize";
+import { sanitizeProse } from "@/utils/sanitize";
 import { renderMarkdown } from "@/utils/markdown";
 
 it.each(["html", "markdown"] as const)(
@@ -30,13 +30,32 @@ it.each(["html", "markdown"] as const)(
   },
 );
 
-it("keeps local SVG markers but drops active and remote resources", () => {
-  const source =
-    '<svg xmlns="http://www.w3.org/2000/svg"><style>body{display:none}</style><foreignObject><div>bad</div></foreignObject><image href="https://example.org/img"/><path marker-end="url(#arrow)" fill="url(https://example.org/paint)" onclick="bad()" d="M1 2 L3 4"/><text>Result</text></svg>';
-  const html = sanitizeDiagram(source);
-  expect(html).not.toMatch(/https:|onclick|foreignObject|style>|<image/);
-  expect(html).toContain("url(#arrow)");
-  expect(html).toContain("Result");
+it("allows only the active chat project images and rejects unsafe or foreign paths", () => {
+  const allowed = sanitizeProse(
+    '<img src="/api/projects/proj%201/files?path=charts%2Fresult.png" alt="Chart">',
+    { projectId: "proj 1" },
+  );
+  expect(allowed).toContain('src="/api/projects/proj%201/files?path=charts%2Fresult.png"');
+
+  const cases = [
+    '<img src="/api/projects/other/files?path=a.png">',
+    '<img src="/api/projects/proj%201/files?path=a.png&extra=1">',
+    '<img src="/api/projects/proj%201/files?path=../secret.png">',
+    '<img src="/api/projects/proj%201/files?path=%2e%2e/secret.png">',
+    '<img src="/api/projects/proj%201/files?path=notes.txt">',
+    '<img src="/api/other/files?path=a.png">',
+    '<img src="https://tracking.invalid/a.png">',
+    '<img src="javascript:alert(1)">',
+  ];
+  for (const html of cases) {
+    const out = sanitizeProse(html, { projectId: "proj 1" });
+    expect(out).not.toContain("src=");
+  }
+
+  const noProject = sanitizeProse(
+    '<img src="/api/projects/proj%201/files?path=a.png">',
+  );
+  expect(noProject).not.toContain("src=");
 });
 
 it.each(["html", "markdown"] as const)(

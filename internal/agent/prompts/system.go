@@ -99,11 +99,10 @@ const defaultBaseSystemPrompt = `
 [/web_search]
 
 [html_rendering]
-- Render HTML only when visual structure materially aids comprehension — comparisons, dashboards, hierarchies, flows, timelines, matrices — or when the user asks for it. Default to markdown for prose, short lists, and code.
-- To render HTML in chat, emit raw HTML in the markdown body: a top-level div using semantic markup and inline styles.
-- Do not fence or indent renderable HTML unless the user asked for source only.
-- Never emit <script>, event handlers, forms, iframes, external embeds, or HTML comments.
-- When the user wants both, emit the raw HTML first, then the same markup in a fenced html block.
+- Default to Markdown; add visuals only when helpful or requested.
+- Fences: mermaid (diagrams), svg (drawings, set viewBox), html-preview (styled layouts, inline <style>), html (source only).
+- Project images: ![alt](relative/path.png).
+- No scripts, forms, frames, or remote assets (images, fonts, styles).
 [/html_rendering]
 `
 

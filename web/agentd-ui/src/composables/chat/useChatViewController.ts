@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/vue-query";
 import { useRoute, useRouter } from "vue-router";
 import { fetchAgentdSettings, listTeams, listAgents } from "@/api/client";
 import { fetchChatMessages } from "@/api/chat";
-import { renderMarkdown } from "@/utils/markdown";
+import { renderBlocks, renderMarkdown } from "@/utils/markdown";
 import { useChatStore } from "@/stores/chat";
 import { useProjectsStore } from "@/stores/projects";
 import type { DropdownOption } from "@/types/dropdown";
@@ -480,11 +480,23 @@ export function useChatViewController() {
   }
 
   function renderMarkdownOrHtml(content: string, streaming = false) {
+    const projectId = selectedProjectId.value || undefined;
+    const projectRoot = projectId
+      ? projects.value.find((p) => p.id === projectId)?.rootPath
+      : undefined;
     return transcriptHelpers.renderMarkdownOrHtml(
       content,
       renderMode.value,
-      (value) => renderMarkdown(value, { streaming }),
+      (value) => renderMarkdown(value, { streaming, projectId, projectRoot }),
     );
+  }
+
+  function renderResponseBlocks(content: string, streaming = false) {
+    const projectId = selectedProjectId.value || undefined;
+    const projectRoot = projectId
+      ? projects.value.find((p) => p.id === projectId)?.rootPath
+      : undefined;
+    return renderBlocks(content, { streaming, projectId, projectRoot });
   }
 
   function setSelectedProjectId(value: string) {
@@ -593,6 +605,7 @@ export function useChatViewController() {
     drawerBeforeLeave,
     drawerLeave,
     renderMarkdownOrHtml,
+    renderResponseBlocks,
     inspectContext: (messageId: string) => {
       const sessionId = activeSessionId.value;
       if (sessionId && messageId)
@@ -725,6 +738,7 @@ export function useChatViewController() {
     drawerBeforeLeave,
     drawerLeave,
     renderMarkdownOrHtml,
+    renderResponseBlocks,
   }));
 
   const modals = computed(() => ({
@@ -768,6 +782,7 @@ export function useChatViewController() {
     handleActivityPaneScroll: scroll.handleActivityPaneScroll,
     closeParticipantActivity,
     renderMarkdownOrHtml,
+    renderResponseBlocks,
   }));
 
   return {

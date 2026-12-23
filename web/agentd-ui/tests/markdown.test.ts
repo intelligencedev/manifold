@@ -21,7 +21,7 @@ describe("renderMarkdown", () => {
     expect(html).not.toContain("<script");
     expect(html).not.toContain("onerror=");
     expect(html).not.toContain("onclick=");
-    expect(html).toContain('<img src="x">');
+    expect(html).not.toContain('src="x"');
     expect(html).toContain("<div>ok</div>");
   });
 

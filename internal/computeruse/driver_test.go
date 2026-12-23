@@ -85,6 +85,8 @@ func TestSnapshotRedactsOnlyVisibleSecureElementsAndAllowsTruncation(t *testing.
 			if name == "list_windows" {
 				return json.RawMessage(`{"isError":false,"structuredContent":{"windows":[{"window_id":42,"pid":123,"title":"Login","is_on_screen":true,"on_current_space":true,"bounds":{"x":0,"y":0,"width":400,"height":200}}]}}`), nil
 			}
+			require.Equal(t, 2500, args["max_elements"])
+			require.Equal(t, DefaultAXTimeoutMs, args["timeout_ms"])
 			// Simulate Retina window (400x200 logical) resized to 200x100 PNG,
 			// with one visible password field and one hidden password field.
 			reply := map[string]any{
@@ -250,12 +252,12 @@ func TestPickWindowPrefersCurrentSpaceVisible(t *testing.T) {
 		{ID: 2, Visible: true, Current: false, Z: &z5, Bounds: Rect{0, 0, 800, 600}},
 		{ID: 3, Visible: true, Current: true, Z: &z1, Bounds: Rect{0, 0, 800, 600}},
 	}
-	w, ok := pickWindow(ws)
+	w, ok := pickWindow(ws, false)
 	require.True(t, ok)
 	require.Equal(t, uint64(3), w.ID)
 
 	// Falls back to off-Space window when none are on current Space.
-	w2, ok := pickWindow(ws[:2])
+	w2, ok := pickWindow(ws[:2], false)
 	require.True(t, ok)
 	require.Equal(t, uint64(2), w2.ID)
 }
@@ -463,4 +465,21 @@ func TestOnlyManifoldTurnsOnCaptureConsent(t *testing.T) {
 	base := []string{"HOME=/home", name}
 	require.NotContains(t, driverEnv(base, false), name)
 	require.Contains(t, driverEnv(base, true), name)
+}
+
+func TestSafariWindowTieBreak(t *testing.T) {
+	t.Parallel()
+	ws := []WindowInfo{
+		{ID: 1, Bounds: Rect{434, 97, 872, 564}},
+		{ID: 2, Bounds: Rect{0, 45, 1736, 1088}, Title: "Page"},
+		{ID: 3, Bounds: Rect{0, 45, 1736, 1088}, Title: "Other"},
+	}
+	w, ok := pickWindow(ws, true)
+	require.True(t, ok)
+	require.Equal(t, uint64(2), w.ID)
+	w, _ = pickWindow(ws, false)
+	require.Equal(t, uint64(1), w.ID)
+	ws[0].Visible = true
+	w, _ = pickWindow(ws, true)
+	require.Equal(t, uint64(1), w.ID)
 }

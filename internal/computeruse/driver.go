@@ -388,7 +388,7 @@ func (s *DriverSession) ListWindows(ctx context.Context, pid int) ([]WindowInfo,
 
 // pickWindow prefers an on-current-space visible window with highest Z index,
 // falling back to any visible window, then any window with positive bounds.
-func pickWindow(ws []WindowInfo) (WindowInfo, bool) {
+func pickWindow(ws []WindowInfo, preferTitled bool) (WindowInfo, bool) {
 	var best WindowInfo
 	bestRank := -1
 	for _, w := range ws {
@@ -407,7 +407,11 @@ func pickWindow(ws []WindowInfo) (WindowInfo, bool) {
 			bestRank = rank
 			continue
 		}
-		if rank == bestRank && w.Z != nil && (best.Z == nil || *w.Z > *best.Z) {
+		// Safari also lists untitled auxiliary surfaces without stacking data.
+		// Preserve the driver's order among equally ranked browser windows.
+		betterZ := w.Z != nil && (best.Z == nil || *w.Z > *best.Z)
+		titled := preferTitled && w.Z == nil && best.Z == nil && best.Title == "" && w.Title != ""
+		if rank == bestRank && (betterZ || titled) {
 			best = w
 		}
 	}
@@ -460,7 +464,7 @@ func (s *DriverSession) BindApp(ctx context.Context, bundle string) (Target, err
 			if _, err := s.callStructured(ctx, "launch_app", map[string]any{"bundle_id": bundle}, nil); err != nil {
 				return t, err
 			}
-		} else if w, ok := pickWindow(ws); ok {
+		} else if w, ok := pickWindow(ws, bundle == "com.apple.Safari"); ok {
 			t.Window = w.ID
 			if s.foreground {
 				_ = s.BringToFront(ctx, t)
@@ -591,6 +595,11 @@ func (s *DriverSession) Snapshot(ctx context.Context, t Target, opts SnapshotOpt
 	maxElems := opts.MaxElements
 	if maxElems <= 0 {
 		maxElems = DefaultMaxElements
+		// WebKit's depth-first walk counts containers even when the driver
+		// omits them from the returned elements. Keep the wall clock bound.
+		if t.Bundle == "com.apple.Safari" && opts.Query == "" {
+			maxElems = 2500
+		}
 	}
 	maxDim := opts.MaxDimension
 	if maxDim <= 0 {

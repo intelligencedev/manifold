@@ -158,3 +158,42 @@ type scriptedSelector func(context.Context, selectorInput) (selectorResult, erro
 func (s scriptedSelector) Select(ctx context.Context, in selectorInput) (selectorResult, error) {
 	return s(ctx, in)
 }
+
+func TestSafariCrowdedPageLinks(t *testing.T) {
+	t.Parallel()
+	s := cu.WindowSnapshot{
+		Target:  cu.Target{PID: 12, Window: 4, Bundle: "com.apple.Safari"},
+		Windows: []cu.WindowInfo{{PID: 12, ID: 3, Bounds: cu.Rect{W: 900, H: 900}}, {PID: 12, ID: 4, Bounds: cu.Rect{X: 100, Y: 100, W: 600, H: 400}}},
+	}
+	for i := range maxSelectorCandidates + 1 {
+		s.Elements = append(s.Elements, cu.Element{Role: "AXButton", Token: fmt.Sprint(i)})
+	}
+	link := cu.Element{Role: "AXLink", Token: "page", Label: "Domains", Frame: cu.Rect{X: 115, Y: 220, W: 90, H: 20}}
+	s.Elements = append(s.Elements, link, link)
+	off := link
+	off.Token = "outside"
+	off.Frame.Y = 501
+	s.Elements = append(s.Elements, off)
+	off.Token = "secret"
+	off.Frame = link.Frame
+	off.Secure = true
+	s.Elements = append(s.Elements, off)
+	cs, reason := extractCandidates(s)
+	require.Empty(t, reason)
+	require.Len(t, cs, 1)
+	require.Equal(t, "page", cs[0].token)
+	s.Truncated = true
+	_, reason = extractCandidates(s)
+	require.Equal(t, "truncated", reason)
+	s.Truncated = false
+	s.Degraded = true
+	_, reason = extractCandidates(s)
+	require.Equal(t, "degraded", reason)
+	s.Degraded = false
+	for i := range maxSelectorCandidates {
+		link.Token = fmt.Sprintf("link%d", i)
+		s.Elements = append(s.Elements, link)
+	}
+	_, reason = extractCandidates(s)
+	require.Equal(t, "too_many_candidates", reason)
+}

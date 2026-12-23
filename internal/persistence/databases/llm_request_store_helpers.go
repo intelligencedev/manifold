@@ -50,27 +50,31 @@ func sortLLMRequestsByCreatedAt(out []persistence.LLMRequest) {
 }
 
 // Directly linked requests take precedence over legacy parent-only snapshots.
-const pageRequestCountSQL = `
+const pageRequestSummarySQL = `
 SELECT id, COALESCE(NULLIF((
 	SELECT COUNT(*) FROM llm_requests WHERE session_id = $2 AND message_id = page.id
 ), 0), (
 	SELECT COUNT(*) FROM llm_requests WHERE session_id = $2 AND message_id = ''
 	AND page.parent <> '' AND parent_user_message_id = page.parent
-)) FROM page`
+)), COALESCE((
+ SELECT agent_id FROM llm_requests
+ WHERE session_id = $2 AND message_id = page.id AND call_id = '' AND agent_id <> ''
+ ORDER BY created_at, id LIMIT 1
+), '') FROM page`
 
-func scanPageRequestCounts(rows interface {
+func scanPageRequestSummaries(rows interface {
 	Next() bool
 	Scan(...any) error
 	Err() error
-}) (map[string]int, error) {
-	counts := make(map[string]int)
+}) (map[string]persistence.RequestSummary, error) {
+	counts := make(map[string]persistence.RequestSummary)
 	for rows.Next() {
 		var id string
-		var n int
-		if err := rows.Scan(&id, &n); err != nil {
+		var summary persistence.RequestSummary
+		if err := rows.Scan(&id, &summary.Count, &summary.AgentName); err != nil {
 			return nil, err
 		}
-		counts[id] = n
+		counts[id] = summary
 	}
 	return counts, rows.Err()
 }

@@ -57,6 +57,7 @@ type ChatMessage struct {
 	Content         string            `json:"content"`
 	CreatedAt       time.Time         `json:"createdAt"`
 	DurationMs      *int64            `json:"durationMs,omitempty"`
+	AgentName       string            `json:"agentName,omitempty"`
 	LLMRequestCount int               `json:"llmRequestCount,omitempty"`
 	// Optional, not persisted: used to hydrate tool calls for the UI.
 	Title    string `json:"title,omitempty"`

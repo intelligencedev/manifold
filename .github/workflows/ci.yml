@@ -76,7 +76,7 @@ jobs:
       - name: Install golangci-lint
         run: |
           mkdir -p "${{ runner.temp }}/bin"
-          curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "${{ runner.temp }}/bin" v2.12.2
+          curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "${{ runner.temp }}/bin" v2.16.0
           echo "${{ runner.temp }}/bin" >> "$GITHUB_PATH"
 
       - name: Run golangci-lint

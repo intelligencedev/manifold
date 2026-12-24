@@ -73,16 +73,6 @@ type EgressContext struct {
 	Classes       []DataClass
 }
 
-func (e *EgressContext) currentGrant() *EgressGrant {
-	if e == nil {
-		return nil
-	}
-	if e.GrantProvider != nil {
-		return e.GrantProvider()
-	}
-	return e.Grant
-}
-
 // ValidateEndpoint checks whether rawURL is permitted under default local-only
 // rules or an explicit grant. It returns the canonical origin (scheme://host:port)
 // and whether the endpoint resolved as a local loopback target.

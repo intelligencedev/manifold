@@ -8,7 +8,7 @@ export GOPATH := $(shell go env GOPATH)
 # Output directory
 DIST := dist
 
-GOLANGCI_LINT_VERSION := v2.12.2
+GOLANGCI_LINT_VERSION := v2.16.0
 # Match the module's declared Go version: the pinned lint package loader cannot
 # decode export data emitted by a newer host compiler (for example Go 1.27).
 LINT_GOTOOLCHAIN ?= go$(shell go list -m -f '{{.GoVersion}}')

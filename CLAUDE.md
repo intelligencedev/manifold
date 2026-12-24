@@ -79,6 +79,18 @@ go fmt ./internal/agent/...
 
 This ensures consistent code style and prevents formatting-related issues. Non-formatted code will fail CI checks.
 
+### **IMPORTANT: Pre-Push Go Quality Gate**
+
+Before committing or pushing Go changes, run the same checks CI runs:
+
+```bash
+# Install goimports + golangci-lint (matching CI) once if missing
+make tools
+
+# Run full Go static quality gate
+make tidy-check && make fmt-check && make imports-check && make vet && make lint
+```
+
 ### Go Language Features (1.22+)
 
 | feature                | micro-example                                                |

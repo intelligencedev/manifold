@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GO_VERSION: 1.26.3
+  GO_VERSION: 1.27.4
   PNPM_VERSION: 9.15.9
   PACKAGE_REF: ${{ github.event.workflow_run.head_sha || inputs.ref || github.sha }}
 

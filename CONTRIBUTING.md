@@ -7,7 +7,7 @@ host credential out of pages, URLs, logs and support reports.
 
 ## Build from a clean checkout
 
-Use Go 1.26.3, Node 22, pnpm 9.15.9, Make and the native compiler toolchain.
+Use Go 1.27.4, Node 22, pnpm 9.15.9, Make and the native compiler toolchain.
 Use Xcode command line tools on macOS. The Windows build needs WebView2.
 The Windows installer step uses NSIS. Use the versions pinned by
 [CI](.github/workflows/ci.yml) and [packaging](.github/workflows/release.yml).

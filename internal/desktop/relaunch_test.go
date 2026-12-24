@@ -68,7 +68,7 @@ func TestRelaunchRestart(t *testing.T) {
 		require.Len(t, *calls, 1)
 		c := (*calls)[0]
 		assert.Equal(t, "/bin/sh", c.name)
-		assert.Equal(t, []string{"-c", relaunchScript, "manifold-relaunch", "4242", "/usr/bin/open", "/Applications/Manifold.app"}, c.args)
+		assert.Equal(t, []string{"-c", relaunchScript, "manifold-relaunch", "4242", "/usr/bin/open", filepath.FromSlash("/Applications/Manifold.app")}, c.args)
 		assert.Equal(t, 1, *quits)
 	})
 	t.Run("helper failure keeps the app running", func(t *testing.T) {

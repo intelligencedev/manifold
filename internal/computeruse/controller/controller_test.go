@@ -6,8 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	cu "manifold/internal/computeruse"
+
+	"github.com/stretchr/testify/require"
 )
 
 func fakeLookup(_ context.Context, chat string, _ bool) (Routes, error) {

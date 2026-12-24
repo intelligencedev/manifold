@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"manifold/internal/agent"
 	"manifold/internal/computeruse/controller"
 	"manifold/internal/sandbox"
 	"manifold/internal/tools"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestDesktopNativeScope(t *testing.T) {

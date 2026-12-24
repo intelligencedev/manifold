@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	cu "manifold/internal/computeruse"
+
+	"github.com/stretchr/testify/require"
 )
 
 // The real capture would put a system question on the developer's screen.

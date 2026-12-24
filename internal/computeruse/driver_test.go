@@ -483,3 +483,79 @@ func TestSafariWindowTieBreak(t *testing.T) {
 	w, _ = pickWindow(ws, true)
 	require.Equal(t, uint64(1), w.ID)
 }
+
+func TestBindAppOpensAWindowWhenTheAppHasNone(t *testing.T) {
+	t.Parallel()
+	const window = `{"structuredContent":{"windows":[{"window_id":7,"pid":42,"title":"Untitled","is_on_screen":true,"on_current_space":true,"bounds":{"x":0,"y":0,"width":600,"height":400}}]}}`
+	bind := func(t *testing.T, opens bool) ([]string, Target, error) {
+		asked := false
+		fc := &fakeDriverCaller{}
+		fc.respond = func(name string, args map[string]any) (json.RawMessage, error) {
+			switch name {
+			case "list_apps":
+				return json.RawMessage(`{"structuredContent":{"apps":[{"pid":42,"bundle_id":"org.example.editor"}]}}`), nil
+			case "hotkey":
+				require.Equal(t, 42, args["pid"])
+				require.Equal(t, []string{"cmd", "n"}, args["keys"])
+				require.Equal(t, "background", args["delivery_mode"])
+				asked = true
+				if !opens {
+					return json.RawMessage(`{"isError":true}`), nil
+				}
+			case "list_windows":
+				if asked && opens {
+					return json.RawMessage(window), nil
+				}
+				return json.RawMessage(`{"structuredContent":{"windows":[]}}`), nil
+			}
+			return json.RawMessage(`{"structuredContent":{}}`), nil
+		}
+		target, err := NewDriverSession(fc).BindApp(t.Context(), "org.example.editor")
+		var names []string
+		for _, c := range fc.calls {
+			if c.name == "hotkey" {
+				names = append(names, c.name)
+			}
+		}
+		return names, target, err
+	}
+	t.Run("opens", func(t *testing.T) {
+		t.Parallel()
+		asked, target, err := bind(t, true)
+		require.NoError(t, err)
+		require.EqualValues(t, 7, target.Window)
+		require.Len(t, asked, 1)
+	})
+	t.Run("refuses", func(t *testing.T) {
+		t.Parallel()
+		asked, _, err := bind(t, false)
+		require.ErrorIs(t, err, ErrNoWindow)
+		require.Len(t, asked, 1, "asked once, not on every look")
+	})
+}
+
+func TestPickWindowKeepsTheCurrentOne(t *testing.T) {
+	t.Parallel()
+	ws := []WindowInfo{{ID: 1}, {ID: 2, Visible: true, Current: true, Bounds: Rect{W: 9, H: 9}}, {ID: 3, Bounds: Rect{W: 9, H: 9}}}
+	for current, want := range map[uint64]uint64{3: 3, 8: 2, 0: 2} {
+		w, ok := PickWindow(ws, "com.apple.TextEdit", current)
+		require.True(t, ok)
+		require.Equal(t, want, w.ID)
+	}
+	_, ok := PickWindow(ws[:1], "com.apple.TextEdit", 5)
+	require.False(t, ok, "a window without a size cannot be used")
+}
+
+func TestDecisionsViewSetting(t *testing.T) {
+	ResetRuntimeFlags()
+	t.Cleanup(ResetRuntimeFlags)
+	t.Setenv(EnvComputerUseDecisionsView, "nonsense")
+	require.Empty(t, DecisionsView())
+	t.Setenv(EnvComputerUseDecisionsView, ViewVideo)
+	require.Equal(t, ViewVideo, DecisionsView())
+	ApplyRuntimeFlags(Settings{})
+	require.Empty(t, DecisionsView(), "off unless the user turns it on")
+	ApplyRuntimeFlags(Settings{DecisionsView: ViewScreenshot})
+	require.Equal(t, ViewScreenshot, DecisionsView())
+	require.Error(t, ValidateSettings(Settings{DecisionsView: "nonsense"}))
+}

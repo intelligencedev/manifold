@@ -21,9 +21,25 @@ export interface Status {
     "Bundle": string;
     "Plans": number;
     "Images": number;
+
+    /**
+     * Actions counts what was sent to the app, not what the model claims.
+     */
+    "Actions": number;
     "SelectorCalls": number;
     "SelectorClicks": number;
     "SelectorFallback": string;
+
+    /**
+     * SelectorView is what the selector saw besides text. In comparison mode
+     * it gave SelectorAnswers usable answers, and Vision chose the same in
+     * SelectorAgreed. The times are averages per call.
+     */
+    "SelectorView": string;
+    "SelectorAnswers": number;
+    "SelectorAgreed": number;
+    "SelectorMs": number;
+    "PlannerMs": number;
     "Enabled": boolean;
     "Ready": boolean;
     "Active": boolean;

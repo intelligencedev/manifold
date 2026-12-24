@@ -88,7 +88,11 @@ func loopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func (c *openRouterClient) Evaluate(ctx context.Context, request jev.Request) (result jev.Response, err error) {
+func (c *openRouterClient) Evaluate(ctx context.Context, request jev.Request) (jev.Response, error) {
+	return c.evaluateMedia(ctx, request, Media{})
+}
+
+func (c *openRouterClient) evaluateMedia(ctx context.Context, request jev.Request, media Media) (result jev.Response, err error) {
 	started := time.Now()
 	var lastRequestID string
 	var lastStatus int
@@ -129,6 +133,9 @@ func (c *openRouterClient) Evaluate(ctx context.Context, request jev.Request) (r
 		body, err = encodeOpenAIDecision(request)
 	} else {
 		body, err = json.Marshal(request)
+	}
+	if err == nil && !media.empty() {
+		body, err = addMedia(body, media)
 	}
 	if err != nil {
 		return result, fmt.Errorf("judgment: encode OpenRouter request: %w", err)

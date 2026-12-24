@@ -89,6 +89,19 @@ func TestDesktopDuplicateGuardScopedToDispatchedTask(t *testing.T) {
 	require.Equal(t, 2, calls)
 }
 
+func TestDesktopResultDoesNotRepeatUnconfirmedWork(t *testing.T) {
+	for phase, retry := range map[string]bool{"unverified": false, "previewed": false, "step limit": true} {
+		result := desktopResult(controller.Status{Phase: phase}, false)
+		require.Equal(t, retry, result["retry"], phase)
+		require.Equal(t, !retry, result["instruction"] != nil, phase)
+	}
+	result := desktopResult(controller.Status{Phase: "unverified"}, false)
+	require.Contains(t, result["instruction"], "No action was sent")
+	result = desktopResult(controller.Status{Phase: "unverified", Actions: 2}, false)
+	require.Contains(t, result["instruction"], "no picture")
+	require.Equal(t, 2, result["actions_sent"])
+}
+
 func neverStopped() uint64 { return 0 }
 
 func TestDesktopStopHoldsUntilTheNextMessage(t *testing.T) {

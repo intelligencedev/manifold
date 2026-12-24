@@ -418,6 +418,14 @@ func pickWindow(ws []WindowInfo, preferTitled bool) (WindowInfo, bool) {
 	return best, bestRank >= 0
 }
 
+const (
+	bindPoll  = 150 * time.Millisecond
+	bindPolls = 48
+	// newWindowPoll is when an app that still shows no window is asked for a
+	// new one, which gives a normal launch about two seconds.
+	newWindowPoll = 14
+)
+
 // BindApp locates or background-launches bundle and selects an initial window.
 func (s *DriverSession) BindApp(ctx context.Context, bundle string) (Target, error) {
 	if deniedBundle(bundle) {
@@ -454,7 +462,7 @@ func (s *DriverSession) BindApp(ctx context.Context, bundle string) (Target, err
 		return t, ErrMismatch
 	}
 	t.PID = pid
-	for range 32 {
+	for i := range bindPolls {
 		ws, err := s.ListWindows(ctx, pid)
 		if err != nil {
 			return t, err
@@ -473,11 +481,32 @@ func (s *DriverSession) BindApp(ctx context.Context, bundle string) (Target, err
 			}
 			return t, nil
 		}
-		if err := sleepCtx(ctx, 150*time.Millisecond); err != nil {
+		if i == newWindowPoll {
+			// A document app can run without any window, and launching it again
+			// does not always open one. The driver runs the menu item behind
+			// this shortcut. A refusal leaves the app as it was.
+			if _, err := s.callStructured(ctx, "hotkey", map[string]any{
+				"pid": pid, "keys": []string{"cmd", "n"}, "delivery_mode": "background",
+			}, nil); err != nil && ctx.Err() != nil {
+				return t, ctx.Err()
+			}
+		}
+		if err := sleepCtx(ctx, bindPoll); err != nil {
 			return t, err
 		}
 	}
 	return t, ErrNoWindow
+}
+
+// PickWindow chooses the window of bundle to work in. It keeps the current one
+// while that is still there.
+func PickWindow(ws []WindowInfo, bundle string, current uint64) (WindowInfo, bool) {
+	for _, w := range ws {
+		if current != 0 && w.ID == current {
+			return w, true
+		}
+	}
+	return pickWindow(ws, bundle == "com.apple.Safari")
 }
 
 // BringToFront asks cua-driver to raise the target window for user visibility

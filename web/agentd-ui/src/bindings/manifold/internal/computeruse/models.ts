@@ -56,6 +56,11 @@ export interface Settings {
     "allowSelf": boolean;
     "decisionsFirst": boolean;
     "decisionsShadow": boolean;
+
+    /**
+     * DecisionsView is what the selector sees besides text: "", "screenshot" or "video".
+     */
+    "decisionsView": string;
     "dryRun": boolean;
 }
 

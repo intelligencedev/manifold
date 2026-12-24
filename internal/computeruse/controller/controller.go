@@ -3,6 +3,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -46,9 +47,17 @@ type Status struct {
 	SubmissionAttempted bool
 	Bundle              string
 	Plans, Images       int
+	// Actions counts what was sent to the app, not what the model claims.
+	Actions int
 
 	SelectorCalls, SelectorClicks int
 	SelectorFallback              string
+	// SelectorView is what the selector saw besides text. In comparison mode
+	// it gave SelectorAnswers usable answers, and Vision chose the same in
+	// SelectorAgreed. The times are averages per call.
+	SelectorView                    string
+	SelectorAnswers, SelectorAgreed int
+	SelectorMs, PlannerMs           int64
 
 	Enabled, Ready    bool
 	Active, Verified  bool
@@ -83,6 +92,7 @@ type Desktop struct {
 	sup        *procsup.Supervisor
 	current    *operation
 	view       Status
+	stopKeys   bool // The emergency stop hotkey is installed.
 	closed     bool
 	endTest    context.CancelFunc
 	stops      uint64
@@ -103,11 +113,15 @@ type operation struct {
 	step   int
 	plans  int
 	images int
+	sent   int // Actions that reached the app, or may have.
 
 	selectorCalls, selectorClicks int
 	selectorFallback              string
+	reel                          reel
+	compare                       comparison
 
 	blind      string
+	input      string // Which kinds of input arrived, never what.
 	stopped    bool
 	dispatched []DispatchedEffect
 	pending    *effect
@@ -175,6 +189,12 @@ func Open(ctx context.Context, path string, enabled bool, lookup Lookup, review 
 		e = sqlite.RunMigration(ctx, db, "desktop_operations", migrateDesktop)
 	}
 	if e == nil {
+		e = sqlite.RunMigration(ctx, db, "desktop_operations_input", migrateInput)
+	}
+	if e == nil {
+		e = sqlite.RunMigration(ctx, db, "desktop_operations_compare", migrateCompare)
+	}
+	if e == nil {
 		_, e = d.sup.Reap(ctx)
 	}
 	if e == nil {
@@ -191,7 +211,9 @@ func Open(ctx context.Context, path string, enabled bool, lookup Lookup, review 
 func (d *Desktop) EnableStop() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.view.Ready = !d.closed
+	d.stopKeys = true
+	q, _, _ := d.gm.QuarantineStatus()
+	d.view.Ready = !d.closed && !q
 }
 
 // Ready reports whether desktop control can start in this launch.
@@ -199,6 +221,33 @@ func (d *Desktop) Ready() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.view.Ready
+}
+
+// quarantined reports whether the last driver was not confirmed stopped. If so
+// it locks desktop control until that driver is gone. The caller holds d.mu and
+// a count of d.wg, and its driver session has ended.
+func (d *Desktop) quarantined() bool {
+	if q, _, _ := d.gm.QuarantineStatus(); !q {
+		return false
+	}
+	d.view.Ready = false
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.unlock()
+	}()
+	return true
+}
+
+// unlock waits until every driver process has exited, killing it if needed,
+// and only then allows desktop control again. A process that never exits keeps
+// it locked.
+func (d *Desktop) unlock() {
+	d.sup.StopAll()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.gm.ClearQuarantine("driver exit confirmed")
+	d.view.Ready = d.stopKeys && !d.closed
 }
 
 // Close stops any active operation, shuts down driver children, and closes the journal.
@@ -226,7 +275,7 @@ func (d *Desktop) Status(ctx context.Context, chat string) Status {
 	v.AppBlocked = !v.Active && v.Chat == chat && v.Phase == needsPermission &&
 		len(v.Missing) == 0 && !cu.AppAccess(v.Bundle)
 	if v.Chat != "" && v.Chat != chat {
-		v.SelectorCalls, v.SelectorClicks, v.SelectorFallback = 0, 0, ""
+		(&operation{}).showSelector(&v)
 		v.Case = ""
 		v.Target = ""
 		v.Preview = ""
@@ -296,7 +345,7 @@ func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, d
 	if e != nil {
 		return errDesktop
 	}
-	selector, shadow, strategy := desktopSelector(routes, opID, g.ExpiresAt)
+	selector, shadow, strategy, view := desktopSelector(routes, opID, g.ExpiresAt)
 	if _, e := d.db.ExecContext(ctx, `INSERT INTO cu_operations(id,run_id,strategy,scope,target,status,step,epoch,created,updated) VALUES(?,?,?,?,?,'running',0,0,unixepoch(),unixepoch())`, opID, runID, strategy, scope.Bundle, scope.Bundle); e != nil {
 		d.gm.Revoke(g.ID)
 		return e
@@ -317,12 +366,15 @@ func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, d
 		decision: make(chan bool, 1),
 		steer:    make(chan string, 8),
 		route: routing{
-			selector: selector, shadow: shadow,
+			selector: selector, shadow: shadow, view: view,
 			directChat: done != nil && d.directChat,
 			model:      routes.Vision,
 			session:    opID,
 			expires:    g.ExpiresAt,
 		},
+	}
+	if selector != nil {
+		o.compare.view = cmp.Or(view, "text")
 	}
 	d.current = o
 	d.view = Status{
@@ -422,7 +474,7 @@ func (d *Desktop) phase(o *operation, phase string) {
 		d.view.Phase = phase
 		d.view.Step = o.step
 		d.view.Plans = o.plans
-		d.view.SelectorCalls, d.view.SelectorClicks, d.view.SelectorFallback = o.selectorCalls, o.selectorClicks, o.selectorFallback
+		o.showSelector(&d.view)
 		d.view.Images = o.images
 		d.view.PictureProblem = o.blind
 	}

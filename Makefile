@@ -98,14 +98,22 @@ tools:
 	GOFLAGS= go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 	@echo "Done"
 
+# Runs a formatter on the project's Go files: tracked ones and new ones that git
+# does not ignore. A plain "." would also scan module caches inside the checkout.
+define on_go_files
+files=$$(git -c core.quotePath=off ls-files -co --exclude-standard -- '*.go') || exit $$?; \
+	[ -n "$$files" ] || { echo "no Go files found" >&2; exit 1; }; \
+	printf '%s\n' "$$files" | while IFS= read -r f; do if [ -f "$$f" ]; then printf '%s\0' "$$f"; fi; done | xargs -0 $(1)
+endef
+
 fmt:
-	gofmt -w .
+	@$(call on_go_files,gofmt -w)
 
 fmt-check:
-	@unformatted=$$(gofmt -l .) || exit $$?; if [ -n "$$unformatted" ]; then echo "gofmt needs to be run on:"; echo "$$unformatted"; exit 1; fi
+	@unformatted=$$($(call on_go_files,gofmt -l)) || exit $$?; if [ -n "$$unformatted" ]; then echo "gofmt needs to be run on:"; echo "$$unformatted"; exit 1; fi
 
 imports-check:
-	@missing=$$(go tool goimports -l .) || exit $$?; if [ -n "$$missing" ]; then echo "goimports needs to be run on:"; echo "$$missing"; exit 1; fi
+	@missing=$$($(call on_go_files,go tool goimports -l)) || exit $$?; if [ -n "$$missing" ]; then echo "goimports needs to be run on:"; echo "$$missing"; exit 1; fi
 
 tidy-check:
 	go mod tidy -diff
@@ -293,6 +301,7 @@ check-desktop-package:
 	MANIFOLD_DESKTOP_APP="$(abspath $(DESKTOP_PACKAGE))" MANIFOLD_DESKTOP_START="$(DESKTOP_PACKAGE_START)" \
 		go test -count=1 -run 'TestReleaseArtifact' -v ./tests/desktop
 
+release-desktop-macos: export MANIFOLD_REQUIRE_CUA_DRIVER := 1
 release-desktop-macos: build-desktop-app-macos
 	$(DESKTOP_PACKAGE_SCRIPT) --release "$(DIST)/Manifold.app" "$(DIST)" "$(DESKTOP_ENTITLEMENTS)"
 

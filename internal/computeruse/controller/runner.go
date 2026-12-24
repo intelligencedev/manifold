@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	cu "manifold/internal/computeruse"
@@ -17,6 +17,7 @@ import (
 type routing struct {
 	selector   decisionSelector
 	shadow     bool
+	view       string // What the selector sees besides text.
 	directChat bool
 	model      provider.OpenAICompat
 	session    string
@@ -297,7 +298,7 @@ func toActionRequest(a modelAction, snap cu.WindowSnapshot) cu.ActionRequest {
 func (d *Desktop) run(o *operation) {
 	defer d.wg.Done()
 	status, summary, verified := d.executeLoop(o)
-	if o.ctx.Err() != nil && status != "verified" && status != "blocked" {
+	if o.ctx.Err() != nil && status != "verified" && status != unconfirmed && status != "blocked" {
 		status = "stopped"
 	}
 	o.cancel()
@@ -309,9 +310,8 @@ func (d *Desktop) run(o *operation) {
 	if o.stopped && !verified {
 		summary = "You stopped it before it finished."
 	}
-	if q, _, _ := d.gm.QuarantineStatus(); q {
+	if d.quarantined() {
 		status = "fault"
-		d.view.Ready = false
 	}
 	d.view.Phase = status
 	d.view.Verified = verified
@@ -321,8 +321,9 @@ func (d *Desktop) run(o *operation) {
 	d.view.Active = false
 	d.view.Step = o.step
 	d.view.Plans = o.plans
-	d.view.SelectorCalls, d.view.SelectorClicks, d.view.SelectorFallback = o.selectorCalls, o.selectorClicks, o.selectorFallback
+	o.showSelector(&d.view)
 	d.view.Images = o.images
+	d.view.Actions = o.sent
 	d.view.PictureProblem = o.blind
 	d.view.Preview = ""
 	d.view.Approval = ""
@@ -345,8 +346,8 @@ func (d *Desktop) executeLoop(o *operation) (status, summary string, verified bo
 	}
 	defer gm.ReleaseLease(l)
 
-	var targetPID atomic.Int64
-	baseline := cu.InteractiveInputCount()
+	watch := newTakeover(cu.ForegroundPID, cu.ReadInputCounts)
+	defer func() { o.input = watch.note() }()
 	check := func(epoch uint64) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -358,12 +359,8 @@ func (d *Desktop) executeLoop(o *operation) (status, summary string, verified bo
 		if !cu.AppAccess(o.scope.Bundle) {
 			return cu.ErrAppAccess
 		}
-		// Only pause if the user physically interacts while the target app is frontmost.
-		// Never abort merely because a macOS app briefly self-activated during launch/open_url.
-		if pid := int(targetPID.Load()); pid > 0 {
-			if cu.ForegroundPID() == pid && (cu.InteractiveInputCount() != baseline || cu.RecentKeyboardInput()) {
-				return cu.ErrTakeover
-			}
+		if err := watch.check(); err != nil {
+			return err
 		}
 		if _, err := gm.Validate(o.grant.ID, o.grant.Token, cu.GrantCheck{
 			UserID:    "local",
@@ -411,7 +408,7 @@ func (d *Desktop) executeLoop(o *operation) (status, summary string, verified bo
 	if err != nil {
 		return "app unavailable", err.Error(), false
 	}
-	targetPID.Store(int64(target.PID))
+	watch.bind(ctx, target.PID, ds.Foreground())
 	o.target = target
 	d.mu.Lock()
 	d.view.Target = target.Identity()
@@ -444,6 +441,8 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 	repeatActionStreak := 0
 	var guard selectorGuard
 	var unstableAX bool
+	var challenged bool // The model was told that it sent nothing.
+	var doubted bool    // The decision model did not find the goal met.
 
 	for o.step < cu.DefaultMaxSteps {
 		if err := check(epoch); err != nil {
@@ -462,7 +461,7 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 		eligible := o.route.selector != nil && guard.tripReason == "" && guard.cooldown == 0 && nextQuery == "" && len(nextZoomPNG) == 0 && nextNote == ""
 		fast := eligible && !o.route.shadow
 		// When AX was unreliable, collect both views in one read until it recovers.
-		snapOpts := cu.SnapshotOpts{IncludeScreenshot: !fast || unstableAX}
+		snapOpts := cu.SnapshotOpts{IncludeScreenshot: !fast || unstableAX || o.route.view != ""}
 		if nextQuery != "" {
 			snapOpts.Query = nextQuery
 			snapOpts.MaxElements = 1000
@@ -472,13 +471,17 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 		snapStart := time.Now()
 		snap, err := ds.Snapshot(ctx, o.target, snapOpts)
 		if err != nil {
-			// Window may have closed or switched; try re-picking a live window for the same PID once.
-			if ws, werr := ds.ListWindows(ctx, o.target.PID); werr == nil && len(ws) > 0 {
-				o.target.Window = ws[0].ID
-				snap, err = ds.Snapshot(ctx, o.target, snapOpts)
-			}
+			var moved bool
+			snap, moved, err = d.findWindow(o, ds, check, epoch, snapOpts, err)
 			if err != nil {
+				if cerr := check(epoch); cerr != nil {
+					return takeoverOrAccess(cerr), endWords(cerr, o.scope.App), false
+				}
 				return "observation failed", err.Error(), false
+			}
+			if moved {
+				eligible, fast = false, false
+				nextNote = strings.TrimSpace(nextNote + "\nThe window you worked in is gone. This is another window of the same app. Check what it shows before you act.")
 			}
 		}
 		// A browser can return an empty AX tree during launch or navigation.
@@ -500,6 +503,7 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 		}
 		snapshotMs := time.Since(snapStart).Milliseconds()
 		guard.observe(snap)
+		o.reel.add(snap)
 		var act modelAction
 		var pick selectorResult
 		var modelMs int64
@@ -540,6 +544,7 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 				}
 				unstableAX = unreliableAX(snap)
 				o.blind = snap.PictureProblem
+				o.reel.add(snap)
 			}
 			if err := check(epoch); err != nil {
 				return takeoverOrAccess(err), endWords(err, o.scope.App), false
@@ -572,6 +577,7 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 				return "model error", err.Error(), false
 			}
 			o.plans++
+			o.compare.plannerMs += modelMs
 			history = append(history, provider.MultimodalMessage{Role: "assistant", Text: resp.Content})
 
 			if err := json.Unmarshal([]byte(resp.Content), &act); err != nil {
@@ -584,7 +590,7 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			}
 
 			if o.route.shadow && eligible {
-				agree := pick.FallbackReason == "" && act.Action == "click" && act.ElementToken == pick.TargetToken || pick.Intent == "done" && act.Action == "done"
+				agree := o.compare.judge(pick, act, snap)
 				log.Printf("computeruse shadow agreement=%t intent_conf=%.2f target_conf=%.2f delta_ms=%d", agree, pick.IntentConf, pick.TargetConf, modelMs-pick.LatencyMs)
 			}
 		}
@@ -630,7 +636,35 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			if !o.route.shadow && pick.FallbackReason == "done" && len(snap.PNG) == 0 {
 				return "blocked", "The selector suggested completion, but no screenshot was available for visual verification.", false
 			}
-			return "verified", strings.TrimSpace(act.Summary), true
+			summary := strings.TrimSpace(act.Summary)
+			if cu.DryRunMode() {
+				return previewed, summary, false
+			}
+			if o.sent == 0 {
+				// The model can describe steps it never took, so its word is not
+				// enough when nothing was sent.
+				if !challenged {
+					challenged = true
+					nextNote = "No action has been sent to the app in this task. Anything you believe you did has not happened. Return the first action now, one action per reply. Return done only if the goal needs no action, and then report only what this screenshot shows."
+					continue
+				}
+				return unconfirmed, strings.TrimSpace("No action was sent to the app. The model said: " + summary), false
+			}
+			if len(snap.PNG) > 0 {
+				if !doubted && guard.tripReason == "" && o.doubtsCompletion(snap) {
+					doubted = true
+					nextNote = "A second check of this screenshot did not find the goal met. Compare every part of the goal with what is shown. Correct what is missing, or return done if it is all there."
+					continue
+				}
+				return "verified", summary, true
+			}
+			if !snapOpts.IncludeScreenshot && planner == "vision" && snap.PictureProblem == "" {
+				// An inspect turn has no picture. Take one before believing it.
+				nextNote = "Completion needs a look at the app. Check this screenshot, then return done if it confirms the goal, or continue."
+				o.step++
+				continue
+			}
+			return unconfirmed, summary, false
 		case "blocked":
 			return "blocked", strings.TrimSpace(act.Summary), false
 		case "wait":
@@ -702,24 +736,34 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			continue
 		}
 
-		// Check approval if not in direct chat mode and model marks action irreversible.
-		if !o.route.directChat && act.Irreversible {
-			f := &effect{
-				nonce:        randomID(),
-				action:       act.Action,
-				target:       firstNonEmpty(act.ElementToken, act.URL, act.Key),
-				irreversible: true,
-				approval:     randomID(),
-				preview:      fmt.Sprintf("%s • %s\n%s", o.scope.Bundle, act.Action, act.Thought),
-				expiry:       min(time.Now().Add(cu.DefaultApprovalExpiry).UnixMilli(), o.grant.ExpiresAt.UnixMilli()),
+		// The model may miss that an action cannot be undone.
+		act.Irreversible = act.Irreversible || likelyIrreversible(act, snap, o.scope.Bundle)
+		f := &effect{
+			nonce:        randomID(),
+			action:       act.Action,
+			target:       firstNonEmpty(act.ElementToken, act.URL, act.Key),
+			irreversible: act.Irreversible,
+			approval:     randomID(),
+			expiry:       o.grant.ExpiresAt.UnixMilli(),
+		}
+		asked := !o.route.directChat && act.Irreversible
+		if asked {
+			f.preview = approvalPreview(o.scope.Bundle, act, snap)
+			f.expiry = min(time.Now().Add(cu.DefaultApprovalExpiry).UnixMilli(), f.expiry)
+			if err := d.openEffect(o, f, effectAwaiting); err != nil {
+				return journalError, err.Error(), false
 			}
 			ok, reason := d.awaitApproval(o, f)
 			if !ok {
+				_ = d.settleEffect(o, f, effectCancelled, reason)
 				return reason, "Action was not approved: " + reason, false
 			}
 		}
 
 		if err := check(epoch); err != nil {
+			if asked {
+				_ = d.settleEffect(o, f, effectCancelled, "")
+			}
 			return takeoverOrAccess(err), endWords(err, o.scope.App), false
 		}
 		dryRun := cu.DryRunMode()
@@ -727,8 +771,11 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			previewActionOverlay(act, snap, dryRun)
 		}
 		if dryRun {
+			if asked {
+				_ = d.settleEffect(o, f, effectCancelled, "dry_run")
+			}
 			if repeatActionStreak >= 2 {
-				return "verified", fmt.Sprintf("Dry-run preview completed (stopped repeating %q).", act.Action), true
+				return previewed, fmt.Sprintf("Dry-run preview completed (stopped repeating %q).", act.Action), false
 			}
 			d.phase(o, "dry-run • "+act.Action)
 			receipt := cu.ActionReceipt{
@@ -751,6 +798,15 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			continue
 		}
 
+		// Written before the action, so a crash cannot leave it unrecorded.
+		if asked {
+			err = d.settleEffect(o, f, effectDispatching, "")
+		} else {
+			err = d.openEffect(o, f, effectDispatching)
+		}
+		if err != nil {
+			return journalError, "Nothing was sent, because the action could not be recorded: " + err.Error(), false
+		}
 		d.phase(o, "acting • "+act.Action)
 		dispatchStart := time.Now()
 		var receipt cu.ActionReceipt
@@ -777,9 +833,35 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 			record.dispatched = false
 		}
 		guard.record(record)
-		if errors.Is(err, cu.ErrMCPUnanswered) || (receipt.Code == "dispatch_error" && ctx.Err() != nil) {
+		f.tool = receipt.Tool
+		state := effectDispatched
+		if !receipt.Dispatched {
+			state = effectRefused
+		}
+		unanswered := errors.Is(err, cu.ErrMCPUnanswered) || errors.Is(err, cu.ErrMCPWriteTimeout) ||
+			receipt.Code == "invalid_reply" || (receipt.Code == "dispatch_error" && ctx.Err() != nil)
+		if unanswered {
+			state = effectUnknown
+		}
+		// If this fails, the next launch finds the action still dispatching and
+		// counts its outcome as unknown.
+		if jerr := d.settleEffect(o, f, state, receipt.Code); jerr != nil {
+			log.Printf("computeruse step=%d record outcome: %v", o.step+1, jerr)
+		}
+		if unanswered || receipt.Dispatched {
+			o.sent++
+		}
+		if act.Irreversible && (unanswered || receipt.Dispatched) {
+			outcome := receipt.Effect
+			if unanswered {
+				outcome = effectUnknown
+			}
+			o.dispatched = append(o.dispatched, DispatchedEffect{
+				Step: o.step + 1, Action: act.Action, Tool: receipt.Tool, Target: f.target, Effect: outcome,
+			})
+		}
+		if unanswered {
 			// The action was already under way, so it counts as a step.
-			d.recordUnanswered(o, act, receipt.Tool)
 			o.step++
 			if ctx.Err() != nil {
 				return "stopped", "", false
@@ -797,30 +879,6 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 		invalidStreak = 0
 		lastReceipt = &receipt
 
-		f := &effect{
-			nonce:        randomID(),
-			action:       act.Action,
-			tool:         receipt.Tool,
-			target:       firstNonEmpty(act.ElementToken, act.URL, act.Key),
-			irreversible: act.Irreversible,
-			approval:     randomID(),
-			expiry:       o.grant.ExpiresAt.UnixMilli(),
-		}
-		state := "dispatched"
-		if !receipt.Dispatched {
-			state = "refused"
-		}
-		_ = d.recordEffect(o, f, state, receipt.Code)
-
-		if receipt.Dispatched && act.Irreversible {
-			o.dispatched = append(o.dispatched, DispatchedEffect{
-				Step:   o.step + 1,
-				Action: act.Action,
-				Tool:   receipt.Tool,
-				Target: f.target,
-				Effect: receipt.Effect,
-			})
-		}
 		o.step++
 		// Adaptive settle time: fast AX/token actions need less wait than navigation or typing.
 		select {
@@ -832,25 +890,75 @@ func (d *Desktop) runDriverLoop(o *operation, ds desktopDriver, check func(uint6
 	return "step limit", "Reached maximum desktop step limit without finishing.", false
 }
 
-// recordUnanswered notes an action that was sent and may have taken effect.
-func (d *Desktop) recordUnanswered(o *operation, act modelAction, tool string) {
-	const unknown = "outcome_unknown"
-	target := firstNonEmpty(act.ElementToken, act.URL, act.Key)
-	_ = d.recordEffect(o, &effect{
-		nonce:        randomID(),
-		action:       act.Action,
-		tool:         tool,
-		target:       target,
-		irreversible: act.Irreversible,
-		approval:     randomID(),
-		expiry:       o.grant.ExpiresAt.UnixMilli(),
-	}, unknown, "")
-	if act.Irreversible {
-		o.dispatched = append(o.dispatched, DispatchedEffect{
-			Step: o.step + 1, Action: act.Action, Tool: tool, Target: target, Effect: unknown,
-		})
+const (
+	windowTries = 3
+	windowWait  = 300 * time.Millisecond
+)
+
+// findWindow looks at the app again after an observation failed with err. A
+// dialog or document that closes can leave the list stale for a moment. It
+// reports whether the task had to move to another window.
+func (d *Desktop) findWindow(o *operation, ds desktopDriver, check func(uint64) error, epoch uint64, opts cu.SnapshotOpts, err error) (cu.WindowSnapshot, bool, error) {
+	lost := o.target.Window
+	for range windowTries {
+		if cerr := check(epoch); cerr != nil {
+			return cu.WindowSnapshot{}, false, cerr
+		}
+		if ws, werr := ds.ListWindows(o.ctx, o.target.PID); werr == nil {
+			if w, ok := cu.PickWindow(ws, o.scope.Bundle, o.target.Window); ok {
+				t := o.target
+				t.Window = w.ID
+				snap, serr := ds.Snapshot(o.ctx, t, opts)
+				if serr == nil {
+					o.target = t
+					return snap, t.Window != lost, nil
+				}
+				err = serr
+				if w.ID == lost {
+					// Still listed but not readable, so it is closing.
+					o.target.Window = 0
+				}
+			}
+		}
+		select {
+		case <-o.ctx.Done():
+			return cu.WindowSnapshot{}, false, o.ctx.Err()
+		case <-time.After(windowWait):
+		}
 	}
+	o.target.Window = lost
+	return cu.WindowSnapshot{}, false, err
 }
+
+// approvalPreview tells the user what they approve. The control's own name
+// comes first, because the model's thought may not mention it.
+func approvalPreview(bundle string, act modelAction, snap cu.WindowSnapshot) string {
+	var label string
+	switch act.Action {
+	case "click", "double_click", "right_click":
+		if el, ok := clickedElement(act, snap); ok {
+			label = fmt.Sprintf("%.120s", firstNonEmpty(el.Title, el.Label, el.Value))
+		}
+	}
+	keys := slices.Concat(act.Modifiers, act.Keys)
+	if act.Key != "" {
+		keys = append(keys, act.Key)
+	}
+	what := firstNonEmpty(label, strings.Join(act.MenuPath, " > "), strings.Join(keys, "+"), act.URL)
+	if what != "" {
+		what = " • " + what
+	}
+	return fmt.Sprintf("%s • %s%s\n%s", bundle, act.Action, what, act.Thought)
+}
+
+const (
+	// unconfirmed is how a task ends that the model calls done without a picture.
+	unconfirmed = "unverified"
+	// previewed is how a dry run ends. It changed nothing.
+	previewed = "previewed"
+	// journalError is how a task ends whose next action could not be recorded.
+	journalError = "journal error"
+)
 
 // needsPermission is how a task ends that macOS did not allow.
 const needsPermission = "needs permission"

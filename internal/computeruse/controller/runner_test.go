@@ -21,6 +21,8 @@ import (
 
 type fakeDesktopDriver struct {
 	webHandler  bool
+	windows     func() []cu.WindowInfo
+	readable    func(cu.Target) error
 	snaps       []cu.WindowSnapshot
 	snapCalls   int
 	screenshots []bool
@@ -32,10 +34,18 @@ type fakeDesktopDriver struct {
 func (f *fakeDesktopDriver) WebHandler() bool { return f.webHandler }
 
 func (f *fakeDesktopDriver) ListWindows(_ context.Context, pid int) ([]cu.WindowInfo, error) {
+	if f.windows != nil {
+		return f.windows(), nil
+	}
 	return []cu.WindowInfo{{ID: 10, PID: pid, Title: "Safari"}}, nil
 }
 
 func (f *fakeDesktopDriver) Snapshot(_ context.Context, t cu.Target, opts cu.SnapshotOpts) (cu.WindowSnapshot, error) {
+	if f.readable != nil {
+		if err := f.readable(t); err != nil {
+			return cu.WindowSnapshot{}, err
+		}
+	}
 	idx := f.snapCalls
 	if idx >= len(f.snaps) {
 		idx = len(f.snaps) - 1
@@ -398,8 +408,8 @@ func TestRunnerDrawPathLiveSteeringAndDryRun(t *testing.T) {
 			},
 		}
 		status, summary, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
-		require.Equal(t, "verified", status)
-		require.True(t, verified)
+		require.Equal(t, previewed, status)
+		require.False(t, verified, "a dry run changes nothing")
 		require.Equal(t, "dry run complete", summary)
 		require.Empty(t, ds.dispatched, "dry run must not dispatch OS actions")
 	})
@@ -476,14 +486,14 @@ func TestRunnerDecisionsFirst(t *testing.T) {
 		{"refused", []string{"click_element", "click_element"}, []string{key, key, done}, []bool{false, true, false, true, true}, 4},
 		{"deny", []string{"click_element"}, nil, []bool{false}, 0},
 		{"approve", []string{"click_element"}, []string{done}, []bool{false, true}, 1},
-		{"shadow", []string{"click_element"}, []string{done}, []bool{true}, 0},
-		{"steer", nil, []string{done}, []bool{true}, 0},
+		{"shadow", []string{"click_element", "done"}, []string{key, done}, []bool{true, true}, 1},
+		{"steer", nil, []string{key, done}, []bool{true, true}, 1},
 		{"dry", []string{"click_element"}, []string{done}, []bool{false, true}, 1},
 		{"loop", []string{"click_element", "click_element"}, []string{done}, []bool{false, false, true}, 1},
 		{"blind", []string{"done"}, []string{done}, []bool{false, true}, 0},
 		{"recovered", []string{"click_element", "done"}, []string{done}, []bool{false, true, false, true}, 1},
 		{"degraded", nil, []string{key, done}, []bool{false, true, true}, 1},
-		{"truncated", nil, []string{done}, []bool{false, true}, 0},
+		{"truncated", nil, []string{key, done}, []bool{false, true, true}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.name == "dry" {
@@ -616,13 +626,18 @@ func TestRunnerDecisionsFirst(t *testing.T) {
 				require.Equal(t, 1, approvals)
 				return
 			}
-			require.True(t, verified, "%s %s", status, summary)
+			require.Equal(t, tc.name != "dry", verified, "%s %s", status, summary)
 			if tc.name == "approve" {
 				require.Equal(t, 1, approvals)
 				require.Len(t, o.dispatched, 1)
 			}
-			if tc.name == "dry" || tc.name == "shadow" {
+			if tc.name == "dry" {
 				require.Empty(t, ds.dispatched)
+			}
+			if tc.name == "shadow" {
+				require.Zero(t, o.selectorClicks, "a comparison acts on nothing")
+				require.Equal(t, 2, o.compare.answers)
+				require.Equal(t, 1, o.compare.agreed, "both said done, but only one wanted a click")
 			}
 			if tc.name == "calculator" {
 				require.Equal(t, "s0:1", ds.dispatched[0].ElementToken)

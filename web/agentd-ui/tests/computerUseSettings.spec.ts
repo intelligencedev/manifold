@@ -6,7 +6,7 @@ import { ComputerUse } from "./support/native";
 it("keeps Decisions opt-in and distinguishes comparison from active clicks", async () => {
   const previous = document.documentElement.dataset.host;
   document.documentElement.dataset.host = "desktop";
-  const saved = { enabled: true, decisionsFirst: false, decisionsShadow: false };
+  const saved = { enabled: true, decisionsFirst: false, decisionsShadow: false, decisionsView: "" };
   ComputerUse.GetSettings.mockResolvedValueOnce({ saved });
   ComputerUse.SaveSettings.mockImplementation(async (value) => ({ saved: { ...value } }));
   const wrapper = mount(ComputerUseSettingsPanel, {
@@ -30,6 +30,17 @@ it("keeps Decisions opt-in and distinguishes comparison from active clicks", asy
     await wrapper.get("button").trigger("click");
     await flushPromises();
     expect(ComputerUse.SaveSettings).toHaveBeenLastCalledWith({ ...saved, decisionsFirst: true });
+    const view = wrapper.get("select");
+    expect(view.element.value).toBe("");
+    expect(view.element.disabled).toBe(false);
+    await view.setValue("screenshot");
+    await wrapper.get("button").trigger("click");
+    await flushPromises();
+    expect(ComputerUse.SaveSettings).toHaveBeenLastCalledWith({
+      ...saved,
+      decisionsFirst: true,
+      decisionsView: "screenshot",
+    });
   } finally {
     wrapper.unmount();
     if (previous === undefined) delete document.documentElement.dataset.host;

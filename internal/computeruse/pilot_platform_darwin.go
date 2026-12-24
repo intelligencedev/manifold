@@ -37,6 +37,7 @@ static uint64_t inputs(int includeMotion){
  if(includeMotion)n+=CGEventSourceCounterForEventType(kCGEventSourceStateHIDSystemState,kCGEventMouseMoved);
  return n;
 }
+static uint64_t seen(CGEventType type){return CGEventSourceCounterForEventType(kCGEventSourceStateHIDSystemState,type);}
 static void requestAccessibility(void){
  const void *keys[]={kAXTrustedCheckOptionPrompt};const void *values[]={kCFBooleanTrue};
  CFDictionaryRef options=CFDictionaryCreate(NULL,keys,values,1,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
@@ -140,10 +141,22 @@ func InstallStop() bool  { return C.installStop() != 0 }
 func TakeStop() bool     { return C.takeStop() != 0 }
 func InputCount() uint64 { return uint64(C.inputs(1)) }
 
-// Pointer motion alone cannot enter text or activate a control. Direct chat
-// checks physical input while the target app is frontmost.
-func InteractiveInputCount() uint64 { return uint64(C.inputs(0)) }
-func RecentKeyboardInput() bool     { return C.recentKeyboardInput() != 0 }
+// ReadInputCounts reads how much input the system has seen.
+func ReadInputCounts() InputCounts {
+	seen := func(types ...C.CGEventType) (n uint64) {
+		for _, t := range types {
+			n += uint64(C.seen(t))
+		}
+		return n
+	}
+	return InputCounts{
+		Key:    seen(C.kCGEventKeyDown),
+		Click:  seen(C.kCGEventLeftMouseDown, C.kCGEventRightMouseDown, C.kCGEventOtherMouseDown),
+		Drag:   seen(C.kCGEventLeftMouseDragged, C.kCGEventRightMouseDragged, C.kCGEventOtherMouseDragged),
+		Scroll: seen(C.kCGEventScrollWheel),
+	}
+}
+func RecentKeyboardInput() bool { return C.recentKeyboardInput() != 0 }
 
 func webHandler(bundle string) bool {
 	b := C.CString(bundle)

@@ -1,6 +1,7 @@
 package judgment
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -84,6 +85,15 @@ func encodeOpenAIDecision(request jev.Request) ([]byte, error) {
 }
 
 func decodeOpenAIDecision(data []byte, result *jev.Response) error {
+	// Some self-hosted servers take OpenAI's request here but answer in System
+	// One's form, with the answers keyed by name.
+	var form struct{ Answers json.RawMessage }
+	if err := json.Unmarshal(data, &form); err != nil {
+		return err
+	}
+	if bytes.HasPrefix(bytes.TrimSpace(form.Answers), []byte("{")) {
+		return json.Unmarshal(data, result)
+	}
 	var wire struct {
 		Model   string
 		Usage   jev.Usage

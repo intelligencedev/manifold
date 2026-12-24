@@ -46,9 +46,7 @@ func (d *Desktop) testPicture(ctx context.Context, take func(context.Context) er
 		d.mu.Lock()
 		d.endTest()
 		d.endTest = nil
-		if q, _, _ := d.gm.QuarantineStatus(); q {
-			d.view.Ready = false
-		}
+		d.quarantined()
 		d.mu.Unlock()
 		d.wg.Done()
 	}()

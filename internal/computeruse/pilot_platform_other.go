@@ -14,8 +14,8 @@ func InstallStop() bool            { return false }
 func TakeStop() bool               { return false }
 func InputCount() uint64           { return 0 }
 
-func InteractiveInputCount() uint64 { return InputCount() }
-func RecentKeyboardInput() bool     { return false }
+func ReadInputCounts() InputCounts { return InputCounts{} }
+func RecentKeyboardInput() bool    { return false }
 
 func webHandler(string) bool { return false }
 func ForegroundPID() int     { return 0 }

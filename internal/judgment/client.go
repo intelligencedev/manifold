@@ -144,6 +144,12 @@ func New(cfg Config) (*Client, error) {
 // Evaluate submits typed questions against the supplied state. Callers must
 // provide a non-nil context with the total operation deadline.
 func (c *Client) Evaluate(ctx context.Context, state any, questions map[string]Question) (Response, error) {
+	return c.EvaluateMedia(ctx, state, Media{}, questions)
+}
+
+// EvaluateMedia is Evaluate with pictures or a recording next to the state.
+// Check SupportsMedia for the endpoint first.
+func (c *Client) EvaluateMedia(ctx context.Context, state any, media Media, questions map[string]Question) (Response, error) {
 	if ctx == nil {
 		return Response{}, fmt.Errorf("judgment: nil context")
 	}
@@ -158,11 +164,16 @@ func (c *Client) Evaluate(ctx context.Context, state any, questions map[string]Q
 			Criteria:     question.Criteria,
 		}
 	}
-	response, err := c.evaluator.Evaluate(ctx, jev.Request{
-		State:     state,
-		Questions: sdkQuestions,
-		Model:     c.model,
-	})
+	request := jev.Request{State: state, Questions: sdkQuestions, Model: c.model}
+	var response jev.Response
+	var err error
+	if media.empty() {
+		response, err = c.evaluator.Evaluate(ctx, request)
+	} else if e, ok := c.evaluator.(mediaEvaluator); ok {
+		response, err = e.evaluateMedia(ctx, request, media)
+	} else {
+		err = fmt.Errorf("judgment: this provider takes no pictures")
+	}
 	if err != nil {
 		return Response{}, err
 	}

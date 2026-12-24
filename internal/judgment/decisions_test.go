@@ -58,3 +58,26 @@ func TestServiceIsolatesDestinationFailures(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, 4, calls)
 }
+
+func TestOpenAIRequestWithKeyedAnswers(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["input"] != "state" {
+			http.Error(w, "wrong request", http.StatusBadRequest)
+			return
+		}
+		fmt.Fprint(w, `{"model":"m","answers":{"check":{"type":"noul","noul":0.75},"pick":{"type":"choice","choice":"yes","confidence":0.5,"probabilities":{"yes":0.75,"no":0.25}}}}`)
+	}))
+	defer server.Close()
+	c, err := NewDecisions(server.URL, "openai", "m", "", time.Second, 0)
+	require.NoError(t, err)
+	res, err := c.Evaluate(t.Context(), "state", map[string]Question{"check": Noul("?"), "pick": Choice("?", map[string]string{"yes": "y", "no": "n"})})
+	require.NoError(t, err)
+	require.InDelta(t, 0.75, res.Answers["check"].Noul, 0)
+	require.Equal(t, "yes", res.Answers["pick"].Choice)
+	require.InDelta(t, 0.5, res.Answers["pick"].Confidence, 0)
+	_, err = c.Evaluate(t.Context(), "state", map[string]Question{"other": Noul("?")})
+	require.Error(t, err, "answers must match the questions")
+}

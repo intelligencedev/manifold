@@ -245,7 +245,12 @@ onUnmounted(() => {
 
       <p aria-live="polite" class="mb-2 text-muted-foreground">
         {{ state.Phase }}
-        <span v-if="state.Verified && state.Case">
+        <span v-if="
+            (state.Verified ||
+              state.Phase === 'unverified' ||
+              state.Phase === 'previewed') &&
+            state.Case
+          ">
           · {{ state.Case }} ({{ state.Step }} steps)
         </span>
       </p>
@@ -258,6 +263,10 @@ onUnmounted(() => {
         {{ state.Images }}
         <span v-if="state.SelectorCalls || state.SelectorFallback">
           · Decisions calls {{ state.SelectorCalls }} · Clicks {{ state.SelectorClicks }}
+          <span v-if="state.SelectorView && state.SelectorView !== 'text'">· Sees {{ state.SelectorView }}</span>
+          <span v-if="state.SelectorAnswers">· Agreed {{ state.SelectorAgreed }} of {{ state.SelectorAnswers }}</span>
+          <span v-if="state.SelectorMs">· Decisions {{ state.SelectorMs }} ms</span>
+          <span v-if="state.PlannerMs">· Vision {{ state.PlannerMs }} ms</span>
           <span v-if="state.SelectorFallback">· Last handoff {{ state.SelectorFallback.replaceAll("_", " ") }}</span>
         </span>
       </p>

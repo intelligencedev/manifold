@@ -130,11 +130,11 @@ func TestSelectorTransport(t *testing.T) {
 			}
 			routes := Routes{Selector: server.URL, SelectorModel: "m", SelectorProtocol: p}
 			cu.ApplyRuntimeFlags(cu.Settings{DecisionsShadow: true})
-			_, shadow, strategy := desktopSelector(routes, "chat", time.Now().Add(time.Minute))
+			_, shadow, strategy, _ := desktopSelector(routes, "chat", time.Now().Add(time.Minute))
 			require.True(t, shadow)
 			require.Equal(t, "vision_v2", strategy)
 			cu.ApplyRuntimeFlags(cu.Settings{DecisionsFirst: true, DecisionsShadow: true})
-			sel, shadow, strategy := desktopSelector(routes, "chat", time.Now().Add(time.Minute))
+			sel, shadow, strategy, _ := desktopSelector(routes, "chat", time.Now().Add(time.Minute))
 			require.False(t, shadow)
 			require.Equal(t, "hybrid_v2", strategy)
 			in := selectorInput{goal: "Goal", candidates: []candidate{{"s:2", "AXButton"}}}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"log"
 	"os"
 	"path/filepath"
@@ -27,6 +28,7 @@ func configureDesktopRuntime() (bool, error) {
 		AllowSelf:       computeruse.AllowSelfMode(),
 		DecisionsFirst:  computeruse.DecisionsFirstMode(),
 		DecisionsShadow: computeruse.DecisionsShadowMode(),
+		DecisionsView:   computeruse.DecisionsView(),
 		DryRun:          computeruse.DryRunMode(),
 	}
 	var saved computeruse.Settings
@@ -44,6 +46,7 @@ func configureDesktopRuntime() (bool, error) {
 		AllowSelf:       saved.AllowSelf || envFlags.AllowSelf,
 		DecisionsFirst:  saved.DecisionsFirst || envFlags.DecisionsFirst,
 		DecisionsShadow: saved.DecisionsShadow || envFlags.DecisionsShadow,
+		DecisionsView:   cmp.Or(saved.DecisionsView, envFlags.DecisionsView),
 		DryRun:          saved.DryRun || envFlags.DryRun,
 	}
 	effective, conflict := computeruse.ResolveSettingsConflict(effective)

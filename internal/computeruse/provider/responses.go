@@ -1,8 +1,10 @@
 package provider
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -52,15 +54,14 @@ func decodeResponses(raw []byte, structured bool) (StructuredResponse, error) {
 		Error      *apiProblem
 		Incomplete struct{ Reason string } `json:"incomplete_details"`
 		Output     []struct {
-			Type, Role string
-			Content    []struct{ Type, Text string }
+			Type, Role, Phase string
+			Content           []struct{ Type, Text string }
 		}
 		Usage struct {
 			Input  int `json:"input_tokens"`
 			Output int `json:"output_tokens"`
 		}
 	}
-	bad := errors.New("provider: expected one completed tool-free response")
 	if e := decodeEnvelope(raw, &out); e != nil {
 		return StructuredResponse{}, e
 	}
@@ -77,15 +78,30 @@ func decodeResponses(raw []byte, structured bool) (StructuredResponse, error) {
 		return StructuredResponse{}, temporary("incomplete provider response")
 	}
 	if out.Status != "completed" {
-		return StructuredResponse{}, bad
+		return StructuredResponse{}, errors.New("provider did not complete the response")
 	}
 	var text string
+	var remarks []string
 	for _, item := range out.Output {
 		if item.Type == "reasoning" {
 			continue
 		}
-		if item.Type != "message" || item.Role != "assistant" || len(item.Content) != 1 || item.Content[0].Type != "output_text" || text != "" {
-			return StructuredResponse{}, bad
+		// Newer models can comment before they answer. Only the answer counts.
+		if item.Type == "message" && item.Role == "assistant" && item.Phase == "commentary" {
+			for _, part := range item.Content {
+				remarks = append(remarks, part.Text)
+			}
+			continue
+		}
+		switch {
+		case item.Type != "message" || item.Role != "assistant":
+			return StructuredResponse{}, errors.New("provider returned an unexpected output item")
+		case len(item.Content) == 1 && item.Content[0].Type == "refusal":
+			return StructuredResponse{}, errors.New("model refused the request")
+		case len(item.Content) != 1 || item.Content[0].Type != "output_text":
+			return StructuredResponse{}, errors.New("provider returned an answer that is not one text part")
+		case text != "":
+			return StructuredResponse{}, errors.New("provider returned more than one answer")
 		}
 		text = item.Content[0].Text
 	}
@@ -95,5 +111,35 @@ func decodeResponses(raw []byte, structured bool) (StructuredResponse, error) {
 	if structured && !json.Valid([]byte(text)) {
 		return StructuredResponse{}, temporary("model returned malformed JSON")
 	}
+	if structured && slices.ContainsFunc(remarks, func(s string) bool { return holdsOtherObject(s, text) }) {
+		// Taking only the answer would drop a step the model thinks it took.
+		return StructuredResponse{}, temporary("model put part of its answer in commentary")
+	}
 	return StructuredResponse{Content: text, Usage: Usage{InputTokens: out.Usage.Input, OutputTokens: out.Usage.Output}}, nil
+}
+
+// holdsOtherObject reports whether remark contains a JSON object that is not
+// just a copy of answer.
+func holdsOtherObject(remark, answer string) bool {
+	var want bytes.Buffer
+	if json.Compact(&want, []byte(answer)) != nil {
+		return false
+	}
+	for {
+		i := strings.IndexByte(remark, '{')
+		if i < 0 {
+			return false
+		}
+		remark = remark[i:]
+		var raw json.RawMessage
+		if json.NewDecoder(strings.NewReader(remark)).Decode(&raw) != nil {
+			remark = remark[1:]
+			continue
+		}
+		var got bytes.Buffer
+		if json.Compact(&got, raw) == nil && got.Len() > len("{}") && !bytes.Equal(got.Bytes(), want.Bytes()) {
+			return true
+		}
+		remark = remark[len(raw):]
+	}
 }

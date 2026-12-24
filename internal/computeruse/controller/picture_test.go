@@ -44,12 +44,14 @@ func TestPictureIsRecordedOnlyWhenItArrives(t *testing.T) {
 }
 
 func TestRunnerReportsAMissingPicture(t *testing.T) {
-	srv := scriptModelServer(t, []string{actionJSON(`{"action":"done","summary":"opened"}`)})
+	srv := scriptModelServer(t, []string{actionJSON(`{"action":"press_key","key":"return"}`), actionJSON(`{"action":"done","summary":"opened"}`)})
 	d, o := newTestRunnerOp(t, srv.URL, true)
 	d.current = o
 	ds := &fakeDesktopDriver{snaps: []cu.WindowSnapshot{{Title: "Safari", PictureProblem: cu.PictureConsent}}}
-	status, _, _ := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
-	require.Equal(t, "verified", status)
+	status, summary, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
+	require.Equal(t, unconfirmed, status)
+	require.Equal(t, "opened", summary)
+	require.False(t, verified, "nobody saw it")
 	require.Equal(t, cu.PictureConsent, o.blind)
 	require.Equal(t, cu.PictureConsent, d.view.PictureProblem)
 	require.Zero(t, o.images)

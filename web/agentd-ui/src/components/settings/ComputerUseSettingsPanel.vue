@@ -107,8 +107,25 @@
           </label>
           <p class="text-xs text-muted-foreground">
             Both options send the goal, window title, recent actions and visible control
-            labels, values and short display readouts to your Decisions endpoint. Only Vision receives screenshots.
-            Active mode takes precedence over comparison mode.
+            labels, values and short display readouts to your Decisions endpoint. It receives screenshots only
+            if you choose so below. Active mode takes precedence over comparison mode.
+          </p>
+          <label class="flex items-center gap-2">
+            What Decisions sees
+            <select
+              v-model="form.decisionsView"
+              class="rounded border bg-background px-2 py-1"
+              :disabled="!form.decisionsFirst && !form.decisionsShadow"
+            >
+              <option value="">Text only</option>
+              <option value="screenshot">Text and the current screenshot</option>
+              <option value="video">Text and a recording of the last 4 screens</option>
+            </select>
+          </label>
+          <p class="text-xs text-muted-foreground">
+            Screenshots and recordings show everything in the app's window and go to your Decisions
+            endpoint. OpenAI's own Decisions service gets text only. A screenshot suits small text, because
+            some models shrink recordings.
           </p>
         </div>
 
@@ -164,6 +181,7 @@ interface ComputerUseSettings {
   allowSelf: boolean;
   decisionsFirst: boolean;
   decisionsShadow: boolean;
+  decisionsView: "" | "screenshot" | "video";
   dryRun: boolean;
 }
 

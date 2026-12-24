@@ -83,22 +83,66 @@ fi
 plutil -lint "$contents/Info.plist"
 cp "$chrome" "$contents/Resources/"
 # Bundle the unmodified, signed CuaDriver.app for embedded mode (inherits Manifold's TCC grants).
+# The app refuses any other driver when a task starts, so check it here against
+# the same pinned values.
+driver_pin() {
+  sed -n "s/^[[:space:]]*$1[[:space:]]*= \"\(.*\)\"$/\1/p" internal/computeruse/config.go
+}
+driver_sha="$(driver_pin PinnedReleaseDriverSHA256)"
+driver_team="$(driver_pin PinnedReleaseDriverTeamID)"
+[[ "$driver_sha" =~ ^[0-9a-f]{64}$ && -n "$driver_team" ]] || {
+  echo "error: could not read the pinned driver values from internal/computeruse/config.go" >&2
+  exit 1
+}
+check_driver() {
+  local binary="$1/Contents/MacOS/cua-driver" sha details
+  [[ -f "$binary" && ! -L "$binary" ]] || {
+    echo "$1 has no cua-driver binary" >&2
+    return 1
+  }
+  sha="$(shasum -a 256 "$binary" | cut -d ' ' -f 1)"
+  [[ "$sha" == "$driver_sha" ]] || {
+    echo "$1 is not the pinned driver (SHA-256 $sha, want $driver_sha)" >&2
+    return 1
+  }
+  codesign --verify --strict "$1" || return 1
+  details="$(codesign -dv "$1" 2>&1)" || return 1
+  grep -qx "TeamIdentifier=$driver_team" <<<"$details" || {
+    echo "$1 is not signed by team $driver_team" >&2
+    return 1
+  }
+}
 cua_driver_app="${MANIFOLD_CUA_DRIVER_APP:-}"
-if [[ -z "$cua_driver_app" ]]; then
+if [[ -n "$cua_driver_app" ]]; then
+  check_driver "$cua_driver_app" || {
+    echo "error: MANIFOLD_CUA_DRIVER_APP cannot be bundled" >&2
+    exit 1
+  }
+else
+  rejected=
   for candidate in \
     ".cua-driver/CuaDriver.app" \
     "/Applications/CuaDriver.app" \
     "dist/desktop-pilot/Manifold Refactor.app/Contents/Helpers/CuaDriver.app"; do
-    if [[ -d "$candidate" ]]; then
+    [[ -d "$candidate" ]] || continue
+    if check_driver "$candidate"; then
       cua_driver_app="$candidate"
       break
     fi
+    rejected=1
   done
+  if [[ -z "$cua_driver_app" && -n "$rejected" ]]; then
+    echo "error: no usable CuaDriver.app; stage the pinned release at .cua-driver/CuaDriver.app" >&2
+    exit 1
+  fi
 fi
-if [[ -n "$cua_driver_app" && -d "$cua_driver_app" ]]; then
+if [[ -n "$cua_driver_app" ]]; then
   mkdir -p "$contents/Helpers"
   ditto "$cua_driver_app" "$contents/Helpers/CuaDriver.app"
   echo "Bundled embedded CuaDriver.app from $cua_driver_app"
+elif [[ "${MANIFOLD_REQUIRE_CUA_DRIVER:-}" == 1 ]]; then
+  echo "error: CuaDriver.app not found; a release needs it at .cua-driver/CuaDriver.app" >&2
+  exit 1
 else
   echo "warning: CuaDriver.app not found; building without embedded computer-use driver" >&2
 fi

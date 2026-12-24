@@ -187,11 +187,21 @@ func desktopResult(s controller.Status, prior bool) map[string]any {
 		"status":               s.Phase,
 		"summary":              s.Case,
 		"steps":                s.Step,
+		"actions_sent":         s.Actions,
 		"vision_calls":         s.Plans,
 		"images":               s.Images,
 		"submission_attempted": len(s.DispatchedEffects) > 0,
 		"dispatched_effects":   s.DispatchedEffects,
-		"retry":                len(s.DispatchedEffects) == 0 && !s.Verified && s.Phase != "denied" && s.Phase != "stopped" && s.Phase != "needs permission",
+		"retry":                len(s.DispatchedEffects) == 0 && !s.Verified && s.Phase != "denied" && s.Phase != "stopped" && s.Phase != "needs permission" && s.Phase != "unverified" && s.Phase != "previewed",
+	}
+	switch s.Phase {
+	case "unverified":
+		result["instruction"] = "The task may be complete, but no picture of the app confirmed it. Tell the user so. Do not report it as verified and do not repeat it."
+		if s.Actions == 0 {
+			result["instruction"] = "No action was sent to the app, so nothing in it was opened, entered or changed by this task, whatever the summary claims. At most the summary describes what the app already showed. Tell the user so and do not present it as work done."
+		}
+	case "previewed":
+		result["instruction"] = "Dry run is on, so the actions were only shown and nothing in the app changed. Tell the user so."
 	}
 	if s.PictureProblem != "" {
 		result["picture_problem"] = "The last look at the app came without a picture, so nothing in it was confirmed by sight. The user can take a test picture in Manifold under Settings, Reach."
@@ -202,6 +212,7 @@ func desktopResult(s controller.Status, prior bool) map[string]any {
 		result["previous_verified"] = s.Verified
 		result["verified"] = false
 		result["steps"] = 0
+		result["actions_sent"] = 0
 		result["vision_calls"], result["images"] = 0, 0
 	}
 	return result

@@ -22,7 +22,9 @@ type Settings struct {
 	AllowSelf       bool `json:"allowSelf"`
 	DecisionsFirst  bool `json:"decisionsFirst"`
 	DecisionsShadow bool `json:"decisionsShadow"`
-	DryRun          bool `json:"dryRun"`
+	// DecisionsView is what the selector sees besides text: "", "screenshot" or "video".
+	DecisionsView string `json:"decisionsView"`
+	DryRun        bool   `json:"dryRun"`
 }
 
 // SettingsState pairs saved preferences with current runtime state for the Settings UI.
@@ -37,6 +39,9 @@ type SettingsState struct {
 func ValidateSettings(s Settings) error {
 	if s.Foreground && s.VirtualDisplay {
 		return ErrConflictingFlags
+	}
+	if !validView(s.DecisionsView) {
+		return fmt.Errorf("unknown decisions view %q", s.DecisionsView)
 	}
 	return nil
 }

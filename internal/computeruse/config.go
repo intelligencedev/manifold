@@ -91,6 +91,35 @@ func DecisionsShadowMode() bool {
 	return os.Getenv(EnvComputerUseDecisionsShadow) == "1"
 }
 
+// EnvComputerUseDecisionsView sets what the desktop selector sees besides text.
+const EnvComputerUseDecisionsView = "MANIFOLD_COMPUTER_USE_DECISIONS_VIEW"
+
+// What the desktop selector can see. Both send window screenshots to the
+// Decisions endpoint, so neither is on by default.
+const (
+	ViewScreenshot = "screenshot"
+	ViewVideo      = "video"
+)
+
+var runtimeDecisionsView atomic.Pointer[string]
+
+// DecisionsView reports what the desktop selector sees besides text in new
+// operations: ViewScreenshot, ViewVideo or, with "", nothing.
+func DecisionsView() string {
+	view := os.Getenv(EnvComputerUseDecisionsView)
+	if p := runtimeDecisionsView.Load(); p != nil {
+		view = *p
+	}
+	if !validView(view) {
+		return ""
+	}
+	return view
+}
+
+func validView(view string) bool {
+	return view == "" || view == ViewScreenshot || view == ViewVideo
+}
+
 var (
 	runtimeForeground     atomic.Pointer[bool]
 	runtimeVirtualDisplay atomic.Pointer[bool]
@@ -155,6 +184,7 @@ func ApplyRuntimeFlags(s Settings) {
 	runtimeAllowSelf.Store(&self)
 	runtimeDecisionsFirst.Store(&s.DecisionsFirst)
 	runtimeDecisionsShadow.Store(&s.DecisionsShadow)
+	runtimeDecisionsView.Store(&s.DecisionsView)
 	runtimeDryRun.Store(&dry)
 }
 
@@ -165,6 +195,7 @@ func ResetRuntimeFlags() {
 	runtimeAllowSelf.Store(nil)
 	runtimeDecisionsFirst.Store(nil)
 	runtimeDecisionsShadow.Store(nil)
+	runtimeDecisionsView.Store(nil)
 	runtimeDryRun.Store(nil)
 }
 

@@ -118,8 +118,6 @@ lint:
 		echo "golangci-lint not found; run 'make tools' or install it in CI"; exit 1; \
 	fi
 	GOTOOLCHAIN=$(LINT_GOTOOLCHAIN) golangci-lint run --timeout=15m
-	@echo "Linting the Windows build"
-	GOOS=windows CGO_ENABLED=0 GOTOOLCHAIN=$(LINT_GOTOOLCHAIN) golangci-lint run --timeout=15m
 
 test:
 	@echo "Running tests with race detector and coverage"

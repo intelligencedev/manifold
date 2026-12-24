@@ -49,13 +49,13 @@ func (r *playgroundAgentRunner) ValidateAgent(ctx context.Context, ownerID int64
 	return nil
 }
 
-func (r *playgroundAgentRunner) RunTask(ctx context.Context, task worker.Task, renderedPrompt string) (provider.Response, error) {
+func (r *playgroundAgentRunner) RunTask(ctx context.Context, task worker.Task, prompt worker.Prompt) (provider.Response, error) {
 	execution := experiment.NormalizeExecution(task.Execution)
 	if execution == nil {
 		if r == nil || r.fallback == nil {
 			return provider.Response{}, playground.ErrAgentRunnerUnavailable
 		}
-		return r.fallback.RunTask(ctx, task, renderedPrompt)
+		return r.fallback.RunTask(ctx, task, prompt)
 	}
 
 	ownerID := systemUserID
@@ -97,14 +97,15 @@ func (r *playgroundAgentRunner) RunTask(ctx context.Context, task worker.Task, r
 	_ = timeout
 	defer cancel()
 
+	runCtx, tokens := provider.MeterTokens(runCtx)
 	started := time.Now()
-	output, err := build.Engine.Run(runCtx, renderedPrompt, nil)
+	output, err := build.Engine.Run(runCtx, prompt.String(), nil)
 	if err != nil {
 		return provider.Response{}, err
 	}
 	return provider.Response{
 		Output:       output,
-		Tokens:       len(output) / 4,
+		Tokens:       tokens(),
 		Latency:      time.Since(started),
 		ProviderName: "agent:" + execution.AgentName,
 		Model:        build.Engine.Model,

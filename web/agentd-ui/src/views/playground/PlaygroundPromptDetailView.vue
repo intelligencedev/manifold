@@ -34,6 +34,7 @@
         </div>
       </div>
 
+      <AppButton v-if="versions.length" size="sm" :pressed="comparing" @click="comparing=!comparing">{{comparing?"Edit prompt":"Compare versions"}}</AppButton>
       <AppButton
         size="sm"
         :aria-expanded="panelOpen"
@@ -48,8 +49,18 @@
       </button>
     </header>
 
+    <section v-if="comparing && versions.length" class="grid min-h-0 flex-1 grid-cols-2 gap-4 overflow-auto">
+      <div v-for="(id,i) in compared" :key="i" class="min-w-0">
+        <select v-model="compared[i]" :aria-label="i?'Right version':'Left version'" class="mb-3 w-full rounded border border-border bg-surface p-2 text-sm">
+          <option value="">Current draft</option>
+          <option v-for="v in versions" :key="v.id" :value="v.id">{{v.semver || v.id}} · {{formatDate(v.createdAt)}}</option>
+        </select>
+        <pre class="whitespace-pre-wrap break-words rounded border border-border p-3 text-sm">{{versions.find(v=>v.id===id)?.template ?? versionForm.template}}</pre>
+      </div>
+    </section>
     <!-- Two-column workspace: editor left, versions right -->
     <div
+      v-else
       class="grid min-h-0 flex-1 gap-3 overflow-hidden"
       :class="panelOpen ? 'grid-cols-[minmax(0,1fr)_280px]' : 'grid-cols-1'"
     >
@@ -184,6 +195,8 @@ const prompt = ref<Prompt | null>(null);
 const versions = ref<PromptVersion[]>(
   store.promptVersions[promptId.value] ?? [],
 );
+const comparing = ref(false);
+const compared = ref(["",""]);
 const versionsLoading = ref(false);
 const createMessage = ref("");
 const versionForm = reactive({
@@ -206,6 +219,7 @@ async function refreshVersions(id: string) {
   versions.value = store.promptVersions[id] ?? [];
   versionsLoading.value = false;
   ensureVersionSelection();
+  compared.value = [versions.value[1]?.id ?? "", versions.value[0]?.id ?? ""];
   prefillFromLatest();
 }
 

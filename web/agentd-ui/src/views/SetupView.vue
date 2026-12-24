@@ -92,6 +92,14 @@
     </section>
     <form v-else class="space-y-5" @submit.prevent="submit">
       <fieldset class="space-y-5" :disabled="busy">
+        <Connections @choose="connection => {
+          form.provider = connection.provider;
+          form.baseUrl = connection.address;
+          form.apiKey = '';
+          useLegacyKey = false;
+          keyName = connection.key;
+          keepKey = false;
+        }" />
         <div class="space-y-1">
           <label
             for="provider"
@@ -179,11 +187,15 @@
             class="font-mono text-[11px] uppercase tracking-[0.12em] text-faint-foreground"
             >API key</label
           >
+          <label v-if="canKeep && !keyName" class="flex gap-2 text-sm">
+            <input v-model="keepKey" type="checkbox" /> Reuse the current key for this endpoint
+          </label>
+          <p v-if="keyName" class="text-sm">Using {{ keyName }} <button type="button" @click="keyName = ''">Change key</button></p>
           <input
             id="api-key"
             v-model="form.apiKey"
-            :required="selected.auth === 'key' && !useLegacyKey"
-            :disabled="useLegacyKey"
+            :required="selected.auth === 'key' && !useLegacyKey && !stored"
+            :disabled="useLegacyKey || stored"
             type="password"
             autocomplete="off"
             :placeholder="
@@ -352,6 +364,7 @@
 </template>
 
 <script setup lang="ts">
+import Connections from "@/components/settings/Connections.vue";
 import {
   computed,
   onBeforeUnmount,
@@ -411,9 +424,19 @@ const selected = computed(
 const isAccountProvider = computed(() => selected.value.auth === "oauth");
 const previous = ref<{ provider: string; model: string; endpoint: string }>();
 const useLegacyKey = ref(false);
+const keyName = ref("");
+const keepKey = ref(false);
+const active = ref<{provider:string;endpoint:string}>();
+const canKeep = computed(() => active.value?.provider === form.provider &&
+  active.value.endpoint === form.baseUrl && !isAccountProvider.value);
+const stored = computed(() => !!keyName.value || (canKeep.value && keepKey.value));
+watch(() => [form.provider, form.baseUrl], () => {
+  keyName.value = "";
+  keepKey.value = false;
+}, {flush:"sync"});
 const canReuse = computed(
   () =>
-    !form.apiKey &&
+    !stored.value && !form.apiKey &&
     !isAccountProvider.value &&
     previous.value?.provider === form.provider &&
     previous.value.model === form.model &&
@@ -430,7 +453,7 @@ watch(
 // disabled text button otherwise looks like a link that does nothing.
 const needsKeyToList = computed(
   () =>
-    selected.value.auth === "key" && !useLegacyKey.value && !form.apiKey.trim(),
+    selected.value.auth === "key" && !stored.value && !useLegacyKey.value && !form.apiKey.trim(),
 );
 // Verify and save is disabled until the form can be checked. Say why, since a
 // disabled button otherwise looks like it does nothing when clicked.
@@ -442,7 +465,7 @@ const submitHint = computed(() => {
     return "Sign in with your account to verify and save.";
   if (
     selected.value.auth === "key" &&
-    !useLegacyKey.value &&
+    !useLegacyKey.value && !stored.value &&
     !form.apiKey.trim()
   )
     return "Enter the API key to verify and save. For a local server without a key, choose llama.cpp or Local as the provider.";
@@ -455,7 +478,7 @@ const canCheck = computed(
   () =>
     !busy.value &&
     (selected.value.baseURL || form.baseUrl.trim()) &&
-    (useLegacyKey.value ||
+    (stored.value || useLegacyKey.value ||
       selected.value.auth === "optional" ||
       (isAccountProvider.value ? oauthIdentity.value : form.apiKey.trim())),
 );
@@ -486,6 +509,8 @@ watch(
     form.apiKey,
     oauthIdentity.value,
     useLegacyKey.value,
+    keyName.value,
+    keepKey.value,
   ],
   () => {
     models.value = [];
@@ -521,6 +546,10 @@ async function loadStatus() {
     if (status.provider) form.provider = status.provider;
     form.model = status.model || selected.value.model;
     form.baseUrl = status.endpoint ?? "";
+    if (phase === "ready" && !status.legacyKey && status.endpoint) {
+      active.value = {provider: form.provider, endpoint: status.endpoint};
+      keepKey.value = selected.value.auth === "key";
+    }
     previous.value =
       status.legacyKey && status.endpoint && status.model
         ? {
@@ -547,7 +576,8 @@ function cancelCheck() {
 function draft(): SetupCompleteRequest {
   return {
     provider: form.provider,
-    apiKey: form.apiKey.trim(),
+    apiKey: stored.value ? "" : form.apiKey.trim(),
+    ...(keyName.value ? { keyName: keyName.value } : stored.value ? { keepKey: true } : {}),
     ...(canReuse.value && useLegacyKey.value ? { useLegacyKey: true } : {}),
     model: form.model.trim(),
     baseUrl: form.baseUrl.trim() || undefined,

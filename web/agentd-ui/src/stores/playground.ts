@@ -35,6 +35,10 @@ export interface PromptVersionForm {
   guardrails?: string;
 }
 
+function isActiveRun(run: Run) {
+  return run.status === "pending" || run.status === "running";
+}
+
 export const usePlaygroundStore = defineStore("playground", () => {
   const prompts = ref<Prompt[]>([]);
   const promptsLoading = ref(false);
@@ -200,7 +204,26 @@ export const usePlaygroundStore = defineStore("playground", () => {
     try {
       const runs = await listExperimentRuns(experimentId);
       if (runReads.get(experimentId) !== read) return;
+      const active = new Set(
+        (runsByExperiment.value[experimentId] ?? [])
+          .filter(isActiveRun)
+          .map((run) => run.id),
+      );
       runsByExperiment.value[experimentId] = runs;
+      // Results arrive while a run executes, so reread any already loaded.
+      await Promise.all(
+        runs
+          .filter((run) => isActiveRun(run) || active.has(run.id))
+          .filter((run) => runResultsByRun.value[run.id])
+          .map(async (run) => {
+            try {
+              runResultsByRun.value[run.id] = await listRunResults(run.id);
+            } catch {
+              // The next poll or Refresh results tries again.
+            }
+          }),
+      );
+      if (runReads.get(experimentId) !== read) return;
       scheduleRunPolling(experimentId);
     } catch {
       if (runReads.get(experimentId) === read)
@@ -228,9 +251,7 @@ export const usePlaygroundStore = defineStore("playground", () => {
       return true;
     }
     const runs = runsByExperiment.value[experimentId] ?? [];
-    return runs.some(
-      (run) => run.status === "pending" || run.status === "running",
-    );
+    return runs.some(isActiveRun);
   }
 
   async function ensureRunResults(runId: string) {
@@ -256,9 +277,7 @@ export const usePlaygroundStore = defineStore("playground", () => {
 
   function scheduleRunPolling(experimentId: string) {
     const runs = runsByExperiment.value[experimentId] ?? [];
-    const hasActive = runs.some(
-      (run) => run.status === "pending" || run.status === "running",
-    );
+    const hasActive = runs.some(isActiveRun);
     if (hasActive) {
       clearRunPolling(experimentId);
       const handle = setTimeout(async () => {

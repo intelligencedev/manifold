@@ -9,6 +9,9 @@ export interface RunExportRecord {
   expected: unknown;
   renderedPrompt: string;
   output: string;
+  scores: Record<string, number>;
+  reason: string;
+  error: string;
 }
 
 export interface RunExportReport {
@@ -52,6 +55,9 @@ export function buildRunExportReport(
         expected,
         renderedPrompt: result.rendered ?? "",
         output: result.output ?? "",
+        scores: { ...result.scores },
+        reason: result.reason ?? "",
+        error: result.error ?? "",
       };
     }),
   };
@@ -102,6 +108,9 @@ function serializeCSV(rows: RunExportRecord[]): string {
     "expected",
     "renderedPrompt",
     "output",
+    "scores",
+    "reason",
+    "error",
   ];
   const lines = [
     headers.join(","),

@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"manifold/internal/agentd/runindex"
 	"manifold/internal/durable"
 	"manifold/internal/persistence"
 	"manifold/internal/pulse"
@@ -82,7 +83,7 @@ func (a *app) enqueuePulseTaskRun(ctx context.Context, room persistence.PulseRoo
 	if err != nil {
 		return persistence.PulseTask{}, err
 	}
-	if !latestRoom.Enabled || !latest.Enabled {
+	if !latestRoom.Enabled || (!latest.Enabled && run.reason != pulseRunReasonManual) {
 		return latest, errors.New("pulse task is disabled")
 	}
 	// Re-read schedule and authority under the claim. A paused or edited
@@ -167,6 +168,7 @@ func (a *app) spawnPulseRunTask(ctx context.Context, run pulseRunEnvelope, room 
 			"reason":       run.reason,
 			"requested_at": run.now.Format(time.RFC3339Nano),
 		},
+		Headers:        map[string]any{runindex.TitleHeader: task.Title},
 		IdempotencyKey: pulseRunIdempotencyKey(run.reason, run.roomID, run.routeTarget, task, run.now),
 		RetryPolicy:    durable.RetryPolicy{MaxAttempts: 1},
 	})
@@ -286,7 +288,7 @@ func (a *app) runDurablePulseTask(ctx context.Context, params map[string]any) (m
 		}
 		return nil, errors.New("Pulse run no longer owns this task")
 	}
-	if !room.Enabled || !task.Enabled || strings.TrimSpace(room.ProjectID) != run.projectID {
+	if !room.Enabled || (!task.Enabled && run.reason != pulseRunReasonManual) || strings.TrimSpace(room.ProjectID) != run.projectID {
 		return nil, errors.New("Pulse schedule paused or project changed before execution")
 	}
 	now := time.Now().UTC()
@@ -391,11 +393,6 @@ func recordDurablePulseFinished(ctx context.Context, run durablePulseRunParams, 
 }
 
 func (a *app) completeDurablePulseRun(ctx context.Context, durableTaskID string, run durablePulseRunParams, result string, runErr error) error {
-	if runErr != nil {
-		if err := a.recordPulseRunFailure(ctx, durableTaskID, run, runErr); err != nil {
-			return fmt.Errorf("record pulse failure in chat: %w", err)
-		}
-	}
 	completion := persistence.RoomPulseCompletion{
 		RoomID:        run.roomID,
 		RouteTarget:   run.routeTarget,
@@ -408,23 +405,6 @@ func (a *app) completeDurablePulseRun(ctx context.Context, durableTaskID string,
 		completion.Error = runErr.Error()
 	}
 	return a.pulseRuntime.store.CompleteRoomPulse(ctx, completion)
-}
-
-func (a *app) recordPulseRunFailure(ctx context.Context, durableTaskID string, run durablePulseRunParams, runErr error) error {
-	if _, err := ensurePulseChatSession(ctx, a.chatStore, run.roomID, pulseAgentSessionID()); err != nil {
-		return err
-	}
-	title := run.taskID
-	if task, err := a.pulseTaskInRoute(ctx, run.roomID, run.routeTarget, run.taskID); err == nil {
-		title = task.Title
-	}
-	content := fmt.Sprintf("**Pulse run failed: %s**\n\n%s", title, runErr.Error())
-	return a.chatStore.AppendMessagesOnce(ctx, nil, pulseAgentSessionID(), []persistence.ChatMessage{{
-		ID:        "pulse-failure-" + durableTaskID,
-		Role:      "assistant",
-		Content:   content,
-		CreatedAt: time.Now().UTC(),
-	}}, previewSnippet(content), "")
 }
 
 // beginPulseEffect records intent before leaving the local store. A reclaimed

@@ -136,6 +136,7 @@ type SnapshotOpts struct {
 
 // WindowSnapshot holds one redacted observation of a target window.
 type WindowSnapshot struct {
+	Elements         []Element `json:"-"`
 	Target           Target
 	Title            string
 	SnapshotID       string
@@ -152,6 +153,8 @@ type WindowSnapshot struct {
 	DegradedReason   string
 	RedactedCount    int
 	Windows          []WindowInfo
+	// PictureProblem says why a requested screenshot is missing.
+	PictureProblem string
 }
 
 // ActionRequest represents one validated driver-level desktop action.
@@ -239,7 +242,9 @@ func NewDriverSession(caller DriverCaller) *DriverSession {
 // stdio MCP pipes bound to the exclusive desktop lease. When bundled inside
 // Manifold.app/Contents/Helpers/cua-driver, it runs with --direct --embedded so
 // macOS TCC grants attach to Manifold.app directly without a separate app.
-func OpenDriver(ctx context.Context, sup *procsup.Supervisor, l Lease, check func(uint64) error, onQuarantine func(string)) (*DriverSession, error) {
+// captureConsent is set for the test picture during setup, and for tasks once
+// that picture arrived, so the system never asks in the middle of a task.
+func OpenDriver(ctx context.Context, sup *procsup.Supervisor, l Lease, check func(uint64) error, onQuarantine func(string), captureConsent bool) (*DriverSession, error) {
 	cfg, embedded := ResolveDriverConfig()
 	args := []string{"mcp"}
 	if embedded {
@@ -250,6 +255,8 @@ func OpenDriver(ctx context.Context, sup *procsup.Supervisor, l Lease, check fun
 		LeaseCheck:    check,
 		LeaseEpoch:    l.Epoch,
 		OnQuarantine:  onQuarantine,
+		// Only the embedded driver acts for Manifold.
+		CaptureConsent: captureConsent && embedded,
 	})
 	if err != nil {
 		return nil, err
@@ -381,7 +388,7 @@ func (s *DriverSession) ListWindows(ctx context.Context, pid int) ([]WindowInfo,
 
 // pickWindow prefers an on-current-space visible window with highest Z index,
 // falling back to any visible window, then any window with positive bounds.
-func pickWindow(ws []WindowInfo) (WindowInfo, bool) {
+func pickWindow(ws []WindowInfo, preferTitled bool) (WindowInfo, bool) {
 	var best WindowInfo
 	bestRank := -1
 	for _, w := range ws {
@@ -400,7 +407,11 @@ func pickWindow(ws []WindowInfo) (WindowInfo, bool) {
 			bestRank = rank
 			continue
 		}
-		if rank == bestRank && w.Z != nil && (best.Z == nil || *w.Z > *best.Z) {
+		// Safari also lists untitled auxiliary surfaces without stacking data.
+		// Preserve the driver's order among equally ranked browser windows.
+		betterZ := w.Z != nil && (best.Z == nil || *w.Z > *best.Z)
+		titled := preferTitled && w.Z == nil && best.Z == nil && best.Title == "" && w.Title != ""
+		if rank == bestRank && (betterZ || titled) {
 			best = w
 		}
 	}
@@ -453,7 +464,7 @@ func (s *DriverSession) BindApp(ctx context.Context, bundle string) (Target, err
 			if _, err := s.callStructured(ctx, "launch_app", map[string]any{"bundle_id": bundle}, nil); err != nil {
 				return t, err
 			}
-		} else if w, ok := pickWindow(ws); ok {
+		} else if w, ok := pickWindow(ws, bundle == "com.apple.Safari"); ok {
 			t.Window = w.ID
 			if s.foreground {
 				_ = s.BringToFront(ctx, t)
@@ -584,6 +595,11 @@ func (s *DriverSession) Snapshot(ctx context.Context, t Target, opts SnapshotOpt
 	maxElems := opts.MaxElements
 	if maxElems <= 0 {
 		maxElems = DefaultMaxElements
+		// WebKit's depth-first walk counts containers even when the driver
+		// omits them from the returned elements. Keep the wall clock bound.
+		if t.Bundle == "com.apple.Safari" && opts.Query == "" {
+			maxElems = 2500
+		}
 	}
 	maxDim := opts.MaxDimension
 	if maxDim <= 0 {
@@ -623,6 +639,10 @@ func (s *DriverSession) Snapshot(ctx context.Context, t Target, opts SnapshotOpt
 		TruncationReason string       `json:"truncation_reason"`
 		Degraded         bool         `json:"degraded"`
 		DegradedReason   string       `json:"degraded_reason"`
+		ScreenshotError  struct {
+			Code   string `json:"code"`
+			Reason string `json:"reason"`
+		} `json:"screenshot_error"`
 	}
 	parts, err := s.callStructured(ctx, "get_window_state", args, &st)
 	if err != nil {
@@ -640,10 +660,14 @@ func (s *DriverSession) Snapshot(ctx context.Context, t Target, opts SnapshotOpt
 	}
 
 	secureIndices := map[int]bool{}
+	excluded := map[string]bool{}
 	var allElems []Element
 	allElems = append(allElems, st.Elements...)
 	allElems = append(allElems, st.Observations...)
 	for _, el := range allElems {
+		if (el.Hidden || IsSecureElement(el)) && el.Token != "" {
+			excluded[el.Token] = true
+		}
 		if IsSecureElement(el) && el.Index != nil {
 			secureIndices[*el.Index] = true
 		}
@@ -667,6 +691,12 @@ func (s *DriverSession) Snapshot(ctx context.Context, t Target, opts SnapshotOpt
 		Windows:          ws,
 	}
 
+	// The same node may appear in both elements and observations.
+	for _, el := range allElems {
+		if !el.Hidden && !IsSecureElement(el) && !excluded[el.Token] && (el.Index == nil || !secureIndices[*el.Index]) {
+			snap.Elements = append(snap.Elements, el)
+		}
+	}
 	if opts.IncludeScreenshot {
 		for _, p := range parts {
 			if p.Type == "image" && p.MimeType == "image/png" && p.Data != "" {
@@ -697,6 +727,9 @@ func (s *DriverSession) Snapshot(ctx context.Context, t Target, opts SnapshotOpt
 				break
 			}
 		}
+		if len(snap.PNG) == 0 {
+			snap.PictureProblem = pictureProblem(st.ScreenshotError.Code + " " + st.ScreenshotError.Reason)
+		}
 	}
 	return snap, nil
 }
@@ -719,6 +752,44 @@ func redactMarkdownSecureLines(md string, secureIndices map[int]bool) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Why a picture did not arrive.
+const (
+	// PictureConsent means the system has not asked about direct capture yet.
+	PictureConsent = "consent"
+	// PictureFailed means the capture failed for another reason.
+	PictureFailed = "failed"
+)
+
+func pictureProblem(reason string) string {
+	if strings.Contains(reason, "direct_capture_consent_required") {
+		return PictureConsent
+	}
+	return PictureFailed
+}
+
+// TestPicture captures the main display once, checks that a picture came back
+// and drops it.
+func (s *DriverSession) TestPicture(ctx context.Context) error {
+	parts, err := s.callStructured(ctx, "get_desktop_state", map[string]any{"max_image_dimension": 640}, nil)
+	if err != nil {
+		return err
+	}
+	for _, p := range parts {
+		if p.Type != "image" {
+			continue
+		}
+		data, err := base64.StdEncoding.DecodeString(p.Data)
+		if err != nil {
+			return fmt.Errorf("computeruse: invalid test picture: %w", err)
+		}
+		if _, err := png.DecodeConfig(bytes.NewReader(data)); err != nil {
+			return fmt.Errorf("computeruse: invalid test picture: %w", err)
+		}
+		return nil
+	}
+	return errors.New("computeruse: no test picture came back")
 }
 
 // Zoom captures a cropped high-detail image of a window region in screenshot pixel coordinates.

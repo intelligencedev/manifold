@@ -60,13 +60,13 @@
           class="flex items-center gap-2 flex-wrap"
         >
           <span v-if="usesSettingsForm && hasDraftChanges" class="text-xs font-medium text-warning">Unsaved changes</span>
-          <span v-if="agentdSaveError" role="alert" class="text-xs text-danger-foreground">{{
+          <span v-if="agentdSaveError" role="alert" class="text-xs font-medium text-danger">{{
             agentdSaveError
           }}</span>
           <span
             v-else-if="agentdSuccess"
             role="status"
-            class="text-xs text-accent-foreground"
+            class="text-xs font-medium text-success"
             >{{ agentdSuccess }}</span
           >
           <button
@@ -205,6 +205,7 @@
           @section="activeSection = $event"
           @disconnected="primaryDisconnected"
         />
+        <Connections v-if="appHost === 'desktop'" :secrets="namedSecrets" />
         <ContextWindows
           :value="agentdSettings.serverConfig?.models"
           :saving="agentdSaving"
@@ -1762,6 +1763,7 @@
 </template>
 
 <script setup lang="ts">
+import Connections from "@/components/settings/Connections.vue";
 import { computed, nextTick, onMounted, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -2387,6 +2389,7 @@ const sectionDescriptions: Record<SectionKey, string> = {
   web: "Search service integration exposed to tools/UI.",
   databases: "Primary, search, vector, and graph database connection settings.",
   runtime: "Harness, tokenization, evaluation, and agent-runtime controls.",
+  computerUse: "Manage desktop control, macOS permissions and screen capture.",
   browser: "Manage Chrome, isolated browsing and Safari for your chats.",
   decisions: "Default endpoint, model and API key for decision requests.",
   integrations: "Messaging and speech configuration.",

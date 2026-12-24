@@ -62,7 +62,7 @@ func (a *app) init(ctx context.Context, cfg *config.Config, startup appStartupDe
 	if err := a.initChatMemory(cfg, startup.mgr, startup.summaryLLM, startup.summaryModel); err != nil {
 		return err
 	}
-	if err := a.initPlaygroundServices(cfg, startup.mgr, startup.llm); err != nil {
+	if err := a.initPlaygroundServices(ctx, cfg, startup.mgr, startup.llm); err != nil {
 		return err
 	}
 	a.initProjectServices(cfg)

@@ -3,9 +3,24 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { ComputerUse } from "@/lib/native";
 import AppButton from "@/components/ui/AppButton.vue";
 
-const props = defineProps<{ chat: string }>();
+const props = defineProps<{
+  chat: string;
+  dock?: HTMLElement;
+  allowed?: boolean;
+}>();
 const panel = ref<HTMLDialogElement>();
 const state = ref<Awaited<ReturnType<typeof ComputerUse.Status>>>();
+const dismissed = ref<string>();
+const problem = computed(() => {
+  const status = state.value;
+  if (!status || (!status.Active && dismissed.value === status.Operation))
+    return "";
+  if (status.Phase === "needs permission")
+    return "macOS denied control of this app.";
+  return status.PictureProblem
+    ? "Could not see the app. Check screen access and test capture."
+    : "";
+});
 const error = ref("");
 const busy = ref(false);
 const request = ref("");
@@ -42,12 +57,7 @@ function startDesktop() {
   const text = request.value.trim();
   if (!text || busy.value) return;
   void act(() =>
-    ComputerUse.StartDesktop(
-      props.chat,
-      text,
-      state.value?.Vision ?? "",
-      true,
-    ),
+    ComputerUse.StartDesktop(props.chat, text, state.value?.Vision ?? "", true),
   );
 }
 
@@ -74,17 +84,13 @@ async function refresh() {
     state.value = result;
     now.value = Date.now();
     if (!result?.Enabled) return;
-    if (
-      result.Active &&
-      result.Phase === "waiting" &&
-      result.Chat === props.chat &&
-      !panel.value?.open
-    ) {
-      panel.value?.showModal();
+    if (result.Active && result.Chat === props.chat && panel.value?.open) {
+      panel.value.close();
     }
   } catch {
     if (state.value) {
-      error.value = "Status unavailable. Use Stop desktop task in the menu bar.";
+      error.value =
+        "Status unavailable. Use Stop desktop task in the menu bar.";
     }
   }
   if (!disposed && ticket === generation && state.value?.Enabled) {
@@ -135,6 +141,94 @@ onUnmounted(() => {
     <AppButton size="xs" @click="open">{{
       state.Active ? "Desktop · " + state.Phase : "Desktop"
     }}</AppButton>
+    <Teleport :to="dock || 'body'" :disabled="!dock">
+      <section
+        v-if="state.Chat === chat && (state.Active || problem)"
+        class="max-h-[35vh] overflow-auto rounded border border-border bg-surface p-3 text-sm"
+        aria-label="Desktop task"
+      >
+        <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
+        <div
+          v-if="problem"
+          class="flex flex-wrap items-center gap-2"
+          role="status"
+        >
+          <span>{{ problem }}</span>
+          <RouterLink
+            class="underline"
+            :to="{ name: 'settings', query: { section: 'computerUse' } }"
+            >Computer Use settings</RouterLink
+          >
+          <AppButton
+            v-if="!state.Active"
+            size="xs"
+            @click="dismissed = state.Operation"
+            >Dismiss</AppButton
+          >
+        </div>
+        <div v-if="state.Active && state.Chat === chat" class="space-y-3">
+          <p>
+            {{ state.Phase }} · {{ state.Case }} · {{ state.Step }}/{{
+              state.Steps
+            }}
+            steps · {{ Math.max(0, Math.ceil((state.Deadline - now) / 1000)) }}s
+            left
+          </p>
+          <p class="break-all text-xs text-muted-foreground">
+            {{ state.Target }}
+          </p>
+          <div
+            v-if="state.Phase === 'waiting' && state.Chat === chat"
+            class="space-y-3 rounded border border-border p-3"
+          >
+            <p class="max-h-32 overflow-auto whitespace-pre-wrap break-words">
+              {{ state.Preview }}
+            </p>
+            <AppButton
+              size="sm"
+              :disabled="busy || !remaining"
+              @click="
+                act(() => ComputerUse.Decide(chat, state!.Approval, true))
+              "
+              >Approve once · {{ remaining }}s</AppButton
+            >
+            <AppButton
+              size="sm"
+              class="ml-2"
+              @click="
+                act(() => ComputerUse.Decide(chat, state!.Approval, false))
+              "
+              >Deny</AppButton
+            >
+          </div>
+          <form class="flex gap-2" @submit.prevent="sendSteer">
+            <input
+              v-model="steerText"
+              type="text"
+              aria-label="Steer active desktop task"
+              class="min-w-0 flex-1 rounded border border-border bg-surface px-2 py-1 text-xs"
+              placeholder="Steer active task without stopping…"
+            />
+            <AppButton
+              size="xs"
+              type="submit"
+              :disabled="busy || !steerText.trim()"
+              >Steer</AppButton
+            >
+          </form>
+          <p
+            v-if="steerNotice"
+            role="status"
+            class="text-xs text-muted-foreground"
+          >
+            {{ steerNotice }}
+          </p>
+          <AppButton size="sm" @click="ComputerUse.Stop()"
+            >Stop · ⌃⌥⌘ Esc</AppButton
+          >
+        </div>
+      </section>
+    </Teleport>
     <dialog
       ref="panel"
       class="m-auto w-[min(31rem,92vw)] rounded-lg border border-border bg-surface p-5 text-sm text-foreground shadow-xl backdrop:bg-black/40"
@@ -156,59 +250,34 @@ onUnmounted(() => {
         </span>
       </p>
 
-      <p v-if="state.Plans && state.Chat === chat" class="mb-3 text-xs text-muted-foreground">
-        Steps {{ state.Step }} · Vision calls {{ state.Plans }} · Images {{ state.Images }}
+      <p
+        v-if="(state.Plans || state.SelectorCalls || state.SelectorFallback) && state.Chat === chat"
+        class="mb-3 text-xs text-muted-foreground"
+      >
+        Steps {{ state.Step }} · Vision calls {{ state.Plans }} · Images
+        {{ state.Images }}
+        <span v-if="state.SelectorCalls || state.SelectorFallback">
+          · Decisions calls {{ state.SelectorCalls }} · Clicks {{ state.SelectorClicks }}
+          <span v-if="state.SelectorFallback">· Last handoff {{ state.SelectorFallback.replaceAll("_", " ") }}</span>
+        </span>
       </p>
 
-      <p v-if="!state.Ready">
-        Desktop control is locked. Make sure the emergency stop shortcut
-        (⌃⌥⌘ Esc) is registered.
+      <p class="mb-2 text-xs text-muted-foreground">
+        {{
+          allowed
+            ? "This agent can control other apps."
+            : "Agent desktop control is off. You can still run a task manually."
+        }}
+      </p>
+      <p v-if="state.Missing?.length">
+        Allow {{ state.Missing.join(" and ") }} in Settings → Computer Use.
+      </p>
+      <p v-else-if="!state.Ready">
+        Desktop control is locked. Make sure the emergency stop shortcut (⌃⌥⌘
+        Esc) is registered.
       </p>
 
-      <div v-else-if="state.Active" class="space-y-3">
-        <p>
-          {{ state.Case }} · {{ state.Step }}/{{ state.Steps }} steps ·
-          {{ Math.max(0, Math.ceil((state.Deadline - now) / 1000)) }}s left
-        </p>
-        <p class="break-all text-xs text-muted-foreground">{{ state.Target }}</p>
-        <div
-          v-if="state.Phase === 'waiting' && state.Chat === chat"
-          class="space-y-3 rounded border border-border p-3"
-        >
-          <p class="whitespace-pre-wrap break-words">{{ state.Preview }}</p>
-          <AppButton
-            size="sm"
-            :disabled="busy || !remaining"
-            @click="act(() => ComputerUse.Decide(chat, state!.Approval, true))"
-            >Approve once · {{ remaining }}s</AppButton
-          >
-          <AppButton
-            size="sm"
-            class="ml-2"
-            @click="act(() => ComputerUse.Decide(chat, state!.Approval, false))"
-            >Deny</AppButton
-          >
-        </div>
-        <form class="flex gap-2" @submit.prevent="sendSteer">
-          <input
-            v-model="steerText"
-            type="text"
-            aria-label="Steer active desktop task"
-            class="min-w-0 flex-1 rounded border border-border bg-surface px-2 py-1 text-xs"
-            placeholder="Steer active task without stopping…"
-          />
-          <AppButton size="xs" type="submit" :disabled="busy || !steerText.trim()"
-            >Steer</AppButton
-          >
-        </form>
-        <p v-if="steerNotice" role="status" class="text-xs text-muted-foreground">
-          {{ steerNotice }}
-        </p>
-        <AppButton size="sm" @click="ComputerUse.Stop()"
-          >Stop · ⌃⌥⌘ Esc</AppButton
-        >
-      </div>
-
+      <p v-else-if="state.Active">A desktop task is running.</p>
       <div v-else class="space-y-3">
         <p class="text-xs text-muted-foreground">
           Enter a task as <code>App: natural language goal</code>. Actions run
@@ -221,7 +290,10 @@ onUnmounted(() => {
           class="w-full rounded border border-border bg-surface p-2"
           placeholder="Calculator: Calculate 148 * 27"
         />
-        <p v-if="state.Vision" class="break-words text-xs text-muted-foreground">
+        <p
+          v-if="state.Vision"
+          class="break-words text-xs text-muted-foreground"
+        >
           Model · {{ state.Vision }}
         </p>
         <p v-else class="text-xs text-muted-foreground">

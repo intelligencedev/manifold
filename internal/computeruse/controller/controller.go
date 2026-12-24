@@ -23,9 +23,9 @@ import (
 
 // Routes come from the native runtime. No endpoint or credential is model-supplied.
 type Routes struct {
-	Project                              string
-	Vision                               provider.OpenAICompat
-	Selector, SelectorModel, SelectorKey string
+	Project                                                string
+	Vision                                                 provider.OpenAICompat
+	Selector, SelectorProtocol, SelectorModel, SelectorKey string
 }
 
 // Lookup resolves active chat model credentials and project scope.
@@ -46,15 +46,26 @@ type Status struct {
 	SubmissionAttempted bool
 	Bundle              string
 	Plans, Images       int
-	Enabled, Ready      bool
-	Active, Verified    bool
-	Operation, Chat     string
-	Phase, Target       string
-	Preview, Approval   string
-	Case, Vision        string
-	Step, Steps         int
-	Expires, Deadline   int64
-	DispatchedEffects   []DispatchedEffect
+
+	SelectorCalls, SelectorClicks int
+	SelectorFallback              string
+
+	Enabled, Ready    bool
+	Active, Verified  bool
+	Operation, Chat   string
+	Phase, Target     string
+	Preview, Approval string
+	Case, Vision      string
+	Step, Steps       int
+	Expires, Deadline int64
+	DispatchedEffects []DispatchedEffect
+	// Missing names the system permissions that are still to be given.
+	Missing []string
+	// AppBlocked is true when the last task ended because the system does not
+	// let Manifold control Bundle, and that is still so.
+	AppBlocked bool
+	// PictureProblem says why the last look at the app came without a picture.
+	PictureProblem string
 }
 
 // DirectChat reports whether the local profile opts into unattended action execution.
@@ -67,29 +78,39 @@ type Desktop struct {
 	db         *sql.DB
 	lookup     Lookup
 	review     func()
+	back       comeback
 	gm         *cu.GrantManager
 	sup        *procsup.Supervisor
 	current    *operation
 	view       Status
 	closed     bool
+	endTest    context.CancelFunc
+	stops      uint64
+	grace      time.Duration
+	setup      *cu.Setup
 	wg         sync.WaitGroup
 }
 
 type operation struct {
-	id         string
-	grant      cu.Grant
-	scope      *cu.TaskScope
-	target     cu.Target
-	route      routing
-	ctx        context.Context
-	cancel     context.CancelFunc
-	done       chan Status
-	step       int
-	plans      int
-	images     int
+	id     string
+	grant  cu.Grant
+	scope  *cu.TaskScope
+	target cu.Target
+	route  routing
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan Status
+	step   int
+	plans  int
+	images int
+
+	selectorCalls, selectorClicks int
+	selectorFallback              string
+
+	blind      string
+	stopped    bool
 	dispatched []DispatchedEffect
 	pending    *effect
-	approved   bool
 	decision   chan bool
 	steer      chan string
 	session    interface{ Stop() cu.CancellationTimings }
@@ -107,6 +128,10 @@ type effect struct {
 }
 
 var errDesktop = errors.New("desktop operation unavailable or stale")
+
+// ErrStopped reports that the user stopped desktop control after the caller
+// last looked, so the caller must not start another task.
+var ErrStopped = errors.New("the user stopped desktop control")
 
 func randomID() string {
 	var b [16]byte
@@ -142,6 +167,8 @@ func Open(ctx context.Context, path string, enabled bool, lookup Lookup, review 
 		review:     review,
 		gm:         cu.NewGrantManager(nil),
 		sup:        procsup.New(db, 400*time.Millisecond),
+		grace:      alertGrace,
+		setup:      cu.NewSetup(filepath.Dir(path)),
 		view:       Status{Enabled: enabled, Phase: "idle"},
 	}
 	if e = sqlite.RunMigration(ctx, db, "desktop_children", procsup.Migrate); e == nil {
@@ -167,6 +194,13 @@ func (d *Desktop) EnableStop() {
 	d.view.Ready = !d.closed
 }
 
+// Ready reports whether desktop control can start in this launch.
+func (d *Desktop) Ready() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.view.Ready
+}
+
 // Close stops any active operation, shuts down driver children, and closes the journal.
 func (d *Desktop) Close() {
 	d.mu.Lock()
@@ -188,7 +222,11 @@ func (d *Desktop) Status(ctx context.Context, chat string) Status {
 	d.mu.Lock()
 	v := d.view
 	d.mu.Unlock()
+	v.Missing = cu.ReadAccess().MissingPages()
+	v.AppBlocked = !v.Active && v.Chat == chat && v.Phase == needsPermission &&
+		len(v.Missing) == 0 && !cu.AppAccess(v.Bundle)
 	if v.Chat != "" && v.Chat != chat {
+		v.SelectorCalls, v.SelectorClicks, v.SelectorFallback = 0, 0, ""
 		v.Case = ""
 		v.Target = ""
 		v.Preview = ""
@@ -196,6 +234,7 @@ func (d *Desktop) Status(ctx context.Context, chat string) Status {
 		if !v.Active {
 			v.Verified = false
 			v.Phase = "idle"
+			v.PictureProblem = ""
 		}
 	}
 	if v.Active {
@@ -221,10 +260,10 @@ func (d *Desktop) StartDesktop(ctx context.Context, chat, request, _ string, _ b
 	if err != nil {
 		return err
 	}
-	return d.start(ctx, chat, scope, nil)
+	return d.start(ctx, chat, scope, nil, d.Stops())
 }
 
-func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, done chan Status) error {
+func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, done chan Status, stops uint64) error {
 	if d.lookup == nil || chat == "" || scope == nil {
 		return errDesktop
 	}
@@ -238,7 +277,10 @@ func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, d
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if !d.view.Ready || d.current != nil || d.closed {
+	if d.stops != stops {
+		return ErrStopped
+	}
+	if !d.view.Ready || d.current != nil || d.endTest != nil || d.closed {
 		return errDesktop
 	}
 	runID := randomID()
@@ -254,7 +296,8 @@ func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, d
 	if e != nil {
 		return errDesktop
 	}
-	if _, e := d.db.ExecContext(ctx, `INSERT INTO cu_operations(id,run_id,strategy,scope,target,status,step,epoch,created,updated) VALUES(?,?,?,?,?,'running',0,0,unixepoch(),unixepoch())`, opID, runID, "vision_v2", scope.Bundle, scope.Bundle); e != nil {
+	selector, shadow, strategy := desktopSelector(routes, opID, g.ExpiresAt)
+	if _, e := d.db.ExecContext(ctx, `INSERT INTO cu_operations(id,run_id,strategy,scope,target,status,step,epoch,created,updated) VALUES(?,?,?,?,?,'running',0,0,unixepoch(),unixepoch())`, opID, runID, strategy, scope.Bundle, scope.Bundle); e != nil {
 		d.gm.Revoke(g.ID)
 		return e
 	}
@@ -274,6 +317,7 @@ func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, d
 		decision: make(chan bool, 1),
 		steer:    make(chan string, 8),
 		route: routing{
+			selector: selector, shadow: shadow,
 			directChat: done != nil && d.directChat,
 			model:      routes.Vision,
 			session:    opID,
@@ -299,12 +343,27 @@ func (d *Desktop) start(ctx context.Context, chat string, scope *cu.TaskScope, d
 	return nil
 }
 
-// Stop cancels the currently running desktop operation and fences its driver session.
+// Stops counts how often the user stopped desktop control. A caller that acts
+// on its own reads it before it begins, and starts nothing once it changed.
+func (d *Desktop) Stops() uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.stops
+}
+
+// Stop cancels the currently running desktop operation and fences its driver
+// session. It also counts with no operation running, because an agent may be
+// about to start the next one.
 func (d *Desktop) Stop() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.stops++
+	if d.endTest != nil {
+		d.endTest()
+	}
 	if o := d.current; o != nil && o.ctx.Err() == nil {
 		d.view.Phase = "stopping"
+		o.stopped = true
 		o.cancel()
 		d.gm.Revoke(o.grant.ID)
 		if o.session != nil {
@@ -363,7 +422,9 @@ func (d *Desktop) phase(o *operation, phase string) {
 		d.view.Phase = phase
 		d.view.Step = o.step
 		d.view.Plans = o.plans
+		d.view.SelectorCalls, d.view.SelectorClicks, d.view.SelectorFallback = o.selectorCalls, o.selectorClicks, o.selectorFallback
 		d.view.Images = o.images
+		d.view.PictureProblem = o.blind
 	}
 }
 

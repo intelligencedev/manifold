@@ -10,62 +10,57 @@ import (
 	"time"
 )
 
+// relevanceBasedPrune drops entries that have decayed below the floor, then the
+// least relevant ones until the session fits. Survivors keep their order, which
+// the recent window relies on. The caller holds em.mu.
 func (em *EvolvingMemory) relevanceBasedPrune(ctx context.Context) {
 	log := observability.LoggerWithTrace(ctx)
 
 	now := time.Now()
-	filtered := make([]*MemoryEntry, 0, len(em.entries))
-	protected := make([]*MemoryEntry, 0)
-	removedIDs := make([]string, 0)
-	removedEntries := make([]*MemoryEntry, 0)
+	remove := make(map[*MemoryEntry]bool)
+	var candidates []*MemoryEntry
 	for _, e := range em.entries {
 		if em.isProtectedByQualityFloor(e) {
-			protected = append(protected, e)
 			continue
 		}
 		e.RelevanceScore = em.computeRelevanceScore(now, e)
-		if e.RelevanceScore >= em.minRelevance {
-			filtered = append(filtered, e)
+		if e.RelevanceScore < em.minRelevance {
+			remove[e] = true
 		} else {
-			removedIDs = append(removedIDs, e.ID)
-			removedEntries = append(removedEntries, cloneEntry(e))
+			candidates = append(candidates, e)
 		}
 	}
-	em.entries = append(protected, filtered...)
-
-	// Sort pruneable entries by relevance score (ascending - lowest first)
-	sort.Slice(filtered, func(i, j int) bool {
-		return filtered[i].RelevanceScore < filtered[j].RelevanceScore
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return candidates[i].RelevanceScore < candidates[j].RelevanceScore
 	})
-
-	// Calculate how many to remove
-	toRemove := len(protected) + len(filtered) - em.maxSize
-	if toRemove <= 0 {
-		em.entries = append(protected, filtered...)
+	excess := len(em.entries) - len(remove) - em.maxSize
+	for _, e := range candidates[:max(0, min(excess, len(candidates)))] {
+		remove[e] = true
+	}
+	if len(remove) == 0 {
 		return
 	}
 
-	if toRemove > len(filtered) {
-		toRemove = len(filtered)
+	kept := make([]*MemoryEntry, 0, len(em.entries)-len(remove))
+	removedIDs := make([]string, 0, len(remove))
+	removedEntries := make([]*MemoryEntry, 0, len(remove))
+	for _, e := range em.entries {
+		if !remove[e] {
+			kept = append(kept, e)
+			continue
+		}
+		removedIDs = append(removedIDs, e.ID)
+		removedEntries = append(removedEntries, cloneEntry(e))
 	}
-	for i := 0; i < toRemove; i++ {
-		removedIDs = append(removedIDs, filtered[i].ID)
-		removedEntries = append(removedEntries, cloneEntry(filtered[i]))
-	}
-	em.entries = append(protected, filtered[toRemove:]...)
+	em.entries = kept
 	em.archivePruned(ctx, removedEntries, "relevance")
 	em.markDeletedLocked(removedIDs)
-
-	// Re-sort by creation time to maintain temporal order
-	sort.Slice(em.entries, func(i, j int) bool {
-		return em.entries[i].CreatedAt.Before(em.entries[j].CreatedAt)
-	})
 
 	log.Info().
 		Int("removed_count", len(removedIDs)).
 		Int("remaining", len(em.entries)).
 		Msg("evolving_memory_relevance_pruned")
-	if em.metrics != nil && len(removedIDs) > 0 {
+	if em.metrics != nil {
 		em.metrics.RecordPruned(ctx, "relevance", len(removedIDs))
 	}
 }
@@ -87,7 +82,11 @@ func (em *EvolvingMemory) isProtectedByQualityFloor(entry *MemoryEntry) bool {
 	if entry == nil || em.pruneQualityFloor <= 0 || entry.AccessCount < em.pruneQualityFloor {
 		return false
 	}
-	return entry.StructuredFeedback != nil && !isUnverifiedCompletion(entry.StructuredFeedback) && entry.StructuredFeedback.Type == FeedbackSuccess
+	f := entry.StructuredFeedback
+	if f == nil || f.UserObservation == userDisputed {
+		return false
+	}
+	return f.UserObservation == userConfirmed || !isUnverifiedCompletion(f) && f.Type == FeedbackSuccess
 }
 
 func (em *EvolvingMemory) computeRelevanceScore(now time.Time, entry *MemoryEntry) float64 {
@@ -221,7 +220,15 @@ func isUnverifiedCompletion(f *StructuredFeedback) bool {
 }
 
 func qualityWeight(feedback *StructuredFeedback, weights RankingWeights) float64 {
-	if feedback == nil || isUnverifiedCompletion(feedback) {
+	if feedback == nil {
+		return 1
+	}
+	switch {
+	case feedback.UserObservation == userConfirmed:
+		return weights.SuccessWeight
+	case feedback.UserObservation == userDisputed:
+		return weights.FailureWeight
+	case isUnverifiedCompletion(feedback):
 		return 1
 	}
 	switch feedback.Type {

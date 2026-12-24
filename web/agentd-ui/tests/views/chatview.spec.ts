@@ -1,9 +1,16 @@
+import { mount } from "@vue/test-utils";
+import { useChatStore } from "@/stores/chat";
 import { render, fireEvent, waitFor } from "@testing-library/vue";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import ChatView from "@/views/ChatView.vue";
 import type { ChatStreamEvent, StreamAgentRunOptions } from "@/api/chat";
 
+vi.mock("@/composables/dialogs", async (load) => ({
+  ...await load<typeof import("@/composables/dialogs")>(),
+  confirmDialog: vi.fn().mockResolvedValue(true),
+}));
 const chatApiMocks = vi.hoisted(() => ({
+  clearChatContext: vi.fn(),
   sessions: [] as Array<Record<string, unknown>>,
   messages: [] as Array<Record<string, unknown>>,
   activities: [] as Array<Record<string, unknown>>,
@@ -144,6 +151,7 @@ vi.mock("@/api/client", () => ({
 }));
 
 vi.mock("@/api/chat", () => ({
+  clearChatContext: chatApiMocks.clearChatContext,
   listChatSessions: async () => chatApiMocks.sessions,
   fetchChatMessages: async () => chatApiMocks.messages,
   fetchChatActivities: async () => chatApiMocks.activities,
@@ -242,6 +250,39 @@ describe("ChatView", () => {
       ...overrides,
     };
   }
+
+  it("returns to the requesting desktop chat even when already on the chat page", async () => {
+    chatApiMocks.sessions = [sessionMeta(), sessionMeta({ id: "session-2" })];
+    const wrapper = mount(ChatView);
+    const chat = useChatStore();
+    const router = wrapper.vm.$router;
+    await waitFor(() => expect(chat.sessions).toHaveLength(2));
+    chat.selectSession("session-1");
+    await router.push("/chat");
+    await router.push("/chat?session=session-2");
+    await waitFor(() => {
+      expect(chat.activeSessionId).toBe("session-2");
+      expect(router.currentRoute.value.query.session).toBeUndefined();
+    });
+    wrapper.unmount();
+  });
+
+  it("keeps earlier messages visible when clearing chat context", async () => {
+    chatApiMocks.sessions = [sessionMeta()];
+    chatApiMocks.messages = [{id:"first",role:"user",content:"Earlier question"}];
+    chatApiMocks.clearChatContext.mockImplementationOnce(async () => {
+      chatApiMocks.messages = [
+        ...chatApiMocks.messages,
+        { id: "context-reset-1", role: "system", content: "Context cleared" },
+      ];
+    });
+    const view = renderChatView();
+    await view.findByText("Earlier question");
+    await fireEvent.click(view.getByText("Clear context…"));
+    await view.findByText("Context cleared");
+    expect(chatApiMocks.clearChatContext).toHaveBeenCalledWith("session-1", false);
+    expect(view.getByText("Earlier question")).toBeInTheDocument();
+  });
 
   function configureOpsTeam() {
     chatApiMocks.teams = [

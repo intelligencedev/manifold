@@ -63,7 +63,7 @@ func validExport(ext, content string) bool {
 		return false
 	}
 	if ext == ".csv" {
-		return strings.HasPrefix(content, "rowId,variantId,inputs,expected,renderedPrompt,output\n")
+		return strings.HasPrefix(content, "rowId,variantId,inputs,expected,renderedPrompt,output,scores,reason,error\n")
 	}
 	s := strings.TrimSpace(content)
 	return (strings.HasPrefix(s, "[") || strings.HasPrefix(s, "{")) && json.Valid([]byte(content))

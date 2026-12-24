@@ -1,10 +1,10 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { ComponentPublicInstance } from "vue";
 import { useQuery } from "@tanstack/vue-query";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { fetchAgentdSettings, listTeams, listAgents } from "@/api/client";
 import { fetchChatMessages } from "@/api/chat";
-import { renderMarkdown } from "@/utils/markdown";
+import { renderBlocks, renderMarkdown } from "@/utils/markdown";
 import { useChatStore } from "@/stores/chat";
 import { useProjectsStore } from "@/stores/projects";
 import type { DropdownOption } from "@/types/dropdown";
@@ -39,6 +39,7 @@ export function useChatViewController() {
 
   const chat = useChatStore();
   const route = useRoute();
+  const router = useRouter();
   const proj = useProjectsStore();
   const summarySettingsQuery = useQuery({
     queryKey: ["agentd-summary-settings"],
@@ -403,14 +404,30 @@ export function useChatViewController() {
   });
 
   // --- Lifecycle ---
+  async function followSession() {
+    const requested = route.query.session;
+    if (typeof requested !== "string" || !requested) return;
+    if (requested === "pulse") await chat.refreshPulseSession();
+    if (route.query.session !== requested) return;
+    const target = chat.sessions.find((session) =>
+      requested === "pulse" ? session.kind === "pulse" : session.id === requested,
+    );
+    if (target && target.id !== activeSessionId.value) chat.selectSession(target.id);
+    if (target && chat.runDiscussion?.id === target.id) {
+      composerActions.setDraftValue(chat.runDiscussion.draft);
+      chat.runDiscussion = undefined;
+    }
+    // Consume the link so a later return to this same chat can trigger navigation.
+    void router.replace({ query: { ...route.query, session: undefined } });
+  }
+
+  watch(() => route.query.session, () => {
+    if (route.path === "/chat") void followSession();
+  });
+
   onMounted(() => {
     void proj.refresh({ includeUsage: false });
-    void chat.init().then(async () => {
-      if (route.query.session !== "pulse") return;
-      await chat.refreshPulseSession();
-      const pulse = chat.sessions.find((session) => session.kind === "pulse");
-      if (pulse) chat.selectSession(pulse.id);
-    });
+    void chat.init().then(followSession);
     nextTick(() => {
       composerActions.autoSizeComposer();
       scroll.scrollMessagesToBottom({ force: true, behavior: "auto" });
@@ -463,11 +480,23 @@ export function useChatViewController() {
   }
 
   function renderMarkdownOrHtml(content: string, streaming = false) {
+    const projectId = selectedProjectId.value || undefined;
+    const projectRoot = projectId
+      ? projects.value.find((p) => p.id === projectId)?.rootPath
+      : undefined;
     return transcriptHelpers.renderMarkdownOrHtml(
       content,
       renderMode.value,
-      (value) => renderMarkdown(value, { streaming }),
+      (value) => renderMarkdown(value, { streaming, projectId, projectRoot }),
     );
+  }
+
+  function renderResponseBlocks(content: string, streaming = false) {
+    const projectId = selectedProjectId.value || undefined;
+    const projectRoot = projectId
+      ? projects.value.find((p) => p.id === projectId)?.rootPath
+      : undefined;
+    return renderBlocks(content, { streaming, projectId, projectRoot });
   }
 
   function setSelectedProjectId(value: string) {
@@ -520,6 +549,10 @@ export function useChatViewController() {
   }));
 
   const headerPanel = computed(() => ({
+    desktopAllowed: !targeting.selectedTeam.value && agents.value.some(
+      (agent) => agent.desktopControl && agent.name.toLowerCase() ===
+        (targeting.selectedAgent.value || "orchestrator").toLowerCase(),
+    ),
     activeSession: activeSession.value,
     projectSaving: Boolean(
       activeSessionId.value &&
@@ -572,6 +605,7 @@ export function useChatViewController() {
     drawerBeforeLeave,
     drawerLeave,
     renderMarkdownOrHtml,
+    renderResponseBlocks,
     inspectContext: (messageId: string) => {
       const sessionId = activeSessionId.value;
       if (sessionId && messageId)
@@ -580,7 +614,9 @@ export function useChatViewController() {
     shouldShowDirectActivity,
     shouldShowDirectThought,
     agentNameFor: (message: any) =>
-      transcriptHelpers.agentNameFor(message, sessionAgentDefaults.value),
+      transcriptHelpers.agentNameFor(message, message.streaming
+        ? { agentName: targeting.resolveAgentContext().agentName, model: message.model }
+        : sessionAgentDefaults.value),
     hasMemoryContext,
     isMemoryContextExpanded,
     expandMemoryContext,
@@ -702,6 +738,7 @@ export function useChatViewController() {
     drawerBeforeLeave,
     drawerLeave,
     renderMarkdownOrHtml,
+    renderResponseBlocks,
   }));
 
   const modals = computed(() => ({
@@ -745,6 +782,7 @@ export function useChatViewController() {
     handleActivityPaneScroll: scroll.handleActivityPaneScroll,
     closeParticipantActivity,
     renderMarkdownOrHtml,
+    renderResponseBlocks,
   }));
 
   return {

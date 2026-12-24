@@ -4,7 +4,7 @@
 
 ## Project Structure & Module Organization
 
-The only product entry point is the Wails v3 host in `cmd/manifold-desktop`. The app serves its embedded Vue interface from `web/agentd-ui` and owns the private backend in `internal/agentd`. Keep single-user configuration and recovery accessible in the app. Overview has a fixed layout. Keep feature packages in `internal/` focused and acyclic. Co-locate tests and share fakes through `internal/testhelpers`. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for Go 1.26.3, Node 22, pnpm 9.15.9, native verification and package checks.
+The only product entry point is the Wails v3 host in `cmd/manifold-desktop`. The app serves its embedded Vue interface from `web/agentd-ui` and owns the private backend in `internal/agentd`. Keep single-user configuration and recovery accessible in the app. Overview has a fixed layout. Keep feature packages in `internal/` focused and acyclic. Co-locate tests and share fakes through `internal/testhelpers`. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for Go 1.27.4, Node 22, pnpm 9.15.9, native verification and package checks.
 
 ### Package Organization
 
@@ -43,7 +43,7 @@ The following Go command-line tools are essential for development, testing, and 
 > **Tip:** Refer to this table whenever you need to build, test, format, or analyze Go code in this project.
 
 ## Coding Style & Naming Conventions
-Target Go 1.26.3 and keep files `gofmt` clean with tabs. Maintain import order with `goimports` and keep `golangci-lint run` (via `make lint`) silent. Name packages after their capability, keep filenames lowercase, and export concise CamelCase APIs. Prefer constructor-style functions (e.g., `NewService`) for dependency injection.
+Target Go 1.27.4 and keep files `gofmt` clean with tabs. Maintain import order with `goimports` and keep `golangci-lint run` (via `make lint`) silent. Name packages after their capability, keep filenames lowercase, and export concise CamelCase APIs. Prefer constructor-style functions (e.g., `NewService`) for dependency injection.
 
 ### Naming Conventions
 
@@ -78,6 +78,18 @@ go fmt ./internal/agent/...
 ```
 
 This ensures consistent code style and prevents formatting-related issues. Non-formatted code will fail CI checks.
+
+### **IMPORTANT: Pre-Push Go Quality Gate**
+
+Before committing or pushing Go changes, run the same checks CI runs:
+
+```bash
+# Install goimports + golangci-lint (matching CI) once if missing
+make tools
+
+# Run full Go static quality gate
+make tidy-check && make fmt-check && make imports-check && make vet && make lint
+```
 
 ### Go Language Features (1.22+)
 

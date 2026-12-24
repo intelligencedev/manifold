@@ -361,8 +361,12 @@ func (a *app) handleMemoryObservabilityPrune(w http.ResponseWriter, r *http.Requ
 		RequireReviewApproval:  req.RequireReviewApproval,
 	}
 	if req.DryRun {
-		review, _ := ms.ReviewEdges(r.Context())
-		writeJSON(w, http.StatusOK, memoryObservabilityActionResponse{OK: true, Message: "Dry run completed.", Result: map[string]any{"reviewEdges": len(review), "maintenanceEnabled": ms.MaintenanceEnabled()}})
+		stats, err := ms.PreviewPrune(r.Context(), policy)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, memoryObservabilityActionResponse{OK: true, Message: "Dry run completed.", Result: stats})
 		return
 	}
 	stats, err := ms.Prune(r.Context(), policy)

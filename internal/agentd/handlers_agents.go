@@ -189,6 +189,7 @@ func (a *app) orchestratorAgent(ctx context.Context, userID int64) persist.Agent
 		if sp.RequestInfoEnabled != nil {
 			out.RequestInfoEnabled = boolPtr(*sp.RequestInfoEnabled)
 		}
+		out.DesktopControl = sp.DesktopControl
 		if sp.AutoDiscover != nil {
 			out.AutoDiscover = boolPtr(*sp.AutoDiscover)
 		}

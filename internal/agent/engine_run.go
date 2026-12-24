@@ -142,6 +142,7 @@ func (e *Engine) prepareRunMessages(ctx context.Context, userInput string, histo
 			log.Debug().Bool("enabled", false).Bool("stream", stream).Msg("evolving_memory_disabled")
 		}
 	}
+	msgs = addMemoryNotes(ctx, msgs)
 	msgs = compactScreenshots(ctx, msgs)
 	if a := archiveFrom(ctx); a != nil && len(a.images) > 0 && e.Checkpointer != nil {
 		if err := e.saveCheckpoint(ctx, "prepared-screenshots", a.images); err != nil {

@@ -8,6 +8,9 @@ import (
 const (
 	ChatSessionKindChat  = "chat"
 	ChatSessionKindPulse = "pulse"
+	// ChatSessionKindTrial marks the short-lived chat behind trying an agent
+	// that is not saved. It never shows in the chat list.
+	ChatSessionKindTrial = "trial"
 )
 
 // ChatSession represents a persisted conversation with metadata for display.
@@ -41,6 +44,9 @@ type ProjectEvidence struct {
 	Reason  string
 }
 
+// ContextResetPrefix identifies system messages that begin a fresh model context.
+const ContextResetPrefix = "context-reset-"
+
 // ChatMessage is a single turn within a chat session.
 type ChatMessage struct {
 	ProjectEvidence []ProjectEvidence `json:"-"`
@@ -51,6 +57,7 @@ type ChatMessage struct {
 	Content         string            `json:"content"`
 	CreatedAt       time.Time         `json:"createdAt"`
 	DurationMs      *int64            `json:"durationMs,omitempty"`
+	AgentName       string            `json:"agentName,omitempty"`
 	LLMRequestCount int               `json:"llmRequestCount,omitempty"`
 	// Optional, not persisted: used to hydrate tool calls for the UI.
 	Title    string `json:"title,omitempty"`

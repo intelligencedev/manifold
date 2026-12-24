@@ -147,6 +147,7 @@ func pulseRunContext(runCtx context.Context, request chatRunRequest, build chatp
 }
 
 func pulseJSONOptions(jsonOpts chatJSONOptions, build chatpkg.BuildResult) chatJSONOptions {
+	jsonOpts.SkipTranscript = true
 	if jsonOpts.StoreModel == "" {
 		jsonOpts.StoreModel = build.ModelLabel
 	}

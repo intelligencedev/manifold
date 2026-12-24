@@ -13,7 +13,7 @@ func truncate(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
 	}
-	return s[:maxLen] + "..."
+	return limitUTF8Bytes(s, maxLen) + "..."
 }
 
 func limitUTF8Bytes(s string, maxBytes int) string {
@@ -42,12 +42,26 @@ func RedactMemoryText(s string) string {
 		{awsAccessKeyPattern, "[REDACTED_AWS_KEY]"},
 		{jwtPattern, "[REDACTED_JWT]"},
 		{apiKeyPattern, "[REDACTED_API_KEY]"},
+		{privateKeyPattern, "[REDACTED_PRIVATE_KEY]"},
+		{bearerPattern, "${1}[REDACTED_TOKEN]"},
 	}
 	out := s
 	for _, replacer := range replacers {
 		out = replacer.pattern.ReplaceAllString(out, replacer.replacement)
 	}
-	return out
+	return secretValuePattern.ReplaceAllStringFunc(out, redactSecretValue)
+}
+
+// redactSecretValue masks an assigned secret. Code that merely names one, such
+// as a type or a lookup call, has no digits or is a call or reference.
+func redactSecretValue(match string) string {
+	parts := secretValuePattern.FindStringSubmatch(match)
+	value := parts[2]
+	if !strings.ContainsAny(value, "0123456789") || strings.ContainsAny(value, "()") ||
+		strings.HasPrefix(value, "$") || strings.HasPrefix(value, "[REDACTED") {
+		return match
+	}
+	return parts[1] + "[REDACTED_SECRET]"
 }
 
 func retrievalTextForMemory(input, output, feedback, summary, strategyCard string) string {

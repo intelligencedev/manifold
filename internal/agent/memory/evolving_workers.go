@@ -2,8 +2,10 @@ package memory
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
+	"weak"
 )
 
 // Sessions share the store lifetime even after eviction from the app's cache.
@@ -15,6 +17,31 @@ type evolvingWorkers struct {
 	producers sync.WaitGroup
 	writes    sync.WaitGroup
 	drained   bool
+	// writes to the store are serialized across sessions, so a delete cannot
+	// be undone by another session's write that is already under way.
+	writeMu  sync.Mutex
+	sessions []weak.Pointer[EvolvingMemory]
+}
+
+// register tracks a session cache without keeping it alive after eviction.
+func (w *evolvingWorkers) register(em *EvolvingMemory) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.sessions = slices.DeleteFunc(w.sessions, func(p weak.Pointer[EvolvingMemory]) bool { return p.Value() == nil })
+	w.sessions = append(w.sessions, weak.Make(em))
+}
+
+// userSessions returns the live caches that belong to one user.
+func (w *evolvingWorkers) userSessions(userID int64) []*EvolvingMemory {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []*EvolvingMemory
+	for _, p := range w.sessions {
+		if em := p.Value(); em != nil && em.userID == userID {
+			out = append(out, em)
+		}
+	}
+	return out
 }
 
 // NewSession creates an isolated entry cache backed by the same store and workers.
@@ -83,8 +110,8 @@ func (em *EvolvingMemory) writeAsync(delay time.Duration, fn func()) {
 		}
 		// Check the snapshot version after taking the lock. An older write
 		// cannot finish after a newer snapshot has committed.
-		em.writeMu.Lock()
-		defer em.writeMu.Unlock()
+		w.writeMu.Lock()
+		defer w.writeMu.Unlock()
 		fn()
 	})
 }

@@ -17,6 +17,14 @@ import * as computeruse$0 from "../computeruse/models.js";
 // @ts-ignore: Unused imports
 import * as controller$0 from "../computeruse/controller/models.js";
 
+/**
+ * Access reports the system permissions that computer use needs, and how far
+ * the person got with setting it up.
+ */
+export function Access(): $CancellablePromise<computeruse$0.Access> {
+    return $Call.ByName("manifold/internal/desktop.ComputerUse.Access");
+}
+
 export function Decide(chat: string, id: string, approve: boolean): $CancellablePromise<void> {
     return $Call.ByName("manifold/internal/desktop.ComputerUse.Decide", chat, id, approve);
 }
@@ -26,6 +34,28 @@ export function Decide(chat: string, id: string, approve: boolean): $Cancellable
  */
 export function GetSettings(): $CancellablePromise<computeruse$0.SettingsState> {
     return $Call.ByName("manifold/internal/desktop.ComputerUse.GetSettings");
+}
+
+/**
+ * OpenAccess opens the system's page for one permission.
+ */
+export function OpenAccess(kind: string): $CancellablePromise<void> {
+    return $Call.ByName("manifold/internal/desktop.ComputerUse.OpenAccess", kind);
+}
+
+/**
+ * RequestAccess has the system ask for the first missing permission that it
+ * was not asked for yet. The system drops a second question while one is open.
+ */
+export function RequestAccess(): $CancellablePromise<computeruse$0.Access> {
+    return $Call.ByName("manifold/internal/desktop.ComputerUse.RequestAccess");
+}
+
+/**
+ * RequestApp has the system ask whether Manifold may control one application.
+ */
+export function RequestApp(bundle: string): $CancellablePromise<void> {
+    return $Call.ByName("manifold/internal/desktop.ComputerUse.RequestApp", bundle);
 }
 
 /**
@@ -58,4 +88,12 @@ export function Steer(chat: string, message: string): $CancellablePromise<void> 
 
 export function Stop(): $CancellablePromise<void> {
     return $Call.ByName("manifold/internal/desktop.ComputerUse.Stop");
+}
+
+/**
+ * TestPicture takes one picture of the screen, the way a task does, and drops
+ * it. The system may ask the person about direct capture during this.
+ */
+export function TestPicture(): $CancellablePromise<computeruse$0.Access> {
+    return $Call.ByName("manifold/internal/desktop.ComputerUse.TestPicture");
 }

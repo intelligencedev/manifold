@@ -1,8 +1,9 @@
 <template>
   <section class="native-view flex h-full min-h-0 flex-col overflow-hidden">
     <header class="workspace-toolbar mb-3">
-      <h1 class="text-base font-semibold">Queue operations</h1>
-      <div class="flex flex-wrap items-center gap-2">
+      <h1 class="text-base font-semibold">{{ historyOpen ? "Run history" : "Queue operations" }}</h1>
+      <AppButton size="sm" @click="historyOpen = !historyOpen">{{historyOpen ? "Queue operations" : "All runs"}}</AppButton>
+      <div v-if="!historyOpen" class="flex flex-wrap items-center gap-2">
         <AppButton
           size="sm"
           :aria-expanded="queuesOpen"
@@ -16,7 +17,8 @@
       </div>
     </header>
 
-    <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-3">
+    <RunIndex v-if="historyOpen" :initial="queryString(route.query.run)" />
+    <div v-else class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-3">
       <p v-if="queuesError" class="text-sm text-danger" role="alert">
         Queue totals unavailable. Refresh to try again.
       </p>
@@ -257,6 +259,7 @@
 <script setup lang="ts">
 import { queueTotals } from "@/utils/queueTotals";
 import QueueStatusBar from "@/components/durable/QueueStatusBar.vue";
+import RunIndex from "@/components/RunIndex.vue";
 import { computed, ref, watch } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { useRoute, useRouter } from "vue-router";
@@ -281,6 +284,7 @@ const props = withDefaults(
 );
 
 const route = useRoute();
+const historyOpen = ref(!!route.query.run);
 const router = useRouter();
 const TASK_PAGE_SIZE = 50;
 

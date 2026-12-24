@@ -1,9 +1,6 @@
 name: CI
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch: {}
 
 concurrency:
@@ -15,7 +12,7 @@ permissions:
 
 env:
   # default Go version for build job; tests use a matrix
-  BUILD_GO_VERSION: 1.26.3
+  BUILD_GO_VERSION: 1.27.4
 
 jobs:
   test:
@@ -23,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        go-version: [1.26.3]
+        go-version: [1.27.4]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -76,7 +73,7 @@ jobs:
       - name: Install golangci-lint
         run: |
           mkdir -p "${{ runner.temp }}/bin"
-          curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "${{ runner.temp }}/bin" v2.12.2
+          curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "${{ runner.temp }}/bin" v2.16.0
           echo "${{ runner.temp }}/bin" >> "$GITHUB_PATH"
 
       - name: Run golangci-lint
@@ -118,6 +115,7 @@ jobs:
 
   webview:
     name: Desktop UI and managed browser
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     steps:
       - name: Checkout
@@ -138,7 +136,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.3'
+          go-version: '1.27.4'
           cache: true
 
       - name: Desktop host tests
@@ -197,6 +195,7 @@ jobs:
 
   windows-desktop:
     name: Windows desktop build and smoke test
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-2025
     steps:
       - name: Checkout

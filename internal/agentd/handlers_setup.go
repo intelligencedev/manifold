@@ -85,6 +85,9 @@ func (a *app) applySetupComplete(ctx context.Context, req setupCompleteRequest) 
 	if _, ok := config.ProviderDefaults(provider); !ok {
 		return fmt.Errorf("provider must be one of %s", strings.Join(config.KnownProviders(), ", "))
 	}
+	if err := a.useStoredKey(ctx, &req); err != nil {
+		return err
+	}
 	apiKey := strings.TrimSpace(req.APIKey)
 	if req.UseLegacyKey {
 		key, err := a.legacySetupKey(req)

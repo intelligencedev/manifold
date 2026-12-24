@@ -1,5 +1,6 @@
 import { readEventStream } from "./chatFrames";
 export { extractEventPayload } from "./chatFrames";
+import type { Agent } from "./client";
 import { apiClient } from "./clientCore";
 import { fetchDesktopStream } from "@/api/desktopStream";
 import type { ChatFinalEvent, ChatStreamEvent } from "./chatEvents";
@@ -260,6 +261,34 @@ export async function streamAgentVisionRun(
     options.onEvent,
     "agent vision run",
   );
+}
+
+/** Asks an agent as it stands in the editor. The backend keeps nothing. */
+export async function streamAgentTrial(options: {
+  agent: Agent;
+  question: string;
+  projectId?: string;
+  signal?: AbortSignal;
+  onEvent: (event: ChatStreamEvent) => void;
+}): Promise<void> {
+  const { agent, question, projectId, signal, onEvent } = options;
+  const { response, decoder } = await postStreamRequest({
+    url: "/api/agent-trials",
+    signal,
+    keepalive: false,
+    onEvent: () => undefined,
+    init: {
+      method: "POST",
+      headers: {
+        Accept: "text/event-stream",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ agent, question, projectId }),
+    },
+  });
+  if (response.status === 400)
+    throw new Error((await response.text()).trim() || "It could not start.");
+  await streamAgentResponse(response, decoder, onEvent, "agent trial");
 }
 
 async function encodeBlobBase64(blob: Blob): Promise<string> {

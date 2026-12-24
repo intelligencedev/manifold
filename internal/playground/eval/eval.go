@@ -15,6 +15,7 @@ import (
 type Outcome struct {
 	Aggregate map[string]float64
 	Scores    map[int]map[string]float64
+	Reasons   map[int]string
 }
 
 // Evaluator scores run results.
@@ -91,6 +92,11 @@ func (r *Runner) Evaluate(ctx context.Context, spec experiment.ExperimentSpec, r
 				updated[idx].Scores = make(map[string]float64)
 			}
 			maps.Copy(updated[idx].Scores, scores)
+		}
+		for idx, reason := range outcome.Reasons {
+			if idx >= 0 && idx < len(updated) {
+				updated[idx].Reason = reason
+			}
 		}
 		for metric, value := range outcome.Aggregate {
 			aggregates[metric] += value * weight

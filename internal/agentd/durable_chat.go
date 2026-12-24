@@ -38,6 +38,7 @@ type durableChatExecution struct {
 	writer            *durableChatEventWriter
 	collector         *chatTurnCollector
 	activityCollector *chatActivityCollector
+	finishDesktop     func() // Shows the chat if the agent used other apps.
 }
 
 type durableChatTaskMetadata struct {

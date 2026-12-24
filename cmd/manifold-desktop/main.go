@@ -339,6 +339,7 @@ func (h *host) connect(backendURL, accessToken string) error {
 		application.NewService(desktop.NewBrowser(h.app)),
 		application.NewService(desktop.NewStorageCheck(h.app, agentd.DatabasePath)),
 		application.NewService(desktop.NewPlaygroundExports(h.app)),
+		application.NewService(desktop.NewArtifactExports(h.app)),
 		application.NewService(desktop.NewFlowTemplates(h.app)),
 		application.NewService(desktop.NewBackups(h.app)),
 		application.NewService(desktop.NewRelaunch(h.app)),
@@ -355,6 +356,10 @@ func (h *host) connect(backendURL, accessToken string) error {
 					h.pilot = d
 					h.backend.BindDesktop(d)
 					if d != nil {
+						d.OnComeBack(func(chat string) {
+							h.shell.activate()
+							desktop.ShowChat(h.navigation, chat)
+						})
 						ax, screen := computeruse.HostAccess()
 						log.Printf("desktop pilot preflight accessibility=%t screenRecording=%t", ax, screen)
 					}

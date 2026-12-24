@@ -150,6 +150,35 @@ describe("MemoryCommandCenter", () => {
     });
   });
 
+  it("previews prune counts and skips deletion when cancelled", async () => {
+    apiMocks.fetchMemoryObservabilityGraph.mockResolvedValue(graphResponse([]));
+    apiMocks.pruneMagmaMemory.mockResolvedValue({
+      ok: true,
+      result: {
+        EventsDeleted: 2,
+        EdgesDeleted: 3,
+        EventsArchived: 2,
+        EdgesArchived: 1,
+        EdgesFlaggedReview: 4,
+        EdgesSkippedReview: 5,
+      },
+    });
+    confirmDialog.mockResolvedValue(false);
+    const { default: MemoryCommandCenter } =
+      await import("@/components/observability/MemoryCommandCenter.vue");
+    const wrapper = mount(MemoryCommandCenter, { props: { timeRange: "1h" } });
+    await flushPromises();
+    await wrapper.findAll("button").find(button => button.text() === "Prune")!.trigger("click");
+    await flushPromises();
+    expect(confirmDialog).toHaveBeenCalledWith(
+      expect.stringContaining("Delete 2 events and 3 links."),
+      expect.objectContaining({ destructive: true }),
+    );
+    expect(apiMocks.pruneMagmaMemory).toHaveBeenCalledTimes(1);
+    expect(apiMocks.pruneMagmaMemory).toHaveBeenCalledWith({dryRun:true});
+    wrapper.unmount();
+  });
+
   it("deletes a selected event graph node from the inspector", async () => {
     const eventNode = {
       id: "event:user:0:memory-1",

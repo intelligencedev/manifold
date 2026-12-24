@@ -50,20 +50,23 @@ func TestPageRequestCounts(t *testing.T) {
 			require.NoError(t, chat.AppendMessages(ctx, &owner, "s", msgs, "", ""))
 			for _, req := range []persistence.LLMRequest{
 				{ID: "p1", ParentUserMessageID: "u1"}, {ID: "p2", ParentUserMessageID: "u1"},
-				{ID: "d1", MessageID: "a2", ParentUserMessageID: "u1"},
+				{ID: "child", MessageID: "a2", CallID: "delegation", AgentID: "helper"},
+				{ID: "d1", MessageID: "a2", AgentID: "editor", ParentUserMessageID: "u1"},
 			} {
 				req.SessionID = "s"
 				require.NoError(t, store.AppendLLMRequest(ctx, req))
 			}
 			for _, page := range [][]persistence.ChatMessage{msgs, msgs[2:]} {
-				counts, err := store.CountPageRequests(ctx, &owner, "s", page)
+				counts, err := store.SummarizePageRequests(ctx, &owner, "s", page)
 				require.NoError(t, err)
-				require.Equal(t, 2, counts["a1"])
-				require.Equal(t, 1, counts["a2"])
+				require.Equal(t, 2, counts["a1"].Count)
+				require.Equal(t, 2, counts["a2"].Count)
+				require.Equal(t, "editor", counts["a2"].AgentName)
+				require.Empty(t, counts["a1"].AgentName)
 				require.Zero(t, counts["a3"])
 			}
 			other := int64(8)
-			_, err = store.CountPageRequests(ctx, &other, "s", msgs)
+			_, err = store.SummarizePageRequests(ctx, &other, "s", msgs)
 			require.Error(t, err)
 		})
 	}

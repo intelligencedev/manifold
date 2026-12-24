@@ -71,7 +71,7 @@ func TestScoreMemoryCandidatesUsesDenseNotRRF(t *testing.T) {
 		HasDense: true,
 		RRF:      1.0,
 	}}
-	ranked := em.scoreMemoryCandidates(candidates)
+	ranked := em.scoreMemoryCandidates(candidates, true)
 	if len(ranked) != 1 {
 		t.Fatalf("expected one ranked candidate")
 	}

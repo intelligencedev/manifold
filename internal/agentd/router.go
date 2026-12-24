@@ -1,6 +1,10 @@
 package agentd
 
-import "net/http"
+import (
+	"net/http"
+
+	"manifold/internal/agentd/runindex"
+)
 
 func newRouter(a *app) *http.ServeMux {
 	mux := http.NewServeMux()
@@ -32,6 +36,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/settings/execution", a.executionSettings)
 	mux.HandleFunc("/api/settings/logging", a.loggingSettings)
 	mux.HandleFunc("/api/settings/pricing", a.pricingSettings)
+	mux.HandleFunc("/api/settings/connections", a.connectionSettings)
 	mux.HandleFunc("/api/settings/active-project", a.localProject)
 	mux.HandleFunc("/api/settings/chrome", a.chromePreferences)
 	mux.HandleFunc("/api/settings/import", a.importPreferences)
@@ -51,6 +56,9 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 
 	mux.HandleFunc("/api/runs", a.runsHandler())
 	mux.HandleFunc("/api/runs/", a.runTimelineHandler())
+	mux.HandleFunc(runindex.Prefix, a.runIndexHandler())
+	mux.HandleFunc(runindex.ChangesPath, a.fileChangesHandler())
+	mux.HandleFunc(runindex.Prefix+"/", a.runIndexHandler())
 	mux.HandleFunc("/api/chat/sessions", a.chatSessionsHandler())
 	mux.HandleFunc("/api/llm-requests/", a.llmRequestContextHandler())
 	mux.HandleFunc("/api/chat/sessions/", a.chatSessionDetailHandler())
@@ -63,6 +71,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/agents/defaults", a.agentDefaultsHandler())
 	mux.HandleFunc("/api/agents", a.agentsHandler())
 	mux.HandleFunc("/api/agents/", a.agentDetailHandler())
+	mux.HandleFunc("/api/agent-trials", a.agentTrialHandler())
 	// Legacy route aliases for backward compatibility with older callers.
 	mux.HandleFunc("/api/specialists/defaults", a.agentDefaultsHandler())
 	mux.HandleFunc("/api/specialists", a.agentsHandler())

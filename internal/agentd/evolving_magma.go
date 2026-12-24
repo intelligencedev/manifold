@@ -51,6 +51,16 @@ func (s evolvingMagmaSink) IngestEvolvingMemory(ctx context.Context, userID int6
 	return resp.EventID, nil
 }
 
+// ForgetEvolvingMemory removes the graph event made from a deleted memory.
+func (s evolvingMagmaSink) ForgetEvolvingMemory(ctx context.Context, userID int64, sessionID string, entry *memory.MemoryEntry) error {
+	if s.service == nil || entry == nil || strings.TrimSpace(entry.ID) == "" {
+		return nil
+	}
+	tenant := graphscope.Tenant(userID, entry.SourceProject(), sessionID)
+	_, err := s.service.DeleteEvent(ctx, "event:"+tenant+":evolving:"+entry.ID)
+	return err
+}
+
 func evolvingMagmaText(entry *memory.MemoryEntry) string {
 	var text strings.Builder
 	writeEvolvingMagmaLine(&text, "Input", entry.Input)

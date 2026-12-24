@@ -3,25 +3,30 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	cu "manifold/internal/computeruse"
 	"manifold/internal/computeruse/provider"
+
+	"github.com/stretchr/testify/require"
 )
 
 type fakeDesktopDriver struct {
-	webHandler bool
-	snaps      []cu.WindowSnapshot
-	snapCalls  int
-	dispatched []cu.ActionRequest
-	drawnPaths [][]cu.Point
-	receiptFn  func(cu.ActionRequest) (cu.ActionReceipt, error)
+	webHandler  bool
+	snaps       []cu.WindowSnapshot
+	snapCalls   int
+	screenshots []bool
+	dispatched  []cu.ActionRequest
+	drawnPaths  [][]cu.Point
+	receiptFn   func(cu.ActionRequest) (cu.ActionReceipt, error)
 }
 
 func (f *fakeDesktopDriver) WebHandler() bool { return f.webHandler }
@@ -36,6 +41,7 @@ func (f *fakeDesktopDriver) Snapshot(_ context.Context, t cu.Target, opts cu.Sna
 		idx = len(f.snaps) - 1
 	}
 	f.snapCalls++
+	f.screenshots = append(f.screenshots, opts.IncludeScreenshot)
 	s := f.snaps[idx]
 	s.Target = t
 	return s, nil
@@ -340,7 +346,11 @@ func TestFormatObservationAndHelpers(t *testing.T) {
 	require.Contains(t, out, "AX markdown truncated for context")
 
 	require.Equal(t, "paused • user input detected", takeoverOrAccess(cu.ErrTakeover))
-	require.Equal(t, "paused • desktop permissions changed", takeoverOrAccess(cu.ErrHostAccess))
+	require.Equal(t, needsPermission, takeoverOrAccess(cu.ErrHostAccess))
+	require.Contains(t, endWords(cu.ErrHostAccess, "Safari"), "Settings, Reach")
+	require.Equal(t, needsPermission, takeoverOrAccess(cu.ErrAppAccess))
+	require.Contains(t, endWords(cu.ErrAppAccess, "Safari"), "control Safari yet")
+	require.Equal(t, cu.ErrTakeover.Error(), endWords(cu.ErrTakeover, "Safari"))
 	require.Equal(t, "stopped", takeoverOrAccess(context.Canceled))
 	require.Equal(t, "expired", takeoverOrAccess(context.DeadlineExceeded))
 	require.Equal(t, "b", firstNonEmpty("", "  ", "b", "c"))
@@ -410,4 +420,217 @@ func TestRunnerDrawPathLiveSteeringAndDryRun(t *testing.T) {
 		require.Contains(t, summary, "repeating identical action")
 		require.Len(t, ds.dispatched, 3)
 	})
+}
+
+func TestStopCountsTheStepUnderWayAndBlocksTheNextTask(t *testing.T) {
+	srv := scriptModelServer(t, []string{actionJSON(`{"action":"click","element_token":"s1:1","irreversible":true}`)})
+	d, o := newTestRunnerOp(t, srv.URL, true)
+	d.EnableStop()
+	before := d.Stops()
+	d.current = o
+	ds := &fakeDesktopDriver{
+		snaps: []cu.WindowSnapshot{{Title: "Safari", PNG: []byte{1}}},
+		receiptFn: func(cu.ActionRequest) (cu.ActionReceipt, error) {
+			d.Stop()
+			return cu.ActionReceipt{Tool: "click", Code: "transport_error"}, fmt.Errorf("%w: %w", cu.ErrMCPUnanswered, context.Canceled)
+		},
+	}
+	status, _, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
+	require.Equal(t, "stopped", status)
+	require.False(t, verified)
+	require.Equal(t, 1, o.step)
+	require.True(t, o.stopped)
+	require.Equal(t, "outcome_unknown", o.dispatched[0].Effect)
+	var state string
+	require.NoError(t, d.db.QueryRow(`SELECT state FROM cu_effects WHERE operation=?`, o.id).Scan(&state))
+	require.Equal(t, "outcome_unknown", state)
+
+	d.current = nil
+	scope := &cu.TaskScope{App: "Safari", Bundle: "com.apple.Safari", Goal: "Safari: again"}
+	d.lookup = func(context.Context, string, bool) (Routes, error) { return Routes{Vision: o.route.model}, nil }
+	require.ErrorIs(t, d.start(t.Context(), "chat", scope, nil, before), ErrStopped)
+
+	// The keys also count between two tasks of an agent.
+	between := d.Stops()
+	d.Stop()
+	require.ErrorIs(t, d.start(t.Context(), "chat", scope, nil, between), ErrStopped)
+	require.Nil(t, d.current)
+}
+
+func TestRunnerDecisionsFirst(t *testing.T) {
+	const done = `{"action":"done","summary":"verified"}`
+	const typeText = `{"action":"type_text","text":"Manifold"}`
+	const key = `{"action":"press_key","key":"return"}`
+	for _, tc := range []struct {
+		name   string
+		picks  []string
+		vision []string
+		shots  []bool
+		steps  int
+	}{
+		{"calculator", []string{"click_element", "click_element", "click_element", "click_element", "done"}, []string{done}, []bool{false, false, false, false, false, true}, 4},
+		{"offline", []string{"error"}, []string{key, done}, []bool{false, true, true}, 1},
+		{"timeout", []string{"timeout"}, []string{key, done}, []bool{false, true, true}, 1},
+		{"safari", []string{"escalate_vision", "click_element", "done"}, []string{typeText, key, done}, []bool{false, true, true, false, false, true}, 3},
+		{"unchanged", []string{"click_element", "click_element"}, []string{key, done}, []bool{false, false, false, true, true}, 3},
+		{"refused", []string{"click_element", "click_element"}, []string{key, key, done}, []bool{false, true, false, true, true}, 4},
+		{"deny", []string{"click_element"}, nil, []bool{false}, 0},
+		{"approve", []string{"click_element"}, []string{done}, []bool{false, true}, 1},
+		{"shadow", []string{"click_element"}, []string{done}, []bool{true}, 0},
+		{"steer", nil, []string{done}, []bool{true}, 0},
+		{"dry", []string{"click_element"}, []string{done}, []bool{false, true}, 1},
+		{"loop", []string{"click_element", "click_element"}, []string{done}, []bool{false, false, true}, 1},
+		{"blind", []string{"done"}, []string{done}, []bool{false, true}, 0},
+		{"recovered", []string{"click_element", "done"}, []string{done}, []bool{false, true, false, true}, 1},
+		{"degraded", nil, []string{key, done}, []bool{false, true, true}, 1},
+		{"truncated", nil, []string{done}, []bool{false, true}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "dry" {
+				cu.ApplyRuntimeFlags(cu.Settings{DryRun: true})
+				t.Cleanup(cu.ResetRuntimeFlags)
+			}
+			var turns atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				idx := int(turns.Add(1)) - 1
+				body, _ := io.ReadAll(r.Body)
+				if idx >= len(tc.vision) {
+					t.Error("unexpected vision call")
+					http.Error(w, "unexpected", 400)
+					return
+				}
+				if tc.name == "calculator" {
+					for _, text := range []string{"Prior fast-path steps", "Step 1 decisions", "Step 2 decisions", "verify visually", "image_url"} {
+						if !strings.Contains(string(body), text) {
+							t.Errorf("missing %s", text)
+						}
+					}
+				}
+				if tc.name == "steer" && !strings.Contains(string(body), "change course") {
+					t.Error("lost steering")
+				}
+				if tc.name == "shadow" && strings.Contains(string(body), "fast-path") {
+					t.Error("shadow influenced vision")
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": tc.vision[idx]}}}})
+			}))
+			defer srv.Close()
+			d := testDesktop(t, filepath.Join(t.TempDir(), "selector.db"))
+			_, err := d.db.Exec(`INSERT INTO cu_operations(id,run_id,strategy,scope,target,status,step,epoch,created,updated) VALUES('op','r','hybrid_v2','app','app','running',0,0,unixepoch(),unixepoch())`)
+			require.NoError(t, err)
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			o := &operation{
+				id: "op", ctx: ctx, cancel: cancel,
+				scope:    &cu.TaskScope{Goal: "Search for Manifold and open the first result", Bundle: "com.apple.Safari"},
+				grant:    cu.Grant{SessionID: "chat", ExpiresAt: time.Now().Add(time.Minute)},
+				decision: make(chan bool, 1), steer: make(chan string, 1),
+				route: routing{model: provider.OpenAICompat{BaseURL: srv.URL + "/v1", DefaultModel: "vision"}, shadow: tc.name == "shadow"},
+			}
+			if tc.name == "calculator" {
+				o.scope = &cu.TaskScope{Goal: "Calculate 2 + 6", Bundle: "com.apple.calculator"}
+			}
+			if tc.name == "steer" {
+				o.steer <- "change course"
+			}
+			d.current = o
+			approvals := 0
+			d.review = func() { approvals++; require.NoError(t, d.Decide("chat", d.view.Approval, tc.name == "approve")) }
+			calls := 0
+			o.route.selector = scriptedSelector(func(ctx context.Context, in selectorInput) (selectorResult, error) {
+				deadline, ok := ctx.Deadline()
+				require.True(t, ok)
+				require.LessOrEqual(t, time.Until(deadline), selectorTimeout)
+				require.Less(t, calls, len(tc.picks))
+				intent := tc.picks[calls]
+				calls++
+				switch intent {
+				case "error":
+					return selectorResult{}, fmt.Errorf("offline")
+				case "timeout":
+					return selectorResult{}, context.DeadlineExceeded
+				}
+				pick := selectorResult{Intent: intent, TargetToken: in.candidates[0].token, TargetConf: .95, IntentConf: .99}
+				if tc.name == "approve" || tc.name == "deny" {
+					pick.IrreversibleProb = .5
+				}
+				return pick, nil
+			})
+			ds := &fakeDesktopDriver{}
+			for i := range tc.shots {
+				rev := uint64(i + 1)
+				if tc.name == "unchanged" {
+					rev = 1
+				}
+				token := fmt.Sprintf("s%d:1", i)
+				if tc.name == "loop" {
+					token = "same"
+				}
+				title := "Next"
+				if tc.name == "calculator" {
+					title = []string{"2", "+", "6", "=", "8", "8"}[i]
+				}
+				ds.snaps = append(ds.snaps, cu.WindowSnapshot{Truncated: tc.name == "truncated", UITreeRevision: rev, Elements: []cu.Element{{Token: token, Role: "AXButton", Title: title}}, PNG: []byte{1}})
+			}
+			if tc.name == "recovered" {
+				ds.snaps[0].Degraded = true
+			}
+			if tc.name == "degraded" {
+				for i := range ds.snaps {
+					ds.snaps[i].Degraded = true
+				}
+			}
+			if tc.name == "blind" {
+				ds.snaps[1].PNG = nil
+				ds.snaps[1].PictureProblem = cu.PictureFailed
+			}
+			if tc.name == "refused" {
+				ds.receiptFn = func(a cu.ActionRequest) (cu.ActionReceipt, error) {
+					return cu.ActionReceipt{Tool: a.Action, Dispatched: a.Action != "click", Code: "refused"}, nil
+				}
+			}
+			status, summary, verified := d.runDriverLoop(o, ds, func(uint64) error { return nil }, 1)
+			require.Equal(t, tc.shots, ds.screenshots)
+			if tc.name == "recovered" {
+				require.Equal(t, "s1:1", ds.dispatched[0].ElementToken)
+			}
+			require.Equal(t, len(tc.picks), calls)
+			require.Equal(t, calls, o.selectorCalls)
+			if tc.name == "calculator" {
+				require.Equal(t, 4, o.selectorClicks)
+				require.Equal(t, "done", o.selectorFallback)
+			}
+			if tc.name == "offline" {
+				require.Equal(t, "error", o.selectorFallback)
+			}
+			require.EqualValues(t, len(tc.vision), turns.Load())
+			require.Equal(t, tc.steps, o.step)
+			if tc.name == "blind" {
+				require.Equal(t, "blocked", status)
+				require.False(t, verified)
+				return
+			}
+			if tc.name == "deny" {
+				require.Equal(t, "denied", status)
+				require.Empty(t, ds.dispatched)
+				require.Equal(t, 1, approvals)
+				return
+			}
+			require.True(t, verified, "%s %s", status, summary)
+			if tc.name == "approve" {
+				require.Equal(t, 1, approvals)
+				require.Len(t, o.dispatched, 1)
+			}
+			if tc.name == "dry" || tc.name == "shadow" {
+				require.Empty(t, ds.dispatched)
+			}
+			if tc.name == "calculator" {
+				require.Equal(t, "s0:1", ds.dispatched[0].ElementToken)
+				require.Equal(t, "s1:1", ds.dispatched[1].ElementToken)
+				var count int
+				require.NoError(t, d.db.QueryRow("SELECT count(*) FROM cu_effects WHERE state='dispatched'").Scan(&count))
+				require.Equal(t, 4, count)
+			}
+		})
+	}
 }

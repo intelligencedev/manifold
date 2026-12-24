@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -35,6 +36,7 @@ func (a *app) debugBeliefsHandler() http.HandlerFunc {
 				"influence":  basePath + "/influence",
 				"policies":   basePath + "/policies",
 				"candidates": basePath + "/candidates",
+				"sources":    basePath + "/sources",
 			})
 			return
 		}
@@ -50,6 +52,8 @@ func (a *app) debugBeliefsHandler() http.HandlerFunc {
 			a.handleDebugBeliefInfluence(w, r)
 		case path == "policies":
 			a.handleDebugBeliefPolicies(w, r)
+		case path == "sources":
+			a.handleBeliefSources(w, r)
 		case path == "candidates":
 			a.handleDebugBeliefCandidates(w, r)
 		case strings.HasSuffix(path, "/accept"):
@@ -113,7 +117,12 @@ func (a *app) handleDebugBeliefDetail(w http.ResponseWriter, r *http.Request, be
 	}
 	evidence, _ := a.mgr.Belief.ListEvidence(r.Context(), belief.EvidenceQuery{TenantID: tenantID, BeliefID: beliefID, Limit: 50})
 	promotions, _ := a.mgr.Belief.ListPromotions(r.Context(), belief.PromotionQuery{TenantID: tenantID, BeliefID: beliefID, Limit: 50})
-	writeJSON(w, http.StatusOK, map[string]any{"belief": item, "evidence": evidence, "promotions": promotions})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"belief":     item,
+		"evidence":   evidence,
+		"promotions": promotions,
+		"sources":    a.beliefSources(r.Context(), tenantID, item),
+	})
 }
 
 func (a *app) handleDebugBeliefEvidence(w http.ResponseWriter, r *http.Request) {
@@ -236,6 +245,18 @@ func (a *app) handleDebugBeliefCandidateReview(w http.ResponseWriter, r *http.Re
 	if !ok {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("candidate episode not found"))
 		return
+	}
+	// The owner may put it in better words before keeping it.
+	var req struct {
+		Statement string `json:"statement"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if statement := belief.NormalizeStatement(req.Statement); statement != "" {
+		record.Statement = statement
+		record.StatementHash = belief.StatementHash(statement)
 	}
 	applied, err := belief.ApplyCandidate(r.Context(), a.mgr.Belief, episode, belief.Candidate{
 		Statement:     record.Statement,
@@ -402,7 +423,11 @@ func (a *app) handleDebugBeliefSupersede(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	_, replacement, err := (belief.LifecycleService{Store: a.mgr.Belief, Graph: a.mgr.Graph}).Supersede(r.Context(), tenantID, strings.Trim(beliefID, "/"), belief.Belief{Statement: req.Statement, Confidence: req.Confidence}, req.Reason)
+	_, replacement, err := (belief.LifecycleService{Store: a.mgr.Belief, Graph: a.mgr.Graph}).Supersede(r.Context(), tenantID, strings.Trim(beliefID, "/"), belief.Belief{
+		Statement:   req.Statement,
+		Confidence:  req.Confidence,
+		ReviewState: belief.ReviewStateOperatorApproved,
+	}, req.Reason)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return

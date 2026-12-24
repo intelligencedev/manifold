@@ -133,12 +133,13 @@ func cloneInt64Ptr(v *int64) *int64 {
 	return &out
 }
 
-func (s *memLLMRequestStore) CountPageRequests(ctx context.Context, userID *int64, sessionID string, page []persistence.ChatMessage) (map[string]int, error) {
+func (s *memLLMRequestStore) SummarizePageRequests(ctx context.Context, userID *int64, sessionID string, page []persistence.ChatMessage) (map[string]persistence.RequestSummary, error) {
 	parents, err := pageRequestParents(ctx, s.chat, userID, sessionID, page)
 	if err != nil || len(parents) == 0 {
 		return nil, err
 	}
-	counts := make(map[string]int)
+	counts := make(map[string]persistence.RequestSummary)
+	first := make(map[string]persistence.LLMRequest)
 	legacy := make(map[string]int)
 	s.mu.RLock()
 	for _, req := range s.records {
@@ -146,7 +147,14 @@ func (s *memLLMRequestStore) CountPageRequests(ctx context.Context, userID *int6
 			continue
 		}
 		if _, visible := parents[req.MessageID]; visible {
-			counts[req.MessageID]++
+			summary := counts[req.MessageID]
+			summary.Count++
+			prev, found := first[req.MessageID]
+			if req.CallID == "" && req.AgentID != "" && (!found || req.CreatedAt.Before(prev.CreatedAt) || (req.CreatedAt.Equal(prev.CreatedAt) && req.ID < prev.ID)) {
+				first[req.MessageID] = req
+				summary.AgentName = req.AgentID
+			}
+			counts[req.MessageID] = summary
 		}
 		if strings.TrimSpace(req.MessageID) == "" && req.ParentUserMessageID != "" {
 			legacy[req.ParentUserMessageID]++
@@ -154,8 +162,8 @@ func (s *memLLMRequestStore) CountPageRequests(ctx context.Context, userID *int6
 	}
 	s.mu.RUnlock()
 	for id, parent := range parents {
-		if counts[id] == 0 {
-			counts[id] = legacy[parent]
+		if counts[id].Count == 0 {
+			counts[id] = persistence.RequestSummary{Count: legacy[parent]}
 		}
 	}
 	return counts, nil

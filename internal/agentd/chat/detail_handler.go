@@ -10,13 +10,15 @@ import (
 // reaches into the agentd composition root. The profile has one local
 // owner, so operations receive no owner filter.
 type DetailHandlerDeps struct {
-	Activities  func(http.ResponseWriter, *http.Request, *int64, string)
-	Messages    func(http.ResponseWriter, *http.Request, *int64, string, string)
-	LLMRequests func(http.ResponseWriter, *http.Request, *int64, string, string)
-	Runs        func(http.ResponseWriter, *http.Request, *int64, string)
-	Title       func(http.ResponseWriter, *http.Request, *int64, string)
-	Compact     func(http.ResponseWriter, *http.Request, *int64, string)
-	Session     func(http.ResponseWriter, *http.Request, *int64, string)
+	Activities   func(http.ResponseWriter, *http.Request, *int64, string)
+	Messages     func(http.ResponseWriter, *http.Request, *int64, string, string)
+	LLMRequests  func(http.ResponseWriter, *http.Request, *int64, string, string)
+	Runs         func(http.ResponseWriter, *http.Request, *int64, string)
+	Title        func(http.ResponseWriter, *http.Request, *int64, string)
+	ClearContext func(http.ResponseWriter, *http.Request, *int64, string)
+	ClearPulse   func(http.ResponseWriter, *http.Request, *int64, string)
+	Compact      func(http.ResponseWriter, *http.Request, *int64, string)
+	Session      func(http.ResponseWriter, *http.Request, *int64, string)
 }
 
 // DetailHandler returns the router for a chat session and its subresources.
@@ -44,6 +46,18 @@ func DetailHandler(deps DetailHandlerDeps) http.HandlerFunc {
 			deps.Runs(w, r, userID, id)
 		case "title":
 			deps.Title(w, r, userID, id)
+		case "clear-context":
+			if deps.ClearContext == nil {
+				http.NotFound(w, r)
+				return
+			}
+			deps.ClearContext(w, r, userID, id)
+		case "clear-pulse":
+			if deps.ClearPulse == nil {
+				http.NotFound(w, r)
+				return
+			}
+			deps.ClearPulse(w, r, userID, id)
 		case "compact":
 			if deps.Compact == nil {
 				http.Error(w, "chat compact unavailable", http.StatusServiceUnavailable)
@@ -76,7 +90,7 @@ func ParseDetailPath(r *http.Request) (string, string, string, bool) {
 		return parts[0], "", "", true
 	case 2:
 		switch parts[1] {
-		case "activities", "messages", "runs", "title", "compact":
+		case "activities", "messages", "runs", "title", "compact", "clear-pulse", "clear-context":
 			return parts[0], parts[1], "", true
 		}
 	case 3:

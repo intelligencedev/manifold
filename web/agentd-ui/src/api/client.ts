@@ -77,6 +77,8 @@ export interface Agent {
   summaryContextWindowTokens?: number;
   enableTools: boolean;
   requestInfoEnabled?: boolean | null;
+  /** Uses other apps on this computer when asked in a chat. */
+  desktopControl?: boolean;
   imageGeneration?: boolean;
   videoGeneration?: boolean;
   autoDiscover?: boolean | null;
@@ -499,6 +501,8 @@ export interface SetupStatus {
 
 export interface SetupCompleteRequest {
   useLegacyKey?: boolean;
+  keepKey?: boolean;
+  keyName?: string;
   expectedRevision?: number;
   allowInference?: boolean;
   provider: string;

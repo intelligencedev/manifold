@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"time"
 
 	"manifold/internal/llm"
 )
@@ -22,21 +23,26 @@ func (a *LLMAdapter) Name() string {
 	return "llm"
 }
 
-// Complete renders the prompt as a single user message and invokes the llm provider.
+// Complete sends the prompt as the user message, after the system prompt if there is one.
 func (a *LLMAdapter) Complete(ctx context.Context, req Request) (Response, error) {
 	msgs := []llm.Message{{Role: "user", Content: req.Prompt}}
+	if req.System != "" {
+		msgs = append([]llm.Message{{Role: "system", Content: req.System}}, msgs...)
+	}
 	model := req.Model
 	if model == "" {
 		model = a.model
 	}
+	ctx, tokens := MeterTokens(ctx)
+	started := time.Now()
 	msg, err := a.provider.Chat(ctx, msgs, nil, model)
 	if err != nil {
 		return Response{}, err
 	}
 	return Response{
 		Output:       msg.Content,
-		Tokens:       len(msg.Content) / 4,
-		Latency:      0,
+		Tokens:       tokens(),
+		Latency:      time.Since(started),
 		ProviderName: a.Name(),
 		Model:        model,
 	}, nil

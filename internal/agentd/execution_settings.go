@@ -52,6 +52,9 @@ func (doc settingsDocument) validExecution() bool {
 	if _, err := observability.CompilePrices(doc.Prices); err != nil {
 		return false
 	}
+	if !validConnections(doc.Connections) {
+		return false
+	}
 	if doc.LogLevel != "" && !validLogLevel(doc.LogLevel) {
 		return false
 	}
@@ -85,7 +88,7 @@ func (doc settingsDocument) validExecution() bool {
 	// A pre-onboarding revision must have a reason to exist.
 	return doc.Primary == (verifiedProvider{}) && (doc.Disconnected ||
 		doc.LogLevel != "" || doc.Execution.valid() || doc.Embedding.Endpoint != "" ||
-		doc.Tuning != nil || doc.Ranking != nil || doc.Summary != nil || doc.Runtime != (config.RuntimePreferences{}) || doc.Prompts != nil || doc.Decisions != nil || doc.Memory != nil || doc.Prices != nil || doc.Speech != nil || doc.Transcription != nil || doc.Chrome != nil)
+		doc.Tuning != nil || doc.Ranking != nil || doc.Summary != nil || doc.Runtime != (config.RuntimePreferences{}) || doc.Prompts != nil || doc.Decisions != nil || doc.Memory != nil || doc.Prices != nil || doc.Connections != nil || doc.Speech != nil || doc.Transcription != nil || doc.Chrome != nil)
 }
 
 func (d *desktopSettings) commitExecution(expected uint64, prefs executionPreferences) error {

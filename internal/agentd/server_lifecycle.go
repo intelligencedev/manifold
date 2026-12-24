@@ -19,6 +19,9 @@ func (a *app) close() {
 	}
 	// Stop producers before the stores and tool clients they use.
 	a.localWorkflows.close()
+	if a.playgroundService != nil {
+		a.playgroundService.Close()
+	}
 	a.janitors.Wait()
 	if a.pulseRuntime != nil {
 		if err := a.pulseRuntime.Close(); err != nil {

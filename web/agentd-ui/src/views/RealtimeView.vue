@@ -383,7 +383,22 @@
                 >
                   {{ message.role === "user" ? "You" : "Manifold" }}
                 </span>
-                <p class="min-w-0 flex-1 text-sm leading-6 text-foreground">
+                <div
+                  v-if="message.role !== 'user' && message.content"
+                  class="min-w-0 flex-1 text-sm leading-6 text-foreground"
+                >
+                  <RichMarkdown
+                    :source="message.content"
+                    :streaming="Boolean(message.streaming)"
+                  />
+                  <span
+                    v-if="message.interrupted"
+                    class="ml-2 font-mono text-[10px] uppercase tracking-wide text-warning"
+                  >
+                    interrupted
+                  </span>
+                </div>
+                <p v-else class="min-w-0 flex-1 text-sm leading-6 text-foreground">
                   {{ message.content || (message.streaming ? "…" : "") }}
                   <span
                     v-if="message.interrupted"
@@ -474,6 +489,7 @@ import SolarMicrophone3Bold from "@/components/icons/SolarMicrophone3Bold.vue";
 import SolarPause from "@/components/icons/SolarPause.vue";
 import SolarStopBold from "@/components/icons/SolarStopBold.vue";
 import AppButton from "@/components/ui/AppButton.vue";
+import RichMarkdown from "@/components/chat/RichMarkdown.vue";
 
 import { useRealtimeConversation } from "@/composables/realtime/useRealtimeConversation";
 import type { NoiseSuppressionMode } from "@/lib/realtime/settings";

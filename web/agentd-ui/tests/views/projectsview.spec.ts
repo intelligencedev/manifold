@@ -131,13 +131,15 @@ describe("ProjectsView", () => {
         }),
       );
       expect(mermaidMocks.render).toHaveBeenCalledWith(
-        expect.stringMatching(/^project-mermaid-/),
+        expect.stringMatching(/^manifold-mermaid-/),
         expect.stringContaining("graph TD"),
       );
     });
 
     await waitFor(() => {
-      expect(container.querySelector(".md-mermaid-rendered svg")).toBeTruthy();
+      expect(
+        container.querySelector(".md-mermaid-rendered img.md-mermaid-img"),
+      ).toBeTruthy();
     });
     expect(container.querySelector(".md-mermaid-rendered script")).toBeNull();
   });

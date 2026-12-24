@@ -12,6 +12,11 @@ extern int manifoldFrontmostPID(void);
 extern int manifoldWebHandler(const char *identifier);
 extern int manifoldLaunchable(const char *identifier);
 extern char *manifoldRunningBundle(const char *name);
+extern char *manifoldAppName(void);
+extern int manifoldOpenAccess(int screen);
+extern int manifoldAlertWindows(uint32_t *ids, int max);
+extern void manifoldSystemVersion(int *major, int *minor);
+#include <dlfcn.h>
 #include <stdatomic.h>
 static _Atomic int stopped;
 static OSStatus hot(EventHandlerCallRef ref,EventRef event,void *context){
@@ -31,6 +36,24 @@ static uint64_t inputs(int includeMotion){
  for(size_t i=0;i<sizeof(types)/sizeof(types[0]);i++)n+=CGEventSourceCounterForEventType(kCGEventSourceStateHIDSystemState,types[i]);
  if(includeMotion)n+=CGEventSourceCounterForEventType(kCGEventSourceStateHIDSystemState,kCGEventMouseMoved);
  return n;
+}
+static void requestAccessibility(void){
+ const void *keys[]={kAXTrustedCheckOptionPrompt};const void *values[]={kCFBooleanTrue};
+ CFDictionaryRef options=CFDictionaryCreate(NULL,keys,values,1,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+ AXIsProcessTrustedWithOptions(options);CFRelease(options);
+}
+// macOS 27.3 can allow control of single apps. Its option is looked up while
+// running, so older systems and SDKs keep the question for all apps.
+static int appTrusted(const char *bundle,int prompt){
+ CFStringRef *target=(CFStringRef *)dlsym(RTLD_DEFAULT,"kAXTrustedCheckOptionTargetBundleIdentifier");
+ CFMutableDictionaryRef options=CFDictionaryCreateMutable(NULL,0,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+ CFDictionarySetValue(options,kAXTrustedCheckOptionPrompt,prompt?kCFBooleanTrue:kCFBooleanFalse);
+ CFStringRef identifier=CFStringCreateWithCString(NULL,bundle,kCFStringEncodingUTF8);
+ if(target && *target && identifier)CFDictionarySetValue(options,*target,identifier);
+ int ok=AXIsProcessTrustedWithOptions(options);
+ if(identifier)CFRelease(identifier);
+ CFRelease(options);
+ return ok;
 }
 static int recentKeyboardInput(void) {
  return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGEventKeyDown) < 2.0;
@@ -62,6 +85,57 @@ func runningBundle(name string) string {
 func HostAccess() (bool, bool) {
 	return C.AXIsProcessTrusted() != 0, bool(C.CGPreflightScreenCaptureAccess())
 }
+
+// ReadAccess reports the permissions without asking for them.
+func ReadAccess() Access {
+	name := C.manifoldAppName()
+	defer C.free(unsafe.Pointer(name))
+	accessibility, screen := HostAccess()
+	var major, minor C.int
+	C.manifoldSystemVersion(&major, &minor)
+	a := Access{Supported: true, Accessibility: accessibility, Screen: screen, App: C.GoString(name)}
+	a.ControlPage, a.ScreenPage, a.PerApp = pageNames(int(major), int(minor))
+	return a
+}
+
+func appTrusted(bundle string, prompt bool) bool {
+	b := C.CString(bundle)
+	defer C.free(unsafe.Pointer(b))
+	ask := C.int(0)
+	if prompt {
+		ask = 1
+	}
+	return C.appTrusted(b, ask) != 0
+}
+
+func requestAccess(kind string) {
+	if kind == AccessScreen {
+		C.CGRequestScreenCaptureAccess()
+		return
+	}
+	C.requestAccessibility()
+}
+
+func openAccess(kind string) bool {
+	screen := C.int(0)
+	if kind == AccessScreen {
+		screen = 1
+	}
+	return C.manifoldOpenAccess(screen) != 0
+}
+
+// AlertWindows lists the system alerts on screen by window number. It reads no
+// contents, needs no permission and cannot tell what an alert is about.
+func AlertWindows() []uint32 {
+	var ids [32]C.uint32_t
+	n := int(C.manifoldAlertWindows(&ids[0], C.int(len(ids))))
+	out := make([]uint32, 0, n)
+	for _, id := range ids[:n] {
+		out = append(out, uint32(id))
+	}
+	return out
+}
+
 func InstallStop() bool  { return C.installStop() != 0 }
 func TakeStop() bool     { return C.takeStop() != 0 }
 func InputCount() uint64 { return uint64(C.inputs(1)) }

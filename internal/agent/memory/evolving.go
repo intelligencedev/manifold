@@ -2,9 +2,12 @@ package memory
 
 import (
 	"context"
-	"manifold/internal/embedding"
+
 	"strings"
 	"time"
+
+	"manifold/internal/embedding"
+	"manifold/internal/observability"
 )
 
 func NewEvolvingMemory(cfg EvolvingMemoryConfig) *EvolvingMemory {
@@ -52,6 +55,7 @@ func newEvolvingMemory(cfg EvolvingMemoryConfig, workers *evolvingWorkers) *Evol
 		callbacks:                    cfg.Callbacks,
 	}
 	em.loadPersistedEntries()
+	workers.register(em)
 	return em
 }
 
@@ -163,6 +167,10 @@ func (em *EvolvingMemory) loadPersistedEntries() {
 		return
 	}
 	entries, err := em.store.Load(context.Background(), em.userID, em.sessionID)
+	if err != nil {
+		observability.LoggerWithTrace(context.Background()).Warn().Err(err).
+			Str("session_id", em.sessionID).Msg("evolving_memory_load_failed")
+	}
 	if err == nil && len(entries) > 0 {
 		em.entries = filterExpiredEntries(normalizeLoadedEntries(entries, em.maxSize), time.Now())
 	}

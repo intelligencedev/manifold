@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"strings"
 
 	"manifold/internal/llm"
 	"manifold/internal/llm/budget"
@@ -35,7 +36,7 @@ func (m *Manager) ensureSummary(ctx context.Context, req summaryRequest) (string
 	summarizedCount := plan.cursor
 	target := m.automaticSummaryTarget(req.Messages, plan)
 	if target <= summarizedCount {
-		return req.Session.Summary, summarizedCount, nil
+		return req.Session.Summary, req.Session.SummarizedCount, nil
 	}
 
 	chunk := req.Messages[summarizedCount:target]
@@ -46,15 +47,15 @@ func (m *Manager) ensureSummary(ctx context.Context, req summaryRequest) (string
 	summaryCtx, cancel := AuxiliarySummaryContext(ctx, m.summaryCallTimeout)
 	defer cancel()
 
-	summary, err := m.summarizeChunk(summaryCtx, summaryAtCursor(req.Session.Summary, summarizedCount), chunk, req.TargetCompactor, req.TargetModel, req.Policy)
+	summary, err := m.summarizeChunk(summaryCtx, plan.summary, chunk, req.TargetCompactor, req.TargetModel, req.Policy)
 	if err != nil {
 		log.Error().Err(err).Str("session", req.Session.ID).Msg("chat_summary_failed")
-		return req.Session.Summary, summarizedCount, result
+		return req.Session.Summary, req.Session.SummarizedCount, result
 	}
 
 	if err := m.commitSummary(summaryCtx, req.UserID, req.Session, req.Messages, summary, target); err != nil {
 		log.Error().Err(err).Str("session", req.Session.ID).Msg("chat_summary_persist_failed")
-		return req.Session.Summary, summarizedCount, result
+		return req.Session.Summary, req.Session.SummarizedCount, result
 	}
 
 	log.Info().Str("session", req.Session.ID).Int("messages", target).Msg("chat_summary_updated")
@@ -65,6 +66,7 @@ func (m *Manager) ensureSummary(ctx context.Context, req summaryRequest) (string
 }
 
 type summaryPlan struct {
+	summary           string
 	contextSize       int
 	plainContextSize  int
 	reserveBuffer     int
@@ -82,10 +84,10 @@ func (p summaryPlan) shouldSummarize() bool {
 }
 
 func (m *Manager) summaryPlan(req summaryRequest) summaryPlan {
-	cursor := summaryCursor(req.Session.Summary, req.Session.SummarizedCount, len(req.Messages), req.TargetCompactor != nil, req.TargetModel)
+	cursor, summary := contextCheckpoint(req.Messages, req.Session.Summary, req.Session.SummarizedCount, req.TargetCompactor != nil, req.TargetModel)
 	window := m.resolveTargetContextWindowTokens(req.Policy, req.TargetModel)
 	reserve := budget.EffectiveReserve(window, m.reserveBufferTokens)
-	summaryTokens := estimatePersistedSummaryTokens(req.Session.Summary, req.TargetCompactor != nil, req.TargetModel)
+	summaryTokens := estimatePersistedSummaryTokens(summary, req.TargetCompactor != nil, req.TargetModel)
 	if cursor == 0 {
 		summaryTokens = 0
 	}
@@ -94,6 +96,7 @@ func (m *Manager) summaryPlan(req summaryRequest) summaryPlan {
 		overhead += llm.EstimateTokens(compactionContinuationRule)
 	}
 	plan := summaryPlan{
+		summary:           summary,
 		contextSize:       window,
 		plainContextSize:  m.resolvePlainTextContextWindowTokens(req.Policy),
 		reserveBuffer:     reserve,
@@ -136,6 +139,25 @@ func (m *Manager) automaticSummaryTarget(messages []persistence.ChatMessage, pla
 		}
 	}
 	return adjustIndexForToolDeps(messages, plan.cursor, cut)
+}
+
+// Keep absolute message indices for conditional summary commits. A reset
+// supersedes earlier summaries even if a compaction finishes after the reset.
+func contextCheckpoint(messages []persistence.ChatMessage, summary string, count int, native bool, model string) (int, string) {
+	cursor := summaryCursor(summary, count, len(messages), native, model)
+	if reset := contextStart(messages); reset > cursor {
+		return reset, ""
+	}
+	return cursor, summaryAtCursor(summary, cursor)
+}
+
+func contextStart(messages []persistence.ChatMessage) int {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "system" && strings.HasPrefix(messages[i].ID, persistence.ContextResetPrefix) {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 func summaryCursor(summary string, count, total int, native bool, model string) int {

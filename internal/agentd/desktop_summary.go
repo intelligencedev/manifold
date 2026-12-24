@@ -43,7 +43,11 @@ func (p summaryPreferences) valid() bool {
 		return p.Secret == "" && p.URL == ""
 	}
 	pd, known := config.ProviderDefaults(p.Provider)
-	if !known || p.Model == "" || !validCredentialDestination(p.URL, p.Secret) || p.URL == "" || p.Secret != "" && !credentialNamePattern.MatchString(p.Secret) {
+	endpointPolicy := config.ProviderDefault{}
+	if pd.Auth == "optional" {
+		endpointPolicy = pd
+	}
+	if !known || p.Model == "" || p.URL == "" || len(p.URL) > 2048 || len(p.Secret) > 256 || strings.ContainsAny(p.Secret, "\x00\r\n") || strings.TrimSpace(p.Secret) != p.Secret || (p.Secret != "" && !credentialNamePattern.MatchString(p.Secret)) || validateSetupEndpoint(endpointPolicy, p.URL, p.Secret) != nil {
 		return false
 	}
 	return pd.Auth != "oauth" || (p.URL == pd.BaseURL && p.Secret == "")

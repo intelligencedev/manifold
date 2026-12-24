@@ -85,6 +85,8 @@ func TestSnapshotRedactsOnlyVisibleSecureElementsAndAllowsTruncation(t *testing.
 			if name == "list_windows" {
 				return json.RawMessage(`{"isError":false,"structuredContent":{"windows":[{"window_id":42,"pid":123,"title":"Login","is_on_screen":true,"on_current_space":true,"bounds":{"x":0,"y":0,"width":400,"height":200}}]}}`), nil
 			}
+			require.Equal(t, 2500, args["max_elements"])
+			require.Equal(t, DefaultAXTimeoutMs, args["timeout_ms"])
 			// Simulate Retina window (400x200 logical) resized to 200x100 PNG,
 			// with one visible password field and one hidden password field.
 			reply := map[string]any{
@@ -101,6 +103,7 @@ func TestSnapshotRedactsOnlyVisibleSecureElementsAndAllowsTruncation(t *testing.
 					"elements": []map[string]any{
 						{"element_index": 1, "role": "AXButton", "label": "Submit", "frame": map[string]any{"x": 10, "y": 10, "w": 80, "h": 30}},
 						{"element_index": 2, "role": "AXTextField", "is_password": true, "value": "secret123", "frame": map[string]any{"x": 100, "y": 60, "w": 120, "h": 40}},
+						{"element_index": 3, "role": "AXButton", "hidden": true},
 						{"element_index": 4, "role": "AXSecureTextField", "hidden": true, "frame": map[string]any{"x": 0, "y": 0, "w": 400, "h": 200}},
 					},
 				},
@@ -116,6 +119,8 @@ func TestSnapshotRedactsOnlyVisibleSecureElementsAndAllowsTruncation(t *testing.
 	ds := NewDriverSession(fc)
 	snap, err := ds.Snapshot(t.Context(), Target{Bundle: "com.apple.Safari", PID: 123, Window: 42}, SnapshotOpts{IncludeScreenshot: true})
 	require.NoError(t, err)
+	require.Len(t, snap.Elements, 1)
+	require.Equal(t, "Submit", snap.Elements[0].Label)
 	require.True(t, snap.Truncated)
 	require.Equal(t, "max_elements", snap.TruncationReason)
 	require.Equal(t, 1, snap.RedactedCount)
@@ -247,12 +252,12 @@ func TestPickWindowPrefersCurrentSpaceVisible(t *testing.T) {
 		{ID: 2, Visible: true, Current: false, Z: &z5, Bounds: Rect{0, 0, 800, 600}},
 		{ID: 3, Visible: true, Current: true, Z: &z1, Bounds: Rect{0, 0, 800, 600}},
 	}
-	w, ok := pickWindow(ws)
+	w, ok := pickWindow(ws, false)
 	require.True(t, ok)
 	require.Equal(t, uint64(3), w.ID)
 
 	// Falls back to off-Space window when none are on current Space.
-	w2, ok := pickWindow(ws[:2])
+	w2, ok := pickWindow(ws[:2], false)
 	require.True(t, ok)
 	require.Equal(t, uint64(2), w2.ID)
 }
@@ -405,4 +410,76 @@ func TestVirtualDisplayLifecycleAndSetWindowFrame(t *testing.T) {
 	require.Equal(t, 1, removed)
 	_ = s.Stop()
 	require.Equal(t, 1, removed)
+}
+
+func TestPictureProblemsReachTheRunner(t *testing.T) {
+	t.Parallel()
+	for reason, want := range map[string]string{
+		"direct_capture_consent_required: screen capture skipped": PictureConsent,
+		"SCScreenshotManager timed out":                           PictureFailed,
+	} {
+		caller := &fakeDriverCaller{respond: func(name string, _ map[string]any) (json.RawMessage, error) {
+			if name != "get_window_state" {
+				return json.RawMessage(`{"structuredContent":{"windows":[]}}`), nil
+			}
+			return json.Marshal(map[string]any{"structuredContent": map[string]any{
+				"screenshot_error": map[string]any{"code": "px_capture_unavailable", "reason": reason},
+			}})
+		}}
+		s := NewDriverSession(caller)
+		target := Target{Bundle: "com.apple.Safari", PID: 1, Window: 2}
+		snap, err := s.Snapshot(t.Context(), target, SnapshotOpts{IncludeScreenshot: true})
+		require.NoError(t, err)
+		require.Equal(t, want, snap.PictureProblem)
+		snap, err = s.Snapshot(t.Context(), target, SnapshotOpts{})
+		require.NoError(t, err)
+		require.Empty(t, snap.PictureProblem, "nothing is missing when no picture was asked for")
+	}
+}
+
+func TestTestPictureNeedsARealPicture(t *testing.T) {
+	t.Parallel()
+	good := base64.StdEncoding.EncodeToString(testPNG(t, 4, 4, color.RGBA{A: 255}))
+	for name, tc := range map[string]struct {
+		reply string
+		ok    bool
+	}{
+		"picture":   {`{"content":[{"type":"image","mimeType":"image/png","data":"` + good + `"}]}`, true},
+		"text only": {`{"content":[{"type":"text","text":"ok"}]}`, false},
+		"broken":    {`{"content":[{"type":"image","data":"AAAA"}]}`, false},
+		"refused":   {`{"isError":true,"content":[{"type":"text","text":"no consent"}]}`, false},
+	} {
+		caller := &fakeDriverCaller{respond: func(string, map[string]any) (json.RawMessage, error) {
+			return json.RawMessage(tc.reply), nil
+		}}
+		err := NewDriverSession(caller).TestPicture(t.Context())
+		require.Equal(t, tc.ok, err == nil, name)
+		require.Equal(t, "get_desktop_state", caller.calls[0].name)
+		require.NotContains(t, caller.calls[0].args, "screenshot_out_file", "the picture never reaches the disk")
+	}
+}
+
+func TestOnlyManifoldTurnsOnCaptureConsent(t *testing.T) {
+	t.Parallel()
+	const name = "CUA_DRIVER_ALLOW_CAPTURE_CONSENT_ALERT=1"
+	base := []string{"HOME=/home", name}
+	require.NotContains(t, driverEnv(base, false), name)
+	require.Contains(t, driverEnv(base, true), name)
+}
+
+func TestSafariWindowTieBreak(t *testing.T) {
+	t.Parallel()
+	ws := []WindowInfo{
+		{ID: 1, Bounds: Rect{434, 97, 872, 564}},
+		{ID: 2, Bounds: Rect{0, 45, 1736, 1088}, Title: "Page"},
+		{ID: 3, Bounds: Rect{0, 45, 1736, 1088}, Title: "Other"},
+	}
+	w, ok := pickWindow(ws, true)
+	require.True(t, ok)
+	require.Equal(t, uint64(2), w.ID)
+	w, _ = pickWindow(ws, false)
+	require.Equal(t, uint64(1), w.ID)
+	ws[0].Visible = true
+	w, _ = pickWindow(ws, true)
+	require.Equal(t, uint64(1), w.ID)
 }

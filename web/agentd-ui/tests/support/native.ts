@@ -46,6 +46,7 @@ export const DesktopNotifications = {
 export const MicrophonePermissions = { RequestAccess: vi.fn() };
 export const MCPPrograms = { Choose: vi.fn() };
 export const FlowTemplates = { Import: vi.fn(), Export: vi.fn() };
+export const ArtifactExports = { Save: vi.fn() };
 export const PlaygroundExports = { Save: vi.fn() };
 export const ProjectMounts = {
   SelectAndMountProject: vi.fn(),
@@ -88,6 +89,7 @@ export function resetNative(host: "web" | "desktop") {
   handlers.clear();
   const services = [
     { openURL, setClipboardText },
+    ArtifactExports,
     Browser,
     ChatAttachments,
     ChatTerminals,
@@ -108,6 +110,8 @@ export function resetNative(host: "web" | "desktop") {
 }
 
 export const ComputerUse = {
+  GetSettings: vi.fn(),
+  SaveSettings: vi.fn(),
   Status: vi.fn().mockResolvedValue({ Enabled: false }),
   Start: vi.fn(),
   StartDesktop: vi.fn(),

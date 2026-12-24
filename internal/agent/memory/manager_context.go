@@ -37,7 +37,7 @@ func (m *Manager) BuildContextForProvider(ctx context.Context, userID *int64, se
 		policy:          policy,
 	})
 	total := len(messages)
-	tailStart := summaryCursor(summary, summarizedCount, total, targetSupportsCompaction, targetModel)
+	tailStart, summary := contextCheckpoint(messages, summary, summarizedCount, targetSupportsCompaction, targetModel)
 	tailStart = adjustedContextTailStart(log, sessionID, messages, summarizedCount, tailStart)
 	history := make([]llm.Message, 0, (total-tailStart)+1)
 	if targetSupportsCompaction {
@@ -97,7 +97,7 @@ func (m *Manager) contextSummary(ctx context.Context, req contextSummaryRequest)
 func adjustedContextTailStart(log interface {
 	Warn() *zerolog.Event
 }, sessionID string, messages []persistence.ChatMessage, summarizedCount, tailStart int) int {
-	adjusted := adjustIndexForToolDeps(messages, 0, tailStart)
+	adjusted := adjustIndexForToolDeps(messages, contextStart(messages), tailStart)
 	if adjusted >= tailStart {
 		return tailStart
 	}

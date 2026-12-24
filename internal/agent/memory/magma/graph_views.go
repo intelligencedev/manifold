@@ -15,6 +15,8 @@ import (
 
 type Store struct {
 	graph databases.GraphDB
+	// preview reads as usual and leaves out every delete, archive and update.
+	preview bool
 }
 
 func NewStore(graph databases.GraphDB) *Store {
@@ -194,7 +196,7 @@ func storedEdges(stored []databases.TypedEdge) []Edge {
 }
 
 func (s *Store) DeleteEdge(ctx context.Context, selector EdgeSelector) error {
-	if s == nil || s.graph == nil {
+	if s == nil || s.graph == nil || s.preview {
 		return nil
 	}
 	maintenance, ok := s.graph.(databases.MagmaGraphMaintenanceDB)
@@ -205,7 +207,7 @@ func (s *Store) DeleteEdge(ctx context.Context, selector EdgeSelector) error {
 }
 
 func (s *Store) UpdateEdgeProps(ctx context.Context, edge Edge) error {
-	if s == nil || s.graph == nil {
+	if s == nil || s.graph == nil || s.preview {
 		return nil
 	}
 	maintenance, ok := s.graph.(databases.MagmaGraphMaintenanceDB)
@@ -246,7 +248,7 @@ func (s *Store) ListEvents(ctx context.Context) ([]EventNode, error) {
 }
 
 func (s *Store) DeleteEvent(ctx context.Context, id string) error {
-	if s == nil || s.graph == nil {
+	if s == nil || s.graph == nil || s.preview {
 		return nil
 	}
 	maintenance, ok := s.graph.(databases.MagmaGraphMaintenanceDB)
@@ -257,7 +259,7 @@ func (s *Store) DeleteEvent(ctx context.Context, id string) error {
 }
 
 func (s *Store) ArchiveEvent(ctx context.Context, event EventNode, reason string) error {
-	if s == nil || s.graph == nil || strings.TrimSpace(event.ID) == "" {
+	if s == nil || s.graph == nil || s.preview || strings.TrimSpace(event.ID) == "" {
 		return nil
 	}
 	archivedAt := time.Now().UTC()
@@ -274,7 +276,7 @@ func (s *Store) ArchiveEvent(ctx context.Context, event EventNode, reason string
 }
 
 func (s *Store) ArchiveEdge(ctx context.Context, edge Edge, reason string) error {
-	if s == nil || s.graph == nil || strings.TrimSpace(edge.Source) == "" || strings.TrimSpace(edge.Target) == "" {
+	if s == nil || s.graph == nil || s.preview || strings.TrimSpace(edge.Source) == "" || strings.TrimSpace(edge.Target) == "" {
 		return nil
 	}
 	archivedAt := time.Now().UTC()

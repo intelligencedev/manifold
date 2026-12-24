@@ -280,6 +280,28 @@ func TestDesktopSummaryBoundary(t *testing.T) {
 	cfg.LLMClient.SetActiveModel("new-primary")
 	require.NoError(t, fresh.restore(&cfg))
 	require.Equal(t, "new-primary", cfg.Summary.LLMClient.ActiveModel())
+
+	// Private LAN HTTP with llamacpp + named secret is allowed and persists across restore.
+	send(`{"settingsRevision":2,"summaryProvider":"llamacpp","summaryUrl":"http://192.168.1.7:32182/v1","summaryModel":"Mistral-5-Nano","summaryApiKeySecret":"SUMMARY_KEY","summaryEnabled":true,"summaryContextWindowTokens":230000,"summaryMaxSummaryChunkTokens":8192}`, 200)
+	require.Equal(t, "llamacpp", a.cfg.Summary.LLMClient.Provider)
+	require.Equal(t, "http://192.168.1.7:32182/v1", a.cfg.Summary.LLMClient.ActiveBaseURL())
+	require.Equal(t, "summary-key", a.cfg.Summary.LLMClient.ActiveAPIKey())
+	require.Equal(t, 230000, a.cfg.Summary.ContextWindowTokens)
+	require.Equal(t, 8192, a.cfg.Summary.MaxSummaryChunkTokens)
+	restored := config.Config{LLMClient: primary}
+	require.NoError(t, fresh.restore(&restored))
+	require.Equal(t, "llamacpp", restored.Summary.LLMClient.Provider)
+	require.Equal(t, "http://192.168.1.7:32182/v1", restored.Summary.LLMClient.ActiveBaseURL())
+	require.Equal(t, "SUMMARY_KEY", restored.Summary.APIKeySecret)
+
+	// Existing saved key-provider summary with empty secret (inheriting primary) stays valid on restore.
+	require.True(t, (summaryPreferences{
+		Provider: "openrouter",
+		Model:    "deepseek/deepseek-chat",
+		URL:      "https://openrouter.ai/api/v1",
+		Secret:   "",
+		Enabled:  true,
+	}).valid())
 }
 
 func TestRejectUnreadablePreferenceBeforePublication(t *testing.T) {

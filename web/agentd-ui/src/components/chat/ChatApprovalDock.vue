@@ -102,7 +102,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from "vue";
+import { computed, watch, onBeforeUnmount, onMounted } from "vue";
 import type { ChatTranscriptModel } from "@/composables/chat/useChatViewController";
 import {
   allowAllSessionChoiceID,
@@ -116,6 +116,11 @@ const props = defineProps<{
 }>();
 
 const current = computed(() => props.pending[0]);
+
+let shownAt = 0;
+watch(() => current.value?.request.id, () => {
+  shownAt = Date.now();
+}, { immediate: true, flush: "sync" });
 
 const queueLabel = computed(() =>
   props.pending.length > 1 ? `1 of ${props.pending.length}` : "",
@@ -201,6 +206,7 @@ function isEditable(target: HTMLElement | null) {
 // free-text box, where only Cmd/Ctrl+Enter submits.
 function handleKeydown(event: KeyboardEvent) {
   if (!current.value || submitting.value) return;
+  if (event.repeat || event.isComposing || Date.now() - shownAt < 700) return;
   const target = event.target as HTMLElement | null;
   const editing = isEditable(target);
   const inOwnTextarea = Boolean(

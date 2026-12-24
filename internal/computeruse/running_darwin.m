@@ -1,6 +1,7 @@
 //go:build darwin && cgo
 
 #import <AppKit/AppKit.h>
+#include <libproc.h>
 #include <string.h>
 
 // Resolve one regular running app, or one installed application in the
@@ -83,3 +84,46 @@ int manifoldFrontmostPID(void) {
     @autoreleasepool { return NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier; }
 }
 
+// The name System Settings lists this app under.
+char *manifoldAppName(void) {
+    @autoreleasepool {
+        NSBundle *bundle = NSBundle.mainBundle;
+        NSString *name = [bundle objectForInfoDictionaryKey:@"CFBundleDisplayName"]
+            ?: [bundle objectForInfoDictionaryKey:@"CFBundleName"] ?: @"Manifold";
+        return strdup(name.UTF8String);
+    }
+}
+
+int manifoldOpenAccess(int screen) {
+    @autoreleasepool {
+        NSString *page = screen ? @"Privacy_ScreenCapture" : @"Privacy_Accessibility";
+        NSString *address = [@"x-apple.systempreferences:com.apple.preference.security?" stringByAppendingString:page];
+        return [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:address]];
+    }
+}
+
+void manifoldSystemVersion(int *major, int *minor) {
+    NSOperatingSystemVersion version = NSProcessInfo.processInfo.operatingSystemVersion;
+    *major = (int)version.majorVersion;
+    *minor = (int)version.minorVersion;
+}
+
+// The process behind system alerts. replayd shows its capture question there.
+static BOOL showsAlerts(pid_t pid) {
+    char path[PROC_PIDPATHINFO_MAXSIZE];
+    return proc_pidpath(pid, path, sizeof(path)) > 0 &&
+           !strcmp(path, "/System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter");
+}
+
+int manifoldAlertWindows(uint32_t *ids, int max) {
+    @autoreleasepool {
+        NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
+        int n = 0;
+        for (NSDictionary *window in windows) {
+            if (n >= max) break;
+            if (showsAlerts([window[(__bridge NSString *)kCGWindowOwnerPID] intValue]))
+                ids[n++] = [window[(__bridge NSString *)kCGWindowNumber] unsignedIntValue];
+        }
+        return n;
+    }
+}

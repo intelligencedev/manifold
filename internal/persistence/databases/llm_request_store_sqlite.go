@@ -82,7 +82,7 @@ func (s *sqliteLLMRequestStore) AppendLLMRequest(ctx context.Context, req persis
 	return err
 }
 
-func (s *sqliteLLMRequestStore) CountPageRequests(ctx context.Context, userID *int64, sessionID string, page []persistence.ChatMessage) (map[string]int, error) {
+func (s *sqliteLLMRequestStore) SummarizePageRequests(ctx context.Context, userID *int64, sessionID string, page []persistence.ChatMessage) (map[string]persistence.RequestSummary, error) {
 	parents, err := pageRequestParents(ctx, s.chat, userID, sessionID, page)
 	if err != nil || len(parents) == 0 {
 		return nil, err
@@ -94,12 +94,12 @@ func (s *sqliteLLMRequestStore) CountPageRequests(ctx context.Context, userID *i
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `WITH page AS (SELECT key AS id, value AS parent FROM json_each($1)) `+pageRequestCountSQL, string(input), sessionID)
+	rows, err := s.db.QueryContext(ctx, `WITH page AS (SELECT key AS id, value AS parent FROM json_each($1)) `+pageRequestSummarySQL, string(input), sessionID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanPageRequestCounts(rows)
+	return scanPageRequestSummaries(rows)
 }
 
 func (s *sqliteLLMRequestStore) ListLLMRequestsForMessage(ctx context.Context, userID *int64, sessionID string, messageID string) ([]persistence.LLMRequest, error) {

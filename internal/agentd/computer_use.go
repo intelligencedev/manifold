@@ -28,10 +28,13 @@ func (s *Server) DesktopRoutes(ctx context.Context, chat string, credentials boo
 		if (pref.Protocol == "systemone" || pref.Protocol == "openai") && strings.TrimSpace(pref.Endpoint) != "" {
 			if _, e := decisionURL(pref.Endpoint, pref.Protocol); e == nil {
 				out.Selector = pref.Endpoint
+				out.SelectorProtocol = pref.Protocol
 				out.SelectorModel = pref.Model
 				if credentials {
 					if key, err := a.decisionAPIKey(ctx, pref.APIKeySecret); err == nil {
 						out.SelectorKey = key
+					} else {
+						out.Selector = ""
 					}
 				}
 			}

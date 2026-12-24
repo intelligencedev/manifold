@@ -19,22 +19,25 @@ type Agent struct {
 	Model        string `json:"model"`
 	// SummaryContextWindowTokens overrides the summary context window size (in tokens)
 	// for this agent. Zero means use the global fallback.
-	SummaryContextWindowTokens int               `json:"summaryContextWindowTokens"`
-	EnableTools                bool              `json:"enableTools"`
-	RequestInfoEnabled         *bool             `json:"requestInfoEnabled,omitempty"`
-	ImageGeneration            bool              `json:"imageGeneration"`
-	VideoGeneration            bool              `json:"videoGeneration"`
-	AutoDiscover               *bool             `json:"autoDiscover,omitempty"`
-	Paused                     bool              `json:"paused"`
-	AllowTools                 []string          `json:"allowTools"`
-	ReasoningEffort            string            `json:"reasoningEffort"`
-	System                     string            `json:"system"`
-	PromptID                   string            `json:"promptId,omitempty"`
-	PromptVersionID            string            `json:"promptVersionId,omitempty"`
-	ExtraHeaders               map[string]string `json:"extraHeaders"`
-	ExtraParams                map[string]any    `json:"extraParams"`
-	Teams                      []string          `json:"teams,omitempty"`
-	Harness                    *AgentHarness     `json:"harness,omitempty"`
+	SummaryContextWindowTokens int   `json:"summaryContextWindowTokens"`
+	EnableTools                bool  `json:"enableTools"`
+	RequestInfoEnabled         *bool `json:"requestInfoEnabled,omitempty"`
+	// DesktopControl lets this agent use other apps on the computer when it is
+	// asked in a local chat. Computer use must also be on for the whole app.
+	DesktopControl  bool              `json:"desktopControl"`
+	ImageGeneration bool              `json:"imageGeneration"`
+	VideoGeneration bool              `json:"videoGeneration"`
+	AutoDiscover    *bool             `json:"autoDiscover,omitempty"`
+	Paused          bool              `json:"paused"`
+	AllowTools      []string          `json:"allowTools"`
+	ReasoningEffort string            `json:"reasoningEffort"`
+	System          string            `json:"system"`
+	PromptID        string            `json:"promptId,omitempty"`
+	PromptVersionID string            `json:"promptVersionId,omitempty"`
+	ExtraHeaders    map[string]string `json:"extraHeaders"`
+	ExtraParams     map[string]any    `json:"extraParams"`
+	Teams           []string          `json:"teams,omitempty"`
+	Harness         *AgentHarness     `json:"harness,omitempty"`
 	// CredentialsUnavailable is true only on display-safe responses when
 	// persisted credentials cannot be decrypted with the active key.
 	CredentialsUnavailable bool `json:"credentialsUnavailable,omitempty"`

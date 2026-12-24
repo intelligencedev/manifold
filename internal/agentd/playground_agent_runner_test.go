@@ -47,10 +47,10 @@ func TestPlaygroundAgentRunnerUsesToolsAndIsolatedProjectContext(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		if call == 1 {
-			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","type":"function","function":{"name":"lookup_context","arguments":"{\"q\":\"base\"}"}}]}}]}`))
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","type":"function","function":{"name":"lookup_context","arguments":"{\"q\":\"base\"}"}}]}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"final answer","tool_calls":[]}}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"final answer","tool_calls":[]}}],"usage":{"prompt_tokens":20,"completion_tokens":7,"total_tokens":27}}`))
 	}))
 	defer agentServer.Close()
 
@@ -124,11 +124,13 @@ func TestPlaygroundAgentRunnerUsesToolsAndIsolatedProjectContext(t *testing.T) {
 		Execution: &experiment.ExecutionConfig{
 			AgentName: "runner",
 		},
-	}, "Look up the project context")
+	}, worker.Prompt{User: "Look up the project context"})
 	require.NoError(t, err)
 	require.Equal(t, "final answer", resp.Output)
 	require.Equal(t, "agent:runner", resp.ProviderName)
 	require.Equal(t, "special-model", resp.Model)
+	require.Equal(t, 42, resp.Tokens, "both model calls are counted from the provider's usage")
+	require.Positive(t, resp.Latency)
 
 	mu.Lock()
 	defer mu.Unlock()

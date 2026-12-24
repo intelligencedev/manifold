@@ -9,7 +9,7 @@ evidence and its impact.
 
 - [ ] Inspect the full diff, including deletions, ignored inputs, generated
       bindings, workflows, lockfiles and binary assets. Explain each dependency.
-- [ ] Build the Wails v3 host from a clean checkout with Go 1.26.3, Node 22
+- [ ] Build the Wails v3 host from a clean checkout with Go 1.27.4, Node 22
       and pnpm 9.15.9. Check macOS and Windows packages, contents, licenses,
       application identity and startup. Exclude test drivers and developer tools.
 - [ ] Check that a first-time user can set up a model, save it, reopen and

@@ -451,6 +451,7 @@ func (a *app) evolvingMemoryConfig(cfg *config.Config, memLLM llmpkg.Provider, m
 		MinRelevance:                 cfg.EvolvingMemory.MinRelevance,
 		Reranker:                     reranker,
 		PruneQualityFloor:            cfg.EvolvingMemory.PruneQualityFloor,
+		Derived:                      derivedForgetter{app: a},
 		ProjectReuseSetting: func() bool {
 			if v := a.projectReuseOverride.Load(); v != nil {
 				return *v
@@ -546,7 +547,7 @@ func (a *app) initChatMemory(cfg *config.Config, mgr databases.Manager, summaryL
 	return nil
 }
 
-func (a *app) initPlaygroundServices(cfg *config.Config, mgr databases.Manager, llm llmpkg.Provider) error {
+func (a *app) initPlaygroundServices(ctx context.Context, cfg *config.Config, mgr databases.Manager, llm llmpkg.Provider) error {
 	if mgr.Playground == nil {
 		return fmt.Errorf("playground store not initialized; set databases.defaultDSN or chat DSN")
 	}
@@ -556,7 +557,7 @@ func (a *app) initPlaygroundServices(cfg *config.Config, mgr databases.Manager, 
 	playgroundDataset := dataset.NewService(mgr.Playground)
 
 	playgroundPlanner := experiment.NewPlanner(experiment.PlannerConfig{MaxRowsPerShard: 32, MaxVariantsPerShard: 4})
-	playgroundProvider := provider.NewLLMAdapter(llm, cfg.LLMClient.OpenAI.Model)
+	playgroundProvider := provider.NewLLMAdapter(llm, cfg.LLMClient.ActiveModel())
 	playgroundRunner := newPlaygroundAgentRunner(a, worker.NewProviderRunner(playgroundProvider))
 	playgroundWorker := worker.NewWorkerWithRunner(playgroundRunner, artifactStore)
 	playgroundEvals := eval.NewRunner(eval.NewRegistry(), playgroundProvider)
@@ -569,6 +570,9 @@ func (a *app) initPlaygroundServices(cfg *config.Config, mgr databases.Manager, 
 		Evals:   playgroundEvals,
 		Store:   mgr.Playground,
 	})
+	if err := playgroundService.FailInterruptedRuns(ctx); err != nil {
+		log.Warn().Err(err).Msg("playground_interrupted_runs_not_closed")
+	}
 	a.playgroundHandler = httpapi.NewServer(playgroundService)
 	a.playgroundService = playgroundService
 	return nil

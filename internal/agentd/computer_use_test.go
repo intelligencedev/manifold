@@ -2,10 +2,11 @@ package agentd
 
 import (
 	"context"
-	"github.com/stretchr/testify/require"
 	"manifold/internal/config"
 	"manifold/internal/persistence"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 type pilotChat struct {
@@ -36,6 +37,7 @@ func TestDesktopRoutesUseLocalChatAndExistingModels(t *testing.T) {
 	require.NoError(t, e)
 	require.Equal(t, "proj", route.Project)
 	require.Equal(t, "choices", route.SelectorModel)
+	require.Equal(t, "systemone", route.SelectorProtocol)
 	require.Empty(t, route.Vision.APIKey)
 	route, e = s.DesktopRoutes(t.Context(), "c", true)
 	require.NoError(t, e)
@@ -58,6 +60,7 @@ func TestConfiguredDesktopPrimaryAndRemote(t *testing.T) {
 	require.Equal(t, "selected-primary", r.Vision.DefaultModel)
 	require.Empty(t, r.Vision.APIKey)
 	require.Equal(t, "configured-decider", r.SelectorModel)
+	require.Equal(t, "openai", r.SelectorProtocol)
 	cfg.LLMClient.OpenAI.Model = "changed"
 	r, e = s.DesktopRoutes(t.Context(), "c", true)
 	require.NoError(t, e)

@@ -38,9 +38,10 @@ func TestRunnerMergesEvaluatorScores(t *testing.T) {
 		experiment.EvaluatorConfig{Name: "llm-judge"},
 	), results)
 	require.NoError(t, err)
-	require.Equal(t, map[string]float64{formatMetric: 1, judgeMetric: 0.5}, aggregate)
+	require.Equal(t, map[string]float64{formatMetric: 1, judgeMetric: 1}, aggregate, "an ungraded row is left out of the average")
 	require.Equal(t, map[string]float64{formatMetric: 1, judgeMetric: 1}, scored[0].Scores)
-	require.Equal(t, map[string]float64{formatMetric: 0, judgeMetric: 0}, scored[1].Scores, "an unreachable judge passes nothing")
+	require.Equal(t, map[string]float64{formatMetric: 0}, scored[1].Scores, "an unreachable judge gives no mark")
+	require.Equal(t, "not graded: offline", scored[1].Reason)
 	require.Equal(t, 1, prov.calls, "an exact match needs no judge")
 	require.Nil(t, results[0].Scores, "the caller's results stay unscored")
 }

@@ -8,21 +8,26 @@
 
     <section
       ref="grid"
-      class="chat-grid grid h-full min-h-0 min-w-0 flex-1 gap-0 overflow-hidden"
+      class="chat-grid flex h-full min-h-0 min-w-0 flex-1 overflow-hidden"
       :class="{
-        'with-terminal': terminalOpen,
-        'with-inspector': inspectorOpen && !terminalOpen,
-      }"
-      :style="{
-        '--terminal-width': terminalWidth + '%',
-        '--inspector-width': inspectorWidth + '%',
+        'with-artifact': !archive && artifactOpen,
+        'with-terminal': !archive && terminalOpen && !artifactOpen,
+        'with-inspector':
+          !archive && inspectorOpen && !terminalOpen && !artifactOpen,
       }"
     >
       <section
         class="chat-pane relative flex h-full min-h-0 flex-col overflow-hidden"
       >
-        <ChatHeaderPanel :model="headerPanel">
+        <div v-if="archive" class="flex items-center justify-between border-b border-border p-3 text-sm">
+          <RouterLink class="text-accent" :to="{ name: 'pulse' }">Scheduled tasks and results</RouterLink>
+          <AppButton size="xs" :disabled="clearing || !chat.activeMessages.length" @click="clearHistory">Clear old Pulse history…</AppButton>
+        </div>
+        <ChatHeaderPanel v-else :model="headerPanel">
           <template #actions>
+            <AppButton v-if="headerPanel.activeSession" size="xs" variant="ghost"
+              :disabled="clearing || chat.isStreaming || !chat.activeMessages.length"
+              @click="clearHistory">Clear context…</AppButton>
             <AppButton
               size="xs"
               variant="ghost"
@@ -47,6 +52,8 @@
           </template>
           <template #terminal>
             <ChatDesktop
+              :dock="desktopDock"
+              :allowed="headerPanel.desktopAllowed"
               v-if="hasTerminal && headerPanel.activeSession"
               :key="headerPanel.activeSession.id"
               :chat="headerPanel.activeSession.id"
@@ -72,13 +79,17 @@
             </button>
           </template>
         </ChatHeaderPanel>
-        <ChatTimelinePanel v-show="showTimeline" :model="timelinePanel" />
-        <ChatTranscript @inspect="openInspector" :model="transcript" />
-        <ChatApprovalDock
+        <Transition name="chat-drawer-down">
+          <ChatTimelinePanel v-show="!archive && showTimeline" :model="timelinePanel" />
+        </Transition>
+        <p v-if="clearError" class="p-2 text-sm text-danger" role="alert">{{ clearError }}</p>
+        <ChatTranscript :read-only="archive" @inspect="openInspector" :model="transcript" />
+        <ChatApprovalDock v-if="!archive"
           :pending="transcript.pendingInputRequests"
           :model="transcript"
         />
-        <ChatComposerPanel
+        <div ref="desktopDock" class="shrink-0 empty:hidden" />
+        <ChatComposerPanel v-if="!archive && !clearing"
           :context-percent="sessionPanel.cockpitContextPercent"
           :context-label="sessionPanel.cockpitContextLabel"
           :model="composerPanel"
@@ -97,41 +108,72 @@
       </section>
 
       <div
-        v-if="terminalOpen || inspectorOpen"
-        class="terminal-divider"
-        :class="{ 'inspector-divider': !terminalOpen }"
-        role="separator"
-        tabindex="0"
-        :aria-label="terminalOpen ? 'Terminal pane width' : 'Run details width'"
-        :aria-controls="terminalOpen ? 'chat-terminal' : 'chat-inspector'"
-        aria-orientation="vertical"
-        :aria-valuenow="panelWidth"
-        :aria-valuemin="terminalOpen ? 25 : 20"
-        :aria-valuemax="terminalOpen ? 62 : 45"
-        @pointerdown="startResize"
-        @pointermove="resize"
-        @pointerup="finishResize"
-        @pointercancel="finishResize"
-        @keydown.left.prevent="setWidth(panelWidth + 2)"
-        @keydown.right.prevent="setWidth(panelWidth - 2)"
-      />
-      <template v-if="terminalOpen">
-        <ChatTerminalDock
-          v-if="hasTerminal && headerPanel.activeSession"
-          :key="headerPanel.activeSession.id"
-          :chat="headerPanel.activeSession.id"
-          :scroll-positions="terminalScrollPositions"
-          @hide="terminalOpen = false"
-          @attach="attachSelection"
+        class="chat-side-dock"
+        :class="{
+          'is-open': sideDockOpen,
+          'is-resizing': isResizingDock,
+          'is-artifact': !archive && artifactOpen,
+        }"
+        :style="{ '--dock-width': sideDockWidth }"
+      >
+        <div
+          v-if="sideDockOpen"
+          class="terminal-divider"
+          :class="{ 'inspector-divider': !terminalOpen && !artifactOpen }"
+          role="separator"
+          tabindex="0"
+          :aria-label="
+            artifactOpen
+              ? 'Artifact pane width'
+              : terminalOpen
+                ? 'Terminal pane width'
+                : 'Run details width'
+          "
+          :aria-controls="
+            artifactOpen
+              ? 'chat-artifact-pane'
+              : terminalOpen
+                ? 'chat-terminal'
+                : 'chat-inspector'
+          "
+          aria-orientation="vertical"
+          :aria-valuenow="panelWidth"
+          :aria-valuemin="artifactOpen ? 28 : terminalOpen ? 25 : 20"
+          :aria-valuemax="artifactOpen ? 68 : terminalOpen ? 62 : 45"
+          @pointerdown="startResize"
+          @pointermove="resize"
+          @pointerup="finishResize"
+          @pointercancel="finishResize"
+          @keydown.left.prevent="setWidth(panelWidth + 2)"
+          @keydown.right.prevent="setWidth(panelWidth - 2)"
         />
-      </template>
-      <ChatParticipantsPanel
-        v-else
-        v-show="inspectorOpen"
-        id="chat-inspector"
-        :model="participantsPanel"
-        @close="inspectorOpen = false"
-      />
+        <div class="chat-side-dock-body">
+          <ChatArtifactPane
+            v-if="!archive && artifactOpen"
+            :artifact="artifactStore.active"
+            @close="artifactStore.closeArtifact()"
+          />
+          <ChatTerminalDock
+            v-else-if="
+              !archive &&
+              terminalOpen &&
+              hasTerminal &&
+              headerPanel.activeSession
+            "
+            :key="`terminal-${headerPanel.activeSession.id}`"
+            :chat="headerPanel.activeSession.id"
+            :scroll-positions="terminalScrollPositions"
+            @hide="terminalOpen = false"
+            @attach="attachSelection"
+          />
+          <ChatParticipantsPanel
+            v-show="!archive && !artifactOpen && !terminalOpen && inspectorOpen"
+            id="chat-inspector"
+            :model="participantsPanel"
+            @close="inspectorOpen = false"
+          />
+        </div>
+      </div>
     </section>
 
     <ChatModals :model="modals" />
@@ -139,8 +181,13 @@
 </template>
 
 <script setup lang="ts">
+import { clearChatContext } from "@/api/chat";
+import { useChatStore } from "@/stores/chat";
+import { confirmDialog } from "@/composables/dialogs";
 import AppButton from "@/components/ui/AppButton.vue";
-import { computed, defineAsyncComponent, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useArtifactStore } from "@/stores/artifacts";
+import ChatArtifactPane from "@/components/chat/ChatArtifactPane.vue";
 import { isDesktop } from "@/lib/native";
 import "highlight.js/styles/github-dark-dimmed.css";
 import "@/components/chat/chat.css";
@@ -161,15 +208,31 @@ const ChatTerminalDock = defineAsyncComponent(
   () => import("@/components/chat/ChatTerminalDock.vue"),
 );
 const hasTerminal = isDesktop();
+const desktopDock = ref<HTMLElement>();
+const artifactStore = useArtifactStore();
+const artifactOpen = computed(
+  () => artifactStore.open && Boolean(artifactStore.active),
+);
+const artifactWidth = ref(46);
+
+onMounted(() => {
+  artifactStore.setHostAvailable(true);
+});
+onBeforeUnmount(() => {
+  artifactStore.setHostAvailable(false);
+  artifactStore.closeArtifact();
+});
+
 const terminalOpen = ref(false);
 const inspectorOpen = ref(window.innerWidth > 1320);
 const timelineOverride = ref<boolean>();
 function openInspector() {
+  artifactStore.closeArtifact();
   terminalOpen.value = false;
   inspectorOpen.value = true;
 }
 function toggleInspector() {
-  if (terminalOpen.value) openInspector();
+  if (terminalOpen.value || artifactOpen.value) openInspector();
   else inspectorOpen.value = !inspectorOpen.value;
 }
 const grid = ref<HTMLElement>();
@@ -180,10 +243,31 @@ const terminalWidth = ref(
 );
 
 const inspectorWidth = ref(27);
+const isResizingDock = ref(false);
+const sideDockOpen = computed(
+  () =>
+    !archive.value &&
+    (artifactOpen.value || terminalOpen.value || inspectorOpen.value),
+);
+const sideDockWidth = computed(() => {
+  if (archive.value) return "0px";
+  if (artifactOpen.value) return `max(320px, ${artifactWidth.value}%)`;
+  if (terminalOpen.value) return `${terminalWidth.value}%`;
+  if (inspectorOpen.value) return `max(240px, ${inspectorWidth.value}%)`;
+  return "0px";
+});
 const panelWidth = computed(() =>
-  terminalOpen.value ? terminalWidth.value : inspectorWidth.value,
+  artifactOpen.value
+    ? artifactWidth.value
+    : terminalOpen.value
+      ? terminalWidth.value
+      : inspectorWidth.value,
 );
 function setWidth(percent: number) {
+  if (artifactOpen.value) {
+    artifactWidth.value = Math.round(Math.max(28, Math.min(68, percent)));
+    return;
+  }
   if (!terminalOpen.value) {
     inspectorWidth.value = Math.round(Math.max(20, Math.min(45, percent)));
     return;
@@ -195,6 +279,7 @@ function startResize(event: PointerEvent) {
   if (event.button !== 0) return;
   const handle = event.currentTarget as HTMLElement;
   handle.setPointerCapture(event.pointerId);
+  isResizingDock.value = true;
   event.preventDefault();
   handle.focus();
 }
@@ -206,6 +291,7 @@ function resize(event: PointerEvent) {
   }
 }
 function finishResize(event: PointerEvent) {
+  isResizingDock.value = false;
   (event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId);
 }
 
@@ -221,6 +307,39 @@ const {
   participantsPanel,
   modals,
 } = useChatViewController();
+const chat = useChatStore();
+const archive = computed(() => chat.activeSession?.kind === "pulse");
+const clearing = ref(false);
+const clearError = ref("");
+async function clearHistory() {
+  const session = chat.activeSession;
+  if (!session || clearing.value || chat.isStreaming) return;
+  const pulse = session.kind === "pulse";
+  const confirmed = await confirmDialog(
+    pulse
+      ? "Permanently delete the archived Pulse messages? Scheduled runs and projects are kept."
+      : "Start fresh in this chat? Earlier messages stay visible, but future turns skip them and their summary. Saved memories and project files are kept.",
+    {
+      title: pulse ? "Clear old Pulse history?" : "Clear chat context?",
+      confirmLabel: pulse ? "Clear history" : "Clear context",
+      destructive: pulse,
+    },
+  );
+  if (!confirmed || chat.activeSessionId !== session.id || chat.isStreaming || clearing.value) return;
+  clearing.value = true;
+  clearError.value = "";
+  try {
+    await clearChatContext(session.id, pulse);
+    chat.clearSummaryEvent(session.id);
+    chat.clearThoughtSummaries(session.id);
+    if (pulse) await chat.refreshPulseSession();
+    else await chat.loadMessagesFromServer(session.id, { force: true });
+  } catch {
+    clearError.value = "Could not confirm the change. Reload this chat to check its history.";
+  } finally {
+    clearing.value = false;
+  }
+}
 const showTimeline = computed(
   () =>
     timelineOverride.value ??
@@ -229,6 +348,7 @@ const showTimeline = computed(
 watch(
   () => headerPanel.value.activeSession?.id,
   (_, previous) => {
+    clearError.value = "";
     if (previous) timelineOverride.value = undefined;
   },
 );
@@ -253,10 +373,6 @@ function attachSelection(selection: string) {
 </script>
 
 <style scoped>
-.chat-grid.with-terminal {
-  grid-template-columns: minmax(0, 1fr) 8px minmax(0, var(--terminal-width));
-  grid-template-rows: minmax(0, 1fr);
-}
 .with-terminal :deep([aria-label="Conversation settings"]) {
   flex-wrap: wrap;
 }
@@ -268,6 +384,9 @@ function attachSelection(selection: string) {
   max-width: 100%;
 }
 .terminal-divider {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 100%;
   cursor: col-resize;
   touch-action: none;
   user-select: none;

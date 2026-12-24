@@ -60,7 +60,7 @@ func projectCheckSummary(f *StructuredFeedback) string {
 
 // visit receives exactly the checks that the project-eligibility rules rendered.
 func renderProjectChecks(f *StructuredFeedback, visit func(CheckEvidence, string, int)) string {
-	if f == nil || f.AssessmentVersion != 1 || f.Source.ProjectID == "" || f.Source.AssistantID == "" || f.Type == FeedbackFailure || f.Type == FeedbackPartial || f.Source.RunID == "" || f.UserObservation == "user_disputed" {
+	if f == nil || f.AssessmentVersion != 1 || f.Source.ProjectID == "" || f.Source.AssistantID == "" || f.Type == FeedbackFailure || f.Type == FeedbackPartial || f.Source.RunID == "" || f.UserObservation == userDisputed {
 		return ""
 	}
 	for _, c := range f.Checks {
@@ -102,11 +102,9 @@ func projectVisible(ctx context.Context, e *MemoryEntry) bool {
 	if e == nil {
 		return false
 	}
-	if p := e.SourceProject(); p != "" && p != MemoryProject(ctx) {
-		return false
-	}
+	// A passing check says nothing about another project. Lessons carry over.
 	if e.Scope == MemoryScopeProject {
-		return projectCheckSummary(e.StructuredFeedback) != ""
+		return e.SourceProject() == MemoryProject(ctx) && projectCheckSummary(e.StructuredFeedback) != ""
 	}
 	if e.Scope == MemoryScopeUser && e.MemoryType == MemoryProcedural {
 		return false

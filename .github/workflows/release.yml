@@ -4,10 +4,6 @@ name: Desktop packages
 # them. Nothing is published: the packages stay workflow artifacts, unsigned
 # for distribution, until the release cutover.
 on:
-  workflow_run:
-    workflows: ["CI"]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       ref:
@@ -19,18 +15,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-packages-${{ github.event.workflow_run.head_sha || inputs.ref || github.sha }}
+  group: desktop-packages-${{ inputs.ref || github.sha }}
   cancel-in-progress: true
 
 env:
-  GO_VERSION: 1.26.3
+  GO_VERSION: 1.27.4
   PNPM_VERSION: 9.15.9
-  PACKAGE_REF: ${{ github.event.workflow_run.head_sha || inputs.ref || github.sha }}
+  PACKAGE_REF: ${{ inputs.ref || github.sha }}
 
 jobs:
   macos:
     name: macOS package
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
     runs-on: macos-15
     steps:
       - name: Checkout
@@ -76,7 +71,6 @@ jobs:
 
   windows:
     name: Windows package
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
     runs-on: windows-2025
     steps:
       - name: Checkout

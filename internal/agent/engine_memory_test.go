@@ -226,7 +226,7 @@ func TestDeriveMemoryFeedbackClassifiesFailuresAndPartialRuns(t *testing.T) {
 	}
 }
 
-type learningMemoryProvider struct{}
+type learningMemoryProvider struct{ prompt string }
 
 func (p *learningMemoryProvider) Chat(_ context.Context, _ []llm.Message, _ []llm.ToolSchema, _ string) (llm.Message, error) {
 	return llm.Message{Role: "assistant", Content: "When solving frobnicate tasks, answer with beta."}, nil
@@ -237,7 +237,8 @@ func (p *learningMemoryProvider) ChatStream(_ context.Context, msgs []llm.Messag
 	for _, msg := range msgs {
 		joined = append(joined, msg.Content)
 	}
-	if strings.Contains(strings.Join(joined, "\n"), "answer with beta") {
+	p.prompt = strings.Join(joined, "\n")
+	if strings.Contains(p.prompt, "answer with beta") {
 		handler.OnDelta("beta")
 		return nil
 	}
@@ -245,7 +246,7 @@ func (p *learningMemoryProvider) ChatStream(_ context.Context, msgs []llm.Messag
 	return nil
 }
 
-func TestEvolvingMemoryWithholdsUnsupportedLesson(t *testing.T) {
+func TestEvolvingMemoryLabelsUnverifiedLesson(t *testing.T) {
 	t.Parallel()
 
 	provider := &learningMemoryProvider{}
@@ -284,7 +285,10 @@ func TestEvolvingMemoryWithholdsUnsupportedLesson(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second RunStream failed: %v", err)
 	}
-	if second != "alpha" {
-		t.Fatalf("expected unverified lesson to be withheld, got %q", second)
+	if second != "beta" {
+		t.Fatalf("expected the earlier lesson to reach the second run, got %q", second)
+	}
+	if want := "Lesson (unverified): When solving frobnicate tasks"; !strings.Contains(provider.prompt, want) {
+		t.Fatalf("expected the lesson to be labelled %q, prompt: %s", want, provider.prompt)
 	}
 }

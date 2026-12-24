@@ -28,8 +28,18 @@ func (s *sqliteChatStore) MemorySourceMessages(ctx context.Context, owner *int64
 	return out, rows.Err()
 }
 
+// ProjectSourceExists reports whether a verified episode may still be reused.
+// Memories outlive their chat, so a deleted chat keeps them available. While the
+// chat exists, the reply that produced the episode must still be in it.
 func (s *sqliteEvolvingMemoryStore) ProjectSourceExists(ctx context.Context, user int64, project string, e *memory.MemoryEntry) (bool, error) {
 	var ok bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM evolving_memories e JOIN chat_messages m ON m.session_id=e.session_id JOIN chat_sessions s ON s.id=m.session_id WHERE e.id=? AND e.user_id=? AND e.project_id=? AND e.scope='project' AND COALESCE(s.user_id,0)=e.user_id AND m.id=? AND m.project_id=e.project_id AND m.role='assistant')`, e.ID, user, project, e.StructuredFeedback.Source.AssistantID).Scan(&ok)
+	assistant := e.StructuredFeedback.Source.AssistantID
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM evolving_memories e
+WHERE e.id=? AND e.user_id=? AND e.project_id=? AND e.scope='project' AND (
+	(NOT EXISTS(SELECT 1 FROM chat_sessions WHERE id=e.session_id)
+		AND json_extract(e.structured_feedback,'$.source.assistant_id')=?)
+	OR EXISTS(SELECT 1 FROM chat_messages m JOIN chat_sessions s ON s.id=m.session_id
+		WHERE m.session_id=e.session_id AND COALESCE(s.user_id,0)=e.user_id AND m.id=? AND m.project_id=e.project_id AND m.role='assistant')))`,
+		e.ID, user, project, assistant, assistant).Scan(&ok)
 	return ok, err
 }

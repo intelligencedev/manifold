@@ -59,7 +59,7 @@ func (m *Manager) CompactSession(ctx context.Context, userID *int64, sessionID s
 		TokenBudget:             plan.budget,
 		ContextWindowTokens:     plan.contextSize,
 		ReserveBufferTokens:     plan.reserveBuffer,
-		SummaryPreview:          PlainTextSummary(session.Summary),
+		SummaryPreview:          PlainTextSummary(plan.summary),
 	}
 
 	target, summarizedCount := len(messages), plan.cursor
@@ -83,7 +83,7 @@ func (m *Manager) CompactSession(ctx context.Context, userID *int64, sessionID s
 	summaryCtx, cancel := AuxiliarySummaryContext(ctx, m.summaryCallTimeout)
 	defer cancel()
 
-	summary, err := m.summarizeChunk(summaryCtx, summaryAtCursor(session.Summary, summarizedCount), chunk, targetCompactor, targetModel, policy)
+	summary, err := m.summarizeChunk(summaryCtx, plan.summary, chunk, targetCompactor, targetModel, policy)
 	if err != nil {
 		return nil, fmt.Errorf("compact session: %w", err)
 	}

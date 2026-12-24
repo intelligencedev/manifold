@@ -28,10 +28,16 @@ type LLMRequest struct {
 	CreatedAt           time.Time       `json:"createdAt"`
 }
 
+// RequestSummary describes a single assistant turn without loading its payloads.
+type RequestSummary struct {
+	Count     int
+	AgentName string
+}
+
 // LLMRequestStore persists inspectable LLM request snapshots for chat sessions.
 type LLMRequestStore interface {
-	// CountPageRequests counts requests for assistant turns in a contiguous, oldest-first page.
-	CountPageRequests(ctx context.Context, userID *int64, sessionID string, page []ChatMessage) (map[string]int, error)
+	// SummarizePageRequests returns request counts and root agents for assistant turns in a contiguous, oldest-first page.
+	SummarizePageRequests(ctx context.Context, userID *int64, sessionID string, page []ChatMessage) (map[string]RequestSummary, error)
 	Init(ctx context.Context) error
 	AppendLLMRequest(ctx context.Context, req LLMRequest) error
 	ListLLMRequestsForMessage(ctx context.Context, userID *int64, sessionID string, messageID string) ([]LLMRequest, error)

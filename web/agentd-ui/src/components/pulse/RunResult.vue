@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { useRouter } from "vue-router";
+import { useChatStore } from "@/stores/chat";
+import { computed, ref } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { fetchDurableTask } from "@/api/durable";
 import Pill from "@/components/ui/Pill.vue";
+import RichMarkdown from "@/components/chat/RichMarkdown.vue";
 
 const props = defineProps<{
+  title: string;
+  historical?: boolean;
   selectedRunId: string;
   active: boolean;
   summary: string;
@@ -30,6 +35,11 @@ const selectedRunOutput = computed(() => {
   return props.summary;
 });
 
+const selectedRunProjectId = computed(() => {
+  const project = selectedRun.value?.params?.project_id;
+  return typeof project === "string" && project ? project : undefined;
+});
+
 const selectedRunError = computed(() => {
   const run = selectedRun.value;
   if (!run) return "";
@@ -39,6 +49,34 @@ const selectedRunError = computed(() => {
   if (failure && typeof failure === "object") return JSON.stringify(failure);
   return "";
 });
+const chat = useChatStore();
+const router = useRouter();
+const starting = ref(false);
+const failed = ref(false);
+async function discuss() {
+  const run = selectedRun.value;
+  if (!run || starting.value) return;
+  const output = selectedRunError.value || selectedRunOutput.value;
+  const draft = `Discuss the scheduled run “${props.title}”. Here is the result for reference:\n\n${output
+    .split("\n")
+    .map((line) => "> " + line)
+    .join("\n")}`;
+  starting.value = true;
+  failed.value = false;
+  try {
+    const id = await chat.createSession(props.title);
+    if (!id) throw new Error("Chat unavailable");
+    const project = run.params?.project_id;
+    if (typeof project === "string" && project)
+      await chat.updateSessionProject(id, project);
+    chat.runDiscussion = { id, draft };
+    await router.push({ name: "chat", query: { session: id } });
+  } catch {
+    failed.value = true;
+  } finally {
+    starting.value = false;
+  }
+}
 </script>
 <template>
   <!-- results -->
@@ -47,14 +85,8 @@ const selectedRunError = computed(() => {
       <p
         class="text-[11px] font-semibold uppercase tracking-widest text-subtle-foreground"
       >
-        Latest result
+        {{ historical ? "Run result" : "Latest result" }}
       </p>
-      <RouterLink
-        :to="{ name: 'chat', query: { session: 'pulse' } }"
-        class="text-[11px] font-semibold text-accent transition hover:text-accent/80"
-      >
-        Open Pulse Agent chat
-      </RouterLink>
       <RouterLink
         v-if="selectedRunId"
         :to="{
@@ -103,11 +135,26 @@ const selectedRunError = computed(() => {
         {{ selectedRunError }}
       </p>
 
-      <pre
-        v-if="selectedRunOutput"
-        class="max-h-[28rem] overflow-auto whitespace-pre-wrap break-words rounded-md border border-border/40 bg-surface px-3 py-2 text-[11px] leading-relaxed text-subtle-foreground"
-        >{{ selectedRunOutput }}</pre
+      <button
+        v-if="selectedRun && !active && (selectedRunOutput || selectedRunError)"
+        class="mb-2 text-xs text-accent"
+        :disabled="starting"
+        @click="discuss"
       >
+        Discuss in a new chat
+      </button>
+      <p v-if="failed" class="text-xs text-danger" role="alert">
+        Could not open the discussion.
+      </p>
+      <div
+        v-if="selectedRunOutput"
+        class="max-h-[32rem] overflow-auto break-words rounded-md border border-border/40 bg-surface px-3 py-2 text-xs leading-relaxed text-foreground"
+      >
+        <RichMarkdown
+          :source="selectedRunOutput"
+          :project-id="selectedRunProjectId"
+        />
+      </div>
       <p
         v-else-if="!runLoading && !isError"
         class="text-[11px] text-faint-foreground"

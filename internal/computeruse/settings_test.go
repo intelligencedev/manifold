@@ -54,3 +54,24 @@ func TestSettingsLoadSaveAndConflictHandling(t *testing.T) {
 	require.False(t, VirtualDisplayMode())
 	require.False(t, AllowSelfMode())
 }
+
+func TestDesktopDecisionsModes(t *testing.T) {
+	ResetRuntimeFlags()
+	t.Cleanup(ResetRuntimeFlags)
+	t.Setenv(EnvComputerUseDecisionsFirst, "1")
+	t.Setenv(EnvComputerUseDecisionsShadow, "1")
+	require.True(t, DecisionsFirstMode())
+	require.True(t, DecisionsShadowMode())
+	ApplyRuntimeFlags(Settings{})
+	require.False(t, DecisionsFirstMode())
+	require.False(t, DecisionsShadowMode())
+	p := filepath.Join(t.TempDir(), "desktop.json")
+	require.NoError(t, SaveSettings(p, Settings{DecisionsShadow: true}))
+	loaded, err := LoadSettings(p)
+	require.NoError(t, err)
+	require.True(t, loaded.DecisionsShadow)
+	require.True(t, DecisionsShadowMode())
+	require.False(t, DecisionsFirstMode())
+	ResetRuntimeFlags()
+	require.True(t, DecisionsFirstMode())
+}

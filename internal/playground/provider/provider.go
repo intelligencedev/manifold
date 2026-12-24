@@ -8,6 +8,7 @@ import (
 // Request captures the information sent to a provider when executing a prompt.
 type Request struct {
 	Model    string
+	System   string
 	Prompt   string
 	Inputs   map[string]any
 	Params   map[string]any

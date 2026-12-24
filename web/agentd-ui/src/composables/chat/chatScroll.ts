@@ -33,8 +33,20 @@ export function useChatScroll({
   const threadScrollEnabled = new Map<string, boolean>();
   const threadScrollLastTop = new Map<string, number>();
 
+  // Something above the message box takes its room from the transcript.
+  // Whoever was at the end stays there.
+  let paneSize: ResizeObserver | undefined;
   function setMessagesPaneRef(el: Element | ComponentPublicInstance | null) {
-    messagesPane.value = el as HTMLDivElement | null;
+    const pane = el as HTMLDivElement | null;
+    if (pane === messagesPane.value) return;
+    messagesPane.value = pane;
+    paneSize?.disconnect();
+    paneSize = undefined;
+    if (!pane || typeof ResizeObserver === "undefined") return;
+    paneSize = new ResizeObserver(() =>
+      scrollPaneToBottom(pane, autoScrollEnabled),
+    );
+    paneSize.observe(pane);
   }
 
   function setParticipantActivityPaneRef(

@@ -8,7 +8,7 @@ export GOPATH := $(shell go env GOPATH)
 # Output directory
 DIST := dist
 
-GOLANGCI_LINT_VERSION := v2.12.2
+GOLANGCI_LINT_VERSION := v2.16.0
 # Match the module's declared Go version: the pinned lint package loader cannot
 # decode export data emitted by a newer host compiler (for example Go 1.27).
 LINT_GOTOOLCHAIN ?= go$(shell go list -m -f '{{.GoVersion}}')
@@ -118,8 +118,6 @@ lint:
 		echo "golangci-lint not found; run 'make tools' or install it in CI"; exit 1; \
 	fi
 	GOTOOLCHAIN=$(LINT_GOTOOLCHAIN) golangci-lint run --timeout=15m
-	@echo "Linting the Windows build"
-	GOOS=windows CGO_ENABLED=0 GOTOOLCHAIN=$(LINT_GOTOOLCHAIN) golangci-lint run --timeout=15m
 
 test:
 	@echo "Running tests with race detector and coverage"

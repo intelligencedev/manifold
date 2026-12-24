@@ -16,11 +16,13 @@ var ErrConflictingFlags = errors.New("foreground watch mode and virtual display 
 
 // Settings holds persisted user preferences for native computer-use flags.
 type Settings struct {
-	Enabled        bool `json:"enabled"`
-	Foreground     bool `json:"foreground"`
-	VirtualDisplay bool `json:"virtualDisplay"`
-	AllowSelf      bool `json:"allowSelf"`
-	DryRun         bool `json:"dryRun"`
+	Enabled         bool `json:"enabled"`
+	Foreground      bool `json:"foreground"`
+	VirtualDisplay  bool `json:"virtualDisplay"`
+	AllowSelf       bool `json:"allowSelf"`
+	DecisionsFirst  bool `json:"decisionsFirst"`
+	DecisionsShadow bool `json:"decisionsShadow"`
+	DryRun          bool `json:"dryRun"`
 }
 
 // SettingsState pairs saved preferences with current runtime state for the Settings UI.

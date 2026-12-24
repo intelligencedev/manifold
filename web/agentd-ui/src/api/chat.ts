@@ -115,6 +115,11 @@ export async function updateChatSessionPinned(
   return data;
 }
 
+export async function clearChatContext(id: string, archive: boolean) {
+  const action = archive ? "clear-pulse" : "clear-context";
+  await apiClient.post(`/chat/sessions/${encodeURIComponent(id)}/${action}`);
+}
+
 export async function deleteChatSession(id: string): Promise<void> {
   await apiClient.delete(`/chat/sessions/${encodeURIComponent(id)}`);
 }

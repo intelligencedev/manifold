@@ -103,11 +103,21 @@ type ContextMetricBudget = {
   summaryThreshold?: number;
 };
 
+export function currentContext(messages: ChatMessage[]) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (message.role === "system" && message.id?.startsWith("context-reset-")) {
+      return messages.slice(i + 1);
+    }
+  }
+  return messages;
+}
+
 export function localContextMetricsForMessages(
   messages: ChatMessage[],
   budget: ContextMetricBudget = {},
 ): ChatContextMetrics {
-  const segments = localContextMetricSegments(messages);
+  const segments = localContextMetricSegments(currentContext(messages));
   const inputTokens = segments.reduce(
     (sum, segment) => sum + segment.tokens,
     0,

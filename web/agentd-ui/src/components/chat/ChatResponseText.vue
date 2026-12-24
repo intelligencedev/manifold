@@ -1,34 +1,160 @@
 <template>
   <div
     v-if="visible"
+    ref="rootEl"
     class="chat-markdown response-text-part"
     :class="{ 'is-streaming': streaming }"
-    v-html="html"
-  ></div>
+    @click="onClick"
+  >
+    <template v-if="useBlocks">
+      <template v-for="block in blocks" :key="block.key">
+        <div
+          v-if="block.type === 'markdown'"
+          class="response-markdown-block"
+          v-html="block.html"
+        ></div>
+        <MermaidBlock
+          v-else-if="block.type === 'mermaid'"
+          :source="block.source"
+          :closed="block.closed"
+        />
+        <SvgBlock
+          v-else-if="block.type === 'svg'"
+          :source="block.source"
+          :closed="block.closed"
+        />
+        <HtmlBlock
+          v-else-if="block.type === 'html'"
+          :source="block.source"
+          :closed="block.closed"
+          :preview="block.preview"
+          :interactive="block.interactive"
+        />
+      </template>
+    </template>
+    <div v-else class="response-markdown-block" v-html="html"></div>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import type { ResponseBlock } from "@/utils/markdown";
+import MermaidBlock from "./blocks/MermaidBlock.vue";
+import SvgBlock from "./blocks/SvgBlock.vue";
+import HtmlBlock from "./blocks/HtmlBlock.vue";
 
 const props = defineProps<{
   text: string;
   streaming: boolean;
   immediate: boolean;
   render: (text: string, streaming: boolean) => string;
+  renderBlocks?: (text: string, streaming: boolean) => ResponseBlock[];
+  rawHtml?: boolean;
 }>();
-const emit = defineEmits<{ progress: [] }>();
+const emit = defineEmits<{
+  progress: [];
+  openImage: [src: string, alt: string];
+}>();
+
+const rootEl = ref<HTMLElement | null>(null);
 
 // Start with existing history in full. Only new appends to this message
 // participate in pacing. The store and copy actions always have the real text.
 const visible = ref(props.text);
+const effectiveStreaming = computed(
+  () => props.streaming || visible.value.length < props.text.length,
+);
+const useBlocks = computed(
+  () => Boolean(props.renderBlocks) && !props.rawHtml,
+);
 // Reparse Markdown only when the displayed prefix changes, even on a
 // high-throughput stream that delivers several deltas per animation frame.
-const html = computed(() =>
-  props.render(
-    visible.value,
-    props.streaming || visible.value.length < props.text.length,
-  ),
+const blocks = computed<ResponseBlock[]>(() =>
+  useBlocks.value && props.renderBlocks
+    ? props.renderBlocks(visible.value, effectiveStreaming.value)
+    : [],
 );
+const html = computed(() =>
+  useBlocks.value ? "" : props.render(visible.value, effectiveStreaming.value),
+);
+
+function enhanceProjectImages() {
+  const root = rootEl.value;
+  if (!root) return;
+  const images = root.querySelectorAll<HTMLImageElement>(
+    'img[data-project-image="true"]',
+  );
+  for (const img of images) {
+    if (img.dataset.enhanced === "true") continue;
+    img.dataset.enhanced = "true";
+
+    img.addEventListener("error", () => {
+      if (img.dataset.failed === "true") return;
+      img.dataset.failed = "true";
+      const alt = img.getAttribute("alt")?.trim() || "";
+      const fallback = document.createElement("span");
+      fallback.className =
+        "inline-flex flex-col gap-0.5 rounded border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-muted-foreground";
+      if (alt) {
+        const desc = document.createElement("span");
+        desc.className = "font-medium text-foreground";
+        desc.textContent = alt;
+        fallback.appendChild(desc);
+      }
+      const note = document.createElement("span");
+      note.textContent = "This picture is not in the project";
+      fallback.appendChild(note);
+      const button = img.closest("button.md-project-image-btn");
+      if (button && button.parentNode) {
+        button.replaceWith(fallback);
+      } else if (img.parentNode) {
+        img.replaceWith(fallback);
+      }
+    });
+
+    if (img.closest("a")) continue;
+    if (img.parentElement?.classList.contains("md-project-image-btn")) continue;
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className =
+      "md-project-image-btn inline-block cursor-zoom-in rounded border border-border/60 p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+    button.dataset.projectImageSrc = img.getAttribute("src") || "";
+    button.dataset.projectImageAlt = img.getAttribute("alt") || "";
+    button.setAttribute(
+      "aria-label",
+      img.getAttribute("alt")
+        ? `Open image: ${img.getAttribute("alt")}`
+        : "Open image",
+    );
+    img.replaceWith(button);
+    button.appendChild(img);
+  }
+}
+
+function onClick(event: MouseEvent) {
+  const target = event.target as HTMLElement | null;
+  const button = target?.closest<HTMLButtonElement>("button.md-project-image-btn");
+  if (!button) return;
+  const src = button.dataset.projectImageSrc || "";
+  if (!src) return;
+  event.preventDefault();
+  event.stopPropagation();
+  emit("openImage", src, button.dataset.projectImageAlt || "");
+}
+
+watch(
+  [blocks, html],
+  () => {
+    void nextTick(enhanceProjectImages);
+  },
+  { flush: "post" },
+);
+
+onMounted(() => {
+  enhanceProjectImages();
+});
+
 let frame: number | undefined;
 let lastArrival: number | undefined;
 let lastPaint = 0;

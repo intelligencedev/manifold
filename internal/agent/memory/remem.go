@@ -95,7 +95,7 @@ func (rc *ReMemController) Execute(ctx context.Context, task string, _ []llm.Too
 	log := observability.LoggerWithTrace(ctx)
 
 	// Search for relevant memories
-	retrieved, err := rc.memory.Search(ctx, task)
+	retrieved, err := rc.retrieve(ctx, task)
 	if err != nil {
 		log.Warn().Err(err).Msg("remem_search_failed")
 		retrieved = nil
@@ -144,7 +144,7 @@ func (rc *ReMemController) Execute(ctx context.Context, task string, _ []llm.Too
 					log.Error().Err(err).Msg("remem_apply_edits_failed")
 				}
 				// Re-search after refinement
-				retrieved, _ = rc.memory.Search(ctx, task)
+				retrieved, _ = rc.retrieve(ctx, task)
 			}
 			reasoningTrace = append(reasoningTrace, fmt.Sprintf("[REFINE] %s", reMemResp.Content))
 			log.Debug().Int("edits", len(reMemResp.MemoryEdits)).Msg("remem_refine")
@@ -167,6 +167,20 @@ func (rc *ReMemController) Execute(ctx context.Context, task string, _ []llm.Too
 		return "", reasoningTrace, err
 	}
 	return finalContent, reasoningTrace, nil
+}
+
+// retrieve searches without counting an access: the answer's own retrieval
+// follows, and counting both would inflate what pruning reads as use.
+func (rc *ReMemController) retrieve(ctx context.Context, task string) ([]*MemoryEntry, error) {
+	scored, _, err := rc.memory.searchWithScores(ctx, task, false)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]*MemoryEntry, len(scored))
+	for i, s := range scored {
+		entries[i] = s.Entry
+	}
+	return entries, nil
 }
 
 func parseReMemResponse(content string) (ReMemResponse, error) {

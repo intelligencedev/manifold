@@ -42,6 +42,7 @@ export interface BeliefEvidence {
   id: string;
   tenantId: number;
   beliefId: string;
+  episodeId?: string;
   sourceKind: string;
   sourceId: string;
   polarity: string;
@@ -62,8 +63,21 @@ export interface BeliefPromotion {
   createdAt: string;
 }
 
+/** The run that a belief was learned from. */
+export interface BeliefSource {
+  episodeId: string;
+  sessionId?: string;
+  projectId?: string;
+  agent?: string;
+  startedAt: string;
+  outcome?: string;
+  note?: string;
+  polarity?: string;
+}
+
 export interface BeliefDetail {
   belief: BeliefRecord;
+  sources?: BeliefSource[];
   evidence?: BeliefEvidence[];
   promotions?: BeliefPromotion[];
 }
@@ -188,14 +202,41 @@ export async function fetchBeliefCandidates(params: {
   return data;
 }
 
-export async function acceptBeliefCandidate(id: string): Promise<{
+export async function fetchBeliefSources(
+  episodeIds: string[],
+): Promise<BeliefSource[]> {
+  const { data } = await apiClient.get<BeliefSource[]>("/beliefs/sources", {
+    params: { episode_id: episodeIds.join(",") },
+  });
+  return data ?? [];
+}
+
+/** Says a belief in other words. What it is and where it came from stay. */
+export async function rewordBelief(
+  id: string,
+  statement: string,
+): Promise<BeliefRecord> {
+  const { data } = await apiClient.post<BeliefRecord>(
+    `/beliefs/${encodeURIComponent(id)}/supersede`,
+    { statement, reason: "reworded by the owner" },
+  );
+  return data;
+}
+
+export async function acceptBeliefCandidate(
+  id: string,
+  statement?: string,
+): Promise<{
   candidate: BeliefCandidate;
   belief: BeliefRecord;
 }> {
   const { data } = await apiClient.post<{
     candidate: BeliefCandidate;
     belief: BeliefRecord;
-  }>(`/beliefs/candidates/${encodeURIComponent(id)}/accept`);
+  }>(
+    `/beliefs/candidates/${encodeURIComponent(id)}/accept`,
+    statement ? { statement } : undefined,
+  );
   return data;
 }
 

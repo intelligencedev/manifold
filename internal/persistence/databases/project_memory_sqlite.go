@@ -207,6 +207,3 @@ func projectMemoryVersions(ctx context.Context, db interface {
 	}
 	return result, rows.Err()
 }
-
-// StoresProjectFeedback indicates that scoped user feedback is captured by the SQLite chat store.
-func (*sqliteEvolvingMemoryStore) StoresProjectFeedback() {}

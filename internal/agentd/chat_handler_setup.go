@@ -56,6 +56,9 @@ func (a *app) prepareChatHandlerState(w http.ResponseWriter, r *http.Request, re
 		return nil, false
 	}
 
+	target := resolveChatDispatchTarget(r.URL.Query())
+	req.DesktopLocal = req.DesktopLocal && a.mayControlDesktop(r.Context(), systemUserID, target)
+
 	return &preparedChatHandlerState{
 		Request:             withChatImagePrompt(r, req),
 		RunRequest:          req,

@@ -86,8 +86,8 @@
             <div>
               <h3 class="text-sm font-semibold">New Experiment</h3>
               <p class="text-xs text-subtle-foreground">
-                Pair a dataset with a prompt version and a model or agent
-                to compare outputs.
+                Pair a dataset with a prompt version and a model or agent to
+                compare outputs.
               </p>
             </div>
             <button
@@ -225,14 +225,17 @@
               v-model="form.model"
               :required="!form.agentName"
               :disabled="Boolean(form.agentName)"
-              :placeholder="
-                form.agentName ? 'Agent model is used' : 'gpt-4o'
-              "
+              :placeholder="form.agentName ? 'Agent model is used' : 'gpt-4o'"
               :class="[
                 fieldClass,
                 form.agentName ? 'cursor-not-allowed opacity-55' : '',
               ]"
             />
+          </label>
+
+          <label class="col-span-2 flex items-center gap-2 text-sm">
+            <input v-model="form.judge" type="checkbox" />
+            Grade each response with a model (one extra request per row)
           </label>
 
           <div class="col-span-2 flex items-center gap-3">
@@ -532,6 +535,7 @@ const form = reactive({
   model: "",
   agentName: "",
   sliceExpr: "",
+  judge: false,
 });
 const createMessage = ref("");
 const createError = ref("");
@@ -552,8 +556,7 @@ const activeAgents = computed(() =>
   agents.value
     .filter(
       (agent) =>
-        !agent.paused &&
-        agent.name.trim().toLowerCase() !== "orchestrator",
+        !agent.paused && agent.name.trim().toLowerCase() !== "orchestrator",
     )
     .sort((a, b) => a.name.localeCompare(b.name)),
 );
@@ -655,12 +658,10 @@ async function handleCreateExperiment() {
           params: {},
         },
       ],
-      evaluators: [],
+      evaluators: form.judge ? [{ name: "llm-judge" }] : [],
       budgets: {},
       concurrency: {},
-      execution: form.agentName
-        ? { agentName: form.agentName }
-        : undefined,
+      execution: form.agentName ? { agentName: form.agentName } : undefined,
       createdAt: now,
       createdBy: "ui",
     };
@@ -668,6 +669,7 @@ async function handleCreateExperiment() {
     createMessage.value = "Experiment created.";
     form.name = "";
     form.sliceExpr = "";
+    form.judge = false;
     form.promptId = "";
     form.promptVersionId = "";
     form.model = "";

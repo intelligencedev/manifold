@@ -203,7 +203,7 @@
               </AppButton>
             </div>
           </header>
-          <p v-if="exportError" class="text-sm text-danger-foreground">
+          <p v-if="exportError" class="text-sm text-danger">
             {{ exportError }}
           </p>
 
@@ -247,6 +247,7 @@
 
           <div class="flex min-h-0 flex-col">
             <h3 class="text-sm font-semibold text-subtle-foreground mb-2">
+              <AppButton v-if="experiment.variants.length>1" size="xs" :pressed="comparing" @click="comparing=!comparing">{{comparing?'List results':'Compare variants'}}</AppButton>
               Results
             </h3>
             <p
@@ -261,6 +262,7 @@
             >
               No results recorded for this run.
             </p>
+            <VariantComparison v-else-if="comparing" :spec="experiment" :run="selectedRun" :results="runResults" />
             <div
               v-else
               class="flex-1 min-h-0 overflow-auto overscroll-contain space-y-4 pr-1"
@@ -284,6 +286,9 @@
                     <span>Runner: {{ runnerLabel(result.execution) }}</span>
                   </div>
                 </header>
+                <p v-if="result.error" class="break-words text-xs text-danger">
+                  Failed: {{ result.error }}
+                </p>
                 <div class="grid grid-cols-2 gap-3">
                   <div>
                     <div class="flex items-center justify-between">
@@ -356,6 +361,12 @@
                         }}
                       </li>
                     </ul>
+                    <p
+                      v-if="result.reason"
+                      class="mt-1 break-words text-xs text-subtle-foreground"
+                    >
+                      {{ result.reason }}
+                    </p>
                   </div>
                   <div v-else>
                     <h4
@@ -363,7 +374,9 @@
                     >
                       Scores
                     </h4>
-                    <p class="mt-1 text-xs text-subtle-foreground">—</p>
+                    <p class="mt-1 break-words text-xs text-subtle-foreground">
+                      {{ result.reason || "—" }}
+                    </p>
                   </div>
                 </div>
                 <div
@@ -444,13 +457,16 @@ import {
   type RunExportFormat,
 } from "@/lib/playgroundRunExport";
 
+import VariantComparison from "@/components/VariantComparison.vue";
+const comparing = ref(false);
 const runsOpen = ref(true);
 const route = useRoute();
 const router = useRouter();
 const store = usePlaygroundStore();
 const experimentId = ref(route.params.experimentId as string);
 const experiment = ref<ExperimentSpec | null>(null);
-const runs = ref(store.runsByExperiment[experimentId.value] ?? []);
+// Read through to the store so that polled updates reach the page.
+const runs = computed(() => store.runsByExperiment[experimentId.value] ?? []);
 const loadingRuns = ref(false);
 const selectedRunId = ref<string | null>(null);
 const exportFormat = ref<RunExportFormat>("json");
@@ -502,7 +518,6 @@ function closeExpandedText() {
 async function refreshRuns(id: string) {
   loadingRuns.value = true;
   await store.refreshExperimentRuns(id);
-  runs.value = store.runsByExperiment[id] ?? [];
   loadingRuns.value = false;
   ensureRunSelection();
 }
@@ -539,7 +554,9 @@ async function startRun() {
 function formatDate(value?: string) {
   if (!value) return "—";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  if (Number.isNaN(date.getTime())) return value;
+  // An unfinished run has the server's zero time, in year 1.
+  return date.getUTCFullYear() <= 1 ? "—" : date.toLocaleString();
 }
 
 async function loadExperiment(id: string) {

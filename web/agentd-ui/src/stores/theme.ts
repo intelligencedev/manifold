@@ -14,9 +14,10 @@ import {
 
 const STORAGE_KEY = "agentd.ui.theme-choice";
 const isClient = typeof window !== "undefined";
-const mediaQuery = isClient
-  ? window.matchMedia("(prefers-color-scheme: dark)")
-  : null;
+const mediaQuery =
+  isClient && typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-color-scheme: dark)")
+    : null;
 
 function systemPrefersDark(): boolean {
   return mediaQuery?.matches ?? true;

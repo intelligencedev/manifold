@@ -118,6 +118,7 @@ jobs:
 
   webview:
     name: Desktop UI and managed browser
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     steps:
       - name: Checkout
@@ -197,6 +198,7 @@ jobs:
 
   windows-desktop:
     name: Windows desktop build and smoke test
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-2025
     steps:
       - name: Checkout

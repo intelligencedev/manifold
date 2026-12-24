@@ -14,6 +14,8 @@ import (
 	"manifold/internal/browser"
 	"manifold/internal/config"
 	"manifold/internal/durable"
+	"manifold/internal/externalaccess"
+	"manifold/internal/externalapi"
 	"manifold/internal/fleet"
 	"manifold/internal/judgment"
 	llmpkg "manifold/internal/llm"
@@ -146,6 +148,8 @@ type app struct {
 	pulseRuntime         *pulseRuntime
 	fleetBus             *fleet.Bus
 	zeroMemSvc           *zeroMemService
+	externalStore        *externalaccess.Store
+	externalGateway      *externalapi.Gateway
 }
 
 type tokenMetricsProvider interface {

@@ -26,6 +26,7 @@ import (
 	"manifold/internal/desktop/ui"
 	"manifold/internal/desktopauth"
 	"manifold/internal/egress"
+	"manifold/internal/mcpbridge"
 	"manifold/internal/profile"
 	"manifold/internal/signals"
 )
@@ -36,6 +37,11 @@ func main() {
 	// On Linux the command sandbox re-executes this binary as its egress
 	// supervisor. That child never starts the app.
 	if handled, code := egress.RunSupervisorCommand(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {
+		os.Exit(code)
+	}
+	// Early headless dispatch for the stdio MCP bridge: never claims the profile
+	// lock, initializes Wails, opens SQLite, or strips MANIFOLD_API_* env vars.
+	if handled, code := mcpbridge.RunCommand(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {
 		os.Exit(code)
 	}
 	if err := run(); err != nil {

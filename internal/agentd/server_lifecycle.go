@@ -13,6 +13,8 @@ func (a *app) close() {
 	if a == nil {
 		return
 	}
+	// Drain external HTTP/MCP listeners before closing shared workers and stores.
+	a.closeExternalAccess()
 	a.frame.abort(signals.ErrInterrupted)
 	if a.stopRuntime != nil {
 		a.stopRuntime()

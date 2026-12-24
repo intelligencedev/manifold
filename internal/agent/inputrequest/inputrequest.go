@@ -22,10 +22,23 @@ type RunMetadata struct {
 	Depth        int
 }
 
+// Kind classifies an information request so trusted host code can distinguish
+// ordinary conversational clarifications from human security approvals.
+type Kind string
+
+const (
+	KindClarification           Kind = "clarification"
+	KindHumanApproval           Kind = "human_approval"
+	KindCredentialConsent       Kind = "credential_consent"
+	KindDestructiveConfirmation Kind = "destructive_confirmation"
+	KindDesktopControlApproval  Kind = "desktop_control_approval"
+)
+
 // Request is emitted by an agent tool when the agent needs information before it
 // can continue.
 type Request struct {
 	ID            string    `json:"id"`
+	Kind          Kind      `json:"kind,omitempty"`
 	Question      string    `json:"question"`
 	Reason        string    `json:"reason,omitempty"`
 	Choices       []Choice  `json:"choices,omitempty"`
@@ -38,6 +51,12 @@ type Request struct {
 	ToolID        string    `json:"tool_id,omitempty"`
 	Depth         int       `json:"depth,omitempty"`
 	CreatedAt     time.Time `json:"created_at"`
+}
+
+// IsExternallyAnswerable reports whether an external principal may answer this
+// request. Unknown or legacy unclassified requests always default to desktop-only.
+func (r Request) IsExternallyAnswerable() bool {
+	return r.Kind == KindClarification
 }
 
 // Response is returned to the requesting tool once the caller/user answers.

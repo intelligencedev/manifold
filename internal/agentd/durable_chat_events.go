@@ -162,11 +162,12 @@ func (w *durableChatEventWriter) record(eventPayload map[string]any) {
 func (w *durableChatEventWriter) WriteText(string) {}
 
 type durableInputRequester struct {
-	writer  *durableChatEventWriter
-	session string
-	runID   string
-	userID  *int64
-	bus     *fleet.Bus
+	writer    *durableChatEventWriter
+	session   string
+	runID     string
+	userID    *int64
+	bus       *fleet.Bus
+	onRequest func(ctx context.Context, runID string, req inputrequest.Request)
 }
 
 func (r durableInputRequester) RequestInfo(ctx context.Context, req inputrequest.Request) (inputrequest.Response, error) {
@@ -178,6 +179,9 @@ func (r durableInputRequester) RequestInfo(ctx context.Context, req inputrequest
 	}
 	if req.CreatedAt.IsZero() {
 		req.CreatedAt = time.Now().UTC()
+	}
+	if r.onRequest != nil {
+		r.onRequest(ctx, r.runID, req)
 	}
 	if r.writer != nil {
 		r.writer.Write(inputRequestEventPayload(req, r.session, r.runID))

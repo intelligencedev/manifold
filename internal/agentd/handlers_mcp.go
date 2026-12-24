@@ -15,6 +15,7 @@ import (
 
 	"manifold/internal/agentd/mcpapi"
 	"manifold/internal/config"
+	"manifold/internal/externalaccess"
 	"manifold/internal/persistence"
 )
 
@@ -303,6 +304,15 @@ func (a *app) mcpServerHandlerDeps() mcpapi.ServerHandlerDeps {
 		},
 		RefreshTools: a.refreshToolDiscoveryIndex,
 		Failures:     a.mcpRegistrationFailures,
+		ValidateServer: func(s persistence.MCPServer) error {
+			port := externalaccess.DefaultPort
+			if a.externalGateway != nil {
+				if st := a.externalGateway.Status(context.Background()); st.Port > 0 {
+					port = st.Port
+				}
+			}
+			return externalaccess.ValidateNotSelfMCP(s.URL, s.Command, s.Args, port)
+		},
 	}
 }
 

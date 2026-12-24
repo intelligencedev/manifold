@@ -91,6 +91,7 @@ func (a *app) init(ctx context.Context, cfg *config.Config, startup appStartupDe
 	}
 	a.durableWorker.Start(ctx)
 	a.startDurableTaskJanitor(ctx, defaultDurableTaskJanitorInterval, defaultDurableTaskRetention)
+	a.initExternalAccess(ctx)
 
 	return nil
 }

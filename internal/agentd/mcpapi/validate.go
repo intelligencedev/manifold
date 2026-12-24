@@ -48,6 +48,12 @@ func ValidateHandler(deps ServerHandlerDeps) http.HandlerFunc {
 		if !prepareServer(w, r, deps, userID, &candidate, true) {
 			return
 		}
+		if deps.ValidateServer != nil {
+			if err := deps.ValidateServer(candidate); err != nil {
+				writeJSON(w, http.StatusOK, validateResult{OK: false, Error: err.Error()})
+				return
+			}
+		}
 
 		ctx, cancel := context.WithTimeout(r.Context(), validateProbeTimeout)
 		defer cancel()

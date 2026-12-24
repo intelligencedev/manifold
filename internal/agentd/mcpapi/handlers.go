@@ -27,6 +27,8 @@ type ServerHandlerDeps struct {
 	// Failures reports servers whose most recent registration failed,
 	// keyed by name. Their status is "error" instead of "connected".
 	Failures func() map[string]string
+	// ValidateServer optionally enforces additional policy checks (e.g. anti-self-recursion).
+	ValidateServer func(persistence.MCPServer) error
 }
 
 // ServerResponse is the redacted API representation of a configured MCP
@@ -186,6 +188,12 @@ func saveServer(w http.ResponseWriter, r *http.Request, deps ServerHandlerDeps, 
 	}
 	if !prepareServer(w, r, deps, userID, &server, false) {
 		return
+	}
+	if deps.ValidateServer != nil {
+		if err := deps.ValidateServer(server); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 	saved, err := deps.Store.Upsert(r.Context(), userID, server)
 	if err != nil {

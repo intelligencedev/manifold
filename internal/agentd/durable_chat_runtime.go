@@ -174,11 +174,12 @@ func (a *app) durableChatRunContext(runID string, prepared durableChatPreparedRu
 	runCtx := prepared.exec.RunContext
 	runCtx = applyChatImagePrompt(runCtx, runCtx, prepared.exec.RunRequest, prepared.streamOpts.InheritImagePrompt)
 	runCtx = inputRequestContext(runCtx, durableInputRequester{
-		writer:  writer,
-		session: prepared.exec.RunRequest.SessionID,
-		runID:   runID,
-		userID:  prepared.exec.UserID,
-		bus:     a.fleetBus,
+		writer:    writer,
+		session:   prepared.exec.RunRequest.SessionID,
+		runID:     runID,
+		userID:    prepared.exec.UserID,
+		bus:       a.fleetBus,
+		onRequest: a.recordExternalInputRequest,
 	}, inputrequest.RunMetadata{
 		Agent: streamAgentName(prepared.exec.Engine),
 		Model: prepared.exec.Engine.Model,

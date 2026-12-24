@@ -675,6 +675,7 @@ func commandApprovalRequest(ctx context.Context, result evaluation, argv []strin
 	meta := inputrequest.RunMetadataFromContext(ctx)
 	return inputrequest.Request{
 		ID:            fmt.Sprintf("command-approval-%d", time.Now().UnixNano()),
+		Kind:          inputrequest.KindHumanApproval,
 		Question:      fmt.Sprintf("Approve command execution: %s", strings.Join(argv, " ")),
 		Reason:        strings.TrimSpace(result.justification),
 		Choices:       commandApprovalChoices(ctx),

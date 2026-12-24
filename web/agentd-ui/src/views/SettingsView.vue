@@ -1754,6 +1754,9 @@
       </template>
 
       <MCPSettings v-if="activeSection === 'mcp'" />
+      <ExternalAccessPanel
+        v-if="activeSection === 'externalAccess' && appHost === 'desktop'"
+      />
 
       <template v-if="activeSection === 'secrets'">
         <NamedSecretsPanel />
@@ -1791,6 +1794,7 @@ import {
   namedSecretsLoadingKey,
 } from "@/components/settings/namedSecretsInjection";
 import MCPSettings from "@/components/settings/MCPSettings.vue";
+import ExternalAccessPanel from "@/components/settings/ExternalAccessPanel.vue";
 import NamedSecretsPanel from "@/components/settings/NamedSecretsPanel.vue";
 import ConfigGroupsForm, {
   type ConfigGroup,
@@ -2165,6 +2169,7 @@ type SectionKey =
   | "decisions"
   | "integrations"
   | "mcp"
+  | "externalAccess"
   | "secrets";
 const sections: { key: SectionKey; label: string }[] = [
   { key: "general", label: "General" },
@@ -2193,6 +2198,9 @@ const sections: { key: SectionKey; label: string }[] = [
   { key: "decisions", label: "Decisions" },
   { key: "integrations", label: "Integrations" },
   { key: "mcp", label: "MCP Servers" },
+  ...(appHost === "desktop"
+    ? [{ key: "externalAccess" as const, label: "External Access" }]
+    : []),
 ];
 /** Retired section keys, so existing deep links still land somewhere useful. */
 const RETIRED_UI_SETTINGS_KEY = "agentd.ui.settings";
@@ -2394,6 +2402,8 @@ const sectionDescriptions: Record<SectionKey, string> = {
   decisions: "Default endpoint, model and API key for decision requests.",
   integrations: "Messaging and speech configuration.",
   mcp: "Manage Model Context Protocol servers and connections.",
+  externalAccess:
+    "Expose an opt-in local HTTP API and MCP server with scoped tokens for external AI harnesses.",
 };
 
 const sectionQuery = ref("");
@@ -2416,7 +2426,7 @@ const matchingSections = computed(() => {
 const sectionGroups: { label: string; keys: SectionKey[] }[] = [
   { label: "Application", keys: ["general", "workspace", "secrets"] },
   { label: "Models and memory", keys: ["llm", "memory", "prompts", "summarization", "lexminify", "embeddings", "decisions"] },
-  { label: "Connections", keys: ["browser", "computerUse", "web", "integrations", "mcp"] },
+  { label: "Connections", keys: ["browser", "computerUse", "web", "integrations", "mcp", "externalAccess"] },
   { label: "System", keys: ["runtime", "timeouts", "diagnostics", "observability", "databases"] },
 ];
 const visibleGroups = computed(() => sectionGroups.map(({ label, keys }) => ({

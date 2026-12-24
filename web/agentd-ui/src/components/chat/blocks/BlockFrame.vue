@@ -5,7 +5,10 @@
     >
       <div class="flex items-center gap-2">
         <span class="font-medium text-foreground">{{ label }}</span>
-        <span v-if="notice" class="text-[11px] text-warning">{{ notice }}</span>
+        <span v-if="saveError" role="alert" class="text-[11px] text-danger">
+          {{ saveError }}
+        </span>
+        <span v-else-if="notice" class="text-[11px] text-warning">{{ notice }}</span>
       </div>
       <div class="flex items-center gap-1">
         <div
@@ -50,10 +53,11 @@
         </button>
         <button
           type="button"
-          class="rounded border border-border/70 bg-surface px-2 py-0.5 text-[11px] text-muted-foreground transition hover:text-foreground"
+          class="rounded border border-border/70 bg-surface px-2 py-0.5 text-[11px] text-muted-foreground transition hover:text-foreground disabled:opacity-50"
+          :disabled="saving"
           @click="saveFile"
         >
-          Save
+          {{ saving ? "Saving…" : saved ? "Saved" : "Save" }}
         </button>
         <button
           v-if="canPreview && mode === 'preview'"
@@ -76,9 +80,10 @@
 
     <dialog
       ref="lightbox"
-      class="m-auto max-h-[90vh] w-[min(68rem,94vw)] overflow-auto rounded-lg border border-border bg-surface p-4 text-foreground shadow-xl backdrop:bg-black/60"
+      class="rich-pop-dialog m-auto max-h-[90vh] w-[min(68rem,94vw)] overflow-auto rounded-lg border border-border bg-surface p-4 text-foreground shadow-xl backdrop:bg-black/60"
       :aria-label="`${label} preview`"
       @click="onBackdropClick"
+      @close="lightboxOpen = false"
     >
       <div class="mb-3 flex items-center justify-between gap-2">
         <strong class="text-sm">{{ label }}</strong>
@@ -90,7 +95,7 @@
           Close
         </button>
       </div>
-      <div class="overflow-auto">
+      <div v-if="lightboxOpen" class="overflow-auto">
         <slot name="expanded">
           <slot name="preview" />
         </slot>
@@ -102,6 +107,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from "vue";
 import { writeClipboardText } from "@/lib/desktopClipboard";
+import { saveTextFile } from "@/lib/desktopSaveFile";
 
 const props = withDefaults(
   defineProps<{
@@ -126,8 +132,13 @@ defineEmits<{
 }>();
 
 const copied = ref(false);
+const saving = ref(false);
+const saved = ref(false);
+const saveError = ref("");
 const lightbox = ref<HTMLDialogElement>();
+const lightboxOpen = ref(false);
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function copySource() {
   const ok = await writeClipboardText(props.source);
@@ -139,17 +150,35 @@ async function copySource() {
   }, 1500);
 }
 
-function saveFile() {
-  const blob = new Blob([props.source], { type: props.mimeType });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = props.filename;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+async function saveFile() {
+  if (saving.value) return;
+  saving.value = true;
+  saveError.value = "";
+  try {
+    const outcome = await saveTextFile({
+      filename: props.filename,
+      content: props.source,
+      mimeType: props.mimeType,
+    });
+    if (outcome === "saved") {
+      saved.value = true;
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        saved.value = false;
+      }, 1800);
+    }
+  } catch (err) {
+    saveError.value =
+      err instanceof Error && err.message
+        ? err.message
+        : "Could not save file.";
+  } finally {
+    saving.value = false;
+  }
 }
 
 function openModal() {
+  lightboxOpen.value = true;
   lightbox.value?.showModal();
 }
 
@@ -161,5 +190,6 @@ function onBackdropClick(event: MouseEvent) {
 
 onBeforeUnmount(() => {
   if (copyTimer) clearTimeout(copyTimer);
+  if (saveTimer) clearTimeout(saveTimer);
 });
 </script>

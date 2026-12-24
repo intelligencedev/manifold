@@ -59,6 +59,7 @@ export type ResponseBlock =
       source: string;
       closed: boolean;
       preview: boolean;
+      interactive?: boolean;
     };
 
 function wrapHighlighted(value: string, language?: string) {
@@ -357,11 +358,14 @@ function classifyRichFence(
   info: string,
 ):
   | { type: "mermaid" | "svg" }
-  | { type: "html"; preview: boolean }
+  | { type: "html"; preview: boolean; interactive?: boolean }
   | null {
   const lang = info.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
   if (lang === "mermaid" || lang === "mmd") return { type: "mermaid" };
   if (lang === "svg") return { type: "svg" };
+  if (lang === "html-app" || lang === "artifact" || lang === "interactive-html") {
+    return { type: "html", preview: true, interactive: true };
+  }
   if (lang === "html-preview") return { type: "html", preview: true };
   if (lang === "html") return { type: "html", preview: false };
   return null;
@@ -489,6 +493,7 @@ export function renderBlocks(
             source: token.content,
             closed,
             preview: kind.preview,
+            interactive: kind.interactive,
           });
         } else {
           blocks.push({

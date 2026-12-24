@@ -5,6 +5,7 @@ import { computed, ref } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { fetchDurableTask } from "@/api/durable";
 import Pill from "@/components/ui/Pill.vue";
+import RichMarkdown from "@/components/chat/RichMarkdown.vue";
 
 const props = defineProps<{
   title: string;
@@ -32,6 +33,11 @@ const selectedRunOutput = computed(() => {
     if (typeof summary === "string" && summary.trim()) return summary;
   }
   return props.summary;
+});
+
+const selectedRunProjectId = computed(() => {
+  const project = selectedRun.value?.params?.project_id;
+  return typeof project === "string" && project ? project : undefined;
 });
 
 const selectedRunError = computed(() => {
@@ -140,11 +146,15 @@ async function discuss() {
       <p v-if="failed" class="text-xs text-danger" role="alert">
         Could not open the discussion.
       </p>
-      <pre
+      <div
         v-if="selectedRunOutput"
-        class="max-h-[28rem] overflow-auto whitespace-pre-wrap break-words rounded-md border border-border/40 bg-surface px-3 py-2 text-[11px] leading-relaxed text-subtle-foreground"
-        >{{ selectedRunOutput }}</pre
+        class="max-h-[32rem] overflow-auto break-words rounded-md border border-border/40 bg-surface px-3 py-2 text-xs leading-relaxed text-foreground"
       >
+        <RichMarkdown
+          :source="selectedRunOutput"
+          :project-id="selectedRunProjectId"
+        />
+      </div>
       <p
         v-else-if="!runLoading && !isError"
         class="text-[11px] text-faint-foreground"

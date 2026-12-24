@@ -16,10 +16,11 @@ func TestDefaultSystemPrompt_IncludesHTMLRenderingInstructions(t *testing.T) {
 		"Default to Markdown;",
 		"mermaid (diagrams)",
 		"svg (drawings, set viewBox)",
-		"html-preview (styled layouts",
+		"html-preview (static styled HTML",
+		"html-app (interactive HTML/JS artifact",
 		"html (source only)",
 		"Project images: ![alt](relative/path.png).",
-		"No scripts, forms, frames, or remote assets",
+		"No forms submitting externally, frames, or remote assets/network calls",
 	}
 
 	for _, want := range expected {
@@ -33,7 +34,7 @@ func TestDefaultSystemPrompt_AppendsOverrideAfterBaseInstructions(t *testing.T) 
 	override := "Custom orchestrator instructions."
 	prompt := DefaultSystemPrompt("/tmp/workdir", override)
 
-	if !strings.Contains(prompt, "html-preview (styled layouts") {
+	if !strings.Contains(prompt, "html-app (interactive HTML/JS artifact") {
 		t.Fatal("expected base HTML rendering instructions to be preserved when override is set")
 	}
 	if !strings.Contains(prompt, override) {

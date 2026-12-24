@@ -9,12 +9,18 @@ import {
 import { prepareSvg } from "@/lib/render/svg";
 import {
   buildHtmlPreviewDocument,
+  buildInteractiveArtifactDocument,
+  extractArtifactTitle,
   extractHtmlLinks,
   HTML_PREVIEW_CSP,
   htmlContainsScript,
+  INTERACTIVE_ARTIFACT_CSP,
 } from "@/lib/render/htmlPreview";
 import HtmlBlock from "@/components/chat/blocks/HtmlBlock.vue";
+import ChatArtifactPane from "@/components/chat/ChatArtifactPane.vue";
 import ChatResponseText from "@/components/chat/ChatResponseText.vue";
+import RichMarkdown from "@/components/chat/RichMarkdown.vue";
+import { createPinia, setActivePinia } from "pinia";
 
 describe("renderBlocks", () => {
   it("splits top-level rich fences while keeping prose and reference links intact", () => {
@@ -185,6 +191,7 @@ describe("htmlPreview helpers", () => {
 
 describe("HtmlBlock sandbox invariant", () => {
   it("sets sandbox strictly to allow-same-origin without allow-scripts", () => {
+    setActivePinia(createPinia());
     const wrapper = mount(HtmlBlock, {
       props: {
         source: "<div>Preview</div>",
@@ -196,10 +203,88 @@ describe("HtmlBlock sandbox invariant", () => {
     expect(iframe.attributes("sandbox")).toBe("allow-same-origin");
     expect(iframe.attributes("sandbox")).not.toContain("allow-scripts");
   });
+
+  it("renders an interactive artifact card for html-app fences without inline script execution", () => {
+    setActivePinia(createPinia());
+    const blocks = renderBlocks(
+      "```html-app\n<h1>Counter</h1><button id='b'>0</button><script>b.onclick=()=>b.textContent++</script>\n```",
+      { streaming: false },
+    );
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].type).toBe("html");
+    if (blocks[0].type === "html") {
+      expect(blocks[0].interactive).toBe(true);
+    }
+
+    const wrapper = mount(HtmlBlock, {
+      props: {
+        source: "<h1>Counter</h1><button>0</button>",
+        closed: true,
+        preview: true,
+        interactive: true,
+      },
+    });
+    expect(wrapper.text()).toContain("Counter");
+    expect(wrapper.text()).toContain("Open Artifact");
+    expect(wrapper.find("iframe").exists()).toBe(false);
+  });
+});
+
+describe("ChatArtifactPane interactive sandbox", () => {
+  it("runs with allow-scripts WITHOUT allow-same-origin, embeds strict CSP, and supports Stop/Code", async () => {
+    setActivePinia(createPinia());
+    const doc = buildInteractiveArtifactDocument(
+      "<title>Calc</title><button id='go'>Go</button><script>console.log(1)</script>",
+    );
+    expect(doc).toContain(INTERACTIVE_ARTIFACT_CSP);
+    expect(extractArtifactTitle("<title>Calc</title>")).toBe("Calc");
+
+    const wrapper = mount(ChatArtifactPane, {
+      props: {
+        artifact: {
+          id: "calc-1",
+          title: "Calc",
+          source: "<title>Calc</title><button id='go'>Go</button>",
+        },
+      },
+    });
+    const iframe = wrapper.get("iframe");
+    const sandbox = iframe.attributes("sandbox") || "";
+    expect(sandbox).toContain("allow-scripts");
+    expect(sandbox).not.toContain("allow-same-origin");
+
+    // Stop tears down the iframe immediately
+    await wrapper.get('button[title="Stop running scripts"]').trigger("click");
+    expect(wrapper.find("iframe").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Interactive artifact stopped");
+
+    // Switch to Code view
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Code")!
+      .trigger("click");
+    expect(wrapper.find("pre code").text()).toContain("<title>Calc</title>");
+  });
+});
+
+describe("RichMarkdown", () => {
+  it("renders markdown and rich blocks for non-chat screens", () => {
+    setActivePinia(createPinia());
+    const wrapper = mount(RichMarkdown, {
+      props: {
+        source:
+          "Summary:\n\n```html-preview\n<div>Card</div>\n```\n\n```html-app\n<h1>Widget</h1>\n```",
+      },
+    });
+    expect(wrapper.text()).toContain("Summary:");
+    expect(wrapper.find("iframe").exists()).toBe(true);
+    expect(wrapper.text()).toContain("Open Artifact");
+  });
 });
 
 describe("ChatResponseText block mode", () => {
   it("keeps a single root element and falls back to render() in rawHtml mode", () => {
+    setActivePinia(createPinia());
     const wrapper = mount(ChatResponseText, {
       props: {
         text: "Hello\n\n```html-preview\n<div>Hi</div>\n```",

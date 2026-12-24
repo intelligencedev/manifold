@@ -794,24 +794,66 @@
 }
 
 .chat-grid {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
   min-height: 0;
   height: 100%;
   max-height: 100%;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.chat-grid.with-inspector {
-  grid-template-columns: minmax(0, 1fr) 8px max(240px, var(--inspector-width));
 }
 
 .chat-pane {
+  flex: 1 1 0%;
+  min-width: 0;
   min-height: 0;
   height: 100%;
   max-height: 100%;
-  width: 100%;
   margin-inline: 0;
   padding-inline: 0;
   background: rgb(var(--color-background));
+}
+
+.chat-side-dock {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row;
+  height: 100%;
+  min-height: 0;
+  width: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    width 400ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 280ms ease-out;
+  will-change: width;
+}
+
+.chat-side-dock.is-open {
+  width: var(--dock-width, 0px);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chat-side-dock.is-resizing {
+  transition: none;
+}
+
+.chat-side-dock-body {
+  flex: 1 1 0%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.chat-side-dock-body > * {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
 }
 
 .chat-content-column {
@@ -1697,18 +1739,23 @@
 }
 
 @media (max-width: 1100px) {
-  .chat-grid.with-inspector {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .inspector-divider {
     display: none;
   }
-  .chat-participants-panel {
+  .chat-side-dock {
     position: absolute;
     inset: 0 0 0 auto;
-    width: min(100%, 340px);
+    width: min(100%, 420px);
+    transform: translateX(100%);
     background: rgb(var(--color-background));
     z-index: 30;
+    transition:
+      transform 400ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 280ms ease-out;
+  }
+  .chat-side-dock.is-open {
+    width: min(100%, 420px);
+    transform: translateX(0);
   }
 }
 
@@ -2154,5 +2201,111 @@
   .approval-dock-enter-active,
   .approval-dock-leave-active {
     transition: none;
+  }
+}
+
+/* ── Pop-out & slide-out panel animations ─────────────────────────────── */
+
+.chat-artifact-pane {
+  position: relative;
+  box-shadow: -10px 0 28px rgb(0 0 0 / 0.16);
+}
+
+.chat-artifact-pane::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    rgb(var(--color-accent) / 0.85),
+    rgb(var(--color-accent) / 0.2) 70%,
+    transparent
+  );
+  pointer-events: none;
+  z-index: 2;
+}
+
+.chat-side-panel-enter-active {
+  transition:
+    transform 440ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 320ms ease-out;
+  will-change: transform, opacity;
+}
+
+.chat-side-panel-leave-active {
+  transition:
+    transform 300ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 220ms ease-in;
+  will-change: transform, opacity;
+}
+
+.chat-side-panel-enter-from {
+  opacity: 0;
+  transform: translateX(96px) scale(0.985);
+}
+
+.chat-side-panel-leave-to {
+  opacity: 0;
+  transform: translateX(72px);
+}
+
+.chat-drawer-down-enter-active {
+  transition:
+    transform 360ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 280ms ease-out;
+  transform-origin: top center;
+}
+
+.chat-drawer-down-leave-active {
+  transition:
+    transform 240ms ease-in,
+    opacity 200ms ease-in;
+  transform-origin: top center;
+}
+
+.chat-drawer-down-enter-from,
+.chat-drawer-down-leave-to {
+  opacity: 0;
+  transform: translateY(-16px) scaleY(0.96);
+}
+
+@keyframes rich-dialog-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rich-dialog-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+dialog.rich-pop-dialog[open] {
+  animation: rich-dialog-pop-in 340ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+dialog.rich-pop-dialog[open]::backdrop {
+  animation: rich-dialog-backdrop-in 260ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-side-dock,
+  .chat-drawer-down-enter-active,
+  .chat-drawer-down-leave-active {
+    transition: none;
+  }
+  dialog.rich-pop-dialog[open],
+  dialog.rich-pop-dialog[open]::backdrop {
+    animation: none;
   }
 }

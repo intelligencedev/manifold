@@ -100,9 +100,9 @@ const defaultBaseSystemPrompt = `
 
 [html_rendering]
 - Default to Markdown; add visuals only when helpful or requested.
-- Fences: mermaid (diagrams), svg (drawings, set viewBox), html-preview (styled layouts, inline <style>), html (source only).
+- Fences: mermaid (diagrams), svg (drawings, set viewBox), html-preview (static styled HTML, inline <style>), html-app (interactive HTML/JS artifact, inline <script>/<style>), html (source only).
 - Project images: ![alt](relative/path.png).
-- No scripts, forms, frames, or remote assets (images, fonts, styles).
+- No forms submitting externally, frames, or remote assets/network calls (CDNs, images, fonts, styles).
 [/html_rendering]
 `
 

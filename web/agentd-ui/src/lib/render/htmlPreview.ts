@@ -1,6 +1,8 @@
 export const HTML_PREVIEW_MAX_BYTES = 200 * 1024;
 export const HTML_PREVIEW_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'";
+export const INTERACTIVE_ARTIFACT_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'";
 
 function parseRGB(raw: string, fallback: string): string {
   const parts = raw
@@ -66,6 +68,49 @@ export function buildHtmlPreviewDocument(
     "</body>",
     "</html>",
   ].join("\n");
+}
+
+export function buildInteractiveArtifactDocument(
+  source: string,
+  styles?: CSSStyleDeclaration,
+): string {
+  const colors = buildHtmlPreviewThemeColors(styles);
+  const baseStyle = [
+    `html, body { margin: 0; padding: 16px; background: ${colors.bg}; color: ${colors.fg}; font-family: system-ui, -apple-system, sans-serif; font-size: 14px; line-height: 1.5; }`,
+    `code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }`,
+    `a { color: ${colors.accent}; }`,
+    `button, input, select, textarea { font: inherit; color: inherit; }`,
+    `table { border-collapse: collapse; max-width: 100%; }`,
+    `th, td { border: 1px solid ${colors.border}; padding: 6px 10px; }`,
+    `img { max-width: 100%; height: auto; }`,
+    `*, *::before, *::after { box-sizing: border-box; }`,
+  ].join("\n");
+
+  return [
+    "<!doctype html>",
+    "<html>",
+    "<head>",
+    '<meta charset="UTF-8">',
+    `<meta http-equiv="Content-Security-Policy" content="${INTERACTIVE_ARTIFACT_CSP}">`,
+    `<style>${baseStyle}</style>`,
+    "</head>",
+    "<body>",
+    source,
+    "</body>",
+    "</html>",
+  ].join("\n");
+}
+
+export function extractArtifactTitle(source: string): string {
+  const titleMatch = source.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  if (titleMatch?.[1]?.trim()) {
+    return titleMatch[1].replace(/<[^>]+>/g, "").trim().slice(0, 80);
+  }
+  const headingMatch = source.match(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/i);
+  if (headingMatch?.[1]?.trim()) {
+    return headingMatch[1].replace(/<[^>]+>/g, "").trim().slice(0, 80);
+  }
+  return "Interactive Artifact";
 }
 
 export function htmlContainsScript(source: string): boolean {

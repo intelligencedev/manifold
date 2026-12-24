@@ -3,6 +3,7 @@ import { ref } from "vue";
 import type { Agent } from "@/api/client";
 import { useAgentTrial } from "@/composables/agents/useAgentTrial";
 import AppButton from "@/components/ui/AppButton.vue";
+import RichMarkdown from "@/components/chat/RichMarkdown.vue";
 const props = defineProps<{ build: () => Agent }>();
 const { turns, busy, stop, ask, answer, clear } = useAgentTrial();
 const question = ref("");
@@ -44,9 +45,15 @@ async function respond(text: string, choices: string[]) {
       <p v-for="(step, i) in turn.steps" :key="i" class="text-xs">
         {{ step.title || step.tool }}
       </p>
-      <p class="max-h-56 overflow-auto whitespace-pre-wrap break-words">
-        {{ turn.answer }}
-      </p>
+      <div
+        v-if="turn.answer"
+        class="max-h-72 overflow-auto break-words"
+      >
+        <RichMarkdown
+          :source="turn.answer"
+          :streaming="turn.state === 'running'"
+        />
+      </div>
       <p v-if="turn.error" role="alert" class="text-danger">{{ turn.error }}</p>
       <fieldset
         v-if="turn.request"

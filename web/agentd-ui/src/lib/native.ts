@@ -11,6 +11,7 @@ import {
 export { ChatTerminals } from "@/bindings/manifold/internal/agentd";
 export type { Info as TerminalInfo } from "@/bindings/manifold/internal/chatterminal";
 export {
+  ArtifactExports,
   Backups,
   Browser,
   ChatAttachments,

@@ -28,6 +28,7 @@
           :source="block.source"
           :closed="block.closed"
           :preview="block.preview"
+          :interactive="block.interactive"
         />
       </template>
     </template>

@@ -1,14 +1,15 @@
 <template>
   <Teleport to="body">
-    <div
-      v-if="open"
-      class="fixed inset-0 z-50 flex justify-end bg-black/40"
-      @click.self="$emit('close')"
-    >
-      <aside
-        class="flex h-full w-full max-w-3xl flex-col border-l border-border bg-surface shadow-2xl"
-        aria-label="Context Inspector"
+    <Transition name="context-drawer">
+      <div
+        v-if="open"
+        class="context-drawer-backdrop fixed inset-0 z-50 flex justify-end bg-black/40"
+        @click.self="$emit('close')"
       >
+        <aside
+          class="context-drawer-panel flex h-full w-full max-w-3xl flex-col border-l border-border bg-surface shadow-2xl"
+          aria-label="Context Inspector"
+        >
         <header
           class="flex items-start justify-between gap-4 border-b border-border px-5 py-4"
         >
@@ -170,10 +171,40 @@
             </div>
           </section>
         </div>
-      </aside>
-    </div>
+        </aside>
+      </div>
+    </Transition>
   </Teleport>
 </template>
+
+<style scoped>
+.context-drawer-enter-active,
+.context-drawer-leave-active {
+  transition: opacity 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.context-drawer-enter-active .context-drawer-panel,
+.context-drawer-leave-active .context-drawer-panel {
+  transition: transform 440ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 320ms ease-out;
+}
+.context-drawer-enter-from,
+.context-drawer-leave-to {
+  opacity: 0;
+}
+.context-drawer-enter-from .context-drawer-panel,
+.context-drawer-leave-to .context-drawer-panel {
+  transform: translateX(120px);
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .context-drawer-enter-active,
+  .context-drawer-leave-active,
+  .context-drawer-enter-active .context-drawer-panel,
+  .context-drawer-leave-active .context-drawer-panel {
+    transition: none;
+  }
+}
+</style>
 
 <script setup lang="ts">
 import { computed, ref } from "vue";

@@ -22,11 +22,18 @@ import (
 	"manifold/internal/profile"
 )
 
+func (a *app) externalAccessDir() (string, error) {
+	if a != nil && a.desktopSettings != nil && strings.TrimSpace(a.desktopSettings.dir) != "" {
+		return a.desktopSettings.dir, nil
+	}
+	return profile.Directory()
+}
+
 func (a *app) initExternalAccess(ctx context.Context) {
 	if a == nil || !a.singleUser {
 		return
 	}
-	dir, err := profile.Directory()
+	dir, err := a.externalAccessDir()
 	if err != nil {
 		log.Warn().Err(err).Msg("external access disabled: could not resolve profile directory")
 		return
@@ -211,8 +218,12 @@ func (ad appControlAdapter) UpdatePricing(_ context.Context, expectedRevision ui
 
 func (a *app) requireDesktopExternalAdmin(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
-	if !a.singleUser || a.externalStore == nil || a.externalGateway == nil || !desktopauth.Verified(r) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+	if !a.singleUser || !desktopauth.Verified(r) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 		http.Error(w, "Desktop access required", http.StatusForbidden)
+		return false
+	}
+	if a.externalStore == nil || a.externalGateway == nil {
+		http.Error(w, "External access storage unavailable", http.StatusServiceUnavailable)
 		return false
 	}
 	return true
@@ -262,6 +273,13 @@ func (a *app) externalAccessSettingsHandler(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+func writeExternalAdminJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
 func (a *app) externalAccessTokensHandler(w http.ResponseWriter, r *http.Request) {
 	if !a.requireDesktopExternalAdmin(w, r) {
 		return
@@ -288,7 +306,10 @@ func (a *app) externalAccessTokensHandler(w http.ResponseWriter, r *http.Request
 			writeError(w, ce.HTTPStatus(), errors.New(ce.Message))
 			return
 		}
-		writeJSON(w, http.StatusCreated, created)
+		// One-time plaintext token reveal: must bypass writeJSON's generic key redactor
+		// (which replaces any "token" field with "[REDACTED]") while keeping Cache-Control: no-store
+		// and desktop-only auth. Subsequent GET /tokens calls never return the secret.
+		writeExternalAdminJSON(w, http.StatusCreated, created)
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -448,7 +469,9 @@ func (a *app) externalAccessSecretBindingsHandler(w http.ResponseWriter, r *http
 		writeError(w, http.StatusInternalServerError, errors.New("could not load secret bindings"))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"bindings": items})
+	// SecretBinding contains only secret_name (operator label), never a secret value;
+	// bypass writeJSON's generic key redactor so secret_name is not replaced with "[REDACTED]".
+	writeExternalAdminJSON(w, http.StatusOK, map[string]any{"bindings": items})
 }
 
 func (a *app) closeExternalAccess() {

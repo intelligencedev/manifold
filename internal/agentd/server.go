@@ -402,6 +402,7 @@ func initializeServerApp(ctx context.Context, opts ServerOptions) (*app, *signal
 	a.singleUser = opts.SingleUser
 	if opts.SingleUser {
 		a.chatTerminals = newChatTerminals(a)
+		a.initExternalAccess(ctx)
 	}
 	a.mcpOAuthCompleted = opts.MCPOAuthCompleted
 	return a, launch, shutdown, nil

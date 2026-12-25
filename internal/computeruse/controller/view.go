@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/jpeg"
+	_ "image/png"
 	"time"
 
 	cu "manifold/internal/computeruse"
@@ -14,6 +17,10 @@ import (
 // maxReel bounds how many screens a recording holds.
 const maxReel = 4
 
+// maxVideoFrameDim caps the longest edge of frames sent to a Decisions video
+// model so base64 payloads and video prefill stay fast.
+const maxVideoFrameDim = 768
+
 // minCompleted is how likely the decision model must find it that the goal is
 // met, or Vision has to look once more.
 const minCompleted = 0.5
@@ -21,10 +28,12 @@ const minCompleted = 0.5
 // reel keeps the latest screens of a task, oldest first.
 type reel struct {
 	pictures      [][]byte
+	rawLast       []byte
 	width, height int
 }
 
 // add drops earlier screens of another size, because a recording has one size.
+// Real PNG captures are downscaled and JPEG-encoded so video requests stay small.
 func (r *reel) add(s cu.WindowSnapshot) {
 	if len(s.PNG) == 0 {
 		return
@@ -32,11 +41,51 @@ func (r *reel) add(s cu.WindowSnapshot) {
 	if s.ScreenshotWidth != r.width || s.ScreenshotHeight != r.height {
 		*r = reel{width: s.ScreenshotWidth, height: s.ScreenshotHeight}
 	}
-	if n := len(r.pictures); n > 0 && bytes.Equal(r.pictures[n-1], s.PNG) {
+	if len(r.rawLast) > 0 && bytes.Equal(r.rawLast, s.PNG) {
 		return
 	}
-	r.pictures = append(r.pictures, s.PNG)
+	r.rawLast = s.PNG
+	r.pictures = append(r.pictures, compactVideoFrame(s.PNG, maxVideoFrameDim))
 	r.pictures = r.pictures[max(0, len(r.pictures)-maxReel):]
+}
+
+// compactVideoFrame downscales PNG screenshots to at most maxDim on the longest
+// edge and re-encodes as JPEG. Non-image/synthetic bytes are returned unchanged.
+func compactVideoFrame(raw []byte, maxDim int) []byte {
+	src, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return raw
+	}
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return raw
+	}
+	dst := src
+	if maxDim > 0 && (w > maxDim || h > maxDim) {
+		nw, nh := w, h
+		if w >= h {
+			nw = maxDim
+			nh = max(1, (h*maxDim)/w)
+		} else {
+			nh = maxDim
+			nw = max(1, (w*maxDim)/h)
+		}
+		scaled := image.NewRGBA(image.Rect(0, 0, nw, nh))
+		for y := range nh {
+			sy := b.Min.Y + (y*h)/nh
+			for x := range nw {
+				sx := b.Min.X + (x*w)/nw
+				scaled.Set(x, y, src.At(sx, sy))
+			}
+		}
+		dst = scaled
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 78}); err != nil {
+		return raw
+	}
+	return buf.Bytes()
 }
 
 // media returns what the decision model sees next to the text, and the words
@@ -46,7 +95,7 @@ func (r *reel) media(view string) (judgment.Media, string) {
 	switch {
 	case n == 0:
 	case view == cu.ViewScreenshot:
-		return judgment.Media{Images: r.pictures[n-1:]}, "The image shows the app now.\n"
+		return judgment.Media{Images: [][]byte{compactVideoFrame(r.rawLast, 1280)}}, "The image shows the app now.\n"
 	case view == cu.ViewVideo:
 		return judgment.Media{Frames: r.pictures}, "The video is a recording of the task so far. Its last frame shows the app now.\n"
 	}
@@ -91,7 +140,7 @@ func (o *operation) doubtsCompletion(s cu.WindowSnapshot) bool {
 	if !ok || o.route.view == "" || o.route.shadow || len(s.PNG) == 0 {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(o.ctx, selectorTimeout)
+	ctx, cancel := context.WithTimeout(o.ctx, selectorMediaTimeout)
 	defer cancel()
 	p, err := c.Completed(ctx, o.scope.Goal, s.PNG)
 	return err == nil && p < minCompleted

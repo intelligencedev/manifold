@@ -20,9 +20,10 @@ func TestEvaluateMedia(t *testing.T) {
 		}{
 			"none":    {want: `{}`},
 			"picture": {media: Media{Images: [][]byte{{1}}}, want: `{"images":["data:image/png;base64,AQ=="]}`},
+			"jpeg":    {media: Media{Images: [][]byte{{0xff, 0xd8, 0xff, 0xe0}}}, want: `{"images":["data:image/jpeg;base64,/9j/4A=="]}`},
 			"recording": {media: Media{Frames: [][]byte{{1}, {2}}}, want: `{"videos":[{
-				"frames":["data:image/png;base64,AQ==","data:image/png;base64,AQ==","data:image/png;base64,Ag==","data:image/png;base64,Ag=="],
-				"timestamps":[0,0.5,1,1.5],"duration":2}]}`},
+				"frames":["data:image/png;base64,AQ==","data:image/png;base64,Ag=="],
+				"timestamps":[0,0.5],"duration":1}]}`},
 		} {
 			t.Run(protocol+" "+name, func(t *testing.T) {
 				t.Parallel()

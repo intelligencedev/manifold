@@ -1,9 +1,13 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -261,4 +265,66 @@ func TestFinishRecordsTheComparison(t *testing.T) {
 	o.showSelector(&v)
 	require.EqualValues(t, 100, v.SelectorMs)
 	require.EqualValues(t, 3000, v.PlannerMs)
+}
+
+func TestCompactVideoFrameDownscalesRealPNG(t *testing.T) {
+	t.Parallel()
+	img := image.NewRGBA(image.Rect(0, 0, 1440, 900))
+	for y := range 900 {
+		for x := range 1440 {
+			img.Set(x, y, color.RGBA{R: uint8(x % 256), G: uint8(y % 256), B: 120, A: 255})
+		}
+	}
+	var raw bytes.Buffer
+	require.NoError(t, png.Encode(&raw, img))
+
+	var r reel
+	r.add(cu.WindowSnapshot{PNG: raw.Bytes(), ScreenshotWidth: 1440, ScreenshotHeight: 900})
+	// Identical PNG should not duplicate a frame in the reel.
+	r.add(cu.WindowSnapshot{PNG: raw.Bytes(), ScreenshotWidth: 1440, ScreenshotHeight: 900})
+
+	vid, _ := r.media(cu.ViewVideo)
+	require.Len(t, vid.Frames, 1)
+	require.Equal(t, "image/jpeg", http.DetectContentType(vid.Frames[0]))
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(vid.Frames[0]))
+	require.NoError(t, err)
+	require.Equal(t, maxVideoFrameDim, cfg.Width)
+	require.Equal(t, 480, cfg.Height)
+	require.NotEmpty(t, vid.Frames[0])
+
+	shot, _ := r.media(cu.ViewScreenshot)
+	require.Len(t, shot.Images, 1)
+	shotCfg, _, err := image.DecodeConfig(bytes.NewReader(shot.Images[0]))
+	require.NoError(t, err)
+	require.Equal(t, 1280, shotCfg.Width)
+}
+
+func TestSelectorGuardRequiresTwoTimeoutsToTrip(t *testing.T) {
+	t.Parallel()
+	_, o := newTestRunnerOp(t, "http://127.0.0.1", true)
+	o.route.view = cu.ViewVideo
+	var sawDeadline time.Duration
+	o.route.selector = scriptedSelector(func(ctx context.Context, _ selectorInput) (selectorResult, error) {
+		if dl, ok := ctx.Deadline(); ok {
+			sawDeadline = time.Until(dl)
+		}
+		return selectorResult{}, context.DeadlineExceeded
+	})
+	snap := cu.WindowSnapshot{
+		UITreeRevision: 1,
+		Elements:       []cu.Element{{Token: "s1:1", Role: "AXButton", Title: "Go"}},
+	}
+
+	var g selectorGuard
+	pick1, act1 := g.pick(o, snap, "", 0)
+	require.Empty(t, act1.Action)
+	require.Equal(t, "timeout", pick1.FallbackReason)
+	require.Empty(t, g.tripReason, "first timeout should cool down instead of permanently tripping")
+	require.Equal(t, 2, g.cooldown)
+	require.Greater(t, sawDeadline, selectorTimeout, "video mode should use extended media timeout")
+
+	// Second consecutive timeout trips the guard.
+	pick2, _ := g.pick(o, snap, "", 0)
+	require.Equal(t, "timeout", pick2.FallbackReason)
+	require.Equal(t, "timeout", g.tripReason)
 }

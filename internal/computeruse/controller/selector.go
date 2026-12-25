@@ -18,6 +18,7 @@ const (
 	minTargetConfidence   = 0.75
 	irreversibleThreshold = 0.50
 	selectorTimeout       = 2500 * time.Millisecond
+	selectorMediaTimeout  = 10 * time.Second
 )
 
 type candidate struct{ token, label string }
@@ -52,12 +53,16 @@ func desktopSelector(routes Routes, session string, expires time.Time) (sel deci
 	if !active && !cu.DecisionsShadowMode() {
 		return nil, false, "vision_v2", ""
 	}
-	client, err := judgment.NewDecisions(routes.Selector, routes.SelectorProtocol, routes.SelectorModel, routes.SelectorKey, selectorTimeout, 0)
-	if err != nil {
-		return nil, false, "vision_v2", ""
-	}
 	if judgment.SupportsMedia(routes.Selector) {
 		view = cu.DecisionsView()
+	}
+	timeout := selectorTimeout
+	if view != "" {
+		timeout = selectorMediaTimeout
+	}
+	client, err := judgment.NewDecisions(routes.Selector, routes.SelectorProtocol, routes.SelectorModel, routes.SelectorKey, timeout, 0)
+	if err != nil {
+		return nil, false, "vision_v2", ""
 	}
 	s := &judgmentSelector{client, provider.EgressGrant{
 		Endpoint: routes.Selector, Model: routes.SelectorModel, SessionID: session, ExpiresAt: expires,

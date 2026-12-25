@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -13,7 +14,7 @@ import (
 )
 
 // Media is what a request shows besides its text: still pictures, or the
-// pictures of one recording. All are PNG, oldest first.
+// pictures of one recording. All are PNG or JPEG, oldest first.
 type Media struct {
 	Images [][]byte
 	Frames [][]byte
@@ -32,33 +33,34 @@ func SupportsMedia(endpoint string) bool {
 	return err == nil && u.Host != "" && !strings.EqualFold(u.Hostname(), "api.openai.com")
 }
 
-// frameSeconds is the time given to each copy of a recorded picture.
+// frameSeconds is the time step between consecutive recorded frames.
 const frameSeconds = 0.5
+
+func encodeDataURI(img []byte) string {
+	mime := "image/png"
+	if http.DetectContentType(img) == "image/jpeg" {
+		mime = "image/jpeg"
+	}
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(img)
+}
 
 func addMedia(body []byte, m Media) ([]byte, error) {
 	if len(m.Images) > 0 && len(m.Frames) > 0 {
 		return nil, errors.New("judgment: send pictures or a recording, not both")
 	}
-	encode := func(png []byte) string {
-		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
-	}
 	add := map[string]any{}
 	if len(m.Images) > 0 {
 		images := make([]string, len(m.Images))
-		for i, png := range m.Images {
-			images[i] = encode(png)
+		for i, img := range m.Images {
+			images[i] = encodeDataURI(img)
 		}
 		add["images"] = images
 	} else {
-		// Video models merge neighbouring frames in pairs. Showing every picture
-		// twice keeps two different screens from being blended into one.
-		var frames []string
-		var times []float64
-		for _, png := range m.Frames {
-			for range 2 {
-				times = append(times, float64(len(times))*frameSeconds)
-				frames = append(frames, encode(png))
-			}
+		frames := make([]string, len(m.Frames))
+		times := make([]float64, len(m.Frames))
+		for i, img := range m.Frames {
+			times[i] = float64(i) * frameSeconds
+			frames[i] = encodeDataURI(img)
 		}
 		add["videos"] = []any{map[string]any{
 			"frames": frames, "timestamps": times, "duration": float64(len(frames)) * frameSeconds,

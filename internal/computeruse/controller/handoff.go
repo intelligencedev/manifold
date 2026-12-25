@@ -25,10 +25,10 @@ func writeLedger(b *strings.Builder, records []stepRecord) {
 }
 
 type selectorGuard struct {
-	tripReason                 string
-	cooldown, failures, synced int
-	ledger                     []stepRecord
-	pending                    bool
+	tripReason                           string
+	cooldown, failures, timeouts, synced int
+	ledger                               []stepRecord
+	pending                              bool
 }
 
 // Compare revisions on the next settled observation, without a redundant driver call.
@@ -89,7 +89,11 @@ func (g *selectorGuard) pick(o *operation, s cu.WindowSnapshot, lastSig string, 
 		g.cooldown = 1
 		return selectorResult{FallbackReason: why}, modelAction{}
 	}
-	ctx, cancel := context.WithTimeout(o.ctx, selectorTimeout)
+	timeout := selectorTimeout
+	if o.route.view != "" {
+		timeout = selectorMediaTimeout
+	}
+	ctx, cancel := context.WithTimeout(o.ctx, timeout)
 	defer cancel()
 	start := time.Now()
 	o.selectorCalls++
@@ -98,13 +102,21 @@ func (g *selectorGuard) pick(o *operation, s cu.WindowSnapshot, lastSig string, 
 	r.LatencyMs = time.Since(start).Milliseconds()
 	o.compare.selectorMs += r.LatencyMs
 	if err != nil || ctx.Err() != nil {
-		g.tripReason = "error"
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			g.tripReason = "timeout"
+			g.timeouts++
+			r.FallbackReason = "timeout"
+			if g.timeouts >= 2 {
+				g.tripReason = "timeout"
+			} else {
+				g.cooldown = 2
+			}
+			return r, modelAction{}
 		}
+		g.tripReason = "error"
 		r.FallbackReason = g.tripReason
 		return r, modelAction{}
 	}
+	g.timeouts = 0
 	a := r.resolve(cs)
 	if a.Action != "" && streak >= 1 && actionSignature(a) == lastSig {
 		r.FallbackReason = "loop"

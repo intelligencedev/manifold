@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var update = flag.Bool("update", false, "rewrite docs/observability/signals.md from the catalog")
+var update = flag.Bool("update", false, "rewrite testdata/signals.md from the catalog")
 
 // The catalog document is written from the code, so the two cannot drift.
 // After a change to the contract run
@@ -23,7 +23,7 @@ var update = flag.Bool("update", false, "rewrite docs/observability/signals.md f
 //
 // and review the difference like any other change to the contract.
 func TestCatalogDocument(t *testing.T) {
-	path := filepath.Join("..", "..", "docs", "observability", "signals.md")
+	path := filepath.Join("testdata", "signals.md")
 	want := catalogDocument()
 	if *update {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -32,7 +32,7 @@ func TestCatalogDocument(t *testing.T) {
 	got, err := os.ReadFile(path)
 	require.NoError(t, err, "run this test with -update to write the document")
 	assert.Equal(t, want, strings.ReplaceAll(string(got), "\r\n", "\n"),
-		"docs/observability/signals.md is out of date; run this test with -update")
+		"internal/signals/testdata/signals.md is out of date; run this test with -update")
 }
 
 func catalogDocument() string {

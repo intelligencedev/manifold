@@ -323,7 +323,7 @@ func TestAcceptance(t *testing.T) {
 			require.NoError(t, e)
 		},
 	}
-	raw, e := os.ReadFile("../../docs/browser-automation-scenarios.json")
+	raw, e := os.ReadFile("testdata/browser-automation-scenarios.json")
 	require.NoError(t, e)
 	var catalogue struct {
 		Scenarios []struct{ ID, Milestone string }

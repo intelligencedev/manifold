@@ -93,23 +93,12 @@ playground-artifacts
 /openapi
 /mass
 /plans
-docs/backend-rewrite.md
+/docs/
 mcp.yaml
 *.sqlite3
 data/code_intelligence.sqlite3-shm
 data/code_intelligence.sqlite3-wal
-docs/manifold_codeqa_implementation_plan_v1.md
-docs/manifold_agent_shared_memory_plan.md
-docs/shared_belief_memory_implementation_plan.md
-docs/shared-belief-memory-for-agentic-systems.md
-docs/forge_plan.md
-docs/warpp-v2.md
 config.yaml.localmem
-docs/manifold-windows-sandbox-plan.md
-docs/superpowers/plans/2026-07-04-manifold-chat-cockpit-redesign.md
-docs/evolving-memory-retrieval-fix-plan.md
-docs/superpowers/specs/2026-07-09-llm-provider-defaults-design.md
-docs/superpowers/plans/2026-07-17-windows-native-sandbox.md
 # Go telemetry when HOME is redirected to the checkout.
 /Library/Application Support/go/telemetry/
 
@@ -122,4 +111,3 @@ docs/superpowers/plans/2026-07-17-windows-native-sandbox.md
 /diagnostics.db-wal
 /diagnostics.db-shm
 /*.manifold
-docs/jev-memory-consumers-implementation-plan.md

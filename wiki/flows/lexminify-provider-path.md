@@ -8,23 +8,23 @@ Show when `lexminify` runs relative to permanent conversation history and the pr
 
 ```mermaid
 sequenceDiagram
-  participant Loop as Engine loop / harness
+  participant EngineLoop as Engine loop / harness
   participant Hist as Permanent history
   participant Adapt as lexMinifyForProvider
   participant Pack as lexminify.MinifyMessages
   participant Prov as LLM.Chat / ChatStream / harness inference
 
-  Loop->>Hist: mutate/append tool results, assistant turns
+  EngineLoop->>Hist: mutate/append tool results, assistant turns
   Note over Hist: Never minified in place
-  Loop->>Adapt: msgs copy path (same content refs input)
+  EngineLoop->>Adapt: msgs copy path (same content refs input)
   Adapt->>Adapt: if LexMinifyLevel <= Off return msgs
   Adapt->>Pack: Options{Level, Zones, CurrentRequestMaxLevel}
   Pack->>Pack: Zones==0 => DefaultZones<br/>(incl ZoneTool + ZoneSystemPrompt)
   Pack->>Pack: system zone: strip prior notice, minify body,<br/>prepend LexMinifyAdvisory on first system/developer
   Pack-->>Adapt: Result{Messages copy, diagnostics}
   Adapt->>Adapt: log lexminify_applied if Changed
-  Adapt-->>Loop: providerMsgs
-  Loop->>Prov: Chat/ChatStream(providerMsgs) or harness serial view
+  Adapt-->>EngineLoop: providerMsgs
+  EngineLoop->>Prov: Chat/ChatStream(providerMsgs) or harness serial view
 ```
 
 ## Hook Sites (evidence)

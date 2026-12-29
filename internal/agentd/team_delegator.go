@@ -9,6 +9,8 @@ import (
 	"manifold/internal/agent"
 	chatpkg "manifold/internal/agentd/chat"
 	"manifold/internal/observability"
+	"manifold/internal/sandbox"
+	"manifold/internal/workspaces"
 )
 
 type teamTraceAnnotator struct {
@@ -37,6 +39,22 @@ func (a *app) RunTeam(ctx context.Context, req agent.TeamDelegateRequest, tracer
 		return "", fmt.Errorf("prompt is required")
 	}
 
+	var checkedOut *workspaces.Workspace
+	if pid := strings.TrimSpace(req.ProjectID); pid != "" && a.workspaceManager != nil {
+		currentPID, hasPID := sandbox.ProjectIDFromContext(ctx)
+		if _, hasBase := sandbox.BaseDirFromContext(ctx); !hasBase || !hasPID || currentPID != pid {
+			ws, err := a.workspaceManager.Checkout(ctx, req.UserID, pid, req.SessionID)
+			if err != nil {
+				return "", fmt.Errorf("workspace checkout failed: %w", err)
+			}
+			if ws.BaseDir != "" {
+				ctx = sandbox.WithAuthorizedRoot(ctx, ws.BaseDir)
+				ctx = sandbox.WithProjectID(ctx, pid)
+				checkedOut = &ws
+			}
+		}
+	}
+
 	memoryEnabled := !req.DisableEvolvingMemory && !req.DisableBeliefMemory
 	settings := chatMemoryRunSettings{
 		MemoryEnabled:         memoryEnabled,
@@ -44,12 +62,13 @@ func (a *app) RunTeam(ctx context.Context, req agent.TeamDelegateRequest, tracer
 		BeliefMemoryEnabled:   memoryEnabled,
 	}
 	build := a.chatDeps().BuildTeam(ctx, chatpkg.BuildRequest{
-		Name:           teamName,
-		SessionID:      req.SessionID,
-		ProjectID:      req.ProjectID,
-		ObjectiveID:    req.ObjectiveID,
-		Owner:          req.UserID,
-		MemorySettings: settings,
+		Name:                teamName,
+		SessionID:           req.SessionID,
+		ProjectID:           req.ProjectID,
+		ObjectiveID:         req.ObjectiveID,
+		Owner:               req.UserID,
+		CheckedOutWorkspace: checkedOut,
+		MemorySettings:      settings,
 	})
 	if build.Err != nil {
 		return "", build.Err

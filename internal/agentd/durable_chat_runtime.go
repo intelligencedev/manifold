@@ -337,6 +337,7 @@ func (a *app) durableChatDescriptor(params durableChatTaskParams, prepared durab
 		ObjectiveID:          prepared.req.ObjectiveID,
 		SystemPromptOverride: prepared.req.SystemPrompt,
 		Owner:                prepared.owner,
+		CheckedOutWorkspace:  workspace,
 		MemorySettings:       memorySettings,
 	})
 	if ok {

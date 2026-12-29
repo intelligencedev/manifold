@@ -49,6 +49,7 @@ type chatTargetDescribeRequest struct {
 	ObjectiveID          string
 	SystemPromptOverride string
 	Owner                int64
+	CheckedOutWorkspace  *workspaces.Workspace
 	MemorySettings       chatMemoryRunSettings
 }
 
@@ -58,16 +59,18 @@ func (a *app) describeChatTarget(req chatTargetDescribeRequest) (chatTargetDescr
 		return chatTargetDescriptor{
 			Build: func(ctx context.Context) chatpkg.BuildResult {
 				return a.chatDeps().BuildTeam(ctx, chatpkg.BuildRequest{
-					Name:           req.Target.TeamName,
-					SessionID:      req.SessionID,
-					ProjectID:      req.ProjectID,
-					ObjectiveID:    req.ObjectiveID,
-					Owner:          req.Owner,
-					MemorySettings: req.MemorySettings,
+					Name:                req.Target.TeamName,
+					SessionID:           req.SessionID,
+					ProjectID:           req.ProjectID,
+					ObjectiveID:         req.ObjectiveID,
+					Owner:               req.Owner,
+					CheckedOutWorkspace: req.CheckedOutWorkspace,
+					MemorySettings:      req.MemorySettings,
 				})
 			},
 			NotFoundMessage:      "team not found",
 			InternalErrorMessage: "failed to load team",
+			CheckedOutWorkspace:  req.CheckedOutWorkspace,
 			Stream: chatStreamOptions{
 				Endpoint:           "/agent/run",
 				KeepAlive:          true,
@@ -96,11 +99,13 @@ func (a *app) describeChatTarget(req chatTargetDescribeRequest) (chatTargetDescr
 					ProjectID:            req.ProjectID,
 					ObjectiveID:          req.ObjectiveID,
 					Owner:                req.Owner,
+					CheckedOutWorkspace:  req.CheckedOutWorkspace,
 					MemorySettings:       req.MemorySettings,
 				})
 			},
 			NotFoundMessage:      "agent not found",
 			InternalErrorMessage: "agent registry unavailable",
+			CheckedOutWorkspace:  req.CheckedOutWorkspace,
 			Stream: chatStreamOptions{
 				Endpoint:           "/agent/run",
 				KeepAlive:          true,
@@ -309,6 +314,7 @@ func (a *app) handleChatTarget(w http.ResponseWriter, r *http.Request, req chatT
 		ObjectiveID:          req.ObjectiveID,
 		SystemPromptOverride: req.SystemPrompt,
 		Owner:                req.Owner,
+		CheckedOutWorkspace:  req.Fallback.CheckedOutWorkspace,
 		MemorySettings:       chatMemorySettingsFromRunRequest(req.chatRunRequest),
 	})
 	if !ok {

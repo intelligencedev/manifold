@@ -234,3 +234,77 @@ func TestBasePromptOverrideFollowsSandboxMode(t *testing.T) {
 		}
 	}
 }
+
+func TestRebindWorkdir(t *testing.T) {
+	t.Parallel()
+
+	configured := "/Users/example/.manifold/projects"
+	mounted := "/Users/example/Desktop/my-mounted-repo"
+	nested := "/Users/example/.manifold/projects/users/0/projects/proj-123"
+
+	tests := []struct {
+		name       string
+		prompt     string
+		configured string
+		active     string
+		wantSubstr string
+		forbid     string
+	}{
+		{
+			name:       "confined stock prompt rebound to mounted folder",
+			prompt:     DefaultSystemPromptForMode(configured, config.SandboxModeEnforced, "Agent instructions."),
+			configured: configured,
+			active:     mounted,
+			wantSubstr: workdirRule(mounted, config.SandboxModeEnforced),
+			forbid:     configured,
+		},
+		{
+			name:       "sandbox off stock prompt rebound to mounted folder",
+			prompt:     DefaultSystemPromptForMode(configured, config.SandboxModeOff, "Agent instructions."),
+			configured: configured,
+			active:     mounted,
+			wantSubstr: workdirRule(mounted, config.SandboxModeOff),
+			forbid:     configured,
+		},
+		{
+			name:       "custom base override rebound to mounted folder",
+			prompt:     DefaultSystemPromptForMode(configured, config.SandboxModeEnforced, "Custom.", InstructionOverrides{BaseSystem: "Work in {{workdir}}."}),
+			configured: configured,
+			active:     mounted,
+			wantSubstr: "Work in " + mounted + ".",
+			forbid:     configured,
+		},
+		{
+			name:       "nested project under configured workdir",
+			prompt:     DefaultSystemPromptForMode(configured, config.SandboxModeEnforced, ""),
+			configured: configured,
+			active:     nested,
+			wantSubstr: workdirRule(nested, config.SandboxModeEnforced),
+		},
+		{
+			name:       "empty configured workdir still rewrites stock rule",
+			prompt:     DefaultSystemPromptForMode("", config.SandboxModeEnforced, ""),
+			configured: "",
+			active:     mounted,
+			wantSubstr: workdirRule(mounted, config.SandboxModeEnforced),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := RebindWorkdir(tt.prompt, tt.configured, tt.active)
+			if !strings.Contains(got, tt.wantSubstr) {
+				t.Fatalf("expected rebound prompt to contain %q, got:\n%s", tt.wantSubstr, got)
+			}
+			if tt.forbid != "" && strings.Contains(got, tt.forbid) {
+				t.Fatalf("expected rebound prompt not to contain %q, got:\n%s", tt.forbid, got)
+			}
+			// Rebinding a second time must be idempotent, including when active is nested inside configured.
+			again := RebindWorkdir(got, tt.configured, tt.active)
+			if again != got {
+				t.Fatalf("RebindWorkdir is not idempotent:\nfirst:  %q\nsecond: %q", got, again)
+			}
+		})
+	}
+}

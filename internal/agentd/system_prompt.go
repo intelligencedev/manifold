@@ -7,6 +7,7 @@ import (
 	"manifold/internal/agent/prompts"
 	"manifold/internal/agents"
 	"manifold/internal/config"
+	"manifold/internal/sandbox"
 )
 
 func promptInstructionOverrides(cfg *config.Config) prompts.InstructionOverrides {
@@ -37,7 +38,8 @@ func (a *app) composeSystemPrompt() string {
 // (including AGENTS.md) around systemPrompt. Agents are not named in any
 // prompt; agents discover them through the list_active_agents tool.
 func (a *app) composeSystemPromptForUserWithOverride(ctx context.Context, userID int64, systemPrompt string) string {
-	return prompts.DefaultSystemPromptForMode(a.cfg.Workdir, a.cfg.Exec.Sandbox.EffectiveMode(), systemPrompt, promptInstructionOverrides(a.cfg))
+	workdir := sandbox.ResolveBaseDir(ctx, a.cfg.Workdir)
+	return prompts.DefaultSystemPromptForMode(workdir, a.cfg.Exec.Sandbox.EffectiveMode(), systemPrompt, promptInstructionOverrides(a.cfg))
 }
 
 func (a *app) orchestratorSystemPrompt() string {

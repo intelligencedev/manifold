@@ -863,6 +863,67 @@ func TestBuildTeamChatEngineAttachesSessionEvolvingMemory(t *testing.T) {
 	}
 }
 
+func TestChatBuildersRebindSystemPromptToMountedProject(t *testing.T) {
+	t.Parallel()
+
+	app := newChatEngineBuilderTestApp(t)
+	configuredWorkdir := t.TempDir()
+	mountedDir := t.TempDir()
+	app.cfg.Workdir = configuredWorkdir
+	app.engine.System = app.composeSystemPrompt()
+
+	ctx := context.Background()
+	_, err := app.specStore.Upsert(ctx, systemUserID, persistence.Agent{
+		Name:        "researcher",
+		Provider:    "openai",
+		Model:       "gpt-4.1-mini",
+		EnableTools: true,
+	})
+	if err != nil {
+		t.Fatalf("upsert agent: %v", err)
+	}
+	_, err = app.teamStore.Upsert(ctx, systemUserID, persistence.AgentTeam{
+		Name:             "ops",
+		OrchestratorName: "researcher",
+		Members:          []string{"researcher"},
+	})
+	if err != nil {
+		t.Fatalf("upsert team: %v", err)
+	}
+	app.invalidateAgentsCache(ctx)
+
+	runCtx := sandbox.WithAuthorizedRoot(ctx, mountedDir)
+	ws := &workspaces.Workspace{ProjectID: "mounted-proj", BaseDir: mountedDir, Mode: "mounted"}
+
+	orch := app.chatDeps().BuildOrchestrator(runCtx, buildOrchestratorTestRequest("sess-orch", "", systemUserID, ws))
+	if orch.Err != nil {
+		t.Fatalf("BuildOrchestrator: %v", orch.Err)
+	}
+	if !strings.Contains(orch.Engine.System, mountedDir) || strings.Contains(orch.Engine.System, configuredWorkdir) {
+		t.Fatalf("orchestrator system prompt kept configured workdir %q instead of mounted %q:\n%s", configuredWorkdir, mountedDir, orch.Engine.System)
+	}
+
+	agentReq := buildAgentTestRequest("researcher", "", "sess-agent", systemUserID)
+	agentReq.CheckedOutWorkspace = ws
+	agentBuild := app.chatDeps().BuildAgent(runCtx, agentReq)
+	if agentBuild.Err != nil {
+		t.Fatalf("BuildAgent: %v", agentBuild.Err)
+	}
+	if !strings.Contains(agentBuild.Engine.System, mountedDir) || strings.Contains(agentBuild.Engine.System, configuredWorkdir) {
+		t.Fatalf("agent system prompt kept configured workdir %q instead of mounted %q:\n%s", configuredWorkdir, mountedDir, agentBuild.Engine.System)
+	}
+
+	teamReq := buildTeamTestRequest("ops", "sess-team", systemUserID)
+	teamReq.CheckedOutWorkspace = ws
+	teamBuild := app.chatDeps().BuildTeam(runCtx, teamReq)
+	if teamBuild.Err != nil {
+		t.Fatalf("BuildTeam: %v", teamBuild.Err)
+	}
+	if !strings.Contains(teamBuild.Engine.System, mountedDir) || strings.Contains(teamBuild.Engine.System, configuredWorkdir) {
+		t.Fatalf("team system prompt kept configured workdir %q instead of mounted %q:\n%s", configuredWorkdir, mountedDir, teamBuild.Engine.System)
+	}
+}
+
 type staticTool struct {
 	name        string
 	description string

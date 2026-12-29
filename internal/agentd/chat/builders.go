@@ -60,8 +60,12 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 	}
 	eng.MaxSteps = d.maxSteps()
 	eng.MaxToolParallelism = d.Cfg.MaxToolParallelism
+	projectDir := d.projectDir(ctx, req.CheckedOutWorkspace)
 	if override := strings.TrimSpace(req.SystemPromptOverride); override != "" && d.ComposeSystemPromptForUserWithOverride != nil {
 		eng.System = d.ComposeSystemPromptForUserWithOverride(ctx, req.Owner, override)
+	}
+	if projectDir != "" {
+		eng.System = prompts.RebindWorkdir(eng.System, d.Cfg.Workdir, projectDir)
 	}
 	enableTools, allowTools, autoDiscover, requestInfo := d.orchestratorToolConfig()
 	layers := PromptLayers{
@@ -74,7 +78,6 @@ func (d Deps) BuildOrchestrator(ctx context.Context, req BuildRequest) BuildResu
 		AllowTools:   allowTools,
 	}
 	eng.System = ComposeSystemPrompt(d.Cfg, eng.System, layers)
-	projectDir := d.projectDir(ctx, req.CheckedOutWorkspace)
 	eng.Tools, eng.System = applySkillsMode(d, eng.Tools, eng.System, projectDir, enableTools, autoDiscover)
 	applySkillStateMode(d, eng, projectDir, req.SkillID)
 	eng.Tools = withInputRequestTool(eng.Tools, enableTools && requestInfo)
@@ -105,10 +108,17 @@ func (d Deps) BuildAgent(ctx context.Context, req BuildRequest) BuildResult {
 	if toolReg == nil || !sp.EnableTools {
 		toolReg = tools.NewRegistry()
 	}
+	projectDir := d.projectDir(ctx, req.CheckedOutWorkspace)
+	effectiveWorkdir := d.Cfg.Workdir
+	if projectDir != "" {
+		effectiveWorkdir = projectDir
+	}
 	systemPrompt := sp.System
 	override := strings.TrimSpace(req.SystemPromptOverride)
 	if override != "" {
-		systemPrompt = prompts.DefaultSystemPromptForMode(d.Cfg.Workdir, d.Cfg.Exec.Sandbox.EffectiveMode(), override, promptInstructionOverrides(d.Cfg))
+		systemPrompt = prompts.DefaultSystemPromptForMode(effectiveWorkdir, d.Cfg.Exec.Sandbox.EffectiveMode(), override, promptInstructionOverrides(d.Cfg))
+	} else if projectDir != "" {
+		systemPrompt = prompts.RebindWorkdir(systemPrompt, d.Cfg.Workdir, projectDir)
 	}
 	layers := PromptLayers{
 		Memory:       req.MemorySettings.EvolvingMemoryEnabled,
@@ -120,7 +130,7 @@ func (d Deps) BuildAgent(ctx context.Context, req BuildRequest) BuildResult {
 		AllowTools:   sp.AllowTools,
 	}
 	systemPrompt = ComposeSystemPrompt(d.Cfg, systemPrompt, layers)
-	toolReg, systemPrompt = applySkillsMode(d, toolReg, systemPrompt, d.projectDir(ctx, nil), sp.EnableTools, sp.AutoDiscover)
+	toolReg, systemPrompt = applySkillsMode(d, toolReg, systemPrompt, projectDir, sp.EnableTools, sp.AutoDiscover)
 	// The registry's own view cannot list teams, which delegate_to_team needs.
 	toolReg = withAgentCatalogTool(toolReg, reg, NewTeamLister(d.TeamStore, req.Owner), sp.EnableTools)
 	harnessCfg := HarnessOverrideConfig(d.Cfg.Harness, sp.Harness)
@@ -224,8 +234,13 @@ func (d Deps) BuildTeam(ctx context.Context, req BuildRequest) BuildResult {
 		ActiveTools:  toolReg,
 		AllowTools:   sp.AllowTools,
 	}
-	systemPrompt := ComposeSystemPrompt(d.Cfg, sp.System, layers)
-	toolReg, systemPrompt = applySkillsMode(d, toolReg, systemPrompt, d.projectDir(ctx, nil), sp.EnableTools, sp.AutoDiscover)
+	projectDir := d.projectDir(ctx, req.CheckedOutWorkspace)
+	baseSystem := sp.System
+	if projectDir != "" {
+		baseSystem = prompts.RebindWorkdir(baseSystem, d.Cfg.Workdir, projectDir)
+	}
+	systemPrompt := ComposeSystemPrompt(d.Cfg, baseSystem, layers)
+	toolReg, systemPrompt = applySkillsMode(d, toolReg, systemPrompt, projectDir, sp.EnableTools, sp.AutoDiscover)
 	// The orchestrator agent comes from the user registry, so its tool view
 	// lists every agent the user owns. A team run must see its members and
 	// nothing else, so re-scope the catalog to teamReg.

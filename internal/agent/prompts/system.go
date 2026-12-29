@@ -238,6 +238,68 @@ func workdirRule(workdir string, mode config.SandboxMode) string {
 	return fmt.Sprintf("The working directory is %s, but path confinement is disabled in this launch mode (sandbox mode off): file and command tools accept absolute paths and paths outside it. Prefer paths relative to %s when practical. Command policy and approval rules still apply, and a sandbox-off process is configured deliberately by the operator.", workdir, workdir)
 }
 
+const (
+	confinedWorkdirPrefix = "- The working directory is locked to "
+	confinedWorkdirSuffix = ". Use paths relative to it; never use an absolute path and never traverse outside it."
+	offWorkdirPrefix      = "- The working directory is "
+	offWorkdirMiddle      = ", but path confinement is disabled in this launch mode (sandbox mode off): file and command tools accept absolute paths and paths outside it. Prefer paths relative to "
+	offWorkdirSuffix      = " when practical. Command policy and approval rules still apply, and a sandbox-off process is configured deliberately by the operator."
+)
+
+// RebindWorkdir replaces the configured fallback workdir embedded in a
+// precomposed system prompt with the active run's checked-out project
+// directory. It updates stock working-directory rules idempotently and also
+// updates any {{workdir}} / ${workdir} substitutions rendered from a custom
+// base system prompt override.
+func RebindWorkdir(systemPrompt, configuredWorkdir, activeWorkdir string) string {
+	activeWorkdir = strings.TrimSpace(activeWorkdir)
+	if systemPrompt == "" || activeWorkdir == "" {
+		return systemPrompt
+	}
+	configuredWorkdir = strings.TrimSpace(configuredWorkdir)
+
+	lines := strings.Split(systemPrompt, "\n")
+	for i, line := range lines {
+		switch {
+		case strings.HasPrefix(line, confinedWorkdirPrefix) && strings.HasSuffix(line, confinedWorkdirSuffix):
+			lines[i] = confinedWorkdirPrefix + activeWorkdir + confinedWorkdirSuffix
+		case strings.HasPrefix(line, offWorkdirPrefix) && strings.HasSuffix(line, offWorkdirSuffix) && strings.Contains(line, offWorkdirMiddle):
+			lines[i] = offWorkdirPrefix + activeWorkdir + offWorkdirMiddle + activeWorkdir + offWorkdirSuffix
+		}
+	}
+	updated := strings.Join(lines, "\n")
+
+	if configuredWorkdir == "" || configuredWorkdir == activeWorkdir {
+		return updated
+	}
+	return replaceWorkdirToken(updated, configuredWorkdir, activeWorkdir)
+}
+
+func replaceWorkdirToken(text, configured, active string) string {
+	if configured == "" || configured == active || !strings.Contains(text, configured) {
+		return text
+	}
+	var b strings.Builder
+	b.Grow(len(text))
+	for i := 0; i < len(text); {
+		idx := strings.Index(text[i:], configured)
+		if idx < 0 {
+			b.WriteString(text[i:])
+			break
+		}
+		matchStart := i + idx
+		b.WriteString(text[i:matchStart])
+		if strings.HasPrefix(text[matchStart:], active) {
+			b.WriteString(active)
+			i = matchStart + len(active)
+			continue
+		}
+		b.WriteString(active)
+		i = matchStart + len(configured)
+	}
+	return b.String()
+}
+
 const workdirRulePlaceholder = "{{workdir_rule}}"
 
 // portableBasePrompt recognizes the stock workdir bullet in edited copies,

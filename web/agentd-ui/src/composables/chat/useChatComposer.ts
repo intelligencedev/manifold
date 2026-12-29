@@ -542,9 +542,11 @@ export function useChatComposer({
       const sessionId = activeSessionId.value;
       const projectId = selectedProjectId.value.trim();
       if (sessionId && projectId) {
-        void chat.updateSessionProject(sessionId, projectId).catch((error) => {
+        try {
+          await chat.updateSessionProject(sessionId, projectId);
+        } catch (error) {
           console.warn("Failed to persist chat session project:", error);
-        });
+        }
       }
 
       autoScrollEnabled.value = true;

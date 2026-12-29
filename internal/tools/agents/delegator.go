@@ -208,6 +208,13 @@ func (d *Delegator) runConfig(dispatchCtx context.Context, req agent.DelegateReq
 		history:              req.History,
 	}
 	d.applyAgentConfig(&cfg, req.AgentName)
+	if baseDir, ok := sandbox.BaseDirFromContext(dispatchCtx); ok {
+		var configuredWorkdir string
+		if d.specReg != nil {
+			configuredWorkdir = d.specReg.Workdir()
+		}
+		cfg.system = prompts.RebindWorkdir(cfg.system, configuredWorkdir, baseDir)
+	}
 	if cfg.provider == nil {
 		cfg.provider = tools.ProviderFromContext(dispatchCtx)
 	}

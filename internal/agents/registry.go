@@ -48,6 +48,7 @@ type Agent struct {
 
 	provider    llm.Provider
 	tools       tools.Registry
+	workdir     string
 	sandboxMode config.SandboxMode
 }
 
@@ -118,6 +119,17 @@ func (r *Registry) SetWorkdir(workdir string) {
 	}
 	r.workdir = workdir
 	r.rebuildLocked()
+}
+
+// Workdir returns the configured fallback working directory used when composing
+// agent system prompts.
+func (r *Registry) Workdir() string {
+	if r == nil {
+		return ""
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.workdir
 }
 
 // SetSandboxMode records the resolved launch sandbox mode so agent system
@@ -379,6 +391,7 @@ func (r *Registry) rebuildLocked() {
 			ToolOutputTokenLimit:       r.toolOutputLimit,
 			provider:                   prov,
 			tools:                      toolsView,
+			workdir:                    r.workdir,
 			sandboxMode:                r.sandboxMode.Effective(),
 		}
 		if a.Name != "" {
@@ -511,20 +524,20 @@ func (a *Agent) Inference(ctx context.Context, user string, history []llm.Messag
 		return "", errors.New("provider not configured")
 	}
 	if a.ImageGeneration {
-		msg, err := a.provider.Chat(llm.WithImagePrompt(ctx, llm.ImagePromptOptions{Size: defaultImagePromptSize}), a.buildMessages(nil, user), nil, a.Model)
+		msg, err := a.provider.Chat(llm.WithImagePrompt(ctx, llm.ImagePromptOptions{Size: defaultImagePromptSize}), a.buildMessages(ctx, nil, user), nil, a.Model)
 		if err != nil {
 			return "", err
 		}
 		return msg.Content, nil
 	}
 	if a.VideoGeneration {
-		msg, err := a.provider.Chat(llm.WithVideoPrompt(ctx, llm.VideoPromptOptions{}), a.buildMessages(nil, user), nil, a.Model)
+		msg, err := a.provider.Chat(llm.WithVideoPrompt(ctx, llm.VideoPromptOptions{}), a.buildMessages(ctx, nil, user), nil, a.Model)
 		if err != nil {
 			return "", err
 		}
 		return msg.Content, nil
 	}
-	msgs := a.buildMessages(history, user)
+	msgs := a.buildMessages(ctx, history, user)
 
 	// Extra fields for the request: start with configured extra params
 	extra := a.mergedExtraParams()
@@ -637,18 +650,18 @@ func (a *Agent) Stream(ctx context.Context, user string, history []llm.Message, 
 		return errors.New("provider not configured")
 	}
 	if a.ImageGeneration {
-		return a.provider.ChatStream(llm.WithImagePrompt(ctx, llm.ImagePromptOptions{Size: defaultImagePromptSize}), a.buildMessages(nil, user), nil, a.Model, handler)
+		return a.provider.ChatStream(llm.WithImagePrompt(ctx, llm.ImagePromptOptions{Size: defaultImagePromptSize}), a.buildMessages(ctx, nil, user), nil, a.Model, handler)
 	}
 	if a.VideoGeneration {
-		return a.provider.ChatStream(llm.WithVideoPrompt(ctx, llm.VideoPromptOptions{}), a.buildMessages(nil, user), nil, a.Model, handler)
+		return a.provider.ChatStream(llm.WithVideoPrompt(ctx, llm.VideoPromptOptions{}), a.buildMessages(ctx, nil, user), nil, a.Model, handler)
 	}
-	msgs := a.buildMessages(history, user)
+	msgs := a.buildMessages(ctx, history, user)
 	// Streaming path intentionally skips tool schemas to avoid executing tools
 	// mid-stream. This keeps the UX similar to a plain chat completion.
 	return a.provider.ChatStream(ctx, msgs, nil, a.Model, handler)
 }
 
-func (a *Agent) buildMessages(history []llm.Message, user string) []llm.Message {
+func (a *Agent) buildMessages(ctx context.Context, history []llm.Message, user string) []llm.Message {
 	if a.ImageGeneration || a.VideoGeneration {
 		if strings.TrimSpace(user) == "" {
 			return nil
@@ -657,6 +670,9 @@ func (a *Agent) buildMessages(history []llm.Message, user string) []llm.Message 
 	}
 	msgs := make([]llm.Message, 0, len(history)+2)
 	if sys := strings.TrimSpace(a.System); sys != "" {
+		if baseDir, ok := sandbox.BaseDirFromContext(ctx); ok {
+			sys = prompts.RebindWorkdir(sys, a.workdir, baseDir)
+		}
 		msgs = append(msgs, llm.Message{Role: "system", Content: prompts.EnsureCurrentDate(sys)})
 	}
 	msgs = append(msgs, history...)

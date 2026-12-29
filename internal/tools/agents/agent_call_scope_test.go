@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"manifold/internal/agent"
+	agentpkg "manifold/internal/agents"
+	"manifold/internal/config"
 	"manifold/internal/sandbox"
 	"manifold/internal/workspaces"
 )
@@ -74,5 +77,30 @@ func TestAgentCallTakesUserFromContext(t *testing.T) {
 				t.Fatalf("checked out user=%d project=%q, want user=5 project=%q", ws.userID, ws.projectID, tt.wantProject)
 			}
 		})
+	}
+}
+
+func TestDelegatorRebindsSystemPromptToMountedWorkspace(t *testing.T) {
+	t.Parallel()
+
+	configuredWorkdir := t.TempDir()
+	mountedDir := t.TempDir()
+	reg := agentpkg.NewRegistryWithWorkdir(
+		config.LLMClientConfig{Provider: "openai", OpenAI: config.OpenAIConfig{APIKey: "test", Model: "gpt-4.1-mini"}},
+		[]config.AgentConfig{{Name: "coder", Model: "gpt-4.1-mini", EnableTools: true}},
+		nil,
+		nil,
+		configuredWorkdir,
+	)
+	ws := &recordingWorkspaceManager{}
+	delegator := NewDelegator(nil, reg, ws, 4)
+
+	ctx := sandbox.WithAuthorizedRoot(context.Background(), mountedDir)
+	cfg, err := delegator.runConfig(ctx, agent.DelegateRequest{AgentName: "coder"})
+	if err != nil {
+		t.Fatalf("runConfig: %v", err)
+	}
+	if !strings.Contains(cfg.system, mountedDir) || strings.Contains(cfg.system, configuredWorkdir) {
+		t.Fatalf("delegated agent system prompt kept configured workdir %q instead of mounted %q:\n%s", configuredWorkdir, mountedDir, cfg.system)
 	}
 }

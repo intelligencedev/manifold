@@ -117,4 +117,32 @@ describe("RealtimeView", () => {
     );
     expect(wrapper.text()).toContain("operations (team)");
   });
+
+  it("reflects open panel states on toolbar toggles and audio details", async () => {
+    const wrapper = mount(RealtimeView, {
+      global: { stubs: { RouterLink: true } },
+    });
+    await flushPromises();
+
+    const audioToggle = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Audio setup");
+    const transcriptToggle = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Transcript");
+    const detailsToggle = wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Audio details");
+
+    expect(audioToggle?.attributes("aria-expanded")).toBe("true");
+    expect(transcriptToggle?.attributes("aria-expanded")).toBe("true");
+    expect(detailsToggle?.attributes("aria-expanded")).toBe("false");
+
+    await audioToggle?.trigger("click");
+    expect(audioToggle?.attributes("aria-expanded")).toBe("false");
+
+    await detailsToggle?.trigger("click");
+    expect(detailsToggle?.attributes("aria-expanded")).toBe("true");
+    expect(wrapper.text()).toContain("WebGPU is preferred automatically.");
+  });
 });

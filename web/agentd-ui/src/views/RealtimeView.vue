@@ -1,56 +1,87 @@
 <template>
-  <main class="native-view h-full min-h-0 overflow-y-auto">
+  <section class="realtime-view native-view h-full min-h-0 overflow-y-auto">
     <div
       class="mx-auto flex h-full min-h-[580px] max-w-[1500px] flex-col gap-3"
     >
-      <header class="workspace-toolbar">
-        <h1 class="text-base font-semibold text-foreground">Realtime voice</h1>
+      <header class="workspace-toolbar shrink-0">
+        <div class="flex min-w-0 items-center gap-2.5">
+          <h1 class="text-base font-semibold text-foreground">Realtime voice</h1>
+          <span
+            class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+            :class="statusPillClasses"
+          >
+            <span
+              class="h-1.5 w-1.5 rounded-full"
+              :class="statusDotClasses"
+              aria-hidden="true"
+            ></span>
+            {{ realtime.callActive.value ? realtime.statusLabel.value : "Standby" }}
+          </span>
+        </div>
         <div class="flex flex-wrap items-center gap-2">
           <AppButton
             size="sm"
+            :pressed="audioOpen"
             :aria-expanded="audioOpen"
             @click="audioOpen = !audioOpen"
             >Audio setup</AppButton
           >
           <AppButton
             size="sm"
+            :pressed="transcriptOpen"
             :aria-expanded="transcriptOpen"
             @click="transcriptOpen = !transcriptOpen"
             >Transcript</AppButton
           >
         </div>
       </header>
+
       <section
         aria-label="Voice session"
-        class="grid gap-3 px-1 sm:grid-cols-2"
+        class="grid shrink-0 gap-3 px-1 sm:grid-cols-2"
       >
-        <div class="flex min-w-0 flex-col gap-1">
+        <div class="flex min-w-0 flex-col gap-1.5">
           <label
             for="realtime-conversation"
             class="text-xs font-medium text-subtle-foreground"
           >
             Conversation
           </label>
-          <div class="flex gap-2">
-            <select
-              id="realtime-conversation"
-              class="halo-focus min-h-9 min-w-0 flex-1 rounded-md border border-border bg-input px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-              :value="realtime.activeSessionId.value"
-              :disabled="realtime.callActive.value"
-              @change="selectConversation"
-            >
-              <option value="" disabled>Select a conversation</option>
-              <option
-                v-for="session in realtime.sessions.value"
-                :key="session.id"
-                :value="session.id"
+          <div class="flex items-center gap-2">
+            <div class="relative min-w-0 flex-1">
+              <select
+                id="realtime-conversation"
+                class="realtime-select halo-focus h-9 w-full min-w-0 appearance-none truncate rounded-md border border-border bg-input pl-3 pr-8 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+                :value="realtime.activeSessionId.value"
+                :disabled="realtime.callActive.value"
+                @change="selectConversation"
               >
-                {{ session.name }}
-              </option>
-            </select>
+                <option value="" disabled>Select a conversation</option>
+                <option
+                  v-for="session in realtime.sessions.value"
+                  :key="session.id"
+                  :value="session.id"
+                >
+                  {{ session.name }}
+                </option>
+              </select>
+              <svg
+                class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle-foreground"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 6.5 8 9.5 11 6.5" />
+              </svg>
+            </div>
             <AppButton
               size="sm"
               variant="neutral"
+              class="h-9 shrink-0"
               :disabled="realtime.callActive.value"
               aria-label="Create realtime conversation"
               title="Create realtime conversation"
@@ -61,55 +92,72 @@
           </div>
         </div>
 
-        <div class="flex min-w-0 flex-col gap-1">
+        <div class="flex min-w-0 flex-col gap-1.5">
           <label
             for="realtime-responder"
             class="text-xs font-medium text-subtle-foreground"
           >
             Responder
           </label>
-          <select
-            id="realtime-responder"
-            class="halo-focus min-h-9 w-full rounded-md border border-border bg-input px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-            :value="realtime.selectedResponder.value"
-            :disabled="
-              !realtime.activeSessionId.value ||
-              realtime.callActive.value ||
-              realtime.connecting.value ||
-              realtime.respondersLoading.value ||
-              realtime.responderUpdating.value
-            "
-            @change="selectResponder"
-          >
-            <option value="agent:orchestrator">Main orchestrator</option>
-            <optgroup v-if="realtime.availableTeams.value.length" label="Teams">
-              <option
-                v-for="team in realtime.availableTeams.value"
-                :key="`team:${team.name}`"
-                :value="`team:${team.name}`"
-              >
-                {{ team.name }} (team)
-              </option>
-            </optgroup>
-            <optgroup
-              v-if="realtime.availableAgents.value.length"
-              label="Agents"
-            >
-              <option
-                v-for="agent in realtime.availableAgents.value"
-                :key="`agent:${agent.name}`"
-                :value="`agent:${agent.name}`"
-              >
-                {{ agent.name }}
-              </option>
-            </optgroup>
-            <option
-              v-if="responderUnavailable"
+          <div class="relative min-w-0">
+            <select
+              id="realtime-responder"
+              class="realtime-select halo-focus h-9 w-full min-w-0 appearance-none truncate rounded-md border border-border bg-input pl-3 pr-8 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
               :value="realtime.selectedResponder.value"
+              :disabled="
+                !realtime.activeSessionId.value ||
+                realtime.callActive.value ||
+                realtime.connecting.value ||
+                realtime.respondersLoading.value ||
+                realtime.responderUpdating.value
+              "
+              @change="selectResponder"
             >
-              {{ realtime.selectedResponderLabel.value }} (unavailable)
-            </option>
-          </select>
+              <option value="agent:orchestrator">Main orchestrator</option>
+              <optgroup
+                v-if="realtime.availableTeams.value.length"
+                label="Teams"
+              >
+                <option
+                  v-for="team in realtime.availableTeams.value"
+                  :key="`team:${team.name}`"
+                  :value="`team:${team.name}`"
+                >
+                  {{ team.name }} (team)
+                </option>
+              </optgroup>
+              <optgroup
+                v-if="realtime.availableAgents.value.length"
+                label="Agents"
+              >
+                <option
+                  v-for="agent in realtime.availableAgents.value"
+                  :key="`agent:${agent.name}`"
+                  :value="`agent:${agent.name}`"
+                >
+                  {{ agent.name }}
+                </option>
+              </optgroup>
+              <option
+                v-if="responderUnavailable"
+                :value="realtime.selectedResponder.value"
+              >
+                {{ realtime.selectedResponderLabel.value }} (unavailable)
+              </option>
+            </select>
+            <svg
+              class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle-foreground"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 6.5 8 9.5 11 6.5" />
+            </svg>
+          </div>
           <p v-if="realtime.responderError.value" class="text-xs text-danger">
             {{ realtime.responderError.value }}
           </p>
@@ -118,57 +166,85 @@
 
       <section
         v-show="audioOpen"
-        class="grid gap-x-3 gap-y-2 px-1 md:grid-cols-[minmax(0,1.4fr)_minmax(175px,1fr)_auto] md:items-end"
+        class="halo-surface grid shrink-0 gap-x-3 gap-y-2 px-3.5 py-2.5 md:grid-cols-[minmax(0,1.4fr)_minmax(175px,1fr)_auto] md:items-end"
         aria-label="Realtime audio setup"
       >
-        <div class="min-w-0">
+        <div class="flex min-w-0 flex-col gap-1.5">
           <label
             for="realtime-microphone"
             class="text-xs font-medium text-subtle-foreground"
           >
             Microphone
           </label>
-          <select
-            id="realtime-microphone"
-            class="halo-focus mt-1 min-h-9 w-full rounded-md border border-border bg-input px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-            :value="realtime.audioSettings.value.inputDeviceId"
-            :disabled="realtime.callActive.value || realtime.connecting.value"
-            @change="selectInputDevice"
-          >
-            <option value="">System microphone</option>
-            <option
-              v-for="(device, index) in realtime.audioInputs.value"
-              :key="device.deviceId || `microphone-${index}`"
-              :value="device.deviceId"
+          <div class="relative min-w-0">
+            <select
+              id="realtime-microphone"
+              class="realtime-select halo-focus h-9 w-full min-w-0 appearance-none truncate rounded-md border border-border bg-input pl-3 pr-8 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+              :value="realtime.audioSettings.value.inputDeviceId"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+              @change="selectInputDevice"
             >
-              {{ device.label || `Microphone ${index + 1}` }}
-            </option>
-          </select>
+              <option value="">System microphone</option>
+              <option
+                v-for="(device, index) in realtime.audioInputs.value"
+                :key="device.deviceId || `microphone-${index}`"
+                :value="device.deviceId"
+              >
+                {{ device.label || `Microphone ${index + 1}` }}
+              </option>
+            </select>
+            <svg
+              class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle-foreground"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 6.5 8 9.5 11 6.5" />
+            </svg>
+          </div>
         </div>
 
-        <div class="min-w-0">
+        <div class="flex min-w-0 flex-col gap-1.5">
           <label
             for="realtime-noise-mode"
             class="text-xs font-medium text-subtle-foreground"
           >
             Noise suppression
           </label>
-          <select
-            id="realtime-noise-mode"
-            class="halo-focus mt-1 min-h-9 w-full rounded-md border border-border bg-input px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-            :value="realtime.audioSettings.value.suppressionMode"
-            :disabled="realtime.callActive.value || realtime.connecting.value"
-            @change="selectSuppressionMode"
-          >
-            <option value="automatic">Automatic</option>
-            <option value="standard">Standard</option>
-            <option value="strong">Strong</option>
-          </select>
+          <div class="relative min-w-0">
+            <select
+              id="realtime-noise-mode"
+              class="realtime-select halo-focus h-9 w-full min-w-0 appearance-none truncate rounded-md border border-border bg-input pl-3 pr-8 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+              :value="realtime.audioSettings.value.suppressionMode"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+              @change="selectSuppressionMode"
+            >
+              <option value="automatic">Automatic</option>
+              <option value="standard">Standard</option>
+              <option value="strong">Strong</option>
+            </select>
+            <svg
+              class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle-foreground"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 6.5 8 9.5 11 6.5" />
+            </svg>
+          </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-3 md:justify-end">
+        <div class="flex flex-wrap items-center gap-2 md:justify-end">
           <label
-            class="halo-focus flex min-h-9 cursor-pointer items-center gap-2 rounded-md border border-border bg-input px-3 text-xs text-muted-foreground"
+            class="halo-focus flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md border border-border bg-input px-3 text-xs font-medium text-foreground"
             :class="{
               'cursor-not-allowed opacity-60':
                 realtime.callActive.value || realtime.connecting.value,
@@ -187,6 +263,7 @@
             v-if="realtime.callActive.value"
             size="sm"
             variant="neutral"
+            class="h-9 shrink-0"
             :loading="realtime.calibrating.value"
             :disabled="realtime.phase.value !== 'listening'"
             @click="realtime.calibrateRoomNoise"
@@ -202,9 +279,10 @@
           {{ suppressionDescription }}
         </p>
       </section>
+
       <p
         v-if="realtime.captureCapabilityWarning.value"
-        class="text-xs text-warning"
+        class="shrink-0 px-1 text-xs text-warning"
         role="status"
       >
         {{ realtime.captureCapabilityWarning.value }}
@@ -222,52 +300,57 @@
           class="realtime-stage halo-surface relative flex min-h-[330px] min-w-0 flex-col overflow-hidden text-center"
           :data-phase="realtime.phase.value"
         >
-          <div class="realtime-grid" aria-hidden="true"></div>
           <div
-            class="realtime-aura"
-            :class="{
-              'realtime-aura--active': realtime.callActive.value,
-              'realtime-aura--speaking':
-                realtime.phase.value === 'user-speaking' ||
-                realtime.phase.value === 'assistant-speaking',
-            }"
-            :style="orbStyle"
-            aria-hidden="true"
-          ></div>
-
-          <div
-            class="relative z-10 flex min-h-0 flex-1 flex-col items-center overflow-auto px-4 py-4"
+            class="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden px-6 py-6"
           >
-            <div
-              class="realtime-orb mt-auto grid h-24 w-24 shrink-0 place-items-center rounded-full border xl:h-28 xl:w-28"
-              :class="orbClasses"
-              :style="orbStyle"
-            >
-              <RealtimeIcon
-                v-if="!realtime.callActive.value"
-                class="h-11 w-11"
+            <div class="relative flex items-center justify-center">
+              <div
+                class="realtime-aura realtime-aura--outer"
+                :class="auraClasses"
+                :style="orbStyle"
                 aria-hidden="true"
-              />
-              <SolarMicrophone3Bold
-                v-else-if="realtime.phase.value === 'user-speaking'"
-                class="h-11 w-11"
+              ></div>
+              <div
+                class="realtime-aura realtime-aura--inner"
+                :class="auraClasses"
+                :style="orbStyle"
                 aria-hidden="true"
-              />
-              <span v-else class="realtime-wave" aria-hidden="true">
-                <i></i><i></i><i></i><i></i><i></i>
-              </span>
+              ></div>
+              <div
+                class="realtime-orb relative z-10 grid h-24 w-24 shrink-0 place-items-center rounded-full border xl:h-28 xl:w-28"
+                :class="orbClasses"
+                :style="orbStyle"
+              >
+                <SolarMicrophone3Bold
+                  v-if="
+                    !realtime.callActive.value ||
+                    realtime.phase.value === 'user-speaking' ||
+                    realtime.phase.value === 'muted'
+                  "
+                  class="h-10 w-10"
+                  aria-hidden="true"
+                />
+                <span v-else class="realtime-wave" aria-hidden="true">
+                  <i></i><i></i><i></i><i></i><i></i>
+                </span>
+              </div>
             </div>
 
-            <p role="status" class="mt-4 text-lg font-semibold text-foreground">
+            <p
+              role="status"
+              class="relative z-10 mt-8 text-lg font-semibold text-foreground"
+            >
               {{ realtime.statusLabel.value }}
             </p>
-            <p class="mt-1 max-w-md text-sm leading-6 text-muted-foreground">
+            <p
+              class="relative z-10 mt-1.5 max-w-md text-balance text-sm leading-6 text-muted-foreground"
+            >
               {{ realtime.statusDetail.value }}
             </p>
 
             <div
               v-if="realtime.calibrating.value"
-              class="mt-5 w-64 max-w-full"
+              class="relative z-10 mt-5 w-64 max-w-full"
               aria-label="Room noise calibration progress"
             >
               <div class="h-1.5 overflow-hidden rounded-full bg-surface-muted">
@@ -282,16 +365,15 @@
 
             <div
               v-if="realtime.liveTranscript.value"
-              class="mt-6 max-w-lg break-words rounded-3 border border-border/80 bg-background/55 px-4 py-3 text-sm text-foreground shadow-1 backdrop-blur"
+              class="relative z-10 mt-5 max-h-28 max-w-lg overflow-y-auto break-words rounded-md border border-border/80 bg-background/70 px-4 py-2.5 text-sm text-foreground"
               aria-live="polite"
             >
               “{{ realtime.liveTranscript.value }}”
             </div>
-
-            <div class="mb-auto"></div>
           </div>
+
           <div
-            class="relative flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border bg-surface px-2 py-4"
+            class="relative z-10 flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border bg-surface px-4 py-3.5"
           >
             <AppButton
               v-if="!realtime.callActive.value"
@@ -340,13 +422,17 @@
 
         <section
           v-show="transcriptOpen"
-          class="flex min-h-0 min-w-0 flex-col gap-3"
+          class="flex min-h-0 min-w-0 flex-col"
         >
-          <div class="halo-surface flex min-h-0 flex-1 flex-col">
+          <div
+            class="halo-surface flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+          >
             <div
-              class="flex items-center justify-between gap-2 border-b border-border px-4 py-3"
+              class="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3"
             >
-              <h2 class="text-sm font-semibold">Call transcript</h2>
+              <h2 class="text-sm font-semibold text-foreground">
+                Call transcript
+              </h2>
               <RouterLink
                 :to="{ name: 'chat' }"
                 class="halo-focus rounded-md px-2 py-1 text-xs font-medium text-accent hover:bg-surface-muted"
@@ -364,127 +450,166 @@
             <ol
               v-else
               ref="turns"
-              class="space-y-4 overflow-auto p-4"
+              class="realtime-transcript min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4"
               aria-label="Recent voice turns"
               @scroll="trackTranscript"
             >
               <li
                 v-for="message in realtime.recentMessages.value"
                 :key="message.id"
-                class="min-w-0 break-words"
+                class="min-w-0 border-b border-border/50 pb-4 last:border-b-0 last:pb-0"
               >
-                <span
-                  class="text-xs font-semibold"
-                  :class="
-                    message.role === 'user'
-                      ? 'text-[rgb(var(--data))]'
-                      : 'text-accent'
-                  "
-                >
-                  {{ message.role === "user" ? "You" : "Manifold" }}
-                </span>
+                <div class="mb-1 flex items-center gap-2">
+                  <span
+                    class="text-xs font-semibold"
+                    :class="
+                      message.role === 'user'
+                        ? 'text-[rgb(var(--data))]'
+                        : 'text-accent'
+                    "
+                  >
+                    {{ message.role === "user" ? "You" : "Manifold" }}
+                  </span>
+                  <span
+                    v-if="message.interrupted"
+                    class="font-mono text-[10px] uppercase tracking-wide text-warning"
+                  >
+                    interrupted
+                  </span>
+                </div>
                 <div
                   v-if="message.role !== 'user' && message.content"
-                  class="min-w-0 flex-1 text-sm leading-6 text-foreground"
+                  class="min-w-0 break-words text-sm leading-6 text-foreground"
                 >
                   <RichMarkdown
                     :source="message.content"
                     :streaming="Boolean(message.streaming)"
                   />
-                  <span
-                    v-if="message.interrupted"
-                    class="ml-2 font-mono text-[10px] uppercase tracking-wide text-warning"
-                  >
-                    interrupted
-                  </span>
                 </div>
-                <p v-else class="min-w-0 flex-1 text-sm leading-6 text-foreground">
+                <p
+                  v-else
+                  class="min-w-0 whitespace-pre-wrap break-words text-sm leading-6 text-foreground"
+                >
                   {{ message.content || (message.streaming ? "…" : "") }}
-                  <span
-                    v-if="message.interrupted"
-                    class="ml-2 font-mono text-[10px] uppercase tracking-wide text-warning"
-                  >
-                    interrupted
-                  </span>
                 </p>
               </li>
             </ol>
           </div>
         </section>
       </div>
+
       <aside
-        class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-2 py-2 text-xs text-muted-foreground"
+        class="flex shrink-0 flex-col gap-2 border-t border-border px-1 pb-1 pt-2.5 text-xs text-muted-foreground"
         aria-label="Realtime privacy and backend information"
       >
-        <div class="flex items-center gap-2">
-          <span class="h-2 w-2 rounded-full bg-success"></span>
-          Audio stays on this Manifold host
-        </div>
-        <span>Moonshine STT · Supertonic TTS</span>
-        <AppButton
-          variant="ghost"
-          size="xs"
-          :aria-expanded="detailsOpen"
-          @click="detailsOpen = !detailsOpen"
-          >Audio details</AppButton
+        <div
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5"
         >
-        <div v-show="detailsOpen" class="w-full">
-          WebGPU is preferred automatically. CPU fallback is available. Speech
-          during playback starts the next turn after the current sentence.
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <div class="flex items-center gap-2 text-foreground/90">
+              <span class="h-2 w-2 shrink-0 rounded-full bg-success"></span>
+              <span>Audio stays on this Manifold host</span>
+            </div>
+            <span
+              class="hidden h-3 w-px bg-border sm:inline-block"
+              aria-hidden="true"
+            ></span>
+            <dl class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <div class="inline-flex items-baseline gap-1.5">
+                <dt class="text-subtle-foreground">Isolation</dt>
+                <dd class="font-medium text-foreground">
+                  {{ voiceIsolationLabel }}
+                </dd>
+              </div>
+              <div class="inline-flex items-baseline gap-1.5">
+                <dt class="text-subtle-foreground">RNNoise</dt>
+                <dd class="font-medium text-foreground">
+                  {{ denoiserLabel }}
+                </dd>
+              </div>
+              <template v-if="realtime.callActive.value">
+                <div class="inline-flex items-baseline gap-1.5">
+                  <dt class="text-subtle-foreground">Direction</dt>
+                  <dd class="font-medium text-foreground">
+                    {{
+                      realtime.audioMetrics.value.beamforming
+                        ? "Array focus"
+                        : "Selected mic"
+                    }}
+                  </dd>
+                </div>
+                <div class="inline-flex items-baseline gap-1.5">
+                  <dt class="text-subtle-foreground">Voice</dt>
+                  <dd class="font-mono text-foreground">
+                    {{
+                      Math.round(
+                        realtime.audioMetrics.value.speechProbability * 100,
+                      )
+                    }}%
+                  </dd>
+                </div>
+                <div class="inline-flex items-baseline gap-1.5">
+                  <dt class="text-subtle-foreground">SNR</dt>
+                  <dd class="font-mono text-foreground">
+                    {{ realtime.audioMetrics.value.snrDb.toFixed(1) }} dB
+                  </dd>
+                </div>
+                <div class="inline-flex items-baseline gap-1.5">
+                  <dt class="text-subtle-foreground">Noise blocked</dt>
+                  <dd class="font-mono text-foreground">
+                    {{ realtime.audioMetrics.value.rejectedNoiseEvents }}
+                  </dd>
+                </div>
+              </template>
+            </dl>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <span class="text-subtle-foreground"
+              >Moonshine STT · Supertonic TTS</span
+            >
+            <AppButton
+              variant="ghost"
+              size="xs"
+              :pressed="detailsOpen"
+              :aria-expanded="detailsOpen"
+              @click="detailsOpen = !detailsOpen"
+              >Audio details</AppButton
+            >
+          </div>
         </div>
-        <dl class="flex w-full flex-wrap items-baseline gap-x-2 gap-y-1">
-          <template v-if="detailsOpen">
-            <dt class="text-subtle-foreground">Input</dt>
-            <dd class="truncate text-right text-foreground">
-              {{ realtime.selectedInputLabel.value }}
-            </dd>
-            <dt class="text-subtle-foreground">Responder</dt>
-            <dd class="truncate text-right text-foreground">
-              {{ realtime.selectedResponderLabel.value }}
-            </dd>
-          </template>
-          <dt class="text-subtle-foreground">Isolation</dt>
-          <dd class="text-right text-foreground">
-            {{ voiceIsolationLabel }}
-          </dd>
-          <dt class="text-subtle-foreground">RNNoise</dt>
-          <dd class="text-right text-foreground">
-            {{ denoiserLabel }}
-          </dd>
-          <template v-if="realtime.callActive.value">
-            <dt class="text-subtle-foreground">Direction</dt>
-            <dd class="text-right text-foreground">
-              {{
-                realtime.audioMetrics.value.beamforming
-                  ? "Array focus"
-                  : "Selected mic"
-              }}
-            </dd>
-            <dt class="text-subtle-foreground">Voice</dt>
-            <dd class="text-right font-mono text-foreground">
-              {{
-                Math.round(realtime.audioMetrics.value.speechProbability * 100)
-              }}%
-            </dd>
-            <dt class="text-subtle-foreground">SNR</dt>
-            <dd class="text-right font-mono text-foreground">
-              {{ realtime.audioMetrics.value.snrDb.toFixed(1) }} dB
-            </dd>
-            <dt class="text-subtle-foreground">Noise blocked</dt>
-            <dd class="text-right font-mono text-foreground">
-              {{ realtime.audioMetrics.value.rejectedNoiseEvents }}
-            </dd>
-          </template>
-        </dl>
+
+        <div
+          v-show="detailsOpen"
+          class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-t border-border/60 pt-2 text-xs text-muted-foreground"
+        >
+          <p class="max-w-2xl leading-5">
+            WebGPU is preferred automatically. CPU fallback is available. Speech
+            during playback starts the next turn after the current sentence.
+          </p>
+          <dl class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <div class="inline-flex items-baseline gap-1.5">
+              <dt class="text-subtle-foreground">Input</dt>
+              <dd class="max-w-[220px] truncate font-medium text-foreground">
+                {{ realtime.selectedInputLabel.value }}
+              </dd>
+            </div>
+            <div class="inline-flex items-baseline gap-1.5">
+              <dt class="text-subtle-foreground">Responder</dt>
+              <dd class="max-w-[220px] truncate font-medium text-foreground">
+                {{ realtime.selectedResponderLabel.value }}
+              </dd>
+            </div>
+          </dl>
+        </div>
       </aside>
     </div>
-  </main>
+  </section>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
-import RealtimeIcon from "@/components/icons/Realtime.vue";
 import SolarMicrophone3Bold from "@/components/icons/SolarMicrophone3Bold.vue";
 import SolarPause from "@/components/icons/SolarPause.vue";
 import SolarStopBold from "@/components/icons/SolarStopBold.vue";
@@ -538,11 +663,43 @@ const orbStyle = computed(() => ({
 }));
 
 const orbClasses = computed(() => [
-  realtime.callActive.value
-    ? "border-live/60 bg-[rgb(var(--color-live)/0.12)] text-live"
-    : "border-border bg-surface-muted text-muted-foreground",
-  realtime.phase.value === "error" ? "border-danger/60 text-danger" : "",
+  realtime.phase.value === "error"
+    ? "border-danger/60 bg-[rgb(var(--color-danger)/0.1)] text-danger"
+    : realtime.phase.value === "muted"
+      ? "border-border bg-surface-muted text-subtle-foreground"
+      : realtime.callActive.value
+        ? "border-live/60 bg-[rgb(var(--color-live)/0.12)] text-live"
+        : "border-border bg-surface-muted text-muted-foreground",
 ]);
+
+const auraClasses = computed(() => ({
+  "realtime-aura--active":
+    realtime.callActive.value && realtime.phase.value !== "muted",
+  "realtime-aura--speaking":
+    realtime.phase.value === "user-speaking" ||
+    realtime.phase.value === "assistant-speaking",
+  "realtime-aura--error": realtime.phase.value === "error",
+}));
+
+const statusPillClasses = computed(() => {
+  if (realtime.phase.value === "error") {
+    return "border-danger/40 bg-[rgb(var(--color-danger)/0.1)] text-danger";
+  }
+  if (realtime.phase.value === "muted") {
+    return "border-border bg-surface-muted text-subtle-foreground";
+  }
+  if (realtime.callActive.value) {
+    return "border-live/40 bg-[rgb(var(--color-live)/0.1)] text-live";
+  }
+  return "border-border bg-surface-muted text-muted-foreground";
+});
+
+const statusDotClasses = computed(() => {
+  if (realtime.phase.value === "error") return "bg-danger";
+  if (realtime.phase.value === "muted") return "bg-subtle-foreground";
+  if (realtime.callActive.value) return "bg-live halo-pulse";
+  return "bg-subtle-foreground";
+});
 
 const suppressionDescription = computed(() => {
   switch (realtime.audioSettings.value.suppressionMode) {
@@ -609,43 +766,74 @@ function toggleAutoGain(event: Event) {
 
 <style scoped>
 @media (max-width: 1023px) {
-  main.native-view > div {
+  .realtime-view > div {
     height: auto;
   }
   [aria-label="Recent voice turns"] {
     max-height: 22rem;
   }
 }
+
 .realtime-stage {
   isolation: isolate;
 }
 
-.realtime-grid {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  opacity: 0;
+.realtime-select {
+  line-height: 1.25rem;
 }
 
 .realtime-aura {
   position: absolute;
-  z-index: -1;
-  width: min(68vw, 620px);
-  aspect-ratio: 1;
+  top: 50%;
+  left: 50%;
+  z-index: 0;
   border-radius: 9999px;
-  opacity: 0.2;
-  transform: scale(var(--voice-scale, 1));
-  border: 1px solid rgb(var(--color-live) / 0.55);
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(var(--voice-scale, 1));
   background: transparent;
-  transition: transform 90ms linear;
+  transition:
+    transform 90ms linear,
+    border-color 180ms ease,
+    opacity 180ms ease;
 }
 
-.realtime-aura--active {
+.realtime-aura--inner {
+  width: 148px;
+  height: 148px;
+  border: 1px solid rgb(var(--color-border) / 0.85);
+  opacity: 0.6;
+}
+
+.realtime-aura--outer {
+  width: 212px;
+  height: 212px;
+  border: 1px solid rgb(var(--color-border) / 0.5);
+  opacity: 0.4;
+}
+
+.realtime-aura--active.realtime-aura--inner {
+  border-color: rgb(var(--color-live) / 0.5);
   animation: realtime-breathe 3.2s ease-in-out infinite;
 }
 
-.realtime-aura--speaking {
-  opacity: var(--voice-opacity, 0.38);
+.realtime-aura--active.realtime-aura--outer {
+  border-color: rgb(var(--color-live) / 0.3);
+  animation: realtime-breathe 3.2s ease-in-out infinite;
+  animation-delay: -0.6s;
+}
+
+.realtime-aura--speaking.realtime-aura--inner {
+  border-color: rgb(var(--color-live) / 0.72);
+  opacity: var(--voice-opacity, 0.55);
+}
+
+.realtime-aura--speaking.realtime-aura--outer {
+  border-color: rgb(var(--color-live) / 0.42);
+  opacity: var(--voice-opacity, 0.4);
+}
+
+.realtime-aura--error {
+  border-color: rgb(var(--color-danger) / 0.45);
 }
 
 .realtime-orb {
@@ -682,13 +870,141 @@ function toggleAutoGain(event: Event) {
   animation-delay: -0.4s;
 }
 
+.realtime-transcript :deep(.chat-markdown) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.realtime-transcript :deep(.chat-markdown p) {
+  margin: 0 0 0.65rem;
+}
+
+.realtime-transcript :deep(.chat-markdown p:last-child) {
+  margin-bottom: 0;
+}
+
+.realtime-transcript :deep(.chat-markdown ul),
+.realtime-transcript :deep(.chat-markdown ol) {
+  margin: 0 0 0.65rem;
+  padding-left: 1.25rem;
+  list-style-position: outside;
+}
+
+.realtime-transcript :deep(.chat-markdown ul) {
+  list-style-type: disc;
+}
+
+.realtime-transcript :deep(.chat-markdown ol) {
+  list-style-type: decimal;
+}
+
+.realtime-transcript :deep(.chat-markdown li) {
+  margin-bottom: 0.25rem;
+}
+
+.realtime-transcript :deep(.chat-markdown h1),
+.realtime-transcript :deep(.chat-markdown h2),
+.realtime-transcript :deep(.chat-markdown h3),
+.realtime-transcript :deep(.chat-markdown h4),
+.realtime-transcript :deep(.chat-markdown h5),
+.realtime-transcript :deep(.chat-markdown h6) {
+  margin: 0.9rem 0 0.45rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: rgb(var(--color-foreground));
+}
+
+.realtime-transcript :deep(.chat-markdown h1) {
+  font-size: 1.05rem;
+}
+
+.realtime-transcript :deep(.chat-markdown h2) {
+  font-size: 0.95rem;
+}
+
+.realtime-transcript :deep(.chat-markdown h3) {
+  font-size: 0.875rem;
+}
+
+.realtime-transcript :deep(.chat-markdown h4),
+.realtime-transcript :deep(.chat-markdown h5),
+.realtime-transcript :deep(.chat-markdown h6) {
+  font-size: 0.8125rem;
+}
+
+.realtime-transcript :deep(.chat-markdown code) {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  background: rgb(var(--color-surface-muted));
+  border-radius: 0.25rem;
+  padding: 0.1rem 0.3rem;
+}
+
+.realtime-transcript :deep(.chat-markdown pre) {
+  margin: 0 0 0.75rem;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 0.375rem;
+  background: rgb(var(--color-surface-muted) / 0.78);
+  padding: 0.65rem 0.75rem;
+}
+
+.realtime-transcript :deep(.chat-markdown pre code) {
+  background: transparent;
+  padding: 0;
+}
+
+.realtime-transcript :deep(.chat-markdown .md-table-scroll) {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0 0 0.75rem;
+  border: 1px solid rgb(var(--color-border));
+  border-radius: var(--r-md);
+  background: rgb(var(--color-background) / 0.35);
+}
+
+.realtime-transcript :deep(.chat-markdown table) {
+  width: 100%;
+  min-width: 100%;
+  max-width: none;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.realtime-transcript :deep(.chat-markdown th),
+.realtime-transcript :deep(.chat-markdown td) {
+  padding: 0.45rem 0.625rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid rgb(var(--color-border) / 0.65);
+  overflow-wrap: break-word;
+}
+
+.realtime-transcript :deep(.chat-markdown tr:last-child td) {
+  border-bottom: 0;
+}
+
+.realtime-transcript :deep(.chat-markdown th) {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: rgb(var(--color-muted-foreground));
+  background: rgb(var(--color-surface-muted) / 0.6);
+  white-space: nowrap;
+}
+
+.realtime-transcript :deep(.chat-markdown img) {
+  max-width: 100%;
+}
+
 @keyframes realtime-breathe {
   0%,
   100% {
-    opacity: 0.14;
+    opacity: 0.25;
   }
   50% {
-    opacity: 0.28;
+    opacity: 0.55;
   }
 }
 

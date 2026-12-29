@@ -158,7 +158,10 @@ defineEmits<{ toggle: [] }>();
 defineProps<{ collapsed: boolean }>();
 
 type NavItem = { name: string; label: string; path?: string; icon?: Component };
-const expanded = reactive<Record<string, boolean>>({});
+const expanded = reactive<Record<string, boolean>>({
+  Build: true,
+  Operate: true,
+});
 const route = useRoute();
 const router = useRouter();
 const isChatRoute = computed(() => route.name === "chat");

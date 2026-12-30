@@ -275,6 +275,9 @@ func (e parallelExecution) run(ctx context.Context) (any, error) {
 	if firstErr != nil {
 		return nil, firstErr
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	ok := len(errs) == 0
 	resp := map[string]any{"ok": ok, "results": results}
@@ -285,20 +288,24 @@ func (e parallelExecution) run(ctx context.Context) (any, error) {
 }
 
 func (e parallelExecution) executeOne(ctx context.Context, sem chan struct{}, call preparedParallelCall) (callResult, string, error) {
+	if err := ctx.Err(); err != nil {
+		return callResult{}, "", err
+	}
 	select {
 	case sem <- struct{}{}:
 	case <-ctx.Done():
-		errMsg := ctx.Err().Error()
-		return callResult{
-			RecipientName: call.spec.RecipientName,
-			ToolName:      call.toolName,
-			ToolCallID:    call.toolCallID,
-			Error:         errMsg,
-		}, fmt.Sprintf("%s: %s", call.toolName, errMsg), nil
+		return callResult{}, "", ctx.Err()
 	}
 	defer func() { <-sem }()
 
+	if err := ctx.Err(); err != nil {
+		return callResult{}, "", err
+	}
+
 	execute := func(stepCtx context.Context) (callResult, error) {
+		if err := stepCtx.Err(); err != nil {
+			return callResult{}, err
+		}
 		dispatchCtx := stepCtx
 		if e.timeout > 0 {
 			var cancel context.CancelFunc
@@ -308,6 +315,9 @@ func (e parallelExecution) executeOne(ctx context.Context, sem chan struct{}, ca
 		dispatchCtx = withNestedToolMetadata(dispatchCtx, call.toolCallID)
 		start := time.Now()
 		payload, err := e.dispatch(dispatchCtx, call)
+		if stepErr := stepCtx.Err(); stepErr != nil {
+			return callResult{}, stepErr
+		}
 		out := callResult{
 			RecipientName: call.spec.RecipientName,
 			ToolName:      call.toolName,

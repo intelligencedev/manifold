@@ -185,10 +185,22 @@ func (e *Engine) dispatchToolsAtStep(ctx context.Context, msgs []llm.Message, to
 	var errMu sync.Mutex
 	var firstErr error
 
+dispatchLoop:
 	for i, tc := range toolCalls {
+		if err := ctx.Err(); err != nil {
+			recordFirstToolDispatchError(&errMu, &firstErr, err)
+			break
+		}
 		if checkpoint, ok := e.checkpointedToolResult(ctx, step, tc); ok {
 			results[i] = checkpoint
 			continue
+		}
+
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			recordFirstToolDispatchError(&errMu, &firstErr, ctx.Err())
+			break dispatchLoop
 		}
 
 		args := safeBrowserArgs(tc.Name, tc.Args)
@@ -199,13 +211,12 @@ func (e *Engine) dispatchToolsAtStep(ctx context.Context, msgs []llm.Message, to
 		}
 
 		dispatchCtx := e.toolDispatchContext(ctx, tc)
-		sem <- struct{}{}
 		wg.Add(1)
 		go func(idx int, tc llm.ToolCall, dctx context.Context) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			toolMsg, err := e.executeToolCallForStep(dctx, tc, step)
-			if errors.Is(err, durable.ErrSuspended) {
+			if err != nil {
 				recordFirstToolDispatchError(&errMu, &firstErr, err)
 				return
 			}
@@ -216,6 +227,9 @@ func (e *Engine) dispatchToolsAtStep(ctx context.Context, msgs []llm.Message, to
 	wg.Wait()
 	if firstErr != nil {
 		return msgs, firstErr
+	}
+	if err := ctx.Err(); err != nil {
+		return msgs, err
 	}
 	// Record repeated identical successful tool calls (same name, args, and result)
 	// and inject a steering user note to break the model out without aborting the run.
@@ -364,12 +378,21 @@ func (e *Engine) withStreamingTTSCallback(ctx context.Context, tc llm.ToolCall) 
 }
 
 func (e *Engine) executeToolCallForStep(ctx context.Context, tc llm.ToolCall, step int) (llm.Message, error) {
+	if err := ctx.Err(); err != nil {
+		return llm.Message{}, err
+	}
 	payload, err := e.executeToolCallPayload(ctx, tc)
 	if err != nil {
 		if errors.Is(err, durable.ErrSuspended) {
 			return llm.Message{}, err
 		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return llm.Message{}, ctxErr
+		}
 		payload = fmt.Appendf(nil, `{"error":%q}`, err.Error())
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return llm.Message{}, ctxErr
 	}
 	toolMsg := e.toolResultMessage(ctx, tc, payload)
 	if step >= 0 {

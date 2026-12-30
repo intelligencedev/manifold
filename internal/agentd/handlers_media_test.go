@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"manifold/internal/config"
@@ -124,5 +126,23 @@ func TestDesktopDoesNotSimulateVisionWhenKeyMissing(t *testing.T) {
 	req.Client.Provider = "openai"
 	if a.isMockVisionRequest(req) {
 		t.Fatal("simulated vision response on desktop")
+	}
+}
+
+func TestFormatVisionErrorSanitizesAndBounds(t *testing.T) {
+	t.Parallel()
+
+	err := errors.New(`POST "https://api.openai.com/v1/responses": 400 Bad Request with Bearer secret.tok.123 and sk-proj-1234567890abcdef`)
+	got := formatVisionError(err)
+	if strings.Contains(got, "secret.tok.123") || strings.Contains(got, "sk-proj-1234567890abcdef") {
+		t.Fatalf("formatVisionError leaked credential: %q", got)
+	}
+	if !strings.Contains(got, "400 Bad Request") {
+		t.Fatalf("formatVisionError dropped upstream detail: %q", got)
+	}
+
+	huge := formatVisionError(errors.New(strings.Repeat("x", 800)))
+	if len([]rune(huge)) > 500 {
+		t.Fatalf("formatVisionError length = %d, want <= 500", len([]rune(huge)))
 	}
 }

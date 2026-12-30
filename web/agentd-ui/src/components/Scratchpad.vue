@@ -42,7 +42,7 @@
         class="min-h-0 flex-1 resize-none overflow-y-auto bg-transparent px-3 py-3 text-[13px] leading-6 text-foreground outline-none placeholder:text-faint-foreground"
         aria-label="Scratchpad notes"
         placeholder="Jot down a thought…"
-        spellcheck="true"
+        spellcheck="false"
       />
     </section>
   </div>

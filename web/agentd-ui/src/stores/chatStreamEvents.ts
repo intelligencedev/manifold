@@ -317,13 +317,42 @@ export function handleStreamEvent(
     case "error": {
       const message = event.data ?? "Agent error";
       const failure = runFailureFromEvent(event);
+      const now = new Date().toISOString();
       state.updateMessage(sessionId, assistantId, (existing) => ({
         ...existing,
         streaming: false,
         error: message,
         runStatus: undefined,
         runFailure: failure,
+        responseParts: existing.responseParts?.map((part) =>
+          part.type === "tool" && part.status === "running"
+            ? { ...part, status: "done" as const, result: part.result || message }
+            : part,
+        ),
       }));
+      const threads = state.agentThreadsBySession.value[sessionId] || [];
+      if (
+        threads.some(
+          (thread) =>
+            thread.assistantMessageId === assistantId &&
+            thread.status === "running",
+        )
+      ) {
+        state.setAgentThreads(
+          sessionId,
+          threads.map((thread) =>
+            thread.assistantMessageId === assistantId &&
+            thread.status === "running"
+              ? {
+                  ...thread,
+                  status: "error" as const,
+                  error: thread.error || message,
+                  finishedAt: thread.finishedAt || now,
+                }
+              : thread,
+          ),
+        );
+      }
       emitAssistantStop(sessionId);
       break;
     }

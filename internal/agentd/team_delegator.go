@@ -31,6 +31,9 @@ func (a *app) RunTeam(ctx context.Context, req agent.TeamDelegateRequest, tracer
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	teamName := strings.TrimSpace(req.TeamName)
 	if teamName == "" {
 		return "", fmt.Errorf("team is required")

@@ -123,6 +123,65 @@ func TestProjectUnmountEndpointIsSingleUserOnly(t *testing.T) {
 	}
 }
 
+func TestProjectDeleteEndpointRemovesManagedProjectAndRejectsMounted(t *testing.T) {
+	t.Parallel()
+	hostRoot := t.TempDir()
+	hostFile := filepath.Join(hostRoot, "keep.txt")
+	if err := os.WriteFile(hostFile, []byte("host data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	preferenceStore := databases.NewMemoryUserPreferencesStore()
+	app := &app{
+		cfg:             &config.Config{},
+		singleUser:      true,
+		projectsService: projects.NewService(t.TempDir(), ""),
+		userPrefsStore:  preferenceStore,
+	}
+
+	managed, err := app.projectsService.CreateProject(context.Background(), 0, "Graph memory holdout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := preferenceStore.SetActiveProject(context.Background(), 0, managed.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/projects/"+managed.ID, nil)
+	rec := httptest.NewRecorder()
+	app.projectDetailHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusNoContent, rec.Body.String())
+	}
+	if cacheControl := rec.Header().Get("Cache-Control"); cacheControl != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", cacheControl)
+	}
+	prefs, err := preferenceStore.Get(context.Background(), 0)
+	if err != nil || prefs.ActiveProjectID != "" {
+		t.Fatalf("preferences after delete = %+v, %v", prefs, err)
+	}
+
+	// Deleting again returns 404.
+	recMissing := httptest.NewRecorder()
+	app.projectDetailHandler().ServeHTTP(recMissing, httptest.NewRequest(http.MethodDelete, "/api/projects/"+managed.ID, nil))
+	if recMissing.Code != http.StatusNotFound {
+		t.Fatalf("missing delete status = %d, want %d", recMissing.Code, http.StatusNotFound)
+	}
+
+	// Deleting a mounted host folder is rejected with 409 and preserves host files.
+	mounted, err := app.projectsService.MountProject(context.Background(), 0, "Code", hostRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recMounted := httptest.NewRecorder()
+	app.projectDetailHandler().ServeHTTP(recMounted, httptest.NewRequest(http.MethodDelete, "/api/projects/"+mounted.ID, nil))
+	if recMounted.Code != http.StatusConflict {
+		t.Fatalf("mounted delete status = %d, want %d: %s", recMounted.Code, http.StatusConflict, recMounted.Body.String())
+	}
+	if data, err := os.ReadFile(hostFile); err != nil || string(data) != "host data" {
+		t.Fatalf("host file after rejected delete = %q, %v", data, err)
+	}
+}
+
 func TestProjectCatalogIsNotCached(t *testing.T) {
 	t.Parallel()
 	app := &app{
@@ -165,7 +224,7 @@ func TestProjectTreeIsNotCached(t *testing.T) {
 	}
 }
 
-func TestProjectDeleteAndArchiveEndpointsAreUnavailable(t *testing.T) {
+func TestProjectArchiveEndpointIsUnavailable(t *testing.T) {
 	t.Parallel()
 	app := &app{
 		cfg:             &config.Config{},
@@ -176,20 +235,10 @@ func TestProjectDeleteAndArchiveEndpointsAreUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tests := []struct {
-		method string
-		path   string
-		status int
-	}{
-		{method: http.MethodDelete, path: "/api/projects/" + project.ID, status: http.StatusMethodNotAllowed},
-		{method: http.MethodGet, path: "/api/projects/" + project.ID + "/archive", status: http.StatusNotFound},
-	}
-	for _, test := range tests {
-		request := httptest.NewRequest(test.method, test.path, nil)
-		response := httptest.NewRecorder()
-		app.projectDetailHandler().ServeHTTP(response, request)
-		if response.Code != test.status {
-			t.Fatalf("%s %s status = %d, want %d", test.method, test.path, response.Code, test.status)
-		}
+	request := httptest.NewRequest(http.MethodGet, "/api/projects/"+project.ID+"/archive", nil)
+	response := httptest.NewRecorder()
+	app.projectDetailHandler().ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("GET /archive status = %d, want %d", response.Code, http.StatusNotFound)
 	}
 }

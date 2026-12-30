@@ -401,6 +401,26 @@ async function postStreamRequest(options: {
   }
 }
 
+async function readErrorDetail(response: Response): Promise<string> {
+  const raw = (await response.text().catch(() => "")).trim();
+  if (!raw) return "";
+  let detail = raw;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      "error" in parsed &&
+      typeof (parsed as { error?: unknown }).error === "string"
+    ) {
+      detail = (parsed as { error: string }).error.trim();
+    }
+  } catch {
+    // Plain-text error body from http.Error.
+  }
+  return detail.length > 500 ? `${detail.slice(0, 497)}...` : detail;
+}
+
 async function streamAgentResponse(
   response: Response,
   decoder: TextDecoder,
@@ -408,7 +428,10 @@ async function streamAgentResponse(
   label: string,
 ) {
   if (!response.ok) {
-    const message = `${label} failed (${response.status})`;
+    const detail = await readErrorDetail(response);
+    const message = detail
+      ? `${label} failed (${response.status}): ${detail}`
+      : `${label} failed (${response.status})`;
     onEvent({ type: "error", data: message });
     throw new Error(message);
   }

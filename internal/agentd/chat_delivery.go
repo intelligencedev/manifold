@@ -67,8 +67,45 @@ func (t agentStreamTracer) Trace(ev agent.AgentTrace) {
 		t.onTrace(ev)
 	}
 	if t.writer != nil {
+		if payload, ok := agentMediaPayload(ev); ok {
+			t.writer.Write(payload)
+			return
+		}
 		t.writer.Write(agentTracePayload(ev))
 	}
+}
+
+func agentMediaPayload(ev agent.AgentTrace) (map[string]any, bool) {
+	if ev.Media == nil {
+		return nil, false
+	}
+	var kind string
+	switch ev.Type {
+	case "agent_image":
+		kind = "image"
+	case "agent_video":
+		kind = "video"
+	default:
+		return nil, false
+	}
+	payload := map[string]any{
+		"type": kind,
+		"name": ev.Media.Name,
+		"mime": ev.Media.MIME,
+	}
+	if ev.Media.DataURL != "" {
+		payload["data_url"] = ev.Media.DataURL
+	}
+	if ev.Media.URL != "" {
+		payload["url"] = ev.Media.URL
+	}
+	if ev.Media.RelPath != "" {
+		payload["rel_path"] = ev.Media.RelPath
+	}
+	if ev.Media.FilePath != "" {
+		payload["file_path"] = ev.Media.FilePath
+	}
+	return payload, true
 }
 func agentTracePayload(ev agent.AgentTrace) map[string]any {
 	return map[string]any{

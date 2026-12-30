@@ -14,6 +14,7 @@ import (
 	"manifold/internal/agents"
 	"manifold/internal/browser"
 	"manifold/internal/llm"
+	"manifold/internal/media"
 	"manifold/internal/observability"
 	"manifold/internal/policy"
 	"manifold/internal/sandbox"
@@ -139,6 +140,9 @@ func (d *Delegator) SetTeamDelegator(delegator agent.TeamDelegator) {
 }
 
 func (d *Delegator) Run(ctx context.Context, req agent.DelegateRequest, tracer agent.AgentTracer) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	dispatchCtx, err := d.dispatchContext(ctx, req)
 	if err != nil {
 		return "", err
@@ -171,6 +175,70 @@ func (d *Delegator) Run(ctx context.Context, req agent.DelegateRequest, tracer a
 	d.attachTracer(eng, tracer, req, cfg.model)
 	eng.AttachTokenizer(cfg.provider, nil)
 
+	baseDir := sandbox.ResolveBaseDir(runCtx, d.defaultWorkdir())
+	var savedImages []media.SavedImage
+	var savedVideos []media.SavedVideo
+	prevOnAssistant := eng.OnAssistant
+	eng.OnAssistant = func(msg llm.Message) {
+		if prevOnAssistant != nil {
+			prevOnAssistant(msg)
+		}
+		if len(msg.Images) > 0 {
+			saved := media.SaveImages(baseDir, msg.Images, req.ProjectID)
+			if len(saved) > 0 {
+				savedImages = append(savedImages, saved...)
+				if tracer != nil {
+					for _, img := range saved {
+						tracer.Trace(agent.AgentTrace{
+							Type:         "agent_image",
+							Agent:        req.AgentName,
+							Model:        cfg.model,
+							CallID:       req.CallID,
+							ParentCallID: req.ParentCallID,
+							Depth:        req.Depth,
+							Role:         "assistant",
+							Media: &agent.GeneratedMediaTrace{
+								Name:     img.Name,
+								MIME:     img.MIME,
+								DataURL:  img.DataURL,
+								URL:      img.URL,
+								RelPath:  img.RelPath,
+								FilePath: img.FullPath,
+							},
+						})
+					}
+				}
+			}
+		}
+		if len(msg.Videos) > 0 {
+			saved := media.SaveVideos(baseDir, msg.Videos, req.ProjectID)
+			if len(saved) > 0 {
+				savedVideos = append(savedVideos, saved...)
+				if tracer != nil {
+					for _, video := range saved {
+						tracer.Trace(agent.AgentTrace{
+							Type:         "agent_video",
+							Agent:        req.AgentName,
+							Model:        cfg.model,
+							CallID:       req.CallID,
+							ParentCallID: req.ParentCallID,
+							Depth:        req.Depth,
+							Role:         "assistant",
+							Media: &agent.GeneratedMediaTrace{
+								Name:     video.Name,
+								MIME:     video.MIME,
+								DataURL:  video.DataURL,
+								URL:      video.URL,
+								RelPath:  video.RelPath,
+								FilePath: video.FullPath,
+							},
+						})
+					}
+				}
+			}
+		}
+	}
+
 	observability.LoggerWithTrace(ctx).Info().Str("agent_delegate", req.AgentName).Msg("delegated_agent_start")
 	if req.Depth == 1 && strings.TrimSpace(req.AgentName) != "" && (req.EnableTools == nil || *req.EnableTools) && !cfg.imageGeneration && !cfg.videoGeneration {
 		runCtx = browser.ForAgent(runCtx)
@@ -180,8 +248,21 @@ func (d *Delegator) Run(ctx context.Context, req agent.DelegateRequest, tracer a
 		d.traceError(tracer, req, cfg.model, err)
 		return "", err
 	}
+	if len(savedImages) > 0 {
+		out = media.AppendImageSummary(out, savedImages)
+	}
+	if len(savedVideos) > 0 {
+		out = media.AppendVideoSummary(out, savedVideos)
+	}
 	d.traceFinal(tracer, req, cfg.model, out)
 	return out, nil
+}
+
+func (d *Delegator) defaultWorkdir() string {
+	if d.specReg != nil {
+		return d.specReg.Workdir()
+	}
+	return ""
 }
 
 func (d *Delegator) dispatchContext(ctx context.Context, req agent.DelegateRequest) (context.Context, error) {

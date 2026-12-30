@@ -14,12 +14,14 @@ const apiMocks = vi.hoisted(() => ({
   listProjectTree: vi.fn(async (): Promise<FileEntry[]> => []),
   setActiveProject: vi.fn(async () => {}),
   unmountProject: vi.fn(async () => {}),
+  deleteProject: vi.fn(async () => {}),
 }));
 
 vi.mock("@/api/client", () => ({
   listProjects: apiMocks.listProjects,
   setActiveProject: apiMocks.setActiveProject,
   unmountProject: apiMocks.unmountProject,
+  deleteProject: apiMocks.deleteProject,
   createProject: vi.fn(),
   listProjectTree: apiMocks.listProjectTree,
   deletePath: vi.fn(),
@@ -50,6 +52,7 @@ describe("projects store registration", () => {
     apiMocks.listProjectTree.mockResolvedValue([]);
     apiMocks.setActiveProject.mockClear();
     apiMocks.unmountProject.mockClear();
+    apiMocks.deleteProject.mockClear();
   });
 
   it("keeps a newly registered mount visible across a forced refresh race", async () => {
@@ -337,5 +340,32 @@ describe("projects store registration", () => {
     await store.refresh();
     expect(store.error).toBeNull();
     expect(store.projects).toEqual([]);
+  });
+
+  it("deletes a managed project immediately and refuses mounted projects", async () => {
+    const managed: ProjectSummary = {
+      ...project("managed-1"),
+      mounted: false,
+    };
+    const mounted: ProjectSummary = {
+      ...project("mounted-1"),
+      mounted: true,
+      rootPath: "/tmp/code",
+    };
+    apiMocks.listProjects
+      .mockResolvedValueOnce([managed, mounted])
+      .mockResolvedValueOnce([mounted]);
+
+    const store = useProjectsStore();
+    await store.refresh();
+    await store.setCurrent(managed.id);
+
+    await store.deleteProject(mounted.id);
+    expect(apiMocks.deleteProject).not.toHaveBeenCalled();
+
+    await store.deleteProject(managed.id);
+    expect(apiMocks.deleteProject).toHaveBeenCalledWith(managed.id);
+    expect(store.projects).toEqual([mounted]);
+    expect(store.currentProjectId).toBe(mounted.id);
   });
 });

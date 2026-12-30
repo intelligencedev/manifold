@@ -16,7 +16,16 @@ const apiMocks = vi.hoisted(() => ({
     (id: string, path: string) =>
       `/api/projects/${encodeURIComponent(id)}/files?path=${encodeURIComponent(path)}`,
   ),
+  deleteProject: vi.fn(async () => {}),
 }));
+
+const dialogMocks = vi.hoisted(() => ({
+  confirmDialog: vi.fn(async () => true),
+  alertDialog: vi.fn(async () => {}),
+  promptDialog: vi.fn(async () => null),
+}));
+
+vi.mock("@/composables/dialogs", () => dialogMocks);
 
 const mermaidMocks = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -66,6 +75,8 @@ vi.mock("@/api/client", () => ({
     return [];
   },
   deletePath: async () => {},
+  deleteProject: apiMocks.deleteProject,
+  unmountProject: async () => {},
   createDir: async () => {},
   moveProjectPath: async () => {},
   fetchProjectFileText: apiMocks.fetchProjectFileText,
@@ -84,6 +95,8 @@ describe("ProjectsView", () => {
     resetNative("web");
     apiMocks.fetchProjectFileText.mockClear();
     apiMocks.projectFileUrl.mockClear();
+    apiMocks.deleteProject.mockClear();
+    dialogMocks.confirmDialog.mockClear();
     mermaidMocks.initialize.mockClear();
     mermaidMocks.render.mockClear();
   });
@@ -168,5 +181,16 @@ describe("ProjectsView", () => {
     });
     view.unmount();
     expect(nativeListeners(projectDropEvent)).toBe(0);
+  });
+
+  it("deletes a non-mounted managed project after confirmation", async () => {
+    const view = render(ProjectsView);
+    const deleteBtn = await view.findByRole("button", { name: "Delete codeqa" });
+    await fireEvent.click(deleteBtn);
+
+    await waitFor(() => {
+      expect(dialogMocks.confirmDialog).toHaveBeenCalledOnce();
+      expect(apiMocks.deleteProject).toHaveBeenCalledWith("proj-1");
+    });
   });
 });

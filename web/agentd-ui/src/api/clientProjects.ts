@@ -47,6 +47,10 @@ export async function unmountProject(id: string): Promise<void> {
   await apiClient.delete(`/projects/${encodeURIComponent(id)}/mount`);
 }
 
+export async function deleteProject(id: string): Promise<void> {
+  await apiClient.delete(`/projects/${encodeURIComponent(id)}`);
+}
+
 export async function listProjectTree(
   id: string,
   path = ".",

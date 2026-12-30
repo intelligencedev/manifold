@@ -13,6 +13,9 @@ func (e *Engine) runLoop(ctx context.Context, msgs []llm.Message) (string, error
 	finalSet := false
 
 	for step := 0; e.stepAllowed(step); step++ {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		log.Debug().Int("step", step).Int("history", len(msgs)).Msg("engine_step_start")
 
 		// Re-summarize if context has grown too large during tool execution
@@ -107,6 +110,9 @@ func (e *Engine) runStreamLoop(ctx context.Context, msgs []llm.Message) (string,
 	finalSet := false
 
 	for step := 0; e.stepAllowed(step); step++ {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		msgs = compactScreenshots(ctx, msgs)
 		if e.SummaryEnabled && step > 0 {
 			msgs = e.maybeSummarize(ctx, msgs)

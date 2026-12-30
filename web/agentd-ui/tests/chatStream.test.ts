@@ -302,3 +302,36 @@ it("handles mixed line endings and stops reading on a consumer failure", async (
   expect(cancel).toHaveBeenCalledTimes(1);
   expect(body.locked).toBe(false);
 });
+
+it("surfaces server error details on failed vision runs", async () => {
+  const { streamAgentVisionRun } = await import("@/api/chatStream");
+  const fetchMock = vi.fn(
+    async () =>
+      new Response(
+        'POST "https://api.openai.com/v1/responses": 400 Bad Request: reasoning.summary unsupported',
+        { status: 502 },
+      ),
+  );
+  const events: ChatStreamEvent[] = [];
+  const file = new File([new Uint8Array([137, 80, 78, 71])], "sample.png", {
+    type: "image/png",
+  });
+
+  await expect(
+    streamAgentVisionRun({
+      prompt: "describe",
+      sessionId: "sess-1",
+      files: [file],
+      agent: "gpt-sol",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      onEvent: (ev) => events.push(ev),
+    }),
+  ).rejects.toThrow("agent vision run failed (502): POST");
+
+  expect(events).toEqual([
+    {
+      type: "error",
+      data: expect.stringContaining("reasoning.summary unsupported"),
+    },
+  ]);
+});

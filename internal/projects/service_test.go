@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -188,6 +189,44 @@ func TestServiceUnmountProjectRejectsManagedProject(t *testing.T) {
 
 	if err := service.UnmountProject(context.Background(), 0, project.ID); err == nil {
 		t.Fatal("UnmountProject() should reject a managed project")
+	}
+}
+
+func TestServiceDeleteProjectRemovesManagedProjectAndRejectsMounted(t *testing.T) {
+	t.Parallel()
+	workdir := t.TempDir()
+	hostRoot := t.TempDir()
+	hostFile := filepath.Join(hostRoot, "keep.txt")
+	if err := os.WriteFile(hostFile, []byte("host data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	service := NewService(workdir, "")
+	ctx := context.Background()
+
+	managed, err := service.CreateProject(ctx, 0, "Stale Eval")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.UploadFile(ctx, 0, managed.ID, ".", "note.txt", strings.NewReader("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.DeleteProject(ctx, 0, managed.ID); err != nil {
+		t.Fatalf("DeleteProject() error = %v", err)
+	}
+	if err := service.DeleteProject(ctx, 0, managed.ID); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("second DeleteProject() error = %v, want os.ErrNotExist", err)
+	}
+
+	mounted, err := service.MountProject(ctx, 0, "Mounted", hostRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.DeleteProject(ctx, 0, mounted.ID); err == nil {
+		t.Fatal("DeleteProject() must reject mounted host folders")
+	}
+	if data, err := os.ReadFile(hostFile); err != nil || string(data) != "host data" {
+		t.Fatalf("host file was modified or removed: %q, %v", data, err)
 	}
 }
 

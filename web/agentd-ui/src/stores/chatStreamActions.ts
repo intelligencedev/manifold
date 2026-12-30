@@ -3,6 +3,7 @@ import { responseTiming } from "@/composables/responseTiming";
 import {
   cancelChatRun,
   generateChatSessionTitle,
+  listActiveChatRuns,
   resumeChatRun,
   startChatRun,
   streamAgentVisionRun,
@@ -205,6 +206,12 @@ export function createChatStreamActions(
           image: options.image,
           imageSize: options.imageSize,
         });
+        if (!lease.current()) {
+          void cancelChatRun(run.run_id).catch(() => {
+            console.warn("chat run cancel after stop failed");
+          });
+          return;
+        }
         onEvent({
           type: "run_started",
           run_id: run.run_id,
@@ -317,12 +324,19 @@ export function createChatStreamActions(
 
     state.updateMessage(sessionId, streamState.assistantId, (m) => {
       const interrupted = options.markAsError === false;
+      const nextParts = m.responseParts?.map((part) =>
+        part.type === "tool" && part.status === "running"
+          ? { ...part, status: "done" as const, result: part.result || reason }
+          : part,
+      );
       return {
         ...m,
         streaming: false,
         interrupted,
         stopped: options.stopped || undefined,
+        runStatus: undefined,
         error: interrupted ? undefined : reason,
+        responseParts: nextParts,
         inputRequests: (m.inputRequests || []).map((request) =>
           request.status === "pending" || request.status === "error"
             ? { ...request, status: "cancelled", error: reason }
@@ -339,6 +353,22 @@ export function createChatStreamActions(
           : m,
       );
       state.setMessages(sessionId, next);
+    }
+
+    const existingThreads = state.agentThreadsBySession.value[sessionId] || [];
+    if (existingThreads.some((thread) => thread.status === "running")) {
+      const stoppedStatus = options.stopped ? "stopped" : "error";
+      const nextThreads = existingThreads.map((thread) =>
+        thread.status === "running"
+          ? {
+              ...thread,
+              status: stoppedStatus as "stopped" | "error",
+              error: options.stopped ? undefined : reason,
+              finishedAt: thread.finishedAt || now,
+            }
+          : thread,
+      );
+      state.setAgentThreads(sessionId, nextThreads);
     }
 
     if (options.clearThoughtSummaries) {
@@ -363,10 +393,30 @@ export function createChatStreamActions(
     const targetSessionId = sessionId || state.activeSessionId.value;
     if (!targetSessionId) return;
     const streamState = state.streamingStateFor(targetSessionId);
-    if (streamState?.runId) {
-      void cancelChatRun(streamState.runId).catch(() => {
+    const activeAssistant = streamState?.assistantId
+      ? assistantMessage(state, targetSessionId, streamState.assistantId)
+      : undefined;
+    const runId = streamState?.runId || activeAssistant?.runId;
+    if (runId) {
+      void cancelChatRun(runId).catch(() => {
         console.warn("chat run cancel failed");
       });
+    } else if (streamState) {
+      // Stop clicked before run_started populated runId: cancel any active
+      // server-side run on this session so spawned subagents cannot outlive Stop.
+      void listActiveChatRuns(targetSessionId)
+        .then((runs) =>
+          Promise.all(
+            runs.map((run) =>
+              cancelChatRun(run.run_id).catch(() => {
+                console.warn("chat run cancel failed");
+              }),
+            ),
+          ),
+        )
+        .catch(() => {
+          console.warn("active chat run lookup failed during stop");
+        });
     }
     interruptStreaming(targetSessionId, {
       reason: options.reason || "Generation stopped",

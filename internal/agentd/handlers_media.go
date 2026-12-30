@@ -104,7 +104,7 @@ func (a *app) agentVisionHandler() http.HandlerFunc {
 		out, callErr := callVisionProvider(ctx, visionReq)
 		if callErr != nil {
 			log.Error().Err(callErr).Msg("vision chat error")
-			http.Error(w, "internal server error", http.StatusInternalServerError)
+			http.Error(w, formatVisionError(callErr), http.StatusBadGateway)
 			a.runs.updateStatus(vrun.ID, "failed", 0)
 			return
 		}
@@ -419,6 +419,32 @@ func (a *app) writeVisionResponse(w http.ResponseWriter, r *http.Request, req vi
 	json.NewEncoder(w).Encode(map[string]string{"result": content})
 	a.runs.updateStatus(runID, "completed", 0)
 	a.storeVisionTurn(r, req, content, "store_chat_turn_vision")
+}
+
+var (
+	visionBearerTokenRe = regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9._~+/=-]+`)
+	visionAPIKeyRe      = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{8,}\b`)
+)
+
+func formatVisionError(err error) string {
+	if err == nil {
+		return "vision request failed"
+	}
+	msg := strings.TrimSpace(err.Error())
+	if msg == "" {
+		return "vision request failed"
+	}
+	msg = visionBearerTokenRe.ReplaceAllString(msg, "Bearer [REDACTED]")
+	msg = visionAPIKeyRe.ReplaceAllString(msg, "[REDACTED]")
+	if llmpkg.LocalNetworkBlocked(err) {
+		msg += ". " + llmpkg.LocalNetworkAdvice
+	}
+	runes := []rune(msg)
+	const maxRunes = 500
+	if len(runes) > maxRunes {
+		msg = string(runes[:maxRunes-3]) + "..."
+	}
+	return msg
 }
 
 func writeVisionStreamResponse(w http.ResponseWriter, content string) bool {

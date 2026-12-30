@@ -6,6 +6,7 @@ import {
   listProjects,
   createProject,
   unmountProject,
+  deleteProject as deleteProjectApi,
   listProjectTree,
   deletePath,
   createDir,
@@ -278,12 +279,7 @@ export const useProjectsStore = defineStore("projects", () => {
     registeredProjects.set(project.id, project);
   }
 
-  async function applyUnmountedProject(projectID: string) {
-    const project = projects.value.find(
-      (candidate) => candidate.id === projectID,
-    );
-    if (!project?.mounted) return;
-
+  async function applyRemovedProject(projectID: string) {
     unmountedProjectIDs.add(projectID);
     registeredProjects.delete(projectID);
     for (const key of [
@@ -301,6 +297,14 @@ export const useProjectsStore = defineStore("projects", () => {
     void refresh({ includeUsage: false, force: true });
   }
 
+  async function applyUnmountedProject(projectID: string) {
+    const project = projects.value.find(
+      (candidate) => candidate.id === projectID,
+    );
+    if (!project?.mounted) return;
+    await applyRemovedProject(projectID);
+  }
+
   async function unmount(projectID: string) {
     const project = projects.value.find(
       (candidate) => candidate.id === projectID,
@@ -309,6 +313,16 @@ export const useProjectsStore = defineStore("projects", () => {
 
     await unmountProject(projectID);
     await applyUnmountedProject(projectID);
+  }
+
+  async function deleteProject(projectID: string) {
+    const project = projects.value.find(
+      (candidate) => candidate.id === projectID,
+    );
+    if (!project || project.mounted) return;
+
+    await deleteProjectApi(projectID);
+    await applyRemovedProject(projectID);
   }
 
   return {
@@ -333,6 +347,7 @@ export const useProjectsStore = defineStore("projects", () => {
     registerProject,
     applyUnmountedProject,
     unmount,
+    deleteProject,
     initFromPreferences,
   };
 });

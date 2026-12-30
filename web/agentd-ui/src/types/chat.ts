@@ -304,7 +304,7 @@ export interface AgentThread {
   model?: string;
   prompt?: string;
   depth: number;
-  status: "running" | "done" | "error";
+  status: "running" | "done" | "stopped" | "error";
   content: string;
   entries: AgentTraceEntry[];
   thoughtSummaries: string[];

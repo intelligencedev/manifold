@@ -43,6 +43,7 @@ const creatingProject = ref(false);
 const newProjectInput = ref<HTMLInputElement | null>(null);
 const projectError = ref("");
 const unmountingProject = ref(false);
+const deletingProject = ref(false);
 const mountingDroppedProject = ref(false);
 const treeRef = ref<InstanceType<typeof FileTree> | null>(null);
 const splitPaneRef = ref<HTMLElement | null>(null);
@@ -249,6 +250,32 @@ async function unmountCurrentProject() {
       error instanceof Error ? error.message : "Failed to unmount folder.";
   } finally {
     unmountingProject.value = false;
+  }
+}
+
+async function deleteCurrentProject() {
+  const project = current.value;
+  if (!project || project.mounted || deletingProject.value) return;
+
+  const confirmed = await confirmDialog(
+    `Delete project "${project.name}" and all of its files? This cannot be undone.`,
+    { title: "Delete project", confirmLabel: "Delete", destructive: true },
+  );
+  if (!confirmed) return;
+
+  projectError.value = "";
+  deletingProject.value = true;
+  try {
+    await store.deleteProject(project.id);
+    cwd.value = ".";
+    selectedFile.value = "";
+    editorContent.value = "";
+    editorDirty.value = false;
+  } catch (error) {
+    projectError.value =
+      error instanceof Error ? error.message : "Failed to delete project.";
+  } finally {
+    deletingProject.value = false;
   }
 }
 
@@ -572,6 +599,18 @@ function startPaneResize(event: PointerEvent) {
             @click="unmountCurrentProject"
           >
             Unmount
+          </AppButton>
+          <AppButton
+            v-else-if="!current.mounted"
+            variant="ghost"
+            size="xs"
+            class="text-danger hover:text-danger"
+            :loading="deletingProject"
+            :aria-label="`Delete ${current.name}`"
+            title="Permanently delete this Manifold-managed project and its files"
+            @click="deleteCurrentProject"
+          >
+            Delete
           </AppButton>
           <Pill v-if="current.usageLoaded" tone="neutral" size="sm"
             >{{ current.files }} files</Pill

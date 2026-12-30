@@ -262,6 +262,31 @@ func (s *Service) UnmountProject(_ context.Context, userID int64, projectID stri
 	return os.RemoveAll(registryRoot)
 }
 
+// DeleteProject removes an internally managed (non-mounted) project and its
+// files from Manifold's workspace directory. Mounted host folders are never
+// deleted; callers must use UnmountProject instead.
+func (s *Service) DeleteProject(_ context.Context, userID int64, projectID string) error {
+	root, err := s.projectRoot(userID, projectID)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(root)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("project directory cannot be a symlink")
+	}
+	project, ok := s.readProject(root)
+	if !ok {
+		return fmt.Errorf("project metadata is unavailable")
+	}
+	if project.Mounted || strings.TrimSpace(project.RootPath) != "" {
+		return fmt.Errorf("mounted host folders cannot be deleted; unmount instead")
+	}
+	return os.RemoveAll(root)
+}
+
 // ContentRoot returns the directory that holds a project's files. For a mounted
 // host folder that is the mount target; for a workdir-managed project it is the
 // project directory itself.

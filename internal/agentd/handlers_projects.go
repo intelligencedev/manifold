@@ -248,9 +248,37 @@ func (a *app) handleProjectRootDetail(w http.ResponseWriter, r *http.Request, us
 	switch r.Method {
 	case http.MethodGet:
 		a.writeProjectTree(w, r, userID, projectID, ".", "list_tree_root")
+	case http.MethodDelete:
+		a.handleProjectDelete(w, r, userID, projectID)
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (a *app) handleProjectDelete(w http.ResponseWriter, r *http.Request, userID int64, projectID string) {
+	w.Header().Set("Cache-Control", "no-store")
+	a.projectSelectionMu.Lock()
+	defer a.projectSelectionMu.Unlock()
+	if err := a.projectsService.DeleteProject(r.Context(), userID, projectID); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		log.Warn().Err(err).Str("project", projectID).Msg("delete_project")
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if a.userPrefsStore != nil {
+		prefs, err := a.userPrefsStore.Get(r.Context(), userID)
+		if err != nil {
+			log.Warn().Err(err).Int64("userId", userID).Msg("read_preferences_after_delete_failed")
+		} else if prefs.ActiveProjectID == projectID {
+			if err := a.userPrefsStore.SetActiveProject(r.Context(), userID, ""); err != nil {
+				log.Warn().Err(err).Int64("userId", userID).Msg("clear_active_project_after_delete_failed")
+			}
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *app) handleProjectTree(w http.ResponseWriter, r *http.Request, userID int64, projectID string) {

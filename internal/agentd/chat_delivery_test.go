@@ -90,6 +90,32 @@ func TestChatStreamTraceFrame(t *testing.T) {
 	require.EqualValues(t, 1, frames[0]["depth"])
 }
 
+func TestChatStreamTraceMediaFrame(t *testing.T) {
+	t.Parallel()
+	rec := httptest.NewRecorder()
+	writer, err := newChatSSEWriter(rec)
+	require.NoError(t, err)
+	tracer := agentStreamTracer{writer: writer}
+	tracer.Trace(agent.AgentTrace{
+		Type:  "agent_image",
+		Agent: "gpt-image",
+		Media: &agent.GeneratedMediaTrace{
+			Name:     "generated_image_1.png",
+			MIME:     "image/png",
+			DataURL:  "data:image/png;base64,cG5n",
+			URL:      "/api/projects/p1/files?path=images%2Fgenerated_image_1.png",
+			RelPath:  "images/generated_image_1.png",
+			FilePath: "/tmp/p1/images/generated_image_1.png",
+		},
+	})
+	frames := chatFrames(t, rec.Body.String())
+	require.Len(t, frames, 1)
+	require.Equal(t, "image", frames[0]["type"])
+	require.Equal(t, "generated_image_1.png", frames[0]["name"])
+	require.Equal(t, "images/generated_image_1.png", frames[0]["rel_path"])
+	require.Equal(t, "/api/projects/p1/files?path=images%2Fgenerated_image_1.png", frames[0]["url"])
+}
+
 func TestSameAttemptKeepsOneFinalAndAllDeltas(t *testing.T) {
 	t.Parallel()
 	store := durable.NewMemoryStore()

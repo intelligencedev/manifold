@@ -118,6 +118,7 @@ func serve(lock *profile.Lock, opts serveOptions) error {
 	h := &host{pilotEnabled: pilotEnabled, lock: lock, shell: newNativeShell(loadWindowState())}
 	h.navigation = desktop.NewDesktopNavigation(h.emit)
 	defer h.stop()
+	desktop.DisableNativeTextCorrections()
 	// The app comes before the backend: creating it ends this process if an
 	// older Manifold without the profile lock is still running.
 	h.app = application.New(h.options())

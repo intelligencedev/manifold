@@ -134,6 +134,9 @@ func (t *AgentCallTool) JSONSchema() map[string]any {
 }
 
 func (t *AgentCallTool) Call(ctx context.Context, raw json.RawMessage) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var args agentCallArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return nil, err
@@ -143,8 +146,8 @@ func (t *AgentCallTool) Call(ctx context.Context, raw json.RawMessage) (any, err
 	if err != nil || response != nil {
 		return response, err
 	}
-	if response := t.callAgent(ctx, dispatchCtx, args); response != nil {
-		return response, nil
+	if response, err := t.callAgent(ctx, dispatchCtx, args); err != nil || response != nil {
+		return response, err
 	}
 	return t.callLocalAgent(ctx, dispatchCtx, args)
 }
@@ -182,10 +185,10 @@ func workspaceCheckoutError(err error) map[string]any {
 	return map[string]any{"ok": false, "error": fmt.Sprintf("workspace checkout failed: %v", err)}
 }
 
-func (t *AgentCallTool) callAgent(ctx, dispatchCtx context.Context, args agentCallArgs) map[string]any {
+func (t *AgentCallTool) callAgent(ctx, dispatchCtx context.Context, args agentCallArgs) (map[string]any, error) {
 	name := args.AgentName
 	if name == "" {
-		return nil
+		return nil, nil
 	}
 	// The default agent must not answer in the name of a agent that does
 	// not exist.
@@ -194,14 +197,17 @@ func (t *AgentCallTool) callAgent(ctx, dispatchCtx context.Context, args agentCa
 		a, _ = t.specReg.Get(name)
 	}
 	if a == nil {
-		return map[string]any{"ok": false, "agent": name, "error": fmt.Sprintf("unknown agent %q; use list_active_agents for valid names, or omit agent_name for the default agent", name)}
+		return map[string]any{"ok": false, "agent": name, "error": fmt.Sprintf("unknown agent %q; use list_active_agents for valid names, or omit agent_name for the default agent", name)}, nil
 	}
 	observability.LoggerWithTrace(ctx).Info().Str("agent_call", name).Msg("agent_call_agent_infer")
 	out, err := a.Inference(dispatchCtx, args.Prompt, args.History)
 	if err != nil {
-		return map[string]any{"ok": false, "agent": name, "error": err.Error()}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		return map[string]any{"ok": false, "agent": name, "error": err.Error()}, nil
 	}
-	return map[string]any{"ok": true, "agent": name, "output": out}
+	return map[string]any{"ok": true, "agent": name, "output": out}, nil
 }
 
 func (t *AgentCallTool) callLocalAgent(ctx, dispatchCtx context.Context, args agentCallArgs) (any, error) {
@@ -217,6 +223,9 @@ func (t *AgentCallTool) callLocalAgent(ctx, dispatchCtx context.Context, args ag
 	observability.LoggerWithTrace(ctx).Info().Str("agent_call", args.AgentName).Msg("agent_call_start")
 	out, err := eng.Run(runCtx, args.Prompt, args.History)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		observability.LoggerWithTrace(ctx).Error().Err(err).Str("agent_call", args.AgentName).Msg("agent_call_error")
 		payload := delegatedRunErrorPayload(err)
 		payload["agent"] = args.AgentName

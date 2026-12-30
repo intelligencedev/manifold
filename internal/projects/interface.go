@@ -14,6 +14,9 @@ type ProjectService interface {
 	MountProject(ctx context.Context, userID int64, name, rootPath string) (Project, error)
 	UnmountProject(ctx context.Context, userID int64, projectID string) error
 
+	// DeleteProject removes an internally managed (non-mounted) project and its files.
+	DeleteProject(ctx context.Context, userID int64, projectID string) error
+
 	// DeleteTemporaryProject removes an internally managed temporary project.
 	DeleteTemporaryProject(ctx context.Context, userID int64, projectID string) error
 

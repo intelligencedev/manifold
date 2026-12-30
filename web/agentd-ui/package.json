@@ -78,7 +78,7 @@
       "js-yaml": "4.3.0",
       "katex": ">=0.18.2",
       "linkify-it": "5.0.2",
-      "minimatch": ">=11.0.8",
+      "minimatch": ">=11.0.25",
       "nanoid@^3.3.0": "3.3.18",
       "parse5": ">=8.1.1",
       "postcss-selector-parser": ">=7.1.8",

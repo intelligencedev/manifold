@@ -110,15 +110,15 @@ func windowOptions(goos string, state desktop.WindowState) application.WebviewWi
 		EnableFileDrop:   true,
 		// Windows draws the application menu inside the window.
 		UseApplicationMenu: true,
-		Permissions: map[application.PermissionType]application.Permission{
-			application.PermissionCamera: application.PermissionDeny,
-		},
-		Mac: application.MacWindow{Appearance: application.NSAppearanceNameDarkAqua},
+		Permissions:        map[application.PermissionType]application.Permission{},
+		Mac:                application.MacWindow{Appearance: application.NSAppearanceNameDarkAqua},
 	}
 	if goos == "darwin" {
-		// The UI asks macOS for microphone access through MicrophonePermissions
-		// before it records. Without this, WebKit would ask a second time.
+		// The UI asks macOS for microphone and camera access through
+		// MicrophonePermissions and CameraPermissions before capture. Without
+		// this, WebKit would ask a second time or reject capture.
 		options.Permissions[application.PermissionMicrophone] = application.PermissionAllow
+		options.Permissions[application.PermissionCamera] = application.PermissionAllow
 	}
 	return options
 }

@@ -1,9 +1,11 @@
 package llamacppomni
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -141,7 +143,8 @@ func TestAdapterProbeAndSessionLifecycle(t *testing.T) {
 	inputObj := appendMsg["input"].(map[string]any)
 	require.Equal(t, "mic-0", inputObj["input_id"])
 	require.Equal(t, "BBBB", inputObj["audio"])
-	require.Equal(t, "CCCC", inputObj["image"])
+	require.NotContains(t, inputObj, "video_frames", "audio mode must not send video_frames")
+	require.NotContains(t, inputObj, "image", "legacy scalar image field must not be sent")
 
 	var gotAudio, gotText, gotTool bool
 	deadline := time.After(2 * time.Second)
@@ -281,18 +284,105 @@ func TestSessionWriteTimeoutConfigAndContextCancel(t *testing.T) {
 	require.ErrorIs(t, sess.SendToolResult(canceledCtx, realtime.ToolOutput{CallID: "tc-1", Name: "search", Output: "{}"}), context.Canceled)
 }
 
+func TestOmniInputModeVideoFramesWireFormat(t *testing.T) {
+	t.Parallel()
+
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	gotAppends := make(chan map[string]any, 4)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+
+		var initMsg map[string]any
+		if err := conn.ReadJSON(&initMsg); err != nil {
+			return
+		}
+		payload, _ := initMsg["payload"].(map[string]any)
+		if payload["input_mode"] != "omni" {
+			_ = conn.WriteJSON(map[string]any{"type": "session.closed", "reason": "input_mode_error"})
+			return
+		}
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+
+		for {
+			var msg map[string]any
+			if err := conn.ReadJSON(&msg); err != nil {
+				return
+			}
+			switch msg["type"] {
+			case "input.append":
+				gotAppends <- msg
+			case "session.close":
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+
+	adapter := New(srv.Client())
+	sess, err := adapter.Open(t.Context(), realtime.SessionConfig{
+		Adapter:     realtime.AdapterLlamaCPPOmni,
+		Endpoint:    "ws" + strings.TrimPrefix(srv.URL, "http") + "/backend",
+		DuplexMode:  realtime.DuplexModeFull,
+		InputMode:   realtime.InputModeAudioVideo,
+		FCDuplex:    true,
+		InitTimeout: 5 * time.Second,
+	})
+	require.NoError(t, err)
+	defer func() { _ = sess.Close(t.Context()) }()
+
+	// 1. Explicit camera frame is sent via video_frames array, never scalar image.
+	require.NoError(t, sess.Send(t.Context(), realtime.InputChunk{
+		InputID:   "mic-0",
+		AudioB64:  "AAAA",
+		ImageB64:  "Q0FNX0ZSQU1F",
+		ImageMIME: "image/jpeg",
+	}))
+	msg0 := <-gotAppends
+	in0 := msg0["input"].(map[string]any)
+	require.Equal(t, []any{"Q0FNX0ZSQU1F"}, in0["video_frames"])
+	require.NotContains(t, in0, "image")
+	require.NotContains(t, in0, "image_mime")
+
+	// 2. Missing frame (e.g. camera warming up or paused mid-call) falls back to a
+	// valid 1-frame baseline JPEG so omni mode never triggers input_mode_error.
+	require.NoError(t, sess.Send(t.Context(), realtime.InputChunk{
+		InputID:  "mic-1",
+		AudioB64: "BBBB",
+	}))
+	msg1 := <-gotAppends
+	in1 := msg1["input"].(map[string]any)
+	frames, ok := in1["video_frames"].([]any)
+	require.True(t, ok, "omni mode must always send video_frames")
+	require.Len(t, frames, 1)
+	raw, err := base64.StdEncoding.DecodeString(frames[0].(string))
+	require.NoError(t, err)
+	img, err := jpeg.Decode(bytes.NewReader(raw))
+	require.NoError(t, err, "fallback frame must decode as valid JPEG")
+	require.Equal(t, 64, img.Bounds().Dx())
+	require.Equal(t, 64, img.Bounds().Dy())
+}
+
 func TestLiveLlamaCPPOmniSmoke(t *testing.T) {
 	endpoint := strings.TrimSpace(os.Getenv("MANIFOLD_LIVE_OMNI_URL"))
 	if endpoint == "" {
 		t.Skip("set MANIFOLD_LIVE_OMNI_URL to run live llama.cpp-omni smoke test")
 	}
 
+	inputMode := strings.TrimSpace(os.Getenv("MANIFOLD_LIVE_OMNI_INPUT_MODE"))
+	if inputMode == "" {
+		inputMode = realtime.InputModeAudio
+	}
 	adapter := New(nil)
 	cfg := realtime.SessionConfig{
 		Adapter:                        realtime.AdapterLlamaCPPOmni,
 		Endpoint:                       endpoint,
 		DuplexMode:                     realtime.DuplexModeFull,
-		InputMode:                      realtime.InputModeAudio,
+		InputMode:                      inputMode,
 		UseTTS:                         true,
 		GenerateAudio:                  true,
 		FCDuplex:                       true,

@@ -14,6 +14,7 @@ export {
   ArtifactExports,
   Backups,
   Browser,
+  CameraPermissions,
   ChatAttachments,
   ComputerUse,
   DesktopNavigation,

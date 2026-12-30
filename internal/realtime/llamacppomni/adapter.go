@@ -1,10 +1,15 @@
 package llamacppomni
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"net/http"
 	"net/url"
 	"strings"
@@ -208,6 +213,7 @@ func (a *Adapter) Open(ctx context.Context, cfg realtime.SessionConfig) (realtim
 	closeCtx, closeCancel := context.WithCancel(context.Background())
 	s := &session{
 		conn:         conn,
+		inputMode:    wireInputMode(cfg.InputMode),
 		defaultOutHz: outRate,
 		writeTimeout: defaultWriteTimeout,
 		events:       make(chan realtime.Event, 128),
@@ -365,6 +371,7 @@ func wireInputMode(inputMode string) string {
 
 type session struct {
 	conn         *websocket.Conn
+	inputMode    string
 	defaultOutHz int
 	writeTimeout time.Duration
 	writeMu      sync.Mutex
@@ -376,6 +383,33 @@ type session struct {
 	closeOnce    sync.Once
 	wg           sync.WaitGroup
 	inputCounter atomic.Uint64
+}
+
+var (
+	blankOmniFrameOnce sync.Once
+	blankOmniFrameB64  string
+)
+
+// blankOmniFrameJPEG returns a small valid baseline JPEG used when an omni
+// session receives an audio chunk without a camera frame (for example while
+// the webcam warms up or is temporarily toggled off). llama.cpp-omni strictly
+// requires exactly one frame per input.append in input_mode="omni" and aborts
+// the session with input_mode_error otherwise.
+func blankOmniFrameJPEG() string {
+	blankOmniFrameOnce.Do(func() {
+		img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+		black := color.RGBA{A: 255}
+		for y := range 64 {
+			for x := range 64 {
+				img.SetRGBA(x, y, black)
+			}
+		}
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 60}); err == nil {
+			blankOmniFrameB64 = base64.StdEncoding.EncodeToString(buf.Bytes())
+		}
+	})
+	return blankOmniFrameB64
 }
 
 func (s *session) writeJSON(ctx context.Context, msg any) error {
@@ -435,10 +469,17 @@ func (s *session) Send(ctx context.Context, chunk realtime.InputChunk) error {
 	if chunk.AudioB64 != "" {
 		input["audio"] = chunk.AudioB64
 	}
-	if chunk.ImageB64 != "" {
-		input["image"] = chunk.ImageB64
-		if chunk.ImageMIME != "" {
-			input["image_mime"] = chunk.ImageMIME
+	// llama.cpp-omni's parse_input_append reads video frames from video_frames
+	// (array of base64 JPEG strings). In input_mode="omni" it requires exactly
+	// 1 frame per input.append; in input_mode="audio" it rejects any frames
+	// with input_mode_error.
+	if s.inputMode == "omni" {
+		frame := strings.TrimSpace(chunk.ImageB64)
+		if frame == "" {
+			frame = blankOmniFrameJPEG()
+		}
+		if frame != "" {
+			input["video_frames"] = []string{frame}
 		}
 	}
 	if strings.TrimSpace(chunk.Text) != "" {

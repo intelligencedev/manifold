@@ -341,6 +341,7 @@ func (h *host) connect(backendURL, accessToken string) error {
 		application.NewService(streams),
 		application.NewService(desktop.NewChatAttachments(h.app)),
 		application.NewService(desktop.NewMicrophonePermissions()),
+		application.NewService(desktop.NewCameraPermissions()),
 		application.NewService(desktop.NewMCPPrograms(h.app)),
 		application.NewService(desktop.NewDesktopNotifications(h.navigation, h.shell.activate)),
 		application.NewService(desktop.NewBrowser(h.app)),

@@ -45,5 +45,7 @@
     <string>Copyright © 2026 Intelligence</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Manifold uses the microphone for realtime voice conversations and speech transcription.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Manifold uses the camera when you choose to share video in realtime conversations.</string>
   </dict>
 </plist>

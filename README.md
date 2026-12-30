@@ -5,7 +5,7 @@ Connect a language model, open a project, and work in a chat where you can
 inspect tool requests, approve actions and follow a run through to its result.
 
 [Install and start a conversation](QUICKSTART.md) ·
-[Recover local data](docs/migration/recovery.md) ·
+[Protect and recover local data](QUICKSTART.md#protect-your-work) ·
 [Contribute](CONTRIBUTING.md)
 
 ## Find your way around
@@ -29,7 +29,7 @@ investigate changes. A missing measurement means the value is unknown.
 
 Chats can send selected context to the provider you choose. Check the
 project, model, tool permissions and requested changes before approving.
-Try a disposable project first. [Chrome access](docs/browser-automation-chrome.md)
+Try a disposable project first. Chrome access
 is optional and requires a separate connection. Keep backups of important
 files outside the app.
 

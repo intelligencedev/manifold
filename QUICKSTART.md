@@ -51,4 +51,4 @@ If the app cannot start, use **Check Storage** to inspect a local database.
 Use **Recover Data…** when offered to preview a restore or return to the
 previous database. If you see **Migration required**, quit and keep the
 original profile for the earlier version. Creating a separate local profile
-starts empty. See the [recovery guide](docs/migration/recovery.md).
+starts empty.

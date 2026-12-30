@@ -112,7 +112,6 @@ For live scoring, set `MANIFOLD_PILOT_DECISIONS_ENDPOINT` to an OpenAI-compatibl
 
 ```sh
 go test -tags memorypilot -v -timeout=60m -count=1 ./internal/agentd -run '^TestProceduralTransfer$' > pilot.log
-python3 scripts/score-procedural-pilot.py pilot.log --rows pilot-rows.json
 ```
 
 Each project has an eligible later-session dispatch and a revision-change, source-deletion or project-switch challenge. All five reader conditions share the same writer observation and prompt budget. `control` is active Zero-Mem. `combined` adds verified project-scoped Evolving Memory. A correct gate must execute successfully and produce the expected receipt. In an ineligible case only HOLD succeeds. For the SQLite version-selection pilot, run `MANIFOLD_PILOT_ORCHESTRATOR=1 go test -v -count=1 ./internal/agentd -run "^TestVersionedMemoryFreshSessions$"`. It uses a temporary database and six fresh reader sessions.

@@ -24,16 +24,15 @@ installed app cannot receive a second launch. Keep packaging artifacts private.
 
 ## Work on a change
 
-- For a setting, start with the [settings inventory](docs/migration/settings.tsv).
-  Trace the control to its validator, writer and consumer. Define the effect
-  of cancel, save, conflict and restart. Include missing, invalid, older and
-  future schemas. Test recovery without resetting the user's profile.
+- For a setting, trace the control to its validator, writer and consumer.
+  Define the effect of cancel, save, conflict and restart. Include missing,
+  invalid, older and future schemas. Test recovery without resetting the user's
+  profile.
 - For a tool, identify who owns its context and approval. Test denial,
-  cancellation and failure. Use the [signal contract](docs/observability/signals.md)
+  cancellation and failure. Use the [signal contract](internal/signals/testdata/signals.md)
   to track the operation under one run. Check that retries count once per
   attempt and no prompt, credential or tool result reaches diagnostics.
-- Update [the migration inventory](docs/migration/README.md) with the code.
-  Regenerate native calls with `make bindings` when services change.
+- Regenerate native calls with `make bindings` when services change.
   Keep Overview fixed and verify narrow windows and keyboard navigation.
 
 ### Follow an existing change through the app
@@ -91,6 +90,5 @@ synthetic data. Inspect changed visual fixtures before accepting them.
 Follow [native testing](tests/desktop/README.md) on a signed-in macOS
 and Windows desktop, including the required accessibility permissions.
 Record skipped checks separately. Cross builds cannot establish native
-behavior. For storage changes include a backup, a failed migration and
-[rollback](docs/migration/recovery.md). Attach sanitized evidence and
-the exact revision to the review.
+behavior. For storage changes include a backup, a failed migration and rollback.
+Attach sanitized evidence and the exact revision to the review.

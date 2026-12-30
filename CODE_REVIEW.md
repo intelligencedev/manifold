@@ -14,9 +14,9 @@ evidence and its impact.
       application identity and startup. Exclude test drivers and developer tools.
 - [ ] Check that a first-time user can set up a model, save it, reopen and
       complete a chat using only the app. Exercise offline and locked-key cases.
-- [ ] Trace all affected settings, routes, environment reads and app actions in
-      the [migration inventory](docs/migration/README.md). Remove the last
-      caller and verify the replacement before removing a compatibility path.
+- [ ] Trace all affected settings, routes, environment reads and app actions.
+      Remove the last caller and verify the replacement before removing a
+      compatibility path.
 
 ## Design, safety and ownership
 

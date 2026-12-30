@@ -73,7 +73,7 @@ func (doc settingsDocument) validExecution() bool {
 	if doc.Decisions != nil && !validDecisions(*doc.Decisions) {
 		return false
 	}
-	if !validMemoryPreferences(doc.Memory) || !doc.validSpeech() || doc.Chrome != nil && !doc.Chrome.valid() {
+	if !validMemoryPreferences(doc.Memory) || !doc.validSpeech() || !doc.validRealtime() || doc.Chrome != nil && !doc.Chrome.valid() {
 		return false
 	}
 	if doc.Embedding != (embeddingPreferences{}) && !doc.Embedding.valid() {
@@ -88,7 +88,7 @@ func (doc settingsDocument) validExecution() bool {
 	// A pre-onboarding revision must have a reason to exist.
 	return doc.Primary == (verifiedProvider{}) && (doc.Disconnected ||
 		doc.LogLevel != "" || doc.Execution.valid() || doc.Embedding.Endpoint != "" ||
-		doc.Tuning != nil || doc.Ranking != nil || doc.Summary != nil || doc.Runtime != (config.RuntimePreferences{}) || doc.Prompts != nil || doc.Decisions != nil || doc.Memory != nil || doc.Prices != nil || doc.Connections != nil || doc.Speech != nil || doc.Transcription != nil || doc.Chrome != nil)
+		doc.Tuning != nil || doc.Ranking != nil || doc.Summary != nil || doc.Runtime != (config.RuntimePreferences{}) || doc.Prompts != nil || doc.Decisions != nil || doc.Memory != nil || doc.Prices != nil || doc.Connections != nil || doc.Speech != nil || doc.Transcription != nil || doc.Realtime != nil || doc.Chrome != nil)
 }
 
 func (d *desktopSettings) commitExecution(expected uint64, prefs executionPreferences) error {

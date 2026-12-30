@@ -42,6 +42,7 @@ func registerCoreAPIRoutes(mux *http.ServeMux, a *app) {
 	mux.HandleFunc("/api/settings/import", a.importPreferences)
 	mux.HandleFunc("/api/settings/provider/disconnect", a.disconnectPrimary)
 	mux.HandleFunc("/api/settings/embeddings", a.embeddingSettings)
+	mux.HandleFunc("/api/settings/realtime", a.realtimeSettingsHandler)
 	mux.HandleFunc("/api/settings/external-access", a.externalAccessSettingsHandler)
 	mux.HandleFunc("/api/settings/external-access/tokens", a.externalAccessTokensHandler)
 	mux.HandleFunc("/api/settings/external-access/tokens/", a.externalAccessTokenDetailHandler)
@@ -125,6 +126,10 @@ func registerAgentRoutes(mux *http.ServeMux, a *app) {
 	// /stt and /tts directly.
 	mux.HandleFunc("/api/tts/settings", desktopSpeech(a.ttsSettingsHandler()))
 	mux.HandleFunc("/api/stt/models", a.speechModelsHandler)
+	mux.HandleFunc("/api/realtime/adapters", desktopSpeech(a.realtimeAdaptersHandler))
+	mux.HandleFunc("/api/realtime/test", desktopSpeech(a.realtimeTestHandler))
+	mux.HandleFunc("/api/realtime/sessions", desktopSpeech(a.realtimeSessionsHandler))
+	mux.HandleFunc("/api/realtime/sessions/", desktopSpeech(a.realtimeSessionDetailHandler))
 }
 
 func registerMCPRoutes(mux *http.ServeMux, a *app) {

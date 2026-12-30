@@ -52,6 +52,7 @@ func (a *app) close() {
 	a.safariSessions.Close()
 	a.browserChat.Close()
 	a.chatTerminals.shutdown()
+	a.closeRealtime()
 	a.moonshineSTT.close()
 	if a.mcpPool != nil {
 		a.mcpPool.Close()

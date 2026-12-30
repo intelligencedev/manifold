@@ -154,6 +154,8 @@ type Config struct {
 	TTS TTSConfig `yaml:"tts" json:"tts"`
 	// STT configures speech-to-text defaults and endpoint.
 	STT STTConfig `yaml:"stt" json:"stt"`
+	// Realtime configures full-duplex multimodal realtime voice/vision profiles.
+	Realtime RealtimeConfig `yaml:"realtime" json:"realtime"`
 	// AgentRunTimeoutSeconds sets an upper wall-clock bound for a single agent
 	// Run() invocation. 0 or negative disables the global timeout (recommended
 	// for long-running, tool-bounded workflows where per-tool timeouts and

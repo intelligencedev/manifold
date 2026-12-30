@@ -26,6 +26,7 @@ import (
 	"manifold/internal/projects"
 	"manifold/internal/providerauth"
 	ragservice "manifold/internal/rag/service"
+	"manifold/internal/realtime"
 	"manifold/internal/signals"
 	"manifold/internal/tools"
 	agenttools "manifold/internal/tools/agents"
@@ -68,6 +69,9 @@ type app struct {
 	summaryInstructions    atomic.Pointer[string]
 	ttsOverride            atomic.Pointer[config.TTSConfig]
 	sttOverride            atomic.Pointer[config.STTConfig]
+	realtimeOverride       atomic.Pointer[config.RealtimeConfig]
+	realtimeMu             sync.Mutex
+	realtimeMgr            *realtime.Manager
 	decisionsOverride      atomic.Pointer[config.DecisionsConfig]
 	cfg                    *config.Config
 	primaryCredentialStore PrimaryCredentialStore

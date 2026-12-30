@@ -1713,6 +1713,16 @@
       </div>
 
       <div
+        v-if="activeSection === 'realtime' && appHost === 'desktop'"
+        class="space-y-8"
+      >
+        <RealtimeSettingsPanel
+          :secrets="namedSecrets"
+          @saved="executionSaved"
+        />
+      </div>
+
+      <div
         v-if="activeSection === 'computerUse' && appHost === 'desktop'"
         class="space-y-8"
       >
@@ -1804,6 +1814,7 @@ import ChromePreferences from "@/components/settings/ChromePreferences.vue";
 import ChromeConnection from "@/components/settings/ChromeConnection.vue";
 import BrowserSettingsPanel from "@/components/settings/BrowserSettingsPanel.vue";
 import ComputerUseSettingsPanel from "@/components/settings/ComputerUseSettingsPanel.vue";
+import RealtimeSettingsPanel from "@/components/settings/RealtimeSettingsPanel.vue";
 import MemorySettingsPanel from "@/components/settings/MemorySettingsPanel.vue";
 import ProviderEndpointFields from "@/components/settings/ProviderEndpointFields.vue";
 import EmbeddingSettings from "@/components/settings/EmbeddingSettings.vue";
@@ -2166,6 +2177,7 @@ type SectionKey =
   | "runtime"
   | "browser"
   | "computerUse"
+  | "realtime"
   | "decisions"
   | "integrations"
   | "mcp"
@@ -2180,6 +2192,9 @@ const sections: { key: SectionKey; label: string }[] = [
       ]
     : []),
   { key: "llm", label: "Models" },
+  ...(appHost === "desktop"
+    ? [{ key: "realtime" as const, label: "Realtime" }]
+    : []),
   { key: "secrets", label: "Secrets" },
   { key: "memory", label: "Memory" },
   { key: "summarization", label: "Summarization" },
@@ -2360,7 +2375,7 @@ const readsSettings = computed(
 const usesSettingsForm = computed(
   () =>
     readsSettings.value &&
-    !(appHost === "desktop" && ["general", "llm"].includes(activeSection.value)),
+    !(appHost === "desktop" && ["general", "llm", "realtime"].includes(activeSection.value)),
 );
 const settingsBody = ref<HTMLElement>();
 watch(activeSection, (section, previous) => {
@@ -2371,6 +2386,7 @@ watch(activeSection, (section, previous) => {
     section !== previous &&
     (section === "memory" ||
       section === "secrets" ||
+      section === "realtime" ||
       section === "summarization" || section === "llm" || section === "embeddings")
   ) {
     void loadNamedSecrets();
@@ -2398,6 +2414,7 @@ const sectionDescriptions: Record<SectionKey, string> = {
   databases: "Primary, search, vector, and graph database connection settings.",
   runtime: "Harness, tokenization, evaluation, and agent-runtime controls.",
   computerUse: "Manage desktop control, macOS permissions and screen capture.",
+  realtime: "Configure full-duplex multimodal realtime models (llama.cpp-omni / MiniCPM-o, OpenAI Realtime, OpenRouter, Gemini Live).",
   browser: "Manage Chrome, isolated browsing and Safari for your chats.",
   decisions: "Default endpoint, model and API key for decision requests.",
   integrations: "Messaging and speech configuration.",
@@ -2414,6 +2431,7 @@ const sectionTerms: Partial<Record<SectionKey, string>> = {
   llm: "connection api key endpoint openai anthropic google context window limit tokens",
   browser: "sites permissions extension",
   integrations: "voice audio microphone transcription speakers",
+  realtime: "duplex voice multimodal minicpm omni llama.cpp openai openrouter gemini live websocket",
   timeouts: "permissions sandbox command terminal parallel tools steps limits",
 };
 const matchingSections = computed(() => {
@@ -2425,7 +2443,7 @@ const matchingSections = computed(() => {
 });
 const sectionGroups: { label: string; keys: SectionKey[] }[] = [
   { label: "Application", keys: ["general", "workspace", "secrets"] },
-  { label: "Models and memory", keys: ["llm", "memory", "prompts", "summarization", "lexminify", "embeddings", "decisions"] },
+  { label: "Models and memory", keys: ["llm", "realtime", "memory", "prompts", "summarization", "lexminify", "embeddings", "decisions"] },
   { label: "Connections", keys: ["browser", "computerUse", "web", "integrations", "mcp", "externalAccess"] },
   { label: "System", keys: ["runtime", "timeouts", "diagnostics", "observability", "databases"] },
 ];

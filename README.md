@@ -13,6 +13,7 @@ inspect tool requests, approve actions and follow a run through to its result.
 | Goal | Where to go |
 | --- | --- |
 | Connect a provider or change models | **Settings → Models** |
+| Configure full-duplex multimodal voice | **Settings → Realtime**, then **Realtime** |
 | Give a chat a workspace | **Projects**, then **Chat** |
 | Assign a task to a agent or team | **Agents** |
 | Build and validate a workflow | **Flow** |

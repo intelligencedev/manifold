@@ -34,6 +34,49 @@ Use **Overview** to find the run and **Settings → Diagnostics** to check
 whether history is available. Choose **Preview report** and review the
 contents before **Save report…**. You decide whether to share the file.
 
+## Realtime voice & full-duplex multimodal models
+
+Open **Realtime** for live voice conversations. Manifold supports two modes:
+
+- **Cascaded (STT + Agent + TTS)** — Records locally with VAD, transcribes with
+  Moonshine or a configured STT endpoint, runs your selected Agent/Team (works
+  with every chat provider, including Anthropic Claude), and speaks replies
+  through your configured TTS endpoint.
+- **Native Full-Duplex Multimodal** — Streams continuous audio (and optional
+  camera frames) directly to a native full-duplex WebSocket model through
+  Manifold's authenticated desktop bridge. Supported protocol adapters:
+  - **`llama.cpp-omni` (`comni`)** — local or LAN `/backend` WebSocket servers
+    such as `openbmb/MiniCPM-o-5_5` (`ws://<host>:19095/backend`).
+  - **OpenAI Realtime** — `wss://api.openai.com/v1/realtime` (uses a named
+    secret from **Settings → Secrets**).
+  - **OpenRouter Realtime (Alpha)** — `wss://openrouter.ai/api/alpha/realtime`.
+  - **Google Gemini Live** — `BidiGenerateContent` WebSocket via `x-goog-api-key`.
+
+### Configure a full-duplex profile
+
+1. Open **Settings → Realtime** (under *Models and memory*).
+2. Click a preset button (for example **`+ MiniCPM-o (llama.cpp-omni)`**).
+3. Enter your **WebSocket endpoint** (e.g., `ws://<host>:19095/backend`) and,
+   for cloud providers, select an **API key secret** from **Settings → Secrets**.
+4. Review or customize the full-duplex parameters:
+   - **Full-duplex system prompt** — dedicated spoken instructions owned by the
+     profile.
+   - **Duplex mode** (`full_duplex` / `half_duplex`), **Input modality**
+     (`audio` or `audio_video`), **Audio chunk cadence (ms)**, **Sample rates**,
+     and **Model load / init timeout (s)**.
+   - **Use TTS**, **Generate audio**, **Function-calling duplex (`fc_duplex`)**,
+     **Non-spoken budgets** (for `llama.cpp-omni`), and **Save spoken transcript
+     to Chat**.
+   - **Allowlisted Manifold tools** — optional comma-separated tool names
+     exposed when `fc_duplex` is enabled (leave blank for speech-only).
+5. Click **Test connection** to verify reachability, optionally set **Default
+   mode** to **Native Full-Duplex Multimodal**, and click **Save Realtime
+   Settings** (applies on the next call without restarting).
+6. Open **Realtime**, select your profile under **Engine**, optionally open
+   **Model setup** to adjust parameters for that session, and click **Start
+   conversation**. Only one native full-duplex session runs at a time;
+   headphones are recommended to avoid acoustic feedback.
+
 ## Leave and return
 
 If prompted when closing the window, **Hide Manifold** stops microphone

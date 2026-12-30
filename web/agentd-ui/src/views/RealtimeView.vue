@@ -20,6 +20,14 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <AppButton
+            v-if="realtime.isNativeMode.value"
+            size="sm"
+            :pressed="modelParamsOpen"
+            :aria-expanded="modelParamsOpen"
+            @click="modelParamsOpen = !modelParamsOpen"
+            >Model setup</AppButton
+          >
+          <AppButton
             size="sm"
             :pressed="audioOpen"
             :aria-expanded="audioOpen"
@@ -38,7 +46,7 @@
 
       <section
         aria-label="Voice session"
-        class="grid shrink-0 gap-3 px-1 sm:grid-cols-2"
+        class="grid shrink-0 gap-3 px-1 sm:grid-cols-3"
       >
         <div class="flex min-w-0 flex-col gap-1.5">
           <label
@@ -93,6 +101,61 @@
         </div>
 
         <div class="flex min-w-0 flex-col gap-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <label
+              for="realtime-engine"
+              class="text-xs font-medium text-subtle-foreground"
+            >
+              Engine
+            </label>
+            <RouterLink
+              :to="{ name: 'settings', query: { section: 'realtime' } }"
+              class="text-[11px] font-medium text-accent hover:underline"
+            >
+              Configure…
+            </RouterLink>
+          </div>
+          <div class="relative min-w-0">
+            <select
+              id="realtime-engine"
+              class="realtime-select halo-focus h-9 w-full min-w-0 appearance-none truncate rounded-md border border-border bg-input pl-3 pr-8 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+              :value="realtime.selectedEngine.value"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+              @change="selectEngine"
+            >
+              <option value="cascaded">Cascaded (STT + Agent + TTS)</option>
+              <optgroup
+                v-if="realtime.nativeProfiles.value.length"
+                label="Full-duplex multimodal"
+              >
+                <option
+                  v-for="profile in realtime.nativeProfiles.value"
+                  :key="profile.id"
+                  :value="`profile:${profile.id}`"
+                >
+                  {{ profile.name }}
+                </option>
+              </optgroup>
+            </select>
+            <svg
+              class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle-foreground"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 6.5 8 9.5 11 6.5" />
+            </svg>
+          </div>
+        </div>
+
+        <div
+          v-if="!realtime.isNativeMode.value"
+          class="flex min-w-0 flex-col gap-1.5"
+        >
           <label
             for="realtime-responder"
             class="text-xs font-medium text-subtle-foreground"
@@ -161,6 +224,197 @@
           <p v-if="realtime.responderError.value" class="text-xs text-danger">
             {{ realtime.responderError.value }}
           </p>
+        </div>
+
+        <div
+          v-else
+          class="flex min-w-0 flex-col gap-1.5"
+        >
+          <span class="text-xs font-medium text-subtle-foreground">
+            Active profile
+          </span>
+          <div
+            class="flex h-9 items-center justify-between gap-2 rounded-md border border-border bg-surface-muted/40 px-3 text-xs text-foreground"
+          >
+            <span class="truncate font-mono">
+              {{ realtime.nativeProfile.value?.endpoint }}
+            </span>
+            <span class="shrink-0 rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-accent">
+              {{ realtime.sessionParams.value.duplexMode === "half_duplex" ? "Half duplex" : "Full duplex" }}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section
+        v-if="realtime.isNativeMode.value"
+        v-show="modelParamsOpen"
+        class="halo-surface space-y-3 px-3.5 py-3"
+        aria-label="Full-duplex model parameters"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-xs font-semibold uppercase tracking-wide text-foreground">
+              Model parameters ({{ realtime.nativeProfile.value?.name }})
+            </h2>
+            <p class="text-xs text-muted-foreground">
+              Edit parameters before starting a session. Apply for this session or save back to the profile.
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span
+              v-if="realtime.nativeSaveMessage.value"
+              class="text-xs text-success"
+            >{{ realtime.nativeSaveMessage.value }}</span>
+            <AppButton
+              size="xs"
+              variant="neutral"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+              @click="realtime.resetSessionParams"
+            >
+              Reset
+            </AppButton>
+            <AppButton
+              size="xs"
+              variant="accent"
+              :loading="realtime.nativeSavingProfile.value"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+              @click="realtime.saveSessionParamsToProfile"
+            >
+              Save to profile
+            </AppButton>
+          </div>
+        </div>
+
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div class="space-y-1">
+            <label for="rt-live-duplex" class="text-[11px] font-medium text-subtle-foreground">Duplex mode</label>
+            <select
+              id="rt-live-duplex"
+              v-model="realtime.sessionParams.value.duplexMode"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+              class="realtime-select h-8 w-full rounded-md border border-border bg-input px-2.5 text-xs text-foreground"
+            >
+              <option value="full_duplex">Full duplex</option>
+              <option value="half_duplex">Half duplex</option>
+            </select>
+          </div>
+
+          <div class="space-y-1">
+            <label for="rt-live-input-mode" class="text-[11px] font-medium text-subtle-foreground">Input modality</label>
+            <select
+              id="rt-live-input-mode"
+              v-model="realtime.sessionParams.value.inputMode"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+              class="realtime-select h-8 w-full rounded-md border border-border bg-input px-2.5 text-xs text-foreground"
+            >
+              <option value="audio">Audio only</option>
+              <option value="audio_video">Audio + Camera video</option>
+            </select>
+          </div>
+
+          <div class="space-y-1">
+            <label for="rt-live-chunk" class="text-[11px] font-medium text-subtle-foreground">Chunk cadence (ms)</label>
+            <input
+              id="rt-live-chunk"
+              v-model.number="realtime.sessionParams.value.chunkMs"
+              type="number"
+              min="100"
+              max="2000"
+              step="50"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+              class="h-8 w-full rounded-md border border-border bg-input px-2.5 text-xs text-foreground"
+            />
+          </div>
+
+          <div
+            v-if="realtime.nativeAdapter.value?.capabilities.supportsVoiceField"
+            class="space-y-1"
+          >
+            <label for="rt-live-voice" class="text-[11px] font-medium text-subtle-foreground">Voice</label>
+            <input
+              id="rt-live-voice"
+              v-model="realtime.sessionParams.value.voice"
+              type="text"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+              class="h-8 w-full rounded-md border border-border bg-input px-2.5 text-xs text-foreground"
+            />
+          </div>
+
+          <template v-if="realtime.nativeAdapter.value?.capabilities.supportsBudgets">
+            <div class="space-y-1">
+              <label for="rt-live-b-listen" class="text-[11px] font-medium text-subtle-foreground">Budgets (listening)</label>
+              <input
+                id="rt-live-b-listen"
+                :value="(realtime.sessionParams.value.nonSpokenBudgetsWhileListening || [8]).join(', ')"
+                type="text"
+                :disabled="realtime.callActive.value || realtime.connecting.value"
+                class="h-8 w-full rounded-md border border-border bg-input px-2.5 font-mono text-xs text-foreground"
+                @change="updateListeningBudgets"
+              />
+            </div>
+
+            <div class="space-y-1">
+              <label for="rt-live-b-speak" class="text-[11px] font-medium text-subtle-foreground">Budgets (speaking)</label>
+              <input
+                id="rt-live-b-speak"
+                :value="(realtime.sessionParams.value.nonSpokenBudgetsWhileSpeaking || [8]).join(', ')"
+                type="text"
+                :disabled="realtime.callActive.value || realtime.connecting.value"
+                class="h-8 w-full rounded-md border border-border bg-input px-2.5 font-mono text-xs text-foreground"
+                @change="updateSpeakingBudgets"
+              />
+            </div>
+          </template>
+        </div>
+
+        <div class="space-y-1">
+          <label for="rt-live-prompt" class="text-[11px] font-medium text-subtle-foreground">
+            Full-duplex system prompt
+          </label>
+          <textarea
+            id="rt-live-prompt"
+            v-model="realtime.sessionParams.value.systemPrompt"
+            rows="2"
+            :disabled="realtime.callActive.value || realtime.connecting.value"
+            class="w-full rounded-md border border-border bg-input px-2.5 py-1.5 text-xs text-foreground"
+          ></textarea>
+        </div>
+
+        <div class="flex flex-wrap gap-4 text-xs text-foreground">
+          <label class="flex items-center gap-1.5">
+            <input
+              v-model="realtime.sessionParams.value.useTts"
+              type="checkbox"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+            />
+            Use TTS
+          </label>
+          <label class="flex items-center gap-1.5">
+            <input
+              v-model="realtime.sessionParams.value.generateAudio"
+              type="checkbox"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+            />
+            Generate audio
+          </label>
+          <label class="flex items-center gap-1.5">
+            <input
+              v-model="realtime.sessionParams.value.fcDuplex"
+              type="checkbox"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+            />
+            Function-calling duplex
+          </label>
+          <label class="flex items-center gap-1.5">
+            <input
+              :checked="realtime.sessionParams.value.persistTranscript !== false"
+              type="checkbox"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+              @change="realtime.sessionParams.value.persistTranscript = ($event.target as HTMLInputElement).checked"
+            />
+            Save transcript to Chat
+          </label>
         </div>
       </section>
 
@@ -402,6 +656,18 @@
               </AppButton>
               <AppButton
                 v-if="
+                  realtime.isNativeMode.value &&
+                  realtime.sessionParams.value.inputMode === 'audio_video'
+                "
+                :variant="realtime.cameraEnabled.value ? 'accent' : 'neutral'"
+                size="md"
+                :pressed="realtime.cameraEnabled.value"
+                @click="realtime.toggleCamera"
+              >
+                {{ realtime.cameraEnabled.value ? "Camera on" : "Camera off" }}
+              </AppButton>
+              <AppButton
+                v-if="
                   realtime.phase.value === 'thinking' ||
                   realtime.phase.value === 'assistant-speaking'
                 "
@@ -565,9 +831,7 @@
           </div>
 
           <div class="flex items-center gap-3">
-            <span class="text-subtle-foreground"
-              >Moonshine STT · Supertonic TTS</span
-            >
+            <span class="text-subtle-foreground">{{ backendSummaryLabel }}</span>
             <AppButton
               variant="ghost"
               size="xs"
@@ -621,6 +885,7 @@ import type { NoiseSuppressionMode } from "@/lib/realtime/settings";
 
 const realtime = useRealtimeConversation();
 const audioOpen = ref(true);
+const modelParamsOpen = ref(false);
 const transcriptOpen = ref(true);
 const detailsOpen = ref(false);
 const turns = ref<HTMLOListElement>();
@@ -740,9 +1005,45 @@ const denoiserLabel = computed(() => {
   }
 });
 
+const backendSummaryLabel = computed(() => {
+  if (realtime.isNativeMode.value && realtime.nativeProfile.value) {
+    const adapter =
+      realtime.nativeAdapter.value?.displayName ||
+      realtime.nativeProfile.value.adapter;
+    return `${realtime.nativeProfile.value.name} · ${adapter}`;
+  }
+  return "Moonshine STT · Supertonic TTS";
+});
+
 function selectConversation(event: Event) {
   const target = event.target as HTMLSelectElement;
   realtime.selectConversation(target.value);
+}
+
+function selectEngine(event: Event) {
+  const target = event.target as HTMLSelectElement;
+  realtime.selectEngine(target.value);
+  if (target.value.startsWith("profile:")) {
+    modelParamsOpen.value = true;
+  }
+}
+
+function parseBudgetInput(raw: string): number[] {
+  const nums = raw
+    .split(",")
+    .map((s) => Number.parseInt(s.trim(), 10))
+    .filter((n) => Number.isFinite(n) && n >= 0 && n <= 1024);
+  return nums.length > 0 ? nums : [8];
+}
+
+function updateListeningBudgets(event: Event) {
+  realtime.sessionParams.value.nonSpokenBudgetsWhileListening =
+    parseBudgetInput((event.target as HTMLInputElement).value);
+}
+
+function updateSpeakingBudgets(event: Event) {
+  realtime.sessionParams.value.nonSpokenBudgetsWhileSpeaking =
+    parseBudgetInput((event.target as HTMLInputElement).value);
 }
 
 function selectResponder(event: Event) {

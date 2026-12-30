@@ -37,6 +37,30 @@ import {
   openAuthorizedMicrophoneStream,
   watchMicrophoneVisibility,
 } from "@/lib/nativeMicrophone";
+import {
+  closeRealtimeSession,
+  fetchRealtimeSettings,
+  interruptRealtimeSession,
+  saveRealtimeSettings,
+  sendRealtimeInput,
+  startRealtimeSession,
+  streamRealtimeEvents,
+  type RealtimeAdapterDescriptor,
+  type RealtimeConfig,
+  type RealtimeDuplexMode,
+  type RealtimeInputChunk,
+  type RealtimeInputMode,
+  type RealtimeProfile,
+  type RealtimeSessionInfo,
+  type RealtimeSessionOverrides,
+  type RealtimeStreamEvent,
+} from "@/api/realtimeNative";
+import {
+  CameraFrameSampler,
+  encodeAudioChunk,
+  NativeAudioPlayer,
+  type NativeAudioEncoding,
+} from "@/lib/realtime/nativeAudio";
 import { useProjectsStore } from "@/stores/projects";
 import { useChatStore } from "@/stores/chat";
 import { useTtsStore } from "@/stores/tts";
@@ -45,6 +69,7 @@ import type { ChatInputRequest, ChatMessage } from "@/types/chat";
 export type RealtimePhase =
   | "idle"
   | "connecting"
+  | "loading-model"
   | "calibrating"
   | "listening"
   | "muted"
@@ -112,6 +137,48 @@ export function useRealtimeConversation() {
   const responderUpdating = ref(false);
   const responderError = ref("");
 
+  // Native full-duplex multimodal state.
+  const realtimeRevision = ref(0);
+  const realtimeAdapters = ref<RealtimeAdapterDescriptor[]>([]);
+  const realtimeConfig = ref<RealtimeConfig>({
+    mode: "cascaded",
+    activeProfileId: "",
+    profiles: [],
+  });
+  const selectedEngine = ref("cascaded");
+  const nativeLoadingModel = ref(false);
+  const nativeAssistantSpeaking = ref(false);
+  const nativeSavingProfile = ref(false);
+  const nativeSaveMessage = ref("");
+  const cameraEnabled = ref(false);
+  const cameraError = ref("");
+  const nativeLiveTurns = ref<ChatMessage[]>([]);
+  const sessionParams = ref<RealtimeSessionOverrides>({
+    duplexMode: "full_duplex",
+    inputMode: "audio",
+    useTts: true,
+    generateAudio: true,
+    fcDuplex: true,
+    systemPrompt: "",
+    chunkMs: 1000,
+    initTimeoutSeconds: 120,
+    persistTranscript: true,
+    nonSpokenBudgetsWhileListening: [8],
+    nonSpokenBudgetsWhileSpeaking: [8],
+  });
+
+  let nativeSession: RealtimeSessionInfo | null = null;
+  let nativeStreamAbort: AbortController | null = null;
+  let nativePlayer: NativeAudioPlayer | null = null;
+  let nativeChunkFrames: Float32Array[] = [];
+  let nativeChunkSamples = 0;
+  let nativeChunkIndex = 0;
+  let nativePendingQueue: RealtimeInputChunk[] = [];
+  let nativeSending = false;
+  let nativeAssistantTurnId: string | null = null;
+  let nativeUserTurnId: string | null = null;
+  const cameraSampler = new CameraFrameSampler();
+
   let mediaStream: MediaStream | null = null;
   let audioContext: AudioContext | null = null;
   let sourceNode: MediaStreamAudioSourceNode | null = null;
@@ -146,19 +213,35 @@ export function useRealtimeConversation() {
   const activeSession = computed(() => chat.activeSession);
   const sessions = computed(() => chat.sessions);
   const messages = computed(() => chat.activeMessages);
-  const recentMessages = computed(() =>
-    messages.value
-      .filter(
-        (message) => message.role === "user" || message.role === "assistant",
-      )
-      .slice(-6),
-  );
+  const recentMessages = computed(() => {
+    const base = messages.value.filter(
+      (message) => message.role === "user" || message.role === "assistant",
+    );
+    const merged = isNativeMode.value && nativeLiveTurns.value.length > 0
+      ? [...base, ...nativeLiveTurns.value]
+      : base;
+    return merged.slice(-6);
+  });
   const latestAssistant = computed(() =>
     findLatestMessage(messages.value, "assistant"),
   );
   const assistantSpeaking = computed(() =>
-    tts.isSpeakingForSession(activeSessionId.value),
+    isNativeMode.value
+      ? nativeAssistantSpeaking.value
+      : tts.isSpeakingForSession(activeSessionId.value),
   );
+  const nativeProfiles = computed(() => realtimeConfig.value.profiles || []);
+  const nativeProfile = computed<RealtimeProfile | null>(() => {
+    if (!selectedEngine.value.startsWith("profile:")) return null;
+    const id = selectedEngine.value.slice("profile:".length);
+    return nativeProfiles.value.find((p) => p.id === id) || null;
+  });
+  const nativeAdapter = computed<RealtimeAdapterDescriptor | null>(() => {
+    const prof = nativeProfile.value;
+    if (!prof) return null;
+    return realtimeAdapters.value.find((a) => a.id === prof.adapter) || null;
+  });
+  const isNativeMode = computed(() => Boolean(nativeProfile.value));
   const supported =
     typeof window !== "undefined" &&
     Boolean(navigator.mediaDevices?.getUserMedia) &&
@@ -222,6 +305,7 @@ export function useRealtimeConversation() {
 
   const phase: ComputedRef<RealtimePhase> = computed(() => {
     if (error.value) return "error";
+    if (nativeLoadingModel.value) return "loading-model";
     if (connecting.value) return "connecting";
     if (!callActive.value) return "idle";
     if (muted.value) return "muted";
@@ -235,8 +319,12 @@ export function useRealtimeConversation() {
 
   const statusLabel = computed(() => {
     switch (phase.value) {
+      case "loading-model":
+        return "Loading realtime model";
       case "connecting":
-        return "Preparing local voice models";
+        return isNativeMode.value
+          ? "Connecting to realtime server"
+          : "Preparing local voice models";
       case "listening":
         return "Listening";
       case "calibrating":
@@ -252,7 +340,9 @@ export function useRealtimeConversation() {
           ? "Preparing speech"
           : "Manifold is thinking";
       case "assistant-speaking":
-        return "Manifold is speaking";
+        return isNativeMode.value
+          ? `${nativeProfile.value?.name || "Model"} is speaking`
+          : "Manifold is speaking";
       case "error":
         return "Realtime unavailable";
       default:
@@ -265,10 +355,19 @@ export function useRealtimeConversation() {
     if (!supported) {
       return "This browser does not expose the microphone APIs required for realtime mode.";
     }
+    if (phase.value === "loading-model") {
+      return `Initializing ${nativeProfile.value?.name || "the full-duplex model"}. First load can take up to ${sessionParams.value.initTimeoutSeconds || 120}s.`;
+    }
     if (!callActive.value) {
+      if (isNativeMode.value && nativeProfile.value) {
+        return `Full-duplex multimodal session via ${nativeProfile.value.name} (${nativeAdapter.value?.displayName || nativeProfile.value.adapter}).`;
+      }
       return "A private, local voice session using Moonshine STT and Supertonic TTS.";
     }
     if (phase.value === "listening") {
+      if (isNativeMode.value) {
+        return "Microphone is live in full duplex. Speak naturally or interrupt at any time; headphones are recommended to minimize echo.";
+      }
       return "Speak naturally. Empty noise won't cut Manifold off; real speech takes the next turn after the current sentence.";
     }
     if (phase.value === "calibrating") {
@@ -278,10 +377,159 @@ export function useRealtimeConversation() {
       return "Your turn will be sent automatically when you pause.";
     }
     if (phase.value === "assistant-speaking") {
+      if (isNativeMode.value) {
+        return "Full-duplex audio is active. Speak anytime to barge in, or click Interrupt to stop playback.";
+      }
       return "Listening while Manifold speaks. Confirmed speech finishes the current sentence, then pivots.";
     }
     return "WebGPU is preferred automatically, with CPU fallback when required.";
   });
+
+  function syncSessionParamsFromProfile(profile: RealtimeProfile | null) {
+    if (!profile) return;
+    sessionParams.value = {
+      duplexMode: profile.duplexMode || "full_duplex",
+      inputMode: profile.inputMode || "audio",
+      useTts: profile.useTts,
+      generateAudio: profile.generateAudio,
+      fcDuplex: profile.fcDuplex,
+      systemPrompt: profile.systemPrompt || "",
+      model: profile.model || "",
+      voice: profile.voice || "",
+      chunkMs: profile.chunkMs || nativeAdapter.value?.defaultChunkMs || 1000,
+      initTimeoutSeconds:
+        profile.initTimeoutSeconds ||
+        nativeAdapter.value?.defaultInitTimeoutSeconds ||
+        120,
+      persistTranscript: profile.persistTranscript !== false,
+      nonSpokenBudgetsWhileListening: profile.nonSpokenBudgetsWhileListening
+        ?.length
+        ? [...profile.nonSpokenBudgetsWhileListening]
+        : [8],
+      nonSpokenBudgetsWhileSpeaking: profile.nonSpokenBudgetsWhileSpeaking
+        ?.length
+        ? [...profile.nonSpokenBudgetsWhileSpeaking]
+        : [8],
+    };
+    nativeSaveMessage.value = "";
+  }
+
+  async function refreshRealtimeSettings() {
+    try {
+      const res = await fetchRealtimeSettings();
+      realtimeRevision.value = res.revision;
+      realtimeAdapters.value = res.adapters || [];
+      realtimeConfig.value = {
+        mode: res.config?.mode === "native" ? "native" : "cascaded",
+        activeProfileId: res.config?.activeProfileId || "",
+        profiles: res.config?.profiles || [],
+      };
+      if (
+        !callActive.value &&
+        !connecting.value &&
+        realtimeConfig.value.mode === "native" &&
+        realtimeConfig.value.activeProfileId &&
+        realtimeConfig.value.profiles.some(
+          (p) => p.id === realtimeConfig.value.activeProfileId,
+        )
+      ) {
+        selectedEngine.value = `profile:${realtimeConfig.value.activeProfileId}`;
+      }
+      syncSessionParamsFromProfile(nativeProfile.value);
+    } catch {
+      // Realtime settings endpoint may be absent in browser-only test environments.
+    }
+  }
+
+  function selectEngine(engine: string) {
+    if (callActive.value || connecting.value) return;
+    error.value = "";
+    selectedEngine.value = engine || "cascaded";
+    syncSessionParamsFromProfile(nativeProfile.value);
+  }
+
+  function resetSessionParams() {
+    syncSessionParamsFromProfile(nativeProfile.value);
+  }
+
+  async function saveSessionParamsToProfile() {
+    const prof = nativeProfile.value;
+    if (!prof || nativeSavingProfile.value) return;
+    nativeSavingProfile.value = true;
+    nativeSaveMessage.value = "";
+    try {
+      const nextProfiles = realtimeConfig.value.profiles.map((item) => {
+        if (item.id !== prof.id) return item;
+        return {
+          ...item,
+          duplexMode: (sessionParams.value.duplexMode ||
+            item.duplexMode ||
+            "full_duplex") as RealtimeDuplexMode,
+          inputMode: (sessionParams.value.inputMode ||
+            item.inputMode ||
+            "audio") as RealtimeInputMode,
+          useTts:
+            sessionParams.value.useTts !== undefined
+              ? sessionParams.value.useTts
+              : item.useTts,
+          generateAudio:
+            sessionParams.value.generateAudio !== undefined
+              ? sessionParams.value.generateAudio
+              : item.generateAudio,
+          fcDuplex:
+            sessionParams.value.fcDuplex !== undefined
+              ? sessionParams.value.fcDuplex
+              : item.fcDuplex,
+          systemPrompt: sessionParams.value.systemPrompt ?? item.systemPrompt,
+          model: sessionParams.value.model ?? item.model,
+          voice: sessionParams.value.voice ?? item.voice,
+          chunkMs: sessionParams.value.chunkMs || item.chunkMs,
+          initTimeoutSeconds:
+            sessionParams.value.initTimeoutSeconds || item.initTimeoutSeconds,
+          persistTranscript:
+            sessionParams.value.persistTranscript !== false,
+          nonSpokenBudgetsWhileListening:
+            sessionParams.value.nonSpokenBudgetsWhileListening,
+          nonSpokenBudgetsWhileSpeaking:
+            sessionParams.value.nonSpokenBudgetsWhileSpeaking,
+        };
+      });
+      const res = await saveRealtimeSettings(realtimeRevision.value, {
+        ...realtimeConfig.value,
+        profiles: nextProfiles,
+      });
+      realtimeRevision.value = res.revision;
+      realtimeConfig.value = res.config;
+      syncSessionParamsFromProfile(nativeProfile.value);
+      nativeSaveMessage.value = "Saved to profile";
+    } catch (saveErr) {
+      nativeSaveMessage.value = messageForError(
+        saveErr,
+        "Could not save profile.",
+      );
+    } finally {
+      nativeSavingProfile.value = false;
+    }
+  }
+
+  async function toggleCamera() {
+    cameraError.value = "";
+    if (cameraEnabled.value) {
+      cameraSampler.stop();
+      cameraEnabled.value = false;
+      return;
+    }
+    try {
+      await cameraSampler.start();
+      cameraEnabled.value = true;
+    } catch (camErr) {
+      cameraError.value = messageForError(
+        camErr,
+        "Could not access the camera.",
+      );
+      cameraEnabled.value = false;
+    }
+  }
 
   onMounted(async () => {
     navigator.mediaDevices?.addEventListener?.(
@@ -289,6 +537,7 @@ export function useRealtimeConversation() {
       refreshAudioInputs,
     );
     void refreshResponders();
+    void refreshRealtimeSettings();
     await refreshAudioInputs();
     try {
       await chat.init();
@@ -335,6 +584,11 @@ export function useRealtimeConversation() {
       const sessionId = activeSessionId.value;
       if (!sessionId) throw new Error("No conversation is available.");
 
+      if (isNativeMode.value && nativeProfile.value) {
+        await startNativeCall(generation, sessionId, nativeProfile.value);
+        return;
+      }
+
       ttsWasEnabled = tts.isEnabledForSession(sessionId);
       realtimeSessionId = sessionId;
       tts.setRealtimeSession(sessionId, true);
@@ -366,6 +620,291 @@ export function useRealtimeConversation() {
     }
   }
 
+  async function startNativeCall(
+    generation: number,
+    chatSessionId: string,
+    profile: RealtimeProfile,
+  ) {
+    realtimeSessionId = chatSessionId;
+    nativeLiveTurns.value = [];
+    nativeAssistantTurnId = null;
+    nativeUserTurnId = null;
+    nativeChunkFrames = [];
+    nativeChunkSamples = 0;
+    nativeChunkIndex = 0;
+    nativePendingQueue = [];
+    nativeSending = false;
+    nativeLoadingModel.value = true;
+
+    await openMicrophone(generation);
+    if (generation !== callGeneration) return;
+    if (audioContext) {
+      nativePlayer = new NativeAudioPlayer({
+        onStateChange: (speaking, level) => {
+          nativeAssistantSpeaking.value = speaking;
+          if (speaking) {
+            audioLevel.value = Math.max(audioLevel.value * 0.5, level);
+          }
+        },
+      });
+      await nativePlayer.init(audioContext);
+    }
+    if (generation !== callGeneration) return;
+
+    if (sessionParams.value.inputMode === "audio_video" && cameraEnabled.value) {
+      try {
+        await cameraSampler.start();
+      } catch (camErr) {
+        cameraError.value = messageForError(
+          camErr,
+          "Could not access camera; continuing with audio only.",
+        );
+        cameraEnabled.value = false;
+      }
+    }
+
+    const overrides: RealtimeSessionOverrides = {
+      duplexMode: sessionParams.value.duplexMode,
+      inputMode: sessionParams.value.inputMode,
+      useTts: sessionParams.value.useTts,
+      generateAudio: sessionParams.value.generateAudio,
+      fcDuplex: sessionParams.value.fcDuplex,
+      systemPrompt: sessionParams.value.systemPrompt,
+      model: sessionParams.value.model || undefined,
+      voice: sessionParams.value.voice || undefined,
+      chunkMs: sessionParams.value.chunkMs,
+      initTimeoutSeconds: sessionParams.value.initTimeoutSeconds,
+      persistTranscript: sessionParams.value.persistTranscript,
+      nonSpokenBudgetsWhileListening: nativeAdapter.value?.capabilities
+        .supportsBudgets
+        ? sessionParams.value.nonSpokenBudgetsWhileListening
+        : undefined,
+      nonSpokenBudgetsWhileSpeaking: nativeAdapter.value?.capabilities
+        .supportsBudgets
+        ? sessionParams.value.nonSpokenBudgetsWhileSpeaking
+        : undefined,
+    };
+
+    const info = await startRealtimeSession({
+      chatSessionId,
+      profileId: profile.id,
+      overrides,
+    });
+    if (generation !== callGeneration) {
+      void closeRealtimeSession(info.sessionId).catch(() => undefined);
+      return;
+    }
+    nativeSession = info;
+    callActive.value = true;
+    connecting.value = false;
+
+    const abort = new AbortController();
+    nativeStreamAbort = abort;
+    void runNativeEventLoop(info, generation, abort.signal);
+  }
+
+  async function runNativeEventLoop(
+    info: RealtimeSessionInfo,
+    generation: number,
+    signal: AbortSignal,
+  ) {
+    try {
+      await streamRealtimeEvents(
+        info.sessionId,
+        (ev) => handleNativeEvent(ev, info, generation),
+        signal,
+      );
+    } catch (streamErr) {
+      if (
+        generation === callGeneration &&
+        callActive.value &&
+        !signal.aborted
+      ) {
+        error.value = messageForError(
+          streamErr,
+          "Realtime event stream disconnected.",
+        );
+      }
+    } finally {
+      if (generation === callGeneration && callActive.value) {
+        await endCall({ cancelResponse: false });
+      }
+    }
+  }
+
+  function handleNativeEvent(
+    ev: RealtimeStreamEvent,
+    info: RealtimeSessionInfo,
+    generation: number,
+  ) {
+    if (generation !== callGeneration) return;
+    switch (ev.type) {
+      case "session.state":
+        if (ev.state === "loading_model" || ev.state === "connecting") {
+          nativeLoadingModel.value = true;
+        } else if (ev.state === "ready") {
+          nativeLoadingModel.value = false;
+        }
+        break;
+      case "audio.delta":
+        nativeLoadingModel.value = false;
+        if (ev.audio && nativePlayer) {
+          const enc: NativeAudioEncoding =
+            ev.encoding || info.outputAudioFormat.encoding || "f32le";
+          const rate =
+            ev.sampleRate || info.outputAudioFormat.sampleRate || 24_000;
+          nativePlayer.push(ev.audio, enc, rate);
+        }
+        break;
+      case "text.delta":
+        nativeLoadingModel.value = false;
+        if (ev.text) {
+          if (ev.role === "user") {
+            liveTranscript.value = ev.text;
+            appendNativeTurn("user", ev.text);
+          } else if (!ev.kind || ev.kind === "spoken") {
+            appendNativeTurn("assistant", ev.text);
+          }
+        }
+        break;
+      case "turn.state":
+        if (ev.state === "interrupted") {
+          nativePlayer?.flush();
+          finalizeNativeTurn("assistant", true);
+        } else if (ev.state === "listening") {
+          finalizeNativeTurn("assistant", false);
+          finalizeNativeTurn("user", false);
+        }
+        break;
+      case "error":
+        if (ev.reason) error.value = ev.reason;
+        break;
+      case "session.closed":
+        nativeLoadingModel.value = false;
+        if (ev.reason && ev.reason !== "Session closed" && ev.reason !== "Session ended") {
+          error.value = ev.reason;
+        }
+        break;
+    }
+  }
+
+  function appendNativeTurn(role: "user" | "assistant", delta: string) {
+    const activeId =
+      role === "assistant" ? nativeAssistantTurnId : nativeUserTurnId;
+    if (activeId) {
+      const idx = nativeLiveTurns.value.findIndex((m) => m.id === activeId);
+      if (idx >= 0) {
+        const existing = nativeLiveTurns.value[idx];
+        nativeLiveTurns.value.splice(idx, 1, {
+          ...existing,
+          content: existing.content + delta,
+        });
+        return;
+      }
+    }
+    const id = `rt-live-${role}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    if (role === "assistant") {
+      nativeAssistantTurnId = id;
+    } else {
+      nativeUserTurnId = id;
+    }
+    nativeLiveTurns.value = [
+      ...nativeLiveTurns.value,
+      {
+        id,
+        role,
+        content: delta,
+        createdAt: new Date().toISOString(),
+        streaming: true,
+      },
+    ];
+  }
+
+  function finalizeNativeTurn(role: "user" | "assistant", interrupted: boolean) {
+    const activeId =
+      role === "assistant" ? nativeAssistantTurnId : nativeUserTurnId;
+    if (!activeId) return;
+    if (role === "assistant") nativeAssistantTurnId = null;
+    else nativeUserTurnId = null;
+    const idx = nativeLiveTurns.value.findIndex((m) => m.id === activeId);
+    if (idx >= 0) {
+      nativeLiveTurns.value.splice(idx, 1, {
+        ...nativeLiveTurns.value[idx],
+        streaming: false,
+        interrupted: interrupted || nativeLiveTurns.value[idx].interrupted,
+      });
+    }
+  }
+
+  function enqueueNativeAudioFrame(frame: Float32Array, isMuted: boolean) {
+    const info = nativeSession;
+    if (!info || nativeLoadingModel.value) return;
+    if (isMuted && !info.capabilities.requiresSilenceSync) return;
+
+    const samples = isMuted ? new Float32Array(frame.length) : new Float32Array(frame);
+    nativeChunkFrames.push(samples);
+    nativeChunkSamples += samples.length;
+
+    const chunkMs = info.inputAudioFormat.chunkMs || 1000;
+    const neededSamples = Math.max(
+      1,
+      Math.round((inputSampleRate * chunkMs) / 1000),
+    );
+    if (nativeChunkSamples < neededSamples) return;
+
+    const merged = mergeAudioFrames(nativeChunkFrames);
+    nativeChunkFrames = [];
+    nativeChunkSamples = 0;
+
+    const targetRate = info.inputAudioFormat.sampleRate || 16_000;
+    const resampled = resampleLinear(merged, inputSampleRate, targetRate);
+    const encoding = info.inputAudioFormat.encoding || "f32le";
+    const chunk: RealtimeInputChunk = {
+      inputId: `mic-${nativeChunkIndex++}`,
+      audio: encodeAudioChunk(resampled, encoding),
+      sampleRate: targetRate,
+    };
+    if (
+      cameraEnabled.value &&
+      sessionParams.value.inputMode === "audio_video"
+    ) {
+      const snap = cameraSampler.captureJPEG();
+      if (snap) {
+        chunk.image = snap.base64;
+        chunk.imageMime = snap.mime;
+      }
+    }
+
+    // Drop-oldest bounded queue matching llama.cpp-omni reference client (max 3).
+    while (nativePendingQueue.length >= 3) {
+      nativePendingQueue.shift();
+    }
+    nativePendingQueue.push(chunk);
+    void drainNativeInputQueue(info.sessionId, callGeneration);
+  }
+
+  async function drainNativeInputQueue(sessionId: string, generation: number) {
+    if (nativeSending) return;
+    nativeSending = true;
+    try {
+      while (nativePendingQueue.length > 0) {
+        if (generation !== callGeneration || !nativeSession) break;
+        const next = nativePendingQueue.shift();
+        if (!next) break;
+        try {
+          await sendRealtimeInput(sessionId, next, nativeStreamAbort?.signal);
+        } catch (sendErr) {
+          if (generation === callGeneration && callActive.value && !nativeStreamAbort?.signal.aborted) {
+            console.warn("Realtime input send failed", sendErr);
+          }
+          break;
+        }
+      }
+    } finally {
+      nativeSending = false;
+    }
+  }
+
   async function endCall(
     options: { cancelResponse?: boolean } = { cancelResponse: true },
   ) {
@@ -373,8 +912,25 @@ export function useRealtimeConversation() {
     transcriptionQueue.cancel();
     transcriptionsInFlight.value = 0;
     connecting.value = false;
+    nativeLoadingModel.value = false;
+    nativeAssistantSpeaking.value = false;
     const sessionId = realtimeSessionId;
     realtimeSessionId = null;
+    const activeNative = nativeSession;
+    nativeSession = null;
+    if (nativeStreamAbort) {
+      nativeStreamAbort.abort();
+      nativeStreamAbort = null;
+    }
+    nativeChunkFrames = [];
+    nativeChunkSamples = 0;
+    nativePendingQueue = [];
+    nativePlayer?.close();
+    nativePlayer = null;
+    if (cameraEnabled.value) {
+      cameraSampler.stop();
+      cameraEnabled.value = false;
+    }
     callActive.value = false;
     muted.value = false;
     userSpeaking.value = false;
@@ -387,7 +943,15 @@ export function useRealtimeConversation() {
     collectingUtterance = false;
     const closing = cleanupAudio();
 
-    if (sessionId) {
+    if (activeNative) {
+      await closeRealtimeSession(activeNative.sessionId).catch(() => undefined);
+      nativeLiveTurns.value = [];
+      nativeAssistantTurnId = null;
+      nativeUserTurnId = null;
+      if (sessionId && sessionParams.value.persistTranscript !== false) {
+        chat.selectSession(sessionId);
+      }
+    } else if (sessionId) {
       if (
         options.cancelResponse !== false &&
         chat.isSessionStreaming(sessionId)
@@ -557,6 +1121,13 @@ export function useRealtimeConversation() {
   }
 
   function interruptAssistant() {
+    if (nativeSession) {
+      nativePlayer?.flush();
+      void interruptRealtimeSession(nativeSession.sessionId).catch(
+        () => undefined,
+      );
+      return;
+    }
     const sessionId = activeSessionId.value;
     if (!sessionId) return;
     tts.stopSession(sessionId);
@@ -735,12 +1306,26 @@ export function useRealtimeConversation() {
   }
 
   function handleWorkletMessage(event: MessageEvent<unknown>) {
-    if (!callActive.value || muted.value) return;
+    if (!callActive.value) return;
     if (!event.data || typeof event.data !== "object") return;
     const data = event.data as RealtimeWorkletAudioMessage;
     if (data.type !== "audio" || !(data.samples instanceof Float32Array)) {
       return;
     }
+    if (isNativeMode.value) {
+      if (!muted.value) {
+        updateAudioMetrics(data, data.rejectedNoise === true);
+        if (!nativeAssistantSpeaking.value) {
+          let sumSq = 0;
+          for (const sample of data.samples) sumSq += sample * sample;
+          const rms = Math.sqrt(sumSq / Math.max(1, data.samples.length));
+          audioLevel.value = Math.min(1, rms * 10);
+        }
+      }
+      enqueueNativeAudioFrame(data.samples, muted.value);
+      return;
+    }
+    if (muted.value) return;
     processAudioFrame(data.samples, data);
   }
 
@@ -979,6 +1564,16 @@ export function useRealtimeConversation() {
     responderError,
     selectedResponder,
     selectedResponderLabel,
+    selectedEngine,
+    isNativeMode,
+    nativeProfiles,
+    nativeProfile,
+    nativeAdapter,
+    sessionParams,
+    nativeSavingProfile,
+    nativeSaveMessage,
+    cameraEnabled,
+    cameraError,
     phase,
     statusLabel,
     statusDetail,
@@ -989,9 +1584,14 @@ export function useRealtimeConversation() {
     startCall,
     endCall,
     toggleMuted,
+    toggleCamera,
     interruptAssistant,
     createNewConversation,
     selectConversation,
+    selectEngine,
+    resetSessionParams,
+    saveSessionParamsToProfile,
+    refreshRealtimeSettings,
     setResponder,
     setInputDevice,
     setSuppressionMode,

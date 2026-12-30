@@ -60,6 +60,7 @@ type settingsDocument struct {
 	Chrome         *chromePreferences        `json:"chrome,omitempty"`
 	Speech         *config.TTSConfig         `json:"speech,omitempty"`
 	Transcription  *config.STTConfig         `json:"transcription,omitempty"`
+	Realtime       *config.RealtimeConfig    `json:"realtime,omitempty"`
 	Embedding      embeddingPreferences      `json:"embedding,omitzero"`
 	Execution      executionPreferences      `json:"execution,omitzero"`
 	Disconnected   bool                      `json:"disconnected,omitempty"`
@@ -156,7 +157,7 @@ func (d *desktopSettings) document(name string) (settingsDocument, error) {
 		doc.Speech.TotalSteps = 0
 		doc.Speech.Speed = 0
 	}
-	if doc.Version != 1 || doc.Revision == 0 || !doc.validExecution() || !doc.validImport() {
+	if doc.Version != 1 || doc.Revision == 0 || !doc.validExecution() || !doc.validImport() || !doc.validRealtime() {
 		return settingsDocument{}, errSetupInvalid
 	}
 	// Code QA was removed. Forget its saved panel; the next save drops it.
@@ -262,6 +263,9 @@ func (d *desktopSettings) restore(cfg *config.Config) error {
 	}
 	if active.Transcription != nil {
 		cfg.STT = *active.Transcription
+	}
+	if active.Realtime != nil {
+		cfg.Realtime = *active.Realtime
 	}
 	if active.Embedding.Endpoint != "" {
 		instructions := cfg.Embedding.Instructions

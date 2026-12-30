@@ -84,6 +84,12 @@ type PendingInputRequest = {
   request: ChatInputRequest;
 };
 
+export type RealtimeToolActivity = {
+  id: string;
+  name: string;
+  status: "running" | "done" | "error";
+};
+
 export type RealtimeDenoiserStatus = "off" | "loading" | "active" | "fallback";
 
 export type RealtimeAudioMetrics = {
@@ -153,6 +159,7 @@ export function useRealtimeConversation() {
   const cameraEnabled = ref(false);
   const cameraError = ref("");
   const nativeLiveTurns = ref<ChatMessage[]>([]);
+  const nativeToolCalls = ref<RealtimeToolActivity[]>([]);
   const sessionParams = ref<RealtimeSessionOverrides>({
     duplexMode: "full_duplex",
     inputMode: "audio",
@@ -165,6 +172,9 @@ export function useRealtimeConversation() {
     persistTranscript: true,
     nonSpokenBudgetsWhileListening: [8],
     nonSpokenBudgetsWhileSpeaking: [8],
+    toolPolicy: "none",
+    toolSearch: false,
+    toolAllowList: [],
   });
 
   let nativeSession: RealtimeSessionInfo | null = null;
@@ -410,6 +420,15 @@ export function useRealtimeConversation() {
         ?.length
         ? [...profile.nonSpokenBudgetsWhileSpeaking]
         : [8],
+      toolPolicy:
+        profile.toolPolicy ||
+        (profile.toolAllowList && profile.toolAllowList.length > 0
+          ? "allow-list"
+          : "none"),
+      toolSearch: Boolean(profile.toolSearch),
+      toolAllowList: Array.isArray(profile.toolAllowList)
+        ? [...profile.toolAllowList]
+        : [],
     };
     nativeSaveMessage.value = "";
   }
@@ -492,6 +511,14 @@ export function useRealtimeConversation() {
             sessionParams.value.nonSpokenBudgetsWhileListening,
           nonSpokenBudgetsWhileSpeaking:
             sessionParams.value.nonSpokenBudgetsWhileSpeaking,
+          toolPolicy: sessionParams.value.toolPolicy || item.toolPolicy || "none",
+          toolSearch:
+            sessionParams.value.toolPolicy !== "none" &&
+            Boolean(sessionParams.value.toolSearch),
+          toolAllowList:
+            sessionParams.value.toolPolicy === "allow-list"
+              ? sessionParams.value.toolAllowList || item.toolAllowList || []
+              : [],
         };
       });
       const res = await saveRealtimeSettings(realtimeRevision.value, {
@@ -627,6 +654,7 @@ export function useRealtimeConversation() {
   ) {
     realtimeSessionId = chatSessionId;
     nativeLiveTurns.value = [];
+    nativeToolCalls.value = [];
     nativeAssistantTurnId = null;
     nativeUserTurnId = null;
     nativeChunkFrames = [];
@@ -683,6 +711,14 @@ export function useRealtimeConversation() {
         .supportsBudgets
         ? sessionParams.value.nonSpokenBudgetsWhileSpeaking
         : undefined,
+      toolPolicy: sessionParams.value.toolPolicy,
+      toolSearch:
+        sessionParams.value.toolPolicy !== "none" &&
+        Boolean(sessionParams.value.toolSearch),
+      toolAllowList:
+        sessionParams.value.toolPolicy === "allow-list"
+          ? sessionParams.value.toolAllowList
+          : [],
     };
 
     const info = await startRealtimeSession({
@@ -776,6 +812,24 @@ export function useRealtimeConversation() {
           finalizeNativeTurn("user", false);
         }
         break;
+      case "tool.call":
+        if (ev.toolName) {
+          recordNativeToolCall(
+            ev.callId || `tc-${Date.now()}`,
+            ev.toolName,
+            "running",
+          );
+        }
+        break;
+      case "tool.result":
+        if (ev.toolName || ev.callId) {
+          recordNativeToolCall(
+            ev.callId || `tc-${Date.now()}`,
+            ev.toolName || "tool",
+            ev.isError ? "error" : "done",
+          );
+        }
+        break;
       case "error":
         if (ev.reason) error.value = ev.reason;
         break;
@@ -786,6 +840,26 @@ export function useRealtimeConversation() {
         }
         break;
     }
+  }
+
+  function recordNativeToolCall(
+    id: string,
+    name: string,
+    status: RealtimeToolActivity["status"],
+  ) {
+    const idx = nativeToolCalls.value.findIndex((item) => item.id === id);
+    if (idx >= 0) {
+      nativeToolCalls.value.splice(idx, 1, {
+        ...nativeToolCalls.value[idx],
+        name: name || nativeToolCalls.value[idx].name,
+        status,
+      });
+      return;
+    }
+    nativeToolCalls.value = [
+      ...nativeToolCalls.value.slice(-9),
+      { id, name, status },
+    ];
   }
 
   function appendNativeTurn(role: "user" | "assistant", delta: string) {
@@ -946,6 +1020,7 @@ export function useRealtimeConversation() {
     if (activeNative) {
       await closeRealtimeSession(activeNative.sessionId).catch(() => undefined);
       nativeLiveTurns.value = [];
+      nativeToolCalls.value = [];
       nativeAssistantTurnId = null;
       nativeUserTurnId = null;
       if (sessionId && sessionParams.value.persistTranscript !== false) {
@@ -1574,6 +1649,7 @@ export function useRealtimeConversation() {
     nativeSaveMessage,
     cameraEnabled,
     cameraError,
+    nativeToolCalls,
     phase,
     statusLabel,
     statusDetail,

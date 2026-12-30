@@ -341,7 +341,8 @@ func (s *session) writeJSON(msg any) error {
 	if s.closed.Load() {
 		return realtime.ErrSessionClosed
 	}
-	_ = s.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	_ = s.conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	defer func() { _ = s.conn.SetWriteDeadline(time.Time{}) }()
 	return s.conn.WriteJSON(msg)
 }
 
@@ -431,6 +432,9 @@ func (s *session) Close(_ context.Context) error {
 	s.closeOnce.Do(func() {
 		s.closed.Store(true)
 		close(s.done)
+		if nc := s.conn.NetConn(); nc != nil {
+			_ = nc.SetWriteDeadline(time.Now())
+		}
 
 		s.writeMu.Lock()
 		_ = s.conn.WriteControl(

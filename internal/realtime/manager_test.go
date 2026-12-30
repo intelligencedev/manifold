@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -41,6 +42,7 @@ type fakeSession struct {
 	interrupted int
 	closed      bool
 	sendDelay   time.Duration
+	sendErr     error
 	blockSend   chan struct{}
 }
 
@@ -58,6 +60,9 @@ func (s *fakeSession) Send(ctx context.Context, chunk InputChunk) error {
 	}
 	if s.sendDelay > 0 {
 		time.Sleep(s.sendDelay)
+	}
+	if s.sendErr != nil {
+		return s.sendErr
 	}
 	s.sentMu.Lock()
 	s.sent = append(s.sent, chunk)
@@ -225,4 +230,63 @@ func TestManagerSingleSessionQueueTranscriptAndToolDispatch(t *testing.T) {
 	require.Equal(t, "chat-1", transcripts[0].chat)
 	require.Equal(t, "assistant", transcripts[0].role)
 	require.Equal(t, "Hello world!", transcripts[0].text)
+}
+
+func TestManagerFatalSendErrorClosesSession(t *testing.T) {
+	t.Parallel()
+
+	upstream := newFakeSession()
+	upstream.sendErr = errors.New("write tcp: i/o timeout")
+
+	reg := NewRegistry(&fakeAdapter{
+		desc: AdapterDescriptor{
+			ID:                   AdapterLlamaCPPOmni,
+			DisplayName:          "fake",
+			DefaultInputRate:     16000,
+			DefaultOutputRate:    24000,
+			DefaultChunkMs:       1000,
+			DefaultInputEncoding: EncodingF32LE,
+			DefaultOutEncoding:   EncodingF32LE,
+		},
+		openFn: func(_ context.Context, _ SessionConfig) (Session, error) {
+			return upstream, nil
+		},
+	})
+
+	mgr := NewManager(reg)
+	sess, err := mgr.Start(t.Context(), "chat-err", "prof-1", SessionConfig{
+		Adapter:  AdapterLlamaCPPOmni,
+		Endpoint: "ws://127.0.0.1:19095/backend",
+	}, false)
+	require.NoError(t, err)
+
+	// Wait until ready.
+	for ev := range sess.Events() {
+		if ev.Type == EventSessionState && ev.State == StateReady {
+			break
+		}
+	}
+
+	require.NoError(t, sess.Enqueue(InputChunk{InputID: "mic-0", AudioB64: "AAAA"}, 3))
+
+	var gotErr bool
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case ev, ok := <-sess.Events():
+			if !ok {
+				goto closed
+			}
+			if ev.Type == EventError && ev.Reason == "write tcp: i/o timeout" {
+				gotErr = true
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for session to close after fatal send error")
+		}
+	}
+closed:
+	require.True(t, gotErr, "expected EventError on fatal upstream write failure")
+	require.Eventually(t, func() bool {
+		return mgr.Active() == nil
+	}, 2*time.Second, 10*time.Millisecond, "active session slot must be released after fatal send error")
 }

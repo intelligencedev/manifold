@@ -72,6 +72,7 @@ type app struct {
 	realtimeOverride       atomic.Pointer[config.RealtimeConfig]
 	realtimeMu             sync.Mutex
 	realtimeMgr            *realtime.Manager
+	realtimeToolReg        tools.Registry
 	decisionsOverride      atomic.Pointer[config.DecisionsConfig]
 	cfg                    *config.Config
 	primaryCredentialStore PrimaryCredentialStore

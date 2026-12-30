@@ -1,5 +1,5 @@
 <template>
-  <section class="space-y-6">
+  <section class="space-y-6 pb-8">
     <div
       class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-surface-muted/35 p-4"
     >
@@ -437,22 +437,211 @@
             />
           </div>
 
-          <div v-if="profile.fcDuplex" class="space-y-1">
-            <label :for="`rt-tools-${index}`" class="field-label">
-              Allowlisted Manifold tools (comma-separated, opt-in)
+          <div class="space-y-3 border-t border-border/50 pt-4 sm:col-span-2">
+            <div>
+              <h4 class="text-xs font-semibold uppercase tracking-wide text-foreground">
+                Tools
+              </h4>
+              <p class="mt-0.5 text-xs text-subtle-foreground">
+                Choose whether this full-duplex profile may invoke Manifold tools.
+              </p>
+            </div>
+
+            <div class="grid gap-2.5 sm:grid-cols-3">
+              <label
+                class="min-w-0 flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors"
+                :class="
+                  effectiveToolPolicy(profile) === 'none'
+                    ? 'border-accent/60 bg-surface-muted/60'
+                    : 'border-border/60 hover:border-border'
+                "
+              >
+                <input
+                  class="mt-0.5 h-4 w-4 shrink-0"
+                  type="radio"
+                  :name="`rt-tool-policy-${profile.id}`"
+                  value="none"
+                  :checked="effectiveToolPolicy(profile) === 'none'"
+                  @change="setToolPolicy(profile, 'none')"
+                />
+                <div class="min-w-0">
+                  <p class="text-xs font-semibold text-foreground">No tools</p>
+                  <p class="text-[11px] text-subtle-foreground">
+                    Model will never call Manifold tools.
+                  </p>
+                </div>
+              </label>
+
+              <label
+                class="min-w-0 flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors"
+                :class="
+                  effectiveToolPolicy(profile) === 'any'
+                    ? 'border-accent/60 bg-surface-muted/60'
+                    : 'border-border/60 hover:border-border'
+                "
+              >
+                <input
+                  class="mt-0.5 h-4 w-4 shrink-0"
+                  type="radio"
+                  :name="`rt-tool-policy-${profile.id}`"
+                  value="any"
+                  :checked="effectiveToolPolicy(profile) === 'any'"
+                  @change="setToolPolicy(profile, 'any')"
+                />
+                <div class="min-w-0">
+                  <p class="text-xs font-semibold text-foreground">Allow any tool</p>
+                  <p class="text-[11px] text-subtle-foreground">
+                    Every available tool can be invoked.
+                  </p>
+                </div>
+              </label>
+
+              <label
+                class="min-w-0 flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors"
+                :class="
+                  effectiveToolPolicy(profile) === 'allow-list'
+                    ? 'border-accent/60 bg-surface-muted/60'
+                    : 'border-border/60 hover:border-border'
+                "
+              >
+                <input
+                  class="mt-0.5 h-4 w-4 shrink-0"
+                  type="radio"
+                  :name="`rt-tool-policy-${profile.id}`"
+                  value="allow-list"
+                  :checked="effectiveToolPolicy(profile) === 'allow-list'"
+                  @change="setToolPolicy(profile, 'allow-list')"
+                />
+                <div class="min-w-0">
+                  <p class="text-xs font-semibold text-foreground">Allow list</p>
+                  <p class="text-[11px] text-subtle-foreground">
+                    Only selected tools will be enabled.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            <label
+              v-if="effectiveToolPolicy(profile) !== 'none'"
+              class="relative flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/60 bg-surface-muted/20 px-3 py-2.5"
+            >
+              <span class="min-w-0">
+                <span class="block text-xs font-semibold text-foreground">
+                  Tool search
+                </span>
+                <span class="block text-[11px] text-subtle-foreground">
+                  Expose <code>tool_search</code> so the model can discover and load additional tool schemas on demand.
+                </span>
+              </span>
+              <input
+                :id="`rt-tool-search-${index}`"
+                v-model="profile.toolSearch"
+                type="checkbox"
+                class="peer sr-only"
+              />
+              <span
+                aria-hidden="true"
+                class="relative h-6 w-11 shrink-0 rounded-full border border-border/70 bg-surface-muted transition-colors after:absolute after:left-0.5 after:top-1/2 after:h-5 after:w-5 after:-translate-y-1/2 after:rounded-full after:bg-foreground after:transition-transform peer-checked:border-accent peer-checked:bg-accent peer-checked:after:translate-x-5"
+              ></span>
             </label>
-            <input
-              :id="`rt-tools-${index}`"
-              :value="(profile.toolAllowList || []).join(', ')"
-              type="text"
-              placeholder="leave blank for speech-only, or e.g. web_search"
-              class="field-input font-mono text-xs"
-              @change="
-                profile.toolAllowList = parseToolList(
-                  ($event.target as HTMLInputElement).value,
-                )
-              "
-            />
+
+            <div
+              v-if="effectiveToolPolicy(profile) === 'allow-list'"
+              class="space-y-2.5 rounded-lg border border-border/60 bg-surface p-3"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-xs text-muted-foreground">
+                  Selected:
+                  <span class="font-semibold text-foreground">{{
+                    (profile.toolAllowList || []).length
+                  }}</span>
+                </p>
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    class="rounded border border-border/60 px-2 py-1 text-[11px] font-medium text-subtle-foreground hover:border-border disabled:opacity-40"
+                    :disabled="!toolCatalog.length"
+                    @click="selectAllTools(profile)"
+                  >
+                    Select all
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded border border-border/60 px-2 py-1 text-[11px] font-medium text-subtle-foreground hover:border-border disabled:opacity-40"
+                    :disabled="!(profile.toolAllowList || []).length"
+                    @click="clearTools(profile)"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label :for="`rt-tools-filter-${index}`" class="field-label">
+                  Search tools
+                </label>
+                <input
+                  :id="`rt-tools-filter-${index}`"
+                  :value="toolSearchQueries[profile.id] || ''"
+                  type="text"
+                  placeholder="Type to filter by name or description"
+                  class="field-input mt-1"
+                  @input="
+                    toolSearchQueries = {
+                      ...toolSearchQueries,
+                      [profile.id]: ($event.target as HTMLInputElement).value,
+                    }
+                  "
+                />
+              </div>
+
+              <p v-if="toolsLoading" class="text-xs text-subtle-foreground">
+                Loading tools…
+              </p>
+              <p v-else-if="toolsError" class="text-xs text-danger">
+                {{ toolsError }}
+              </p>
+              <div
+                v-else
+                class="max-h-56 overflow-y-auto overscroll-contain rounded-md border border-border/60 bg-surface-muted/20"
+              >
+                <div
+                  v-if="!filteredToolsFor(profile.id).length"
+                  class="px-3 py-2.5 text-xs text-subtle-foreground"
+                >
+                  No tools match your search.
+                </div>
+                <label
+                  v-for="tool in filteredToolsFor(profile.id)"
+                  :key="tool.name"
+                  class="flex cursor-pointer items-start gap-2.5 border-t border-border/40 px-3 py-2 first:border-t-0 hover:bg-surface-muted/50"
+                >
+                  <input
+                    class="mt-0.5 h-4 w-4 shrink-0"
+                    type="checkbox"
+                    :checked="isToolAllowed(profile, tool.name)"
+                    @change="
+                      toggleProfileTool(
+                        profile,
+                        tool.name,
+                        ($event.target as HTMLInputElement).checked,
+                      )
+                    "
+                  />
+                  <div class="min-w-0 flex-1">
+                    <p class="break-all text-xs font-medium text-foreground">
+                      {{ tool.name }}
+                    </p>
+                    <p
+                      v-if="tool.description"
+                      class="mt-0.5 break-words text-[11px] text-subtle-foreground"
+                    >
+                      {{ tool.description }}
+                    </p>
+                  </div>
+                </label>
+              </div>
+            </div>
           </div>
         </div>
       </article>
@@ -463,6 +652,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import type { NamedSecret } from "@/api/secrets";
+import { fetchToolCatalog, type ToolCatalogEntry } from "@/api/tools";
 import {
   fetchRealtimeSettings,
   saveRealtimeSettings,
@@ -471,6 +661,7 @@ import {
   type RealtimeConfig,
   type RealtimeProbeResult,
   type RealtimeProfile,
+  type RealtimeToolPolicy,
 } from "@/api/realtimeNative";
 
 defineProps<{
@@ -496,6 +687,10 @@ const saveError = ref("");
 const saveSuccess = ref("");
 const probingId = ref("");
 const probeResults = ref<Record<string, RealtimeProbeResult>>({});
+const toolCatalog = ref<ToolCatalogEntry[]>([]);
+const toolsLoading = ref(false);
+const toolsError = ref("");
+const toolSearchQueries = ref<Record<string, string>>({});
 
 const dirty = computed(() => JSON.stringify(draft.value) !== baseline.value);
 
@@ -535,11 +730,78 @@ function parseBudget(raw: string): number[] {
   return nums.length > 0 ? nums : [8];
 }
 
-function parseToolList(raw: string): string[] {
-  return raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+function effectiveToolPolicy(profile: RealtimeProfile): RealtimeToolPolicy {
+  if (
+    profile.toolPolicy === "none" ||
+    profile.toolPolicy === "any" ||
+    profile.toolPolicy === "allow-list"
+  ) {
+    return profile.toolPolicy;
+  }
+  return profile.toolAllowList && profile.toolAllowList.length > 0
+    ? "allow-list"
+    : "none";
+}
+
+function setToolPolicy(profile: RealtimeProfile, policy: RealtimeToolPolicy) {
+  profile.toolPolicy = policy;
+  if (policy !== "none") {
+    profile.fcDuplex = true;
+  }
+  if (policy !== "allow-list") {
+    profile.toolAllowList = [];
+  }
+}
+
+function isToolAllowed(profile: RealtimeProfile, name: string): boolean {
+  return Boolean(profile.toolAllowList?.includes(name));
+}
+
+function toggleProfileTool(
+  profile: RealtimeProfile,
+  name: string,
+  allowed: boolean,
+) {
+  const next = new Set(profile.toolAllowList || []);
+  if (allowed) next.add(name);
+  else next.delete(name);
+  profile.toolAllowList = Array.from(next).sort((a, b) => a.localeCompare(b));
+}
+
+function selectAllTools(profile: RealtimeProfile) {
+  profile.toolAllowList = toolCatalog.value
+    .map((t) => t.name)
+    .sort((a, b) => a.localeCompare(b));
+}
+
+function clearTools(profile: RealtimeProfile) {
+  profile.toolAllowList = [];
+}
+
+function filteredToolsFor(profileId: string): ToolCatalogEntry[] {
+  const q = (toolSearchQueries.value[profileId] || "").trim().toLowerCase();
+  if (!q) return toolCatalog.value;
+  return toolCatalog.value.filter(
+    (t) =>
+      t.name.toLowerCase().includes(q) ||
+      (t.description || "").toLowerCase().includes(q),
+  );
+}
+
+async function loadToolCatalog() {
+  toolsLoading.value = true;
+  toolsError.value = "";
+  try {
+    const entries = await fetchToolCatalog();
+    toolCatalog.value = Array.isArray(entries)
+      ? [...entries].sort((a, b) => a.name.localeCompare(b.name))
+      : [];
+  } catch (err) {
+    toolsError.value =
+      err instanceof Error ? err.message : "Could not load available tools.";
+  } finally {
+    toolsLoading.value = false;
+  }
 }
 
 function cloneConfig(cfg: RealtimeConfig): RealtimeConfig {
@@ -564,6 +826,11 @@ async function load() {
         duplexMode: p.duplexMode || "full_duplex",
         inputMode: p.inputMode || "audio",
         persistTranscript: p.persistTranscript !== false,
+        toolPolicy:
+          p.toolPolicy ||
+          (p.toolAllowList && p.toolAllowList.length > 0 ? "allow-list" : "none"),
+        toolSearch: Boolean(p.toolSearch),
+        toolAllowList: Array.isArray(p.toolAllowList) ? [...p.toolAllowList] : [],
       })),
     };
     draft.value = cloneConfig(normalized);
@@ -599,6 +866,8 @@ function addProfileFromAdapter(adapter: RealtimeAdapterDescriptor) {
     persistTranscript: true,
     nonSpokenBudgetsWhileListening: adapter.capabilities.supportsBudgets ? [8] : undefined,
     nonSpokenBudgetsWhileSpeaking: adapter.capabilities.supportsBudgets ? [8] : undefined,
+    toolPolicy: "none",
+    toolSearch: false,
     toolAllowList: [],
   };
   draft.value.profiles.push(profile);
@@ -696,7 +965,10 @@ function sanitizeProfile(profile: RealtimeProfile): RealtimeProfile {
       ? profile.nonSpokenBudgetsWhileSpeaking
       : [8];
   }
-  if (profile.toolAllowList?.length) {
+  const policy = effectiveToolPolicy(profile);
+  out.toolPolicy = policy;
+  out.toolSearch = policy !== "none" && Boolean(profile.toolSearch);
+  if (policy === "allow-list" && profile.toolAllowList?.length) {
     out.toolAllowList = profile.toolAllowList.map((t) => t.trim()).filter(Boolean);
   }
   return out;
@@ -724,6 +996,11 @@ async function save() {
         duplexMode: p.duplexMode || "full_duplex",
         inputMode: p.inputMode || "audio",
         persistTranscript: p.persistTranscript !== false,
+        toolPolicy:
+          p.toolPolicy ||
+          (p.toolAllowList && p.toolAllowList.length > 0 ? "allow-list" : "none"),
+        toolSearch: Boolean(p.toolSearch),
+        toolAllowList: Array.isArray(p.toolAllowList) ? [...p.toolAllowList] : [],
       })),
     });
     baseline.value = JSON.stringify(draft.value);
@@ -741,6 +1018,7 @@ async function save() {
 
 onMounted(() => {
   void load();
+  void loadToolCatalog();
 });
 </script>
 

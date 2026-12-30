@@ -327,6 +327,22 @@
             />
           </div>
 
+          <div class="space-y-1">
+            <label for="rt-live-tool-policy" class="text-[11px] font-medium text-subtle-foreground">Tools</label>
+            <select
+              id="rt-live-tool-policy"
+              v-model="realtime.sessionParams.value.toolPolicy"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+              class="realtime-select h-8 w-full rounded-md border border-border bg-input px-2.5 text-xs text-foreground"
+            >
+              <option value="none">No tools</option>
+              <option value="any">Allow any tool</option>
+              <option value="allow-list">
+                Allow list ({{ (realtime.sessionParams.value.toolAllowList || []).length }})
+              </option>
+            </select>
+          </div>
+
           <div
             v-if="realtime.nativeAdapter.value?.capabilities.supportsVoiceField"
             class="space-y-1"
@@ -405,6 +421,17 @@
               :disabled="realtime.callActive.value || realtime.connecting.value"
             />
             Function-calling duplex
+          </label>
+          <label
+            v-if="realtime.sessionParams.value.toolPolicy !== 'none'"
+            class="flex items-center gap-1.5"
+          >
+            <input
+              v-model="realtime.sessionParams.value.toolSearch"
+              type="checkbox"
+              :disabled="realtime.callActive.value || realtime.connecting.value"
+            />
+            Tool search
           </label>
           <label class="flex items-center gap-1.5">
             <input
@@ -705,6 +732,38 @@
               >
                 Open in Chat
               </RouterLink>
+            </div>
+
+            <div
+              v-if="realtime.nativeToolCalls.value.length"
+              class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/60 bg-surface-muted/30 px-4 py-2"
+              aria-label="Live tool activity"
+            >
+              <span
+                v-for="tool in realtime.nativeToolCalls.value"
+                :key="tool.id"
+                class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[11px]"
+                :class="
+                  tool.status === 'error'
+                    ? 'border-danger/40 bg-danger/10 text-danger'
+                    : tool.status === 'done'
+                      ? 'border-success/40 bg-success/10 text-success'
+                      : 'border-accent/40 bg-accent/10 text-accent'
+                "
+              >
+                <span
+                  class="h-1.5 w-1.5 rounded-full"
+                  :class="
+                    tool.status === 'error'
+                      ? 'bg-danger'
+                      : tool.status === 'done'
+                        ? 'bg-success'
+                        : 'bg-accent halo-pulse'
+                  "
+                  aria-hidden="true"
+                ></span>
+                {{ tool.name }}{{ tool.status === "running" ? "…" : tool.status === "error" ? " (failed)" : "" }}
+              </span>
             </div>
 
             <div

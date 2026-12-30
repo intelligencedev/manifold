@@ -6,6 +6,7 @@ import type { NativeAudioEncoding } from "@/lib/realtime/nativeAudio";
 export type RealtimeMode = "cascaded" | "native";
 export type RealtimeDuplexMode = "full_duplex" | "half_duplex";
 export type RealtimeInputMode = "audio" | "audio_video";
+export type RealtimeToolPolicy = "none" | "any" | "allow-list";
 
 export interface RealtimeCapabilities {
   fullDuplex: boolean;
@@ -63,6 +64,8 @@ export interface RealtimeProfile {
   persistTranscript?: boolean;
   nonSpokenBudgetsWhileListening?: number[];
   nonSpokenBudgetsWhileSpeaking?: number[];
+  toolPolicy?: RealtimeToolPolicy;
+  toolSearch?: boolean;
   toolAllowList?: string[];
   extraParams?: Record<string, unknown>;
 }
@@ -118,6 +121,9 @@ export interface RealtimeSessionOverrides {
   persistTranscript?: boolean;
   nonSpokenBudgetsWhileListening?: number[];
   nonSpokenBudgetsWhileSpeaking?: number[];
+  toolPolicy?: RealtimeToolPolicy;
+  toolSearch?: boolean;
+  toolAllowList?: string[];
 }
 
 export interface RealtimeInputChunk {

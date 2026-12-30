@@ -155,8 +155,11 @@ func validateRealtimeProfile(reg *realtime.Registry, p config.RealtimeProfile) e
 	if err := validateBudgetList("nonSpokenBudgetsWhileSpeaking", p.NonSpokenBudgetsWhileSpeaking); err != nil {
 		return err
 	}
-	if len(p.ToolAllowList) > 64 {
-		return errors.New("toolAllowList exceeds 64 entries")
+	if p.ToolPolicy != "" && p.ToolPolicy != "none" && p.ToolPolicy != "any" && p.ToolPolicy != "allow-list" {
+		return fmt.Errorf("invalid toolPolicy %q", p.ToolPolicy)
+	}
+	if len(p.ToolAllowList) > 256 {
+		return errors.New("toolAllowList exceeds 256 entries")
 	}
 	for _, t := range p.ToolAllowList {
 		if strings.TrimSpace(t) == "" || len(t) > 128 || strings.ContainsAny(t, "\x00\r\n") {

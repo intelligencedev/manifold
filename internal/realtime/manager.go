@@ -425,6 +425,12 @@ func (s *ManagedSession) writeLoop(upstream Session, _ int) {
 				return
 			}
 			s.emit(Event{Type: EventError, Reason: err.Error()})
+			s.cancel()
+			go func() {
+				closeCtx, cancel := context.WithTimeout(context.Background(), defaultCloseTimeout)
+				defer cancel()
+				_ = upstream.Close(closeCtx)
+			}()
 			return
 		}
 		s.sent.Add(1)

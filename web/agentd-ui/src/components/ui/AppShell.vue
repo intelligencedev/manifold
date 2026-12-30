@@ -1,7 +1,7 @@
 <template>
   <div
     :data-host="host"
-    class="halo grid h-screen min-w-0 overflow-hidden bg-background text-foreground"
+    class="halo relative grid h-screen min-w-0 overflow-hidden bg-background text-foreground"
     :style="{ gridTemplateColumns, gridTemplateRows: '52px minmax(0, 1fr)' }"
   >
     <div class="col-start-1 row-span-2 row-start-1 min-h-0">

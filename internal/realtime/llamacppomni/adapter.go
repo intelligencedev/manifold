@@ -24,6 +24,7 @@ const (
 	defaultChunkMs      = 1000
 	defaultInitTimeout  = 120 * time.Second
 	defaultDialTimeout  = 8 * time.Second
+	defaultWriteTimeout = 60 * time.Second
 	defaultCloseTimeout = 3 * time.Second
 	defaultProbeTimeout = 5 * time.Second
 	maxReadMessageBytes = 16 << 20 // 16 MiB audio/video frame cap
@@ -197,22 +198,22 @@ func (a *Adapter) Open(ctx context.Context, cfg realtime.SessionConfig) (realtim
 	}
 	if ready.Type != "session.created" {
 		_ = conn.Close()
-		reason := strings.TrimSpace(ready.Reason)
-		if reason == "" {
-			reason = fmt.Sprintf("unexpected init response type %q", ready.Type)
-		}
-		return nil, errors.New(reason)
+		return nil, errors.New(formatServerReason(ready.Reason, ready.Diagnostic, fmt.Sprintf("unexpected init response type %q", ready.Type)))
 	}
 
 	outRate := cfg.OutputSampleRate
 	if outRate <= 0 {
 		outRate = defaultOutputRate
 	}
+	closeCtx, closeCancel := context.WithCancel(context.Background())
 	s := &session{
 		conn:         conn,
 		defaultOutHz: outRate,
+		writeTimeout: defaultWriteTimeout,
 		events:       make(chan realtime.Event, 128),
 		done:         make(chan struct{}),
+		closeCtx:     closeCtx,
+		closeCancel:  closeCancel,
 		inputCounter: atomic.Uint64{},
 	}
 	s.wg.Add(1)
@@ -220,9 +221,32 @@ func (a *Adapter) Open(ctx context.Context, cfg realtime.SessionConfig) (realtim
 	return s, nil
 }
 
+type wireDiagnostic struct {
+	Message string `json:"message"`
+}
+
 type initResponse struct {
-	Type   string `json:"type"`
-	Reason string `json:"reason"`
+	Type       string          `json:"type"`
+	Reason     string          `json:"reason"`
+	Diagnostic *wireDiagnostic `json:"diagnostic"`
+}
+
+func formatServerReason(reason string, diag *wireDiagnostic, fallback string) string {
+	r := strings.TrimSpace(reason)
+	msg := ""
+	if diag != nil {
+		msg = strings.TrimSpace(diag.Message)
+	}
+	switch {
+	case r != "" && msg != "":
+		return r + ": " + msg
+	case msg != "":
+		return msg
+	case r != "":
+		return r
+	default:
+		return fallback
+	}
 }
 
 func readInitResponse(ctx context.Context, conn *websocket.Conn, timeout time.Duration) (initResponse, error) {
@@ -250,14 +274,8 @@ func readInitResponse(ctx context.Context, conn *websocket.Conn, timeout time.Du
 }
 
 func buildInitMessage(cfg realtime.SessionConfig) map[string]any {
-	mode := cfg.DuplexMode
-	if mode == "" {
-		mode = realtime.DuplexModeFull
-	}
-	inputMode := cfg.InputMode
-	if inputMode == "" {
-		inputMode = realtime.InputModeAudio
-	}
+	mode := wireMode(cfg.DuplexMode)
+	inputMode := wireInputMode(cfg.InputMode)
 	prompt := strings.TrimSpace(cfg.SystemPrompt)
 	if prompt == "" {
 		prompt = realtime.DefaultSystemPrompt
@@ -271,41 +289,52 @@ func buildInitMessage(cfg realtime.SessionConfig) map[string]any {
 		speakBudgets = []int{8}
 	}
 
+	system := map[string]any{
+		"segments": []map[string]any{
+			{
+				"kind": "text",
+				"text": prompt,
+			},
+		},
+	}
+	if cfg.FCDuplex && len(cfg.Tools) > 0 {
+		tools := make([]map[string]any, 0, len(cfg.Tools))
+		for _, t := range cfg.Tools {
+			params := t.Parameters
+			if params == nil {
+				params = map[string]any{"type": "object", "properties": map[string]any{}}
+			}
+			tools = append(tools, map[string]any{
+				"type": "function",
+				"function": map[string]any{
+					"name":        t.Name,
+					"description": t.Description,
+					"parameters":  params,
+				},
+			})
+		}
+		// llama.cpp-omni rejects legacy top-level payload.tools with invalid_init;
+		// tool declarations must be nested under payload.system.tools.
+		system["tools"] = tools
+	}
+
 	payload := map[string]any{
 		"mode":           mode,
 		"fc_duplex":      cfg.FCDuplex,
 		"input_mode":     inputMode,
 		"use_tts":        cfg.UseTTS,
 		"generate_audio": cfg.GenerateAudio,
-		"system": map[string]any{
-			"segments": []map[string]any{
-				{
-					"kind": "text",
-					"text": prompt,
-				},
-			},
-		},
+		"system":         system,
 		"config": map[string]any{
 			"non_spoken_budgets_while_listening": listenBudgets,
 			"non_spoken_budgets_while_speaking":  speakBudgets,
 		},
 	}
-	if cfg.FCDuplex && len(cfg.Tools) > 0 {
-		tools := make([]map[string]any, 0, len(cfg.Tools))
-		for _, t := range cfg.Tools {
-			tools = append(tools, map[string]any{
-				"type": "function",
-				"function": map[string]any{
-					"name":        t.Name,
-					"description": t.Description,
-					"parameters":  t.Parameters,
-				},
-			})
-		}
-		payload["tools"] = tools
-	}
 	for k, v := range cfg.ExtraParams {
-		// Preserve core typed keys unless explicitly absent.
+		// Never copy legacy top-level "tools" onto payload, and preserve core keys.
+		if k == "tools" {
+			continue
+		}
 		if _, exists := payload[k]; !exists {
 			payload[k] = v
 		}
@@ -316,19 +345,82 @@ func buildInitMessage(cfg realtime.SessionConfig) map[string]any {
 	}
 }
 
+func wireMode(mode string) string {
+	switch mode {
+	case realtime.DuplexModeHalf:
+		return "turn_based"
+	default:
+		return realtime.DuplexModeFull
+	}
+}
+
+func wireInputMode(inputMode string) string {
+	switch inputMode {
+	case realtime.InputModeAudioVideo:
+		return "omni"
+	default:
+		return realtime.InputModeAudio
+	}
+}
+
 type session struct {
 	conn         *websocket.Conn
 	defaultOutHz int
+	writeTimeout time.Duration
 	writeMu      sync.Mutex
 	events       chan realtime.Event
 	done         chan struct{}
+	closeCtx     context.Context
+	closeCancel  context.CancelFunc
 	closed       atomic.Bool
 	closeOnce    sync.Once
 	wg           sync.WaitGroup
 	inputCounter atomic.Uint64
 }
 
-func (s *session) Send(_ context.Context, chunk realtime.InputChunk) error {
+func (s *session) writeJSON(ctx context.Context, msg any) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if s.closed.Load() {
+		return realtime.ErrSessionClosed
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	timeout := s.writeTimeout
+	if timeout <= 0 {
+		timeout = defaultWriteTimeout
+	}
+	deadline := time.Now().Add(timeout)
+	if ctx != nil {
+		if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+			deadline = ctxDeadline
+		}
+	}
+	_ = s.conn.SetWriteDeadline(deadline)
+	defer func() { _ = s.conn.SetWriteDeadline(time.Time{}) }()
+
+	if s.closeCtx != nil {
+		stopClose := context.AfterFunc(s.closeCtx, func() {
+			if nc := s.conn.NetConn(); nc != nil {
+				_ = nc.SetWriteDeadline(time.Now())
+			}
+		})
+		defer stopClose()
+	}
+	if ctx != nil {
+		stopCtx := context.AfterFunc(ctx, func() {
+			if nc := s.conn.NetConn(); nc != nil {
+				_ = nc.SetWriteDeadline(time.Now())
+			}
+		})
+		defer stopCtx()
+	}
+	return s.conn.WriteJSON(msg)
+}
+
+func (s *session) Send(ctx context.Context, chunk realtime.InputChunk) error {
 	if s.closed.Load() {
 		return realtime.ErrSessionClosed
 	}
@@ -356,36 +448,20 @@ func (s *session) Send(_ context.Context, chunk realtime.InputChunk) error {
 		"type":  "input.append",
 		"input": input,
 	}
-
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	if s.closed.Load() {
-		return realtime.ErrSessionClosed
-	}
-	_ = s.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	return s.conn.WriteJSON(msg)
+	return s.writeJSON(ctx, msg)
 }
 
-func (s *session) SendToolResult(_ context.Context, result realtime.ToolOutput) error {
+func (s *session) SendToolResult(ctx context.Context, result realtime.ToolOutput) error {
 	if s.closed.Load() {
 		return realtime.ErrSessionClosed
 	}
 	msg := map[string]any{
-		"type": "tool.output",
-		"tool_output": map[string]any{
-			"call_id":  result.CallID,
-			"name":     result.Name,
-			"output":   result.Output,
-			"is_error": result.IsError,
-		},
+		"type":         "input.tool_result",
+		"tool_call_id": result.CallID,
+		"name":         result.Name,
+		"content":      result.Output,
 	}
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	if s.closed.Load() {
-		return realtime.ErrSessionClosed
-	}
-	_ = s.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	return s.conn.WriteJSON(msg)
+	return s.writeJSON(ctx, msg)
 }
 
 func (s *session) Interrupt(_ context.Context) error {
@@ -402,6 +478,15 @@ func (s *session) Close(_ context.Context) error {
 	s.closeOnce.Do(func() {
 		s.closed.Store(true)
 		close(s.done)
+		if s.closeCancel != nil {
+			s.closeCancel()
+		}
+		// Interrupt any blocked WriteJSON immediately via the concurrency-safe
+		// underlying net.Conn so Close cannot stall behind writeMu while waiting
+		// for a slow upstream prefill.
+		if nc := s.conn.NetConn(); nc != nil {
+			_ = nc.SetWriteDeadline(time.Now())
+		}
 
 		s.writeMu.Lock()
 		_ = s.conn.SetWriteDeadline(time.Now().Add(defaultCloseTimeout))
@@ -418,12 +503,20 @@ func (s *session) Close(_ context.Context) error {
 	return nil
 }
 
+type wireToolCall struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
 type wireEvent struct {
-	Type       string     `json:"type"`
-	Reason     string     `json:"reason"`
-	Audio      string     `json:"audio"`
-	SampleRate int        `json:"sample_rate"`
-	Steps      []wireStep `json:"steps"`
+	Type       string          `json:"type"`
+	Reason     string          `json:"reason"`
+	Diagnostic *wireDiagnostic `json:"diagnostic"`
+	Audio      string          `json:"audio"`
+	SampleRate int             `json:"sample_rate"`
+	Steps      []wireStep      `json:"steps"`
+	ToolCallID string          `json:"tool_call_id"`
+	Call       *wireToolCall   `json:"call"`
 }
 
 type wireStep struct {
@@ -456,13 +549,9 @@ func (s *session) readLoop() {
 
 		switch ev.Type {
 		case "session.closed":
-			reason := strings.TrimSpace(ev.Reason)
-			if reason == "" {
-				reason = "Server closed the session"
-			}
 			s.push(realtime.Event{
 				Type:   realtime.EventSessionClosed,
-				Reason: reason,
+				Reason: formatServerReason(ev.Reason, ev.Diagnostic, "Server closed the session"),
 			})
 			return
 
@@ -511,14 +600,32 @@ func (s *session) readLoop() {
 				}
 			}
 
-		case "error":
-			reason := strings.TrimSpace(ev.Reason)
-			if reason == "" {
-				reason = "upstream server error"
+		case "response.tool_call.done":
+			if ev.Call != nil && strings.TrimSpace(ev.Call.Name) != "" {
+				args := strings.TrimSpace(string(ev.Call.Arguments))
+				if args == "" {
+					args = "{}"
+				}
+				s.push(realtime.Event{
+					Type:     realtime.EventToolCall,
+					CallID:   ev.ToolCallID,
+					ToolName: ev.Call.Name,
+					ToolArgs: args,
+				})
 			}
+
+		case "response.spoken.end":
+			if ev.Reason == "turn_eos" {
+				s.push(realtime.Event{
+					Type:  realtime.EventTurnState,
+					State: realtime.TurnListening,
+				})
+			}
+
+		case "error":
 			s.push(realtime.Event{
 				Type:   realtime.EventError,
-				Reason: reason,
+				Reason: formatServerReason(ev.Reason, ev.Diagnostic, "upstream server error"),
 			})
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
@@ -224,10 +225,17 @@ func TestRealtimeSessionEndToEndSSETranscriptAndTools(t *testing.T) {
 						"sample_rate": 24000,
 						"steps": []map[string]any{
 							{"kind": "text", "text": "It is sunny."},
-							{"kind": "tool_call", "call_id": "tc-1", "name": "get_weather", "arguments": json.RawMessage(`{}`)},
 						},
 					})
-				case "tool.output":
+					_ = conn.WriteJSON(map[string]any{
+						"type":         "response.tool_call.done",
+						"tool_call_id": "tc-1",
+						"call": map[string]any{
+							"name":      "get_weather",
+							"arguments": json.RawMessage(`{}`),
+						},
+					})
+				case "input.tool_result":
 					gotToolOutput <- msg
 				case "session.close":
 					return
@@ -384,12 +392,14 @@ ready:
 		}
 	}
 
-	// Upstream received tool output.
+	// Upstream received input.tool_result.
 	select {
 	case out := <-gotToolOutput:
-		require.Equal(t, "tool.output", out["type"])
+		require.Equal(t, "input.tool_result", out["type"])
+		require.Equal(t, "tc-1", out["tool_call_id"])
+		require.Equal(t, "get_weather", out["name"])
 	case <-time.After(2 * time.Second):
-		t.Fatal("expected upstream tool.output message")
+		t.Fatal("expected upstream input.tool_result message")
 	}
 
 	// Close session and verify transcript persisted into chatStore.
@@ -402,4 +412,79 @@ ready:
 	require.Len(t, msgs, 1)
 	require.Equal(t, "assistant", msgs[0].Role)
 	require.Equal(t, "It is sunny.", msgs[0].Content)
+}
+
+func TestRealtimeToolPolicyAndToolSearch(t *testing.T) {
+	t.Parallel()
+
+	a, _ := newRealtimeTestApp(t, nil)
+
+	// 1. "none" exposes zero tools.
+	noneReg := a.buildRealtimeToolRegistry(config.RealtimeProfile{
+		FCDuplex:   true,
+		ToolPolicy: "none",
+		ToolSearch: true,
+	})
+	require.Nil(t, noneReg)
+
+	// 2. "any" without toolSearch exposes all registered tools directly.
+	anyReg := a.buildRealtimeToolRegistry(config.RealtimeProfile{
+		FCDuplex:   true,
+		ToolPolicy: "any",
+		ToolSearch: false,
+	})
+	require.NotNil(t, anyReg)
+	anyNames := tools.SchemaNames(anyReg)
+	require.ElementsMatch(t, []string{"get_weather", "run_cli"}, anyNames)
+
+	// 3. "allow-list" without toolSearch exposes only selected tools.
+	allowReg := a.buildRealtimeToolRegistry(config.RealtimeProfile{
+		FCDuplex:      true,
+		ToolPolicy:    "allow-list",
+		ToolSearch:    false,
+		ToolAllowList: []string{"get_weather"},
+	})
+	require.NotNil(t, allowReg)
+	require.ElementsMatch(t, []string{"get_weather"}, tools.SchemaNames(allowReg))
+	deniedPayload, err := allowReg.Dispatch(t.Context(), "run_cli", json.RawMessage(`{}`))
+	require.NoError(t, err)
+	require.Contains(t, string(deniedPayload), "error")
+
+	// 4. "allow-list" with toolSearch exposes selected tools + tool_search and allows promoting others.
+	searchReg := a.buildRealtimeToolRegistry(config.RealtimeProfile{
+		FCDuplex:      true,
+		ToolPolicy:    "allow-list",
+		ToolSearch:    true,
+		ToolAllowList: []string{"get_weather"},
+	})
+	require.NotNil(t, searchReg)
+	require.ElementsMatch(t, []string{"get_weather", "tool_search"}, tools.SchemaNames(searchReg))
+	_, err = searchReg.Dispatch(t.Context(), "tool_search", json.RawMessage(`{"names":["run_cli"]}`))
+	require.NoError(t, err)
+	require.Contains(t, tools.SchemaNames(searchReg), "run_cli")
+}
+
+func TestCapRealtimeToolOutput(t *testing.T) {
+	t.Parallel()
+
+	small := []byte(`{"ok":true}`)
+	got, truncated := capRealtimeToolOutput(small, 64)
+	require.False(t, truncated)
+	require.Equal(t, `{"ok":true}`, got)
+
+	// Place a 3-byte UTF-8 rune ("€") across the truncation boundary.
+	oversized := []byte(strings.Repeat("a", 15) + "€" + strings.Repeat("b", 40))
+	got, truncated = capRealtimeToolOutput(oversized, 16)
+	require.True(t, truncated)
+	require.True(t, utf8.ValidString(got))
+
+	var envelope struct {
+		Truncated     bool   `json:"truncated"`
+		OriginalBytes int    `json:"original_bytes"`
+		Content       string `json:"content"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(got), &envelope))
+	require.True(t, envelope.Truncated)
+	require.Equal(t, len(oversized), envelope.OriginalBytes)
+	require.Equal(t, strings.Repeat("a", 15), envelope.Content)
 }

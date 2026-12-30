@@ -51,6 +51,14 @@ const apiMocks = vi.hoisted(() => ({
   })),
 }));
 
+vi.mock("@/api/tools", () => ({
+  fetchToolCatalog: vi.fn(async () => [
+    { name: "web_search", description: "Search the web" },
+    { name: "file_read", description: "Read files from disk" },
+    { name: "agent_call", description: "Delegate to a Manifold agent" },
+  ]),
+}));
+
 vi.mock("@/api/realtimeNative", async () => {
   const actual = await vi.importActual<typeof import("@/api/realtimeNative")>(
     "@/api/realtimeNative",
@@ -97,6 +105,25 @@ describe("RealtimeSettingsPanel", () => {
     expect(apiMocks.testRealtimeProfile).toHaveBeenCalledTimes(1);
     expect(wrapper.text()).toContain("Connected (comni, 12 ms)");
 
+    // Configure Allow list + Tool search and pick a tool from the catalog.
+    const allowListRadio = wrapper
+      .findAll('input[type="radio"]')
+      .find((r) => (r.element as HTMLInputElement).value === "allow-list");
+    expect(allowListRadio).toBeTruthy();
+    await allowListRadio!.setValue(true);
+    await flushPromises();
+
+    await wrapper.get("#rt-tool-search-0").setValue(true);
+    await wrapper.get("#rt-tools-filter-0").setValue("web");
+    await flushPromises();
+
+    const toolCheckboxes = wrapper
+      .findAll('input[type="checkbox"]')
+      .filter((c) => c.element.closest("label")?.textContent?.includes("web_search"));
+    expect(toolCheckboxes.length).toBe(1);
+    await toolCheckboxes[0].setValue(true);
+    await flushPromises();
+
     const saveBtn = wrapper
       .findAll("button")
       .find((b) => b.text().includes("Save Realtime Settings"));
@@ -105,6 +132,16 @@ describe("RealtimeSettingsPanel", () => {
     await flushPromises();
 
     expect(apiMocks.saveRealtimeSettings).toHaveBeenCalledTimes(1);
+    const savedPayload = apiMocks.saveRealtimeSettings.mock.calls[0][1] as {
+      profiles: Array<{
+        toolPolicy?: string;
+        toolSearch?: boolean;
+        toolAllowList?: string[];
+      }>;
+    };
+    expect(savedPayload.profiles[0].toolPolicy).toBe("allow-list");
+    expect(savedPayload.profiles[0].toolSearch).toBe(true);
+    expect(savedPayload.profiles[0].toolAllowList).toEqual(["web_search"]);
     expect(wrapper.emitted("saved")?.[0]).toEqual([3, 4]);
   });
 });

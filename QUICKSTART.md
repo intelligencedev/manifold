@@ -67,8 +67,9 @@ Open **Realtime** for live voice conversations. Manifold supports two modes:
    - **Use TTS**, **Generate audio**, **Function-calling duplex (`fc_duplex`)**,
      **Non-spoken budgets** (for `llama.cpp-omni`), and **Save spoken transcript
      to Chat**.
-   - **Allowlisted Manifold tools** — optional comma-separated tool names
-     exposed when `fc_duplex` is enabled (leave blank for speech-only).
+   - **Tools & Tool search** — choose **No tools**, **Allow any tool**, or
+     **Allow list** (with searchable tool picker), and toggle **Tool search**
+     to expose `tool_search` for on-demand schema discovery.
 5. Click **Test connection** to verify reachability, optionally set **Default
    mode** to **Native Full-Duplex Multimodal**, and click **Save Realtime
    Settings** (applies on the next call without restarting).

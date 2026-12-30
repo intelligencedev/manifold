@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
@@ -17,12 +17,15 @@ import (
 	"manifold/internal/config"
 	persist "manifold/internal/persistence"
 	"manifold/internal/realtime"
+	"manifold/internal/tools"
+	tooldiscovery "manifold/internal/tools/discovery"
 )
 
 const (
-	maxRealtimeInputBodyBytes = 4 << 20 // 4 MiB (1s audio + optional JPEG frame)
-	realtimeSSEKeepalive      = 15 * time.Second
-	realtimeToolTimeout       = 30 * time.Second
+	maxRealtimeInputBodyBytes  = 4 << 20 // 4 MiB (1s audio + optional JPEG frame)
+	maxRealtimeToolOutputBytes = 16 << 10
+	realtimeSSEKeepalive       = 15 * time.Second
+	realtimeToolTimeout        = 30 * time.Second
 )
 
 func (a *app) realtimeManager() *realtime.Manager {
@@ -43,6 +46,7 @@ func (a *app) realtimeManager() *realtime.Manager {
 func (a *app) closeRealtime() {
 	a.realtimeMu.Lock()
 	mgr := a.realtimeMgr
+	a.realtimeToolReg = nil
 	a.realtimeMu.Unlock()
 	if mgr == nil {
 		return
@@ -73,58 +77,39 @@ func (a *app) persistRealtimeTurn(chatSessionID, role, text string) {
 	}
 }
 
-func (a *app) executeRealtimeTool(ctx context.Context, sessionID, _ string, call realtime.Event) realtime.ToolOutput {
-	out := realtime.ToolOutput{
-		CallID: call.CallID,
-		Name:   call.ToolName,
-	}
-	if a.baseToolRegistry == nil {
-		out.IsError = true
-		out.Output = `{"error":"tool registry unavailable"}`
-		return out
-	}
-	// Defense in depth: verify the tool is explicitly allowlisted on the active
-	// realtime session's profile before dispatching.
-	mgr := a.realtimeManager()
-	sess, err := mgr.Get(sessionID)
-	if err != nil {
-		out.IsError = true
-		out.Output = `{"error":"realtime session no longer active"}`
-		return out
-	}
-	profile, ok := findRealtimeProfile(a.realtimeConfig(), sess.Info().ProfileID)
-	if !ok || !profile.FCDuplex || !slices.Contains(profile.ToolAllowList, call.ToolName) {
-		out.IsError = true
-		out.Output = fmt.Sprintf(`{"error":"tool %q is not allowlisted for this realtime profile"}`, call.ToolName)
-		return out
-	}
-
-	rawArgs := json.RawMessage(strings.TrimSpace(call.ToolArgs))
-	if len(rawArgs) == 0 {
-		rawArgs = json.RawMessage(`{}`)
-	}
-	toolCtx, cancel := context.WithTimeout(ctx, realtimeToolTimeout)
-	defer cancel()
-	payload, err := a.baseToolRegistry.Dispatch(toolCtx, call.ToolName, rawArgs)
-	if err != nil {
-		out.IsError = true
-		out.Output = fmt.Sprintf(`{"error":%q}`, err.Error())
-		return out
-	}
-	out.Output = string(payload)
-	return out
-}
-
-func (a *app) buildRealtimeToolDefs(allowList []string) []realtime.ToolDefinition {
-	if len(allowList) == 0 || a.baseToolRegistry == nil {
+func (a *app) buildRealtimeToolRegistry(profile config.RealtimeProfile) tools.Registry {
+	policy := profile.EffectiveToolPolicy()
+	if !profile.FCDuplex || policy == "none" || a.baseToolRegistry == nil {
 		return nil
 	}
-	schemas := a.baseToolRegistry.Schemas()
-	defs := make([]realtime.ToolDefinition, 0, len(allowList))
-	for _, sc := range schemas {
-		if !slices.Contains(allowList, sc.Name) {
-			continue
+	var allowed []string
+	if policy == "allow-list" {
+		if len(profile.ToolAllowList) == 0 {
+			return nil
 		}
+		allowed = profile.ToolAllowList
+	}
+	if profile.ToolSearch {
+		index := a.currentTools().index
+		if index == nil {
+			index = tooldiscovery.NewToolIndex(a.baseToolRegistry.Schemas())
+		}
+		maxDiscovered := 0
+		if a.cfg != nil {
+			maxDiscovered = a.cfg.MaxDiscoveredTools
+		}
+		return tooldiscovery.NewDiscoverableRegistry(a.baseToolRegistry, index, allowed, maxDiscovered)
+	}
+	return tools.ApplyTopLevelPolicy(a.baseToolRegistry, true, allowed)
+}
+
+func registryToRealtimeToolDefs(reg tools.Registry) []realtime.ToolDefinition {
+	if reg == nil {
+		return nil
+	}
+	schemas := reg.Schemas()
+	defs := make([]realtime.ToolDefinition, 0, len(schemas))
+	for _, sc := range schemas {
 		defs = append(defs, realtime.ToolDefinition{
 			Name:        sc.Name,
 			Description: sc.Description,
@@ -132,6 +117,78 @@ func (a *app) buildRealtimeToolDefs(allowList []string) []realtime.ToolDefinitio
 		})
 	}
 	return defs
+}
+
+func (a *app) executeRealtimeTool(ctx context.Context, sessionID, _ string, call realtime.Event) realtime.ToolOutput {
+	started := time.Now()
+	out := realtime.ToolOutput{
+		CallID: call.CallID,
+		Name:   call.ToolName,
+	}
+	mgr := a.realtimeManager()
+	if _, err := mgr.Get(sessionID); err != nil {
+		out.IsError = true
+		out.Output = `{"error":"realtime session no longer active"}`
+		return out
+	}
+	a.realtimeMu.Lock()
+	reg := a.realtimeToolReg
+	a.realtimeMu.Unlock()
+	if reg == nil {
+		out.IsError = true
+		out.Output = fmt.Sprintf(`{"error":"tool %q is not enabled for this realtime session"}`, call.ToolName)
+		log.Warn().Str("session_id", sessionID).Str("tool", call.ToolName).Str("call_id", call.CallID).Msg("realtime_tool_rejected")
+		return out
+	}
+
+	rawArgs := json.RawMessage(strings.TrimSpace(call.ToolArgs))
+	if len(rawArgs) == 0 {
+		rawArgs = json.RawMessage(`{}`)
+	}
+	log.Info().Str("session_id", sessionID).Str("tool", call.ToolName).Str("call_id", call.CallID).Msg("realtime_tool_call_started")
+	toolCtx, cancel := context.WithTimeout(ctx, realtimeToolTimeout)
+	defer cancel()
+	payload, err := reg.Dispatch(toolCtx, call.ToolName, rawArgs)
+	if err != nil {
+		out.IsError = true
+		out.Output = fmt.Sprintf(`{"error":%q}`, err.Error())
+		log.Warn().Err(err).Str("session_id", sessionID).Str("tool", call.ToolName).Str("call_id", call.CallID).Int64("duration_ms", time.Since(started).Milliseconds()).Msg("realtime_tool_call_failed")
+		return out
+	}
+	capped, truncated := capRealtimeToolOutput(payload, maxRealtimeToolOutputBytes)
+	out.Output = capped
+	log.Info().
+		Str("session_id", sessionID).
+		Str("tool", call.ToolName).
+		Str("call_id", call.CallID).
+		Int("raw_bytes", len(payload)).
+		Int("output_bytes", len(capped)).
+		Bool("truncated", truncated).
+		Int64("duration_ms", time.Since(started).Milliseconds()).
+		Msg("realtime_tool_call_completed")
+	return out
+}
+
+// capRealtimeToolOutput keeps tool payloads bounded for full-duplex voice models
+// so oversized web fetches or search dumps cannot stall GPU prefill or exhaust
+// the realtime KV cache.
+func capRealtimeToolOutput(raw []byte, limit int) (string, bool) {
+	if limit <= 0 || len(raw) <= limit {
+		return string(raw), false
+	}
+	cut := limit
+	for cut > 0 && !utf8.Valid(raw[:cut]) && limit-cut < utf8.UTFMax {
+		cut--
+	}
+	wrapped, err := json.Marshal(map[string]any{
+		"truncated":      true,
+		"original_bytes": len(raw),
+		"content":        string(raw[:cut]),
+	})
+	if err != nil {
+		return string(raw[:cut]), true
+	}
+	return string(wrapped), true
 }
 
 type realtimeSessionOverrides struct {
@@ -148,6 +205,9 @@ type realtimeSessionOverrides struct {
 	PersistTranscript              *bool          `json:"persistTranscript,omitempty"`
 	NonSpokenBudgetsWhileListening []int          `json:"nonSpokenBudgetsWhileListening,omitempty"`
 	NonSpokenBudgetsWhileSpeaking  []int          `json:"nonSpokenBudgetsWhileSpeaking,omitempty"`
+	ToolPolicy                     *string        `json:"toolPolicy,omitempty"`
+	ToolSearch                     *bool          `json:"toolSearch,omitempty"`
+	ToolAllowList                  []string       `json:"toolAllowList,omitempty"`
 	ExtraParams                    map[string]any `json:"extraParams,omitempty"`
 }
 
@@ -194,6 +254,15 @@ func applySessionOverrides(p config.RealtimeProfile, ov *realtimeSessionOverride
 	}
 	if len(ov.NonSpokenBudgetsWhileSpeaking) > 0 {
 		p.NonSpokenBudgetsWhileSpeaking = append([]int(nil), ov.NonSpokenBudgetsWhileSpeaking...)
+	}
+	if ov.ToolPolicy != nil {
+		p.ToolPolicy = *ov.ToolPolicy
+	}
+	if ov.ToolSearch != nil {
+		p.ToolSearch = *ov.ToolSearch
+	}
+	if ov.ToolAllowList != nil {
+		p.ToolAllowList = append([]string(nil), ov.ToolAllowList...)
 	}
 	if len(ov.ExtraParams) > 0 {
 		merged := make(map[string]any, len(p.ExtraParams)+len(ov.ExtraParams))
@@ -254,10 +323,17 @@ func (a *app) realtimeSessionsHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
-		sessCfg := profileToSessionConfig(effective, key)
-		if effective.FCDuplex && len(effective.ToolAllowList) > 0 {
-			sessCfg.Tools = a.buildRealtimeToolDefs(effective.ToolAllowList)
+		if mgr.Active() != nil {
+			writeError(w, http.StatusConflict, realtime.ErrSessionAlreadyActive)
+			return
 		}
+		sessCfg := profileToSessionConfig(effective, key)
+		toolReg := a.buildRealtimeToolRegistry(effective)
+		sessCfg.Tools = registryToRealtimeToolDefs(toolReg)
+
+		a.realtimeMu.Lock()
+		a.realtimeToolReg = toolReg
+		a.realtimeMu.Unlock()
 
 		sess, err := mgr.Start(r.Context(), strings.TrimSpace(req.ChatSessionID), effective.ID, sessCfg, effective.ShouldPersistTranscript())
 		if errors.Is(err, realtime.ErrSessionAlreadyActive) {
@@ -265,9 +341,19 @@ func (a *app) realtimeSessionsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
+			a.realtimeMu.Lock()
+			a.realtimeToolReg = nil
+			a.realtimeMu.Unlock()
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
+		log.Info().
+			Str("session_id", sess.Info().SessionID).
+			Str("adapter", effective.Adapter).
+			Str("tool_policy", effective.EffectiveToolPolicy()).
+			Bool("tool_search", effective.ToolSearch).
+			Int("tool_count", len(sessCfg.Tools)).
+			Msg("realtime_session_started")
 		writeJSON(w, http.StatusCreated, sess.Info())
 		return
 
@@ -310,6 +396,9 @@ func (a *app) realtimeSessionDetailHandler(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
+		a.realtimeMu.Lock()
+		a.realtimeToolReg = nil
+		a.realtimeMu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"closed": true})
 		return
 	}

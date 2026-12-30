@@ -1,5 +1,5 @@
 <template>
-  <div class="native-view grid h-full min-h-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
+  <div class="native-view relative grid h-full min-h-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
     <!-- Sidebar navigation -->
     <aside
       class="row-span-2 flex min-h-0 w-48 flex-col gap-3 border-r border-border pr-3 xl:w-60"
@@ -91,7 +91,7 @@
       </div>
 
     </div>
-    <div ref="settingsBody" class="min-h-0 min-w-0 space-y-6 overflow-auto py-4 pl-4 pr-2 lg:pl-6">
+    <div ref="settingsBody" class="relative min-h-0 min-w-0 space-y-6 overflow-y-auto overflow-x-hidden overscroll-y-contain py-4 pl-4 pr-2 lg:pl-6">
       <div
         v-if="readsSettings && agentdLoadError" role="alert"
         class="flex items-center justify-between gap-3 rounded-md border border-danger/60 bg-danger/10 p-3 text-sm text-danger"

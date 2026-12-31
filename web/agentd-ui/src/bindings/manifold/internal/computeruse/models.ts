@@ -61,6 +61,12 @@ export interface Settings {
      * DecisionsView is what the selector sees besides text: "", "screenshot" or "video".
      */
     "decisionsView": string;
+
+    /**
+     * VisionProfileID optionally routes Computer Use desktop vision steps to a
+     * configured llama.cpp-omni Realtime profile instead of the active chat agent.
+     */
+    "visionProfileId"?: string;
     "dryRun": boolean;
 }
 

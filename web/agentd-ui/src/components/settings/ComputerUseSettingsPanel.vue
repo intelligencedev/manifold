@@ -129,6 +129,33 @@
           </p>
         </div>
 
+        <div class="space-y-1.5">
+          <label class="flex flex-wrap items-center gap-2">
+            <strong>Vision model</strong>
+            <select
+              v-model="visionProfileId"
+              aria-label="Desktop vision model"
+              class="rounded border bg-background px-2 py-1"
+            >
+              <option value="">Active chat agent (default)</option>
+              <option
+                v-for="prof in omniProfiles"
+                :key="prof.id"
+                :value="prof.id"
+              >
+                {{ prof.name }} ({{ prof.endpoint }})
+              </option>
+            </select>
+          </label>
+          <p class="text-xs text-muted-foreground">
+            Optionally route Computer Use vision steps to a configured
+            <code>llama.cpp-omni</code> Realtime profile (turn-based mode, TTS
+            off) to benchmark multimodal speed. Applies immediately; avoid
+            running a live Realtime voice call on the same single-session server
+            at the same time.
+          </p>
+        </div>
+
         <label class="flex items-start gap-2">
           <input
             v-model="form.dryRun"
@@ -168,11 +195,15 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import AppButton from "@/components/ui/AppButton.vue";
 import ScreenAccess from "./ScreenAccess.vue";
 import RestartNowButton from "@/components/settings/RestartNowButton.vue";
 import { ComputerUse, isDesktop } from "@/lib/native";
+import {
+  fetchRealtimeSettings,
+  type RealtimeProfile,
+} from "@/api/realtimeNative";
 
 interface ComputerUseSettings {
   enabled: boolean;
@@ -182,6 +213,7 @@ interface ComputerUseSettings {
   decisionsFirst: boolean;
   decisionsShadow: boolean;
   decisionsView: "" | "screenshot" | "video";
+  visionProfileId?: string;
   dryRun: boolean;
 }
 
@@ -195,11 +227,24 @@ interface ComputerUseSettingsState {
 const desktop = isDesktop();
 const state = ref<ComputerUseSettingsState>();
 const form = ref<ComputerUseSettings>();
+const omniProfiles = ref<RealtimeProfile[]>([]);
 const busy = ref(false);
 const error = ref("");
 const conflictNotice = ref("");
 const autoResolved = ref("");
 const savedMessage = ref("");
+
+const visionProfileId = computed({
+  get: () => form.value?.visionProfileId ?? "",
+  set: (val: string) => {
+    if (!form.value) return;
+    if (val) {
+      form.value.visionProfileId = val;
+    } else {
+      delete form.value.visionProfileId;
+    }
+  },
+});
 
 function onForegroundToggle() {
   if (form.value?.foreground && form.value.virtualDisplay) {
@@ -226,10 +271,16 @@ async function load() {
   busy.value = true;
   error.value = "";
   try {
-    const res = (await ComputerUse.GetSettings()) as ComputerUseSettingsState;
+    const [res, realtimeRes] = await Promise.all([
+      ComputerUse.GetSettings() as Promise<ComputerUseSettingsState>,
+      fetchRealtimeSettings().catch(() => null),
+    ]);
     state.value = res;
     form.value = { ...res.saved };
     conflictNotice.value = res.conflict ?? "";
+    omniProfiles.value = (realtimeRes?.config?.profiles ?? []).filter(
+      (p) => p.adapter === "llamacpp_omni" && Boolean(p.endpoint?.trim()),
+    );
   } catch {
     error.value = "Could not load computer use settings.";
   } finally {

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -16,7 +17,8 @@ func (d *Desktop) RunChat(ctx context.Context, chat, model, goal string, stops u
 		return Status{}, err
 	}
 	routes, err := d.lookup(ctx, chat, false)
-	if err != nil || (model != "" && model != routes.Vision.DefaultModel) {
+	activeChatModel := cmp.Or(routes.ChatModel, routes.Vision.DefaultModel)
+	if err != nil || (model != "" && model != activeChatModel) {
 		return Status{}, errors.New("active chat model changed or unavailable")
 	}
 	if displayRoute(routes.Vision.BaseURL, routes.Vision.DefaultModel) == "" {

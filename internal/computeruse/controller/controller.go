@@ -25,6 +25,7 @@ import (
 // Routes come from the native runtime. No endpoint or credential is model-supplied.
 type Routes struct {
 	Project                                                string
+	ChatModel                                              string
 	Vision                                                 provider.OpenAICompat
 	Selector, SelectorProtocol, SelectorModel, SelectorKey string
 }
@@ -155,7 +156,7 @@ func randomID() string {
 
 func displayRoute(endpoint, model string) string {
 	u, e := url.Parse(endpoint)
-	if e != nil || model == "" || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if e != nil || model == "" || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "ws" && u.Scheme != "wss") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return ""
 	}
 	return model + " · " + u.String()

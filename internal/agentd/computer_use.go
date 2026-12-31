@@ -5,8 +5,10 @@ import (
 	"errors"
 	"strings"
 
+	cu "manifold/internal/computeruse"
 	"manifold/internal/computeruse/controller"
 	"manifold/internal/persistence"
+	"manifold/internal/realtime"
 )
 
 // DesktopRoutes is called only by the in-process desktop controller, never
@@ -40,20 +42,19 @@ func (s *Server) DesktopRoutes(ctx context.Context, chat string, credentials boo
 			}
 		}
 	}
-	name := strings.TrimSpace(sess.ActiveAgent)
 	if sess.ActiveTeam != "" {
 		return out, refused
 	}
+	name := strings.TrimSpace(sess.ActiveAgent)
 	if name == "" || strings.EqualFold(name, "orchestrator") {
 		c := a.cfg.LLMClient
-		out.Vision.DefaultModel = c.ActiveModel()
+		out.ChatModel = c.ActiveModel()
+		out.Vision.DefaultModel = out.ChatModel
 		out.Vision.BaseURL = strings.TrimRight(c.ActiveBaseURL(), "/")
 		if credentials {
 			out.Vision.APIKey = c.ActiveAPIKey()
 		}
-		return out, nil
-	}
-	if a.specStore != nil {
+	} else if a.specStore != nil {
 		get := a.specStore.GetForDisplay
 		if credentials {
 			get = a.specStore.GetByName
@@ -70,8 +71,32 @@ func (s *Server) DesktopRoutes(ctx context.Context, chat string, credentials boo
 				}
 				out.Vision.APIKey = sp.APIKey
 			}
+			out.ChatModel = sp.Model
 			out.Vision.BaseURL = strings.TrimRight(strings.TrimSpace(sp.BaseURL), "/")
 			out.Vision.DefaultModel = sp.Model
+		}
+	}
+	if profileID := cu.VisionProfileID(); profileID != "" {
+		if prof, ok := findRealtimeProfile(a.realtimeConfig(), profileID); ok &&
+			prof.Adapter == realtime.AdapterLlamaCPPOmni &&
+			strings.TrimSpace(prof.Endpoint) != "" {
+			out.Vision.APIKey = ""
+			if credentials && strings.TrimSpace(prof.APIKeySecret) != "" {
+				key := a.resolveTTSAPIKey(ctx, systemUserID, strings.TrimSpace(prof.APIKeySecret))
+				if key == "" {
+					return controller.Routes{}, refused
+				}
+				out.Vision.APIKey = key
+			}
+			out.Vision.BaseURL = strings.TrimRight(strings.TrimSpace(prof.Endpoint), "/")
+			model := strings.TrimSpace(prof.Model)
+			if model == "" {
+				model = strings.TrimSpace(prof.Name)
+			}
+			if model == "" {
+				model = "minicpm-o"
+			}
+			out.Vision.DefaultModel = model
 		}
 	}
 	return out, nil

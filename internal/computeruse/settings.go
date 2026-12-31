@@ -24,7 +24,10 @@ type Settings struct {
 	DecisionsShadow bool `json:"decisionsShadow"`
 	// DecisionsView is what the selector sees besides text: "", "screenshot" or "video".
 	DecisionsView string `json:"decisionsView"`
-	DryRun        bool   `json:"dryRun"`
+	// VisionProfileID optionally routes Computer Use desktop vision steps to a
+	// configured llama.cpp-omni Realtime profile instead of the active chat agent.
+	VisionProfileID string `json:"visionProfileId,omitempty"`
+	DryRun          bool   `json:"dryRun"`
 }
 
 // SettingsState pairs saved preferences with current runtime state for the Settings UI.

@@ -158,6 +158,7 @@ export function useRealtimeConversation() {
   const nativeSaveMessage = ref("");
   const cameraEnabled = ref(false);
   const cameraError = ref("");
+  const nativeSessionInputMode = ref<"audio" | "audio_video">("audio");
   const nativeLiveTurns = ref<ChatMessage[]>([]);
   const nativeToolCalls = ref<RealtimeToolActivity[]>([]);
   const sessionParams = ref<RealtimeSessionOverrides>({
@@ -628,6 +629,10 @@ export function useRealtimeConversation() {
       beginCalibration(INITIAL_CALIBRATION_FRAMES);
     } catch (startError) {
       if (generation !== callGeneration) return;
+      nativeLoadingModel.value = false;
+      cameraSampler.stop();
+      cameraEnabled.value = false;
+      nativeSessionInputMode.value = "audio";
       await cleanupAudio();
       if (generation !== callGeneration) return;
       const sessionId = realtimeSessionId;
@@ -679,21 +684,35 @@ export function useRealtimeConversation() {
     }
     if (generation !== callGeneration) return;
 
-    if (sessionParams.value.inputMode === "audio_video" && cameraEnabled.value) {
+    cameraError.value = "";
+    let effectiveInputMode: "audio" | "audio_video" =
+      sessionParams.value.inputMode === "audio_video" ? "audio_video" : "audio";
+    if (effectiveInputMode === "audio_video") {
       try {
         await cameraSampler.start();
+        cameraEnabled.value = true;
       } catch (camErr) {
         cameraError.value = messageForError(
           camErr,
           "Could not access camera; continuing with audio only.",
         );
         cameraEnabled.value = false;
+        effectiveInputMode = "audio";
       }
+    } else {
+      cameraSampler.stop();
+      cameraEnabled.value = false;
     }
+    if (generation !== callGeneration) {
+      cameraSampler.stop();
+      cameraEnabled.value = false;
+      return;
+    }
+    nativeSessionInputMode.value = effectiveInputMode;
 
     const overrides: RealtimeSessionOverrides = {
       duplexMode: sessionParams.value.duplexMode,
-      inputMode: sessionParams.value.inputMode,
+      inputMode: effectiveInputMode,
       useTts: sessionParams.value.useTts,
       generateAudio: sessionParams.value.generateAudio,
       fcDuplex: sessionParams.value.fcDuplex,
@@ -940,7 +959,7 @@ export function useRealtimeConversation() {
     };
     if (
       cameraEnabled.value &&
-      sessionParams.value.inputMode === "audio_video"
+      nativeSessionInputMode.value === "audio_video"
     ) {
       const snap = cameraSampler.captureJPEG();
       if (snap) {
@@ -1001,10 +1020,9 @@ export function useRealtimeConversation() {
     nativePendingQueue = [];
     nativePlayer?.close();
     nativePlayer = null;
-    if (cameraEnabled.value) {
-      cameraSampler.stop();
-      cameraEnabled.value = false;
-    }
+    cameraSampler.stop();
+    cameraEnabled.value = false;
+    nativeSessionInputMode.value = "audio";
     callActive.value = false;
     muted.value = false;
     userSpeaking.value = false;
@@ -1649,6 +1667,7 @@ export function useRealtimeConversation() {
     nativeSaveMessage,
     cameraEnabled,
     cameraError,
+    nativeSessionInputMode,
     nativeToolCalls,
     phase,
     statusLabel,

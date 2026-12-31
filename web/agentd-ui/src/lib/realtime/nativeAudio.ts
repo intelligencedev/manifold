@@ -1,3 +1,4 @@
+import { CameraPermissions, isDesktop } from "@/lib/native";
 import { resampleLinear } from "@/lib/realtime/audio";
 
 export type NativeAudioEncoding = "f32le" | "pcm16";
@@ -203,19 +204,59 @@ export class CameraFrameSampler {
 
   async start(): Promise<MediaStream> {
     if (this.stream) return this.stream;
+    if (isDesktop() && !(await CameraPermissions.RequestAccess())) {
+      throw new DOMException("Camera access was denied.", "NotAllowedError");
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Camera capture is unavailable in this environment.");
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 5, max: 15 } },
-      audio: false,
-    });
+    let stream: MediaStream;
+    try {
+      // Avoid max frameRate constraints: macOS WKWebView / AVFoundation rejects
+      // sub-24fps max frameRate on built-in cameras with OverconstrainedError.
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+    } catch (err) {
+      const rec = err && typeof err === "object" ? (err as { name?: unknown; message?: unknown }) : null;
+      const name = typeof rec?.name === "string" ? rec.name : "";
+      const msg = typeof rec?.message === "string" ? rec.message.toLowerCase() : "";
+      if (
+        name === "OverconstrainedError" ||
+        name === "ConstraintNotSatisfiedError" ||
+        msg.includes("constraint")
+      ) {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false,
+        });
+      } else {
+        throw err;
+      }
+    }
     this.stream = stream;
     const video = document.createElement("video");
     video.muted = true;
     video.playsInline = true;
     video.srcObject = stream;
     await video.play().catch(() => undefined);
+    if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          video.removeEventListener("loadeddata", finish);
+          video.removeEventListener("loadedmetadata", finish);
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(finish, 1500);
+        video.addEventListener("loadeddata", finish, { once: true });
+        video.addEventListener("loadedmetadata", finish, { once: true });
+      });
+    }
     this.video = video;
     this.canvas = document.createElement("canvas");
     return stream;

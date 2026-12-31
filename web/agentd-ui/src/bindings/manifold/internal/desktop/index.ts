@@ -4,6 +4,7 @@
 import * as ArtifactExports from "./artifactexports.js";
 import * as Backups from "./backups.js";
 import * as Browser from "./browser.js";
+import * as CameraPermissions from "./camerapermissions.js";
 import * as ChatAttachments from "./chatattachments.js";
 import * as ComputerUse from "./computeruse.js";
 import * as DesktopNavigation from "./desktopnavigation.js";
@@ -21,6 +22,7 @@ export {
     ArtifactExports,
     Backups,
     Browser,
+    CameraPermissions,
     ChatAttachments,
     ComputerUse,
     DesktopNavigation,

@@ -43,6 +43,7 @@ export const DesktopNotifications = {
   SendRunCompleted: vi.fn(),
   SendApprovalRequested: vi.fn(),
 };
+export const CameraPermissions = { RequestAccess: vi.fn() };
 export const MicrophonePermissions = { RequestAccess: vi.fn() };
 export const MCPPrograms = { Choose: vi.fn() };
 export const FlowTemplates = { Import: vi.fn(), Export: vi.fn() };
@@ -95,6 +96,7 @@ export function resetNative(host: "web" | "desktop") {
     ChatTerminals,
     DesktopNavigation,
     DesktopNotifications,
+    CameraPermissions,
     MicrophonePermissions,
     ProjectMounts,
     Diagnostics,

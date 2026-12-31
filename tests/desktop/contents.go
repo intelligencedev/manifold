@@ -102,6 +102,11 @@ func checkBundle(repo, executable string) error {
 	if !bytes.Contains(plist, []byte("<string>"+filepath.Base(executable)+"</string>")) {
 		problems = append(problems, fmt.Errorf("Info.plist does not start %s", filepath.Base(executable)))
 	}
+	for _, key := range []string{"NSMicrophoneUsageDescription", "NSCameraUsageDescription"} {
+		if !bytes.Contains(plist, []byte("<key>"+key+"</key>")) {
+			problems = append(problems, fmt.Errorf("Info.plist is missing %s", key))
+		}
+	}
 	if err := chromebundle.VerifyArchive(filepath.Join(contents, "Resources", "Manifold-for-Chrome.zip")); err != nil {
 		problems = append(problems, fmt.Errorf("Chrome extension archive: %w", err))
 	}

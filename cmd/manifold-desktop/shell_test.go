@@ -66,9 +66,10 @@ func TestWindowOptions(t *testing.T) {
 		goos       string
 		url        string
 		microphone application.Permission
+		camera     application.Permission
 	}{
-		{goos: "darwin", url: "wails://wails/", microphone: application.PermissionAllow},
-		{goos: "windows", url: "http://wails.localhost/", microphone: application.PermissionDefault},
+		{goos: "darwin", url: "wails://wails/", microphone: application.PermissionAllow, camera: application.PermissionAllow},
+		{goos: "windows", url: "http://wails.localhost/", microphone: application.PermissionDefault, camera: application.PermissionDefault},
 	}
 	for _, tt := range tests {
 		t.Run(tt.goos, func(t *testing.T) {
@@ -77,7 +78,7 @@ func TestWindowOptions(t *testing.T) {
 			assert.Equal(t, desktop.MainWindow, options.Name)
 			assert.Equal(t, tt.url, options.URL)
 			assert.Equal(t, tt.microphone, options.Permissions[application.PermissionMicrophone])
-			assert.Equal(t, application.PermissionDeny, options.Permissions[application.PermissionCamera])
+			assert.Equal(t, tt.camera, options.Permissions[application.PermissionCamera])
 			assert.True(t, options.EnableFileDrop)
 			assert.Equal(t, desktop.MinimumWindowWidth, options.MinWidth)
 		})

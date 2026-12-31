@@ -628,6 +628,12 @@
             >
               {{ realtime.statusDetail.value }}
             </p>
+            <p
+              v-if="realtime.cameraError.value"
+              class="relative z-10 mt-2 max-w-md text-balance text-xs leading-5 text-warning"
+            >
+              {{ realtime.cameraError.value }}
+            </p>
 
             <div
               v-if="realtime.calibrating.value"
@@ -684,7 +690,7 @@
               <AppButton
                 v-if="
                   realtime.isNativeMode.value &&
-                  realtime.sessionParams.value.inputMode === 'audio_video'
+                  realtime.nativeSessionInputMode.value === 'audio_video'
                 "
                 :variant="realtime.cameraEnabled.value ? 'accent' : 'neutral'"
                 size="md"

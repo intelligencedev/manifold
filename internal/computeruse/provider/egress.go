@@ -114,7 +114,7 @@ func normalizeOrigin(rawURL string) (origin string, host string, err error) {
 	if err != nil {
 		return "", "", errors.New("invalid endpoint")
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
+	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "ws" && u.Scheme != "wss" {
 		return "", "", fmt.Errorf("unsupported scheme %q", u.Scheme)
 	}
 	if u.RawQuery != "" || u.Fragment != "" {
@@ -129,7 +129,7 @@ func normalizeOrigin(rawURL string) (origin string, host string, err error) {
 	}
 	port := u.Port()
 	if port == "" {
-		if u.Scheme == "https" {
+		if u.Scheme == "https" || u.Scheme == "wss" {
 			port = "443"
 		} else {
 			port = "80"
@@ -277,7 +277,6 @@ func NewRestrictedHTTPClientWithProvider(rawURL string, policy EgressPolicy, gra
 		}
 	}
 	classesCopy := append([]DataClass(nil), classes...)
-	dialer := &net.Dialer{Timeout: 15 * time.Second}
 	tr := &http.Transport{
 		Proxy:                 nil, // never follow HTTP_PROXY / HTTPS_PROXY env overrides
 		ForceAttemptHTTP2:     true,
@@ -285,41 +284,7 @@ func NewRestrictedHTTPClientWithProvider(rawURL string, policy EgressPolicy, gra
 		IdleConnTimeout:       30 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, fmt.Errorf("%w: invalid dial address", ErrEgressDenied)
-			}
-			var ips []net.IP
-			if parsed := net.ParseIP(host); parsed != nil {
-				ips = []net.IP{parsed}
-			} else {
-				ips, err = lookup(ctx, host)
-				if err != nil {
-					return nil, err
-				}
-				if len(ips) == 0 {
-					return nil, &net.DNSError{IsNotFound: true}
-				}
-			}
-			var target net.IP
-			for _, ip := range ips {
-				if local {
-					if !ip.IsLoopback() {
-						return nil, fmt.Errorf("%w: local-only host resolved to non-loopback IP", ErrEgressDenied)
-					}
-					if target == nil {
-						target = ip
-					}
-				} else if target == nil {
-					target = ip
-				}
-			}
-			if target == nil {
-				return nil, fmt.Errorf("%w: no approved IP for destination", ErrEgressDenied)
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(target.String(), port))
-		},
+		DialContext:           restrictedDialContext(lookup, local),
 	}
 	rt := &egressRoundTripper{
 		approvedOrigin: origin,
@@ -338,4 +303,48 @@ func NewRestrictedHTTPClientWithProvider(rawURL string, policy EgressPolicy, gra
 			return ErrRedirectDenied
 		},
 	}, nil
+}
+
+func restrictedDialContext(lookup func(context.Context, string) ([]net.IP, error), local bool) func(context.Context, string, string) (net.Conn, error) {
+	if lookup == nil {
+		lookup = func(ctx context.Context, host string) ([]net.IP, error) {
+			return net.DefaultResolver.LookupIP(ctx, "ip", host)
+		}
+	}
+	dialer := &net.Dialer{Timeout: 15 * time.Second}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid dial address", ErrEgressDenied)
+		}
+		var ips []net.IP
+		if parsed := net.ParseIP(host); parsed != nil {
+			ips = []net.IP{parsed}
+		} else {
+			ips, err = lookup(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			if len(ips) == 0 {
+				return nil, &net.DNSError{IsNotFound: true}
+			}
+		}
+		var target net.IP
+		for _, ip := range ips {
+			if local {
+				if !ip.IsLoopback() {
+					return nil, fmt.Errorf("%w: local-only host resolved to non-loopback IP", ErrEgressDenied)
+				}
+				if target == nil {
+					target = ip
+				}
+			} else if target == nil {
+				target = ip
+			}
+		}
+		if target == nil {
+			return nil, fmt.Errorf("%w: no approved IP for destination", ErrEgressDenied)
+		}
+		return dialer.DialContext(ctx, network, net.JoinHostPort(target.String(), port))
+	}
 }

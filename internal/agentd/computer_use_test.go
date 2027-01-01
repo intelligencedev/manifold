@@ -2,8 +2,10 @@ package agentd
 
 import (
 	"context"
+	cu "manifold/internal/computeruse"
 	"manifold/internal/config"
 	"manifold/internal/persistence"
+	"manifold/internal/realtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -78,4 +80,34 @@ func TestDesktopRoutesWithoutDecisions(t *testing.T) {
 	r, e := s.DesktopRoutes(t.Context(), "c", false)
 	require.NoError(t, e)
 	require.Equal(t, "vision-model", r.Vision.DefaultModel)
+}
+
+func TestDesktopRoutesUsesConfiguredOmniVisionProfile(t *testing.T) {
+	t.Cleanup(cu.ResetRuntimeFlags)
+	cu.ApplyRuntimeFlags(cu.Settings{VisionProfileID: "omni-1"})
+
+	cfg := &config.Config{
+		Realtime: config.RealtimeConfig{
+			Profiles: []config.RealtimeProfile{
+				{
+					ID:       "omni-1",
+					Name:     "MiniCPM-o (llama.cpp-omni)",
+					Adapter:  realtime.AdapterLlamaCPPOmni,
+					Endpoint: "ws://192.168.1.7:19095/backend",
+				},
+			},
+		},
+	}
+	cfg.LLMClient.Provider = "openai"
+	cfg.LLMClient.OpenAI.Model = "fallback-model"
+	cfg.LLMClient.OpenAI.BaseURL = "http://localhost:8080/v1"
+
+	a := &app{cfg: cfg, chatStore: pilotChat{s: persistence.ChatSession{Kind: "chat", ID: "c"}}}
+	s := &Server{app: a}
+	r, err := s.DesktopRoutes(t.Context(), "c", true)
+	require.NoError(t, err)
+	require.Equal(t, "fallback-model", r.ChatModel)
+	require.Equal(t, "ws://192.168.1.7:19095/backend", r.Vision.BaseURL)
+	require.Equal(t, "MiniCPM-o (llama.cpp-omni)", r.Vision.DefaultModel)
+	require.Empty(t, r.Vision.APIKey, "chat agent API key must not leak to unauthenticated omni override")
 }

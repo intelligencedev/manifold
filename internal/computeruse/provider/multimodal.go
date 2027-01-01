@@ -132,11 +132,6 @@ func (c OpenAICompat) CompleteStructured(ctx context.Context, req StructuredRequ
 		return StructuredResponse{}, errors.New("provider: model is required")
 	}
 	base := strings.TrimRight(c.BaseURL, "/")
-	responses := strings.EqualFold(base, "https://api.openai.com/v1")
-	endpoint := base + "/chat/completions"
-	if responses {
-		endpoint = base + "/responses"
-	}
 	var extraClasses []DataClass
 	var policy EgressPolicy
 	var grantFn func() *EgressGrant
@@ -153,6 +148,16 @@ func (c OpenAICompat) CompleteStructured(ctx context.Context, req StructuredRequ
 		}
 	}
 	classes := requiredClasses(req.Messages, extraClasses)
+
+	if isOmniWebSocketURL(base) {
+		return c.completeStructuredOmni(ctx, req, model, base, classes, policy, grantFn, sessionID)
+	}
+
+	responses := strings.EqualFold(base, "https://api.openai.com/v1")
+	endpoint := base + "/chat/completions"
+	if responses {
+		endpoint = base + "/responses"
+	}
 
 	client := c.HTTP
 	if client == nil {

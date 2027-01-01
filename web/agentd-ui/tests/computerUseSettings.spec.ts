@@ -1,7 +1,42 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import ComputerUseSettingsPanel from "@/components/settings/ComputerUseSettingsPanel.vue";
 import { ComputerUse } from "./support/native";
+
+const realtimeMock = vi.hoisted(() => ({
+  fetchRealtimeSettings: vi.fn(async () => ({
+    revision: 1,
+    config: {
+      mode: "native",
+      activeProfileId: "omni-1",
+      profiles: [
+        {
+          id: "omni-1",
+          name: "MiniCPM-o (llama.cpp-omni)",
+          adapter: "llamacpp_omni",
+          endpoint: "ws://192.168.1.7:19095/backend",
+        },
+        {
+          id: "openai-1",
+          name: "OpenAI Realtime",
+          adapter: "openai_realtime",
+          endpoint: "wss://api.openai.com/v1/realtime",
+        },
+      ],
+    },
+    adapters: [],
+  })),
+}));
+
+vi.mock("@/api/realtimeNative", async () => {
+  const actual = await vi.importActual<typeof import("@/api/realtimeNative")>(
+    "@/api/realtimeNative",
+  );
+  return {
+    ...actual,
+    fetchRealtimeSettings: realtimeMock.fetchRealtimeSettings,
+  };
+});
 
 it("keeps Decisions opt-in and distinguishes comparison from active clicks", async () => {
   const previous = document.documentElement.dataset.host;
@@ -40,6 +75,19 @@ it("keeps Decisions opt-in and distinguishes comparison from active clicks", asy
       ...saved,
       decisionsFirst: true,
       decisionsView: "screenshot",
+    });
+
+    const visionSelect = wrapper.get('select[aria-label="Desktop vision model"]');
+    const options = visionSelect.findAll("option").map((opt) => opt.attributes("value"));
+    expect(options).toEqual(["", "omni-1"]);
+    await visionSelect.setValue("omni-1");
+    await wrapper.get("button").trigger("click");
+    await flushPromises();
+    expect(ComputerUse.SaveSettings).toHaveBeenLastCalledWith({
+      ...saved,
+      decisionsFirst: true,
+      decisionsView: "screenshot",
+      visionProfileId: "omni-1",
     });
   } finally {
     wrapper.unmount();

@@ -120,12 +120,26 @@ func validView(view string) bool {
 	return view == "" || view == ViewScreenshot || view == ViewVideo
 }
 
+// EnvComputerUseVisionProfileID optionally routes desktop vision steps to a
+// configured llama.cpp-omni Realtime profile ID.
+const EnvComputerUseVisionProfileID = "MANIFOLD_COMPUTER_USE_VISION_PROFILE_ID"
+
 var (
-	runtimeForeground     atomic.Pointer[bool]
-	runtimeVirtualDisplay atomic.Pointer[bool]
-	runtimeAllowSelf      atomic.Pointer[bool]
-	runtimeDryRun         atomic.Pointer[bool]
+	runtimeForeground      atomic.Pointer[bool]
+	runtimeVirtualDisplay  atomic.Pointer[bool]
+	runtimeAllowSelf       atomic.Pointer[bool]
+	runtimeDryRun          atomic.Pointer[bool]
+	runtimeVisionProfileID atomic.Pointer[string]
 )
+
+// VisionProfileID reports the optional Realtime multimodal profile ID used for
+// desktop vision planning. Empty means use the active chat agent's model.
+func VisionProfileID() string {
+	if p := runtimeVisionProfileID.Load(); p != nil {
+		return strings.TrimSpace(*p)
+	}
+	return strings.TrimSpace(os.Getenv(EnvComputerUseVisionProfileID))
+}
 
 // FeatureEnabled reports whether MANIFOLD_FEATURE_COMPUTER_USE is explicitly "1".
 func FeatureEnabled() bool {
@@ -179,12 +193,14 @@ func ApplyRuntimeFlags(s Settings) {
 	}
 	self := s.AllowSelf
 	dry := s.DryRun
+	visionProfile := strings.TrimSpace(s.VisionProfileID)
 	runtimeForeground.Store(&fg)
 	runtimeVirtualDisplay.Store(&vd)
 	runtimeAllowSelf.Store(&self)
 	runtimeDecisionsFirst.Store(&s.DecisionsFirst)
 	runtimeDecisionsShadow.Store(&s.DecisionsShadow)
 	runtimeDecisionsView.Store(&s.DecisionsView)
+	runtimeVisionProfileID.Store(&visionProfile)
 	runtimeDryRun.Store(&dry)
 }
 
@@ -196,6 +212,7 @@ func ResetRuntimeFlags() {
 	runtimeDecisionsFirst.Store(nil)
 	runtimeDecisionsShadow.Store(nil)
 	runtimeDecisionsView.Store(nil)
+	runtimeVisionProfileID.Store(nil)
 	runtimeDryRun.Store(nil)
 }
 

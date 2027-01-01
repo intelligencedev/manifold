@@ -7,6 +7,7 @@ import (
 	"time"
 
 	cu "manifold/internal/computeruse"
+	"manifold/internal/computeruse/provider"
 
 	"github.com/stretchr/testify/require"
 )
@@ -59,4 +60,29 @@ func TestOpenDisabledWithoutFileReturnsNil(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, d)
 	require.NoFileExists(t, path)
+}
+
+func TestRunChatAllowsOmniVisionOverrideWhileGuardingChatModel(t *testing.T) {
+	lookup := func(_ context.Context, chat string, _ bool) (Routes, error) {
+		return Routes{
+			Project:   "proj",
+			ChatModel: "orchestrator-model",
+			Vision: provider.OpenAICompat{
+				BaseURL:      "ws://192.168.1.7:19095/backend",
+				DefaultModel: "MiniCPM-o (llama.cpp-omni)",
+			},
+		}, nil
+	}
+	d, err := Open(t.Context(), filepath.Join(t.TempDir(), "test.db"), true, lookup, nil)
+	require.NoError(t, err)
+	t.Cleanup(d.Close)
+
+	// 1. Mismatched chat model is still refused.
+	_, err = d.RunChat(t.Context(), "chat", "different-chat-model", "Calculator: compute 1 + 1", d.Stops())
+	require.ErrorContains(t, err, "active chat model changed or unavailable")
+
+	// 2. Matching chat model passes both the chat-model check and ws:// displayRoute check
+	// (fails later with errDesktop only because EnableStop was not called in this unit test).
+	_, err = d.RunChat(t.Context(), "chat", "orchestrator-model", "Calculator: compute 1 + 1", d.Stops())
+	require.ErrorIs(t, err, errDesktop)
 }
